@@ -1,0 +1,10 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Save how this machine is set up every hour
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1h
+
+[Install]
+WantedBy=timers.target

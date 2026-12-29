@@ -1,0 +1,1111 @@
+#!/usr/bin/python3 -IB
+"""Prints how this machine is set up as one JSON document. Changes nothing and needs no network.
+
+Installed by Fleet's audit role. The JSON layout and what it cannot see: docs/bootstrap.md, "Role: audit".
+"""
+
+import argparse
+import base64
+import binascii
+import datetime
+import functools
+import glob
+import hashlib
+import http.client
+import ipaddress
+import json
+import os
+import re
+import shlex
+import socket
+import stat
+import subprocess
+import sys
+import time
+import traceback
+
+SCHEMA_VERSION = 1
+SCRIPT_VERSION = "1.0.0"
+
+COMMAND_TIMEOUT_SECONDS = 10
+MAXIMUM_FILE_BYTES = 1024 * 1024
+MAXIMUM_INCLUDE_DEPTH = 16
+MAXIMUM_DETAIL_LENGTH = 300
+COMMAND_ENVIRONMENT = {
+    "PATH": "/usr/sbin:/usr/bin:/sbin:/bin",
+    "LC_ALL": "C.UTF-8",
+    "HOME": "/nonexistent",
+    "PYTHONDONTWRITEBYTECODE": "1",
+}
+
+NOT_INSTALLED = "not installed"
+NOT_RUNNING = "not running"
+TIMED_OUT = "timed out"
+COMMAND_FAILED = "command failed"
+UNREADABLE = "unreadable"
+UNEXPECTED_OUTPUT = "unexpected output"
+
+HIDDEN = "[hidden]"
+
+TAILNET_INTERFACE = "tailscale0"
+TAILNET_IPV4 = ipaddress.ip_network("100.64.0.0/10")
+TAILNET_IPV6 = ipaddress.ip_network("fd7a:115c:a1e0::/48")
+PRIVATE_NETWORKS = [
+    ipaddress.ip_network(network) for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
+]
+DOCKER_INTERFACE = re.compile(r"^(docker\d+|docker_gwbridge|br-[0-9a-f]{12}|veth.*)$")
+DOCKER_SOCKET = "/run/docker.sock"
+
+SSH_SETTINGS = [
+    "port", "listenaddress", "permitrootlogin", "passwordauthentication", "kbdinteractiveauthentication",
+    "pubkeyauthentication", "permitemptypasswords", "hostbasedauthentication", "gssapiauthentication",
+    "authenticationmethods", "authorizedkeysfile", "authorizedkeyscommand", "trustedusercakeys", "allowusers",
+    "denyusers", "allowgroups", "denygroups", "allowtcpforwarding", "allowstreamlocalforwarding", "gatewayports",
+]
+SSH_LIST_SETTINGS = {
+    "port", "listenaddress", "authorizedkeysfile", "allowusers", "denyusers", "allowgroups", "denygroups",
+}
+DEFAULT_KEY_FILES = [".ssh/authorized_keys", ".ssh/authorized_keys2"]
+
+NO_LOGIN_SHELLS = {"nologin", "false"}
+# Members of the docker and lxd groups can become root without sudo.
+ADMIN_GROUPS = ["sudo", "admin", "wheel", "docker", "lxd"]
+LOCAL_ACCOUNT_SOURCES = {"files", "compat", "systemd"}
+
+OTHER_FIREWALL_SERVICES = ["firewalld", "nftables", "netfilter-persistent", "shorewall", "ferm"]
+# iptables-nft keeps its rules in tables with these fixed names. Those rules are examined one by one instead.
+KNOWN_NFTABLES_TABLES = re.compile(r"^((ip|ip6) (filter|nat|mangle|raw|security)|(ip|ip6) docker-bridges|inet f2b-table)$")
+KNOWN_FIREWALL_RULE = re.compile(
+    r" -j (ufw6?-|ts-|DOCKER|f2b-)"
+    r"|^-A FORWARD (-i|-o) (docker0|docker_gwbridge|br-[0-9a-f]{12}) "
+    r"|^-A DOCKER-USER .*--comment \"?fleet\"?( |$)"
+    r"|^-A DOCKER-USER -j RETURN$"
+)
+EXAMINED_CHAINS = ("INPUT", "FORWARD", "OUTPUT", "DOCKER-USER")
+UFW_POLICIES = {"DROP": "deny", "ACCEPT": "allow", "REJECT": "reject"}
+UFW_RULE_FILES = [
+    "before.init", "before.rules", "before6.rules", "after.init", "after.rules", "after6.rules",
+]
+
+TIME_SYNC_UNITS = [
+    "systemd-timesyncd.service", "chrony.service", "chronyd.service", "ntpsec.service", "ntp.service",
+]
+AUTOMATIC_UPDATE_UNITS = ["unattended-upgrades.service", "apt-daily.timer", "apt-daily-upgrade.timer"]
+
+
+class Unknown(Exception):
+    """A check could not find out what it should. Never report such a check as if it had."""
+
+    def __init__(self, reason, detail=None):
+        super().__init__(reason)
+        self.reason = reason
+        self.detail = detail
+
+
+class Partial:
+    """A value with parts missing, and which parts."""
+
+    def __init__(self, value, problems):
+        self.value = value
+        self.problems = problems
+
+
+# --- Hiding secrets
+
+SENSITIVE_NAME = (
+    r"(?:pass|pwd|secret|token|credential|authorization|api[_-]?key|access[_-]?key|private[_-]?key|auth[_-]?key)"
+)
+VALUE = r"(?:\"[^\"]*\"?|'[^']*'?|[^\s,;&]+)"
+SECRET_PATTERNS = [
+    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*", re.DOTALL), HIDDEN),
+    (re.compile(r"\b(Bearer|Basic)\s+[^\s\"']+", re.IGNORECASE), r"\1 " + HIDDEN),
+    (re.compile(r"(\w+://)[^/\s@]+@"), r"\1" + HIDDEN + "@"),
+    # --password value, --password=value
+    (re.compile(r"((?<!\S)--?[\w.-]*" + SENSITIVE_NAME + r"[\w.-]*(?:\s+|=))" + VALUE, re.IGNORECASE), r"\1" + HIDDEN),
+    # PASSWORD=value, "X-Api-Key: value". The sudoers tags PASSWD: and NOPASSWD: are not names of secrets.
+    (re.compile(r"((?<![\w.-])(?!(?:NO)?PASSWD\s*:)[\w.-]*(?i:" + SENSITIVE_NAME + r")[\w.-]*[\"']?\s*[:=]\s*)(?!\[hidden\]|Bearer |Basic )" + VALUE), r"\1" + HIDDEN),
+    (re.compile(r"((?<![\w.-])[\w.-]*key\s*=\s*)" + VALUE, re.IGNORECASE), r"\1" + HIDDEN),
+    # curl -u user:password
+    (re.compile(r"((?<!\S)-u\s*[^\s:]+:)[^\s:]+"), r"\1" + HIDDEN),
+    (re.compile(r"\b(?:gh[pousr]_|github_pat_|glpat-|sk-|[prs]k_(?:live|test)_|xox[a-z]-|tskey-|AKIA|dop_v1_|hvs\.|eyJ)[\w.=-]{8,}"), HIDDEN),
+]
+PASSWORD_AFTER_P = re.compile(r"((?:mysql|mariadb|sshpass).*?(?<!\S)-p)\s?[^\s]+")
+LONG_WORD = re.compile(r"(?<![\w+=-])[\w+=-]{20,}")
+
+
+def hide_random_word(match):
+    word = match.group(0)
+    is_hexadecimal = re.fullmatch(r"[0-9a-fA-F-]{32,}", word)
+    is_mixed = re.search(r"[a-z]", word) and re.search(r"[A-Z]", word) and re.search(r"\d", word)
+    return HIDDEN if is_hexadecimal or is_mixed else word
+
+
+def hide_secrets(text):
+    """Hides what looks like a secret. A guess: a secret that looks like an ordinary word stays visible."""
+    for pattern, replacement in SECRET_PATTERNS:
+        text = pattern.sub(replacement, text)
+    text = PASSWORD_AFTER_P.sub(r"\1" + HIDDEN, text)
+    return LONG_WORD.sub(hide_random_word, text)
+
+
+# --- Reading files and running commands
+
+
+def read_file(path):
+    # A user can put a pipe or a device in their home folder, and reading that as root would wait forever.
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC | os.O_NOCTTY)
+    except OSError as error:
+        raise Unknown(UNREADABLE, f"{path}: {error.strerror}") from None
+    with os.fdopen(descriptor, "rb") as file:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise Unknown(UNREADABLE, f"{path}: not a regular file")
+        content = file.read(MAXIMUM_FILE_BYTES + 1)
+    if len(content) > MAXIMUM_FILE_BYTES:
+        raise Unknown(UNREADABLE, f"{path}: larger than {MAXIMUM_FILE_BYTES} bytes")
+    return content
+
+
+def read_text(path):
+    return read_file(path).decode("utf-8", "replace")
+
+
+def run_command(arguments, accepted_codes=(0,)):
+    try:
+        result = subprocess.run(
+            arguments, stdin=subprocess.DEVNULL, capture_output=True, timeout=COMMAND_TIMEOUT_SECONDS,
+            env=COMMAND_ENVIRONMENT, cwd="/", check=False,
+        )
+    except FileNotFoundError:
+        raise Unknown(NOT_INSTALLED, f"{arguments[0]} not found") from None
+    except subprocess.TimeoutExpired:
+        raise Unknown(TIMED_OUT, f"{arguments[0]} took over {COMMAND_TIMEOUT_SECONDS} seconds") from None
+    if result.returncode not in accepted_codes:
+        message = " ".join(result.stderr.decode("utf-8", "replace").split())
+        raise Unknown(COMMAND_FAILED, f"{arguments[0]} ended with code {result.returncode}: {message}")
+    return result.stdout.decode("utf-8", "replace")
+
+
+@functools.cache
+def read_units(*units):
+    """State of each unit from one systemctl call. A unit that does not exist is None."""
+    properties = "LoadState,ActiveState,UnitFileState"
+    output = run_command(["systemctl", "show", f"--property={properties}", "--", *units])
+    return dict(zip(units, parse_units(output), strict=True))
+
+
+def parse_units(output):
+    states = []
+    for block in output.strip().split("\n\n"):
+        values = dict(line.split("=", 1) for line in block.splitlines())
+        if values["LoadState"] == "not-found":
+            states.append(None)
+            continue
+        states.append({
+            "running": values["ActiveState"] in ("active", "reloading"),
+            "starts_at_boot": values["UnitFileState"] == "enabled",
+            "active_state": values["ActiveState"],
+            "enabled_state": values["UnitFileState"] or None,
+        })
+    return states
+
+
+def read_unit(unit):
+    state = read_units(unit)[unit]
+    if state is None:
+        raise Unknown(NOT_INSTALLED)
+    return state
+
+
+# --- System and network
+
+
+def read_hostname():
+    return {"running": os.uname().nodename, "configured": read_text("/etc/hostname").strip()}
+
+
+def classify_address(text, interface=None):
+    address = ipaddress.ip_address(text.split("%")[0])
+    if address.version == 6 and address.ipv4_mapped:
+        address = address.ipv4_mapped
+    if address.is_unspecified:
+        return "any"
+    if address.is_loopback:
+        return "loopback"
+    if address.is_link_local:
+        return "link_local"
+    if address in TAILNET_IPV6:
+        return "tailnet"
+    # Providers also use this range for their own customers, so the address alone proves nothing.
+    if address in TAILNET_IPV4:
+        return "tailnet" if interface == TAILNET_INTERFACE else "private"
+    if any(address in network for network in PRIVATE_NETWORKS):
+        return "docker" if interface and DOCKER_INTERFACE.match(interface) else "private"
+    return "public" if address.is_global else "reserved"
+
+
+def parse_addresses(output):
+    addresses = []
+    for interface in json.loads(output):
+        for entry in interface.get("addr_info", []):
+            if "local" not in entry:
+                continue
+            addresses.append({
+                "interface": interface["ifname"],
+                "family": "ipv6" if entry["family"] == "inet6" else "ipv4",
+                "address": entry["local"],
+                "prefix_length": entry["prefixlen"],
+                "scope": classify_address(entry["local"], interface["ifname"]),
+                "temporary": bool(entry.get("temporary", False)),
+            })
+    return addresses
+
+
+@functools.cache
+def read_all_addresses():
+    return parse_addresses(run_command(["ip", "-json", "address", "show"]))
+
+
+def select_reported_addresses(addresses):
+    return sorted(
+        (
+            {name: value for name, value in address.items() if name != "temporary"}
+            for address in addresses
+            if address["scope"] not in ("loopback", "link_local", "docker") and not address["temporary"]
+        ),
+        key=lambda address: (address["interface"], address["family"], address["address"]),
+    )
+
+
+def read_addresses():
+    return select_reported_addresses(read_all_addresses())
+
+
+# --- Listening programs
+
+
+def split_socket_address(text):
+    """Splits "127.0.0.53%lo:53" and "[fe80::1]%eth0:546" into address, interface and port."""
+    host, _, port = text.rpartition(":")
+    host, _, interface = host.replace("[", "").replace("]", "").partition("%")
+    return host, interface or None, int(port)
+
+
+def parse_listening(output):
+    sockets = []
+    for line in output.splitlines():
+        fields = line.split(None, 6)
+        if len(fields) < 6:
+            continue
+        address, interface, port = split_socket_address(fields[4])
+        processes = re.findall(r'\("(.*?)",pid=(\d+),fd=\d+\)', fields[6]) if len(fields) > 6 else []
+        sockets.append({
+            "protocol": fields[0],
+            "address": address,
+            "interface": interface,
+            "port": port,
+            "processes": sorted({(name, int(process_id)) for name, process_id in processes}),
+        })
+    return sockets
+
+
+def name_owning_unit(cgroup_text, container_names):
+    """The systemd unit of a process, without the numbers that change at every login or container start."""
+    path = cgroup_text.strip().splitlines()[-1].split(":", 2)[2]
+    container = re.search(r"docker[-/]([0-9a-f]{64})", path)
+    if container:
+        return "container " + container_names.get(container.group(1), "(name unknown)")
+    if re.search(r"/session-[^/]+\.scope", path):
+        return "login session"
+    units = re.findall(r"[^/]+\.(?:service|scope|socket)", path)
+    return units[-1] if units else None
+
+
+def describe_process(name, process_id, container_names):
+    folder = f"/proc/{process_id}"
+    description = {"program": name, "executable": None, "user": None, "unit": None}
+    try:
+        user_id = os.stat(folder).st_uid
+        description["user"] = find_user_name(user_id)
+        with open(f"{folder}/cgroup", encoding="utf-8") as file:
+            description["unit"] = name_owning_unit(file.read(), container_names)
+        description["executable"] = os.readlink(f"{folder}/exe").removesuffix(" (deleted)")
+    except OSError:
+        pass  # The process ended meanwhile. Its name and port are still worth reporting.
+    return description
+
+
+def find_user_name(user_id):
+    for account in read_accounts():
+        if account["user_id"] == user_id:
+            return account["name"]
+    return str(user_id)
+
+
+@functools.cache
+def read_listening_sockets():
+    return parse_listening(run_command(["ss", "-H", "-l", "-n", "-p", "-t", "-u"]))
+
+
+def read_container_names():
+    try:
+        return {container["Id"]: name_container(container) for container in read_containers()}
+    except Unknown:
+        return {}
+
+
+def describe_sockets(sockets):
+    interfaces = {address["address"]: address["interface"] for address in read_all_addresses()}
+    container_names = read_container_names()
+    described = {}
+    for entry in sockets:
+        key = (entry["protocol"], entry["port"], entry["address"], entry["interface"] or "")
+        interface = entry["interface"] or interfaces.get(entry["address"])
+        result = described.setdefault(key, {
+            "protocol": entry["protocol"],
+            "address": entry["address"],
+            "interface": entry["interface"],
+            "port": entry["port"],
+            "scope": "any" if entry["address"] == "*" else classify_address(entry["address"], interface),
+            "processes": [],
+        })
+        for name, process_id in entry["processes"]:
+            process = describe_process(name, process_id, container_names)
+            if process not in result["processes"]:
+                result["processes"].append(process)
+    for result in described.values():
+        result["processes"].sort(key=json.dumps)
+    return [described[key] for key in sorted(described)]
+
+
+def read_listening():
+    return describe_sockets(read_listening_sockets())
+
+
+# --- Containers
+
+
+class DockerConnection(http.client.HTTPConnection):
+    def __init__(self):
+        super().__init__("localhost", timeout=COMMAND_TIMEOUT_SECONDS)
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(DOCKER_SOCKET)
+
+
+def ask_docker(path):
+    # docker.socket would start a stopped Docker, so ask only when it runs already.
+    if not read_unit("docker.service")["running"]:
+        raise Unknown(NOT_RUNNING)
+    connection = DockerConnection()
+    try:
+        connection.request("GET", path)
+        response = connection.getresponse()
+        return response.status, json.loads(response.read())
+    except OSError as error:
+        raise Unknown(COMMAND_FAILED, f"Docker did not answer: {error}") from None
+    finally:
+        connection.close()
+
+
+@functools.cache
+def read_containers():
+    status, containers = ask_docker("/containers/json")
+    if status != http.HTTPStatus.OK:
+        raise Unknown(COMMAND_FAILED, f"Docker answered {status}")
+    return containers
+
+
+def name_container(container):
+    # The names of Swarm tasks change with every deployment. The service name does not.
+    service = container.get("Labels", {}).get("com.docker.swarm.service.name")
+    return service or container["Names"][0].lstrip("/")
+
+
+def list_container_ports(containers):
+    ports = []
+    for container in containers:
+        for port in container.get("Ports") or []:
+            if "PublicPort" in port:
+                ports.append({
+                    "container": name_container(container),
+                    "image": container["Image"],
+                    "protocol": port["Type"],
+                    "address": port["IP"],
+                    "port": port["PublicPort"],
+                    "container_port": port["PrivatePort"],
+                    "scope": classify_address(port["IP"]),
+                })
+    return sorted(ports, key=lambda port: (port["port"], port["protocol"], port["address"], port["container"]))
+
+
+def list_service_ports(services):
+    ports = [
+        {
+            "service": service["Spec"]["Name"],
+            "protocol": port["Protocol"],
+            "port": port["PublishedPort"],
+            "container_port": port["TargetPort"],
+            "mode": port["PublishMode"],
+        }
+        for service in services
+        for port in service.get("Endpoint", {}).get("Ports") or []
+        if "PublishedPort" in port
+    ]
+    return sorted(ports, key=lambda port: (port["port"], port["protocol"], port["service"]))
+
+
+def read_container_ports():
+    containers = list_container_ports(read_containers())
+    # Ports that Swarm publishes for a whole service do not show on its containers.
+    status, services = ask_docker("/services")
+    if status == http.HTTPStatus.SERVICE_UNAVAILABLE:
+        services = []  # Not a Swarm manager.
+    elif status != http.HTTPStatus.OK:
+        return Partial(
+            {"containers": containers, "services": []}, [f"Swarm services: Docker answered {status}"]
+        )
+    return {"containers": containers, "services": list_service_ports(services)}
+
+
+# --- SSH
+
+
+def parse_ssh_settings(output):
+    settings = {name: [] if name in SSH_LIST_SETTINGS else None for name in SSH_SETTINGS}
+    for line in output.splitlines():
+        name, _, value = line.partition(" ")
+        if name == "port":
+            settings[name].append(int(value))
+        elif name in SSH_LIST_SETTINGS:
+            settings[name].extend(value.split())
+        elif name in settings:
+            settings[name] = value
+    return settings
+
+
+@functools.cache
+def read_ssh_settings():
+    return parse_ssh_settings(run_command(["sshd", "-T"]))
+
+
+def read_ssh_units():
+    states = read_units("ssh.service", "ssh.socket")
+    if not any(states.values()):
+        raise Unknown(NOT_INSTALLED)
+    return {"service": states["ssh.service"], "socket": states["ssh.socket"]}
+
+
+def read_ssh_listening():
+    """Sockets held by sshd, or by systemd on its behalf."""
+    output = run_command(["systemctl", "show", "--property=Listen", "--value", "ssh.socket"])
+    socket_ports = {int(port) for port in re.findall(r":(\d+) \(Stream\)", output)}
+    return describe_sockets([
+        entry for entry in read_listening_sockets()
+        if any(
+            name.startswith("sshd") or (process_id == 1 and entry["port"] in socket_ports)
+            for name, process_id in entry["processes"]
+        )
+    ])
+
+
+def find_match_blocks(path, blocks, problems, current=None, depth=0):
+    if depth > MAXIMUM_INCLUDE_DEPTH:
+        problems.append(f"{path}: too many nested files")
+        return
+    try:
+        lines = read_text(path).splitlines()
+    except Unknown as failure:
+        problems.append(failure.detail)
+        return
+    for line in lines:
+        name, _, value = re.sub(r"^\s*(\w+)\s*=?\s*", r"\1 ", line).partition(" ")
+        value = value.strip()
+        if name.lower() == "match":
+            current = {"file": path, "condition": hide_secrets(value), "settings": []}
+            blocks.append(current)
+        elif name.lower() == "include":
+            for pattern in value.replace('"', "").split():
+                for included in sorted(glob.glob(os.path.join("/etc/ssh", pattern))):
+                    find_match_blocks(included, blocks, problems, current, depth + 1)
+        elif current is not None and re.match(r"\w", name):
+            current["settings"].append(hide_secrets(f"{name} {value}"))
+
+
+def read_ssh_match_blocks():
+    """sshd -T leaves out settings that apply only to some users or addresses."""
+    if not os.path.exists("/etc/ssh/sshd_config"):
+        raise Unknown(NOT_INSTALLED)
+    blocks, problems = [], []
+    find_match_blocks("/etc/ssh/sshd_config", blocks, problems)
+    return Partial(blocks, problems) if problems else blocks
+
+
+KEY_LINE = re.compile(
+    r"(?:(?P<options>(?:[^\s\"]|\"(?:\\.|[^\"\\])*\")+)\s+)?"
+    r"(?P<type>(?:ssh|ecdsa|sk)-[\w@.-]+)\s+(?P<key>[A-Za-z0-9+/]+=*)(?:\s+(?P<comment>.*))?"
+)
+
+
+def describe_key_options(text):
+    options = re.findall(r"(?:[^,\"]|\"(?:\\.|[^\"\\])*\")+", text or "")
+    return [
+        re.sub(r"(=\"?\w+=).*", r"\1" + HIDDEN, option)
+        if option.lower().startswith("environment=") else hide_secrets(option)
+        for option in options
+    ]
+
+
+def parse_authorized_keys(text):
+    """Returns the keys, and the numbers of lines that are not keys. Those lines are never repeated."""
+    keys, invalid_lines = [], []
+    for number, line in enumerate(text.splitlines(), start=1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        match = KEY_LINE.fullmatch(line)
+        try:
+            blob = base64.b64decode(match["key"], validate=True) if match else b""
+        except binascii.Error:
+            blob = b""
+        # A public key starts with its own type, which tells it apart from any other base64 text.
+        if not match or not blob[4:].startswith(match["type"].encode()):
+            invalid_lines.append(number)
+            continue
+        fingerprint = base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
+        keys.append({
+            "type": match["type"],
+            "fingerprint": f"SHA256:{fingerprint}",
+            "comment": hide_secrets(match["comment"] or ""),
+            "options": describe_key_options(match["options"]),
+        })
+    return keys, invalid_lines
+
+
+def list_key_files(patterns, account):
+    paths = []
+    for pattern in patterns:
+        if pattern.lower() == "none":
+            continue
+        values = {"%": "%", "h": account["home"], "u": account["name"], "U": str(account["user_id"])}
+        path = re.sub(r"%([%huU])", lambda match: values[match.group(1)], pattern)
+        path = os.path.normpath(os.path.join(account["home"], path))
+        if path not in paths:
+            paths.append(path)
+    return paths
+
+
+def read_authorized_keys():
+    problems = []
+    try:
+        patterns = read_ssh_settings()["authorizedkeysfile"]
+    except Unknown:
+        patterns = []
+        problems.append("Only the default places were searched, because the SSH settings are unknown")
+    files = []
+    for account in read_accounts():
+        for path in list_key_files(patterns + DEFAULT_KEY_FILES, account):
+            if not os.path.lexists(path):
+                continue
+            try:
+                keys, invalid_lines = parse_authorized_keys(read_text(path))
+            except Unknown as failure:
+                problems.append(failure.detail)
+                continue
+            files.append({"user": account["name"], "path": path, "keys": keys, "invalid_lines": invalid_lines})
+    return Partial(files, problems) if problems else files
+
+
+# --- Firewall
+
+
+def parse_iptables_save(output):
+    """Policies and rules of the filter table."""
+    policies, rules, table = {}, [], None
+    for line in output.splitlines():
+        if line.startswith("*"):
+            table = line[1:].strip()
+        elif table != "filter":
+            continue
+        elif line.startswith(":"):
+            chain, policy = line[1:].split()[:2]
+            policies[chain] = policy
+        elif line.startswith("-A "):
+            rules.append(line.strip())
+    return policies, rules
+
+
+@functools.cache
+def read_loaded_filter(family):
+    # iptables-save only reads. "iptables -S" can create the tables it is asked about, and "ufw status"
+    # writes and waits for UFW's lock file.
+    return parse_iptables_save(run_command(["iptables-save" if family == "ipv4" else "ip6tables-save"]))
+
+
+def describe_loaded_ufw(family, policies, rules):
+    prefix = "ufw" if family == "ipv4" else "ufw6"
+    return {
+        "active": f"-A INPUT -j {prefix}-before-input" in rules,
+        "policies": {chain.lower(): policies.get(chain) for chain in ("INPUT", "FORWARD", "OUTPUT")},
+        "rules": [rule for rule in rules if re.match(rf"-A {prefix}-user-(input|output|forward) ", rule)],
+    }
+
+
+def require_ufw():
+    if not os.path.exists("/etc/ufw/ufw.conf"):
+        raise Unknown(NOT_INSTALLED)
+
+
+def read_ufw_loaded():
+    require_ufw()
+    return {family: describe_loaded_ufw(family, *read_loaded_filter(family)) for family in ("ipv4", "ipv6")}
+
+
+def parse_shell_settings(text):
+    settings = {}
+    for line in text.splitlines():
+        words = shlex.split(line, comments=True)
+        if len(words) == 1 and "=" in words[0]:
+            name, value = words[0].split("=", 1)
+            settings[name] = value
+    return settings
+
+
+def describe_ufw_settings(main_settings, default_settings, service):
+    return {
+        "starts_at_boot": main_settings.get("ENABLED", "").lower() == "yes" and service["starts_at_boot"],
+        "logging": main_settings.get("LOGLEVEL"),
+        "ipv6": default_settings.get("IPV6", "").lower() == "yes",
+        "default_policies": {
+            direction: UFW_POLICIES.get(default_settings.get(f"DEFAULT_{chain}_POLICY", ""))
+            for direction, chain in (("incoming", "INPUT"), ("outgoing", "OUTPUT"), ("routed", "FORWARD"))
+        },
+    }
+
+
+def read_ufw_settings():
+    require_ufw()
+    return describe_ufw_settings(
+        parse_shell_settings(read_text("/etc/ufw/ufw.conf")),
+        parse_shell_settings(read_text("/etc/default/ufw")),
+        read_unit("ufw.service"),
+    )
+
+
+def parse_ufw_rules(text, family):
+    """Reads the "### tuple ###" lines, which is also where "ufw status" gets its rules."""
+    rules = []
+    for line in text.splitlines():
+        if not line.startswith("### tuple ### "):
+            continue
+        line, _, comment = line.removeprefix("### tuple ### ").partition(" comment=")
+        fields = line.split()
+        action, protocol, to_port, to_address, from_port, from_address = fields[:6]
+        applications = [name.replace("%20", " ") if name != "-" else None for name in fields[6:8]]
+        if len(fields) < 8:
+            applications = [None, None]
+        route = fields[-1] if len(fields) in (7, 9) else "in"
+        interfaces = dict(part.split("_", 1) for part in route.split("!") if "_" in part)
+        routed = action.startswith("route:")
+        action, _, log = action.removeprefix("route:").partition("_")
+        rules.append({
+            "family": family,
+            "action": action,
+            "direction": "routed" if routed else route.split("_")[0],
+            "protocol": protocol,
+            "to_address": to_address,
+            "to_port": to_port,
+            "to_application": applications[0],
+            "from_address": from_address,
+            "from_port": from_port,
+            "from_application": applications[1],
+            "interface_in": interfaces.get("in"),
+            "interface_out": interfaces.get("out"),
+            "log": log or None,
+            "comment": hide_secrets(bytes.fromhex(comment).decode("utf-8", "replace")),
+        })
+    return rules
+
+
+def read_ufw_rules():
+    require_ufw()
+    checksums = {}
+    for name in UFW_RULE_FILES:
+        path = f"/etc/ufw/{name}"
+        checksums[name] = hashlib.sha256(read_file(path)).hexdigest() if os.path.exists(path) else None
+    return {
+        "rules": parse_ufw_rules(read_text("/etc/ufw/user.rules"), "ipv4")
+        + parse_ufw_rules(read_text("/etc/ufw/user6.rules"), "ipv6"),
+        "other_files_sha256": checksums,
+    }
+
+
+def select_docker_rules(rules):
+    return [rule for rule in rules if rule.startswith("-A DOCKER-USER ")]
+
+
+def describe_docker_rules(file_text, loaded_rules):
+    in_file = select_docker_rules(parse_iptables_save(file_text)[1])
+    loaded = select_docker_rules(loaded_rules)
+    return {
+        "in_file": in_file,
+        "loaded": loaded,
+        # False until Docker runs, because Docker is what sends traffic through this chain.
+        "used_by_docker": "-A FORWARD -j DOCKER-USER" in loaded_rules,
+    }
+
+
+def read_docker_rules():
+    require_ufw()
+    return {
+        family: describe_docker_rules(read_text(f"/etc/ufw/{name}"), read_loaded_filter(family)[1])
+        for family, name in (("ipv4", "after.rules"), ("ipv6", "after6.rules"))
+    }
+
+
+def select_foreign_rules(rules):
+    return [
+        rule for rule in rules
+        if rule.split()[1] in EXAMINED_CHAINS and not KNOWN_FIREWALL_RULE.search(rule)
+    ]
+
+
+def list_foreign_tables(output):
+    tables = [line.removeprefix("table ").strip() for line in output.splitlines() if line.startswith("table ")]
+    return [table for table in tables if not KNOWN_NFTABLES_TABLES.match(table)]
+
+
+def list_legacy_tables(version_text):
+    """Rules of the older iptables program work beside the current one, which does not show them."""
+    if "(nf_tables)" not in version_text:
+        return []
+    names = {"ipv4": "/proc/net/ip_tables_names", "ipv6": "/proc/net/ip6_tables_names"}
+    return [
+        f"{family} {table}"
+        for family, path in names.items() if os.path.exists(path)
+        for table in read_text(path).split()
+    ]
+
+
+def read_other_firewalls():
+    problems = []
+    result = {"services": [], "nftables_tables": [], "legacy_iptables_tables": [], "rules": {}}
+    states = read_units(*(f"{service}.service" for service in OTHER_FIREWALL_SERVICES))
+    result["services"] = [
+        {"unit": unit, **state} for unit, state in states.items()
+        if state and (state["running"] or state["starts_at_boot"])
+    ]
+    try:
+        result["nftables_tables"] = list_foreign_tables(run_command(["nft", "list", "tables"]))
+    except Unknown as failure:
+        problems.append(f"nftables tables: {failure.detail}")
+    try:
+        result["legacy_iptables_tables"] = list_legacy_tables(run_command(["iptables", "--version"]))
+    except Unknown as failure:
+        problems.append(f"legacy iptables tables: {failure.detail}")
+    for family in ("ipv4", "ipv6"):
+        try:
+            result["rules"][family] = [hide_secrets(rule) for rule in select_foreign_rules(read_loaded_filter(family)[1])]
+        except Unknown as failure:
+            problems.append(f"{family} rules: {failure.detail}")
+    return Partial(result, problems) if problems else result
+
+
+# --- Accounts
+
+
+def parse_accounts(text):
+    accounts = []
+    for line in text.splitlines():
+        fields = line.split(":")
+        if len(fields) == 7:
+            accounts.append({
+                "name": fields[0], "user_id": int(fields[2]), "group_id": int(fields[3]),
+                "home": fields[5], "shell": fields[6] or "/bin/sh",
+            })
+    return accounts
+
+
+@functools.cache
+def read_accounts():
+    # Read as a file, because asking the system could reach a directory server over the network.
+    return parse_accounts(read_text("/etc/passwd"))
+
+
+def parse_password_states(text):
+    states = {}
+    for line in text.splitlines():
+        name, password = line.split(":")[:2]
+        states[name] = "empty" if password == "" else "locked" if password[0] in "!*" else "set"
+    return states
+
+
+def read_login_users():
+    passwords = parse_password_states(read_text("/etc/shadow"))
+    users = [
+        {**account, "password": passwords.get(account["name"], "missing")}
+        for account in read_accounts()
+        if os.path.basename(account["shell"]) not in NO_LOGIN_SHELLS
+    ]
+    source_line = re.search(r"^passwd:([^#\n]*)", read_text("/etc/nsswitch.conf"), re.MULTILINE)
+    sources = set(re.sub(r"\[.*?\]", "", source_line.group(1)).split()) if source_line else set()
+    if sources - LOCAL_ACCOUNT_SOURCES:
+        others = ", ".join(sorted(sources - LOCAL_ACCOUNT_SOURCES))
+        return Partial(users, [f"Accounts from other sources are not listed: {others}"])
+    return users
+
+
+def list_admin_groups(group_text, accounts):
+    groups = {}
+    for line in group_text.splitlines():
+        fields = line.split(":")
+        if len(fields) == 4 and fields[0] in ADMIN_GROUPS:
+            members = {name for name in fields[3].split(",") if name}
+            members.update(account["name"] for account in accounts if account["group_id"] == int(fields[2]))
+            groups[fields[0]] = sorted(members)
+    return groups
+
+
+def read_admin_groups():
+    return list_admin_groups(read_text("/etc/group"), read_accounts())
+
+
+def parse_sudo_rules(text):
+    """Returns the rules, and the files and folders that the text includes."""
+    rules, includes = [], []
+    for line in text.replace("\\\n", " ").splitlines():
+        line = " ".join(line.split())
+        include = re.match(r"[@#](include|includedir) (.+)", line)
+        if include:
+            includes.append((include.group(1), include.group(2).strip('"')))
+            continue
+        # "#1000" is a user number, not a comment.
+        line = re.sub(r"(^|\s)#(?!\d).*", "", line).strip()
+        without_password = bool(re.search(r"\bNOPASSWD\b|!\s*authenticate\b", line))
+        if line and (without_password or not line.startswith("Defaults")):
+            rules.append({"text": hide_secrets(line), "without_password": without_password})
+    return rules, includes
+
+
+def list_included_files(kind, path):
+    path = os.path.join("/etc", path)
+    if kind == "include":
+        return [path]
+    try:
+        names = sorted(os.listdir(path))
+    except OSError as error:
+        raise Unknown(UNREADABLE, f"{path}: {error.strerror}") from None
+    # sudo skips these names too.
+    return [os.path.join(path, name) for name in names if "." not in name and not name.endswith("~")]
+
+
+def read_sudo_rules():
+    if not os.path.exists("/etc/sudoers"):
+        raise Unknown(NOT_INSTALLED)
+    # sudo-rs prefers its own file when there is one. Both are read, because either program may be installed.
+    waiting = [path for path in ("/etc/sudoers", "/etc/sudoers-rs") if os.path.exists(path)]
+    rules, problems, seen = [], [], set()
+    while waiting:
+        path = waiting.pop(0)
+        if path in seen or os.path.isdir(path):
+            continue
+        seen.add(path)
+        try:
+            found, includes = parse_sudo_rules(read_text(path))
+        except Unknown as failure:
+            problems.append(failure.detail)
+            continue
+        rules.extend({"file": path, **rule} for rule in found)
+        for kind, included in includes:
+            try:
+                waiting.extend(list_included_files(kind, included))
+            except Unknown as failure:
+                problems.append(failure.detail)
+    return Partial(rules, problems) if problems else rules
+
+
+# --- Tailscale
+
+
+def describe_tailscale(status):
+    this_machine = status.get("Self") or {}
+    addresses = {"ipv4": None, "ipv6": None}
+    for address in this_machine.get("TailscaleIPs") or []:
+        addresses[f"ipv{ipaddress.ip_address(address).version}"] = address
+    return {
+        "connected": status["BackendState"] == "Running" and bool(this_machine.get("Online")),
+        "state": status["BackendState"],
+        "tags": sorted(this_machine.get("Tags") or []),
+        # Tailscale leaves this out for a key that never expires.
+        "key_expires_at": this_machine.get("KeyExpiry"),
+        "addresses": addresses,
+    }
+
+
+def ask_tailscale(arguments):
+    if not read_unit("tailscaled.service")["running"]:
+        raise Unknown(NOT_RUNNING)
+    return json.loads(run_command(["tailscale", *arguments], accepted_codes=(0, 1)))
+
+
+def read_tailscale_connection():
+    return describe_tailscale(ask_tailscale(["status", "--json", "--peers=false"]))
+
+
+def read_tailscale_ssh():
+    # The rest of these preferences holds the machine's keys. Only this one value is used.
+    return {"on": ask_tailscale(["debug", "prefs"])["RunSSH"] is True}
+
+
+# --- Services
+
+
+def read_automatic_updates():
+    states = read_units(*AUTOMATIC_UPDATE_UNITS)
+    if states["unattended-upgrades.service"] is None:
+        raise Unknown(NOT_INSTALLED)
+    interval = run_command(
+        ["apt-config", "dump", "--format", "%v%n", "APT::Periodic::Unattended-Upgrade"]
+    ).strip()
+    return {"turned_on": interval not in ("", "0"), "units": states}
+
+
+def read_time_sync():
+    units = {unit: state for unit, state in read_units(*TIME_SYNC_UNITS).items() if state}
+    if not units:
+        raise Unknown(NOT_INSTALLED)
+    unit = max(units, key=lambda name: (units[name]["running"], units[name]["starts_at_boot"]))
+    return {"unit": unit, **units[unit]}
+
+
+def read_clock():
+    answer = run_command(["timedatectl", "show", "--property=NTPSynchronized", "--value"]).strip()
+    if answer not in ("yes", "no"):
+        raise Unknown(UNEXPECTED_OUTPUT)
+    return {"synchronized": answer == "yes"}
+
+
+def read_journal_storage():
+    machine_id = read_text("/etc/machine-id").strip()
+    on_disk = os.path.exists(f"/var/log/journal/{machine_id}/system.journal")
+    in_memory = os.path.exists(f"/run/log/journal/{machine_id}/system.journal")
+    if not on_disk and not in_memory:
+        raise Unknown(NOT_RUNNING, "no system journal found")
+    # An old journal can stay on disk after storage was changed to memory.
+    return {"persistent": on_disk and not in_memory}
+
+
+# --- Recovery
+
+
+def describe_recovery_tool(path):
+    if not os.path.lexists(path):
+        return {"present": False}
+    content = read_file(path)
+    details = os.stat(path)
+    return {
+        "present": True,
+        "sha256": hashlib.sha256(content).hexdigest(),
+        "owner": find_user_name(details.st_uid),
+        "mode": f"{stat.S_IMODE(details.st_mode):04o}",
+    }
+
+
+# --- Putting it together
+
+SECTIONS = {
+    "system": {"hostname": read_hostname},
+    "network": {"addresses": read_addresses},
+    "ssh": {
+        "settings": read_ssh_settings,
+        "match_blocks": read_ssh_match_blocks,
+        "units": read_ssh_units,
+        "listening": read_ssh_listening,
+        "authorized_keys": read_authorized_keys,
+    },
+    "firewall": {
+        "ufw_loaded": read_ufw_loaded,
+        "ufw_settings": read_ufw_settings,
+        "ufw_rules": read_ufw_rules,
+        "docker_rules": read_docker_rules,
+        "other_firewalls": read_other_firewalls,
+    },
+    "exposure": {"listening": read_listening, "container_ports": read_container_ports},
+    "accounts": {
+        "login_users": read_login_users,
+        "admin_groups": read_admin_groups,
+        "sudo_rules": read_sudo_rules,
+    },
+    "tailscale": {
+        "service": functools.partial(read_unit, "tailscaled.service"),
+        "connection": read_tailscale_connection,
+        "ssh": read_tailscale_ssh,
+    },
+    "services": {
+        "fail2ban": functools.partial(read_unit, "fail2ban.service"),
+        "docker": functools.partial(read_unit, "docker.service"),
+        "automatic_updates": read_automatic_updates,
+        "time_sync": read_time_sync,
+        "clock": read_clock,
+        "journal_storage": read_journal_storage,
+        "pulse_agent": functools.partial(read_unit, "pulse-agent.service"),
+        "vlagent": functools.partial(read_unit, "vlagent.service"),
+        "journal_upload": functools.partial(read_unit, "systemd-journal-upload.service"),
+    },
+    "recovery": {
+        "fleet_restore_ssh": functools.partial(describe_recovery_tool, "/usr/local/sbin/fleet-restore-ssh"),
+        "fleet_rollback": functools.partial(describe_recovery_tool, "/usr/local/sbin/fleet-rollback"),
+    },
+}
+
+
+def run_check(check):
+    try:
+        value = check()
+    except Unknown as failure:
+        result = {"status": "unknown", "reason": failure.reason}
+        if failure.detail:
+            result["detail"] = hide_secrets(failure.detail)[:MAXIMUM_DETAIL_LENGTH]
+        return result
+    except Exception as error:  # One surprise must not cost the other checks. The message itself could hold data.
+        place = traceback.extract_tb(error.__traceback__)[-1]
+        detail = f"{type(error).__name__} in {place.name}, line {place.lineno}"
+        return {"status": "unknown", "reason": UNEXPECTED_OUTPUT, "detail": detail}
+    if isinstance(value, Partial):
+        return {"status": "partial", "value": value.value, "problems": [hide_secrets(text) for text in value.problems]}
+    return {"status": "known", "value": value}
+
+
+def run_audit(section_names):
+    started = time.monotonic()
+    generated_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    sections = {
+        name: {check_name: run_check(check) for check_name, check in SECTIONS[name].items()}
+        for name in section_names
+    }
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "script_version": SCRIPT_VERSION,
+        "generated_at": generated_at,
+        "duration_milliseconds": round((time.monotonic() - started) * 1000),
+        "sections": sections,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        prog="fleet-audit", description="Prints how this machine is set up as JSON. Changes nothing."
+    )
+    parser.add_argument("--section", choices=SECTIONS, help="report only this section")
+    parser.add_argument("--pretty", action="store_true", help="indent the output")
+    options = parser.parse_args()
+    if os.geteuid() != 0:
+        parser.error("must run as root, because most settings are hidden from other users")
+    report = run_audit([options.section] if options.section else SECTIONS)
+    print(json.dumps(report, indent=2 if options.pretty else None))
+
+
+if __name__ == "__main__":
+    main()
