@@ -61,9 +61,10 @@ readonly AUTH_KEY_PATTERN='^tskey-[A-Za-z0-9-]+$'
 readonly PUBLIC_KEY_PATTERN='^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/=]+( .*)?$'
 
 say() { printf '%s\n' "$*"; }
-step() { printf '\n== %s\n' "$*"; }
+current_step="" is_failure_explained=false
+step() { current_step=$*; printf '\n== %s\n' "$*"; }
 warn() { printf 'Warning: %s\n' "$*" >&2; }
-die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
+die() { is_failure_explained=true; printf 'Error: %s\n' "$*" >&2; exit 1; }
 matches() { [[ $1 =~ $2 ]]; }
 
 # --- Options
@@ -166,8 +167,11 @@ leave() {
   local code=$?
   close_connection
   rm -rf "$work_dir"
-  if [ "$code" -eq "$SSH_LOST" ] && [ "$run_started" = false ]; then
-    say "Error: the connection to the machine was lost. Run the same command again" >&2
+  # A command that failed ends the script through set -e, with at most its own message.
+  if [ "$code" -ne 0 ] && [ "$code" -lt 128 ] && [ "$is_failure_explained" = false ]; then
+    printf 'Error: "%s" failed with exit code %s. Fix it, then run the same command again\n' "$current_step" "$code" >&2
+  elif [ "$code" -eq "$SSH_LOST" ]; then
+    printf 'Error: the connection to the machine was lost. Run the same command again\n' >&2
   fi
   if [ "$run_started" = true ]; then
     say ""
