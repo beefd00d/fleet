@@ -560,44 +560,50 @@ finish() {
 
 # --- Main
 
-warn_about_uncommitted_changes
+main() {
+  local machine_state saved_admin
+  warn_about_uncommitted_changes
 
-step "Connecting to $target_host"
-connect
-say "Connected as $connection_user on port $connection_port"
-if [ -n "$sudo" ]; then
-  remote "$sudo true" < /dev/null || die "$connection_user needs sudo without a password. Use root instead"
-fi
-
-machine_state=$(remote_root "if [ -e $PENDING_FILE ]; then echo pending; elif [ -e $ANSWERS_FILE ]; then echo configured; else echo new; fi" < /dev/null)
-if [ "$machine_state" = pending ]; then
-  step "A setup is already running here. Reconnecting to it"
-else
-  copy_bootstrap
-  step "Checking the machine"
-  remote_root "bash $REMOTE_SCRIPTS/preflight.sh $playbook" < /dev/null > "$work_dir/suggestions" || die "the machine did not pass the checks above"
-  if [ "$machine_state" = new ]; then
-    choose_admin_keys
-    ask_questions
-    prove_key_login
-    save_answers
-  else
-    say "Using the answers saved in $ANSWERS_FILE on the machine"
+  step "Connecting to $target_host"
+  connect
+  say "Connected as $connection_user on port $connection_port"
+  if [ -n "$sudo" ]; then
+    remote "$sudo true" < /dev/null || die "$connection_user needs sudo without a password. Use root instead"
   fi
-fi
 
-saved_admin=$(remote_root "sed -n 's/^fleet_admin_user: *//p' $ANSWERS_FILE" < /dev/null | tr -d "\"' ")
-matches "$saved_admin" "$USER_PATTERN" || die "fleet_admin_user is missing in $ANSWERS_FILE on the machine"
-admin_user=$saved_admin
-remember "$(remembered tailnet_address)"
+  machine_state=$(remote_root "if [ -e $PENDING_FILE ]; then echo pending; elif [ -e $ANSWERS_FILE ]; then echo configured; else echo new; fi" < /dev/null)
+  if [ "$machine_state" = pending ]; then
+    step "A setup is already running here. Reconnecting to it"
+  else
+    copy_bootstrap
+    step "Checking the machine"
+    remote_root "bash $REMOTE_SCRIPTS/preflight.sh $playbook" < /dev/null > "$work_dir/suggestions" || die "the machine did not pass the checks above"
+    if [ "$machine_state" = new ]; then
+      choose_admin_keys
+      ask_questions
+      prove_key_login
+      save_answers
+    else
+      say "Using the answers saved in $ANSWERS_FILE on the machine"
+    fi
+  fi
 
-if [ "$machine_state" = pending ]; then
-  # Does nothing when it is running. Starts it again if it was stopped halfway.
-  remote_root "bash $REMOTE_SCRIPTS/start.sh resume" < /dev/null
-else
-  step "Starting the setup. It takes 5 to 20 minutes and continues if this connection drops"
-  printf '%s' "$auth_key" | remote_root "bash $REMOTE_SCRIPTS/start.sh $playbook $build"
-fi
-follow_run
-finish
-step "Done"
+  saved_admin=$(remote_root "sed -n 's/^fleet_admin_user: *//p' $ANSWERS_FILE" < /dev/null | tr -d "\"' ")
+  matches "$saved_admin" "$USER_PATTERN" || die "fleet_admin_user is missing in $ANSWERS_FILE on the machine"
+  admin_user=$saved_admin
+  remember "$(remembered tailnet_address)"
+
+  if [ "$machine_state" = pending ]; then
+    # Does nothing when it is running. Starts it again if it was stopped halfway.
+    remote_root "bash $REMOTE_SCRIPTS/start.sh resume" < /dev/null
+  else
+    step "Starting the setup. It takes 5 to 20 minutes and continues if this connection drops"
+    printf '%s' "$auth_key" | remote_root "bash $REMOTE_SCRIPTS/start.sh $playbook $build"
+  fi
+  follow_run
+  finish
+  step "Done"
+}
+
+# On one line and in a function, so that a git pull during a long run cannot change what bash still has to read.
+main; exit
