@@ -62,8 +62,6 @@ IPv4**. Over IPv6 it did not. A drop rule in `DOCKER-USER` for traffic arriving 
 - The rule does not cover the tailnet. Port 3000 answers any tailnet device that the Tailscale policy lets through,
   over plain HTTP.
 
-Only `bootstrap/` exists. This file covers the firewall. The roles are described in `docs/bootstrap.md`.
-
 ## Who can reach what
 
 | From | Can reach | Why |
