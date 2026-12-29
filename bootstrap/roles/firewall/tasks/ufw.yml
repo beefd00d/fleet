@@ -8,9 +8,12 @@
   ansible.builtin.fail:
     msg:
       - "Another firewall is active on this machine. Two firewalls must never run together, so nothing was changed."
-      - "{{ firewall_others.stdout_lines }}"
+      - "{{ firewall_others_found }}"
       - "Move the rules you need to UFW, turn the other firewall off, then run this again."
-  when: firewall_others.stdout_lines | length > 0
+  when: firewall_others_found | length > 0
+  vars:
+    # Over SSH the script runs in a terminal, and sudo sometimes leaves an empty line there.
+    firewall_others_found: "{{ firewall_others.stdout_lines | map('trim') | select | list }}"
 
 - name: Find the interface that leads to the internet
   ansible.builtin.command: ip -o route show default
