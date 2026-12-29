@@ -40,6 +40,7 @@
       traffic for containers on IPv4 and IPv6, now and after a restart. Without them the new panel would be public,
       and whoever opens it first becomes its admin. Run the firewall role first: --tags firewall
     quiet: true
+  ignore_errors: "{{ ansible_check_mode }}"
   vars:
     # Rules after an unconditional RETURN or ACCEPT are never reached.
     dokploy_panel_effective_rules: >-

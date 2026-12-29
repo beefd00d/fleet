@@ -1,4 +1,18 @@
 ---
+- name: Look for Docker
+  ansible.builtin.stat:
+    path: /usr/bin/docker
+  register: fleet_app_docker_program
+
+- name: Say what cannot be previewed yet
+  ansible.builtin.debug:
+    msg: "No preview: Fleet needs Docker, which this machine does not have yet"
+  when: ansible_check_mode and not fleet_app_docker_program.stat.exists
+
+- name: End the preview of this role
+  ansible.builtin.meta: end_role
+  when: ansible_check_mode and not fleet_app_docker_program.stat.exists
+
 - name: Create the folders for Fleet
   ansible.builtin.file:
     path: "{{ fleet_app_folder }}{{ item }}"

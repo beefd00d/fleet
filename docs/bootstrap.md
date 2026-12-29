@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.3.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 07:43 CST |
+| Last modified | 2026-12-29 07:46 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -130,6 +130,9 @@ dependency of `community.general` is only for inventory plugins, and would be fe
 `hosts.example.yml` shows the inventory. Read-only commands in the roles have `check_mode: false`, and steps that
 need the user or `fail2ban` ignore errors in check mode only. Without that, `--check --diff` stopped halfway, on
 new and finished machines alike. Keep it that way: the preview is step 3 of guide G22.
+
+`dokploy_panel`, `dokploy_remote` and `fleet_app` cannot be previewed before Docker is installed. They say so and end.
+Only in a preview, the panel's firewall check reports a missing firewall and continues.
 
 ## Role: base
 
