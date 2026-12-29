@@ -1,6 +1,7 @@
 ---
 - name: Prove that the admin user can log in before root is turned off
   ansible.builtin.include_tasks: admin_login.yml
+  when: not ansible_check_mode # In a preview of a new machine the user does not exist yet.
 
 - name: Install the SSH server and fail2ban
   ansible.builtin.apt:
@@ -57,9 +58,11 @@
     group: root
     mode: "0644"
   notify: Restart fail2ban
+  ignore_errors: "{{ ansible_check_mode }}" # In a preview fail2ban may not be installed yet.
 
 - name: Start fail2ban
   ansible.builtin.systemd_service:
     name: fail2ban
     enabled: true
     state: started
+  ignore_errors: "{{ ansible_check_mode }}"

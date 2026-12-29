@@ -92,6 +92,7 @@
   ansible.builtin.command: timedatectl show --property NTP --value
   register: base_time_sync
   changed_when: false
+  check_mode: false
 
 - name: Set up time sync where the image has none
   when: base_time_sync.stdout != 'yes'

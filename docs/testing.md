@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.2.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 06:40 CST |
+| Last modified | 2026-12-29 07:20 CST |
 
 ## Checking bootstrap/ without a server
 
@@ -37,6 +37,9 @@ Test on Debian 13, Ubuntu 24.04 and Ubuntu 26.04. They differ in how SSH starts,
 - **Dropped connection:** kill the local `ssh` processes during "Upgrade all packages", and separately
   `install.sh` itself. The same command attaches again.
 - **Failure:** put a wrong `fleet_timezone` in `/etc/fleet/bootstrap.yml`, run, correct it, run again.
+- **Preview:** `ansible-playbook -i hosts.yml machine.yml --check --diff` must reach the end, both on a new machine
+  and on a finished one.
+- **bash 3.2:** run `install.sh` with the bash from the `bash:3.2` image, which is what macOS has.
 - **Questions:** wrap the command in `script -qec "..." transcript` and pipe the answers in, because the console
   password is only shown on a terminal.
 

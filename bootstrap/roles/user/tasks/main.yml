@@ -23,6 +23,7 @@
   loop: "{{ fleet_admin_ssh_keys + fleet_setup_ssh_keys }}"
   loop_control:
     label: "{{ item.split(' ')[1][-12:] }}"
+  ignore_errors: "{{ ansible_check_mode }}" # In a preview of a new machine the user does not exist yet.
 
 - name: Allow sudo without a password
   ansible.builtin.template:
@@ -37,6 +38,8 @@
   ansible.builtin.command: passwd --status {{ fleet_admin_user }}
   register: user_password_status
   changed_when: false
+  check_mode: false
+  failed_when: user_password_status.rc != 0 and not ansible_check_mode
 
 # Made on the machine itself, so the password never passes through Ansible, its output or its logs.
 # printf is part of the shell, so it does not show up in the process list either.
@@ -55,7 +58,7 @@
     FLEET_ADMIN_USER: "{{ fleet_admin_user }}"
   changed_when: true
   no_log: true
-  when: user_password_status.stdout.split()[1] != 'P'
+  when: user_password_status.stdout.split()[1:2] != ['P']
   register: user_new_password
 
 - name: Say where the console password is

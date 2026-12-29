@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.2.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 06:40 CST |
+| Last modified | 2026-12-29 07:20 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -91,6 +91,7 @@ The run turns off root and passwords, which is often the login the installer cam
 4. The final check is a new login as the admin user. The installer remembers that user and the Tailscale address in
    `~/.local/state/fleet/` on the workstation, so the same `root@<ip>` command works after root is closed. From
    another workstation, add `--admin-user`.
+5. A machine that does not answer is tried for 3 minutes, because it may be in the middle of its own restart.
 
 All ports and the Tailscale address are checked against one host key name (`HostKeyAlias`). Without it, ssh asks
 about an unknown host again for port 5822.
@@ -123,6 +124,12 @@ dependency of `community.general` is only for inventory plugins, and would be fe
 - `remote/names.txt` is the spec's word list without reserved words, city names and the 7 three-letter words that
   its checksum leaves out.
 - `--update`, `--lockdown` and `--restore` do not exist yet.
+
+### From a workstation with Ansible
+
+`hosts.example.yml` shows the inventory. Read-only commands in the roles have `check_mode: false`, and steps that
+need the user or `fail2ban` ignore errors in check mode only. Without that, `--check --diff` stopped halfway, on
+new and finished machines alike. Keep it that way: the preview is step 3 of guide G22.
 
 ## Role: base
 

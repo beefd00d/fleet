@@ -119,7 +119,7 @@ if [ ! -e "$ANSWERS_FILE" ]; then
   check_unused
 fi
 if [ "$problems" -gt 0 ]; then
-  echo "This machine cannot be used as it is. Nothing was changed. If it is in use, choose another one or reinstall it." >&2
+  echo "This machine cannot be used as it is. Its setup was not changed. If it is in use, choose another one or reinstall it." >&2
   exit 1
 fi
 echo "name=$(suggest_name)"
