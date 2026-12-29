@@ -50,7 +50,8 @@ readonly ANSWERS_FILE=/etc/fleet/bootstrap.yml
 readonly PENDING_FILE=/var/lib/fleet/bootstrap/pending
 readonly CONSOLE_PASSWORD_FILE=/run/fleet/console-password
 
-readonly NAME_PATTERN='^[a-z][a-z0-9-]{1,62}$'
+# Stricter than the roles, because a hostname cannot end with a hyphen.
+readonly NAME_PATTERN='^[a-z][a-z0-9-]{0,61}[a-z0-9]$'
 readonly LOCATION_PATTERN='^[a-z0-9]{3}$'
 readonly USER_PATTERN='^[a-z_][a-z0-9_-]{0,31}$'
 readonly DOMAIN_PATTERN='^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$'
@@ -61,9 +62,10 @@ readonly AUTH_KEY_PATTERN='^tskey-[A-Za-z0-9-]+$'
 readonly PUBLIC_KEY_PATTERN='^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/=]+( .*)?$'
 
 say() { printf '%s\n' "$*"; }
-step() { printf '\n== %s\n' "$*"; }
+current_step="" is_failure_explained=false
+step() { current_step=$*; printf '\n== %s\n' "$*"; }
 warn() { printf 'Warning: %s\n' "$*" >&2; }
-die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
+die() { is_failure_explained=true; printf 'Error: %s\n' "$*" >&2; exit 1; }
 matches() { [[ $1 =~ $2 ]]; }
 
 # --- Options
@@ -111,7 +113,7 @@ done
 matches "$target" '^[A-Za-z0-9_.-]+@[A-Za-z0-9_.:-]+$' || die "give the machine as root@<ip>"
 login_user=${target%%@*}
 target_host=${target#*@}
-matches "$initial_port" '^[0-9]{1,5}$' || die "-p needs a port number"
+matches "$initial_port" '^[1-9][0-9]{0,4}$' && [ "$initial_port" -le 65535 ] || die "-p needs a port number"
 if [ "$playbook" = machine ]; then
   [ "$build" = false ] || die "--build has no use with --machine-only"
 elif [ "$roles_given" = true ]; then
@@ -151,6 +153,7 @@ work_dir=$(mktemp -d /tmp/fleet.XXXXXX) # Short, because macOS limits the length
 control_socket=$work_dir/ssh
 # Remembers, per machine, which user to come back as. The first run turns off the login it started with.
 state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/fleet
+known_hosts_file=$HOME/.ssh/known_hosts
 connection_user="" connection_host="" connection_port="" sudo=""
 run_started=false
 
@@ -165,6 +168,12 @@ leave() {
   local code=$?
   close_connection
   rm -rf "$work_dir"
+  # A command that failed ends the script through set -e, with at most its own message.
+  if [ "$code" -ne 0 ] && [ "$code" -lt 128 ] && [ "$is_failure_explained" = false ]; then
+    printf 'Error: "%s" failed with exit code %s. Fix it, then run the same command again\n' "$current_step" "$code" >&2
+  elif [ "$code" -eq "$SSH_LOST" ]; then
+    printf 'Error: the connection to the machine was lost. Run the same command again\n' >&2
+  fi
   if [ "$run_started" = true ]; then
     say ""
     say "The setup continues on the machine. Run the same command again to reconnect."
@@ -177,8 +186,9 @@ trap 'exit 143' TERM HUP
 
 mkdir -p "$state_dir"
 if [ -n "$ssh_identity" ]; then
+  known_hosts_file=$state_dir/known_hosts
   ssh_options+=(-F /dev/null -i "$ssh_identity" -o IdentitiesOnly=yes -o IdentityAgent=none
-    -o UserKnownHostsFile="$state_dir/known_hosts")
+    -o UserKnownHostsFile="$known_hosts_file")
 fi
 ssh_options+=(-o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4)
 
@@ -199,6 +209,7 @@ readonly LOGIN_WORKED=0 LOGIN_REFUSED=1 LOGIN_UNREACHABLE=2
 # try_login <user> <host> <port> any|key: opens the shared connection. "key" never asks for a password.
 try_login() {
   local code=0 method=()
+  attempted_port=$3
   if [ "$4" = key ]; then method=(-o PreferredAuthentications=publickey); fi
   close_connection
   # Output goes to files because the shared connection stays open and would keep a pipe from closing.
@@ -215,7 +226,7 @@ try_login() {
   fi
   if grep -qiE 'host key verification failed|identification has changed' "$work_dir/error"; then
     cat "$work_dir/error" >&2
-    die "the machine's SSH host key is not the expected one. If you reinstalled it, run: ssh-keygen -R '$host_key_name'"
+    die "the machine's SSH host key is not the expected one. If you reinstalled it, run: ssh-keygen -R '$host_key_name' -f '$known_hosts_file'"
   fi
   if grep -qiE 'permission denied|too many authentication failures' "$work_dir/error"; then return "$LOGIN_REFUSED"; fi
   return "$LOGIN_UNREACHABLE"
@@ -237,25 +248,38 @@ try_admin() {
 
 known_admin=$(remembered admin_user)
 known_admin_refused=false
+refused_user=$login_user attempted_port=""
 connect_once() {
   local code=0
   if [ -n "$known_admin" ] && [ "$known_admin_refused" = false ]; then
     local given_admin=$admin_user
     [ -n "$admin_user" ] || admin_user=$known_admin
     try_admin && return || code=$?
-    if [ "$code" -eq "$LOGIN_REFUSED" ]; then known_admin_refused=true; fi
+    if [ "$code" -eq "$LOGIN_REFUSED" ]; then
+      known_admin_refused=true
+      # See below: root is closed on this machine, and one more refusal could mean a ban.
+      if [ "$attempted_port" = "$FLEET_SSH_PORT" ] && [ "$initial_port" != "$FLEET_SSH_PORT" ]; then
+        refused_user=$admin_user
+        return "$LOGIN_REFUSED"
+      fi
+    fi
     code=0
     # The machine was probably reinstalled, so what is remembered about it no longer counts.
     admin_user=$given_admin
   fi
-  try_login "$login_user" "$target_host" "$initial_port" any || code=$?
-  if [ "$code" -eq "$LOGIN_REFUSED" ] && [ -z "$known_admin" ]; then
-    # Set up earlier from another workstation: root is closed, so try the admin user once.
-    local guessed=false
-    if [ -z "$admin_user" ]; then admin_user=$(id -un) guessed=true; fi
-    if matches "$admin_user" "$USER_PATTERN" && try_admin; then return; fi
-    [ "$guessed" = false ] || admin_user=""
+  # Set up earlier from another workstation? Only then does Fleet's port answer, and root is closed. So the admin user
+  # is tried there first, and root not at all: fail2ban counts one refused root login as 3, and bans after 5.
+  if [ -z "$known_admin" ] && [ "$initial_port" != "$FLEET_SSH_PORT" ]; then
+    local likely_admin=${admin_user:-$(id -un)}
+    if matches "$likely_admin" "$USER_PATTERN" && [ "$likely_admin" != root ]; then
+      try_login "$likely_admin" "$target_host" "$FLEET_SSH_PORT" key || code=$?
+      if [ "$code" -eq "$LOGIN_WORKED" ]; then admin_user=$likely_admin; fi
+      if [ "$code" -eq "$LOGIN_REFUSED" ]; then refused_user=$likely_admin; fi
+      [ "$code" -eq "$LOGIN_UNREACHABLE" ] || return "$code"
+      code=0
+    fi
   fi
+  try_login "$login_user" "$target_host" "$initial_port" any || code=$?
   return "$code"
 }
 
@@ -268,13 +292,13 @@ connect() {
       "$LOGIN_WORKED") return ;;
       "$LOGIN_REFUSED")
         cat "$work_dir/error" >&2
-        die "$login_user@$target_host refused the login. If the machine was set up before, add --admin-user <your user on it>"
+        die "$refused_user@$target_host refused the login. If the machine was set up before, give your user on it with --admin-user"
         ;;
     esac
     # Only silence is tried again, never a refused login.
     if [ "$waited" -ge "$FIRST_ANSWER_SECONDS" ]; then
       cat "$work_dir/error" >&2
-      die "$target_host does not answer on port $initial_port"
+      die "$target_host does not answer on port $initial_port. After refused logins, its fail2ban may have banned this workstation for 30 minutes"
     fi
     [ "$waited" -gt 0 ] || say "No answer yet. The machine may be starting or restarting. Trying for $((FIRST_ANSWER_SECONDS / 60)) minutes"
     sleep "$RECONNECT_PAUSE_SECONDS"
@@ -290,9 +314,18 @@ reconnect() {
     admin_code=0 root_code=0
     if [ "$connection_user" = "$admin_user" ]; then
       try_admin && return || admin_code=$?
+      # With -p, only the port it started with answers until the sshd role has run.
+      if [ "$admin_code" -eq "$LOGIN_UNREACHABLE" ] && [ "$login_user" = "$admin_user" ]; then
+        try_login "$login_user" "$target_host" "$initial_port" key && return || admin_code=$?
+      fi
     else
       try_login "$login_user" "$target_host" "$initial_port" key && return || root_code=$?
-      if [ "$root_code" -eq "$LOGIN_REFUSED" ]; then try_admin && return || admin_code=$?; fi
+      if [ "$root_code" -eq "$LOGIN_REFUSED" ]; then
+        try_admin && return || admin_code=$?
+      else
+        # With -p, the port it started with is closed once the sshd role has run. Fleet's port then answers.
+        try_login "$admin_user" "$target_host" "$FLEET_SSH_PORT" key && return || admin_code=$?
+      fi
     fi
     if [ "$admin_code" -eq "$LOGIN_REFUSED" ]; then
       cat "$work_dir/error" >&2
@@ -309,6 +342,9 @@ remote() { # remote <command line>: as the login user. Input is passed on
   ssh "${ssh_options[@]}" -o ControlPath="$control_socket" -p "$connection_port" "$connection_user@$connection_host" "$1"
 }
 remote_root() { remote "$sudo bash -c $(quote "$1")"; }
+can_use_sudo() { [ -z "$sudo" ] || remote "$sudo true" < /dev/null; }
+# Only the last line, because some providers print a greeting from .bashrc, also when no terminal is there.
+read_remote() { remote_root "$1" < /dev/null | tail -n 1; }
 
 # --- Questions
 
@@ -332,7 +368,7 @@ find_admin_keys() {
   if [ -n "$admin_key_file" ]; then
     cat "$admin_key_file"
   else
-    cat "$HOME"/.ssh/*.pub 2> /dev/null || true
+    awk 1 "$HOME"/.ssh/*.pub 2> /dev/null || true # Unlike cat, ends every file with a line break.
     ssh-add -L 2> /dev/null || true
   fi
 }
@@ -527,11 +563,11 @@ finish() {
   remote "sudo -n true" < /dev/null || die "$admin_user can log in, but sudo does not work"
   say "Login as $admin_user on port $connection_port works, with sudo"
 
-  tailnet_address=$(remote_root 'if command -v tailscale > /dev/null; then tailscale ip -4 2> /dev/null | head -n 1; fi' < /dev/null)
+  tailnet_address=$(read_remote "tailscale ip -4 2> /dev/null | head -n 1 | grep . || echo")
   remember "$tailnet_address"
 
   if [ -t 1 ]; then
-    password=$(remote_root "if [ -e $CONSOLE_PASSWORD_FILE ]; then cat $CONSOLE_PASSWORD_FILE && rm -f $CONSOLE_PASSWORD_FILE; fi" < /dev/null)
+    password=$(read_remote "if [ -e $CONSOLE_PASSWORD_FILE ]; then cat $CONSOLE_PASSWORD_FILE && rm -f $CONSOLE_PASSWORD_FILE; else echo; fi")
     if [ -n "$password" ]; then
       say ""
       say "Password for $admin_user, only for the provider's console. Shown once, saving it is optional: $password"
@@ -568,11 +604,15 @@ main() {
   step "Connecting to $target_host"
   connect
   say "Connected as $connection_user on port $connection_port"
-  if [ -n "$sudo" ]; then
-    remote "$sudo true" < /dev/null || die "$connection_user needs sudo without a password. Use root instead"
+  if ! can_use_sudo; then
+    # A run that was cut off can leave the remembered admin user without sudo. The login given then still works.
+    if [ "$connection_user" = "$login_user" ] || ! try_login "$login_user" "$target_host" "$initial_port" any || ! can_use_sudo; then
+      die "$connection_user needs sudo without a password. Use root instead"
+    fi
+    say "Connected as $connection_user instead"
   fi
 
-  machine_state=$(remote_root "if [ -e $PENDING_FILE ]; then echo pending; elif [ -e $ANSWERS_FILE ]; then echo configured; else echo new; fi" < /dev/null)
+  machine_state=$(read_remote "if [ -e $PENDING_FILE ]; then echo pending; elif [ -e $ANSWERS_FILE ]; then echo configured; else echo new; fi")
   if [ "$machine_state" = pending ]; then
     step "A setup is already running here. Reconnecting to it"
   else
@@ -589,7 +629,7 @@ main() {
     fi
   fi
 
-  saved_admin=$(remote_root "sed -n 's/^fleet_admin_user: *//p' $ANSWERS_FILE" < /dev/null | tr -d "\"' ")
+  saved_admin=$(read_remote "sed -n 's/^fleet_admin_user: *//p' $ANSWERS_FILE" | tr -d "\"' ")
   matches "$saved_admin" "$USER_PATTERN" || die "fleet_admin_user is missing in $ANSWERS_FILE on the machine"
   admin_user=$saved_admin
   remember "$(remembered tailnet_address)"

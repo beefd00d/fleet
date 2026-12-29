@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.5.0 |
+| Version | 0.6.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 10:02 CST |
+| Last modified | 2026-12-29 11:09 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -70,9 +70,21 @@ after a restart, and the `base` role often needs one. The unit does nothing unle
 - **Restart asked for by `base`:** Ansible cannot restart the machine it runs on. The role writes
   `restart-requested` and ends the play, `run.sh` restarts, and the unit runs the whole playbook again at boot.
   This is why every role must be safe to run twice.
-- **Restart or stop from outside:** `pending` stays, so the run continues at the next boot.
+- **Restart or stop from outside:** `pending` stays, so the run continues at the next boot, or with the same command.
+- **Cut off in the middle of a package,** such as by a power failure: apt then refuses everything until
+  `dpkg --configure -a` has run, so `run.sh` does that first when it is needed.
+- **Power failure:** files written in the last seconds come back empty. So everything is written to disk with `sync`
+  before a run starts, after Ansible is installed, and before root is turned off. Without it, an empty `follow.sh`
+  counted as success and an empty sudoers file left the admin user without sudo.
 - **Failure:** `pending` is removed, so the machine does not retry by itself. The same command runs the playbook
   again from the top, where finished steps change nothing.
+
+Whatever ends the installer, it says at which step. Answers from the VPS are read from the last line only, because some
+providers print a greeting from `.bashrc`, which once made a new machine look like a finished one.
+
+A run can be cut off between any two tasks, so a task that must follow a change cannot rely on `is changed` or on a
+handler: the next run finds the file unchanged and skips it. That left new SSH ports and `fail2ban` settings written but
+never loaded. The `sshd` role now compares the file with what is running.
 
 `NEEDRESTART_SUSPEND` in the unit matters. On Ubuntu, `needrestart` restarts services after an upgrade, and would
 restart this one in the middle of it.
@@ -84,13 +96,15 @@ The run turns off root and passwords, which is often the login the installer cam
 1. The chosen public keys are added to the first login user's `authorized_keys`, and a new login with a key must
    work **and** use one of the chosen keys, before the run starts. Otherwise it stops. This also gives a way back
    after the restart when the first login used a password. The key stays there, harmless, because root is closed.
-2. The `sshd` role refuses to continue if the admin user has no key.
+2. The `sshd` role logs in as the admin user for real, and uses sudo, before it turns root off. See "Role: sshd".
 3. When reconnecting, root works until `sshd` has run and the admin user works after `user` has, so at most one
-   login is refused. The installer never repeats a refused login, because `fail2ban` counts them. Two refused
-   root logins and two refused password logins were enough for a ban in testing.
+   login is refused. The installer never repeats a refused login, because `fail2ban` counts them. **One refused root
+   login counts as 3,** because sshd writes three lines about it, so two are enough for a ban.
 4. The final check is a new login as the admin user. The installer remembers that user and the Tailscale address in
    `~/.local/state/fleet/` on the workstation, so the same `root@<ip>` command works after root is closed. From
-   another workstation, add `--admin-user`.
+   another workstation, add `--admin-user`. A workstation that does not know the machine tries the admin user on port
+   5822 before root, because that port answers only after Fleet's setup, when root is closed. Trying root first got
+   the workstation banned as soon as someone followed the advice to add `--admin-user`.
 5. A machine that does not answer is tried for 3 minutes, because it may be in the middle of its own restart.
 
 All ports and the Tailscale address are checked against one host key name (`HostKeyAlias`). Without it, ssh asks
@@ -139,6 +153,8 @@ Only in a preview, the panel's firewall check reports a missing firewall and con
 Hostname, timezone, `/etc/hosts`, full upgrade, standard packages, security updates and time sync.
 
 - `manage_etc_hosts: false` is set next to `preserve_hostname`, because some images rewrite `/etc/hosts` at every boot.
+  It cannot win against the provider: cloud-init puts vendor data above every file in `cloud.cfg.d`. One tested provider
+  sends `manage_etc_hosts: true`, but runs it once per machine, so a restart changed nothing.
 - It restarts when `/run/reboot-required` exists, or when this run's upgrade brought a newer kernel. The kernel is
   compared only after an upgrade. Always comparing could restart a machine with an unusual kernel forever.
 - `52fleet-unattended-upgrades` clears the distribution's own list first, because apt adds lists together.
@@ -160,8 +176,17 @@ The admin user, SSH keys, passwordless sudo and a console password.
   fails, the play stops with root still open.
 - `Port` lines add up across files, unlike other settings, so the role turns off every other one. A forgotten
   `Port 22` would otherwise survive lockdown.
-- `sshd -T` is checked before the restart. If another file wins, `00-fleet.conf` is removed again and the running
-  server is not touched. Otherwise the next run would see an unchanged file and never load it.
+- `sshd -T` is checked before the restart, for the admin user and for root, because a `Match User root` can leave root
+  open. If another file wins, `00-fleet.conf` is removed again, the other `Port` lines come back, and the running server
+  is not touched. A file that was there before this run stays: without it, the next restart would open root again.
+- [`prove_login.yml`](../bootstrap/roles/sshd/tasks/prove_login.yml) then logs in with a temporary key and runs `sudo`,
+  through `sshd -i`, which reads the new files but opens no port. **Do not replace it with more `sshd -T` checks.** These
+  all passed `sshd -T` and locked everyone out, or left a user without root: `AllowUsers`, `AllowGroups`, `DenyGroups`,
+  another `AuthorizedKeysFile`, `AuthenticationMethods`, an existing user with an expired account or password, with user
+  number 0, or with a home folder that others can write to, `/etc/nologin`, a sudoers file without `sudoers.d`, a later
+  sudo rule that asks for a password, and `requiretty`.
+- The proof sees no client address, so it cannot notice a `Match Address` block.
+- `Port` lines in `ssh_config.d` belong to the ssh client and are left alone.
 - Ubuntu makes the ports of `ssh.socket` from `sshd_config` only when systemd reloads, so a restart of
   `ssh.service` alone keeps the old port. The role then waits until exactly the expected ports are listening.
 - With `fleet_locked_down` only port 5822 is left. With `fleet_sshd_mode: off` as well, both the service and the

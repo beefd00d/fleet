@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.5.0 |
+| Version | 0.6.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 10:02 CST |
+| Last modified | 2026-12-29 11:09 CST |
 
 ## Checking bootstrap/ without a server
 
@@ -15,6 +15,9 @@ In `bootstrap/`, with a virtual environment in `.venv` (ignored by Git) that has
 ansible-lint --offline --profile production central.yml machine.yml roles/<role>
 shellcheck -x -P .. install.sh remote/*.sh
 ```
+
+The pinned ansible-core runs on Python 3.12 to 3.14 only. On 3.15 it stops with `module 'dataclasses' has no attribute
+'_is_type'`. `uv venv --python 3.13 .venv` helps.
 
 ### fleet-audit
 
@@ -54,6 +57,17 @@ Test on Debian 13, Ubuntu 24.04 and Ubuntu 26.04. They differ in how SSH starts,
 - **Dropped connection:** kill the local `ssh` processes during "Upgrade all packages", and separately
   `install.sh` itself. The same command attaches again.
 - **Failure:** put a wrong `fleet_timezone` in `/etc/fleet/bootstrap.yml`, run, correct it, run again.
+- **Cut off:** on the VM, `systemctl kill --kill-whom=all -s KILL fleet-bootstrap` as soon as `00-fleet.conf` exists, as
+  soon as `jail.d/fleet.local` exists, and while `dpkg` unpacks. The same command must finish, both ports must listen,
+  and `fail2ban-client get sshd bantime` must say 1800.
+- **Power failure:** the same moments, with `echo b > /proc/sysrq-trigger`. This drops what is not on disk yet, which a
+  normal restart does not.
+- **Lockout:** before the first run, add one of the states listed under "Role: sshd" in `docs/bootstrap.md`, such as
+  `AllowUsers root`. The run must fail, say why, and leave root's login working. To repeat this without rebuilding, use
+  another SSH program such as `dropbear` on another port, started after the check for unused machines.
+- **Another workstation:** on a finished machine, use an empty `XDG_STATE_HOME`, run without `--admin-user`, then with it.
+  `fail2ban` must not ban.
+- **`-p`:** start with `Port 2222`, and drop the connection after the `sshd` role. It must reconnect within a minute.
 - **Preview:** `ansible-playbook -i hosts.yml machine.yml --check --diff` must reach the end, both on a new machine
   and on a finished one.
 - **bash 3.2:** run `install.sh` with the bash from the `bash:3.2` image, which is what macOS has.
