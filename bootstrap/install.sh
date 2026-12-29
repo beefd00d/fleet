@@ -463,7 +463,8 @@ follow_run() {
     offset=$(($(wc -c < "$work_dir/log")))
     code=0
     remote_root "bash $REMOTE_SCRIPTS/follow.sh $offset" < /dev/null | tee -a "$work_dir/log" || code=${PIPESTATUS[0]}
-    if [ "$code" -ne "$SSH_LOST" ]; then break; fi
+    # Above 128 means that ssh itself was killed here on the workstation.
+    if [ "$code" -le 128 ]; then break; fi
     say ""
     say "-- Connection lost. The setup continues on the machine. Reconnecting"
     reconnect

@@ -6,6 +6,7 @@ set -euo pipefail
 
 # Ansible's own use of the cryptography package warns about it on every start.
 export PYTHONWARNINGS=ignore::DeprecationWarning,ignore::UserWarning
+export ANSIBLE_COLLECTIONS_PATH=$COLLECTIONS_DIR
 APT_LOCK_SECONDS=600
 CLOUD_INIT_SECONDS=300
 
@@ -36,7 +37,7 @@ install_ansible() {
   rm -rf "$VENV_DIR" "$COLLECTIONS_DIR"
   python3 -m venv "$VENV_DIR"
   "$VENV_DIR/bin/pip" install --quiet --disable-pip-version-check --require-hashes --only-binary :all: -r "$SOURCE_DIR/requirements.txt"
-  "$VENV_DIR/bin/ansible-galaxy" collection install --no-deps -r "$SOURCE_DIR/requirements.yml" -p "$COLLECTIONS_DIR"
+  "$VENV_DIR/bin/ansible-galaxy" collection install --no-deps -r "$SOURCE_DIR/requirements.yml" -p "$COLLECTIONS_DIR" > /dev/null
   printf '%s\n' "$wanted" > "$INSTALL_DIR/installed"
 }
 
@@ -52,7 +53,7 @@ install_ansible
 
 rm -f "$RESTART_FILE"
 cd "$SOURCE_DIR"
-ANSIBLE_COLLECTIONS_PATH=$COLLECTIONS_DIR "$VENV_DIR/bin/ansible-playbook" -i "$INVENTORY_DIR/hosts.yml" "$playbook.yml"
+"$VENV_DIR/bin/ansible-playbook" -i "$INVENTORY_DIR/hosts.yml" "$playbook.yml"
 
 if [ -e "$RESTART_FILE" ]; then
   rm -f "$RESTART_FILE"
