@@ -212,6 +212,7 @@ control_socket=$work_dir/ssh
 known_hosts_file=$HOME/.ssh/known_hosts
 connection_user="" connection_host="" connection_port="" sudo=""
 run_started=false
+terminal_settings="" # Set only while a password is typed
 
 close_connection() {
   if [ -S "$control_socket" ]; then
@@ -222,6 +223,8 @@ close_connection() {
 # shellcheck disable=SC2329 # called by the trap
 leave() {
   local code=$?
+  # macOS's bash 3.2 leaves the terminal silent after Ctrl-C at a hidden question.
+  [ -z "$terminal_settings" ] || stty "$terminal_settings" || true
   close_connection
   rm -rf "$work_dir"
   # A command that failed ends the script through set -e, with at most its own message.
@@ -869,7 +872,9 @@ gain_root() {
     [ "$accept_suggestions" = false ] && [ -t 0 ] ||
       die "sudo asks $connection_user for a password. Give it with --sudo-password-file, or use root instead"
     printf 'Password of %s for sudo (not shown while you type): ' "$connection_user"
+    terminal_settings=$(stty -g)
     IFS= read -rs sudo_password || die "no password for sudo"
+    terminal_settings=""
     say ""
     [ -n "$sudo_password" ] || die "no password for sudo"
   fi
