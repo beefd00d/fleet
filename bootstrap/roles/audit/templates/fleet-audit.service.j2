@@ -1,0 +1,18 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Save how this machine is set up, for Fleet to read
+
+[Service]
+Type=oneshot
+Group={{ audit_group }}
+UMask=0027
+WorkingDirectory={{ audit_folder }}
+# Written beside the old result and then renamed, so a reader never sees half a file. After a failure the old one stays.
+ExecStart=/bin/sh -c '/usr/local/sbin/fleet-audit > latest.json.partial && sync latest.json.partial && mv -T latest.json.partial latest.json'
+TimeoutStartSec=5min
+# The audit only reads. This makes sure of it.
+ProtectSystem=strict
+ReadWritePaths={{ audit_folder }}
+ProtectHome=read-only
+PrivateTmp=true
+NoNewPrivileges=true

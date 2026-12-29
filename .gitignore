@@ -13,3 +13,4 @@ known_hosts*
 secrets.env
 test-logins.txt
 .claude/worktrees/
+__pycache__/

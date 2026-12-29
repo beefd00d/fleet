@@ -1,0 +1,7 @@
+---
+- name: Restart the audit timer
+  ansible.builtin.systemd_service:
+    name: fleet-audit.timer
+    daemon_reload: true
+    state: restarted
+  ignore_errors: "{{ ansible_check_mode }}"

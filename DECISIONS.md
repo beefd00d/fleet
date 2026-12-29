@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.4.0 |
+| Version | 0.5.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 08:50 CST |
+| Last modified | 2026-12-29 09:20 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -29,3 +29,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 17 | When tailnet certificates are off, the roles publish over HTTP on the tailnet and print a warning. Running them again after HTTPS is turned on switches the same port to HTTPS | `tailscale serve --https` hangs forever without certificates, and the installer must never hang. Traffic inside the tailnet is still encrypted by Tailscale |
 | 18 | `dokploy_remote` installs the build tools Dokploy expects itself, at pinned versions with checksums | Dokploy's server setup otherwise runs scripts from the web as root. With the tools present it skips them |
 | 19 | The `dokploy_panel` role does not update an installed Dokploy yet. It only notes a different version | An update changes Dokploy's database, and nothing backs that up until Phase 1 adds backups. This differs from spec section 2, which says the installer updates Dokploy |
+| 20 | `fleet-audit` reports facts only, each as `known`, `partial` or `unknown`. It never says `ok`. Fleet does all judging | Expected state and severity live in Fleet, so the script never needs to change when the owner accepts a difference |
+| 21 | `fleet-audit` never runs `ufw`, and does not ask Docker while Docker is stopped | `ufw status` opens a lock file for writing, and connecting to Docker's socket can start it. Both break "changes nothing". Rules are read from UFW's own files and `iptables-save` |
+| 22 | `fleet-audit` does not report the command lines of listening programs, and refuses to run without root | A secret in the middle of a command line cannot be recognized reliably. A run without root would give a half-empty result that looks complete |
+| 23 | `/var/lib/fleet` is mode 0711 on the central machine | The group that reads the audit result must reach its folder. Everything else under it keeps its own 0700 |

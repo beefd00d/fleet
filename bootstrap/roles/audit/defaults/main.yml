@@ -1,0 +1,4 @@
+---
+# Fleet does not log in to the machine it runs on, so there a timer saves the result for it to read.
+# True in the playbook that also installs Fleet, which is central.yml. A run with only --tags audit counts too.
+audit_saves_result: "{{ 'fleet_app' in ansible_play_role_names }}"

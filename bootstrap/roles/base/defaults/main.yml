@@ -11,3 +11,6 @@ base_packages:
   - btop
   - smartmontools
   - unattended-upgrades
+  # For the nft command only, so fleet-audit and the firewall role can see foreign tables on Debian.
+  # Its own service stays off: an enabled nftables.service counts as a second firewall.
+  - nftables
