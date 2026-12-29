@@ -4,6 +4,8 @@ set -euo pipefail
 # shellcheck source=bootstrap/remote/common.sh
 . "$(dirname "$0")/common.sh"
 
+# Ansible's own use of the cryptography package warns about it on every start.
+export PYTHONWARNINGS=ignore::DeprecationWarning,ignore::UserWarning
 APT_LOCK_SECONDS=600
 CLOUD_INIT_SECONDS=300
 
@@ -29,7 +31,7 @@ install_ansible() {
   fi
   echo "Installing Ansible in $INSTALL_DIR"
   export DEBIAN_FRONTEND=noninteractive
-  apt-get -q -o DPkg::Lock::Timeout="$APT_LOCK_SECONDS" update
+  apt-get -qq -o DPkg::Lock::Timeout="$APT_LOCK_SECONDS" update
   apt-get -qq -o DPkg::Lock::Timeout="$APT_LOCK_SECONDS" install -y git python3-venv > /dev/null
   rm -rf "$VENV_DIR" "$COLLECTIONS_DIR"
   python3 -m venv "$VENV_DIR"
@@ -57,6 +59,7 @@ if [ -e "$RESTART_FILE" ]; then
   echo "=== $(date -u +%FT%TZ) Restarting the machine. The setup continues by itself afterwards"
   systemctl reboot
   # Stay active until the shutdown stops this service, so that nobody mistakes the pause for the end.
-  sleep infinity
+  # exec also drops the traps, so the run stays pending.
+  exec sleep infinity
 fi
 echo "=== $(date -u +%FT%TZ) Finished"
