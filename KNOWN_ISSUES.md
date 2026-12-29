@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.3.1 |
+| Version | 0.4.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 16:00 CST |
+| Last modified | 2026-12-29 17:31 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -19,7 +19,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 9 | The apt signing keys of Tailscale and Docker are downloaded over HTTPS without a pinned checksum | Trust rests on HTTPS to the vendor | None |
 | 10 | A machine damaged by a power cut during an early version of the `sshd` role could not be repaired by the installer | Fixed for new runs. Repair of an already damaged machine is not tested | Reinstall the machine |
 | 11 | A local user on the central machine, or a container with `--network host`, can use the machine's Tailscale SSH rights | Root on every server the policy lets `tag:fleet` reach. Containers on Docker networks are blocked | Keep only the admin user on the central machine. See `TODO.md` |
-| 12 | The user of the first login, when it is not root and not the admin user, keeps its key login on 5822 and its sudo | A second account with full rights stays | Remove it by hand if it is not wanted |
+| 12 | The user of the first login, when it is not root and not the admin user, keeps its key login on 22 (until lockdown) and 5822, and its sudo | A second account with full rights stays | Remove it by hand if it is not wanted |
 | 13 | `install.sh` does not stop on SIGTERM until its `ssh` process ends, which took over a minute | Slow to stop | Stop the `ssh` process too |
 | 14 | "Dokploy was not started" also appears when the panel already runs and the firewall check fails | Misleading text. The panel may be public in that state | Run the `firewall` role, then the setup again |
 | 15 | `fleet-audit` lists a Docker network with a custom bridge name under `other_firewalls` | False alarm | Ignore it |
@@ -28,3 +28,6 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 18 | After lockdown `install.sh` still tries the public address first | 15 seconds of waiting per port on each run | None needed |
 | 19 | The reload guard and the rule against port 22 from containers are not tested on Ubuntu 26.04 or together with lockdown | Being tested in Phase 0 | |
 | 20 | The firewall role replaces `/etc/ufw/before.init` and `after.init` | Hooks an owner wrote there are lost. Matters for machines already in use | Move such hooks elsewhere first |
+| 21 | For a first login with a sudo password: a second factor for sudo and `requiretty` are not supported, and with `rootpw` or `targetpw` root's password is needed | The installer stops before anything is changed. sudo's own message is shown above the error | Use root, or remove the setting first |
+| 22 | `bash -x install.sh` prints the sudo password and the Tailscale key | Secrets in trace output | Do not share such output |
+| 23 | Scanners can fill sshd's `MaxStartups` on a new public machine. The installer's key check tries once | It could wrongly say that no key works. Seen only as dropped test logins, not in the installer | Run the same command again |

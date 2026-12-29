@@ -53,6 +53,7 @@ readonly RESTART_MINUTES=5
 readonly PROOF_ATTEMPTS=3
 readonly NOT_ARMED=3
 readonly SUDO_REFUSED=4
+readonly COMMAND_NOT_FOUND=127
 # Traefik, Dokploy's panel, and Fleet and the panel as served on the tailnet. None may answer from the internet on the central machine.
 readonly PRIVATE_PORTS="80 443 3000 8443 8444 8700"
 readonly FLEET_PORT=8443 PANEL_PORT=8444
@@ -174,6 +175,8 @@ check_answer --owner-login "$owner_login" "$LOGIN_PATTERN"
 [ -z "$admin_key_file" ] || [ -r "$admin_key_file" ] || die "cannot read $admin_key_file"
 [ -z "$ssh_identity" ] || [ -r "$ssh_identity" ] || die "cannot read $ssh_identity"
 
+# An environment variable with the same name would stay one, and pass the secret on to every program started here.
+unset auth_key sudo_password
 auth_key=""
 if [ -n "$auth_key_file" ]; then
   case "$auth_key_file" in tskey-*) die "--tailscale-auth-key needs a file that holds the key, not the key itself, which other users could see in ps" ;; esac
@@ -182,7 +185,7 @@ if [ -n "$auth_key_file" ]; then
   matches "$auth_key" "$AUTH_KEY_PATTERN" || die "$auth_key_file does not hold a Tailscale auth key"
 fi
 
-sudo_password="" sudo_needs_password=false
+sudo_password="" sudo_needs_password=false sudo_messages="2> /dev/null"
 if [ -n "$sudo_password_file" ]; then
   # Only for a real file, so that <(command) works too.
   if [ -f "$sudo_password_file" ]; then
@@ -431,14 +434,17 @@ remote_root() { # remote_root <command line>: as root. Input is passed on
     return
   fi
   local with_password
-  with_password="IFS= read -r password
-    printf '%s\n' \"\$password\" | sudo -S -p '' -v 2> /dev/null || exit $SUDO_REFUSED
+  # Without the line break, the connection broke on the way. Sending what did arrive would count as a wrong password.
+  with_password="unset password
+    IFS= read -r password || exit $SSH_LOST
+    printf '%s\n' \"\$password\" | sudo -S -p '' -v $sudo_messages || exit $SUDO_REFUSED
     unset password
     sudo -n bash -c $(quote "$1")
     exit \$?"
   { printf '%s\n' "$sudo_password"; cat; } | remote "bash -c $(quote "$with_password")"
 }
-can_use_sudo() { [ -z "$sudo" ] || remote "$sudo true" < /dev/null; }
+# With bash, because that is what remote_root needs. A machine can allow only some commands without a password.
+can_use_sudo() { [ -z "$sudo" ] || remote "$sudo bash -c true" < /dev/null; }
 # Only the last line, because some providers print a greeting from .bashrc, also when no terminal is there.
 read_remote() { remote_root "$1" < /dev/null | tail -n 1; }
 
@@ -860,14 +866,19 @@ choose_playbook() {
 # Finds out how to become root on this machine, and asks for the sudo password if that is needed.
 gain_root() {
   local code=0
-  if can_use_sudo 2> /dev/null; then return; fi
+  can_use_sudo 2> /dev/null && return || code=$?
+  [ "$code" -ne "$SSH_LOST" ] || exit "$SSH_LOST"
   if [ "$connection_user" != "$login_user" ]; then
     # A run that was cut off can leave the remembered admin user without sudo. The login given then still works.
     try_login "$login_user" "$target_host" "$initial_port" any ||
       die "$connection_user cannot use sudo without a password, and $login_user cannot log in"
     say "Connected as $connection_user instead"
-    if can_use_sudo 2> /dev/null; then return; fi
+    code=0
+    can_use_sudo 2> /dev/null && return || code=$?
+    [ "$code" -ne "$SSH_LOST" ] || exit "$SSH_LOST"
   fi
+  [ "$code" -ne "$COMMAND_NOT_FOUND" ] || die "sudo is not installed on this machine. Nothing was changed. Use root instead"
+  code=0
   if [ -z "$sudo_password" ]; then
     [ "$accept_suggestions" = false ] && [ -t 0 ] ||
       die "sudo asks $connection_user for a password. Give it with --sudo-password-file, or use root instead"
@@ -880,11 +891,13 @@ gain_root() {
   fi
   sudo_needs_password=true
   # Sent once only, because the machine may lock the account after a few wrong ones.
+  sudo_messages=""
   remote_root true < /dev/null || code=$?
+  sudo_messages="2> /dev/null"
   case "$code" in
     0) say "sudo works with the password" ;;
     "$SSH_LOST") exit "$SSH_LOST" ;;
-    "$SUDO_REFUSED") die "sudo refused $connection_user: the password is wrong, or this user may not use sudo. Nothing was changed" ;;
+    "$SUDO_REFUSED") die "sudo refused $connection_user: the password is wrong, or this user may not use sudo. What sudo said is above. Nothing was changed" ;;
     *) die "sudo accepts the password of $connection_user, but then does not run a command as root. The reason is above. Nothing was changed. Use root instead" ;;
   esac
 }

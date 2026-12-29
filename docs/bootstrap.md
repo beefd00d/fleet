@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.9.0 |
+| Version | 0.9.2 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 16:00 CST |
+| Last modified | 2026-12-29 17:31 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -95,7 +95,8 @@ The run turns off root and passwords, which is often the login the installer cam
 
 1. The chosen public keys are added to the first login user's `authorized_keys`, and a new login with a key must
    work **and** use one of the chosen keys, before the run starts. Otherwise it stops. This also gives a way back
-   after the restart when the first login used a password. The key stays there, harmless, because root is closed.
+   after the restart when the first login used a password. The key stays there. For root that is harmless, because root is closed. A first login user that is not root keeps
+   its key login and its sudo: see `KNOWN_ISSUES.md`.
 2. The `sshd` role logs in as the admin user for real, and uses sudo, before it turns root off. See "Role: sshd".
 3. When reconnecting, root works until `sshd` has run and the admin user works after `user` has, so at most one
    login is refused. The installer never repeats a refused login, because `fail2ban` counts them. **One refused root
@@ -128,9 +129,12 @@ With `--yes` or without a terminal it needs `--sudo-password-file`.
   itself with the last sudo, whose parent is then sshd. sudo-rs on Ubuntu 26.04 works the same way.
 - **A wrong password is sent once,** and the check comes before anything is copied. With `pam_faillock` it still counts
   as 2 failures on Debian 13 and Ubuntu 24.04, because sudo asks again by itself and gets no answer. sudo-rs counts 1.
-  No supported system turns `pam_faillock` on by default. Where it is on, the usual limit is 3.
+  No supported system turns `pam_faillock` on by default. Where it is on, the usual limit is 3. When the connection breaks
+  before the whole line has arrived, nothing is sent to sudo. sudo's own message is shown only for this first check.
 - **Not supported:** `timestamp_timeout=0`, where sudo remembers nothing, and `requiretty`. Both stop with an error
-  before anything is changed. With `requiretty` it looks like a wrong password.
+  before anything is changed. With `requiretty` only sudo's message above the error shows the reason. sudo-rs knows no
+  `requiretty`. A second factor for sudo is not supported either, and with `rootpw` or `targetpw` root's password is needed.
+- **`bash -x install.sh` prints the password** and the Tailscale key. Do not share such output.
 - **When the first login user is also the admin user,** a file in `/etc/sudoers.d` that sorts after `90-fleet` and gives
   that user sudo with a password wins over Fleet's. The `sshd` role then stops before it turns root off. Remove that rule
   and run again.
