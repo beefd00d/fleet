@@ -349,8 +349,9 @@ How to read some of them:
 - Tailscale Serve and Funnel settings, and ports that Tailscale answers by itself, such as Tailscale SSH on 22.
 - Rights that come from elsewhere: polkit, setuid programs, cron jobs.
 - Rules added to Docker's own chains, such as `DOCKER`. They change with every container.
-- Foreign nftables tables where the `nft` program is missing, as on Debian 13 until Docker is installed. The check is
-  then `partial`.
+- Foreign nftables tables where the `nft` program is missing. The check is then `partial`. The `base` role installs
+  the `nftables` package for this reason, because Debian 13 has no `nft` until Docker is installed. The package's own
+  service must stay off: an enabled `nftables.service` counts as a second firewall.
 - Anything that a program with root rights hides on purpose. A changed `fleet-audit` can say what it wants.
 
 ### On the central machine
