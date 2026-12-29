@@ -43,7 +43,7 @@ readonly RECONNECT_PAUSE_SECONDS=5
 readonly FIRST_ANSWER_SECONDS=180
 readonly PORT_CHECK_SECONDS=5
 # Traefik and Dokploy's panel. None of them may answer from the internet on the central machine.
-readonly PRIVATE_PORTS="80 443 3000"
+readonly PRIVATE_PORTS="80 443 3000 8443 8444 8700"
 readonly REMOTE_DIR=/opt/fleet-bootstrap
 readonly REMOTE_SCRIPTS=$REMOTE_DIR/source/remote
 readonly ANSWERS_FILE=/etc/fleet/bootstrap.yml

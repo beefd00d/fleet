@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.3.0 |
+| Version | 0.4.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 07:40 CST |
+| Last modified | 2026-12-29 08:50 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -24,3 +24,8 @@ Choices made where the spec left room, with the reason. Newest last.
 | 12 | The installer runs the roles from an installed systemd unit that only acts while a `pending` file exists | A transient unit is lost at the restart the `base` role often needs. This one continues by itself after it |
 | 13 | The installer supports Debian 13, Ubuntu 24.04 and Ubuntu 26.04, and refuses a machine that already runs something, with no override | Spec default. Machines in use are added through Fleet in Phase 6, not through the installer |
 | 14 | The installer's location suggestion asks DB-IP's free web service from the new machine, and suggests a code only for the 100 common cities | The machine has no local database yet. Fleet itself uses the local DB-IP file, as the spec says. Only the machine's own address is sent |
+| 15 | Replaces the install-script part of 6: Dokploy is installed by Fleet's own Ansible tasks, with every image pinned by digest, not by Dokploy's script | The script starts with `docker swarm leave --force`, its address always serves the newest version so a checksum breaks whenever it is edited, and it exits 0 when a service could not be created. The cost: compare the script by hand at each Dokploy version change. Steps are in `docs/bootstrap.md` |
+| 16 | On the machine's own tailnet name, Fleet is served on 8443 and the Dokploy panel on 8444 | 443 belongs to Traefik |
+| 17 | When tailnet certificates are off, the roles publish over HTTP on the tailnet and print a warning. Running them again after HTTPS is turned on switches the same port to HTTPS | `tailscale serve --https` hangs forever without certificates, and the installer must never hang. Traffic inside the tailnet is still encrypted by Tailscale |
+| 18 | `dokploy_remote` installs the build tools Dokploy expects itself, at pinned versions with checksums | Dokploy's server setup otherwise runs scripts from the web as root. With the tools present it skips them |
+| 19 | The `dokploy_panel` role does not update an installed Dokploy yet. It only notes a different version | An update changes Dokploy's database, and nothing backs that up until Phase 1 adds backups. This differs from spec section 2, which says the installer updates Dokploy |
