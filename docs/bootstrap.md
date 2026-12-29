@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.8.0 |
+| Version | 0.8.1 |
 | Created | 2026-12-29 05:55 CST |
 | Last modified | 2026-12-29 15:14 CST |
 
@@ -295,7 +295,7 @@ which shows the login that Tailscale reports.
 - `tailscale serve --https` waits forever while HTTPS is off for the tailnet. The role looks at `CertDomains` first,
   uses HTTP if it is empty, and warns. After HTTPS is turned on, run the role again: it replaces HTTP with HTTPS on
   the same port. The command also has a limit of 30 seconds.
-- The HTTPS path was tested only with a stand-in for the `tailscale` command, because the test tailnet has HTTPS off.
+- The HTTPS path is tested on a real tailnet with certificates on, and so is the switch from HTTP to HTTPS on a second run.
 
 
 ## Role: audit
@@ -463,6 +463,11 @@ confirms.
 **Rules are recognized by the comment `fleet`.** If the owner already has the same rule without that comment, it stays
 theirs: Fleet does not claim it, and never removes it. So an owner's own `allow 22/tcp` would survive lockdown, and
 the lockdown role refuses to run while there is one.
+- **`before.init` and `after.init` in `/etc/ufw` belong to the role** and replace what was there. They keep the machine
+  closed during `ufw reload`. See `docs/security.md`, "Published container ports". The undo tool restores them with
+  the rest of `/etc/ufw`.
+- **The comparison of the loaded Docker rules is text against text.** The template is written in the form in which
+  `iptables -S` prints a rule. A rule written another way would make every run report a change.
 
 ## Role: docker
 

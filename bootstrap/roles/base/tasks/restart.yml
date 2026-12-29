@@ -1,7 +1,7 @@
 ---
 - name: Restart the machine and wait for it
   ansible.builtin.reboot:
-    msg: Restarting after package updates
+    msg: Restarting for the Fleet setup
   when: ansible_connection | default('ssh') != 'local'
 
 # Ansible cannot restart the machine it runs on. The installer's runner does it when the play has ended,

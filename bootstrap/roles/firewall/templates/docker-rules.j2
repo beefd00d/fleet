@@ -2,6 +2,8 @@
 # and never empties. Loading it here, before Docker is even installed, leaves no moment without protection.
 *filter
 :DOCKER-USER - [0:0]
+{# Tailscale SSH trusts the machine, not the program. A container would get the central machine's root access to every server. #}
+-A DOCKER-USER -o tailscale0 -p tcp -m tcp --dport 22 -m comment --comment fleet -j DROP
 -A DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment fleet -j RETURN
 -A DOCKER-USER -i tailscale0 -m comment --comment fleet -j RETURN
 -A DOCKER-USER -i docker0 -m comment --comment fleet -j RETURN

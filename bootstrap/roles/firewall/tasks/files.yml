@@ -13,3 +13,13 @@
     block: "{{ lookup('ansible.builtin.template', 'docker-rules.j2') }}"
   loop: [after.rules, after6.rules]
   register: firewall_docker_files
+
+- name: Keep the machine closed while UFW loads its rules
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/ufw/{{ item }}"
+    owner: root
+    group: root
+    mode: "0750"
+  loop: [before.init, after.init]
+  register: firewall_reload_guard

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.4.0 |
+| Version | 0.5.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 10:45 CST |
+| Last modified | 2026-12-29 15:14 CST |
 
 There is no app yet. This file records what was proven on real machines, and what the design must do because of it.
 
@@ -23,8 +23,9 @@ using a server on `127.0.0.1` that repeats the headers it receives.
 Forged copies were sent twice, in lower case, and with underscores (`Tailscale_User_Login`). All were removed.
 `X-Forwarded-For` is overwritten too.
 
-**Not tested: HTTPS.** Certificates were off for the test tailnet, so this ran over HTTP inside the tailnet. In
-Tailscale's source, HTTP and HTTPS use the same code to add these headers. Repeat the test once HTTPS is on.
+**HTTPS is tested for the machine's own tailnet name** (ports 8443 and 8444, with a real certificate): forged headers
+are replaced when sent once, twice, in lower case, with underscores and over HTTP/1.1. For a Tailscale Service the
+test ran over HTTP only. In Tailscale's source both use the same code to add these headers.
 
 ### What can still forge the headers
 
@@ -35,6 +36,7 @@ Serve protects only requests that go through it. Sent straight to the app:
 | Any local process to `127.0.0.1:PORT` | **Forged login accepted** |
 | A container with `--network host` | **Forged login accepted** |
 | A container on the app's own Docker network | **Forged login accepted** |
+| Any local user to the container's own address and port | **Forged login accepted** |
 | A container on another Docker network, to the app's address or the host's | Blocked |
 
 ### What the design must do
@@ -109,4 +111,27 @@ and `after6.rules` ([template](../bootstrap/roles/firewall/templates/docker-rule
   because every container port would be open.
 - **Docker networks with a custom interface name** are still closed to the internet, but their containers cannot use
   another container's published port through the host's address.
-- `ufw disable` leaves the Docker rules in place until the next restart. After that restart, published ports are public.
+- `ufw disable` leaves the IPv4 Docker rules in place until the next restart. Container ports on IPv6 and Swarm's 2377
+  are public at once, and after the restart every published port is.
+- **A reload must not open the machine.** `ufw reload` removes every rule and loads them again, and for 0.6 to 1.1
+  seconds every port answered from the internet, container ports too. A connection made then stayed open afterwards.
+  A single probe after the reload does not see this: probe every 25 ms while it runs. The role installs
+  `/etc/ufw/before.init` and `after.init`. The first puts a guard in the `mangle` table before UFW stops, which drops
+  new connections that do not come from the inside interfaces, or to SSH while the machine is not locked down. The
+  second takes it down when the rules are loaded. After `ufw disable` it is taken down 10 seconds later, so that
+  turning UFW off still opens the machine as its owner asked. If loading fails, the guard stays: closed, not open.
+  Ports 80 and 443 on an `app` machine do not accept new connections for that second.
+- **The loaded rules are compared in full and in order** with the template. A rule put in front of Fleet's by hand,
+  such as `-I DOCKER-USER 1 -j RETURN`, opened every container port while the role reported no change.
+
+## Containers must not use the machine's Tailscale SSH rights
+
+Tailscale SSH on port 22 trusts the machine's tag, not the program that connects. On the central machine, which the
+policy lets log in to every server, an unprivileged container was root on a server with `ssh root@<server>` and no
+key. The first `DOCKER-USER` rule drops traffic from containers to port 22 that leaves through `tailscale0`.
+
+- **This does not stop a local user of the central machine**, or a container with `--network host`. Only the admin
+  user should have an account there.
+- Port 5822 on servers is not blocked for containers. It needs a key.
+- **A worker of Fleet that runs Ansible from a container will need an exception**: give its network a fixed bridge
+  name and add a rule for it before the drop rule.

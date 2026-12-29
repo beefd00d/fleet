@@ -661,6 +661,7 @@ say_what_is_next() {
         *:"$PANEL_PORT") say "Dokploy panel: $address" ;;
       esac
     done
+    say "If the Dokploy panel has no admin account yet, create it now. Until then, any device your Tailscale policy lets in can."
   fi
   if is_marked_locked_down; then
     say "Public SSH is closed."
