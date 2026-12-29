@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.2.0 |
+| Version | 0.3.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 07:20 CST |
+| Last modified | 2026-12-29 07:46 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -131,6 +131,9 @@ dependency of `community.general` is only for inventory plugins, and would be fe
 need the user or `fail2ban` ignore errors in check mode only. Without that, `--check --diff` stopped halfway, on
 new and finished machines alike. Keep it that way: the preview is step 3 of guide G22.
 
+`dokploy_panel`, `dokploy_remote` and `fleet_app` cannot be previewed before Docker is installed. They say so and end.
+Only in a preview, the panel's firewall check reports a missing firewall and continues.
+
 ## Role: base
 
 Hostname, timezone, `/etc/hosts`, full upgrade, standard packages, security updates and time sync.
@@ -166,3 +169,94 @@ The admin user, SSH keys, passwordless sudo and a console password.
 - `AllowStreamLocalForwarding` must stay on, which is sshd's default. Dokploy forwards a socket over SSH to monitor
   remote servers, and that stops working without it. The role does not set it, but fails if another file turns it off.
 - `fail2ban` also ignores the tailnet's IPv6 range.
+
+## Role: dokploy_panel
+
+Installs the Dokploy panel on the central machine and publishes it on the tailnet, on port 8444 of the machine's own
+name. Needs `tailscale`, `firewall` and `docker` to have run.
+
+### Why Dokploy's install script is not used
+
+[`tasks/install.yml`](../bootstrap/roles/dokploy_panel/tasks/install.yml) does the same steps as the script for
+v0.32.1, each only if its result is missing. Running the script with a fixed checksum was the first plan. It has
+problems that cannot be worked around from outside:
+
+- It starts with `docker swarm leave --force`. If Dokploy is stopped, a second run destroys the installation.
+- Its address always serves the newest script, so a fixed checksum stops every installation on the day Dokploy edits
+  it. It changed three times in December 2026.
+- It pins PostgreSQL and Traefik by tag only, and prints a token that lets machines join the Swarm.
+- It starts Traefik 4 seconds after Dokploy. If Dokploy has not written `traefik.yml` by then, Docker creates a folder
+  with that name, and Traefik never starts. The role waits for the file.
+- It ends with success even when a service could not be created.
+
+The price is that a new Dokploy version may need new steps.
+
+### Changing the Dokploy version
+
+1. Compare `install.sh` in `Dokploy/website` (`apps/website/public/install.sh`) with the one the role follows: commit
+   `217c82ce9133deaa1d2ec7393c5953fb02fd1e12`, SHA-256
+   `03f7cfb2e445f474b22add2df3564cb2f177d4f01fcec1a3a9575b679c803a3a`. Carry over what changed, and update
+   this line.
+2. Take the Traefik version from `traefik-setup.ts` and the tool versions from `server-setup.ts`, both in
+   `packages/server/src/setup/` of `Dokploy/dokploy` at the new tag.
+3. Update the tags and digests in [`vars/main.yml`](../bootstrap/roles/dokploy_panel/vars/main.yml) and the tools in
+   [`dokploy_remote`](../bootstrap/roles/dokploy_remote/vars/main.yml). The digest is the one of the whole image
+   index, not of one processor type.
+4. Repeat the tests in `docs/testing.md` on rebuilt machines.
+
+### What the role refuses, and what it leaves alone
+
+- **No firewall, no panel.** It checks UFW, the loaded `DOCKER-USER` rules for IPv4 and IPv6, and the saved copies in
+  UFW's files. All are needed: IPv6 traffic for a published port reaches Docker's proxy program, where UFW decides,
+  and unsaved rules are gone after a restart. The check accepts exactly two shapes of drop rule: for all forwarded
+  container ports (`--ctstate DNAT`, what the `firewall` role writes), or for the public network interface. If the
+  `firewall` role changes the shape, change `dokploy_panel_drop_rule` too, or no panel can be installed.
+- **An old database without its Swarm.** The database password and the encryption secret live in the Swarm. New ones
+  would not fit the old data, so it stops. See `docs/operations.md`.
+- **A stopped Dokploy** (0 replicas) stays stopped. **Another version** stays as it is. Both give a note.
+- A missing service or Traefik container is created again, with the existing secrets and data.
+
+The pinned Traefik image also gets its plain tag, because Dokploy recreates the container by tag when its settings
+change and then uses the local image.
+
+## Role: dokploy_remote
+
+Prepares a machine that Dokploy will manage. Without `fleet_dokploy_public_key` it prints a note and does nothing.
+It does not register the machine: that needs calls to Dokploy's API, listed in `docs/integrations.md`.
+
+- Adds the key to the admin user, on one line only, because each line would be another login. **Changing the key does
+  not remove the old one.** Take it out of `authorized_keys` by hand.
+- Starts the Swarm on `127.0.0.1`. Dokploy's setup would announce the public address, and leaves a running Swarm alone.
+- Installs Nixpacks, Railpack, `pack` and rclone from their releases, with checksums. Dokploy's setup would run
+  scripts from three websites in a root shell, and check nothing it downloads. It skips tools it finds.
+- Tags the pinned Traefik image, as `dokploy_panel` does.
+- **Not pinned:** `dokploy/agent:latest`, Dokploy's monitoring service. Dokploy always pulls the newest one first.
+- `swarm.yml` and `traefik-image.yml` are shared and live in `dokploy_panel`.
+
+## Role: fleet_app
+
+A placeholder until the app exists. [`compose.yaml`](../bootstrap/roles/fleet_app/templates/compose.yaml.j2) becomes
+`/opt/fleet/compose.yaml`, the only definition of the app on the machine. The page has `/healthz`, and `/whoami`,
+which shows the login that Tailscale reports.
+
+- The container listens on `127.0.0.1:8700` only, and its network `fleet-private` must never get another member. See
+  `docs/security.md` for why.
+- Its DNS is `100.100.100.100`. The role checks from inside the container that a tailnet name and a public name
+  resolve, so MagicDNS must be on.
+- A label holds a checksum of the page and its settings, so that a change to them replaces the container.
+
+### Publishing on the tailnet
+
+[`publish.yml`](../bootstrap/roles/fleet_app/tasks/publish.yml) publishes both Fleet and the panel, and is included by
+`dokploy_panel`.
+
+| Port on the machine's own name | What | Variable |
+|---|---|---|
+| 8443 | Fleet | `fleet_app_serve_port` |
+| 8444 | Dokploy panel | `fleet_dokploy_panel_serve_port` |
+
+- 443 is not used, because Serve would take it from Traefik.
+- `tailscale serve --https` waits forever while HTTPS is off for the tailnet. The role looks at `CertDomains` first,
+  uses HTTP if it is empty, and warns. After HTTPS is turned on, run the role again: it replaces HTTP with HTTPS on
+  the same port. The command also has a limit of 30 seconds.
+- The HTTPS path was tested only with a stand-in for the `tailscale` command, because the test tailnet has HTTPS off.

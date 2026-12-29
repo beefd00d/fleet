@@ -2,12 +2,13 @@
 
 | | |
 |---|---|
-| Version | 0.2.0 |
+| Version | 0.3.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 06:43 CST |
+| Last modified | 2026-12-29 07:43 CST |
 
-Fleet has no integration code yet. This file records what was proven by hand on two disposable Ubuntu 24.04
-machines on 2026-12-29, for whoever writes the roles and clients. Only Tailscale and Dokploy have been tested.
+Fleet has no integration code yet. This file records what was proven on disposable Ubuntu 24.04 machines on
+2026-12-29, by hand and then with the roles, for whoever writes the clients. Only Tailscale and Dokploy have been
+tested.
 
 ## Tailscale
 
@@ -51,7 +52,8 @@ from the documentation, not proven.
 
 ## Dokploy
 
-Tested: v0.32.1, installed by `https://dokploy.com/install.sh` on Docker 29.10.2 that was already there.
+Tested: v0.32.1 on Docker 29.10.2 that was already there, installed by `https://dokploy.com/install.sh` and by the
+`dokploy_panel` role.
 
 | Image | Digest |
 |---|---|
@@ -69,16 +71,14 @@ Swarm services `dokploy-postgres` and `dokploy` and the plain container `dokploy
 `dokploy-traefik.service` and `.timer`. There is no Redis. It publishes 3000, 80, 443/tcp and 443/udp on every
 address, and Swarm listens on 2377, 7946 and 4789.
 
-What a role must handle:
+The `dokploy_panel` role does these steps itself and never runs the script. `docs/bootstrap.md` says why. Useful to know
+when working on it:
 
-- **Set the firewall first.** Whoever opens a new panel first becomes its admin. See `docs/security.md`.
-- **Pin it:** set `DOKPLOY_VERSION=v0.32.1`, and check the script's checksum, because the URL always serves the
-  newest script. The one tested is `03f7cfb2e445f474b22add2df3564cb2f177d4f01fcec1a3a9575b679c803a3a`.
-- **Set `ADVERTISE_ADDR=127.0.0.1`.** The default is the first private address, or else the public one, and
+- **Whoever opens a new panel first becomes its admin**, so the firewall comes first. See `docs/security.md`.
+- **The Swarm advertises `127.0.0.1`.** The script's default is the first private address, or else the public one, and
   Swarm depends on that address later. Localhost is enough for one node, and it survived a restart.
-- **Never run it twice.** It is not idempotent. If Dokploy is stopped, so its ports are free, a second run
-  destroys the Swarm. Skip it when `docker service inspect dokploy` succeeds.
-- **Hide its output.** It prints a Swarm join token.
+- Dokploy writes `/etc/dokploy/traefik/traefik.yml` when it starts. Traefik cannot start before that.
+- The health check is `GET /api/health` on port 3000, without a login.
 - **Update** with `docker service update --image dokploy/dokploy:<version>@<digest> dokploy`, which is what the
   script's own `update` does. Read from the script, not tested.
 
@@ -133,9 +133,10 @@ It works with Docker already installed and the journald log driver, and leaves `
 - Adds the user to the `docker` group, which is the same as root
 - Leaves UFW rules alone. Docker adds its own rules, so only `DOCKER-USER` keeps 80 and 443 closed
 
-A second run changes nothing it finds in place. Several parts are **not pinned** and cannot be through settings:
-`dokploy/agent:latest`, the newest rclone, and Railpack. The log says Railpack 0.15.4, but 0.46.2 was installed,
-because `sudo` drops the variable that holds the version.
+A second run changes nothing it finds in place, except that it restarts `dokploy-agent`. Without preparation, several
+parts are **not pinned**: `dokploy/agent:latest`, the newest rclone, and Railpack. The log says Railpack 0.15.4, but
+0.46.2 was installed, because `sudo` drops the variable that holds the version. The `dokploy_remote` role installs the
+tools and starts the Swarm first, and Dokploy's setup then leaves them alone. Only the agent stays unpinned.
 
 ### Connecting over the tailnet
 

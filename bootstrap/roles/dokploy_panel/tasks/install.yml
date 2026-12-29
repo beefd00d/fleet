@@ -1,0 +1,187 @@
+---
+# The steps of Dokploy's install script, each done only if its result is missing. The script itself is never run:
+# it starts with "docker swarm leave --force", which destroys an existing installation. See docs/bootstrap.md.
+- name: Look for what exists already
+  ansible.builtin.command: docker {{ item.split()[0] }} inspect --format exists {{ item.split()[1] }}
+  loop: "{{ dokploy_panel_objects }}"
+  register: dokploy_panel_inspected
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: List what is missing
+  ansible.builtin.set_fact:
+    dokploy_panel_missing: "{{ dokploy_panel_inspected.results | rejectattr('rc', 'equalto', 0) | map(attribute='item') | list }}"
+
+- name: Refuse to start with a new password next to an old database
+  ansible.builtin.assert:
+    that: "'volume dokploy-postgres' in dokploy_panel_missing or 'secret dokploy_postgres_password' not in dokploy_panel_missing"
+    fail_msg: >-
+      Dokploy's database is still here (volume dokploy-postgres), but the Docker Swarm that held its password and
+      encryption secret is gone. Nothing was changed. See "Dokploy lost its Swarm" in docs/operations.md
+    quiet: true
+
+- name: Prepare the Swarm
+  ansible.builtin.import_tasks: swarm.yml
+
+- name: Create the network that Dokploy's apps share
+  ansible.builtin.command: docker network create --driver overlay --attachable dokploy-network
+  when: "'network dokploy-network' in dokploy_panel_missing"
+  changed_when: true
+
+- name: Create the folder for Dokploy's files
+  ansible.builtin.file:
+    path: /etc/dokploy
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Made on the machine itself, so the values never pass through Ansible, its output or the process list.
+- name: Generate the secrets
+  ansible.builtin.shell:
+    cmd: set -o pipefail && openssl rand -hex 32 | docker secret create {{ item }} -
+    executable: /bin/bash
+  loop: [dokploy_postgres_password, dokploy_auth_secret]
+  when: "'secret ' ~ item in dokploy_panel_missing"
+  changed_when: true
+  no_log: true
+
+# Pulled first, because a service with an image that cannot be downloaded would be created without an error.
+- name: Get the pinned images
+  ansible.builtin.command: docker pull --quiet {{ item.image }}
+  loop:
+    - { service: service dokploy-postgres, image: "{{ dokploy_panel_postgres_image }}" }
+    - { service: service dokploy, image: "{{ dokploy_panel_image }}" }
+  loop_control:
+    label: "{{ item.image }}"
+  when: item.service in dokploy_panel_missing
+  changed_when: true
+
+- name: Start the database
+  ansible.builtin.command:
+    argv:
+      - docker
+      - service
+      - create
+      - --detach
+      - --name=dokploy-postgres
+      - --constraint=node.role==manager
+      - --network=dokploy-network
+      - --env=POSTGRES_USER=dokploy
+      - --env=POSTGRES_DB=dokploy
+      - --env=POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password
+      - --secret=source=dokploy_postgres_password,target=/run/secrets/postgres_password
+      - --mount=type=volume,source=dokploy-postgres,target=/var/lib/postgresql/data
+      - "{{ dokploy_panel_postgres_image }}"
+  when: "'service dokploy-postgres' in dokploy_panel_missing"
+  changed_when: true
+
+# Swarm cannot publish a port on one address only, so 3000 is open on all of them and the firewall closes it.
+- name: Start the panel
+  ansible.builtin.command:
+    argv:
+      - docker
+      - service
+      - create
+      - --detach
+      - --name=dokploy
+      - --replicas=1
+      - --constraint=node.role==manager
+      - --network=dokploy-network
+      - --publish=published=3000,target=3000,mode=host
+      - --update-parallelism=1
+      - --update-order=stop-first
+      - --env=RELEASE_TAG=latest
+      - --env=POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password
+      - --env=BETTER_AUTH_SECRET_FILE=/run/secrets/dokploy_auth_secret
+      - --secret=source=dokploy_postgres_password,target=/run/secrets/postgres_password
+      - --secret=source=dokploy_auth_secret,target=/run/secrets/dokploy_auth_secret
+      - --mount=type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock
+      - --mount=type=bind,source=/etc/dokploy,target=/etc/dokploy
+      - --mount=type=volume,source=dokploy,target=/root/.docker
+      - "{{ dokploy_panel_image }}"
+  when: "'service dokploy' in dokploy_panel_missing"
+  changed_when: true
+
+- name: Get Traefik
+  ansible.builtin.import_tasks: traefik-image.yml
+
+- name: Start Traefik
+  when: "'container dokploy-traefik' in dokploy_panel_missing"
+  block:
+    # Docker would create a folder in place of a missing file, and Traefik would never start again.
+    - name: Wait until Dokploy has written Traefik's settings
+      ansible.builtin.wait_for:
+        path: /etc/dokploy/traefik/traefik.yml
+        timeout: 300
+      when: not ansible_check_mode
+
+    - name: Start the Traefik container
+      ansible.builtin.command:
+        argv:
+          - docker
+          - run
+          - --detach
+          - --name=dokploy-traefik
+          - --restart=always
+          - --network=dokploy-network
+          - --volume=/etc/dokploy/traefik/traefik.yml:/etc/traefik/traefik.yml
+          - --volume=/etc/dokploy/traefik/dynamic:/etc/dokploy/traefik/dynamic
+          - --volume=/var/run/docker.sock:/var/run/docker.sock:ro
+          - --publish=80:80/tcp
+          - --publish=443:443/tcp
+          - --publish=443:443/udp
+          - "{{ dokploy_panel_traefik_tag }}@{{ dokploy_panel_traefik_digest }}"
+      changed_when: true
+
+- name: Install the units that start Traefik again when Docker could not
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /etc/systemd/system/{{ item }}
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [dokploy-traefik.service, dokploy-traefik.timer]
+
+- name: Turn those units on
+  ansible.builtin.systemd_service:
+    name: "{{ item.name }}"
+    enabled: true
+    state: "{{ item.state | default(omit) }}"
+    daemon_reload: true
+  loop:
+    - { name: dokploy-traefik.service }
+    - { name: dokploy-traefik.timer, state: started }
+  loop_control:
+    label: "{{ item.name }}"
+  when: not ansible_check_mode
+
+- name: Read how the panel is set to run
+  ansible.builtin.command: docker service inspect dokploy
+  register: dokploy_panel_service
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Say so if Dokploy is stopped
+  ansible.builtin.debug:
+    msg: "Dokploy is stopped (0 replicas) and stays stopped. Start it with: sudo docker service scale dokploy=1"
+  when: not ansible_check_mode and (dokploy_panel_service.stdout | from_json)[0].Spec.Mode.Replicated.Replicas == 0
+
+- name: Say so if another version is installed
+  ansible.builtin.debug:
+    msg: >-
+      Dokploy runs {{ dokploy_panel_running_image }}. This version of Fleet was tested with {{ dokploy_panel_image }}.
+      Nothing was changed. See "Updating Dokploy" in docs/operations.md
+  when: not ansible_check_mode and dokploy_panel_running_image != dokploy_panel_image
+  vars:
+    dokploy_panel_running_image: "{{ (dokploy_panel_service.stdout | from_json)[0].Spec.TaskTemplate.ContainerSpec.Image }}"
+
+- name: Wait until the panel answers
+  ansible.builtin.uri:
+    url: http://127.0.0.1:3000/api/health
+  register: dokploy_panel_health
+  until: dokploy_panel_health.status == 200
+  retries: 60
+  delay: 3
+  when: not ansible_check_mode and (dokploy_panel_service.stdout | from_json)[0].Spec.Mode.Replicated.Replicas > 0

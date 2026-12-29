@@ -1,0 +1,48 @@
+---
+# Publishes one local address on the machine's own tailnet name. Also used by dokploy_panel.
+# Takes fleet_app_publish_label, fleet_app_publish_port and fleet_app_publish_target.
+- name: Read the tailnet name and certificates
+  ansible.builtin.import_tasks: tailnet.yml
+
+# "tailscale serve --https" waits forever while HTTPS is off for the tailnet, so it is not even tried.
+- name: Warn that HTTPS is off
+  ansible.builtin.debug:
+    msg: >-
+      WARNING: HTTPS certificates are off for this tailnet, so {{ fleet_app_publish_label }} is published over plain
+      HTTP. The connection is still encrypted by Tailscale, but browsers will call it not secure. To turn HTTPS on,
+      open https://login.tailscale.com/admin/dns, choose Enable HTTPS, then run this role again.
+  when: not fleet_app_has_certificates
+
+- name: Read what Tailscale publishes now
+  ansible.builtin.command: tailscale serve status --json
+  register: fleet_app_serve_status
+  changed_when: false
+  check_mode: false
+
+- name: Compare it with what is wanted
+  ansible.builtin.set_fact:
+    fleet_app_publish_scheme: "{{ 'https' if fleet_app_has_certificates else 'http' }}"
+    fleet_app_published_scheme: >-
+      {{ 'none' if fleet_app_listener is none else 'https' if fleet_app_listener.HTTPS | default(false)
+         else 'http' if fleet_app_listener.HTTP | default(false) else 'tcp' }}
+    fleet_app_published_target: >-
+      {{ (((fleet_app_serve.Web | default({}, true))[fleet_app_tailnet_name ~ ':' ~ fleet_app_publish_port]
+           | default({})).Handlers | default({}))['/'].Proxy | default('') }}
+  vars:
+    fleet_app_serve: "{{ fleet_app_serve_status.stdout | default('{}', true) | from_json }}"
+    fleet_app_listener: "{{ (fleet_app_serve.TCP | default({}, true))[fleet_app_publish_port | string] | default(none) }}"
+
+- name: Stop publishing in the old way
+  ansible.builtin.command: tailscale serve --{{ fleet_app_published_scheme }}={{ fleet_app_publish_port }} off
+  when: fleet_app_published_scheme not in ['none', fleet_app_publish_scheme]
+  changed_when: true
+
+- name: Publish on the tailnet
+  ansible.builtin.command: >-
+    timeout 30 tailscale serve --bg --{{ fleet_app_publish_scheme }}={{ fleet_app_publish_port }} {{ fleet_app_publish_target }}
+  when: fleet_app_published_scheme != fleet_app_publish_scheme or fleet_app_published_target != fleet_app_publish_target
+  changed_when: true
+
+- name: Show the address
+  ansible.builtin.debug:
+    msg: "{{ fleet_app_publish_label }}: {{ fleet_app_publish_scheme }}://{{ fleet_app_tailnet_name }}:{{ fleet_app_publish_port }}"
