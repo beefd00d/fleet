@@ -1,0 +1,29 @@
+---
+# Machines to set up from a workstation, without Fleet:
+#   cp hosts.example.yml hosts.yml        (hosts.yml is ignored by Git)
+#   pip install --require-hashes -r requirements.txt     (in a virtual environment)
+#   ansible-galaxy collection install --no-deps -r requirements.yml
+#   ansible-playbook -i hosts.yml machine.yml --check --diff
+#   ansible-playbook -i hosts.yml machine.yml
+#
+# The first run turns off root login. After it, change ansible_user to your own user and ansible_port to 5822.
+# After lockdown, also change ansible_host to the Tailscale address.
+all:
+  vars:
+    fleet_admin_user: alex
+    fleet_admin_ssh_keys:
+      - "ssh-ed25519 AAAA...replace-me alex@laptop"
+    fleet_base_domain: example.dev
+    fleet_timezone: America/Chicago
+  hosts:
+    atlas:
+      ansible_host: 192.0.2.10
+      ansible_port: 22
+      ansible_user: root
+      fleet_name: atlas
+      fleet_roles: [app]
+    copper:
+      ansible_host: 192.0.2.11
+      ansible_user: root
+      fleet_name: copper
+      fleet_roles: [prx]

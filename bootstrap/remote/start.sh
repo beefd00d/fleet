@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Starts a run in the background, or continues one that was interrupted.
+#   start.sh central|machine true|false   new run; the second word is fleet_build. An auth key may come on stdin
+#   start.sh resume
+set -euo pipefail
+# shellcheck source=bootstrap/remote/common.sh
+. "$(dirname "$0")/common.sh"
+
+if [ "$1" != resume ]; then
+  playbook=$1
+  build=$2
+  umask 077
+  mkdir -p "$INVENTORY_DIR/host_vars/localhost" "$LOG_DIR"
+  chmod 700 "$STATE_DIR" "$LOG_DIR"
+
+  auth_key=$(cat)
+  if [ -n "$auth_key" ]; then
+    printf 'fleet_tailscale_auth_key: "%s"\n' "$auth_key" > "$AUTH_KEY_FILE"
+  fi
+
+  # Settings are inventory variables, not extra variables, so that a role can still override one with set_fact.
+  cat > "$INVENTORY_DIR/hosts.yml" <<YAML
+all:
+  hosts:
+    localhost:
+      ansible_connection: local
+      ansible_python_interpreter: /usr/bin/python3
+      fleet_build: $build
+YAML
+  ln -sfn "$ANSWERS_FILE" "$INVENTORY_DIR/host_vars/localhost/answers.yml"
+  ln -sfn "$AUTH_KEY_FILE" "$INVENTORY_DIR/host_vars/localhost/auth-key.yml"
+  [ -e "$AUTH_KEY_FILE" ] || rm -f "$INVENTORY_DIR/host_vars/localhost/auth-key.yml"
+
+  install -m 644 "$SOURCE_DIR/remote/$UNIT" "/etc/systemd/system/$UNIT"
+  systemctl daemon-reload
+  systemctl enable --quiet "$UNIT"
+
+  if [ -e "$LOG_FILE" ]; then mv -f "$LOG_FILE" "$LOG_FILE.1"; fi
+  : > "$LOG_FILE"
+  rm -f "$RESULT_FILE" "$RESTART_FILE"
+  printf '%s\n' "$playbook" > "$PENDING_FILE"
+fi
+
+systemctl start "$UNIT"

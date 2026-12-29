@@ -1,0 +1,11 @@
+---
+# Taken from GitHub at a fixed commit instead of from Ansible Galaxy: a commit hash also proves the content,
+# and setting up a machine must not depend on one more service being up.
+# Install with --no-deps: the only dependency is for inventory plugins that Fleet does not use.
+collections:
+  - name: https://github.com/ansible-collections/ansible.posix.git
+    type: git
+    version: e98d9a0756458be1ac710988498000973889075c # 2.2.2
+  - name: https://github.com/ansible-collections/community.general.git
+    type: git
+    version: cc761228a823927e5e9e85a6d8b0683aa0269ddd # 14.1.0

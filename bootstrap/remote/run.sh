@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# The body of fleet-bootstrap.service: installs Ansible in its own folder and runs the chosen playbook.
+set -euo pipefail
+# shellcheck source=bootstrap/remote/common.sh
+. "$(dirname "$0")/common.sh"
+
+APT_LOCK_SECONDS=600
+CLOUD_INIT_SECONDS=300
+
+record_result() {
+  local code=$?
+  if [ "$code" -eq 0 ]; then
+    printf 'success\n' > "$RESULT_FILE"
+    rm -f "$AUTH_KEY_FILE" "$INVENTORY_DIR/host_vars/localhost/auth-key.yml"
+  else
+    printf 'failed\n' > "$RESULT_FILE"
+  fi
+  rm -f "$PENDING_FILE"
+}
+trap record_result EXIT
+# Stopped from outside, usually by a shutdown: the run is still pending and continues at the next boot.
+trap 'trap - EXIT; exit 143' TERM
+
+install_ansible() {
+  local wanted
+  wanted=$(cat "$SOURCE_DIR/requirements.txt" "$SOURCE_DIR/requirements.yml" | sha256sum)
+  if [ "$(cat "$INSTALL_DIR/installed" 2>/dev/null)" = "$wanted" ] && "$VENV_DIR/bin/ansible-playbook" --version > /dev/null 2>&1; then
+    return
+  fi
+  echo "Installing Ansible in $INSTALL_DIR"
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get -q -o DPkg::Lock::Timeout="$APT_LOCK_SECONDS" update
+  apt-get -qq -o DPkg::Lock::Timeout="$APT_LOCK_SECONDS" install -y git python3-venv > /dev/null
+  rm -rf "$VENV_DIR" "$COLLECTIONS_DIR"
+  python3 -m venv "$VENV_DIR"
+  "$VENV_DIR/bin/pip" install --quiet --disable-pip-version-check --require-hashes --only-binary :all: -r "$SOURCE_DIR/requirements.txt"
+  "$VENV_DIR/bin/ansible-galaxy" collection install --no-deps -r "$SOURCE_DIR/requirements.yml" -p "$COLLECTIONS_DIR"
+  printf '%s\n' "$wanted" > "$INSTALL_DIR/installed"
+}
+
+playbook=$(cat "$PENDING_FILE")
+echo "=== $(date -u +%FT%TZ) Fleet machine setup: $playbook.yml"
+
+# A new VPS is often still running its first-boot scripts, which also install packages.
+if command -v cloud-init > /dev/null; then
+  timeout "$CLOUD_INIT_SECONDS" cloud-init status --wait > /dev/null || true
+fi
+
+install_ansible
+
+rm -f "$RESTART_FILE"
+cd "$SOURCE_DIR"
+ANSIBLE_COLLECTIONS_PATH=$COLLECTIONS_DIR "$VENV_DIR/bin/ansible-playbook" -i "$INVENTORY_DIR/hosts.yml" "$playbook.yml"
+
+if [ -e "$RESTART_FILE" ]; then
+  rm -f "$RESTART_FILE"
+  echo "=== $(date -u +%FT%TZ) Restarting the machine. The setup continues by itself afterwards"
+  systemctl reboot
+  # Stay active until the shutdown stops this service, so that nobody mistakes the pause for the end.
+  sleep infinity
+fi
+echo "=== $(date -u +%FT%TZ) Finished"
