@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.4.0 |
+| Version | 0.5.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 17:31 CST |
+| Last modified | 2026-12-29 17:39 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -18,8 +18,8 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 7 | Killing `install.sh` with SIGKILL leaves an ssh process and a `/tmp/fleet.*` folder (mode 700) with the answers and public keys on the workstation | Leftover files, no secrets beyond the answers | Delete the folder |
 | 9 | The apt signing keys of Tailscale and Docker are downloaded over HTTPS without a pinned checksum | Trust rests on HTTPS to the vendor | None |
 | 10 | A machine damaged by a power cut during an early version of the `sshd` role could not be repaired by the installer | Fixed for new runs. Repair of an already damaged machine is not tested | Reinstall the machine |
-| 11 | A local user on the central machine, or a container with `--network host`, can use the machine's Tailscale SSH rights | Root on every server the policy lets `tag:fleet` reach. Containers on Docker networks are blocked | Keep only the admin user on the central machine. See `TODO.md` |
-| 12 | The user of the first login, when it is not root and not the admin user, keeps its key login on 22 (until lockdown) and 5822, and its sudo | A second account with full rights stays | Remove it by hand if it is not wanted |
+| 11 | A local user on the central machine, or a container with `--network host`, can use the machine's Tailscale SSH rights | Root on every server the policy lets `tag:fleet` reach. Containers on Docker networks are blocked | Keep only the admin user on the central machine. Accepted by the owner: `DECISIONS.md` 50 |
+| 12 | The user of the first login, when it is not root and not the admin user, keeps its key login on 22 (until lockdown) and 5822, and its sudo | A second account with full rights stays | The installer prints the command that turns it off: `sudo usermod --lock --expiredate 1 <user>`. The notice is not yet tested on a droplet |
 | 13 | `install.sh` does not stop on SIGTERM until its `ssh` process ends, which took over a minute | Slow to stop | Stop the `ssh` process too |
 | 14 | "Dokploy was not started" also appears when the panel already runs and the firewall check fails | Misleading text. The panel may be public in that state | Run the `firewall` role, then the setup again |
 | 15 | `fleet-audit` lists a Docker network with a custom bridge name under `other_firewalls` | False alarm | Ignore it |

@@ -710,6 +710,16 @@ say_what_is_next() {
     done
     say "If the Dokploy panel has no admin account yet, create it now. Until then, any device your Tailscale policy lets in can."
   fi
+  # An account that was turned off as advised below has an expiry date.
+  if [ "$login_user" != root ] && [ "$login_user" != "$admin_user" ] &&
+    remote_root "chage -l $login_user 2> /dev/null | grep -q '^Account expires.*: never\$'" < /dev/null; then
+    say ""
+    say "The user $login_user, which this setup started with, can still log in with its key and use sudo."
+    say "Once you have logged in as $admin_user yourself, turn that account off on the machine with:"
+    say "  sudo usermod --lock --expiredate 1 $login_user"
+    say "To turn it on again: sudo usermod --unlock --expiredate '' $login_user"
+    say ""
+  fi
   if is_marked_locked_down; then
     say "Public SSH is closed."
   else

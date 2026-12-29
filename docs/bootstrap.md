@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.9.2 |
+| Version | 0.9.3 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 17:31 CST |
+| Last modified | 2026-12-29 17:39 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -96,7 +96,8 @@ The run turns off root and passwords, which is often the login the installer cam
 1. The chosen public keys are added to the first login user's `authorized_keys`, and a new login with a key must
    work **and** use one of the chosen keys, before the run starts. Otherwise it stops. This also gives a way back
    after the restart when the first login used a password. The key stays there. For root that is harmless, because root is closed. A first login user that is not root keeps
-   its key login and its sudo: see `KNOWN_ISSUES.md`.
+   its key login and its sudo. The installer says so at the end and prints the command that turns the account off
+   (`usermod --lock --expiredate 1`). It does not do it by itself. An account with an expiry date is not mentioned again.
 2. The `sshd` role logs in as the admin user for real, and uses sudo, before it turns root off. See "Role: sshd".
 3. When reconnecting, root works until `sshd` has run and the admin user works after `user` has, so at most one
    login is refused. The installer never repeats a refused login, because `fail2ban` counts them. **One refused root

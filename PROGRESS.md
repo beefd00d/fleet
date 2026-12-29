@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.5.2 |
+| Version | 0.5.3 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 17:31 CST |
+| Last modified | 2026-12-29 17:39 CST |
 
 ## Standing rules for everyone working on this
 
@@ -55,6 +55,8 @@ Open points:
 - `--build` cannot work from a copy of `bootstrap/` alone, because the app's source is elsewhere. To be decided in Phase 1.
 - The identity header test over HTTPS passed for the machine's own tailnet name. For a Tailscale Service it ran over HTTP only.
 - Left for the end of Phase 0: reinstall a machine from nothing with the final commit, and the documentation test by a fresh agent.
+- Web app, when machines exist in it: a button that turns off a first login user that is neither root nor the admin user (`DECISIONS.md` 51).
+- The installer's notice about such a user is written but not yet run on a droplet.
 
 ## Next
 

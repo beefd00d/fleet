@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.11.0 |
+| Version | 0.12.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 16:01 CST |
+| Last modified | 2026-12-29 17:39 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -59,3 +59,5 @@ Choices made where the spec left room, with the reason. Newest last.
 | 47 | Docker is restarted inside its role when its settings file is newer than its start, not by a handler | The handler restarted Dokploy and Fleet after their checks, and never ran when the run was cut off |
 | 48 | Shared settings in a workstation inventory are attached to each host | `group_vars/all.yml` next to the playbook wins over every group in an inventory file |
 | 49 | A first login whose sudo asks for a password is supported. The installer asks once on the terminal, or reads `--sudo-password-file`. The password travels as the first line of ssh's input, a shell on the machine hands it to `sudo -S -v` and then runs `sudo -n` from the same shell. It is sent once, kept only in the installer's memory, and used only while connected as the first login user | Owner asked for it if simple. Arguments are visible in `ps`. Plain `sudo -S <command>` leaves the line unread when no password is wanted, and it would become the command's input. A second attempt could lock the account |
+| 50 | Owner decided: the Tailscale policy keeps letting the central machine log in to servers as root. Access to the central machine is assumed to compromise every server | Fleet's jobs need root on the servers. Whoever is root on the central machine could take Fleet's access anyway. Containers on Docker networks stay blocked from port 22 on the tailnet (46) |
+| 51 | Owner decided: a first login user that is neither root nor the admin user is not turned off by the setup. The installer explains it at the end and prints the command, and the web app will offer a button that does it | Removing another account's access without being asked could lock the owner out |
