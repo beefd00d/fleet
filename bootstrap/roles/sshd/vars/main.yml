@@ -3,3 +3,8 @@
 sshd_ports: "{{ [fleet_ssh_port | int] if fleet_locked_down | bool else [22, fleet_ssh_port | int] }}"
 # Off only counts after lockdown, because until then SSH is the way in.
 sshd_turned_off: "{{ fleet_locked_down | bool and fleet_sshd_mode == 'off' }}"
+sshd_listening_command: |
+  set -o pipefail
+  ss -Hltnp | awk '/"sshd"|"systemd",pid=1,/ {sub(/.*:/, "", $4); print $4}' | sort -un
+# The other settings files with a Port line. ssh_config.d belongs to the ssh client, where Port means something else.
+sshd_other_port_files: "{{ sshd_other_ports.files | rejectattr('path', 'search', '/ssh_config\\.d/') }}"

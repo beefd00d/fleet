@@ -32,7 +32,7 @@
     path: "{{ item.path }}"
     regexp: '(?i)^([ \t]*Port[ \t])' # Not \s, which also matches the line break of an empty line before it.
     replace: '# Set in 00-fleet.conf: \1'
-  loop: "{{ sshd_other_ports.files }}"
+  loop: "{{ sshd_other_port_files }}"
   loop_control:
     label: "{{ item.path }}"
 
@@ -66,3 +66,7 @@
     enabled: true
     state: started
   ignore_errors: "{{ ansible_check_mode }}"
+
+# Not at the end of the play: if a later role fails, the next run finds the file unchanged and never loads it.
+- name: Load the settings of fail2ban now
+  ansible.builtin.meta: flush_handlers
