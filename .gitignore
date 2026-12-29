@@ -6,3 +6,9 @@ dist/
 bootstrap/hosts.yml
 bootstrap/.venv/
 .worktrees/
+# Build state that must never be committed, wherever it is copied
+existing*.json
+hosts.json
+known_hosts*
+secrets.env
+test-logins.txt
