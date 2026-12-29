@@ -27,7 +27,7 @@ check_system() {
     *) problem "$system is not supported. Supported: $SUPPORTED_SYSTEMS" ;;
   esac
   case "$(uname -m)" in
-    x86_64 | aarch64) ;;
+    x86_64) ;;
     *) problem "the processor type $(uname -m) is not supported" ;;
   esac
   [ -d /run/systemd/system ] || problem "systemd is not running"
