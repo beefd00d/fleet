@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.1.0 |
+| Version | 0.2.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 05:55 CST |
+| Last modified | 2026-12-29 12:58 CST |
 
 ## What Fleet is
 
@@ -47,5 +47,6 @@ to build. This file and `docs/` describe only what exists now.
 - `docs/testing.md`: how to run each kind of test, including on real servers
 - `docs/operations.md`: backup, restore, update, go back, common failures
 
-Other files: `PROGRESS.md` (state of the build), `DECISIONS.md` (choices and reasons),
+Other files: `PROGRESS.md` (state of the build), `DECISIONS.md` (choices and reasons), `TODO.md` (what only
+the owner can do, and decisions waiting for the owner),
 `KNOWN_ISSUES.md`, `IDEAS.md`, `SETUP_GUIDES.md` (source text for the guides).

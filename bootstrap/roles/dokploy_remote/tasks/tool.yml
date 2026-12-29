@@ -15,7 +15,7 @@
       ansible.builtin.get_url:
         url: "{{ dokploy_remote_tool.url }}"
         dest: "{{ dokploy_remote_file }}"
-        checksum: "sha256:{{ dokploy_remote_tool.checksums[dokploy_remote_architecture] }}"
+        checksum: "sha256:{{ dokploy_remote_tool.checksum }}"
         owner: root
         group: root
         mode: "0600"

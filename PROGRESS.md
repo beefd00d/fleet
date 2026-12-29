@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.3.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 10:03 CST |
+| Last modified | 2026-12-29 12:58 CST |
 
 ## Standing rules for everyone working on this
 
@@ -18,6 +18,9 @@
 - `AGENTS.md` stays under 150 lines. `CLAUDE.md` contains only `@AGENTS.md`.
 - At the end of each phase, a fresh agent that reads only `AGENTS.md` and `docs/` is asked to explain one
   realistic change. Whatever it cannot find or gets wrong is fixed.
+
+- Anything only the owner can do, and any decision waiting for the owner, goes in `TODO.md` with the choice in
+  use until it is answered. Remove the entry when the owner has dealt with it.
 
 ## Setup check (done)
 
