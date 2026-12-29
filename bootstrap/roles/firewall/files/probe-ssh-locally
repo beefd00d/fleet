@@ -15,6 +15,7 @@ readonly PEER_ADDRESS=192.0.2.2
 readonly HOST_ADDRESS_IPV6=2001:db8:0:5822::1
 readonly PEER_ADDRESS_IPV6=2001:db8:0:5822::2
 readonly CONNECT_SECONDS=8
+readonly TIMED_OUT=124
 readonly ATTEMPTS=5
 readonly PAUSE_SECONDS=3
 
@@ -39,9 +40,11 @@ if ! { ip netns add "$NAMESPACE" &&
 fi
 
 addresses=("$HOST_ADDRESS")
-if [ "$expected" = closed ] && [ "$(sysctl -n net.ipv6.conf.all.disable_ipv6 2>/dev/null)" = 0 ]; then
+# The file is missing only when the kernel has no IPv6 at all. A setting can turn it off and one interface still have it.
+if [ "$expected" = closed ] && [ -e /proc/net/if_inet6 ]; then
   # nodad: usable at once, without a check for the same address on the network.
   if ! { sysctl -qw "net.ipv6.conf.$HOST_SIDE.disable_ipv6=0" &&
+    ip netns exec "$NAMESPACE" sysctl -qw "net.ipv6.conf.$PEER_SIDE.disable_ipv6=0" &&
     ip address add "$HOST_ADDRESS_IPV6/64" dev "$HOST_SIDE" nodad &&
     ip -n "$NAMESPACE" address add "$PEER_ADDRESS_IPV6/64" dev "$PEER_SIDE" nodad; }; then
     echo "Could not build the test network for IPv6" >&2
@@ -49,11 +52,6 @@ if [ "$expected" = closed ] && [ "$(sysctl -n net.ipv6.conf.all.disable_ipv6 2>/
   fi
   addresses+=("$HOST_ADDRESS_IPV6")
 fi
-
-# A silent firewall and a broken test network look the same, so a closed port proves nothing until something gets through.
-reaches_machine() {
-  if [[ $1 == *:* ]]; then ip netns exec "$NAMESPACE" ping -6 -c 1 -W 3 "$1"; else ip netns exec "$NAMESPACE" ping -4 -c 1 -W 3 "$1"; fi > /dev/null 2>&1
-}
 
 # connect <address> <port> [command]: from the namespace, with the connection as file descriptor 3
 connect() {
@@ -73,11 +71,16 @@ answers() {
   return 1
 }
 
-if [ "$expected" = closed ]; then
-  for address in "${addresses[@]}"; do
-    reaches_machine "$address" || { echo "The test network does not reach this machine at $address, so nothing was proven" >&2; exit 1; }
-  done
-fi
+# Closed means silence. A refused connection has passed the firewall, even when nothing listens on this address. The
+# other side's hardware address shows that the packets got there, because a broken test network is silent too.
+is_closed() {
+  local code=0
+  connect "$1" "$2" || code=$?
+  [ "$code" -eq "$TIMED_OUT" ] || return 1
+  ip -n "$NAMESPACE" neighbour show to "$1" | grep -q lladdr && return
+  echo "The test network does not reach this machine at $1, so nothing was proven" >&2
+  exit 1
+}
 
 tested=0
 for port in "$@"; do
@@ -86,10 +89,10 @@ for port in "$@"; do
   for address in "${addresses[@]}"; do
     if [ "$expected" = open ]; then
       if answers "$address" "$port"; then result=open; else result=closed; fi
-    elif connect "$address" "$port"; then
-      result=open
-    else
+    elif is_closed "$address" "$port"; then
       result=closed
+    else
+      result=open
     fi
     echo "SSH on port $port of $address is $result to a new connection"
     [ "$result" = "$expected" ] || exit 1

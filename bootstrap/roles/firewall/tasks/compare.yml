@@ -41,6 +41,13 @@
   changed_when: false
   failed_when: false
 
+- name: Look for a reload guard that was left behind
+  ansible.builtin.command: "{{ item }} -t mangle -S fleet-reload"
+  loop: [iptables, ip6tables]
+  register: firewall_guard
+  changed_when: false
+  failed_when: false
+
 # A rule the owner added by hand is never claimed or replaced, even when Fleet wants the same one.
 - name: Work out which rules to add and remove
   ansible.builtin.set_fact:
@@ -66,6 +73,7 @@
          or firewall_status.stdout is not search('Default: deny \(incoming\), allow \(outgoing\)')
          or firewall_boot.stdout != 'enabled'
          or firewall_enabled.rc != 0
+         or firewall_guard.results | selectattr('rc', 'eq', 0) | list | length > 0
          or firewall_ipv6 is changed
          or firewall_docker_files is changed
          or firewall_reload_guard is changed

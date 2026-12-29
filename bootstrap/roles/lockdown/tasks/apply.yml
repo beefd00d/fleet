@@ -46,6 +46,7 @@
         fleet_firewall_leave_undo_armed: true # noqa: var-naming[no-role-prefix]
 
     # A rule outside UFW's own list, such as in before6.rules, is not among the ones that check.yml reads.
+    # One for a single interface or source address is still not seen here. Only a look from outside finds that.
     - name: Prove that SSH is closed to a stranger, over IPv4 and IPv6
       ansible.builtin.script:
         cmd: "{{ role_path }}/../firewall/files/probe-ssh-locally closed 22 {{ fleet_ssh_port }}"
