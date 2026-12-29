@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.3.0 |
+| Version | 0.3.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 15:15 CST |
+| Last modified | 2026-12-29 16:00 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -16,7 +16,6 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 5 | With broken DNS or a broken package mirror the installer fails with an empty reason, after up to 20 minutes | Slow, unclear failure | Read the log named in the message |
 | 6 | A provider's `manage_etc_hosts: true` wins over Fleet's cloud-init file | `/etc/hosts` is rewritten after `cloud-init clean`. No harm seen at an ordinary restart | None needed so far |
 | 7 | Killing `install.sh` with SIGKILL leaves an ssh process and a `/tmp/fleet.*` folder (mode 700) with the answers and public keys on the workstation | Leftover files, no secrets beyond the answers | Delete the folder |
-| 8 | A first login whose sudo needs a password is refused | Not supported | Log in as root, or allow sudo without a password first |
 | 9 | The apt signing keys of Tailscale and Docker are downloaded over HTTPS without a pinned checksum | Trust rests on HTTPS to the vendor | None |
 | 10 | A machine damaged by a power cut during an early version of the `sshd` role could not be repaired by the installer | Fixed for new runs. Repair of an already damaged machine is not tested | Reinstall the machine |
 | 11 | A local user on the central machine, or a container with `--network host`, can use the machine's Tailscale SSH rights | Root on every server the policy lets `tag:fleet` reach. Containers on Docker networks are blocked | Keep only the admin user on the central machine. See `TODO.md` |

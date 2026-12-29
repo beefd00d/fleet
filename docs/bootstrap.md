@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.8.1 |
+| Version | 0.9.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 15:14 CST |
+| Last modified | 2026-12-29 16:00 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -40,7 +40,7 @@ What happens, in order:
 
 | Step | Where | Detail |
 |---|---|---|
-| Connect | Workstation | One shared connection, so a password is typed once |
+| Connect | Workstation | One shared connection, so a password is typed once. See "A first login whose sudo asks for a password" |
 | Copy | Workstation | `git archive HEAD bootstrap`. Uncommitted and untracked files never reach the VPS, and are listed as a warning |
 | Check | `preflight.sh` | System, memory, disk, not already in use. Suggests a name and looks up the location |
 | Ask | Workstation | Keys, name, location, user, domain, and roles with `--machine-only`: 6 questions at most. Saved in `/etc/fleet/bootstrap.yml` |
@@ -112,6 +112,29 @@ The run turns off root and passwords, which is often the login the installer cam
 All ports and the Tailscale address are checked against one host key name (`HostKeyAlias`). Without it, ssh asks
 about an unknown host again for port 5822.
 
+### A first login whose sudo asks for a password
+
+The first login can be root, or a user with sudo. When `sudo -n` fails, the installer asks for the sudo password once.
+With `--yes` or without a terminal it needs `--sudo-password-file`.
+
+- **It is needed only for the first login user.** The `user` role gives the admin user passwordless sudo, so later runs
+  ask nothing, also when both are the same user. While `install.sh` runs it keeps the password in memory, so a reconnect
+  asks nothing either. Starting the command again asks again only if the admin user cannot log in with sudo yet.
+- `remote_root` sends the password as the first line of the input, and a shell on the machine reads it. **Do not
+  replace this with a plain `sudo -S <command>`:** sudo leaves the line alone when it wants no password, and it would
+  become input of the command, such as the first line of the answers file.
+- That shell runs `sudo -v` with the password and then `sudo -n <command>`. Without a terminal, sudo remembers a login
+  by parent process, so both must have the same parent. The `exit $?` at the end is needed: without it bash replaces
+  itself with the last sudo, whose parent is then sshd. sudo-rs on Ubuntu 26.04 works the same way.
+- **A wrong password is sent once,** and the check comes before anything is copied. With `pam_faillock` it still counts
+  as 2 failures on Debian 13 and Ubuntu 24.04, because sudo asks again by itself and gets no answer. sudo-rs counts 1.
+  No supported system turns `pam_faillock` on by default. Where it is on, the usual limit is 3.
+- **Not supported:** `timestamp_timeout=0`, where sudo remembers nothing, and `requiretty`. Both stop with an error
+  before anything is changed. With `requiretty` it looks like a wrong password.
+- **When the first login user is also the admin user,** a file in `/etc/sudoers.d` that sorts after `90-fleet` and gives
+  that user sudo with a password wins over Fleet's. The `sshd` role then stops before it turns root off. Remove that rule
+  and run again.
+
 ### "Already used for something else"
 
 `preflight.sh` refuses a machine when a program other than the SSH server accepts TCP connections on an address
@@ -124,6 +147,8 @@ purpose: machines in use are for Phase 6.
 - `--tailscale-auth-key` takes a **file**, and refuses a key, because arguments are visible in `ps`.
   `<(command)` works. The key goes over ssh's input to a 0600 file and is deleted after a successful run. After a
   failure it stays, so that the next run can continue.
+- `--sudo-password-file` takes a **file** too, refuses one that other users can read, and works with `<(command)`. The
+  password must be on one line. It is never written to the machine. See `docs/security.md`.
 - `--ssh-identity` together with `--admin-key-file` keeps the installer and ssh away from `~/.ssh` completely.
 
 ### Ansible and its collections

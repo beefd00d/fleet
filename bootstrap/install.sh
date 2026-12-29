@@ -6,7 +6,7 @@ export LC_ALL=C
 
 usage() {
   cat <<'TEXT'
-Usage: ./bootstrap/install.sh [options] root@<ip>
+Usage: ./bootstrap/install.sh [options] root@<ip>   (or <user>@<ip>, if that user can use sudo)
        ./bootstrap/install.sh --lockdown <name or root@<ip>>
 
 Sets up the central machine (Dokploy panel and Fleet), or any single machine with --machine-only.
@@ -32,6 +32,8 @@ Answers. Whatever is given here is not asked:
 
 Running without anyone present:
   --tailscale-auth-key <file>  File that holds a Tailscale auth key. A file, because arguments are visible in ps
+  --sudo-password-file <file>  File that holds the sudo password of <user>, if the first login is <user>@<ip> and sudo
+                               asks for one. Only you may be able to read it. Without this it is asked for
   --ssh-identity <file>        Private key to connect with. Then ~/.ssh and the SSH agent are not used,
                                as long as --admin-key-file is given too
   --ssh-option <option>        Passed to ssh as -o <option>. Can be repeated
@@ -50,6 +52,7 @@ readonly DEFAULT_UNDO_MINUTES=5
 readonly RESTART_MINUTES=5
 readonly PROOF_ATTEMPTS=3
 readonly NOT_ARMED=3
+readonly SUDO_REFUSED=4
 # Traefik, Dokploy's panel, and Fleet and the panel as served on the tailnet. None may answer from the internet on the central machine.
 readonly PRIVATE_PORTS="80 443 3000 8443 8444 8700"
 readonly FLEET_PORT=8443 PANEL_PORT=8444
@@ -91,7 +94,7 @@ build=false
 lockdown=false
 accept_suggestions=false
 name="" location="" admin_user="" domain="" roles="" timezone="" owner_login=""
-admin_key_file="" auth_key_file="" ssh_identity="" target=""
+admin_key_file="" auth_key_file="" sudo_password_file="" ssh_identity="" target=""
 domain_given=false roles_given=false
 ssh_options=()
 connection_arguments="" # The options that a later command needs too
@@ -99,7 +102,7 @@ connection_arguments="" # The options that a later command needs too
 while [ $# -gt 0 ]; do
   case "$1" in
     -p | --name | --location | --admin-user | --domain | --roles | --timezone | --owner-login | --admin-key-file | \
-      --tailscale-auth-key | --ssh-identity | --ssh-option)
+      --tailscale-auth-key | --sudo-password-file | --ssh-identity | --ssh-option)
       [ $# -ge 2 ] || die "$1 needs a value"
       ;;
   esac
@@ -120,6 +123,7 @@ while [ $# -gt 0 ]; do
     --owner-login) owner_login=$2; shift ;;
     --admin-key-file) admin_key_file=$2; shift ;;
     --tailscale-auth-key) auth_key_file=$2; shift ;;
+    --sudo-password-file) sudo_password_file=$2; shift ;;
     --ssh-identity) ssh_identity=$2 connection_arguments="$connection_arguments $1 $(quote "$2")"; shift ;;
     --ssh-option) ssh_options+=(-o "$2") connection_arguments="$connection_arguments $1 $(quote "$2")"; shift ;;
     -*) usage >&2; die "unknown option $1" ;;
@@ -178,6 +182,23 @@ if [ -n "$auth_key_file" ]; then
   matches "$auth_key" "$AUTH_KEY_PATTERN" || die "$auth_key_file does not hold a Tailscale auth key"
 fi
 
+sudo_password="" sudo_needs_password=false
+if [ -n "$sudo_password_file" ]; then
+  # Only for a real file, so that <(command) works too.
+  if [ -f "$sudo_password_file" ]; then
+    # shellcheck disable=SC2012 # stat has other options on macOS, and only the mode is read
+    case "$(ls -ldL -- "$sudo_password_file" | cut -c 5-10)" in
+      *r*) die "other users can read $sudo_password_file. Run: chmod 600 $(quote "$sudo_password_file")" ;;
+    esac
+  fi
+  sudo_password=$(cat < "$sudo_password_file") || die "cannot read the file given with --sudo-password-file"
+  case "$sudo_password" in
+    "") die "the file given with --sudo-password-file is empty" ;;
+    *$'\r'*) die "the file given with --sudo-password-file has Windows line endings" ;;
+    *$'\n'*) die "the file given with --sudo-password-file must hold the password on one line and nothing else" ;;
+  esac
+fi
+
 for tool in git ssh ssh-keygen; do
   command -v "$tool" > /dev/null || die "$tool is needed on this workstation"
 done
@@ -191,6 +212,7 @@ control_socket=$work_dir/ssh
 known_hosts_file=$HOME/.ssh/known_hosts
 connection_user="" connection_host="" connection_port="" sudo=""
 run_started=false
+terminal_settings="" # Set only while a password is typed
 
 close_connection() {
   if [ -S "$control_socket" ]; then
@@ -201,6 +223,8 @@ close_connection() {
 # shellcheck disable=SC2329 # called by the trap
 leave() {
   local code=$?
+  # macOS's bash 3.2 leaves the terminal silent after Ctrl-C at a hidden question.
+  [ -z "$terminal_settings" ] || stty "$terminal_settings" || true
   close_connection
   rm -rf "$work_dir"
   # A command that failed ends the script through set -e, with at most its own message.
@@ -393,10 +417,27 @@ reconnect() {
   die "the machine did not come back within $((RECONNECT_SECONDS / 60)) minutes. Look at its console"
 }
 
+# -T, because with a forced terminal in ~/.ssh/config the machine would repeat the input on the screen.
 remote() { # remote <command line>: as the login user. Input is passed on
-  ssh "${ssh_options[@]}" -o ControlPath="$control_socket" -p "$connection_port" "$connection_user@$connection_host" "$1"
+  ssh -T "${ssh_options[@]}" -o ControlPath="$control_socket" -p "$connection_port" "$connection_user@$connection_host" "$1"
 }
-remote_root() { remote "$sudo bash -c $(quote "$1")"; }
+# The sudo password goes ahead of the input, because arguments are visible in ps. The remote shell takes that line itself:
+# sudo reads it only when it wants a password, and otherwise it would become input of the command, such as the answers file.
+# Without a terminal, sudo remembers a login per parent process, so the same shell must start both. The exit keeps bash
+# from replacing itself with the last sudo, which would then have another parent.
+remote_root() { # remote_root <command line>: as root. Input is passed on
+  if [ "$sudo_needs_password" = false ] || [ "$connection_user" != "$login_user" ]; then
+    remote "$sudo bash -c $(quote "$1")"
+    return
+  fi
+  local with_password
+  with_password="IFS= read -r password
+    printf '%s\n' \"\$password\" | sudo -S -p '' -v 2> /dev/null || exit $SUDO_REFUSED
+    unset password
+    sudo -n bash -c $(quote "$1")
+    exit \$?"
+  { printf '%s\n' "$sudo_password"; cat; } | remote "bash -c $(quote "$with_password")"
+}
 can_use_sudo() { [ -z "$sudo" ] || remote "$sudo true" < /dev/null; }
 # Only the last line, because some providers print a greeting from .bashrc, also when no terminal is there.
 read_remote() { remote_root "$1" < /dev/null | tail -n 1; }
@@ -816,6 +857,38 @@ choose_playbook() {
   fi
 }
 
+# Finds out how to become root on this machine, and asks for the sudo password if that is needed.
+gain_root() {
+  local code=0
+  if can_use_sudo 2> /dev/null; then return; fi
+  if [ "$connection_user" != "$login_user" ]; then
+    # A run that was cut off can leave the remembered admin user without sudo. The login given then still works.
+    try_login "$login_user" "$target_host" "$initial_port" any ||
+      die "$connection_user cannot use sudo without a password, and $login_user cannot log in"
+    say "Connected as $connection_user instead"
+    if can_use_sudo 2> /dev/null; then return; fi
+  fi
+  if [ -z "$sudo_password" ]; then
+    [ "$accept_suggestions" = false ] && [ -t 0 ] ||
+      die "sudo asks $connection_user for a password. Give it with --sudo-password-file, or use root instead"
+    printf 'Password of %s for sudo (not shown while you type): ' "$connection_user"
+    terminal_settings=$(stty -g)
+    IFS= read -rs sudo_password || die "no password for sudo"
+    terminal_settings=""
+    say ""
+    [ -n "$sudo_password" ] || die "no password for sudo"
+  fi
+  sudo_needs_password=true
+  # Sent once only, because the machine may lock the account after a few wrong ones.
+  remote_root true < /dev/null || code=$?
+  case "$code" in
+    0) say "sudo works with the password" ;;
+    "$SSH_LOST") exit "$SSH_LOST" ;;
+    "$SUDO_REFUSED") die "sudo refused $connection_user: the password is wrong, or this user may not use sudo. Nothing was changed" ;;
+    *) die "sudo accepts the password of $connection_user, but then does not run a command as root. The reason is above. Nothing was changed. Use root instead" ;;
+  esac
+}
+
 main() {
   local machine_state saved_admin
   warn_about_uncommitted_changes
@@ -823,13 +896,7 @@ main() {
   step "Connecting to $target_host"
   connect
   say "Connected as $connection_user on port $connection_port"
-  if ! can_use_sudo; then
-    # A run that was cut off can leave the remembered admin user without sudo. The login given then still works.
-    if [ "$connection_user" = "$login_user" ] || ! try_login "$login_user" "$target_host" "$initial_port" any || ! can_use_sudo; then
-      die "$connection_user needs sudo without a password. Use root instead"
-    fi
-    say "Connected as $connection_user instead"
-  fi
+  gain_root
 
   machine_state=$(read_machine_state)
   case "$machine_state" in
