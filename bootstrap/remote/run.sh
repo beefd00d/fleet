@@ -16,13 +16,26 @@ record_result() {
     printf 'success\n' > "$RESULT_FILE"
     rm -f "$AUTH_KEY_FILE" "$INVENTORY_DIR/host_vars/localhost/auth-key.yml"
   else
-    printf 'failed\n' > "$RESULT_FILE"
+    printf 'failed\n' > "$RESULT_FILE" || true # With a full disk, the run must still count as ended.
   fi
   rm -f "$PENDING_FILE"
 }
 trap record_result EXIT
 # Stopped from outside, usually by a shutdown: the run is still pending and continues at the next boot.
 trap 'trap - EXIT; exit 143' TERM
+
+# apt refuses everything after a run was cut off in the middle of a package, such as by a power failure.
+repair_packages() {
+  local waited=0
+  while [ -n "$(ls /var/lib/dpkg/updates)" ] || [ -n "$(dpkg --audit)" ]; do
+    # Another program that is installing packages looks the same for a moment, and holds the lock.
+    if DEBIAN_FRONTEND=noninteractive dpkg --force-confdef --force-confold --configure -a &&
+      DEBIAN_FRONTEND=noninteractive apt-get -qq -o DPkg::Lock::Timeout="$APT_LOCK_SECONDS" -f install -y; then return; fi
+    if [ "$waited" -ge "$APT_LOCK_SECONDS" ]; then return 1; fi
+    sleep 30
+    waited=$((waited + 30))
+  done
+}
 
 install_ansible() {
   local wanted
@@ -49,6 +62,7 @@ if command -v cloud-init > /dev/null; then
   timeout "$CLOUD_INIT_SECONDS" cloud-init status --wait > /dev/null || true
 fi
 
+repair_packages
 install_ansible
 
 rm -f "$RESTART_FILE"

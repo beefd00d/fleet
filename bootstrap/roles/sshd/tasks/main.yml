@@ -57,7 +57,6 @@
     owner: root
     group: root
     mode: "0644"
-  notify: Restart fail2ban
   ignore_errors: "{{ ansible_check_mode }}" # In a preview fail2ban may not be installed yet.
 
 - name: Start fail2ban
@@ -67,6 +66,18 @@
     state: started
   ignore_errors: "{{ ansible_check_mode }}"
 
-# Not at the end of the play: if a later role fails, the next run finds the file unchanged and never loads it.
-- name: Load the settings of fail2ban now
-  ansible.builtin.meta: flush_handlers
+# Not a handler: a run that is killed or fails before the handlers would leave the settings written but never loaded.
+- name: Check whether the settings are newer than the running fail2ban
+  ansible.builtin.shell:
+    cmd: >-
+      find /etc/fail2ban/jail.d/fleet.local
+      -newermt "$(systemctl show --timestamp=us+utc --property=ActiveEnterTimestamp --value fail2ban.service)"
+  register: sshd_fail2ban_outdated
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Load the settings of fail2ban
+  ansible.builtin.systemd_service:
+    name: fail2ban
+    state: restarted
+  when: sshd_fail2ban_outdated.stdout | default('') | length > 0
