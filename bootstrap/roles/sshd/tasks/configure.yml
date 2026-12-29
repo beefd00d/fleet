@@ -39,6 +39,10 @@
       ansible.builtin.assert:
         that:
           - item.stdout_lines | select('match', '^port ') | map('split', ' ') | map(attribute=1) | map('int') | sort == sshd_ports | sort
+          # A ListenAddress with its own port ignores every Port line.
+          - >-
+            item.stdout_lines | select('match', '^listenaddress ') | map('regex_replace', '^.*:', '') | map('int') | unique | sort
+            == sshd_ports | sort
           - "'permitrootlogin no' in item.stdout_lines"
           - "'passwordauthentication no' in item.stdout_lines"
           - "'kbdinteractiveauthentication no' in item.stdout_lines"
@@ -57,20 +61,21 @@
   rescue:
     # Otherwise the next restart would load them. Not when they were there before: without them, that restart
     # would open root and passwords again.
-    - name: Remove the settings again
-      ansible.builtin.file:
-        path: /etc/ssh/sshd_config.d/00-fleet.conf
-        state: absent
+    - name: Take the new settings back # noqa: no-handler
       when: sshd_settings is changed
+      block:
+        - name: Remove the settings again
+          ansible.builtin.file:
+            path: /etc/ssh/sshd_config.d/00-fleet.conf
+            state: absent
 
-    - name: Turn the ports set elsewhere on again
-      ansible.builtin.replace:
-        path: "{{ item.path }}"
-        regexp: '^# Set in 00-fleet\.conf: '
-      loop: "{{ sshd_other_port_files }}"
-      loop_control:
-        label: "{{ item.path }}"
-      when: sshd_settings is changed
+        - name: Turn the ports set elsewhere on again
+          ansible.builtin.replace:
+            path: "{{ item.path }}"
+            regexp: '^# Set in 00-fleet\.conf: '
+          loop: "{{ sshd_other_port_files }}"
+          loop_control:
+            label: "{{ item.path }}"
 
     - name: Stop
       ansible.builtin.fail:
