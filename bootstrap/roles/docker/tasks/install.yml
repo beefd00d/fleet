@@ -63,7 +63,6 @@
   vars:
     docker_existing_settings: >-
       {{ (docker_settings_text.content | b64decode | from_json) if docker_settings_file.stat.exists else {} }}
-  notify: Restart Docker
 
 # The pin above decides the version. Asking for it by name would fail where a newer one is installed already.
 - name: Install Docker # noqa: package-latest
@@ -78,3 +77,21 @@
     name: docker.service
     enabled: true
     state: started
+
+# Not a handler: that would run after Dokploy and Fleet were started and checked, and never if the run is cut off.
+- name: Check whether Docker started before its settings were written
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      started=$(systemctl show docker.service --property ActiveEnterTimestamp --value --timestamp=unix)
+      find /etc/docker/daemon.json -newermt "$started"
+    executable: /bin/bash
+  register: docker_settings_newer
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Restart Docker to load its settings
+  ansible.builtin.systemd_service:
+    name: docker.service
+    state: restarted
+  when: docker_settings_newer.stdout | default('') | length > 0

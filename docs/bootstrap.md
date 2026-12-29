@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.6.0 |
+| Version | 0.6.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 11:09 CST |
+| Last modified | 2026-12-29 13:40 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -461,6 +461,9 @@ Files: [`bootstrap/roles/docker/`](../bootstrap/roles/docker/). Skips Proxmox no
   nftables backend, which ignores the chain, and every published port would be public. iptables is the
   default today. Naming it stops a later release from changing it unnoticed.
 - Settings are written before the package is installed, because the package starts Docker by itself.
+- **Docker is restarted inside the role, when it started before its settings file was written.** It was a handler
+  first. Handlers run at the end of the play, so a new central machine restarted Dokploy and Fleet after both had been
+  checked, and a run that was cut off never loaded the settings.
 - Versions are pinned with apt preferences instead of in the install task, for Tailscale too. This also keeps
   `apt upgrade` on them, and a machine with a newer version is left alone instead of failing.
 
