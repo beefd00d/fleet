@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.9.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 15:28 CST |
+| Last modified | 2026-12-29 16:00 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -130,7 +130,7 @@ With `--yes` or without a terminal it needs `--sudo-password-file`.
   as 2 failures on Debian 13 and Ubuntu 24.04, because sudo asks again by itself and gets no answer. sudo-rs counts 1.
   No supported system turns `pam_faillock` on by default. Where it is on, the usual limit is 3.
 - **Not supported:** `timestamp_timeout=0`, where sudo remembers nothing, and `requiretty`. Both stop with an error
-  before anything is changed.
+  before anything is changed. With `requiretty` it looks like a wrong password.
 - **When the first login user is also the admin user,** a file in `/etc/sudoers.d` that sorts after `90-fleet` and gives
   that user sudo with a password wins over Fleet's. The `sshd` role then stops before it turns root off. Remove that rule
   and run again.

@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.8.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 15:28 CST |
+| Last modified | 2026-12-29 16:00 CST |
 
 ## Checking bootstrap/ without a server
 
@@ -74,7 +74,8 @@ Test on Debian 13, Ubuntu 24.04 and Ubuntu 26.04. They differ in how SSH starts,
   an admin user that is the first login user. The second run must not ask. Repeat the dropped connection and a restart.
   While it runs, search the command line and environment of every process on both sides for the password, and afterwards
   the journal, `/etc`, `/var`, `/opt`, `/tmp`, the installer's output and its state folder. A wrong password must leave
-  no more than one `authentication failure` in the journal and no `/opt/fleet-bootstrap`. Test Ubuntu 26.04 too, because it has sudo-rs.
+  no more than one `authentication failure` in the journal and no `/opt/fleet-bootstrap`. Test Ubuntu 26.04 too, because
+  it has sudo-rs. Press Ctrl-C at the question with bash 3.2: the terminal must show what is typed again.
 - **Preview:** `ansible-playbook -i hosts.yml machine.yml --check --diff` must reach the end, both on a new machine
   and on a finished one.
 - **bash 3.2:** run `install.sh` with the bash from the `bash:3.2` image, which is what macOS has.
