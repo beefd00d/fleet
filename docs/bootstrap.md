@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.5.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 09:27 CST |
+| Last modified | 2026-12-29 10:19 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -75,6 +75,9 @@ after a restart, and the `base` role often needs one. The unit does nothing unle
   `dpkg --configure -a` has run, so `run.sh` does that first when it is needed.
 - **Failure:** `pending` is removed, so the machine does not retry by itself. The same command runs the playbook
   again from the top, where finished steps change nothing.
+
+Whatever ends the installer, it says at which step. Answers from the VPS are read from the last line only, because some
+providers print a greeting from `.bashrc`, which once made a new machine look like a finished one.
 
 A run can be cut off between any two tasks, so a task that must follow a change cannot rely on `is changed` or on a
 handler: the next run finds the file unchanged and skips it. That left new SSH ports and `fail2ban` settings written but
@@ -147,6 +150,8 @@ Only in a preview, the panel's firewall check reports a missing firewall and con
 Hostname, timezone, `/etc/hosts`, full upgrade, standard packages, security updates and time sync.
 
 - `manage_etc_hosts: false` is set next to `preserve_hostname`, because some images rewrite `/etc/hosts` at every boot.
+  It cannot win against the provider: cloud-init puts vendor data above every file in `cloud.cfg.d`. One tested provider
+  sends `manage_etc_hosts: true`, but runs it once per machine, so a restart changed nothing.
 - It restarts when `/run/reboot-required` exists, or when this run's upgrade brought a newer kernel. The kernel is
   compared only after an upgrade. Always comparing could restart a machine with an unusual kernel forever.
 - `52fleet-unattended-upgrades` clears the distribution's own list first, because apt adds lists together.
