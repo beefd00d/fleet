@@ -342,6 +342,7 @@ remote() { # remote <command line>: as the login user. Input is passed on
   ssh "${ssh_options[@]}" -o ControlPath="$control_socket" -p "$connection_port" "$connection_user@$connection_host" "$1"
 }
 remote_root() { remote "$sudo bash -c $(quote "$1")"; }
+can_use_sudo() { [ -z "$sudo" ] || remote "$sudo true" < /dev/null; }
 # Only the last line, because some providers print a greeting from .bashrc, also when no terminal is there.
 read_remote() { remote_root "$1" < /dev/null | tail -n 1; }
 
@@ -603,8 +604,12 @@ main() {
   step "Connecting to $target_host"
   connect
   say "Connected as $connection_user on port $connection_port"
-  if [ -n "$sudo" ]; then
-    remote "$sudo true" < /dev/null || die "$connection_user needs sudo without a password. Use root instead"
+  if ! can_use_sudo; then
+    # A run that was cut off can leave the remembered admin user without sudo. The login given then still works.
+    if [ "$connection_user" = "$login_user" ] || ! try_login "$login_user" "$target_host" "$initial_port" any || ! can_use_sudo; then
+      die "$connection_user needs sudo without a password. Use root instead"
+    fi
+    say "Connected as $connection_user instead"
   fi
 
   machine_state=$(read_remote "if [ -e $PENDING_FILE ]; then echo pending; elif [ -e $ANSWERS_FILE ]; then echo configured; else echo new; fi")

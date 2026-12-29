@@ -39,6 +39,8 @@ YAML
   : > "$LOG_FILE"
   rm -f "$RESULT_FILE" "$RESTART_FILE"
   printf '%s\n' "$playbook" > "$PENDING_FILE"
+  # A power failure leaves files empty that were just written, and an empty script ends with success.
+  sync
 fi
 
 systemctl start "$UNIT"

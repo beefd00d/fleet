@@ -48,6 +48,7 @@ install_ansible() {
   python3 -m venv "$VENV_DIR"
   "$VENV_DIR/bin/pip" install --quiet --disable-pip-version-check --require-hashes --only-binary :all: -r "$SOURCE_DIR/requirements.txt"
   "$VENV_DIR/bin/ansible-galaxy" collection install --no-deps -r "$SOURCE_DIR/requirements.yml" -p "$COLLECTIONS_DIR" > /dev/null
+  sync # Otherwise a power failure can leave this mark next to empty files.
   printf '%s\n' "$wanted" > "$INSTALL_DIR/installed"
 }
 

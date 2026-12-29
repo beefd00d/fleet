@@ -17,6 +17,8 @@
       ssh -F /dev/null -i "$folder/key" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o LogLevel=ERROR \
         -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ProxyCommand='/usr/sbin/sshd -i -e' \
         "$ADMIN_USER@fleet-login-test" 'sudo -n true'
+      # A power failure soon after root is off could otherwise empty the new files for the keys and sudo.
+      sync
     executable: /bin/bash
   environment:
     ADMIN_USER: "{{ fleet_admin_user }}"

@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.5.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 10:19 CST |
+| Last modified | 2026-12-29 10:47 CST |
 
 ## Checking bootstrap/ without a server
 
@@ -53,6 +53,8 @@ Test on Debian 13, Ubuntu 24.04 and Ubuntu 26.04. They differ in how SSH starts,
 - **Cut off:** on the VM, `systemctl kill --kill-whom=all -s KILL fleet-bootstrap` as soon as `00-fleet.conf` exists, as
   soon as `jail.d/fleet.local` exists, and while `dpkg` unpacks. The same command must finish, both ports must listen,
   and `fail2ban-client get sshd bantime` must say 1800.
+- **Power failure:** the same moments, with `echo b > /proc/sysrq-trigger`. This drops what is not on disk yet, which a
+  normal restart does not.
 - **Lockout:** before the first run, add one of the states listed under "Role: sshd" in `docs/bootstrap.md`, such as
   `AllowUsers root`. The run must fail, say why, and leave root's login working. To repeat this without rebuilding, use
   another SSH program such as `dropbear` on another port, started after the check for unused machines.

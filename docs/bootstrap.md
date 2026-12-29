@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.5.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 10:19 CST |
+| Last modified | 2026-12-29 10:47 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -73,6 +73,9 @@ after a restart, and the `base` role often needs one. The unit does nothing unle
 - **Restart or stop from outside:** `pending` stays, so the run continues at the next boot, or with the same command.
 - **Cut off in the middle of a package,** such as by a power failure: apt then refuses everything until
   `dpkg --configure -a` has run, so `run.sh` does that first when it is needed.
+- **Power failure:** files written in the last seconds come back empty. So everything is written to disk with `sync`
+  before a run starts, after Ansible is installed, and before root is turned off. Without it, an empty `follow.sh`
+  counted as success and an empty sudoers file left the admin user without sudo.
 - **Failure:** `pending` is removed, so the machine does not retry by itself. The same command runs the playbook
   again from the top, where finished steps change nothing.
 
