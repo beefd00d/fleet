@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.2.1 |
+| Version | 0.2.2 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 08:05 CST |
+| Last modified | 2026-12-29 10:01 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -111,12 +111,14 @@ and shared with lockdown.
 | `run [directory]` | Restores now. Without a directory, from the armed state | 0, 3 if there is no saved state, 1 if a step failed |
 | `status` | JSON: `armed`, `saved_at`, `seconds_left`, `last_run` | 0 |
 
-- Arming again while armed keeps the first saved state and starts the wait again.
+- Arming again while armed keeps the first saved state and starts the wait again **with the new time**. Two callers at
+  once can therefore lengthen each other's wait, and one's `confirm` cancels it for both. Run one job per machine.
 - `last_run` stays after an undo, so Fleet can tell that one happened.
 - **After a restart the wait starts again from the beginning.** The timer counts from its own start and does not use
   the clock. A calendar time would depend on the clock being right, and would wait for time sync, which can need
   the network that was just cut off.
 - If a step fails, the saved state and timer stay, and the next start of the machine tries again.
+- It takes about 15 seconds to finish once it starts.
 - It does not restore Tailscale. It brings back the way in that existed before.
 - Undoing the first run of the firewall role turns UFW off and empties Fleet's Docker rules.
 
