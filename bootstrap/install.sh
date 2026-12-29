@@ -160,6 +160,7 @@ close_connection() {
   fi
   rm -f "$control_socket"
 }
+# shellcheck disable=SC2329 # called by the trap
 leave() {
   local code=$?
   close_connection
