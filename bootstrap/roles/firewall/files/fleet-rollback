@@ -1,0 +1,268 @@
+#!/usr/bin/env bash
+# Automatic undo for firewall and SSH changes. Installed by Fleet's firewall role.
+# Interface and saved-state layout: docs/bootstrap.md, "The undo tool".
+set -uo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
+
+readonly STATE=/var/lib/fleet/rollback
+readonly SAVED=$STATE/saved
+readonly LAST_RUN=$STATE/last-run.json
+readonly TIMER=fleet-rollback.timer
+readonly TIMER_FILE=/etc/systemd/system/$TIMER
+readonly SERVICE_FILE=/etc/systemd/system/fleet-rollback.service
+readonly DEFAULTS_FILE=/etc/default/fleet-rollback
+readonly LOCK=/run/lock/fleet-rollback.lock
+readonly EXIT_NOT_ARMED=3
+
+# Files and folders restored exactly, including the removal of ones added later.
+readonly PATHS=(
+  /etc/ufw /etc/default/ufw
+  /etc/ssh/sshd_config /etc/ssh/sshd_config.d
+  /etc/systemd/system/ssh.service.d /etc/systemd/system/ssh.socket.d
+)
+# ssh.socket comes first because ssh.service cannot give a port back to a running socket.
+readonly UNITS=(ssh.socket ssh.service ufw.service)
+
+failures=0
+
+usage() {
+  cat <<'USAGE'
+Usage: fleet-rollback arm [minutes]     Save the firewall and SSH settings, and undo later changes after that time
+       fleet-rollback confirm           Keep the changes. Exit code 3 if nothing is armed, so they may be undone already
+       fleet-rollback run [directory]   Undo now, from the armed state or from a copy of a saved state
+       fleet-rollback status            Print the state as JSON
+USAGE
+}
+
+fail() { echo "fleet-rollback: $*" >&2; exit 1; }
+
+attempt() {
+  "$@" && return
+  echo "fleet-rollback: failed: $*" >&2
+  failures=$((failures + 1))
+}
+
+is_armed() { [ -f "$SAVED/complete" ]; }
+
+save_state() {
+  local partial=$STATE/saved.partial path unit
+  rm -rf "$partial" "$SAVED"
+  mkdir -p "$partial/files"
+  for path in "${PATHS[@]}"; do
+    if [ -e "$path" ]; then
+      mkdir -p "$partial/files$(dirname "$path")"
+      cp -a "$path" "$partial/files$path" || fail "could not save $path"
+    fi
+  done
+  for unit in "${UNITS[@]}"; do
+    echo "$unit $(systemctl is-enabled "$unit" 2>/dev/null || true) $(systemctl is-active "$unit" 2>/dev/null || true)"
+  done > "$partial/units"
+  [ -f "$partial/files/etc/ufw/ufw.conf" ] || fail "UFW is not installed, so there is nothing to go back to"
+  date -u +%FT%TZ > "$partial/complete"
+  sync
+  mv "$partial" "$SAVED" || fail "could not store the saved state"
+}
+
+start_timer() {
+  local minutes=$1
+  cat > "$SERVICE_FILE" <<'UNIT'
+[Unit]
+Description=Undo unconfirmed firewall and SSH changes
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/fleet-rollback run
+UNIT
+  # Counts from when the timer starts, so a restart begins the wait again. A calendar time would depend
+  # on the clock being right after the restart, and would wait for time sync, which may need the network.
+  cat > "$TIMER_FILE" <<UNIT
+[Unit]
+Description=Undo unconfirmed firewall and SSH changes after $minutes minutes
+
+[Timer]
+OnActiveSec=${minutes}min
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
+UNIT
+  systemctl daemon-reload || return 1
+  systemctl enable --quiet "$TIMER" || return 1
+  systemctl restart "$TIMER" || return 1
+  systemctl is-active --quiet "$TIMER"
+}
+
+stop_timer() {
+  systemctl disable --quiet --now "$TIMER" 2>/dev/null
+  rm -f "$TIMER_FILE" "$SERVICE_FILE"
+  systemctl daemon-reload
+}
+
+arm() {
+  local minutes=${1:-}
+  if [ -z "$minutes" ]; then
+    minutes=$(sed -n 's/^MINUTES=//p' "$DEFAULTS_FILE" 2>/dev/null)
+    minutes=${minutes:-5}
+  fi
+  [[ $minutes =~ ^[1-9][0-9]{0,3}$ ]] || fail "minutes must be a whole number from 1 to 9999"
+  if is_armed; then
+    echo "Already armed. Keeping the state saved at $(cat "$SAVED/complete") and starting the wait again."
+  else
+    save_state
+  fi
+  if ! start_timer "$minutes"; then
+    stop_timer
+    rm -rf "$SAVED"
+    fail "could not start the timer, so nothing is armed. Change nothing"
+  fi
+  echo "Armed. Changes are undone in $minutes minutes unless confirmed."
+}
+
+confirm() {
+  if ! is_armed; then
+    echo "fleet-rollback: nothing is armed. The changes may already be undone: see fleet-rollback status" >&2
+    exit "$EXIT_NOT_ARMED"
+  fi
+  stop_timer
+  rm -rf "$SAVED"
+  echo "Confirmed. The changes stay."
+}
+
+restore_path() {
+  local from=$1 path=$2 staged=$2.fleet-restore
+  rm -rf "$staged"
+  if [ -e "$from/files$path" ]; then
+    mkdir -p "$(dirname "$path")"
+    cp -a "$from/files$path" "$staged" || return 1
+  fi
+  rm -rf "$path"
+  [ ! -e "$staged" ] || mv "$staged" "$path"
+}
+
+restore_enablement() {
+  local unit=$1 enabled=$2
+  case $enabled in
+    masked) systemctl mask --quiet "$unit" ;;
+    enabled) systemctl unmask --quiet "$unit" && systemctl enable --quiet "$unit" ;;
+    disabled) systemctl unmask --quiet "$unit" && systemctl disable --quiet "$unit" ;;
+    *) return 0 ;;
+  esac
+}
+
+# UFW leaves chains it did not create in place, so Fleet's Docker rules outlive the file they came from.
+clear_docker_rules() {
+  local program
+  for program in iptables ip6tables; do
+    if "$program" -S DOCKER-USER 2>/dev/null | grep -q -- '--comment fleet'; then
+      attempt "$program" -F DOCKER-USER
+    fi
+  done
+}
+
+restore_firewall() {
+  local from=$1
+  if grep -qix 'ENABLED=yes' "$from/files/etc/ufw/ufw.conf"; then
+    attempt ufw reload
+  fi
+  grep -qs '^:DOCKER-USER ' /etc/ufw/after.rules || clear_docker_rules
+}
+
+restore_ssh() {
+  local from=$1 socket_state service_state unit
+  socket_state=$(awk '$1 == "ssh.socket" {print $3}' "$from/units")
+  service_state=$(awk '$1 == "ssh.service" {print $3}' "$from/units")
+  # Open sessions survive: the unit has KillMode=process, so only the listener stops.
+  for unit in ssh.socket ssh.service; do
+    ! systemctl cat "$unit" >/dev/null 2>&1 || attempt systemctl stop "$unit"
+  done
+  if [ "$socket_state" = active ]; then
+    attempt systemctl start ssh.socket
+  fi
+  if [ "$service_state" = active ]; then
+    attempt systemctl start ssh.service
+  fi
+}
+
+run() {
+  local from=${1:-$SAVED} path unit enabled result
+  [ -f "$from/complete" ] || { echo "fleet-rollback: no saved state in $from" >&2; exit "$EXIT_NOT_ARMED"; }
+  echo "Restoring the firewall and SSH settings saved at $(cat "$from/complete")"
+
+  # When the saved state had UFW off, it must be stopped while its own settings are still in place.
+  if ! grep -qix 'ENABLED=yes' "$from/files/etc/ufw/ufw.conf"; then
+    attempt ufw --force disable
+  fi
+  for path in "${PATHS[@]}"; do
+    attempt restore_path "$from" "$path"
+  done
+  while read -r unit enabled _; do
+    attempt restore_enablement "$unit" "$enabled"
+  done < "$from/units"
+  attempt systemctl daemon-reload
+  restore_firewall "$from"
+  restore_ssh "$from"
+
+  result=$([ "$failures" -eq 0 ] && echo restored || echo incomplete)
+  printf '{"finished_at":"%s","saved_at":"%s","result":"%s","failures":%d}\n' \
+    "$(date -u +%FT%TZ)" "$(cat "$from/complete")" "$result" "$failures" > "$LAST_RUN"
+  # After a failure the saved state and the timer stay, so the next start of the machine tries again.
+  [ "$failures" -eq 0 ] || fail "$failures steps failed. Fix them and run it again"
+  if [ "$from" = "$SAVED" ]; then
+    stop_timer
+    rm -rf "$SAVED"
+  fi
+  sync
+  echo "Restored."
+}
+
+status() {
+  local armed=false saved_at=null seconds_left=null last_run=null elapse now
+  if is_armed; then
+    armed=true
+    saved_at="\"$(cat "$SAVED/complete")\""
+    elapse=$(systemctl show "$TIMER" --property=NextElapseUSecMonotonic --value)
+    seconds_left=$(monotonic_seconds "$elapse")
+    if [ "$seconds_left" != null ]; then
+      now=$(cut -d. -f1 /proc/uptime)
+      seconds_left=$((seconds_left - now))
+    fi
+  fi
+  [ ! -s "$LAST_RUN" ] || last_run=$(cat "$LAST_RUN")
+  printf '{"armed":%s,"saved_at":%s,"seconds_left":%s,"last_run":%s}\n' "$armed" "$saved_at" "$seconds_left" "$last_run"
+}
+
+# systemd prints the elapse time as a duration, such as "1h 2min 3.5s"
+monotonic_seconds() {
+  local duration=$1 total=0 part number
+  [[ -n $duration && $duration != infinity ]] || { echo null; return; }
+  for part in $duration; do
+    number=${part%%[!0-9]*}
+    case $part in
+      *ms | *us) ;;
+      *month) total=$((total + number * 2629800)) ;;
+      *min) total=$((total + number * 60)) ;;
+      *y) total=$((total + number * 31557600)) ;;
+      *w) total=$((total + number * 604800)) ;;
+      *d) total=$((total + number * 86400)) ;;
+      *h) total=$((total + number * 3600)) ;;
+      *s) total=$((total + number)) ;;
+    esac
+  done
+  echo "$total"
+}
+
+[ "$(id -u)" -eq 0 ] || fail "must run as root"
+command=${1:-}
+[ $# -eq 0 ] || shift
+[ $# -le 1 ] || { usage >&2; exit 2; }
+
+case $command in
+  arm | confirm | run)
+    install -d -m 700 "$STATE" || fail "cannot use $STATE"
+    exec 9> "$LOCK"
+    flock -w 120 9 || fail "another fleet-rollback is still running"
+    "$command" "$@"
+    ;;
+  status) status ;;
+  *) usage >&2; exit 2 ;;
+esac

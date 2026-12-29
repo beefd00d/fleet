@@ -1,0 +1,61 @@
+---
+- name: Check that the machine has a name
+  ansible.builtin.assert:
+    that: fleet_name | length > 0
+    fail_msg: "fleet_name is required to join the tailnet."
+    quiet: true
+
+- name: Join with a key
+  when: fleet_tailscale_auth_key | length > 0
+  block:
+    # The key goes through standard input, so it is in no process list and no file of ours.
+    - name: Join the tailnet with the key
+      ansible.builtin.command:
+        argv: "{{ tailscale_up_command + ['--timeout=90s', '--auth-key=file:/dev/stdin'] }}"
+        stdin: "{{ fleet_tailscale_auth_key }}"
+        stdin_add_newline: false
+      register: tailscale_join
+      changed_when: true
+      failed_when: false
+      no_log: true
+
+    - name: Stop when the key was refused
+      ansible.builtin.fail:
+        msg: "Tailscale refused to join: {{ tailscale_join.stderr | regex_replace('tskey-[A-Za-z0-9-]+', '<key>') }}"
+      when: tailscale_join.rc != 0
+
+- name: Join with a sign-in link
+  when: fleet_tailscale_auth_key | length == 0
+  block:
+    - name: Ask Tailscale for a sign-in link
+      ansible.builtin.command:
+        argv: "{{ tailscale_up_command }}"
+      async: "{{ fleet_tailscale_sign_in_minutes * 60 }}"
+      poll: 0
+      changed_when: true
+
+    - name: Wait for the link
+      ansible.builtin.command: tailscale status --json
+      register: tailscale_link
+      changed_when: false
+      failed_when: false
+      until: >-
+        tailscale_link.stdout is search('BackendState')
+        and ((tailscale_link.stdout | from_json).AuthURL | length > 0
+             or (tailscale_link.stdout | from_json).BackendState == 'Running')
+      retries: 30
+      delay: 2
+
+    - name: Show the link
+      ansible.builtin.debug:
+        msg: "Open this link to add the machine to your tailnet: {{ (tailscale_link.stdout | from_json).AuthURL }}"
+      when: (tailscale_link.stdout | from_json).BackendState != 'Running'
+
+    - name: Wait for the owner to open the link
+      ansible.builtin.command: tailscale status --json
+      register: tailscale_signed_in
+      changed_when: false
+      failed_when: false
+      until: tailscale_signed_in.stdout is search('"BackendState":\s*"Running"')
+      retries: "{{ fleet_tailscale_sign_in_minutes * 12 }}"
+      delay: 5

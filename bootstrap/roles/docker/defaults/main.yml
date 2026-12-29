@@ -1,0 +1,8 @@
+---
+# Without the distribution suffix, so that one value fits every supported system.
+fleet_docker_versions: # noqa: var-naming[no-role-prefix]
+  docker-ce: "5:29.10.2-1"
+  docker-ce-cli: "5:29.10.2-1"
+  containerd.io: "2.4.3-1"
+  docker-buildx-plugin: "0.39.1-1"
+  docker-compose-plugin: "5.8.1-1"

@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Opens new SSH connections through the real firewall from this machine itself: a network namespace stands in
+# for a stranger on the internet. A connection to one of the machine's own addresses would prove nothing,
+# because it travels over the loopback interface, which UFW always allows.
+# Usage: probe-ssh-locally <open|closed> <port>...
+set -uo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
+
+readonly NAMESPACE=fleet-probe
+readonly HOST_SIDE=fleet-probe0
+readonly PEER_SIDE=fleet-probe1
+readonly HOST_ADDRESS=192.0.2.1
+readonly PEER_ADDRESS=192.0.2.2
+
+expected=$1
+shift
+
+remove_probe() {
+  ip link delete "$HOST_SIDE" 2>/dev/null
+  ip netns delete "$NAMESPACE" 2>/dev/null
+}
+trap remove_probe EXIT
+remove_probe
+
+if ! { ip netns add "$NAMESPACE" &&
+  ip link add "$HOST_SIDE" type veth peer name "$PEER_SIDE" netns "$NAMESPACE" &&
+  ip address add "$HOST_ADDRESS/30" dev "$HOST_SIDE" &&
+  ip link set "$HOST_SIDE" up &&
+  ip -n "$NAMESPACE" address add "$PEER_ADDRESS/30" dev "$PEER_SIDE" &&
+  ip -n "$NAMESPACE" link set "$PEER_SIDE" up; }; then
+  echo "Could not build the test network" >&2
+  exit 1
+fi
+
+answers() {
+  # shellcheck disable=SC2016 # expanded by the inner shell
+  ip netns exec "$NAMESPACE" timeout 8 bash -c \
+    'exec 3<>"/dev/tcp/$0/$1" && read -r -t 6 line <&3 && [[ $line == SSH-2.0-* ]]' "$HOST_ADDRESS" "$1" 2>/dev/null
+}
+
+tested=0
+for port in "$@"; do
+  [ -n "$(ss -Hltn "sport = :$port")" ] || continue
+  tested=$((tested + 1))
+  if answers "$port"; then result=open; else result=closed; fi
+  echo "SSH on port $port is $result to a new connection"
+  [ "$result" = "$expected" ] || exit 1
+done
+
+if [ "$expected" = open ] && [ "$tested" -eq 0 ]; then
+  echo "No SSH server listens on any of these ports: $*" >&2
+  exit 1
+fi
