@@ -333,6 +333,8 @@ remote() { # remote <command line>: as the login user. Input is passed on
   ssh "${ssh_options[@]}" -o ControlPath="$control_socket" -p "$connection_port" "$connection_user@$connection_host" "$1"
 }
 remote_root() { remote "$sudo bash -c $(quote "$1")"; }
+# Only the last line, because some providers print a greeting from .bashrc, also when no terminal is there.
+read_remote() { remote_root "$1" < /dev/null | tail -n 1; }
 
 # --- Questions
 
@@ -551,11 +553,11 @@ finish() {
   remote "sudo -n true" < /dev/null || die "$admin_user can log in, but sudo does not work"
   say "Login as $admin_user on port $connection_port works, with sudo"
 
-  tailnet_address=$(remote_root 'if command -v tailscale > /dev/null; then tailscale ip -4 2> /dev/null | head -n 1; fi' < /dev/null)
+  tailnet_address=$(read_remote "tailscale ip -4 2> /dev/null | head -n 1 | grep . || echo")
   remember "$tailnet_address"
 
   if [ -t 1 ]; then
-    password=$(remote_root "if [ -e $CONSOLE_PASSWORD_FILE ]; then cat $CONSOLE_PASSWORD_FILE && rm -f $CONSOLE_PASSWORD_FILE; fi" < /dev/null)
+    password=$(read_remote "if [ -e $CONSOLE_PASSWORD_FILE ]; then cat $CONSOLE_PASSWORD_FILE && rm -f $CONSOLE_PASSWORD_FILE; else echo; fi")
     if [ -n "$password" ]; then
       say ""
       say "Password for $admin_user, only for the provider's console. Shown once, saving it is optional: $password"
@@ -596,7 +598,7 @@ main() {
     remote "$sudo true" < /dev/null || die "$connection_user needs sudo without a password. Use root instead"
   fi
 
-  machine_state=$(remote_root "if [ -e $PENDING_FILE ]; then echo pending; elif [ -e $ANSWERS_FILE ]; then echo configured; else echo new; fi" < /dev/null)
+  machine_state=$(read_remote "if [ -e $PENDING_FILE ]; then echo pending; elif [ -e $ANSWERS_FILE ]; then echo configured; else echo new; fi")
   if [ "$machine_state" = pending ]; then
     step "A setup is already running here. Reconnecting to it"
   else
@@ -613,7 +615,7 @@ main() {
     fi
   fi
 
-  saved_admin=$(remote_root "sed -n 's/^fleet_admin_user: *//p' $ANSWERS_FILE" < /dev/null | tr -d "\"' ")
+  saved_admin=$(read_remote "sed -n 's/^fleet_admin_user: *//p' $ANSWERS_FILE" | tr -d "\"' ")
   matches "$saved_admin" "$USER_PATTERN" || die "fleet_admin_user is missing in $ANSWERS_FILE on the machine"
   admin_user=$saved_admin
   remember "$(remembered tailnet_address)"
