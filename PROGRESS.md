@@ -46,7 +46,8 @@ Open points:
 
 - After lockdown, a playbook run that leaves `fleet_locked_down` at its default would reopen port 22. The lockdown role must save its state on the machine, and `sshd` and `firewall` must read it.
 - `--build` cannot work from a copy of `bootstrap/` alone, because the app's source is elsewhere. To be decided in Phase 1.
-- Not tested: a real macOS workstation, `-p` with another port, a first login that is not root.
+- Another SSH port (`-p`) and a first login that is not root each passed alone. Still to run together in the full test.
+- Tailnet certificates are now on. The identity header test and the published addresses must be repeated over HTTPS.
 
 ## Next
 

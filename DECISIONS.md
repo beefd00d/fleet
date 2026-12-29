@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.0 |
+| Version | 0.8.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 11:09 CST |
+| Last modified | 2026-12-29 12:46 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -44,3 +44,4 @@ Choices made where the spec left room, with the reason. Newest last.
 | 32 | Before root login is turned off, the `sshd` role logs in as the admin user for real, with a temporary key through `sshd -i`, and runs sudo. If that fails, Fleet's SSH settings are taken back | `sshd -T` cannot see AllowUsers, PAM, an expired account, folder owners or other sudo rules. Break-testing found 12 starting states that ended with nobody able to log in. The temporary key lives in `/run`, readable by root only, and its line is removed again |
 | 33 | `install.sh` never tries root after port 5822 refused the admin user | fail2ban counts one refused root login as 3, so the installer could get its own workstation banned for 30 minutes |
 | 34 | The installer calls `sync` before a run starts, after Ansible is installed and before root is closed | A power cut left just-written files empty: an empty script counted as success, and an empty sudoers file locked the admin user out |
+| 35 | ARM machines and macOS are not supported and not tested | Owner's decision. The installer refuses other architectures than x86-64. It still avoids bash features newer than 3.2, but nothing checks that on a Mac |
