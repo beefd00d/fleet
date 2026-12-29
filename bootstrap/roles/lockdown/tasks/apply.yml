@@ -17,13 +17,15 @@
   vars:
     lockdown_units: "{{ lockdown_facts.ssh.units.value }}"
     lockdown_ssh_units: "{{ [lockdown_units.service, lockdown_units.socket] | select | list }}"
-    # Both count: another service can start a disabled SSH server.
-    lockdown_ssh_runs: "{{ lockdown_ssh_units | selectattr('starts_at_boot') | list + lockdown_ssh_units | selectattr('running') | list != [] }}"
+    lockdown_ssh_starts: "{{ lockdown_ssh_units | selectattr('starts_at_boot') | list != [] }}"
+    lockdown_ssh_runs: "{{ lockdown_ssh_units | selectattr('running') | list != [] }}"
+    # Off means both, because another service can start a disabled SSH server.
+    lockdown_ssh_is_right: "{{ not (lockdown_ssh_starts or lockdown_ssh_runs) if lockdown_turns_ssh_off else lockdown_ssh_starts }}"
     lockdown_ssh_ports: "{{ lockdown_facts.ssh.settings.value.port | default([]) | map('int') | list }}"
     lockdown_is_done: >-
       {{ lockdown_facts.recovery.lockdown.value.locked_down
          and lockdown_ssh_ports == [fleet_ssh_port | int]
-         and lockdown_ssh_runs != lockdown_turns_ssh_off }}
+         and lockdown_ssh_is_right }}
   block:
     - name: Arm the undo
       ansible.builtin.include_tasks: arm.yml
