@@ -26,15 +26,12 @@ trap 'trap - EXIT; exit 143' TERM
 
 # apt refuses everything after a run was cut off in the middle of a package, such as by a power failure.
 repair_packages() {
-  local waited=0
-  while [ -n "$(ls /var/lib/dpkg/updates)" ] || [ -n "$(dpkg --audit)" ]; do
-    # Another program that is installing packages looks the same for a moment, and holds the lock.
-    if DEBIAN_FRONTEND=noninteractive dpkg --force-confdef --force-confold --configure -a &&
-      DEBIAN_FRONTEND=noninteractive apt-get -qq -o DPkg::Lock::Timeout="$APT_LOCK_SECONDS" -f install -y; then return; fi
-    if [ "$waited" -ge "$APT_LOCK_SECONDS" ]; then return 1; fi
-    sleep 30
-    waited=$((waited + 30))
-  done
+  if [ -z "$(ls /var/lib/dpkg/updates)" ] && [ -z "$(dpkg --audit)" ]; then return; fi
+  echo "Repairing packages that were left half installed"
+  export DEBIAN_FRONTEND=noninteractive
+  # Fails for a package that was cut off while unpacking. apt then unpacks that one again.
+  dpkg --force-confdef --force-confold --configure -a || true
+  apt-get -qq -o DPkg::Lock::Timeout="$APT_LOCK_SECONDS" -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -f install -y
 }
 
 install_ansible() {
