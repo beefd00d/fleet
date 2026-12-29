@@ -1,1 +1,68 @@
 ---
+- name: Prove that the admin user can log in before root is turned off
+  ansible.builtin.include_tasks: admin_login.yml
+  when: not ansible_check_mode # In a preview of a new machine the user does not exist yet.
+
+- name: Install the SSH server and fail2ban
+  ansible.builtin.apt:
+    name:
+      - openssh-server
+      - fail2ban
+    state: present
+    lock_timeout: 600
+
+- name: Make sure the main settings file reads the folder first
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    line: Include /etc/ssh/sshd_config.d/*.conf
+    insertbefore: BOF
+
+# Every Port line counts, not only the first one, so a forgotten one would keep a port open after lockdown.
+- name: Find ports set elsewhere
+  ansible.builtin.find:
+    paths: /etc/ssh
+    patterns: ["sshd_config", "*.conf"]
+    excludes: ["00-fleet.conf"]
+    contains: '(?i)^\s*Port\s'
+    recurse: true
+  register: sshd_other_ports
+
+- name: Turn off ports set elsewhere
+  ansible.builtin.replace:
+    path: "{{ item.path }}"
+    regexp: '(?i)^([ \t]*Port[ \t])' # Not \s, which also matches the line break of an empty line before it.
+    replace: '# Set in 00-fleet.conf: \1'
+  loop: "{{ sshd_other_ports.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Apply the settings
+  ansible.builtin.include_tasks: configure.yml
+
+- name: Turn the SSH server off
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: false
+    state: stopped
+  loop: "{{ sshd_socket_exists | ternary(['ssh.socket', 'ssh.service'], ['ssh.service']) }}"
+  when: sshd_turned_off
+
+- name: Check that SSH listens on the right ports
+  ansible.builtin.include_tasks: listening.yml
+
+- name: Set up fail2ban
+  ansible.builtin.template:
+    src: fail2ban.local.j2
+    dest: /etc/fail2ban/jail.d/fleet.local
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart fail2ban
+  ignore_errors: "{{ ansible_check_mode }}" # In a preview fail2ban may not be installed yet.
+
+- name: Start fail2ban
+  ansible.builtin.systemd_service:
+    name: fail2ban
+    enabled: true
+    state: started
+  ignore_errors: "{{ ansible_check_mode }}"

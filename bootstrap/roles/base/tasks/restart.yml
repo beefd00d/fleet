@@ -1,0 +1,29 @@
+---
+- name: Restart the machine and wait for it
+  ansible.builtin.reboot:
+    msg: Restarting after package updates
+  when: ansible_connection | default('ssh') != 'local'
+
+# Ansible cannot restart the machine it runs on. The installer's runner does it when the play has ended,
+# and starts the play again after the restart. See docs/bootstrap.md.
+- name: Hand the restart over to the installer
+  when: ansible_connection | default('ssh') == 'local'
+  block:
+    - name: Create the folder for the request
+      ansible.builtin.file:
+        path: /var/lib/fleet/bootstrap
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Ask for the restart
+      ansible.builtin.copy:
+        content: ""
+        dest: /var/lib/fleet/bootstrap/restart-requested
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Stop here until the machine has restarted
+      ansible.builtin.meta: end_play

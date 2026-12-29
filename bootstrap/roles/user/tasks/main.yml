@@ -1,1 +1,69 @@
 ---
+- name: Check the admin user's settings
+  ansible.builtin.assert:
+    that:
+      - fleet_admin_user is match('^[a-z_][a-z0-9_-]{0,31}$')
+      - fleet_admin_user != 'root'
+      - fleet_admin_ssh_keys | length > 0
+    fail_msg: "fleet_admin_user (not root) and at least one key in fleet_admin_ssh_keys are required"
+    quiet: true
+
+- name: Create the admin user
+  ansible.builtin.user:
+    name: "{{ fleet_admin_user }}"
+    groups: sudo
+    append: true
+    shell: /bin/bash
+    create_home: true
+
+- name: Install the SSH keys
+  ansible.posix.authorized_key:
+    user: "{{ fleet_admin_user }}"
+    key: "{{ item }}"
+  loop: "{{ fleet_admin_ssh_keys + fleet_setup_ssh_keys }}"
+  loop_control:
+    label: "{{ item.split(' ')[1][-12:] }}"
+  ignore_errors: "{{ ansible_check_mode }}" # In a preview of a new machine the user does not exist yet.
+
+- name: Allow sudo without a password
+  ansible.builtin.template:
+    src: sudoers.j2
+    dest: /etc/sudoers.d/90-fleet
+    owner: root
+    group: root
+    mode: "0440"
+    validate: visudo -cf %s
+
+- name: Check whether the user has a password
+  ansible.builtin.command: passwd --status {{ fleet_admin_user }}
+  register: user_password_status
+  changed_when: false
+  check_mode: false
+  failed_when: user_password_status.rc != 0 and not ansible_check_mode
+
+# Made on the machine itself, so the password never passes through Ansible, its output or its logs.
+# printf is part of the shell, so it does not show up in the process list either.
+- name: Set a generated password for the console
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      umask 077
+      mkdir -p /run/fleet
+      password=$(head -c 1024 /dev/urandom | tr -dc 'a-hjkmnp-z2-9' | cut -c 1-20 | sed 's/.\{5\}/&-/g; s/-$//')
+      [[ $password =~ ^.{23}$ ]]
+      printf '%s\n' "$password" > /run/fleet/console-password
+      printf '%s:%s\n' "$FLEET_ADMIN_USER" "$password" | chpasswd
+    executable: /bin/bash
+  environment:
+    FLEET_ADMIN_USER: "{{ fleet_admin_user }}"
+  changed_when: true
+  no_log: true
+  when: user_password_status.stdout.split()[1:2] != ['P']
+  register: user_new_password
+
+- name: Say where the console password is
+  ansible.builtin.debug:
+    msg: >-
+      A console password was set for {{ fleet_admin_user }}. Until the next restart it can be read with:
+      sudo cat /run/fleet/console-password. install.sh shows it once at the end and removes it.
+  when: user_new_password is not skipped

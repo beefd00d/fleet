@@ -1,0 +1,100 @@
+AE dxb Dubai
+AT vie Vienna
+AU mel Melbourne
+AU syd Sydney
+BG sof Sofia
+BR sao Sao Paulo
+CA bha Beauharnois
+CA mtr Montreal
+CA tor Toronto
+CA van Vancouver
+CH zrh Zurich
+CL scl Santiago
+CZ prg Prague
+DE ber Berlin
+DE dus Dusseldorf
+DE fks Falkenstein
+DE fra Frankfurt
+DE muc Munich
+DE nue Nuremberg
+DK cph Copenhagen
+ES mad Madrid
+FI hel Helsinki
+FR grv Gravelines
+FR mrs Marseille
+FR par Paris
+FR rou Roubaix
+FR sxb Strasbourg
+GB cvt Coventry
+GB lon London
+GB mnc Manchester
+HK hkg Hong Kong
+IE dub Dublin
+IL tlv Tel Aviv
+IN blr Bangalore
+IN bom Mumbai
+IN maa Chennai
+IT mil Milan
+JP osa Osaka
+JP tyo Tokyo
+KR sel Seoul
+LT vno Vilnius
+LU bsn Bissen
+LU lux Luxembourg
+LV rix Riga
+MD kiv Chisinau
+NL ams Amsterdam
+NL dro Dronten
+NL naw Naaldwijk
+NL rtm Rotterdam
+NO osl Oslo
+NO trf Sandefjord
+NZ akl Auckland
+PL waw Warsaw
+PT lis Lisbon
+RO buh Bucharest
+SE sto Stockholm
+SG sin Singapore
+TR ist Istanbul
+TW tpe Taipei
+US atl Atlanta
+US bos Boston
+US buf Buffalo
+US chi Chicago
+US cle Cleveland
+US clt Charlotte
+US cmh Columbus
+US dal Dallas
+US den Denver
+US det Detroit
+US ewr Newark
+US fnc Fremont
+US fya Fairfax
+US hio Hillsboro
+US hnl Honolulu
+US hou Houston
+US jax Jacksonville
+US las Las Vegas
+US lax Los Angeles
+US mes Minneapolis
+US mia Miami
+US mkc Kansas City
+US nyc New York
+US pdx Portland
+US phl Philadelphia
+US phx Phoenix
+US pil Piscataway
+US pit Pittsburgh
+US qas Ashburn
+US scz Santa Clara
+US sea Seattle
+US sfo San Francisco
+US sjc San Jose
+US slc Salt Lake City
+US stl Saint Louis
+US tpa Tampa
+US uyk Secaucus
+US was Washington
+VN han Hanoi
+VN sgn Ho Chi Minh City
+ZA jnb Johannesburg

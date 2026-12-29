@@ -1,0 +1,13 @@
+---
+base_apt_lock_seconds: 600
+base_packages:
+  - ufw
+  - fail2ban
+  - tmux
+  - restic
+  - curl
+  - wget
+  - htop
+  - btop
+  - smartmontools
+  - unattended-upgrades

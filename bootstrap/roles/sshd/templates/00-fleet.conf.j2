@@ -1,0 +1,9 @@
+# {{ ansible_managed }}
+# The first value sshd finds wins, so this file must sort before the ones cloud images add.
+{% for port in sshd_ports %}
+Port {{ port }}
+{% endfor %}
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes

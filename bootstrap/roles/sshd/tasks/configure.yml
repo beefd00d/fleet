@@ -1,0 +1,72 @@
+---
+- name: Look for socket activation
+  ansible.builtin.stat:
+    path: /usr/lib/systemd/system/ssh.socket
+  register: sshd_socket_unit
+
+- name: Check whether the socket is in use
+  ansible.builtin.stat:
+    path: /etc/systemd/system/sockets.target.wants/ssh.socket
+    follow: false
+  register: sshd_socket_link
+
+- name: Remember how SSH starts
+  ansible.builtin.set_fact:
+    sshd_socket_exists: "{{ sshd_socket_unit.stat.exists }}"
+    sshd_socket_used: "{{ sshd_socket_link.stat.exists }}"
+
+- name: Write and check the settings
+  block:
+    - name: Write the settings
+      ansible.builtin.template:
+        src: 00-fleet.conf.j2
+        dest: /etc/ssh/sshd_config.d/00-fleet.conf
+        owner: root
+        group: root
+        mode: "0600"
+      register: sshd_settings
+
+    - name: Ask the SSH server what it makes of all its files together
+      ansible.builtin.command: sshd -T -C user={{ fleet_admin_user }},host=localhost,addr=192.0.2.1
+      register: sshd_result
+      changed_when: false
+      check_mode: false
+
+    - name: Check the result
+      ansible.builtin.assert:
+        that:
+          - sshd_result.stdout_lines | select('match', '^port ') | map('split', ' ') | map(attribute=1) | map('int') | sort == sshd_ports | sort
+          - "'permitrootlogin no' in sshd_result.stdout_lines"
+          - "'passwordauthentication no' in sshd_result.stdout_lines"
+          - "'kbdinteractiveauthentication no' in sshd_result.stdout_lines"
+          - "'pubkeyauthentication yes' in sshd_result.stdout_lines"
+          - "'allowstreamlocalforwarding yes' in sshd_result.stdout_lines"
+        fail_msg: "Another file in /etc/ssh overrides 00-fleet.conf. The running SSH server was not changed"
+        quiet: true
+      when: not ansible_check_mode
+  rescue:
+    # Otherwise the next run would find the file unchanged and never load it.
+    - name: Remove the settings again
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d/00-fleet.conf
+        state: absent
+
+    - name: Stop
+      ansible.builtin.fail:
+        msg: "{{ ansible_failed_result.msg | default('The SSH settings are not valid') }}"
+
+- name: Load the settings
+  when: sshd_settings is changed and not sshd_turned_off
+  block:
+    # Ubuntu makes the socket's ports from sshd_config, but only when systemd reloads.
+    - name: Restart the socket on the new ports
+      ansible.builtin.systemd_service:
+        name: ssh.socket
+        daemon_reload: true
+        state: restarted
+      when: sshd_socket_used
+
+    - name: Restart the SSH server
+      ansible.builtin.systemd_service:
+        name: ssh.service
+        state: restarted
