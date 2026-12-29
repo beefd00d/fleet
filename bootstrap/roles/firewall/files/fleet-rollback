@@ -148,8 +148,12 @@ confirm() {
   if [ "$change" = lockdown ]; then
     mark_locked_down || fail "could not write $LOCKDOWN_FACT, so nothing is confirmed"
   fi
+  # A power failure drops what is not on disk yet. Before: the changes, which nothing would undo any more. After: the
+  # removal, or the undo would be armed again at the next start.
+  sync
   stop_timer
   rm -rf "$SAVED"
+  sync
   echo "Confirmed. The changes stay."
 }
 
@@ -232,6 +236,7 @@ run() {
     "$(date -u +%FT%TZ)" "$(cat "$from/complete")" "$result" "$failures" > "$LAST_RUN"
   # After a failure the saved state and the timer stay, so the next start of the machine tries again.
   [ "$failures" -eq 0 ] || fail "$failures steps failed. Fix them and run it again"
+  sync # The restored files, before the only copy goes.
   if [ "$from" = "$SAVED" ]; then
     stop_timer
     rm -rf "$SAVED"
