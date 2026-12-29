@@ -1,9 +1,7 @@
 ---
 - name: See which ports SSH listens on
   ansible.builtin.shell:
-    cmd: |
-      set -o pipefail
-      ss -Hltnp | awk '/"sshd"|"systemd",pid=1,/ {sub(/.*:/, "", $4); print $4}' | sort -un
+    cmd: "{{ sshd_listening_command }}"
     executable: /bin/bash
   register: sshd_listening
   changed_when: false

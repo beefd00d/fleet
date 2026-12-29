@@ -79,7 +79,7 @@
       - >-
         {{ '' if lockdown_foreign_ssh_rules | default('', true) | trim | length == 0
            else 'These UFW rules let the internet reach SSH and are not from Fleet, so Fleet does not remove them. Delete them with sudo ufw delete: '
-                ~ lockdown_foreign_ssh_rules | default('', true) | trim | split('\n') | join(', ') }}
+                ~ (lockdown_foreign_ssh_rules | default('', true) | trim).splitlines() | join(', ') }}
       - >-
         {{ '' if ansible_connection | default('ssh') == 'local'
               or (lockdown_connection.stdout.split(' ') + ['', '', ''])[2] in lockdown_tailscale.addresses.values()

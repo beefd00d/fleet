@@ -61,9 +61,6 @@
 - name: Finish a change
   when: (lockdown_status.stdout | from_json).armed
   block:
-    - name: Load the settings of fail2ban
-      ansible.builtin.meta: flush_handlers
-
     - name: Begin the wait for a login
       ansible.builtin.command: fleet-rollback arm {{ fleet_rollback_minutes }}
       changed_when: true

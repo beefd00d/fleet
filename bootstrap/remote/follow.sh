@@ -27,4 +27,7 @@ else
   tail -c "+$position" "$LOG_FILE"
 fi
 
+if [ -e "$PENDING_FILE" ]; then
+  echo "=== The setup was stopped from outside before it ended, or the machine ran out of memory. See: journalctl -u $UNIT"
+fi
 [ "$(cat "$RESULT_FILE" 2>/dev/null)" = success ] || exit "$RUN_FAILED"

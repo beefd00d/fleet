@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.2.0 |
+| Version | 0.3.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 07:45 CST |
+| Last modified | 2026-12-29 10:03 CST |
 
 ## Standing rules for everyone working on this
 
@@ -35,10 +35,11 @@
 | Role layout and shared variables | Done |
 | Compatibility tests by hand | Done. A Tailscale Service passes the owner's identity headers and removes forged ones. Dokploy set up a remote server over the tailnet on port 5822 and deployed an app, with 22 and 5822 closed from outside on IPv4 and IPv6. Tested over HTTP only: certificates were off on the test tailnet. See `docs/integrations.md` and `docs/security.md` |
 | Installer, `base`, `user`, `sshd` | Merged. Tested by its author on Debian 13, Ubuntu 24.04 and 26.04: fresh install, second run with no change, dropped connection, failure and resume, password start. Not yet tested by a second agent, or together with the other roles |
-| `tailscale`, `firewall`, `docker`, undo tool | In progress |
-| `dokploy_panel`, `dokploy_remote`, `fleet_app` placeholder | In progress |
-| `audit` | In progress |
-| `lockdown`, `install.sh --lockdown` | Next, after the undo tool is merged |
+| `tailscale`, `firewall`, `docker`, undo tool | Merged. Tested by its author on all three systems: join with a key and with a link, second run with no change, ports closed from outside on IPv4 and IPv6 (also Swarm and a second interface), same after reload and restart, undo with and without a restart in the middle, restore with no network. Not yet tested together with the other roles |
+| `dokploy_panel`, `dokploy_remote`, `fleet_app` placeholder | Merged. Tested by its author on Ubuntu 24.04 only, with a hand-made firewall. Not yet run with the real `firewall` and `docker` roles |
+| `audit` | Merged. Tested by its author on all three systems. 41 unit tests |
+| `lockdown`, `install.sh --lockdown` | In progress |
+| Second agent breaking the installer and the SSH roles | Done and merged. 12 starting states that locked everyone out now stop with an error and root still working. Fresh install and unchanged second run pass on all three systems. Open items are in `KNOWN_ISSUES.md` |
 | Full run of the installer on a fresh machine by a separate tester, who also tries to break the firewall and lockdown | Next |
 
 Open points:

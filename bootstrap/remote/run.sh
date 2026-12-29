@@ -16,13 +16,23 @@ record_result() {
     printf 'success\n' > "$RESULT_FILE"
     rm -f "$AUTH_KEY_FILE" "$INVENTORY_DIR/host_vars/localhost/auth-key.yml"
   else
-    printf 'failed\n' > "$RESULT_FILE"
+    printf 'failed\n' > "$RESULT_FILE" || true # With a full disk, the run must still count as ended.
   fi
   rm -f "$PENDING_FILE"
 }
 trap record_result EXIT
 # Stopped from outside, usually by a shutdown: the run is still pending and continues at the next boot.
 trap 'trap - EXIT; exit 143' TERM
+
+# apt refuses everything after a run was cut off in the middle of a package, such as by a power failure.
+repair_packages() {
+  if [ -z "$(ls /var/lib/dpkg/updates)" ] && [ -z "$(dpkg --audit)" ]; then return; fi
+  echo "Repairing packages that were left half installed"
+  export DEBIAN_FRONTEND=noninteractive
+  # Fails for a package that was cut off while unpacking. apt then unpacks that one again.
+  dpkg --force-confdef --force-confold --configure -a || true
+  apt-get -qq -o DPkg::Lock::Timeout="$APT_LOCK_SECONDS" -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -f install -y
+}
 
 install_ansible() {
   local wanted
@@ -38,6 +48,7 @@ install_ansible() {
   python3 -m venv "$VENV_DIR"
   "$VENV_DIR/bin/pip" install --quiet --disable-pip-version-check --require-hashes --only-binary :all: -r "$SOURCE_DIR/requirements.txt"
   "$VENV_DIR/bin/ansible-galaxy" collection install --no-deps -r "$SOURCE_DIR/requirements.yml" -p "$COLLECTIONS_DIR" > /dev/null
+  sync # Otherwise a power failure can leave this mark next to empty files.
   printf '%s\n' "$wanted" > "$INSTALL_DIR/installed"
 }
 
@@ -58,6 +69,7 @@ if command -v cloud-init > /dev/null; then
   timeout "$CLOUD_INIT_SECONDS" cloud-init status --wait > /dev/null || true
 fi
 
+repair_packages
 install_ansible
 
 rm -f "$RESTART_FILE"
