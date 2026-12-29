@@ -1,0 +1,41 @@
+# Shared variables for every role. This is the contract between Fleet, the installer and the roles.
+# Override them in /etc/fleet/bootstrap.yml on the machine, in the inventory, or with -e.
+# See bootstrap.example.yml for a commented example.
+
+# --- Identity
+fleet_name: ""                    # Permanent word name and hostname, such as atlas. Required
+fleet_base_domain: ""             # Such as example.dev. Empty leaves the FQDN out of /etc/hosts
+fleet_timezone: "America/Chicago"
+fleet_roles: []                   # Role codes of this machine, such as [app]. Only app and prx open 80 and 443
+fleet_hosting: "provider"         # provider or home
+fleet_home_network: ""            # CIDR allowed to reach SSH when fleet_hosting is home
+
+# --- Admin user
+fleet_admin_user: ""              # Required
+fleet_admin_ssh_keys: []          # Public keys for the admin user
+fleet_setup_ssh_keys: []          # Fleet's temporary setup key. Removed after Tailscale is verified
+
+# --- SSH server
+fleet_ssh_port: 5822
+fleet_sshd_mode: "tailnet"        # tailnet or off
+fleet_locked_down: false          # Set by the lockdown role. When true, sshd and UFW keep public SSH closed
+
+# --- Tailscale
+fleet_tailscale_auth_key: ""      # Optional. Empty means print a sign-in link and wait
+fleet_tailscale_tags: []          # Such as ["tag:server"]. Needs an auth key that allows them
+fleet_tailscale_ssh: true
+
+# --- Lockdown and firewall undo
+fleet_rollback_minutes: 5
+fleet_lockdown_reboot: true       # Restart once with the undo armed. False on machines already in use
+
+# --- Services that may not exist yet. Empty skips the step with a note
+fleet_log_servers: []             # URLs of the VictoriaLogs servers
+fleet_pulse_url: ""
+fleet_pulse_token_file: ""
+fleet_dokploy_public_key: ""
+
+# --- Central machine only
+fleet_owner_login: ""             # Tailscale login allowed to use Fleet
+fleet_version: ""                 # Release to install. Empty with fleet_build installs a local build
+fleet_build: false
