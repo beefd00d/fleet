@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.1 |
+| Version | 0.7.2 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 13:36 CST |
+| Last modified | 2026-12-29 14:15 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -198,6 +198,8 @@ The admin user, SSH keys, passwordless sudo and a console password.
   other works. Back to `tailnet` works in a normal run.
 - With the server off, `/etc/tmpfiles.d/fleet-sshd.conf` keeps `/run/sshd`. The service normally makes that folder, and
   without it `sshd -T` fails. Then this role could not run again, not even to turn SSH back on.
+- When SSH comes back, `ssh.service` is enabled before it starts. The other way round, systemd on Debian takes the running
+  server for a stopped one (`inactive`, with a main process), and a later lockdown with `off` cannot stop it.
 - `fleet_sshd_mode: off` without quotes is `false` in YAML. The roles and the installer accept both.
 - `AllowStreamLocalForwarding` must stay on, which is sshd's default. Dokploy forwards a socket over SSH to monitor
   remote servers, and that stops working without it. The role does not set it, but fails if another file turns it off.

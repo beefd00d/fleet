@@ -103,7 +103,10 @@
         state: restarted
       when: sshd_socket_used
 
+    # Enabled before it starts: after fleet_sshd_mode was off, enabling a running service on Debian brings back its
+    # second name sshd.service, and systemd then takes the running server for a stopped one and can no longer stop it.
     - name: Restart the SSH server
       ansible.builtin.systemd_service:
         name: ssh.service
+        enabled: "{{ sshd_socket_used | ternary(omit, true) }}"
         state: restarted
