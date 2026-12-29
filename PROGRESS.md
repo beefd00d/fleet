@@ -39,7 +39,7 @@
 | `dokploy_panel`, `dokploy_remote`, `fleet_app` placeholder | Merged. Tested by its author on Ubuntu 24.04 only, with a hand-made firewall. Not yet run with the real `firewall` and `docker` roles |
 | `audit` | Merged. Tested by its author on all three systems. 41 unit tests |
 | `lockdown`, `install.sh --lockdown` | In progress |
-| Second agent breaking the installer and the SSH roles | In progress |
+| Second agent breaking the installer and the SSH roles | Done and merged. 12 starting states that locked everyone out now stop with an error and root still working. Fresh install and unchanged second run pass on all three systems. Open items are in `KNOWN_ISSUES.md` |
 | Full run of the installer on a fresh machine by a separate tester, who also tries to break the firewall and lockdown | Next |
 
 Open points:

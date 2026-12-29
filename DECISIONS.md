@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.6.0 |
+| Version | 0.7.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 10:03 CST |
+| Last modified | 2026-12-29 11:09 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -41,3 +41,6 @@ Choices made where the spec left room, with the reason. Newest last.
 | 29 | Docker is set to the iptables firewall backend explicitly, and versions are pinned through apt preferences | Docker's nftables backend has no `DOCKER-USER` chain. Preferences keep `apt upgrade` on the tested versions too |
 | 30 | Tailscale may update itself past the pinned version when the tailnet has automatic updates on. Fleet leaves that alone | It is the owner's tailnet setting |
 | 31 | Lockdown state is kept on the machine as a local Ansible fact, and the shared default reads it | An ordinary playbook run after lockdown must not reopen port 22 |
+| 32 | Before root login is turned off, the `sshd` role logs in as the admin user for real, with a temporary key through `sshd -i`, and runs sudo. If that fails, Fleet's SSH settings are taken back | `sshd -T` cannot see AllowUsers, PAM, an expired account, folder owners or other sudo rules. Break-testing found 12 starting states that ended with nobody able to log in. The temporary key lives in `/run`, readable by root only, and its line is removed again |
+| 33 | `install.sh` never tries root after port 5822 refused the admin user | fail2ban counts one refused root login as 3, so the installer could get its own workstation banned for 30 minutes |
+| 34 | The installer calls `sync` before a run starts, after Ansible is installed and before root is closed | A power cut left just-written files empty: an empty script counted as success, and an empty sudoers file locked the admin user out |
