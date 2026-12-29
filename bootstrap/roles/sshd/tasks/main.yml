@@ -30,7 +30,7 @@
 - name: Turn off ports set elsewhere
   ansible.builtin.replace:
     path: "{{ item.path }}"
-    regexp: '(?i)^(\s*Port\s)'
+    regexp: '(?i)^([ \t]*Port[ \t])' # Not \s, which also matches the line break of an empty line before it.
     replace: '# Set in 00-fleet.conf: \1'
   loop: "{{ sshd_other_ports.files }}"
   loop_control:
