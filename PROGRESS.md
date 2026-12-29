@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.1.0 |
+| Version | 0.2.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 05:55 CST |
+| Last modified | 2026-12-29 07:45 CST |
 
 ## Standing rules for everyone working on this
 
@@ -33,10 +33,19 @@
 | Part | State |
 |---|---|
 | Role layout and shared variables | Done |
-| Installer, `base`, `user`, `sshd` | In progress |
-| `tailscale`, `firewall`, `docker` | In progress |
-| Dokploy over port 5822, Tailscale Service identity headers | Being researched on test machines |
-| `dokploy_panel`, `fleet_app` placeholder, `lockdown`, `audit` | Next |
+| Compatibility tests by hand | Done. A Tailscale Service passes the owner's identity headers and removes forged ones. Dokploy set up a remote server over the tailnet on port 5822 and deployed an app, with 22 and 5822 closed from outside on IPv4 and IPv6. Tested over HTTP only: certificates were off on the test tailnet. See `docs/integrations.md` and `docs/security.md` |
+| Installer, `base`, `user`, `sshd` | Merged. Tested by its author on Debian 13, Ubuntu 24.04 and 26.04: fresh install, second run with no change, dropped connection, failure and resume, password start. Not yet tested by a second agent, or together with the other roles |
+| `tailscale`, `firewall`, `docker`, undo tool | In progress |
+| `dokploy_panel`, `dokploy_remote`, `fleet_app` placeholder | In progress |
+| `audit` | In progress |
+| `lockdown`, `install.sh --lockdown` | Next, after the undo tool is merged |
+| Full run of the installer on a fresh machine by a separate tester, who also tries to break the firewall and lockdown | Next |
+
+Open points:
+
+- After lockdown, a playbook run that leaves `fleet_locked_down` at its default would reopen port 22. The lockdown role must save its state on the machine, and `sshd` and `firewall` must read it.
+- `--build` cannot work from a copy of `bootstrap/` alone, because the app's source is elsewhere. To be decided in Phase 1.
+- Not tested: a real macOS workstation, `-p` with another port, a first login that is not root.
 
 ## Next
 
