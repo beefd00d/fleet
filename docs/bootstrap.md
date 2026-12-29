@@ -156,4 +156,6 @@ The admin user, SSH keys, passwordless sudo and a console password.
   `ssh.service` alone keeps the old port. The role then waits until exactly the expected ports are listening.
 - With `fleet_locked_down` only port 5822 is left. With `fleet_sshd_mode: off` as well, both the service and the
   socket are stopped.
+- `AllowStreamLocalForwarding` must stay on, which is sshd's default. Dokploy forwards a socket over SSH to monitor
+  remote servers, and that stops working without it. The role does not set it, but fails if another file turns it off.
 - `fail2ban` also ignores the tailnet's IPv6 range.

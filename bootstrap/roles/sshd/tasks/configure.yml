@@ -40,6 +40,7 @@
           - "'passwordauthentication no' in sshd_result.stdout_lines"
           - "'kbdinteractiveauthentication no' in sshd_result.stdout_lines"
           - "'pubkeyauthentication yes' in sshd_result.stdout_lines"
+          - "'allowstreamlocalforwarding yes' in sshd_result.stdout_lines"
         fail_msg: "Another file in /etc/ssh overrides 00-fleet.conf. The running SSH server was not changed"
         quiet: true
       when: not ansible_check_mode
