@@ -1,0 +1,33 @@
+---
+# One line only: every line of an authorized_keys file is a login.
+- name: Check the settings
+  ansible.builtin.assert:
+    that:
+      - fleet_admin_user | length > 0
+      - fleet_dokploy_public_key | trim is regex('^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp[0-9]+) [A-Za-z0-9+/]+=*( [^\r\n]*)?\Z')
+    fail_msg: "fleet_admin_user must be set, and fleet_dokploy_public_key must be exactly one public SSH key"
+    quiet: true
+
+- name: Allow Dokploy to log in as the admin user
+  ansible.posix.authorized_key:
+    user: "{{ fleet_admin_user }}"
+    key: "{{ fleet_dokploy_public_key | trim }}"
+    comment: dokploy
+
+# Before Dokploy's own setup, which would announce the public address to the Swarm.
+- name: Prepare the Swarm
+  ansible.builtin.include_role:
+    name: dokploy_panel
+    tasks_from: swarm.yml
+
+- name: Get Traefik
+  ansible.builtin.include_role:
+    name: dokploy_panel
+    tasks_from: traefik-image.yml
+
+- name: Install the build tools
+  ansible.builtin.include_tasks: tool.yml
+  loop: "{{ dokploy_remote_tools }}"
+  loop_control:
+    loop_var: dokploy_remote_tool
+    label: "{{ dokploy_remote_tool.name }} {{ dokploy_remote_tool.version }}"

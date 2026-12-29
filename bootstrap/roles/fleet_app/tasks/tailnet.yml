@@ -1,0 +1,18 @@
+---
+- name: Read the state of Tailscale
+  ansible.builtin.command: tailscale status --json
+  register: fleet_app_tailscale_status
+  changed_when: false
+  failed_when: fleet_app_tailscale_status.rc not in [0, 1]
+  check_mode: false
+
+- name: Check that this machine is on the tailnet
+  ansible.builtin.assert:
+    that: (fleet_app_tailscale_status.stdout | from_json).BackendState == 'Running'
+    fail_msg: "This machine is not connected to Tailscale. Run the tailscale role first: --tags tailscale"
+    quiet: true
+
+- name: Keep the name and whether HTTPS certificates are available
+  ansible.builtin.set_fact:
+    fleet_app_tailnet_name: "{{ (fleet_app_tailscale_status.stdout | from_json).Self.DNSName | regex_replace('\\.$', '') }}"
+    fleet_app_has_certificates: "{{ (fleet_app_tailscale_status.stdout | from_json).CertDomains | default([], true) | length > 0 }}"

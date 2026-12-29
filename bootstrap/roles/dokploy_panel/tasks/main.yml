@@ -1,1 +1,15 @@
 ---
+- name: Check that the panel cannot become public
+  ansible.builtin.import_tasks: firewall.yml
+
+- name: Install Dokploy
+  ansible.builtin.import_tasks: install.yml
+
+- name: Publish the panel on the tailnet
+  ansible.builtin.include_role:
+    name: fleet_app
+    tasks_from: publish.yml
+  vars:
+    fleet_app_publish_label: The Dokploy panel
+    fleet_app_publish_port: "{{ fleet_dokploy_panel_serve_port }}"
+    fleet_app_publish_target: http://127.0.0.1:3000

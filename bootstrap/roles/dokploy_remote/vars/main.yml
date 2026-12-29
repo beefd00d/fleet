@@ -1,0 +1,30 @@
+---
+# The versions Dokploy itself asks for, except rclone, where it takes the newest. Dokploy's setup skips a tool that is
+# installed already. When the Dokploy version changes, compare with its packages/server/src/setup/server-setup.ts.
+dokploy_remote_architecture: "{{ 'arm64' if ansible_facts['architecture'] == 'aarch64' else 'amd64' }}"
+dokploy_remote_railpack_arch: "{{ 'arm64' if ansible_facts['architecture'] == 'aarch64' else 'x86_64' }}"
+dokploy_remote_tools:
+  - name: nixpacks
+    version: "1.41.0"
+    url: "https://github.com/railwayapp/nixpacks/releases/download/v1.41.0/nixpacks-v1.41.0-{{ ansible_facts['architecture'] }}-unknown-linux-musl.tar.gz"
+    checksums:
+      amd64: 0f55de7874507b9cf7502113120bd96f2ab6979f78d10eaf2eb2ade9207b3af6
+      arm64: 912bd02dd2bb6f9c3a9ed965fe8a68b4aa318dc7a2546e2eca6f2806a894ba39
+  - name: railpack
+    version: "0.15.4"
+    url: "https://github.com/railwayapp/railpack/releases/download/v0.15.4/railpack-v0.15.4-{{ dokploy_remote_railpack_arch }}-unknown-linux-musl.tar.gz"
+    checksums:
+      amd64: 459d86f5a9d8698bee8c7be4f224a305f51158fe5f44eb528255dfd568e4eaf1
+      arm64: 035856398a88894a7e57dbea44e8c88aacca33a86900d3b8c7750216b424806f
+  - name: pack
+    version: "0.39.1"
+    url: "https://github.com/buildpacks/pack/releases/download/v0.39.1/pack-v0.39.1-linux{{ '-arm64' if dokploy_remote_architecture == 'arm64' else '' }}.tgz"
+    checksums:
+      amd64: 77109791ec8ad73749bc9efc5ecd3905f49175a5071c50e4be59840041ee4b42
+      arm64: 6ffe978d5fe59ecc17ed685f51da35b7d6a003aeaa3676e831e7aeeb0ddd09c8
+  - name: rclone
+    version: "1.76.1"
+    url: "https://github.com/rclone/rclone/releases/download/v1.76.1/rclone-v1.76.1-linux-{{ dokploy_remote_architecture }}.deb"
+    checksums:
+      amd64: 4518e2fe43af85d241153f03e85e0fc16f52d89c07425fc500cfa23b8b59d108
+      arm64: 9265560cfed1f2aad3f1db645cc807df1d635e7d0db276343f1f5d3dd94b9163

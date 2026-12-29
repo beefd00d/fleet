@@ -1,1 +1,49 @@
 ---
+- name: Create the folders for Fleet
+  ansible.builtin.file:
+    path: "{{ fleet_app_folder }}{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: ["", /placeholder, /placeholder/conf.d, /placeholder/html]
+
+- name: Install the placeholder page
+  ansible.builtin.copy:
+    src: placeholder/{{ item }}
+    dest: "{{ fleet_app_folder }}/placeholder/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [conf.d/default.conf, html/index.html]
+
+- name: Write the Compose file
+  ansible.builtin.template:
+    src: compose.yaml.j2
+    dest: "{{ fleet_app_folder }}/compose.yaml"
+    owner: root
+    group: root
+    mode: "0644"
+    validate: docker compose --file %s config --quiet
+
+- name: Start Fleet
+  ansible.builtin.command: docker compose --project-directory {{ fleet_app_folder }} up --detach --wait --wait-timeout 120 --remove-orphans
+  register: fleet_app_started
+  changed_when: fleet_app_started.stderr is search('(Created|Recreated|Started|Removed)\s*$', multiline=true)
+
+- name: Publish Fleet on the tailnet
+  ansible.builtin.import_tasks: publish.yml
+  vars:
+    fleet_app_publish_label: Fleet
+    fleet_app_publish_port: "{{ fleet_app_serve_port }}"
+    fleet_app_publish_target: http://127.0.0.1:{{ fleet_app_local_port }}
+
+# Fleet reaches the other machines by tailnet name, and services on the internet, both from inside its container.
+- name: Check that names resolve inside the container
+  ansible.builtin.command: docker compose --project-directory {{ fleet_app_folder }} exec -T web getent hosts {{ item }}
+  loop: ["{{ fleet_app_tailnet_name }}", ghcr.io]
+  register: fleet_app_resolved
+  until: fleet_app_resolved.rc == 0
+  retries: 5
+  delay: 2
+  changed_when: false

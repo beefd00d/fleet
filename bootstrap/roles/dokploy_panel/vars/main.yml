@@ -1,0 +1,26 @@
+---
+# Tag and digest together: the tag is what Dokploy shows, the digest is what Docker uses.
+# Before changing a version, follow "Changing the Dokploy version" in docs/bootstrap.md.
+dokploy_panel_image: "dokploy/dokploy:v0.32.1@sha256:3e16e49fa2abc8419c4cf1892df2ee730c642b2e02cff6a85cc42b60fbfd5a44"
+dokploy_panel_postgres_image: "postgres:16@sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084"
+dokploy_panel_traefik_tag: "traefik:v3.8.3"
+dokploy_panel_traefik_digest: "sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09"
+
+dokploy_panel_public_interfaces: >-
+  {{ [ansible_facts['default_ipv4'].interface | default(''), ansible_facts['default_ipv6'].interface | default('')]
+     | select | unique }}
+# iptables writes a whole family of interfaces as eth+.
+dokploy_panel_interface_pattern: >-
+  {{ (dokploy_panel_public_interfaces + dokploy_panel_public_interfaces | map('regex_replace', '[0-9]+$', '+') | list)
+     | map('regex_escape') | join('|') }}
+# A drop rule that covers every published port. Rules with a source, a port or another interface do not count.
+dokploy_panel_drop_rule: "^-A DOCKER-USER (-i ({{ dokploy_panel_interface_pattern }}) )?(-m conntrack --ctstate DNAT )?(-m comment --comment \\S+ )?-j DROP$"
+
+dokploy_panel_objects:
+  - volume dokploy-postgres
+  - network dokploy-network
+  - secret dokploy_postgres_password
+  - secret dokploy_auth_secret
+  - service dokploy-postgres
+  - service dokploy
+  - container dokploy-traefik

@@ -1,0 +1,3 @@
+---
+# Port of the panel on the machine's own tailnet name. 443 belongs to Traefik and 8443 to Fleet.
+fleet_dokploy_panel_serve_port: 8444 # noqa: var-naming[no-role-prefix]

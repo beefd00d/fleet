@@ -1,0 +1,47 @@
+---
+# Whoever opens a new panel first becomes its admin, so nothing may start until both halves of the firewall work.
+# Docker sends IPv4 traffic for published ports through DOCKER-USER. IPv6 traffic reaches Docker's own proxy
+# program instead, where UFW decides.
+- name: Read UFW's state
+  ansible.builtin.command: ufw status verbose
+  environment:
+    LC_ALL: C
+  register: dokploy_panel_ufw
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Read the rules for published container ports
+  ansible.builtin.command: "{{ item }} -S DOCKER-USER"
+  loop: [iptables, ip6tables]
+  register: dokploy_panel_docker_rules
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Look for the same rules in UFW's own files, which bring them back after a restart
+  ansible.builtin.command: grep --quiet -- "-A DOCKER-USER .*-j DROP" {{ item }}
+  loop: [/etc/ufw/after.rules, /etc/ufw/after6.rules]
+  register: dokploy_panel_saved_rules
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Refuse to continue without the firewall
+  ansible.builtin.assert:
+    that:
+      - "'Status: active' in dokploy_panel_ufw.stdout_lines"
+      - "'Default: deny (incoming)' in dokploy_panel_ufw.stdout"
+      - dokploy_panel_public_interfaces | length > 0
+      - dokploy_panel_effective_rules | select('search', dokploy_panel_drop_rule, multiline=true) | length == 2
+      - dokploy_panel_saved_rules.results | rejectattr('rc', 'equalto', 0) | length == 0
+    fail_msg: >-
+      Dokploy was not started. UFW must be on and deny incoming traffic, and the DOCKER-USER rules must drop
+      traffic for containers on IPv4 and IPv6, now and after a restart. Without them the new panel would be public,
+      and whoever opens it first becomes its admin. Run the firewall role first: --tags firewall
+    quiet: true
+  vars:
+    # Rules after an unconditional RETURN or ACCEPT are never reached.
+    dokploy_panel_effective_rules: >-
+      {{ dokploy_panel_docker_rules.results | map(attribute='stdout')
+         | map('regex_replace', '(?s)\n-A DOCKER-USER -j (RETURN|ACCEPT)(\n.*)?$', '') | list }}

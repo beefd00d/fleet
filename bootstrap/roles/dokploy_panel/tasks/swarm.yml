@@ -1,0 +1,26 @@
+---
+# Also used by dokploy_remote.
+- name: Read the Swarm state
+  ansible.builtin.command: docker info --format json
+  register: dokploy_panel_docker
+  changed_when: false
+  check_mode: false
+
+- name: Refuse to work around a Swarm that is not healthy
+  ansible.builtin.assert:
+    that: dokploy_panel_swarm.LocalNodeState == 'inactive' or (dokploy_panel_swarm.LocalNodeState == 'active' and dokploy_panel_swarm.ControlAvailable)
+    fail_msg: >-
+      Docker reports the Swarm as "{{ dokploy_panel_swarm.LocalNodeState }}" (manager:
+      {{ dokploy_panel_swarm.ControlAvailable }}). Dokploy needs its own Swarm on this machine. Look at "docker info"
+      and "docker node ls". Do not run "docker swarm leave": it deletes Dokploy's services and secrets.
+    quiet: true
+  vars:
+    dokploy_panel_swarm: "{{ (dokploy_panel_docker.stdout | from_json).Swarm }}"
+
+# Localhost, because Swarm keeps using this address and the machine's own ones can change. The output holds a
+# token that lets other machines join.
+- name: Start a Swarm with only this machine in it
+  ansible.builtin.command: docker swarm init --advertise-addr 127.0.0.1
+  when: (dokploy_panel_docker.stdout | from_json).Swarm.LocalNodeState == 'inactive'
+  changed_when: true
+  no_log: true
