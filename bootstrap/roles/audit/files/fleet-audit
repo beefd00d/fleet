@@ -55,6 +55,7 @@ PRIVATE_NETWORKS = [
 ]
 DOCKER_INTERFACE = re.compile(r"^(docker\d+|docker_gwbridge|br-[0-9a-f]{12}|veth.*)$")
 DOCKER_SOCKET = "/run/docker.sock"
+CONTAINER_PREFIX = "container "
 
 SSH_SETTINGS = [
     "port", "listenaddress", "permitrootlogin", "passwordauthentication", "kbdinteractiveauthentication",
@@ -119,7 +120,8 @@ VALUE = r"(?:\"[^\"]*\"?|'[^']*'?|[^\s,;&]+)"
 SECRET_PATTERNS = [
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*", re.DOTALL), HIDDEN),
     (re.compile(r"\b(Bearer|Basic)\s+[^\s\"']+", re.IGNORECASE), r"\1 " + HIDDEN),
-    (re.compile(r"(\w+://)[^/\s@]+@"), r"\1" + HIDDEN + "@"),
+    # sudoers writes http\://
+    (re.compile(r"(\w+\\?://)[^/\s]+@"), r"\1" + HIDDEN + "@"),
     # --password value, --password=value
     (re.compile(r"((?<!\S)--?[\w.-]*" + SENSITIVE_NAME + r"[\w.-]*(?:\s+|=))" + VALUE, re.IGNORECASE), r"\1" + HIDDEN),
     # PASSWORD=value, "X-Api-Key: value". The sudoers tags PASSWD: and NOPASSWD: are not names of secrets.
@@ -314,7 +316,7 @@ def name_owning_unit(cgroup_text, container_names):
     path = cgroup_text.strip().splitlines()[-1].split(":", 2)[2]
     container = re.search(r"docker[-/]([0-9a-f]{64})", path)
     if container:
-        return "container " + container_names.get(container.group(1), "(name unknown)")
+        return CONTAINER_PREFIX + container_names.get(container.group(1), "(name unknown)")
     if re.search(r"/session-[^/]+\.scope", path):
         return "login session"
     units = re.findall(r"[^/]+\.(?:service|scope|socket)", path)
@@ -326,9 +328,11 @@ def describe_process(name, process_id, container_names):
     description = {"program": name, "executable": None, "user": None, "unit": None}
     try:
         user_id = os.stat(folder).st_uid
-        description["user"] = find_user_name(user_id)
         with open(f"{folder}/cgroup", encoding="utf-8") as file:
             description["unit"] = name_owning_unit(file.read(), container_names)
+        # Inside a container the same number belongs to another name.
+        in_container = (description["unit"] or "").startswith(CONTAINER_PREFIX)
+        description["user"] = str(user_id) if in_container else find_user_name(user_id)
         description["executable"] = os.readlink(f"{folder}/exe").removesuffix(" (deleted)")
     except OSError:
         pass  # The process ended meanwhile. Its name and port are still worth reporting.
@@ -647,7 +651,8 @@ def read_loaded_filter(family):
 def describe_loaded_ufw(family, policies, rules):
     prefix = "ufw" if family == "ipv4" else "ufw6"
     return {
-        "active": f"-A INPUT -j {prefix}-before-input" in rules,
+        # "ufw disable" leaves the first jump in place and removes the chain with the user's rules.
+        "active": f"-A INPUT -j {prefix}-before-input" in rules and f"{prefix}-user-input" in policies,
         "policies": {chain.lower(): policies.get(chain) for chain in ("INPUT", "FORWARD", "OUTPUT")},
         "rules": [rule for rule in rules if re.match(rf"-A {prefix}-user-(input|output|forward) ", rule)],
     }
