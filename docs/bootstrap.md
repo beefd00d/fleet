@@ -458,7 +458,8 @@ connection to the machine's own address proves nothing, because it uses the loop
 
 In that local proof, "open" is tried 5 times, because a busy SSH server drops new connections without a word
 (`MaxStartups`). One try failed a correct setup while a test kept the server busy, as bots can. "Closed" means silence
-only: a refused connection has already passed the firewall.
+only: a refused connection usually has already passed the firewall. So an owner's rule `ufw reject 22/tcp` makes the proof
+fail, although it is safe. Use `ufw deny` instead.
 
 **With the lockdown role:** it sets `fleet_locked_down: true` and `fleet_firewall_leave_undo_armed: true` when including
 this role. The role then skips the connection check and leaves the undo armed. Whoever ran lockdown proves access and
@@ -558,8 +559,9 @@ These facts come from running `fleet-audit` itself, so there is one place that r
 ### If something goes wrong
 
 - **The role fails halfway:** it runs the undo at once.
-- **Someone runs `fleet-restore-ssh` while the role works:** the role notices at its end that its undo is gone, and goes back
-  to the kept copy. Before this check, public SSH ended closed with no mark and no undo.
+- **Someone runs `fleet-restore-ssh` while the role works:** the role notices at its end that the undo is not the one it
+  armed, and goes back to its own copy of the state it began with, `/var/lib/fleet/rollback/lockdown-run`. The same when
+  someone confirms the undo too early. Before this check, public SSH ended closed with no mark and no undo.
 - **The timer cannot be started again:** `fleet-rollback arm` undoes the change at once and exits with 1.
 - **Nobody confirms:** the timer runs the undo. It waits 15 minutes while the role works, because the `sshd` role alone
   may wait 10 minutes for another program that uses apt, and an undo in the middle would leave the later steps without

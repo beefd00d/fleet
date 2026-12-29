@@ -3,6 +3,17 @@
   ansible.builtin.command: fleet-rollback arm {{ lockdown_apply_minutes }}
   changed_when: true
 
+# Someone else can run, confirm or arm the undo while the changes are made. This copy stays what it was, so a failure
+# always leads back to the state in which this lockdown began.
+- name: Keep a copy of the saved state for this run
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      rm -rf {{ lockdown_own_state }}
+      cp -a /var/lib/fleet/rollback/saved {{ lockdown_own_state }}
+      sync
+  changed_when: true
+
 # fleet-restore-ssh goes back to the last time that public SSH was open. A later lockdown run, on a machine that is
 # locked down already, must not replace that with a state in which it is closed.
 - name: Keep a copy of the saved state for fleet-restore-ssh

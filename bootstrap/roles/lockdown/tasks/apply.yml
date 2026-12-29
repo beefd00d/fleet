@@ -52,39 +52,42 @@
         cmd: "{{ role_path }}/../firewall/files/probe-ssh-locally closed 22 {{ fleet_ssh_port }}"
       changed_when: false
 
-    # Someone can run fleet-restore-ssh while this works. The changes made after that would have no undo.
-    - name: Read whether the undo is still the one from before
+    - name: Read whether the undo is armed
       ansible.builtin.command: fleet-rollback status
-      register: lockdown_still_armed
+      register: lockdown_status
       changed_when: false
 
-    - name: Stop when it is gone
+    - name: Begin the wait for a login
+      ansible.builtin.command: fleet-rollback arm {{ fleet_rollback_minutes }}
+      changed_when: true
+      when: not lockdown_is_done or (lockdown_status.stdout | from_json).armed
+
+    # Someone can run fleet-restore-ssh while this works. The changes made after that would have no undo, or one that
+    # goes back to a state in the middle. Read after arming, which waits for an undo that is running at this moment.
+    - name: Read which state the undo goes back to
+      ansible.builtin.command: fleet-rollback status
+      register: lockdown_status
+      changed_when: false
+
+    - name: Stop when it is not the one from the beginning
       ansible.builtin.assert:
-        that: (lockdown_still_armed.stdout | from_json).saved_at == (lockdown_armed.stdout | from_json).saved_at
+        that: (lockdown_status.stdout | from_json).saved_at == (lockdown_armed.stdout | from_json).saved_at
         fail_msg: The undo was run or cancelled by someone else while lockdown was working
         quiet: true
       when: not lockdown_is_done
   rescue:
-    - name: Read which undo is armed now
-      ansible.builtin.command: fleet-rollback status
-      register: lockdown_undo_now
-      changed_when: false
-
-    - name: Look for the mark of an earlier lockdown
-      ansible.builtin.stat:
-        path: /etc/ansible/facts.d/fleet_lockdown.fact
-      register: lockdown_mark
-
-    # With the mark still there, the undo was confirmed by someone, and an open machine is not what they asked for.
     - name: Put everything back now
-      ansible.builtin.command: "{{ 'fleet-restore-ssh' if lockdown_undo_is_lost else 'fleet-rollback run' }}"
+      ansible.builtin.command: fleet-rollback run {{ lockdown_own_state if lockdown_armed.stdout is defined else '' }}
       register: lockdown_undo
       changed_when: lockdown_undo.rc == 0
       failed_when: lockdown_undo.rc not in [0, 3] # 3 means that it was not armed.
-      vars:
-        lockdown_undo_is_lost: >-
-          {{ lockdown_armed.stdout is defined and not lockdown_mark.stat.exists
-             and (lockdown_undo_now.stdout | from_json).saved_at != (lockdown_armed.stdout | from_json).saved_at }}
+
+    # Otherwise an undo that is still armed would put back its own state later.
+    - name: Cancel the undo
+      ansible.builtin.command: fleet-rollback confirm
+      register: lockdown_cancelled
+      changed_when: lockdown_cancelled.rc == 0
+      failed_when: lockdown_cancelled.rc not in [0, 3]
 
     - name: Stop
       ansible.builtin.fail:
@@ -93,18 +96,9 @@
           - "{{ ansible_failed_result.msg | default('') }}"
           - "{{ ansible_failed_result.stdout | default('', true) | trim }}"
 
-- name: Read whether the undo is armed
-  ansible.builtin.command: fleet-rollback status
-  register: lockdown_status
-  changed_when: false
-
 - name: Finish a change
   when: (lockdown_status.stdout | from_json).armed
   block:
-    - name: Begin the wait for a login
-      ansible.builtin.command: fleet-rollback arm {{ fleet_rollback_minutes }}
-      changed_when: true
-
     - name: Say what is left to do
       ansible.builtin.debug:
         msg: >-
