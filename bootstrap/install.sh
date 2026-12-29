@@ -50,7 +50,8 @@ readonly ANSWERS_FILE=/etc/fleet/bootstrap.yml
 readonly PENDING_FILE=/var/lib/fleet/bootstrap/pending
 readonly CONSOLE_PASSWORD_FILE=/run/fleet/console-password
 
-readonly NAME_PATTERN='^[a-z][a-z0-9-]{1,62}$'
+# Stricter than the roles, because a hostname cannot end with a hyphen.
+readonly NAME_PATTERN='^[a-z][a-z0-9-]{0,61}[a-z0-9]$'
 readonly LOCATION_PATTERN='^[a-z0-9]{3}$'
 readonly USER_PATTERN='^[a-z_][a-z0-9_-]{0,31}$'
 readonly DOMAIN_PATTERN='^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$'
@@ -208,6 +209,7 @@ readonly LOGIN_WORKED=0 LOGIN_REFUSED=1 LOGIN_UNREACHABLE=2
 # try_login <user> <host> <port> any|key: opens the shared connection. "key" never asks for a password.
 try_login() {
   local code=0 method=()
+  attempted_port=$3
   if [ "$4" = key ]; then method=(-o PreferredAuthentications=publickey); fi
   close_connection
   # Output goes to files because the shared connection stays open and would keep a pipe from closing.
@@ -246,14 +248,21 @@ try_admin() {
 
 known_admin=$(remembered admin_user)
 known_admin_refused=false
-refused_user=$login_user
+refused_user=$login_user attempted_port=""
 connect_once() {
   local code=0
   if [ -n "$known_admin" ] && [ "$known_admin_refused" = false ]; then
     local given_admin=$admin_user
     [ -n "$admin_user" ] || admin_user=$known_admin
     try_admin && return || code=$?
-    if [ "$code" -eq "$LOGIN_REFUSED" ]; then known_admin_refused=true; fi
+    if [ "$code" -eq "$LOGIN_REFUSED" ]; then
+      known_admin_refused=true
+      # See below: root is closed on this machine, and one more refusal could mean a ban.
+      if [ "$attempted_port" = "$FLEET_SSH_PORT" ] && [ "$initial_port" != "$FLEET_SSH_PORT" ]; then
+        refused_user=$admin_user
+        return "$LOGIN_REFUSED"
+      fi
+    fi
     code=0
     # The machine was probably reinstalled, so what is remembered about it no longer counts.
     admin_user=$given_admin
@@ -283,7 +292,7 @@ connect() {
       "$LOGIN_WORKED") return ;;
       "$LOGIN_REFUSED")
         cat "$work_dir/error" >&2
-        die "$refused_user@$target_host refused the login. If the machine was set up before, add --admin-user <your user on it>"
+        die "$refused_user@$target_host refused the login. If the machine was set up before, give your user on it with --admin-user"
         ;;
     esac
     # Only silence is tried again, never a refused login.
