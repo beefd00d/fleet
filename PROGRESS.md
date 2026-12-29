@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.5.0 |
+| Version | 0.5.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 15:15 CST |
+| Last modified | 2026-12-29 16:01 CST |
 
 ## Standing rules for everyone working on this
 
@@ -48,7 +48,7 @@
 | Second agent breaking the installer and the SSH roles | Done and merged. 12 starting states that locked everyone out now stop with an error and root still working. Fresh install and unchanged second run pass on all three systems. Open items are in `KNOWN_ISSUES.md` |
 | Full run of the installer for the central machine by a separate tester, who tries to break the firewall and sign-in | Done and merged. Passes on all three systems, also with another SSH port and a first login that is not root together, from a workstation with Ansible, and over HTTPS with a real certificate. Found and fixed: `ufw reload` opened every port for about a second, a container on the central machine was root on every server, a rule put before Fleet's Docker rules went unnoticed, the inventory example did not work, Docker restarted at the end of the run |
 | Separate tester tries to break lockdown, and the firewall fixes together with it | In progress |
-| Installer accepts a first login whose sudo asks for a password | In progress |
+| Installer accepts a first login whose sudo asks for a password | Merged. Tested by its author on all three systems, with a search for the password in processes, files and the journal. A second agent is testing it |
 
 Open points:
 

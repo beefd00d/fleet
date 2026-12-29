@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.10.0 |
+| Version | 0.11.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 15:15 CST |
+| Last modified | 2026-12-29 16:01 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -58,3 +58,4 @@ Choices made where the spec left room, with the reason. Newest last.
 | 46 | Containers may not reach port 22 through `tailscale0`. A worker of Fleet in a container gets its own exception in Phase 3 | Tailscale SSH trusts the machine, so a container on the central machine was root on every server |
 | 47 | Docker is restarted inside its role when its settings file is newer than its start, not by a handler | The handler restarted Dokploy and Fleet after their checks, and never ran when the run was cut off |
 | 48 | Shared settings in a workstation inventory are attached to each host | `group_vars/all.yml` next to the playbook wins over every group in an inventory file |
+| 49 | A first login whose sudo asks for a password is supported. The installer asks once on the terminal, or reads `--sudo-password-file`. The password travels as the first line of ssh's input, a shell on the machine hands it to `sudo -S -v` and then runs `sudo -n` from the same shell. It is sent once, kept only in the installer's memory, and used only while connected as the first login user | Owner asked for it if simple. Arguments are visible in `ps`. Plain `sudo -S <command>` leaves the line unread when no password is wanted, and it would become the command's input. A second attempt could lock the account |
