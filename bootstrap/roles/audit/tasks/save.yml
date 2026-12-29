@@ -4,6 +4,15 @@
     name: "{{ audit_group }}"
     system: true
 
+# The installer makes this folder for root alone. The group needs to pass through it, not to list it.
+- name: Let the group reach the folder for the result
+  ansible.builtin.file:
+    path: "{{ audit_folder | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0711"
+
 - name: Create the folder for the result
   ansible.builtin.file:
     path: "{{ audit_folder }}"
