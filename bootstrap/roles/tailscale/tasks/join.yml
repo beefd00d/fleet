@@ -51,11 +51,11 @@
         msg: "Open this link to add the machine to your tailnet: {{ (tailscale_link.stdout | from_json).AuthURL }}"
       when: (tailscale_link.stdout | from_json).BackendState != 'Running'
 
+    # One quiet command, because retries would print "FAILED" every few seconds to an owner who is still signing in.
     - name: Wait for the owner to open the link
-      ansible.builtin.command: tailscale status --json
-      register: tailscale_signed_in
+      ansible.builtin.shell: until [[ $(tailscale status --json --peers=false) == *'"Running"'* ]]; do sleep 3; done
+      args:
+        executable: /bin/bash
+      async: "{{ fleet_tailscale_sign_in_minutes * 60 }}"
+      poll: 5
       changed_when: false
-      failed_when: false
-      until: tailscale_signed_in.stdout is search('"BackendState":\s*"Running"')
-      retries: "{{ fleet_tailscale_sign_in_minutes * 12 }}"
-      delay: 5
