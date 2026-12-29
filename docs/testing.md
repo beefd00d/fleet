@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.3.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 07:48 CST |
+| Last modified | 2026-12-29 08:01 CST |
 
 ## Checking bootstrap/ without a server
 
@@ -57,10 +57,11 @@ Do refused-login checks last. `fail2ban` bans the tester for 30 minutes on both 
 
 ### fleet-audit on a VM
 
-The unit tests did not find the two worst mistakes, so repeat these on a real machine after a change:
+The unit tests did not find that UFW was reported as active after `ufw disable`, so repeat these on a real machine:
 
 - Save the output, change one thing, and compare: `ufw disable`, a user in `sudo`, a key, a settings file for SSH that
-  sorts before `00-fleet.conf`, a program on the public address, a container on `0.0.0.0`, Docker stopped.
+  sorts before `00-fleet.conf`, a program on the public address, a container on `0.0.0.0`, a `nat` redirect, a folder in place of
+  `authorized_keys`, Docker stopped.
 - Put a different made-up word in each place that can hold a secret, such as a container's environment, a unit's command
   line, a sudo rule, a key option and a private key pasted into `authorized_keys`. Then search the output for them.
 - `strace -f -e trace=%file,%network fleet-audit` must open nothing but `/dev/null` for writing, and connect only to

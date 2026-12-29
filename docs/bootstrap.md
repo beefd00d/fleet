@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.3.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 07:48 CST |
+| Last modified | 2026-12-29 08:01 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -200,10 +200,10 @@ place, and `SCRIPT_VERSION` on every change.
 |---|---|
 | `system` | Running and configured hostname |
 | `network` | `ip`. Scopes: `public`, `private`, `tailnet`, and `reserved` for documentation and test ranges. Loopback, link-local, Docker and temporary addresses are left out |
-| `ssh` | `sshd -T`, `Match` blocks, units, sockets, and the keys of **every** user, also those who cannot log in |
+| `ssh` | `sshd -T`, `Match` blocks, sshd's start options, units, sockets, and the keys of **every** user, also those who cannot log in. An entry with `user: null` is a trusted certificate authority |
 | `firewall` | UFW's files, the rules loaded in the kernel, the Docker rules in both, and other firewalls |
 | `exposure` | `ss`, and Docker's socket for the ports of containers and Swarm services |
-| `accounts` | `/etc/passwd`, `/etc/shadow` (only whether a password is set), `/etc/group`, sudoers files |
+| `accounts` | `/etc/passwd`, `/etc/shadow` (only whether a password is set), the groups that give root or are named in a sudo rule, and every line of the sudoers files |
 | `tailscale` | `tailscale status`, and one value of `tailscale debug prefs` |
 | `services` | systemd, apt's settings, the clock, where the journal is. Pulse agent, vlagent and journal upload are `not installed` until their roles exist, under unit names that those roles must keep or change here |
 | `recovery` | Checksum, owner and mode of `fleet-restore-ssh` and `fleet-rollback` |
@@ -213,7 +213,7 @@ How to read some of them:
 - `scope: any` with address `*` is IPv4 and IPv6 together. `0.0.0.0` and `::` are one family each.
 - `lan` from the spec is reported as `private`. Only Fleet knows whether a machine is at home.
 - `100.64.0.0/10` counts as `tailnet` only on `tailscale0`, because providers use that range too.
-- `ufw_loaded` is what the kernel does now, `ufw_settings` and `ufw_rules` are what UFW would load. Compare both.
+- `ufw_loaded` is what the kernel does now, with all of UFW's chains; `ufw_settings` and `ufw_rules` are what UFW would load. Compare both.
 - `other_files_sha256` covers the UFW files that hold rules without a comment, such as `before.rules`.
 - `docker_rules.used_by_docker` is `false` until Docker has started once.
 - `key_expires_at: null` is a Tailscale key that never expires.
@@ -227,10 +227,12 @@ How to read some of them:
   `### tuple ###` lines in `user.rules`, where `ufw status` gets them as well. This also shows them while UFW is off.
 - **UFW is active only if its `ufw-user-input` chain exists.** After `ufw disable` the first jumps stay in `INPUT`. The
   first version looked only at those, and reported a stopped firewall as active.
-- **`iptables-save`, not `iptables -S`,** which can create the tables it is asked about.
+- **It reads every table, not only `filter`.** A redirect in `nat` can open a closed SSH port under another number.
+  Rules that Docker and Tailscale write into the built-in chains are recognized by their whole text. A new Docker or
+  Tailscale version may write new ones, which then show up as `other_firewalls.rules`. Check that when raising a version.
 - **Docker is asked only while it runs.** Connecting to its socket would start a stopped Docker.
-- **`sshd -T` leaves out `Match` blocks,** so one could turn passwords on for a single user unseen. They are listed
-  separately.
+- **`sshd -T` leaves out `Match` blocks and the options in `SSHD_OPTS`,** so either could turn passwords on unseen.
+  They are listed separately.
 - **Accounts come from the files,** because asking the system could reach a directory server. If
   `/etc/nsswitch.conf` names other sources, the result is `partial`.
 - **Command lines of programs are not reported at all.** A secret in the middle of one cannot be told from an
@@ -239,6 +241,9 @@ How to read some of them:
   `Match` settings and error messages. A password that looks like an ordinary word, in a place no pattern knows, stays
   visible.
 - Lines in `authorized_keys` that are not keys are reported by number only. Someone may have pasted a private key.
+- **Any user can write the files that it reads as root.** So a key file that is a pipe, folder or device is refused
+  before it is opened, text is cut at 1000 characters because the patterns get slow on long text, and names that users
+  choose, such as control groups below their own slice, are not believed. One bad file must never hide the others.
 - `sshd -T` sorts its own listening addresses with a UDP `connect` to `0.0.0.0` and `::`. It shows in `strace`, but
   sends nothing.
 
@@ -248,6 +253,9 @@ How to read some of them:
 - Programs that listen inside a container or another network namespace, unless Docker publishes the port. Podman.
 - Tailscale Serve and Funnel settings, and ports that Tailscale answers by itself, such as Tailscale SSH on 22.
 - Rights that come from elsewhere: polkit, setuid programs, cron jobs.
+- Rules added to Docker's own chains, such as `DOCKER`. They change with every container.
+- Foreign nftables tables where the `nft` program is missing, as on Debian 13 until Docker is installed. The check is
+  then `partial`.
 - Anything that a program with root rights hides on purpose. A changed `fleet-audit` can say what it wants.
 
 ### On the central machine
