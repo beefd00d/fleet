@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.0 |
+| Version | 0.7.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 11:10 CST |
+| Last modified | 2026-12-29 14:20 CST |
 
 ## Checking bootstrap/ without a server
 
@@ -92,7 +92,7 @@ Save checksums of `/etc/ufw` and `/etc/ssh`, with names, owners and modes, befor
 | A failing task between `sshd` and `firewall` in `apply.yml` | Undone at once |
 | Every reason to refuse in `check.yml` | `changed=0`, same checksums, nothing armed |
 | `fleet-restore-ssh` from a systemd unit, with every interface down | Public SSH is back after a restart, no fact, and a normal run keeps it open |
-| `fleet_sshd_mode: off`, then a restart | `ssh.service` and `ssh.socket` inactive and disabled. Tailscale SSH works. The undo brings SSH back |
+| `fleet_sshd_mode: off`, then a restart | `ssh.service` inactive and masked, `ssh.socket` inactive and disabled, also after a second restart. Tailscale SSH works. The undo brings SSH back |
 | `fleet_lockdown_reboot: false` | Confirmed without a restart |
 | A container on `-p 8080:80` | Closed from outside on IPv4 and IPv6, open on the tailnet |
 

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.2 |
+| Version | 0.7.3 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 14:15 CST |
+| Last modified | 2026-12-29 14:20 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -192,7 +192,8 @@ The admin user, SSH keys, passwordless sudo and a console password.
 - Ubuntu makes the ports of `ssh.socket` from `sshd_config` only when systemd reloads, so a restart of
   `ssh.service` alone keeps the old port. The role then waits until exactly the expected ports are listening.
 - After lockdown only port 5822 is left. With `fleet_sshd_mode: off` as well, both the service and the
-  socket are stopped and disabled.
+  socket are stopped and disabled, and the service is masked. Disabled is not enough: cloud-init on Ubuntu 26.04 asks for
+  sshd at every start of the machine.
 - **Only the lockdown role may turn the server off.** On a machine that is locked down already, a normal run with
   `fleet_sshd_mode: off` stops with an error. Otherwise it would close one of the two ways in without proof that the
   other works. Back to `tailnet` works in a normal run.
