@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.2.0 |
+| Version | 0.3.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 06:55 CST |
+| Last modified | 2026-12-29 07:40 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -18,3 +18,9 @@ Choices made where the spec left room, with the reason. Newest last.
 | 6 | The Dokploy panel is installed at a pinned version with a checksum of its install script, with the Swarm advertise address `127.0.0.1`, and the role never runs the installer when the `dokploy` service already exists | A second run of the installer while Dokploy is stopped destroys the Swarm. See `docs/integrations.md` |
 | 7 | Remote servers are registered in Dokploy by tailnet IP, and the result is read with `server.validate` | Tailnet names do not resolve inside the Dokploy container. `server.setup` answers `true` even when setup failed |
 | 8 | The `sshd` role leaves stream-local forwarding on | Dokploy's monitoring of remote servers needs it |
+| 9 | Ansible collections are installed from GitHub at fixed commit hashes, with `--no-deps` | Ansible Galaxy answered 503 for the whole of one working session, which would have blocked every install. A commit hash also proves the content |
+| 10 | `ansible-core` is pinned to the 2.21 series on machines | 2.22 needs Python 3.13, and Ubuntu 24.04 has 3.12 |
+| 11 | `--tailscale-auth-key` takes a file that holds the key, never the key itself | A key on the command line shows in the process list |
+| 12 | The installer runs the roles from an installed systemd unit that only acts while a `pending` file exists | A transient unit is lost at the restart the `base` role often needs. This one continues by itself after it |
+| 13 | The installer supports Debian 13, Ubuntu 24.04 and Ubuntu 26.04, and refuses a machine that already runs something, with no override | Spec default. Machines in use are added through Fleet in Phase 6, not through the installer |
+| 14 | The installer's location suggestion asks DB-IP's free web service from the new machine, and suggests a code only for the 100 common cities | The machine has no local database yet. Fleet itself uses the local DB-IP file, as the spec says. Only the machine's own address is sent |

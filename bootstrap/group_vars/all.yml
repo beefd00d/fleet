@@ -7,6 +7,7 @@ fleet_name: ""                    # Permanent word name and hostname, such as at
 fleet_base_domain: ""             # Such as example.dev. Empty leaves the FQDN out of /etc/hosts
 fleet_timezone: "America/Chicago"
 fleet_roles: []                   # Role codes of this machine, such as [app]. Only app and prx open 80 and 443
+fleet_location: ""                # Location code, such as nyc. Saved for Fleet. No role reads it
 fleet_hosting: "provider"         # provider or home
 fleet_home_network: ""            # CIDR allowed to reach SSH when fleet_hosting is home
 
