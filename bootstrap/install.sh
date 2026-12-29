@@ -40,6 +40,7 @@ readonly SSH_LOST=255
 readonly RUN_FAILED=3
 readonly RECONNECT_SECONDS=900
 readonly RECONNECT_PAUSE_SECONDS=5
+readonly FIRST_ANSWER_SECONDS=180
 readonly PORT_CHECK_SECONDS=5
 # Traefik and Dokploy's panel. None of them may answer from the internet on the central machine.
 readonly PRIVATE_PORTS="80 443 3000"
@@ -233,13 +234,16 @@ try_admin() {
   try_login "$admin_user" "$tailnet_address" "$FLEET_SSH_PORT" key
 }
 
-connect() {
-  local code=0 known_admin
-  known_admin=$(remembered admin_user)
-  if [ -n "$known_admin" ]; then
+known_admin=$(remembered admin_user)
+known_admin_refused=false
+connect_once() {
+  local code=0
+  if [ -n "$known_admin" ] && [ "$known_admin_refused" = false ]; then
     local given_admin=$admin_user
     [ -n "$admin_user" ] || admin_user=$known_admin
-    try_admin && return
+    try_admin && return || code=$?
+    if [ "$code" -eq "$LOGIN_REFUSED" ]; then known_admin_refused=true; fi
+    code=0
     # The machine was probably reinstalled, so what is remembered about it no longer counts.
     admin_user=$given_admin
   fi
@@ -251,12 +255,30 @@ connect() {
     if matches "$admin_user" "$USER_PATTERN" && try_admin; then return; fi
     [ "$guessed" = false ] || admin_user=""
   fi
-  [ "$code" -eq "$LOGIN_WORKED" ] && return
-  cat "$work_dir/error" >&2
-  if [ "$code" -eq "$LOGIN_REFUSED" ]; then
-    die "$login_user@$target_host refused the login. If the machine was set up before, add --admin-user <your user on it>"
-  fi
-  die "$target_host does not answer on port $initial_port. A new machine may still be starting"
+  return "$code"
+}
+
+connect() {
+  local code waited=0
+  while true; do
+    code=0
+    connect_once || code=$?
+    case "$code" in
+      "$LOGIN_WORKED") return ;;
+      "$LOGIN_REFUSED")
+        cat "$work_dir/error" >&2
+        die "$login_user@$target_host refused the login. If the machine was set up before, add --admin-user <your user on it>"
+        ;;
+    esac
+    # Only silence is tried again, never a refused login.
+    if [ "$waited" -ge "$FIRST_ANSWER_SECONDS" ]; then
+      cat "$work_dir/error" >&2
+      die "$target_host does not answer on port $initial_port"
+    fi
+    [ "$waited" -gt 0 ] || say "No answer yet. The machine may be starting or restarting. Trying for $((FIRST_ANSWER_SECONDS / 60)) minutes"
+    sleep "$RECONNECT_PAUSE_SECONDS"
+    waited=$((waited + RECONNECT_PAUSE_SECONDS))
+  done
 }
 
 # After a restart or a dropped connection. Which login works depends on how far the run is: root until the
