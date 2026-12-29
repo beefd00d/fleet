@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.2.0 |
+| Version | 0.2.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 07:12 CST |
+| Last modified | 2026-12-29 08:05 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -52,14 +52,15 @@ in its defaults.
 ## Role: firewall
 
 Files: [`bootstrap/roles/firewall/`](../bootstrap/roles/firewall/). Why each rule exists: `docs/security.md`.
-Needs the collection `community.general` (tested with 14.1.0) for its `ufw` module.
+Needs the collection `community.general` (tested with 14.1.0) for its `ufw` module. Ansible Galaxy, where collections
+are downloaded from, answered 503 during the build, so an installer that depends on it can fail for that reason alone.
 
 Order inside the role:
 
 1. Skip Proxmox nodes (`/etc/pve` exists).
 2. Stop, before changing anything, if another firewall is active: see
    [`find-other-firewalls`](../bootstrap/roles/firewall/files/find-other-firewalls). Rules of UFW, Docker, Tailscale
-   and fail2ban are known. Anything else in a built-in chain, or another nftables table, is shown and stops the role.
+   and fail2ban are known. Without the `nft` command (Debian 13 does not install it), nftables tables are not checked. Anything else in a built-in chain, or another nftables table, is shown and stops the role.
 3. Install UFW and `fleet-rollback`, then compare the machine with the wanted state. If they match, nothing is armed.
 4. Check that the connection this run uses would be allowed again. Keep a copy of the first firewall in
    `/var/lib/fleet/firewall-before-fleet/`.
@@ -131,3 +132,12 @@ and shared with lockdown.
 `confirm` deletes `saved/`. The lockdown role needs a copy that lasts for `fleet-restore-ssh`: copy `saved/` to a
 folder of its own right after `arm` and before changing anything, then use `fleet-rollback run <that folder>`. If the
 undo was armed already, `saved/` is from before that first change.
+
+## Tested versions of the network roles
+
+On Ubuntu 24.04, Ubuntu 26.04 and Debian 13: Tailscale 1.106.6, Docker 29.10.2, containerd 2.4.3, Buildx 0.39.1,
+Compose 5.8.1, all with iptables in its `nf_tables` form. On all three, Docker puts `DOCKER-USER` first in `FORWARD`,
+for IPv4 and IPv6, and leaves its content alone when it restarts.
+
+- Ubuntu starts SSH through `ssh.socket`, and Debian 13 through `ssh.service`. The undo tool restores whichever was on.
+- Debian 13 comes without UFW and `nft`. The role installs UFW.

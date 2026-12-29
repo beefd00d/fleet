@@ -45,6 +45,7 @@
   vars:
     firewall_existing: >-
       {{ firewall_added.stdout_lines | select('match', '^ufw (allow|deny|reject|limit) ')
+         | reject('match', "^ufw (deny|reject|limit) .* comment 'fleet'$")
          | map('regex_replace', "^ufw (allow|deny|reject|limit) (.*?)( comment '.*')?$", '\2') | list }}
 
 - name: Decide whether anything must change

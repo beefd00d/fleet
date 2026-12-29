@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.2.0 |
+| Version | 0.2.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 07:12 CST |
+| Last modified | 2026-12-29 08:05 CST |
 
 Only `bootstrap/` exists. This file covers the firewall. The roles are described in `docs/bootstrap.md`.
 
@@ -33,6 +33,13 @@ and `after6.rules` ([template](../bootstrap/roles/firewall/templates/docker-rule
   `--dport` would see the container's port, and `-p 8080:80` would become public on an `app` machine.
 - **There are two paths, and both need rules.** On a network without IPv6, `[::]:8080` is answered by `docker-proxy` on
   the host, so UFW's own rules decide. On a network with IPv6, the packet goes through `DOCKER-USER` in ip6tables.
+- **Everything is dropped except from known inside interfaces**: `tailscale0`, `docker0`, `docker_gwbridge` and `br-*`.
+  The other way, listing the public interfaces, would miss a second one, such as a provider's private network, and any
+  added later. A mistake now closes a port instead of opening it. Only traffic to Docker's networks or to a published
+  port is dropped, so other forwarding on the machine is left to UFW.
+- **Docker Swarm works with these rules.** Ports published through its ingress network pass `docker_gwbridge` and are
+  closed to the internet like any other. Services still reach each other and the internet. 2377, 7946 and 4789 are
+  ordinary listeners on the host, so UFW closes them.
 - **Interfaces named `br-*` count as Docker's own.** The role stops if the interface to the internet has such a name,
   because every container port would be open.
 - **Docker networks with a custom interface name** are still closed to the internet, but their containers cannot use
