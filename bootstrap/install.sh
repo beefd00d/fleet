@@ -879,7 +879,7 @@ gain_root() {
     [ -n "$sudo_password" ] || die "no password for sudo"
   fi
   sudo_needs_password=true
-  # Once only, because the machine may lock the account after a few wrong ones.
+  # Sent once only, because the machine may lock the account after a few wrong ones.
   remote_root true < /dev/null || code=$?
   case "$code" in
     0) say "sudo works with the password" ;;

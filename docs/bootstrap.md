@@ -126,9 +126,14 @@ With `--yes` or without a terminal it needs `--sudo-password-file`.
 - That shell runs `sudo -v` with the password and then `sudo -n <command>`. Without a terminal, sudo remembers a login
   by parent process, so both must have the same parent. The `exit $?` at the end is needed: without it bash replaces
   itself with the last sudo, whose parent is then sshd. sudo-rs on Ubuntu 26.04 works the same way.
-- **A wrong password is tried once,** because `pam_faillock` counts them, and the check comes before anything is copied.
+- **A wrong password is sent once,** and the check comes before anything is copied. With `pam_faillock` it still counts
+  as 2 failures on Debian 13 and Ubuntu 24.04, because sudo asks again by itself and gets no answer. sudo-rs counts 1.
+  No supported system turns `pam_faillock` on by default. Where it is on, the usual limit is 3.
 - **Not supported:** `timestamp_timeout=0`, where sudo remembers nothing, and `requiretty`. Both stop with an error
   before anything is changed.
+- **When the first login user is also the admin user,** a file in `/etc/sudoers.d` that sorts after `90-fleet` and gives
+  that user sudo with a password wins over Fleet's. The `sshd` role then stops before it turns root off. Remove that rule
+  and run again.
 
 ### "Already used for something else"
 
