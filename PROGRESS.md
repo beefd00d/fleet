@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.3.0 |
+| Version | 0.4.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 12:58 CST |
+| Last modified | 2026-12-29 13:13 CST |
 
 ## Standing rules for everyone working on this
 
@@ -21,6 +21,9 @@
 
 - Anything only the owner can do, and any decision waiting for the owner, goes in `TODO.md` with the choice in
   use until it is answered. Remove the entry when the owner has dealt with it.
+
+- Test machines (owner, 2026-12-29): up to 8 at once, and upgraded base snapshots may be used to skip the package
+  upgrade. The last proof of a change to `bootstrap/` still runs on the provider's plain image.
 
 ## Setup check (done)
 
@@ -43,7 +46,9 @@
 | `audit` | Merged. Tested by its author on all three systems. 41 unit tests |
 | `lockdown`, `install.sh --lockdown` | In progress |
 | Second agent breaking the installer and the SSH roles | Done and merged. 12 starting states that locked everyone out now stop with an error and root still working. Fresh install and unchanged second run pass on all three systems. Open items are in `KNOWN_ISSUES.md` |
-| Full run of the installer on a fresh machine by a separate tester, who also tries to break the firewall and lockdown | Next |
+| Full run of the installer for the central machine by a separate tester, who tries to break the firewall and sign-in | In progress |
+| Separate tester tries to break lockdown | Next, after `lockdown` is merged |
+| Installer accepts a first login whose sudo asks for a password | Next, after `lockdown` is merged |
 
 Open points:
 

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.8.0 |
+| Version | 0.9.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 12:46 CST |
+| Last modified | 2026-12-29 13:13 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
