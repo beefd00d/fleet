@@ -1,4 +1,23 @@
 ---
+- name: See whether SSH runs or starts at boot # noqa: command-instead-of-module
+  ansible.builtin.command: systemctl show --property=UnitFileState,ActiveState ssh.socket ssh.service
+  register: sshd_boot
+  changed_when: false
+  check_mode: false
+  when: sshd_turned_off and not sshd_undo_is_armed | bool
+
+# After lockdown SSH on the tailnet is one of only two ways in, so it goes away only when the other one was just proven.
+- name: Stop when nobody has proven another way in
+  ansible.builtin.assert:
+    that:
+      - "'UnitFileState=enabled' not in sshd_boot.stdout_lines"
+      - "'ActiveState=active' not in sshd_boot.stdout_lines"
+    fail_msg: >-
+      fleet_sshd_mode is off, but the SSH server is still on. Nothing was changed. Turn it off with
+      "install.sh --lockdown {{ fleet_name }}", which first proves that Tailscale SSH works
+    quiet: true
+  when: sshd_turned_off and not sshd_undo_is_armed | bool
+
 - name: Prove that the admin user can log in before root is turned off
   ansible.builtin.include_tasks: admin_login.yml
   when: not ansible_check_mode # In a preview of a new machine the user does not exist yet.
@@ -46,6 +65,42 @@
     state: stopped
   loop: "{{ sshd_socket_exists | ternary(['ssh.socket', 'ssh.service'], ['ssh.service']) }}"
   when: sshd_turned_off
+
+# On Ubuntu 26.04 cloud-init asks for sshd at every start of the machine, and that starts a disabled service too.
+- name: Keep other services from starting the SSH server
+  ansible.builtin.systemd_service:
+    name: ssh.service
+    masked: true
+  when: sshd_turned_off
+
+# The service makes this folder and takes it away. Without it even "sshd -T" fails, so this role could never run again.
+- name: Keep the folder that sshd needs to check its settings
+  when: sshd_turned_off
+  block:
+    - name: Make it at every start of the machine
+      ansible.builtin.copy:
+        content: "d /run/sshd 0755 root root -\n"
+        dest: /etc/tmpfiles.d/fleet-sshd.conf
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Make it now
+      ansible.builtin.file:
+        path: /run/sshd
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+# Only has work after fleet_sshd_mode was off.
+- name: Turn the SSH server on
+  ansible.builtin.systemd_service:
+    name: ssh.service
+    masked: false
+    enabled: true
+    state: started
+  when: not sshd_turned_off and not sshd_socket_used
 
 - name: Check that SSH listens on the right ports
   ansible.builtin.include_tasks: listening.yml

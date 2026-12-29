@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Opens public SSH again: puts back the firewall and SSH settings from before lockdown. Installed by Fleet's
+# lockdown role. For the provider's console. Needs no network. See docs/operations.md, "Locked out".
+set -uo pipefail
+export PATH=/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
+
+readonly KEPT_STATE=/var/lib/fleet/before-lockdown
+readonly EXIT_NOT_ARMED=3
+
+[ "$(id -u)" -eq 0 ] || { echo "Run it as root: sudo fleet-restore-ssh" >&2; exit 1; }
+[ $# -eq 0 ] || { echo "Usage: fleet-restore-ssh" >&2; exit 2; }
+
+fleet-rollback run "$KEPT_STATE" || exit
+
+# An undo that is still waiting would put back its own saved state later.
+code=0
+fleet-rollback confirm > /dev/null 2>&1 || code=$?
+[ "$code" -eq 0 ] || [ "$code" -eq "$EXIT_NOT_ARMED" ] || { echo "Could not cancel the undo that is still armed" >&2; exit "$code"; }
+echo "Public SSH is open again, as before lockdown."

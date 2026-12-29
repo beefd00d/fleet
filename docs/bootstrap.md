@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.6.1 |
+| Version | 0.8.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 13:40 CST |
+| Last modified | 2026-12-29 15:14 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -28,7 +28,7 @@ All shared variables start with `fleet_` and are defined once, in
 
 The `lockdown` role carries the `never` tag, so it runs only when asked for by name. Closing public SSH is
 safe only when something outside the machine then proves it can still log in over the tailnet, and a plain
-playbook run has nobody to do that.
+playbook run has nobody to do that. How it works: "Role: lockdown".
 
 ## Installer
 
@@ -55,11 +55,11 @@ What happens, in order:
 |---|---|
 | `/etc/fleet/bootstrap.yml` (0600) | The answers. While it exists nothing is asked. Edit it to change a setting |
 | `/opt/fleet-bootstrap/` | The copied `source`, the Ansible `venv` and `collections` |
-| `/var/lib/fleet/bootstrap/` (0700) | `pending` (a run has not ended), `result`, `restart-requested`, the inventory, the Tailscale auth key |
+| `/var/lib/fleet/bootstrap/` (0700) | `pending` (a run has not ended), `playbook` (`central` or `machine`, used again when a later run names neither), `result`, `restart-requested`, the inventory, the Tailscale auth key |
 | `/var/log/fleet/bootstrap.log` (0600) | Output of the current or last run. The one before is `.1` |
 
-The answers are host variables in the inventory, not `-e` variables. Extra variables would beat `set_fact`, so a
-role could not change `fleet_locked_down` for the rest of its run.
+The answers are host variables in the inventory, not `-e` variables. Extra variables would beat everything a role
+sets, so the lockdown role could not set `fleet_locked_down` for the roles it includes.
 
 ### Runs that survive a dropped connection and a restart
 
@@ -104,7 +104,9 @@ The run turns off root and passwords, which is often the login the installer cam
    `~/.local/state/fleet/` on the workstation, so the same `root@<ip>` command works after root is closed. From
    another workstation, add `--admin-user`. A workstation that does not know the machine tries the admin user on port
    5822 before root, because that port answers only after Fleet's setup, when root is closed. Trying root first got
-   the workstation banned as soon as someone followed the advice to add `--admin-user`.
+   the workstation banned as soon as someone followed the advice to add `--admin-user`. The machine's name is
+   remembered too, for `--lockdown <name>`. After a lockdown the installer still tries the public address first, and
+   gives up on it after 15 seconds per port.
 5. A machine that does not answer is tried for 3 minutes, because it may be in the middle of its own restart.
 
 All ports and the Tailscale address are checked against one host key name (`HostKeyAlias`). Without it, ssh asks
@@ -137,7 +139,7 @@ dependency of `community.general` is only for inventory plugins, and would be fe
   suggested only for the 100 common cities in `remote/locations.txt`. Otherwise the city is shown and typed in.
 - `remote/names.txt` is the spec's word list without reserved words, city names and the 7 three-letter words that
   its checksum leaves out.
-- `--update`, `--lockdown` and `--restore` do not exist yet.
+- `--update` and `--restore` do not exist yet.
 
 ### From a workstation with Ansible
 
@@ -189,8 +191,17 @@ The admin user, SSH keys, passwordless sudo and a console password.
 - `Port` lines in `ssh_config.d` belong to the ssh client and are left alone.
 - Ubuntu makes the ports of `ssh.socket` from `sshd_config` only when systemd reloads, so a restart of
   `ssh.service` alone keeps the old port. The role then waits until exactly the expected ports are listening.
-- With `fleet_locked_down` only port 5822 is left. With `fleet_sshd_mode: off` as well, both the service and the
-  socket are stopped.
+- After lockdown only port 5822 is left. With `fleet_sshd_mode: off` as well, both the service and the
+  socket are stopped and disabled, and the service is masked. Disabled is not enough: cloud-init on Ubuntu 26.04 asks for
+  sshd at every start of the machine.
+- **Only the lockdown role may turn the server off.** On a machine that is locked down already, a normal run with
+  `fleet_sshd_mode: off` stops with an error. Otherwise it would close one of the two ways in without proof that the
+  other works. Back to `tailnet` works in a normal run.
+- With the server off, `/etc/tmpfiles.d/fleet-sshd.conf` keeps `/run/sshd`. The service normally makes that folder, and
+  without it `sshd -T` fails. Then this role could not run again, not even to turn SSH back on.
+- When SSH comes back, `ssh.service` is enabled before it starts. The other way round, systemd on Debian takes the running
+  server for a stopped one (`inactive`, with a main process), and a later lockdown with `off` cannot stop it.
+- `fleet_sshd_mode: off` without quotes is `false` in YAML. The roles and the installer accept both.
 - `AllowStreamLocalForwarding` must stay on, which is sshd's default. Dokploy forwards a socket over SSH to monitor
   remote servers, and that stops working without it. The role does not set it, but fails if another file turns it off.
 - `fail2ban` also ignores the tailnet's IPv6 range.
@@ -326,7 +337,7 @@ place, and `SCRIPT_VERSION` on every change.
 | `accounts` | `/etc/passwd`, `/etc/shadow` (only whether a password is set), the groups that give root or are named in a sudo rule, and every line of the sudoers files |
 | `tailscale` | `tailscale status`, and one value of `tailscale debug prefs` |
 | `services` | systemd, apt's settings, the clock, where the journal is. Pulse agent, vlagent and journal upload are `not installed` until their roles exist, under unit names that those roles must keep or change here |
-| `recovery` | Checksum, owner and mode of `fleet-restore-ssh` and `fleet-rollback` |
+| `recovery` | Checksum, owner and mode of `fleet-restore-ssh` and `fleet-rollback`, whether an undo is armed and how the last one ended, whether the machine is marked as locked down, and the time that `fleet-restore-ssh` goes back to |
 
 How to read some of them:
 
@@ -445,12 +456,13 @@ The local run confirms by itself on purpose. Leaving the undo armed for the inst
 workstation dropped off, the undo would turn UFW off while later roles start Docker and the Dokploy panel. A
 connection to the machine's own address proves nothing, because it uses the loopback interface, which UFW allows.
 
-**For the lockdown role:** set `fleet_locked_down: true` and `fleet_firewall_leave_undo_armed: true` when including
-this role. It then skips the connection check and leaves the undo armed. The caller proves access and confirms.
+**With the lockdown role:** it sets `fleet_locked_down: true` and `fleet_firewall_leave_undo_armed: true` when including
+this role. The role then skips the connection check and leaves the undo armed. Whoever ran lockdown proves access and
+confirms.
 
 **Rules are recognized by the comment `fleet`.** If the owner already has the same rule without that comment, it stays
-theirs: Fleet does not claim it, and never removes it. So an owner's own `allow 22/tcp` **survives lockdown**, and
-lockdown must check for that.
+theirs: Fleet does not claim it, and never removes it. So an owner's own `allow 22/tcp` would survive lockdown, and
+the lockdown role refuses to run while there is one.
 
 ## Role: docker
 
@@ -476,6 +488,7 @@ and shared with lockdown.
 |---|---|---|
 | `arm [minutes]` | Saves the state and starts the timer. Default: `fleet_rollback_minutes`, kept in `/etc/default/fleet-rollback` | 0, or 1 if nothing could be armed. Change nothing then |
 | `confirm` | Cancels the undo and deletes the saved state | 0, or **3 if nothing was armed**: the change may be undone already, so treat it as a failure |
+| `confirm lockdown` | The same, and marks the machine as locked down | The same |
 | `run [directory]` | Restores now. Without a directory, from the armed state | 0, 3 if there is no saved state, 1 if a step failed |
 | `status` | JSON: `armed`, `saved_at`, `seconds_left`, `last_run` | 0 |
 
@@ -495,13 +508,78 @@ and shared with lockdown.
 | Path | Content |
 |---|---|
 | `saved/complete` | Time of saving, UTC. Written last. Without it the state is not valid and nothing is armed |
-| `saved/files/<original path>` | Copies of `/etc/ufw`, `/etc/default/ufw`, `/etc/ssh/sshd_config`, `/etc/ssh/sshd_config.d`, and `/etc/systemd/system/ssh.service.d` and `ssh.socket.d`. One that did not exist is missing here, and is removed again on undo |
+| `saved/files/<original path>` | Copies of `/etc/ufw`, `/etc/default/ufw`, `/etc/ssh/sshd_config`, `/etc/ssh/sshd_config.d`, and `/etc/systemd/system/ssh.service.d` and `ssh.socket.d`. Also the lockdown mark, `/etc/ansible/facts.d/fleet_lockdown.fact`. One that did not exist is missing here, and is removed again on undo |
 | `saved/units` | One line each for `ssh.socket`, `ssh.service` and `ufw.service`: name, `is-enabled`, `is-active` |
 | `last-run.json` | Result of the last undo |
 
-`confirm` deletes `saved/`. The lockdown role needs a copy that lasts for `fleet-restore-ssh`: copy `saved/` to a
-folder of its own right after `arm` and before changing anything, then use `fleet-rollback run <that folder>`. If the
-undo was armed already, `saved/` is from before that first change.
+`confirm` deletes `saved/`. The lockdown role keeps a copy of it for `fleet-restore-ssh`, which is
+`fleet-rollback run <that folder>`.
+
+## Role: lockdown
+
+Closes public SSH. Files: [`bootstrap/roles/lockdown/`](../bootstrap/roles/lockdown/). Run it with
+`install.sh --lockdown <name>`, or `--lockdown root@<ip>`. The role never confirms its own work: that takes a login
+from outside.
+
+| Step | Where | Detail |
+|---|---|---|
+| Prove access | Workstation | Two separate new logins over the tailnet, with sudo. The public address is never tried |
+| Check | Role, `check.yml` | Everything below. All problems are shown at once, and nothing is changed |
+| Arm | Role, `arm.yml` | `fleet-rollback arm`, then a copy of the saved state for `fleet-restore-ssh` |
+| Apply | Role, `apply.yml` | Includes `sshd` and `firewall` with `fleet_locked_down: true` |
+| Restart | Role, `run.sh` | With `fleet_lockdown_reboot`. The undo stays armed |
+| Confirm | Workstation | A new login over the tailnet, then `fleet-rollback confirm lockdown` |
+| Look from outside | Workstation | 22 and 5822 must not answer on the public address |
+
+**It refuses unless** Tailscale is connected and starts at boot, the Tailscale key lasts at least 90 days, the admin
+user has sudo, the firewall role has been applied, no other undo is armed, `fleet_rollback_minutes` is at least 5, and
+no UFW rule without the comment `fleet` lets the internet reach 22 or 5822. That includes port ranges, `OpenSSH`, and
+rules for one source address. At home, rules for a private network are fine. From a workstation with Ansible, the
+connection must be over the tailnet.
+
+These facts come from running `fleet-audit` itself, so there is one place that reads UFW's files and Tailscale.
+
+### If something goes wrong
+
+- **The role fails halfway:** it runs the undo at once.
+- **The timer cannot be started again:** `fleet-rollback arm` undoes the change at once and exits with 1.
+- **Nobody confirms:** the timer runs the undo. It waits 15 minutes while the role works, because the `sshd` role alone
+  may wait 10 minutes for another program that uses apt, and an undo in the middle would leave the later steps without
+  one. When the role is done the wait begins again with `fleet_rollback_minutes`, and once more after the restart. So 5
+  minutes only has to cover Tailscale's start and one login, never a slow restart.
+- **The installer gives up** `fleet_rollback_minutes` plus 5 minutes after it lost the connection. By then the undo
+  has run, unless the machine needs more than 5 minutes to start.
+- **The installer is stopped:** the same command attaches to a lockdown that is still running. Shortly afterwards it
+  refuses, because the undo is armed. Try again when it has run.
+
+### How the machine remembers it
+
+`fleet-rollback confirm lockdown` writes `/etc/ansible/facts.d/fleet_lockdown.fact`. The roles read
+`fleet_is_locked_down` from `group_vars/all.yml`, which is true when either that fact or `fleet_locked_down` is. So a
+normal run keeps public SSH closed, and a `fleet_locked_down: false` in a settings file cannot open it again. Only
+`fleet-restore-ssh` or an undo can.
+
+- The mark is written by the undo tool, not by a separate step, so there is no moment in which the lockdown is
+  confirmed but not marked. If the tool is stopped halfway, the undo is still armed and removes the mark.
+- The mark is part of the saved state. Every undo, and `fleet-restore-ssh`, puts it back as it was.
+- It is not written before the login from outside. A normal run in that time would see the mark, find the undo armed,
+  and confirm the lockdown by itself.
+
+### fleet-restore-ssh
+
+Restores the firewall and SSH settings from **before the first lockdown**, kept in `/var/lib/fleet/before-lockdown/`.
+A later lockdown run replaces the copy only if the machine was open at that time. Otherwise the copy would hold a closed
+state. UFW rules that were added after the lockdown are lost, and a normal run adds Fleet's again.
+
+### Which login is the proof
+
+The normal SSH server on 5822 with the key, because it does not depend on the SSH rules in the Tailscale policy. With
+`fleet_sshd_mode: off` that server goes away, so the proof is then Tailscale SSH on port 22 of the tailnet address,
+before and after. If the policy uses `"action": "check"`, Tailscale waits for an approval in the browser and the
+installer waits with it.
+
+A second lockdown on a locked machine changes nothing, arms nothing and does not restart. Run it to change
+`fleet_sshd_mode` to `off`.
 
 ## Tested versions of the network roles
 

@@ -25,7 +25,7 @@ import time
 import traceback
 
 SCHEMA_VERSION = 1
-SCRIPT_VERSION = "1.0.0"
+SCRIPT_VERSION = "1.1.0"
 
 COMMAND_TIMEOUT_SECONDS = 10
 MAXIMUM_FILE_BYTES = 1024 * 1024
@@ -1149,6 +1149,39 @@ def describe_recovery_tool(path):
     }
 
 
+def read_time_of_saved_state(folder):
+    # The undo tool writes this file last, so without it the saved state is not usable.
+    path = os.path.join(folder, "complete")
+    return read_text(path).strip() if os.path.exists(path) else None
+
+
+def read_json_file(path):
+    if not os.path.exists(path):
+        return None
+    content = json.loads(read_text(path))
+    if not isinstance(content, dict):
+        raise Unknown(UNEXPECTED_OUTPUT, f"{path}: not a JSON object")
+    return content
+
+
+def read_undo(folder="/var/lib/fleet/rollback"):
+    saved_at = read_time_of_saved_state(os.path.join(folder, "saved"))
+    return {
+        "armed": saved_at is not None,
+        "saved_at": saved_at,
+        "last_run": read_json_file(os.path.join(folder, "last-run.json")),
+    }
+
+
+def read_lockdown(fact="/etc/ansible/facts.d/fleet_lockdown.fact", kept_state="/var/lib/fleet/before-lockdown"):
+    mark = read_json_file(fact) or {}
+    return {
+        "locked_down": mark.get("locked_down") is True,
+        "confirmed_at": mark.get("confirmed_at"),
+        "restore_goes_back_to": read_time_of_saved_state(kept_state),
+    }
+
+
 # --- Putting it together
 
 SECTIONS = {
@@ -1194,6 +1227,8 @@ SECTIONS = {
     "recovery": {
         "fleet_restore_ssh": functools.partial(describe_recovery_tool, "/usr/local/sbin/fleet-restore-ssh"),
         "fleet_rollback": functools.partial(describe_recovery_tool, "/usr/local/sbin/fleet-rollback"),
+        "undo": read_undo,
+        "lockdown": read_lockdown,
     },
 }
 

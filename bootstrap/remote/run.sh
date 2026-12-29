@@ -52,8 +52,17 @@ install_ansible() {
   printf '%s\n' "$wanted" > "$INSTALL_DIR/installed"
 }
 
-playbook=$(cat "$PENDING_FILE")
-echo "=== $(date -u +%FT%TZ) Fleet machine setup: $playbook.yml"
+run=$(cat "$PENDING_FILE")
+case "$run" in
+  "$LOCKDOWN_RESTARTED")
+    # The role must not run twice. Only the login from outside is left, which install.sh does.
+    echo "=== $(date -u +%FT%TZ) The machine has restarted"
+    exit 0
+    ;;
+  lockdown) playbook_arguments=(machine.yml --tags lockdown) ;;
+  *) playbook_arguments=("$run.yml") ;;
+esac
+echo "=== $(date -u +%FT%TZ) Fleet machine setup: ${playbook_arguments[*]}"
 
 # A new VPS is often still running its first-boot scripts, which also install packages.
 if command -v cloud-init > /dev/null; then
@@ -65,10 +74,11 @@ install_ansible
 
 rm -f "$RESTART_FILE"
 cd "$SOURCE_DIR"
-"$VENV_DIR/bin/ansible-playbook" -i "$INVENTORY_DIR/hosts.yml" "$playbook.yml"
+"$VENV_DIR/bin/ansible-playbook" -i "$INVENTORY_DIR/hosts.yml" "${playbook_arguments[@]}"
 
 if [ -e "$RESTART_FILE" ]; then
   rm -f "$RESTART_FILE"
+  if [ "$run" = lockdown ]; then printf '%s\n' "$LOCKDOWN_RESTARTED" > "$PENDING_FILE"; fi
   echo "=== $(date -u +%FT%TZ) Restarting the machine. The setup continues by itself afterwards"
   systemctl reboot
   # Stay active until the shutdown stops this service, so that nobody mistakes the pause for the end.

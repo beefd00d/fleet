@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Starts a run in the background, or continues one that was interrupted.
-#   start.sh central|machine true|false   new run; the second word is fleet_build. An auth key may come on stdin
+#   start.sh central|machine|lockdown true|false   new run; the second word is fleet_build. An auth key may come on stdin
 #   start.sh resume
 set -euo pipefail
 # shellcheck source=bootstrap/remote/common.sh
@@ -38,6 +38,10 @@ YAML
   if [ -e "$LOG_FILE" ]; then mv -f "$LOG_FILE" "$LOG_FILE.1"; fi
   : > "$LOG_FILE"
   rm -f "$RESULT_FILE" "$RESTART_FILE"
+  # central includes everything in machine, so running only the machine part does not change what it is.
+  if [ "$playbook" = central ] || { [ "$playbook" = machine ] && [ ! -e "$PLAYBOOK_FILE" ]; }; then
+    printf '%s\n' "$playbook" > "$PLAYBOOK_FILE"
+  fi
   printf '%s\n' "$playbook" > "$PENDING_FILE"
   # A power failure leaves files empty that were just written, and an empty script ends with success.
   sync

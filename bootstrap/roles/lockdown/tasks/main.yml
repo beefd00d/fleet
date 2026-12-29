@@ -1,1 +1,16 @@
 ---
+# Closes public SSH and leaves the undo armed. Whoever runs this role must then log in again over the tailnet and run
+# "fleet-rollback confirm lockdown". install.sh --lockdown does both. See docs/bootstrap.md, "Role: lockdown".
+- name: Skip the preview
+  ansible.builtin.debug:
+    msg: "Skipped: lockdown cannot be previewed."
+  when: ansible_check_mode
+
+- name: Lock the machine down
+  when: not ansible_check_mode
+  block:
+    - name: Check that it is safe
+      ansible.builtin.include_tasks: check.yml
+
+    - name: Close public SSH
+      ansible.builtin.include_tasks: apply.yml

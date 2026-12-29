@@ -22,6 +22,8 @@
 - name: Arm the automatic undo
   ansible.builtin.command: fleet-rollback arm {{ fleet_rollback_minutes }}
   changed_when: true
+  # The caller armed it with a wait of its own.
+  when: not (fleet_firewall_leave_undo_armed | bool and (firewall_undo.stdout | from_json).armed)
 
 - name: Add the missing rules
   community.general.ufw:

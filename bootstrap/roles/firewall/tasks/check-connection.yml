@@ -28,5 +28,5 @@
   when:
     - firewall_connection.stdout | length > 0
     - firewall_tailnet_addresses.stdout is not search(' ' ~ (connection_address | regex_escape) ~ '/')
-    - not (connection_is_fleet_port and (not fleet_locked_down | bool or firewall_allows_home_ssh))
+    - not (connection_is_fleet_port and (not fleet_is_locked_down | bool or firewall_allows_home_ssh))
     - kept_rules | select('match', '^ufw (allow|limit) ' ~ connection_port ~ '(/tcp)?( |$)') | length == 0
