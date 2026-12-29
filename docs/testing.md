@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.1 |
+| Version | 0.8.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 14:20 CST |
+| Last modified | 2026-12-29 15:28 CST |
 
 ## Checking bootstrap/ without a server
 
@@ -69,6 +69,12 @@ Test on Debian 13, Ubuntu 24.04 and Ubuntu 26.04. They differ in how SSH starts,
 - **Another workstation:** on a finished machine, use an empty `XDG_STATE_HOME`, run without `--admin-user`, then with it.
   `fail2ban` must not ban.
 - **`-p`:** start with `Port 2222`, and drop the connection after the `sshd` role. It must reconnect within a minute.
+- **sudo with a password:** make a user in the group `sudo` with a password and a key, then remove root's key. Run once on
+  a terminal and once with `--yes --sudo-password-file`. Use a password with spaces, quotes, `$` and a backslash, and also
+  an admin user that is the first login user. The second run must not ask. Repeat the dropped connection and a restart.
+  While it runs, search the command line and environment of every process on both sides for the password, and afterwards
+  the journal, `/etc`, `/var`, `/opt`, `/tmp`, the installer's output and its state folder. A wrong password must leave
+  one failure in the journal and no `/opt/fleet-bootstrap`. Test Ubuntu 26.04 too, because it has sudo-rs.
 - **Preview:** `ansible-playbook -i hosts.yml machine.yml --check --diff` must reach the end, both on a new machine
   and on a finished one.
 - **bash 3.2:** run `install.sh` with the bash from the `bash:3.2` image, which is what macOS has.

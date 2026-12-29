@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.5.0 |
+| Version | 0.6.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 15:14 CST |
+| Last modified | 2026-12-29 15:28 CST |
 
 There is no app yet. This file records what was proven on real machines, and what the design must do because of it.
 
@@ -123,6 +123,15 @@ and `after6.rules` ([template](../bootstrap/roles/firewall/templates/docker-rule
   Ports 80 and 443 on an `app` machine do not accept new connections for that second.
 - **The loaded rules are compared in full and in order** with the template. A rule put in front of Fleet's by hand,
   such as `-I DOCKER-USER 1 -j RETURN`, opened every container port while the role reported no change.
+
+## The sudo password of the first login
+
+`install.sh` may need it to become root the first time. It goes only through the input of ssh, and is held in the memory
+of `install.sh` and, until it has been checked, of one shell on the machine.
+
+- Not in arguments, which every local user can see in `ps`, and not in the environment, which child processes inherit.
+- Not in a file on either side, the log or the journal. sudo logs the command it runs, never its input.
+- Whoever controls the first login's account on the machine can take it, as with any password typed into sudo there.
 
 ## Containers must not use the machine's Tailscale SSH rights
 

@@ -194,6 +194,7 @@ if [ -n "$sudo_password_file" ]; then
   sudo_password=$(cat < "$sudo_password_file") || die "cannot read the file given with --sudo-password-file"
   case "$sudo_password" in
     "") die "the file given with --sudo-password-file is empty" ;;
+    *$'\r'*) die "the file given with --sudo-password-file has Windows line endings" ;;
     *$'\n'*) die "the file given with --sudo-password-file must hold the password on one line and nothing else" ;;
   esac
 fi
@@ -413,8 +414,9 @@ reconnect() {
   die "the machine did not come back within $((RECONNECT_SECONDS / 60)) minutes. Look at its console"
 }
 
+# -T, because with a forced terminal in ~/.ssh/config the machine would repeat the input on the screen.
 remote() { # remote <command line>: as the login user. Input is passed on
-  ssh "${ssh_options[@]}" -o ControlPath="$control_socket" -p "$connection_port" "$connection_user@$connection_host" "$1"
+  ssh -T "${ssh_options[@]}" -o ControlPath="$control_socket" -p "$connection_port" "$connection_user@$connection_host" "$1"
 }
 # The sudo password goes ahead of the input, because arguments are visible in ps. The remote shell takes that line itself:
 # sudo reads it only when it wants a password, and otherwise it would become input of the command, such as the answers file.
@@ -855,13 +857,13 @@ choose_playbook() {
 # Finds out how to become root on this machine, and asks for the sudo password if that is needed.
 gain_root() {
   local code=0
-  if can_use_sudo; then return; fi
+  if can_use_sudo 2> /dev/null; then return; fi
   if [ "$connection_user" != "$login_user" ]; then
     # A run that was cut off can leave the remembered admin user without sudo. The login given then still works.
     try_login "$login_user" "$target_host" "$initial_port" any ||
       die "$connection_user cannot use sudo without a password, and $login_user cannot log in"
     say "Connected as $connection_user instead"
-    if can_use_sudo; then return; fi
+    if can_use_sudo 2> /dev/null; then return; fi
   fi
   if [ -z "$sudo_password" ]; then
     [ "$accept_suggestions" = false ] && [ -t 0 ] ||
@@ -877,7 +879,7 @@ gain_root() {
   case "$code" in
     0) say "sudo works with the password" ;;
     "$SSH_LOST") exit "$SSH_LOST" ;;
-    "$SUDO_REFUSED") die "sudo did not accept the password of $connection_user. It was tried once, and nothing was changed" ;;
+    "$SUDO_REFUSED") die "sudo refused $connection_user: the password is wrong, or this user may not use sudo. Nothing was changed" ;;
     *) die "sudo accepts the password of $connection_user, but then does not run a command as root. The reason is above. Nothing was changed. Use root instead" ;;
   esac
 }
