@@ -1,5 +1,6 @@
 ---
 # 22 stays open next to the new port until lockdown, so a mistake cannot cut off the way in.
-sshd_ports: "{{ [fleet_ssh_port | int] if fleet_locked_down | bool else [22, fleet_ssh_port | int] }}"
+sshd_ports: "{{ [fleet_ssh_port | int] if fleet_is_locked_down | bool else [22, fleet_ssh_port | int] }}"
 # Off only counts after lockdown, because until then SSH is the way in.
-sshd_turned_off: "{{ fleet_locked_down | bool and fleet_sshd_mode == 'off' }}"
+# YAML reads an off without quotes as false.
+sshd_turned_off: "{{ fleet_is_locked_down | bool and fleet_sshd_mode in ['off', false] }}"

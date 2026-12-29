@@ -4,17 +4,17 @@
   ansible.builtin.command: tailscale status --json
   register: firewall_tailscale
   changed_when: false
-  when: fleet_locked_down | bool
+  when: fleet_is_locked_down | bool
 
 - name: Stop when the tailnet, the only way in, is down
   ansible.builtin.assert:
     that: (firewall_tailscale.stdout | from_json).BackendState == 'Running'
     fail_msg: "Public SSH is closed and Tailscale is not connected. The change is undone by itself."
     quiet: true
-  when: fleet_locked_down | bool
+  when: fleet_is_locked_down | bool
 
 - name: Open new SSH connections through the firewall
-  ansible.builtin.script: probe-ssh-locally {{ 'closed' if fleet_locked_down | bool else 'open' }} 22 {{ fleet_ssh_port }}
+  ansible.builtin.script: probe-ssh-locally {{ 'closed' if fleet_is_locked_down | bool else 'open' }} 22 {{ fleet_ssh_port }}
   changed_when: false
 
 - name: Keep the changes

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.5.0 |
+| Version | 0.6.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 10:02 CST |
+| Last modified | 2026-12-29 10:45 CST |
 
 ## Checking bootstrap/ without a server
 
@@ -61,6 +61,27 @@ Test on Debian 13, Ubuntu 24.04 and Ubuntu 26.04. They differ in how SSH starts,
   password is only shown on a terminal.
 
 Do refused-login checks last. `fail2ban` bans the tester for 30 minutes on both ports. A rebuild also ends that.
+
+### Lockdown
+
+Needs a new VM set up by the installer and joined to the tailnet, and a second VM that has IPv6 to look from outside.
+Save checksums of `/etc/ufw` and `/etc/ssh`, with names, owners and modes, before each test and compare them after it.
+
+| Test | Expected |
+|---|---|
+| `install.sh --lockdown` | Confirmed. 22 and 5822 closed on IPv4 and IPv6 from outside. On the tailnet 5822 answers, and Tailscale SSH on 22 |
+| The same again, then a normal installer run and a plain `ansible-playbook machine.yml` | `changed=0`, no restart, still closed |
+| `tailscale down` as soon as the firewall rules are gone | Not confirmed, exit code 1. Opens by itself with the same checksums, and no `fleet_lockdown.fact` |
+| `systemctl disable tailscaled` when `/var/lib/fleet/bootstrap/restart-requested` appears | The same |
+| Kill `install.sh` after the role has applied everything | The same |
+| A failing task between `sshd` and `firewall` in `apply.yml` | Undone at once |
+| Every reason to refuse in `check.yml` | `changed=0`, same checksums, nothing armed |
+| `fleet-restore-ssh` from a systemd unit, with every interface down | Public SSH is back after a restart, no fact, and a normal run keeps it open |
+| `fleet_sshd_mode: off`, then a restart | `ssh.service` and `ssh.socket` inactive and disabled. Tailscale SSH works. The undo brings SSH back |
+| `fleet_lockdown_reboot: false` | Confirmed without a restart |
+| A container on `-p 8080:80` | Closed from outside on IPv4 and IPv6, open on the tailnet |
+
+Trigger the sabotage from a unit started with `systemd-run`, because a login may be what the test cuts off.
 
 ### dokploy_panel, dokploy_remote and fleet_app
 

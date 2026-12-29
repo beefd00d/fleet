@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.6.0 |
+| Version | 0.5.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 10:03 CST |
+| Last modified | 2026-12-29 09:20 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -33,11 +33,3 @@ Choices made where the spec left room, with the reason. Newest last.
 | 21 | `fleet-audit` never runs `ufw`, and does not ask Docker while Docker is stopped | `ufw status` opens a lock file for writing, and connecting to Docker's socket can start it. Both break "changes nothing". Rules are read from UFW's own files and `iptables-save` |
 | 22 | `fleet-audit` does not report the command lines of listening programs, and refuses to run without root | A secret in the middle of a command line cannot be recognized reliably. A run without root would give a half-empty result that looks complete |
 | 23 | `/var/lib/fleet` is mode 0711 on the central machine | The group that reads the audit result must reach its folder. Everything else under it keeps its own 0700 |
-| 24 | The Docker rules drop everything bound for a container unless it arrives on `tailscale0` or a Docker network. No public interface is named | A second or later interface, such as a provider's private network, is covered without being listed, and a mistake closes a port instead of opening one. The role stops if the interface to the internet is named `br-*` or `docker*` |
-| 25 | `app` and `prx` machines open 443/udp along with 80 and 443 | HTTP/3 |
-| 26 | The undo timer counts from when it starts, so after a restart the wait begins again from zero | A calendar time depends on the clock being right after the restart, and time sync may need the network that is broken |
-| 27 | Arming the undo again keeps the first saved state and restarts the wait. One `confirm` cancels it for every caller. Run only one job per machine | The first saved state is the last one known to work |
-| 28 | When the roles run on the machine itself, the firewall role proves a new connection from a network namespace through the real rules and confirms by itself | Nothing outside can reconnect in a detached run. Leaving the timer armed would switch UFW off while Docker and the Dokploy panel start, if the workstation dropped off |
-| 29 | Docker is set to the iptables firewall backend explicitly, and versions are pinned through apt preferences | Docker's nftables backend has no `DOCKER-USER` chain. Preferences keep `apt upgrade` on the tested versions too |
-| 30 | Tailscale may update itself past the pinned version when the tailnet has automatic updates on. Fleet leaves that alone | It is the owner's tailnet setting |
-| 31 | Lockdown state is kept on the machine as a local Ansible fact, and the shared default reads it | An ordinary playbook run after lockdown must not reopen port 22 |

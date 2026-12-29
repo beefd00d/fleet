@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.2.0 |
+| Version | 0.3.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 07:43 CST |
+| Last modified | 2026-12-29 10:45 CST |
 
 Only `bootstrap/` exists. How it works is in `docs/bootstrap.md`.
 
@@ -24,6 +24,40 @@ With HTTPS off for the tailnet, both are `http://` on the same ports. Turn it on
 lets through to the machine can do it. The panel also answers on port 3000 over the tailnet.
 
 `tailscale serve status` on the machine shows what is published.
+
+## Closing public SSH
+
+From the workstation that set the machine up, on the tailnet:
+
+```
+./bootstrap/install.sh --lockdown atlas
+```
+
+It asks nothing, takes about 2 minutes and restarts the machine once. For a machine in use, set
+`fleet_lockdown_reboot: false` in `/etc/fleet/bootstrap.yml` on it first. Afterwards:
+
+| Way in | Command |
+|---|---|
+| Tailscale SSH | `ssh alex@atlas` |
+| Normal SSH server, with your key | `ssh -p 5822 alex@atlas` |
+
+## Locked out
+
+**During a lockdown:** wait. The machine opens public SSH again by itself 5 minutes after the change, or after its
+restart. Then log in as before, with `ssh -p 5822 alex@<ip>`.
+
+**Later, when Tailscale does not work:** open the provider's console, log in as your user with the console password, and
+run:
+
+```
+sudo fleet-restore-ssh
+```
+
+It needs no network. SSH answers on the public address again, on 22 and 5822, with your key. The firewall is as it was
+before the first lockdown, so UFW rules added since then are gone. Repair Tailscale, then run `--lockdown` again.
+
+Without a console password, start the machine in the provider's rescue system and set one for your user. **Set it
+before you need it:** `sudo passwd <user>`. The installer shows one only once.
 
 ## Never do this on a machine with Dokploy
 

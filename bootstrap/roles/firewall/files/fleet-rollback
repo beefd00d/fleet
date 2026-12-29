@@ -12,6 +12,7 @@ readonly TIMER_FILE=/etc/systemd/system/$TIMER
 readonly SERVICE_FILE=/etc/systemd/system/fleet-rollback.service
 readonly DEFAULTS_FILE=/etc/default/fleet-rollback
 readonly LOCK=/run/lock/fleet-rollback.lock
+readonly LOCKDOWN_FACT=/etc/ansible/facts.d/fleet_lockdown.fact
 readonly EXIT_NOT_ARMED=3
 
 # Files and folders restored exactly, including the removal of ones added later.
@@ -19,6 +20,7 @@ readonly PATHS=(
   /etc/ufw /etc/default/ufw
   /etc/ssh/sshd_config /etc/ssh/sshd_config.d
   /etc/systemd/system/ssh.service.d /etc/systemd/system/ssh.socket.d
+  "$LOCKDOWN_FACT"
 )
 # ssh.socket comes first because ssh.service cannot give a port back to a running socket.
 readonly UNITS=(ssh.socket ssh.service ufw.service)
@@ -29,6 +31,7 @@ usage() {
   cat <<'USAGE'
 Usage: fleet-rollback arm [minutes]     Save the firewall and SSH settings, and undo later changes after that time
        fleet-rollback confirm           Keep the changes. Exit code 3 if nothing is armed, so they may be undone already
+       fleet-rollback confirm lockdown  The same, and mark the machine as locked down
        fleet-rollback run [directory]   Undo now, from the armed state or from a copy of a saved state
        fleet-rollback status            Print the state as JSON
 USAGE
@@ -65,7 +68,7 @@ save_state() {
 
 start_timer() {
   local minutes=$1
-  cat > "$SERVICE_FILE" <<'UNIT'
+  cat > "$SERVICE_FILE" <<'UNIT' || return 1
 [Unit]
 Description=Undo unconfirmed firewall and SSH changes
 
@@ -75,7 +78,7 @@ ExecStart=/usr/local/sbin/fleet-rollback run
 UNIT
   # Counts from when the timer starts, so a restart begins the wait again. A calendar time would depend
   # on the clock being right after the restart, and would wait for time sync, which may need the network.
-  cat > "$TIMER_FILE" <<UNIT
+  cat > "$TIMER_FILE" <<UNIT || return 1
 [Unit]
 Description=Undo unconfirmed firewall and SSH changes after $minutes minutes
 
@@ -99,18 +102,25 @@ stop_timer() {
 }
 
 arm() {
-  local minutes=${1:-}
+  local minutes=${1:-} was_armed=false
   if [ -z "$minutes" ]; then
     minutes=$(sed -n 's/^MINUTES=//p' "$DEFAULTS_FILE" 2>/dev/null)
     minutes=${minutes:-5}
   fi
   [[ $minutes =~ ^[1-9][0-9]{0,3}$ ]] || fail "minutes must be a whole number from 1 to 9999"
   if is_armed; then
+    was_armed=true
     echo "Already armed. Keeping the state saved at $(cat "$SAVED/complete") and starting the wait again."
   else
     save_state
   fi
   if ! start_timer "$minutes"; then
+    # Changes were made already, and without a timer nothing would ever undo them.
+    if [ "$was_armed" = true ]; then
+      echo "fleet-rollback: could not start the timer again. Undoing the changes now" >&2
+      run
+      exit 1
+    fi
     stop_timer
     rm -rf "$SAVED"
     fail "could not start the timer, so nothing is armed. Change nothing"
@@ -118,10 +128,25 @@ arm() {
   echo "Armed. Changes are undone in $minutes minutes unless confirmed."
 }
 
+# Later playbook runs read this and keep public SSH closed.
+mark_locked_down() {
+  install -d -m 755 "$(dirname "$LOCKDOWN_FACT")" &&
+    printf '{"locked_down": true, "confirmed_at": "%s"}\n' "$(date -u +%FT%TZ)" > "$LOCKDOWN_FACT.partial" &&
+    chmod 644 "$LOCKDOWN_FACT.partial" &&
+    sync "$LOCKDOWN_FACT.partial" &&
+    mv "$LOCKDOWN_FACT.partial" "$LOCKDOWN_FACT"
+}
+
 confirm() {
+  local change=${1:-}
+  [[ -z $change || $change = lockdown ]] || { usage >&2; exit 2; }
   if ! is_armed; then
     echo "fleet-rollback: nothing is armed. The changes may already be undone: see fleet-rollback status" >&2
     exit "$EXIT_NOT_ARMED"
+  fi
+  # Before the undo is cancelled: if this stops in between, the undo removes the mark again.
+  if [ "$change" = lockdown ]; then
+    mark_locked_down || fail "could not write $LOCKDOWN_FACT, so nothing is confirmed"
   fi
   stop_timer
   rm -rf "$SAVED"

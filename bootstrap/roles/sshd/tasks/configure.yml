@@ -45,11 +45,12 @@
         quiet: true
       when: not ansible_check_mode
   rescue:
-    # Otherwise the next run would find the file unchanged and never load it.
-    - name: Remove the settings again
+    # Otherwise the next run would find the file unchanged and never load it. A file that was there before is in use.
+    - name: Remove the settings again # noqa: no-handler
       ansible.builtin.file:
         path: /etc/ssh/sshd_config.d/00-fleet.conf
         state: absent
+      when: sshd_settings is changed
 
     - name: Stop
       ansible.builtin.fail:

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.3.0 |
+| Version | 0.4.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 10:02 CST |
+| Last modified | 2026-12-29 10:45 CST |
 
 There is no app yet. This file records what was proven on real machines, and what the design must do because of it.
 
@@ -68,13 +68,24 @@ IPv4**. Over IPv6 it did not. A drop rule in `DOCKER-USER` for traffic arriving 
 |---|---|---|
 | Tailnet (`tailscale0`) | Every port, including container ports | The Tailscale policy decides who gets this far |
 | Internet, before lockdown | 22 and `fleet_ssh_port` | A mistake during setup must not cut off the first connection |
-| Internet, after lockdown | Nothing for SSH | |
+| Internet, after lockdown | Nothing for SSH | Two ways in are left, both only on the tailnet: Tailscale SSH on 22, and the normal server on `fleet_ssh_port` |
 | Internet, roles `app` and `prx` | 80/tcp, 443/tcp and 443/udp (HTTP/3) | Only these machines serve public sites |
 | Home network, with `fleet_hosting: home` | 22 and `fleet_ssh_port` | A way back in without the tailnet |
 | Containers | The internet and each other as Docker allows | |
 
 Rules match the **interface** a packet arrives on, never a private or `100.x` source address. Some providers put a
 second, private IPv4 address on the public interface, and other customers may share that network.
+
+## Lockdown
+
+- **Only a login from outside can confirm it.** The machine cannot tell whether someone can reach it. A local check that
+  Tailscale is connected does not cover a wrong Tailscale policy, a missing key or a workstation that left the tailnet.
+- **The undo is armed before the first change** and survives a restart. It needs no network.
+- **It stops for rules that are not Fleet's.** Fleet never removes them, so SSH would stay public after a lockdown that
+  says it worked. This includes a rule for a single source address.
+- **It stops when the Tailscale key expires within 90 days.** After lockdown an expired key cuts off both ways in. A
+  machine with a tag has no expiry. For others, turn it off in the Tailscale admin console.
+- Anyone with root can remove the mark that keeps it closed. That is not a new risk, because root can also change UFW.
 
 ## Published container ports
 

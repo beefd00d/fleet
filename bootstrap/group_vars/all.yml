@@ -19,7 +19,11 @@ fleet_setup_ssh_keys: []          # Fleet's temporary setup key. Removed after T
 # --- SSH server
 fleet_ssh_port: 5822
 fleet_sshd_mode: "tailnet"        # tailnet or off
-fleet_locked_down: false          # Set by the lockdown role. When true, sshd and UFW keep public SSH closed
+fleet_locked_down: false          # Set by the lockdown role only. Closes public SSH
+# What the roles read. The machine remembers a confirmed lockdown in a local fact, and no setting can open it again.
+fleet_is_locked_down: >-
+  {{ fleet_locked_down | bool
+     or ((ansible_facts['ansible_local'] | default({})).fleet_lockdown | default({})).locked_down | default(false) }}
 
 # --- Tailscale
 fleet_tailscale_auth_key: ""      # Optional. Empty means print a sign-in link and wait
@@ -27,7 +31,7 @@ fleet_tailscale_tags: []          # Such as ["tag:server"]. Needs an auth key th
 fleet_tailscale_ssh: true
 
 # --- Lockdown and firewall undo
-fleet_rollback_minutes: 5
+fleet_rollback_minutes: 5         # Lockdown needs at least 5
 fleet_lockdown_reboot: true       # Restart once with the undo armed. False on machines already in use
 
 # --- Services that may not exist yet. Empty skips the step with a note

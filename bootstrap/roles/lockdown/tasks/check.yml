@@ -1,0 +1,86 @@
+---
+- name: Read the state of the machine
+  ansible.builtin.script:
+    cmd: "{{ role_path }}/../audit/files/fleet-audit --section {{ item }}"
+  loop: [tailscale, firewall, ssh, recovery]
+  register: lockdown_audit
+  changed_when: false
+
+- name: Keep the facts
+  ansible.builtin.set_fact:
+    lockdown_facts: "{{ lockdown_audit.results | map(attribute='stdout') | map('from_json') | map(attribute='sections') | combine }}"
+
+- name: Try sudo as the admin user
+  ansible.builtin.command: runuser -u {{ fleet_admin_user }} -- sudo -n true
+  register: lockdown_sudo
+  changed_when: false
+  failed_when: false
+
+- name: Read the current SSH connection
+  ansible.builtin.command: printenv SSH_CONNECTION
+  become: false
+  register: lockdown_connection
+  changed_when: false
+  failed_when: false
+  when: ansible_connection | default('ssh') != 'local'
+
+- name: Stop when a fact could not be read
+  ansible.builtin.assert:
+    that: item.status == 'known'
+    fail_msg: "The state of the machine could not be read, so nothing was changed: {{ item }}"
+    quiet: true
+  loop:
+    - "{{ lockdown_facts.tailscale.service }}"
+    - "{{ lockdown_facts.tailscale.connection }}"
+    - "{{ lockdown_facts.tailscale.ssh }}"
+    - "{{ lockdown_facts.firewall.ufw_loaded }}"
+    - "{{ lockdown_facts.firewall.ufw_settings }}"
+    - "{{ lockdown_facts.firewall.ufw_rules }}"
+    - "{{ lockdown_facts.ssh.units }}"
+    - "{{ lockdown_facts.recovery.undo }}"
+    - "{{ lockdown_facts.recovery.lockdown }}"
+  loop_control:
+    label: "{{ item.status }}"
+
+- name: Stop unless everything is ready
+  ansible.builtin.fail:
+    msg: "{{ ['Lockdown is not safe yet. Nothing was changed.'] + lockdown_problems | select | list }}"
+  when: lockdown_problems | select | list | length > 0
+  vars:
+    lockdown_tailscale: "{{ lockdown_facts.tailscale.connection.value }}"
+    lockdown_key_days: >-
+      {{ 99999 if lockdown_tailscale.key_expires_at is none
+         else ((lockdown_tailscale.key_expires_at[:19] | to_datetime('%Y-%m-%dT%H:%M:%S')) - (now(utc=true).replace(tzinfo=none))).days }}
+    lockdown_problems:
+      - "{{ '' if lockdown_tailscale.connected else 'Tailscale is not connected (state: ' ~ lockdown_tailscale.state ~ '). Run: sudo tailscale up' }}"
+      - >-
+        {{ '' if lockdown_facts.tailscale.service.value.starts_at_boot
+           else 'Tailscale does not start at boot. Run: sudo systemctl enable tailscaled' }}
+      - >-
+        {{ '' if lockdown_key_days | int >= lockdown_minimum_key_days
+           else 'The Tailscale key of this machine expires in ' ~ lockdown_key_days ~ ' days. After that nobody could log in. '
+                ~ 'Turn off key expiry for it in the Tailscale admin console' }}
+      - >-
+        {{ '' if not lockdown_turns_ssh_off or lockdown_facts.tailscale.ssh.value.on
+           else 'fleet_sshd_mode is off, but Tailscale SSH is off too, so there would be no way in' }}
+      - "{{ '' if lockdown_sudo.rc == 0 else fleet_admin_user ~ ' cannot use sudo without a password' }}"
+      - >-
+        {{ '' if lockdown_facts.firewall.ufw_loaded.value.ipv4.active and lockdown_facts.firewall.ufw_loaded.value.ipv6.active
+              and lockdown_facts.firewall.ufw_settings.value.starts_at_boot
+              and lockdown_facts.firewall.ufw_rules.value.rules | selectattr('comment', 'eq', 'fleet')
+                  | selectattr('interface_in', 'eq', 'tailscale0') | list | length > 0
+           else 'The firewall role has not been applied, or was changed since. Run the setup again first' }}
+      - >-
+        {{ '' if not lockdown_facts.recovery.undo.value.armed
+           else 'An earlier change waits to be confirmed or undone. Try again when it is undone: sudo fleet-rollback status shows when' }}
+      - >-
+        {{ '' if fleet_rollback_minutes | int >= lockdown_minimum_undo_minutes
+           else 'fleet_rollback_minutes must be at least ' ~ lockdown_minimum_undo_minutes ~ ' for lockdown' }}
+      - >-
+        {{ '' if lockdown_foreign_ssh_rules | default('', true) | trim | length == 0
+           else 'These UFW rules let the internet reach SSH and are not from Fleet, so Fleet does not remove them. Delete them with sudo ufw delete: '
+                ~ lockdown_foreign_ssh_rules | default('', true) | trim | split('\n') | join(', ') }}
+      - >-
+        {{ '' if ansible_connection | default('ssh') == 'local'
+              or (lockdown_connection.stdout.split(' ') + ['', '', ''])[2] in lockdown_tailscale.addresses.values()
+           else 'This run is not connected over the tailnet. Set ansible_host to the Tailscale address' }}

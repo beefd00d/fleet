@@ -1,4 +1,22 @@
 ---
+- name: See whether SSH starts at boot # noqa: command-instead-of-module
+  ansible.builtin.command: systemctl is-enabled ssh.socket ssh.service
+  register: sshd_boot
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: sshd_turned_off and not sshd_undo_is_armed | bool
+
+# After lockdown SSH on the tailnet is one of only two ways in, so it goes away only when the other one was just proven.
+- name: Stop when nobody has proven another way in
+  ansible.builtin.assert:
+    that: "'enabled' not in sshd_boot.stdout_lines"
+    fail_msg: >-
+      fleet_sshd_mode is off, but the SSH server is still on. Nothing was changed. Turn it off with
+      "install.sh --lockdown {{ fleet_name }}", which first proves that Tailscale SSH works
+    quiet: true
+  when: sshd_turned_off and not sshd_undo_is_armed | bool
+
 - name: Prove that the admin user can log in before root is turned off
   ansible.builtin.include_tasks: admin_login.yml
   when: not ansible_check_mode # In a preview of a new machine the user does not exist yet.
@@ -46,6 +64,14 @@
     state: stopped
   loop: "{{ sshd_socket_exists | ternary(['ssh.socket', 'ssh.service'], ['ssh.service']) }}"
   when: sshd_turned_off
+
+# Only has work after fleet_sshd_mode was off.
+- name: Turn the SSH server on
+  ansible.builtin.systemd_service:
+    name: ssh.service
+    enabled: true
+    state: started
+  when: not sshd_turned_off and not sshd_socket_used
 
 - name: Check that SSH listens on the right ports
   ansible.builtin.include_tasks: listening.yml

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Starts a run in the background, or continues one that was interrupted.
-#   start.sh central|machine true|false   new run; the second word is fleet_build. An auth key may come on stdin
+#   start.sh central|machine|lockdown true|false   new run; the second word is fleet_build. An auth key may come on stdin
 #   start.sh resume
 set -euo pipefail
 # shellcheck source=bootstrap/remote/common.sh

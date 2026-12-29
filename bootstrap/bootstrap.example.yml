@@ -33,10 +33,9 @@ fleet_setup_ssh_keys: []
 
 # Port of the normal SSH server. Port 22 also stays open until lockdown.
 fleet_ssh_port: 5822
-# tailnet: SSH stays on, reachable only over Tailscale after lockdown. off: no SSH server after lockdown.
+# tailnet: SSH stays on, reachable only over Tailscale after lockdown. off: no SSH server after lockdown, only
+# Tailscale SSH. Change it with install.sh --lockdown on a machine that is locked down already.
 fleet_sshd_mode: "tailnet"
-# Set by the lockdown role. Do not turn it on by hand: it closes public SSH without checking another way in.
-fleet_locked_down: false
 
 # --- Tailscale
 
@@ -50,7 +49,7 @@ fleet_tailscale_ssh: true
 
 # --- Lockdown and firewall undo
 
-# Minutes until a firewall or lockdown change undoes itself when nobody confirms it.
+# Minutes until a firewall or lockdown change undoes itself when nobody confirms it. Lockdown needs at least 5.
 fleet_rollback_minutes: 5
 # Restart once during lockdown, to prove that Tailscale comes back by itself. Use false on machines already in use.
 fleet_lockdown_reboot: true

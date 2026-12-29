@@ -429,6 +429,50 @@ class Tailscale(unittest.TestCase):
         self.assertNotIn("hunter2", json.dumps(signed_out))
 
 
+class Recovery(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = pathlib.Path(folder.name)
+
+    def test_machine_that_was_never_locked_down(self):
+        self.assertEqual(audit.read_undo(self.folder), {"armed": False, "saved_at": None, "last_run": None})
+        self.assertEqual(
+            audit.read_lockdown(self.folder / "fact", self.folder / "kept"),
+            {"locked_down": False, "confirmed_at": None, "restore_goes_back_to": None},
+        )
+
+    def test_undo_counts_as_armed_only_with_a_complete_saved_state(self):
+        (self.folder / "saved").mkdir()
+        self.assertFalse(audit.read_undo(self.folder)["armed"])
+        (self.folder / "saved/complete").write_text("2026-12-29T10:00:00Z\n")
+        (self.folder / "last-run.json").write_text('{"result":"restored","failures":0}\n')
+        self.assertEqual(
+            audit.read_undo(self.folder),
+            {"armed": True, "saved_at": "2026-12-29T10:00:00Z", "last_run": {"result": "restored", "failures": 0}},
+        )
+
+    def test_confirmed_lockdown(self):
+        (self.folder / "complete").write_text("2026-12-29T10:00:00Z\n")
+        fact = self.folder / "fact"
+        fact.write_text('{"locked_down": true, "confirmed_at": "2026-12-29T10:05:00Z"}\n')
+        self.assertEqual(
+            audit.read_lockdown(fact, self.folder),
+            {
+                "locked_down": True,
+                "confirmed_at": "2026-12-29T10:05:00Z",
+                "restore_goes_back_to": "2026-12-29T10:00:00Z",
+            },
+        )
+
+    def test_broken_mark_is_unknown_not_open(self):
+        fact = self.folder / "fact"
+        for content in ("", "[true]"):
+            fact.write_text(content)
+            result = audit.run_check(lambda: audit.read_lockdown(fact, self.folder))
+            self.assertEqual(result["status"], "unknown")
+
+
 class Checks(unittest.TestCase):
     def test_a_failed_check_is_unknown(self):
         def not_installed():

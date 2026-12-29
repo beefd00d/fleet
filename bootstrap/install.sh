@@ -7,6 +7,7 @@ export LC_ALL=C
 usage() {
   cat <<'TEXT'
 Usage: ./bootstrap/install.sh [options] root@<ip>
+       ./bootstrap/install.sh --lockdown <name or root@<ip>>
 
 Sets up the central machine (Dokploy panel and Fleet), or any single machine with --machine-only.
 Run the same command again to reconnect to a run, to continue after a failure, or to check a finished machine.
@@ -14,6 +15,8 @@ Run the same command again to reconnect to a run, to continue after a failure, o
   -p <port>                    SSH port of the machine now (default 22)
   --machine-only               Leave out Dokploy's panel and Fleet
   --build                      Build Fleet's images on the VPS instead of downloading a release
+  --lockdown                   Close public SSH on a machine that was set up from this workstation. Logs in over
+                               Tailscale to prove that it still can. Otherwise the machine undoes it by itself
 
 Answers. Whatever is given here is not asked:
   --name <word>                Permanent name and hostname, such as atlas
@@ -42,12 +45,18 @@ readonly RECONNECT_SECONDS=900
 readonly RECONNECT_PAUSE_SECONDS=5
 readonly FIRST_ANSWER_SECONDS=180
 readonly PORT_CHECK_SECONDS=5
+readonly DEFAULT_UNDO_MINUTES=5
+readonly RESTART_MINUTES=5
+readonly PROOF_ATTEMPTS=3
+readonly NOT_ARMED=3
 # Traefik, Dokploy's panel, and Fleet and the panel as served on the tailnet. None may answer from the internet on the central machine.
 readonly PRIVATE_PORTS="80 443 3000 8443 8444 8700"
+readonly FLEET_PORT=8443 PANEL_PORT=8444
 readonly REMOTE_DIR=/opt/fleet-bootstrap
 readonly REMOTE_SCRIPTS=$REMOTE_DIR/source/remote
 readonly ANSWERS_FILE=/etc/fleet/bootstrap.yml
 readonly PENDING_FILE=/var/lib/fleet/bootstrap/pending
+readonly LOCKDOWN_FACT=/etc/ansible/facts.d/fleet_lockdown.fact
 readonly CONSOLE_PASSWORD_FILE=/run/fleet/console-password
 
 readonly NAME_PATTERN='^[a-z][a-z0-9-]{1,62}$'
@@ -56,6 +65,8 @@ readonly USER_PATTERN='^[a-z_][a-z0-9_-]{0,31}$'
 readonly DOMAIN_PATTERN='^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$'
 readonly ROLES_PATTERN='^[a-z]{3}(,[a-z]{3})*$'
 readonly TIMEZONE_PATTERN='^[A-Za-z0-9_+/-]+$'
+readonly ADDRESS_PATTERN='^[0-9.]+$|:'
+readonly TAILNET_PATTERN='^100\.[0-9.]+$'
 readonly LOGIN_PATTERN='^[A-Za-z0-9._%+@-]+$'
 readonly AUTH_KEY_PATTERN='^tskey-[A-Za-z0-9-]+$'
 readonly PUBLIC_KEY_PATTERN='^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/=]+( .*)?$'
@@ -65,17 +76,20 @@ step() { printf '\n== %s\n' "$*"; }
 warn() { printf 'Warning: %s\n' "$*" >&2; }
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 matches() { [[ $1 =~ $2 ]]; }
+quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
 # --- Options
 
 initial_port=$DEFAULT_SSH_PORT
 playbook=central
 build=false
+lockdown=false
 accept_suggestions=false
 name="" location="" admin_user="" domain="" roles="" timezone="" owner_login=""
 admin_key_file="" auth_key_file="" ssh_identity="" target=""
 domain_given=false roles_given=false
 ssh_options=()
+connection_arguments="" # The options that a later command needs too
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -89,6 +103,7 @@ while [ $# -gt 0 ]; do
     -p) initial_port=$2; shift ;;
     --machine-only) playbook=machine ;;
     --build) build=true ;;
+    --lockdown) lockdown=true ;;
     --yes) accept_suggestions=true ;;
     --name) name=$2; shift ;;
     --location) location=$2; shift ;;
@@ -99,15 +114,33 @@ while [ $# -gt 0 ]; do
     --owner-login) owner_login=$2; shift ;;
     --admin-key-file) admin_key_file=$2; shift ;;
     --tailscale-auth-key) auth_key_file=$2; shift ;;
-    --ssh-identity) ssh_identity=$2; shift ;;
-    --ssh-option) ssh_options+=(-o "$2"); shift ;;
+    --ssh-identity) ssh_identity=$2 connection_arguments="$connection_arguments $1 $(quote "$2")"; shift ;;
+    --ssh-option) ssh_options+=(-o "$2") connection_arguments="$connection_arguments $1 $(quote "$2")"; shift ;;
     -*) usage >&2; die "unknown option $1" ;;
     *) [ -z "$target" ] || die "only one machine at a time"; target=$1 ;;
   esac
   shift
 done
 
+# Remembers, per machine, which user to come back as. The first run turns off the login it started with.
+state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/fleet
+
+# find_by_name <name>: the address a machine was set up at. A name can be there twice after a reinstall: the newest counts.
+find_by_name() {
+  local file
+  [ -d "$state_dir" ] || return 0
+  # shellcheck disable=SC2012 # the file names have no special characters
+  ls -t "$state_dir" 2> /dev/null | while IFS= read -r file; do
+    if grep -qx "name=$1" "$state_dir/$file"; then sed -n 's/^address=//p' "$state_dir/$file"; break; fi
+  done
+}
+
 [ -n "$target" ] || { usage >&2; exit 1; }
+if [ "$lockdown" = true ] && matches "$target" "$NAME_PATTERN"; then
+  address=$(find_by_name "$target")
+  [ -n "$address" ] || die "this workstation knows no machine called $target. Give it as root@<ip>, as when you set it up"
+  target=root@$address
+fi
 matches "$target" '^[A-Za-z0-9_.-]+@[A-Za-z0-9_.:-]+$' || die "give the machine as root@<ip>"
 login_user=${target%%@*}
 target_host=${target#*@}
@@ -149,8 +182,6 @@ git -C "$repository" rev-parse --verify --quiet HEAD > /dev/null || die "run thi
 
 work_dir=$(mktemp -d /tmp/fleet.XXXXXX) # Short, because macOS limits the length of a control socket's path.
 control_socket=$work_dir/ssh
-# Remembers, per machine, which user to come back as. The first run turns off the login it started with.
-state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/fleet
 connection_user="" connection_host="" connection_port="" sudo=""
 run_started=false
 
@@ -165,7 +196,10 @@ leave() {
   local code=$?
   close_connection
   rm -rf "$work_dir"
-  if [ "$run_started" = true ]; then
+  if [ "$run_started" = true ] && [ "$lockdown" = true ]; then
+    say ""
+    say "Lockdown is NOT confirmed. Unless you run the same command again now, the machine opens SSH again by itself."
+  elif [ "$run_started" = true ]; then
     say ""
     say "The setup continues on the machine. Run the same command again to reconnect."
   fi
@@ -192,7 +226,7 @@ memory_file=$state_dir/$(printf '%s' "$host_key_name" | tr -c 'A-Za-z0-9.-' '_')
 
 remembered() { sed -n "s/^$1=//p" "$memory_file" 2> /dev/null || true; }
 remember() {
-  printf 'admin_user=%s\ntailnet_address=%s\n' "$admin_user" "$1" > "$memory_file"
+  printf 'admin_user=%s\ntailnet_address=%s\nname=%s\naddress=%s\n' "$admin_user" "$1" "$name" "$target_host" > "$memory_file"
 }
 
 readonly LOGIN_WORKED=0 LOGIN_REFUSED=1 LOGIN_UNREACHABLE=2
@@ -221,18 +255,32 @@ try_login() {
   return "$LOGIN_UNREACHABLE"
 }
 
-# try_admin: the ways in as the admin user. Stops at the first refusal, because fail2ban counts those.
-try_admin() {
-  local code port tailnet_address
-  [ -n "$admin_user" ] || return "$LOGIN_UNREACHABLE"
-  tailnet_address=$(remembered tailnet_address)
+# try_ports <host>: as the admin user. On the tailnet, 22 is Tailscale SSH, the only way in after a lockdown with
+# fleet_sshd_mode off.
+try_ports() {
+  local code port
   for port in "$FLEET_SSH_PORT" "$DEFAULT_SSH_PORT"; do
     code=0
-    try_login "$admin_user" "$target_host" "$port" key || code=$?
+    try_login "$admin_user" "$1" "$port" key || code=$?
     [ "$code" -eq "$LOGIN_UNREACHABLE" ] || return "$code"
   done
-  matches "$tailnet_address" '^100\.[0-9.]+$' || return "$LOGIN_UNREACHABLE"
-  try_login "$admin_user" "$tailnet_address" "$FLEET_SSH_PORT" key
+  return "$LOGIN_UNREACHABLE"
+}
+
+# try_admin: the ways in as the admin user. Stops at the first refusal, because fail2ban counts those.
+try_admin() {
+  local code host hosts=$target_host known_address
+  [ -n "$admin_user" ] || return "$LOGIN_UNREACHABLE"
+  # A login over the public address proves nothing about a lockdown.
+  [ "$lockdown" = false ] || hosts=""
+  known_address=$(remembered tailnet_address)
+  if matches "$known_address" "$TAILNET_PATTERN"; then hosts="$hosts $known_address"; fi
+  for host in $hosts; do
+    code=0
+    try_ports "$host" || code=$?
+    [ "$code" -eq "$LOGIN_UNREACHABLE" ] || return "$code"
+  done
+  return "$LOGIN_UNREACHABLE"
 }
 
 known_admin=$(remembered admin_user)
@@ -285,8 +333,11 @@ connect() {
 # After a restart or a dropped connection. Which login works depends on how far the run is: root until the
 # sshd role, the admin user from the user role on. So at most one of the two is refused.
 reconnect() {
-  local waited=0 root_code admin_code
+  local waited=0 root_code admin_code started=$SECONDS
   while [ "$waited" -lt "$RECONNECT_SECONDS" ]; do
+    if [ "$lockdown" = true ] && [ $((SECONDS - started)) -ge $(((undo_minutes + RESTART_MINUTES) * 60)) ]; then
+      lockdown_unconfirmed
+    fi
     admin_code=0 root_code=0
     if [ "$connection_user" = "$admin_user" ]; then
       try_admin && return || admin_code=$?
@@ -296,6 +347,7 @@ reconnect() {
     fi
     if [ "$admin_code" -eq "$LOGIN_REFUSED" ]; then
       cat "$work_dir/error" >&2
+      [ "$lockdown" = false ] || lockdown_unconfirmed
       die "the machine refuses the login. Run the same command again in a moment"
     fi
     sleep "$RECONNECT_PAUSE_SECONDS"
@@ -304,7 +356,6 @@ reconnect() {
   die "the machine did not come back within $((RECONNECT_SECONDS / 60)) minutes. Look at its console"
 }
 
-quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 remote() { # remote <command line>: as the login user. Input is passed on
   ssh "${ssh_options[@]}" -o ControlPath="$control_socket" -p "$connection_port" "$connection_user@$connection_host" "$1"
 }
@@ -494,6 +545,7 @@ follow_run() {
     say "-- Connected as $connection_user"
   done
   run_started=false
+  if [ "$code" -eq "$RUN_FAILED" ] && [ "$lockdown" = true ]; then lockdown_failed; fi
   if [ "$code" -eq "$RUN_FAILED" ]; then
     die "the setup failed. The reason is above and in /var/log/fleet/bootstrap.log on the machine. Fix it, then run the same command again to continue"
   fi
@@ -551,15 +603,165 @@ finish() {
   fi
 
   if [ -n "$tailnet_address" ]; then
-    if try_login "$admin_user" "$tailnet_address" "$FLEET_SSH_PORT" key; then
-      say "Login over Tailscale works: $admin_user@$tailnet_address, port $FLEET_SSH_PORT"
+    if try_ports "$tailnet_address"; then
+      say "Login over Tailscale works: $admin_user@$tailnet_address, port $connection_port"
     else
       say "This workstation could not log in over Tailscale ($tailnet_address). Is it on the same tailnet?"
+      try_admin || return 0
     fi
   fi
 }
 
+say_what_is_next() {
+  local address
+  if [ "$playbook" = central ]; then
+    for address in $(remote "sudo -n tailscale serve status 2> /dev/null | grep -o '^https*://[^ ]*'" < /dev/null); do
+      case "$address" in
+        *:"$FLEET_PORT") say "Fleet:         $address" ;;
+        *:"$PANEL_PORT") say "Dokploy panel: $address" ;;
+      esac
+    done
+  fi
+  if is_marked_locked_down; then
+    say "Public SSH is closed."
+  else
+    say "SSH is still open to the internet. Close it with:"
+    say "  $0 --lockdown$connection_arguments $name"
+  fi
+}
+
+# --- Lockdown
+
+undo_minutes=$DEFAULT_UNDO_MINUTES
+
+# Prints armed, idle, or unknown when the machine does not answer
+read_undo_state() {
+  local status
+  status=$(remote_root "! command -v fleet-rollback > /dev/null || fleet-rollback status" < /dev/null) || { echo unknown; return; }
+  case "$status" in *'"armed":true'*) echo armed ;; *) echo idle ;; esac
+}
+read_last_undo() { remote_root "cat /var/lib/fleet/rollback/last-run.json 2> /dev/null || true" < /dev/null; }
+is_marked_locked_down() { remote_root "grep -qs '\"locked_down\": true' $LOCKDOWN_FACT" < /dev/null; }
+
+lockdown_failed() {
+  if [ "$(read_undo_state)" != idle ]; then
+    die "lockdown failed and is not confirmed. The reason is above. The machine undoes the change by itself. This shows when: sudo fleet-rollback status"
+  fi
+  die "lockdown did not happen. The reason is above. SSH and the firewall are as they were before"
+}
+
+lockdown_unconfirmed() {
+  run_started=false
+  say ""
+  say "This workstation could not log in over Tailscale ($tailnet_address), so nothing was confirmed."
+  say "The machine undoes the change by itself $undo_minutes minutes after it was made, or after its restart. Then log in as before:"
+  say "  ssh -p $FLEET_SSH_PORT $admin_user@$target_host"
+  if is_port_open "$target_host" "$FLEET_SSH_PORT"; then say "It answers there again now."; fi
+  die "lockdown is not confirmed"
+}
+
+# prove_tailnet_login <port>: a new login, never the shared connection from before
+prove_tailnet_login() {
+  try_login "$admin_user" "$tailnet_address" "$1" key && remote "sudo -n true" < /dev/null
+}
+
+confirm_lockdown() {
+  local code=0 attempt=1 port open_ports="" undo_state
+  step "Logging in again over Tailscale"
+  run_started=true
+  until prove_tailnet_login "$proof_port"; do
+    [ "$attempt" -lt "$PROOF_ATTEMPTS" ] || lockdown_unconfirmed
+    attempt=$((attempt + 1))
+    sleep "$RECONNECT_PAUSE_SECONDS"
+  done
+  say "A new login as $admin_user on port $proof_port works, with sudo"
+
+  undo_state=$(read_undo_state)
+  if [ "$undo_state" = unknown ]; then lockdown_unconfirmed; fi
+  if [ "$undo_state" = armed ]; then
+    remote_root "fleet-rollback confirm lockdown" < /dev/null || code=$?
+    run_started=false
+    if [ "$code" -eq "$NOT_ARMED" ]; then die "too late: the machine has already undone the lockdown. Run the same command again"; fi
+    [ "$code" -eq 0 ] || die "could not confirm the lockdown (exit code $code). Run the same command again: it shows whether it was undone"
+  elif [ "$(read_last_undo)" = "$last_undo" ] && is_marked_locked_down; then
+    run_started=false
+    say "Nothing had to change. The machine was locked down already"
+  else
+    run_started=false
+    die "the machine has already undone the lockdown. Run the same command again"
+  fi
+
+  if [ "$target_host" = "$tailnet_address" ]; then return; fi
+  if [ "$(saved_answer fleet_hosting)" = home ] && [ -n "$(saved_answer fleet_home_network)" ]; then
+    say "SSH stays open to the home network, as set in $ANSWERS_FILE"
+    return
+  fi
+  if ! matches "$target_host" "$ADDRESS_PATTERN"; then
+    say "$target_host is a name, so whether its public address is closed was not checked from here"
+    return
+  fi
+  for port in "$DEFAULT_SSH_PORT" "$FLEET_SSH_PORT"; do
+    if is_port_open "$target_host" "$port"; then open_ports="$open_ports $port"; fi
+  done
+  [ -z "$open_ports" ] || die "the lockdown is confirmed, but these ports still answer on the public address:$open_ports"
+  say "Ports $DEFAULT_SSH_PORT and $FLEET_SSH_PORT do not answer on $target_host"
+}
+
+lock_down() {
+  local machine_state attempt mode saved_minutes
+  warn_about_uncommitted_changes
+  [ -n "$admin_user" ] || admin_user=$known_admin
+  tailnet_address=$(remembered tailnet_address)
+  if [ -z "$admin_user" ] || ! matches "$tailnet_address" "$TAILNET_PATTERN"; then
+    die "this workstation does not know the Tailscale address of $target_host, and lockdown is never done over the public address. Run install.sh for the machine once without --lockdown"
+  fi
+
+  step "Checking the way in over Tailscale"
+  if ! try_admin; then
+    cat "$work_dir/error" >&2
+    die "cannot log in as $admin_user over Tailscale ($tailnet_address). Nothing was changed. Is this workstation on the tailnet, and is Tailscale running on the machine?"
+  fi
+  machine_state=$(read_machine_state)
+  case "$machine_state" in
+    configured | pending-lockdown*) ;;
+    new) die "this machine was not set up by install.sh" ;;
+    *) die "a setup is still running on this machine. Run install.sh for it without --lockdown to follow it" ;;
+  esac
+  mode=$(saved_answer fleet_sshd_mode)
+  proof_port=$FLEET_SSH_PORT
+  # Every way to write "off" without quotes that YAML reads as false.
+  if matches "$mode" '^([Oo]ff|OFF|[Ff]alse|FALSE|[Nn]o|NO)$'; then proof_port=$DEFAULT_SSH_PORT; fi
+  saved_minutes=$(saved_answer fleet_rollback_minutes)
+  if matches "$saved_minutes" '^[0-9]+$'; then undo_minutes=$saved_minutes; fi
+  for attempt in first second; do
+    prove_tailnet_login "$proof_port" || {
+      cat "$work_dir/error" >&2
+      die "the $attempt test login over Tailscale on port $proof_port failed. Nothing was changed"
+    }
+    say "The $attempt new login as $admin_user on port $proof_port works, with sudo"
+  done
+
+  last_undo=$(read_last_undo)
+  if [ "$machine_state" = configured ]; then
+    copy_bootstrap
+    step "Closing public SSH. The machine undoes this by itself if the login afterwards fails"
+    remote_root "bash $REMOTE_SCRIPTS/start.sh lockdown false" < /dev/null
+  else
+    step "A lockdown is already running here. Reconnecting to it"
+    remote_root "bash $REMOTE_SCRIPTS/start.sh resume" < /dev/null
+  fi
+  follow_run
+  confirm_lockdown
+  step "Done. Log in with: ssh -p $proof_port $admin_user@$tailnet_address"
+}
+
 # --- Main
+
+# Prints new, configured, or pending-<kind of run>
+read_machine_state() {
+  remote_root "if [ -e $PENDING_FILE ]; then echo pending-\$(cat $PENDING_FILE); elif [ -e $ANSWERS_FILE ]; then echo configured; else echo new; fi" < /dev/null
+}
+saved_answer() { remote_root "sed -n 's/^$1: *//p' $ANSWERS_FILE" < /dev/null | sed 's/ *#.*//' | tr -d "\"' "; }
 
 main() {
   local machine_state saved_admin
@@ -572,7 +774,11 @@ main() {
     remote "$sudo true" < /dev/null || die "$connection_user needs sudo without a password. Use root instead"
   fi
 
-  machine_state=$(remote_root "if [ -e $PENDING_FILE ]; then echo pending; elif [ -e $ANSWERS_FILE ]; then echo configured; else echo new; fi" < /dev/null)
+  machine_state=$(read_machine_state)
+  case "$machine_state" in
+    pending-lockdown*) die "a lockdown is running on this machine. Follow it with --lockdown, or try again in a few minutes" ;;
+    pending-*) machine_state=pending ;;
+  esac
   if [ "$machine_state" = pending ]; then
     step "A setup is already running here. Reconnecting to it"
   else
@@ -589,9 +795,10 @@ main() {
     fi
   fi
 
-  saved_admin=$(remote_root "sed -n 's/^fleet_admin_user: *//p' $ANSWERS_FILE" < /dev/null | tr -d "\"' ")
+  saved_admin=$(saved_answer fleet_admin_user)
   matches "$saved_admin" "$USER_PATTERN" || die "fleet_admin_user is missing in $ANSWERS_FILE on the machine"
   admin_user=$saved_admin
+  name=$(saved_answer fleet_name)
   remember "$(remembered tailnet_address)"
 
   if [ "$machine_state" = pending ]; then
@@ -604,7 +811,8 @@ main() {
   follow_run
   finish
   step "Done"
+  say_what_is_next
 }
 
 # On one line and in a function, so that a git pull during a long run cannot change what bash still has to read.
-main; exit
+if [ "$lockdown" = true ]; then lock_down; else main; fi; exit
