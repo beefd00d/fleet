@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Prints one line for each firewall that is not UFW, Docker's, Tailscale's or fail2ban's. Changes nothing.
+set -uo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
+
+for service in firewalld nftables netfilter-persistent shorewall ferm; do
+  if systemctl is-active --quiet "$service" || systemctl is-enabled --quiet "$service" 2>/dev/null; then
+    echo "The service $service is on"
+  fi
+done
+
+if command -v nft >/dev/null; then
+  # iptables-nft keeps its rules in tables with these fixed names, so those are examined further down.
+  nft list tables | sed 's/^table //' |
+    grep -vxE '(ip|ip6) (filter|nat|mangle|raw|security)|(ip|ip6) docker-bridges|inet f2b-table' |
+    sed 's/^/nftables table: /'
+fi
+
+known='-j (ufw6?-|ts-|DOCKER|f2b-)'
+# Docker versions before 28 kept their own rules directly in FORWARD.
+docker_forward='^-A FORWARD (-i|-o) (docker0|docker_gwbridge|br-[0-9a-f]{12}) '
+for program in iptables ip6tables; do
+  command -v "$program" >/dev/null || continue
+  "$program" -S | grep -E '^-A (INPUT|FORWARD|OUTPUT) ' | grep -vE -- "$known" | grep -vE -- "$docker_forward" |
+    sed "s/^/$program rule: /"
+  "$program" -S DOCKER-USER 2>/dev/null | grep '^-A' |
+    grep -vE -- '--comment fleet|^-A DOCKER-USER -j RETURN$' | sed "s/^/$program rule: /"
+done
+exit 0

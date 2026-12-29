@@ -1,0 +1,7 @@
+# Keeps "apt upgrade" on the versions Fleet has tested. Never downgrades a newer one.
+{% for package, version in fleet_docker_versions.items() %}
+Package: {{ package }}
+Pin: version {{ version }}~*
+Pin-Priority: 990
+
+{% endfor %}

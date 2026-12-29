@@ -1,0 +1,4 @@
+# Keeps "apt upgrade" on the version Fleet has tested. Never downgrades a newer one.
+Package: tailscale
+Pin: version {{ fleet_tailscale_version }}
+Pin-Priority: 990

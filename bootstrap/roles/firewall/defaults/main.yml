@@ -1,0 +1,4 @@
+---
+# Set to true by a caller that needs the undo to stay armed, such as the lockdown role. The caller must then
+# prove access itself and run "fleet-rollback confirm".
+fleet_firewall_leave_undo_armed: false # noqa: var-naming[no-role-prefix]

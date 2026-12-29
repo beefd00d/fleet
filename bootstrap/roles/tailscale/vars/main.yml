@@ -1,0 +1,4 @@
+---
+tailscale_up_command: >-
+  {{ ['tailscale', 'up', '--hostname=' ~ fleet_name, '--ssh=' ~ (fleet_tailscale_ssh | bool | lower)]
+     + (['--advertise-tags=' ~ (fleet_tailscale_tags | join(','))] if fleet_tailscale_tags | length > 0 else []) }}

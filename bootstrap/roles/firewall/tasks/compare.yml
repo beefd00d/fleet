@@ -1,0 +1,63 @@
+---
+- name: Read the existing rules
+  ansible.builtin.command: ufw show added
+  register: firewall_added
+  changed_when: false
+
+- name: Read the state of UFW
+  ansible.builtin.command: ufw status verbose
+  register: firewall_status
+  changed_when: false
+
+- name: Read whether UFW starts at boot # noqa: command-instead-of-module
+  ansible.builtin.command: systemctl is-enabled ufw.service
+  register: firewall_boot
+  changed_when: false
+  failed_when: false
+
+- name: Read the state of the undo tool
+  ansible.builtin.command: fleet-rollback status
+  register: firewall_undo
+  changed_when: false
+
+- name: Read the settings files
+  ansible.builtin.include_tasks:
+    file: files.yml
+    apply:
+      check_mode: true
+
+- name: Read the Docker rules in use
+  ansible.builtin.command: "{{ item }} -S DOCKER-USER"
+  loop: [iptables, ip6tables]
+  register: firewall_docker_live
+  changed_when: false
+  failed_when: false
+
+# A rule the owner added by hand is never claimed or replaced, even when Fleet wants the same one.
+- name: Work out which rules to add and remove
+  ansible.builtin.set_fact:
+    firewall_missing: >-
+      {{ firewall_rules | rejectattr('shown', 'in', firewall_existing) | list }}
+    firewall_stale: >-
+      {{ firewall_added.stdout_lines | select('search', "^ufw .* comment 'fleet'$")
+         | map('regex_replace', "^ufw (.*) comment 'fleet'$", '\1')
+         | reject('in', firewall_rules | map(attribute='shown') | map('regex_replace', '^', 'allow ') | list) | list }}
+  vars:
+    firewall_existing: >-
+      {{ firewall_added.stdout_lines | select('match', '^ufw (allow|deny|reject|limit) ')
+         | reject('match', "^ufw (deny|reject|limit) .* comment 'fleet'$")
+         | map('regex_replace', "^ufw (allow|deny|reject|limit) (.*?)( comment '.*')?$", '\2') | list }}
+
+- name: Decide whether anything must change
+  ansible.builtin.set_fact:
+    firewall_needs_change: >-
+      {{ firewall_missing | length > 0
+         or firewall_stale | length > 0
+         or 'Status: active' not in firewall_status.stdout_lines
+         or 'Logging: on (low)' not in firewall_status.stdout_lines
+         or firewall_status.stdout is not search('Default: deny \(incoming\), allow \(outgoing\)')
+         or firewall_boot.stdout != 'enabled'
+         or firewall_ipv6 is changed
+         or firewall_docker_files is changed
+         or firewall_docker_live.results | map(attribute='stdout') | reject('search', 'DNAT .*fleet.* -j DROP') | length > 0
+         or (firewall_undo.stdout | from_json).armed }}

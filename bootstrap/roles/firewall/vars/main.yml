@@ -1,0 +1,30 @@
+---
+# Rules are written twice: "shown" is how "ufw show added" prints the rule after "ufw allow", and the rest are
+# the arguments that create it. The first is how the role recognizes rules that exist already.
+firewall_rules_tailnet:
+  - { shown: "in on tailscale0", interface: tailscale0, direction: in }
+
+firewall_rules_public_ssh:
+  - { shown: "22/tcp", port: "22", proto: tcp }
+  - { shown: "{{ fleet_ssh_port }}/tcp", port: "{{ fleet_ssh_port }}", proto: tcp }
+
+firewall_rules_web:
+  - { shown: "80/tcp", port: "80", proto: tcp }
+  - { shown: "443/tcp", port: "443", proto: tcp }
+  - { shown: "443/udp", port: "443", proto: udp }
+
+firewall_rules_home_ssh:
+  - { shown: "from {{ fleet_home_network }} to any port 22 proto tcp", from: "{{ fleet_home_network }}", port: "22", proto: tcp }
+  - shown: "from {{ fleet_home_network }} to any port {{ fleet_ssh_port }} proto tcp"
+    from: "{{ fleet_home_network }}"
+    port: "{{ fleet_ssh_port }}"
+    proto: tcp
+
+firewall_is_web: "{{ fleet_roles | intersect(['app', 'prx']) | length > 0 }}"
+firewall_allows_home_ssh: "{{ fleet_hosting == 'home' and fleet_home_network | length > 0 }}"
+
+firewall_rules: >-
+  {{ firewall_rules_tailnet
+     + ([] if fleet_locked_down | bool else firewall_rules_public_ssh)
+     + (firewall_rules_web if firewall_is_web else [])
+     + (firewall_rules_home_ssh if firewall_allows_home_ssh else []) }}

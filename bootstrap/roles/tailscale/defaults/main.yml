@@ -1,0 +1,4 @@
+---
+fleet_tailscale_version: "1.106.6" # noqa: var-naming[no-role-prefix]
+# How long to wait for the owner to open the sign-in link
+fleet_tailscale_sign_in_minutes: 15 # noqa: var-naming[no-role-prefix]
