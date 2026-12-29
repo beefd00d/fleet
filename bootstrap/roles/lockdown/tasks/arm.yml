@@ -17,3 +17,8 @@
       mv "$kept.partial" "$kept"
   changed_when: true
   when: not lockdown_facts.recovery.lockdown.value.locked_down
+
+- name: Read which state was saved
+  ansible.builtin.command: fleet-rollback status
+  register: lockdown_armed
+  changed_when: false

@@ -558,6 +558,8 @@ These facts come from running `fleet-audit` itself, so there is one place that r
 ### If something goes wrong
 
 - **The role fails halfway:** it runs the undo at once.
+- **Someone runs `fleet-restore-ssh` while the role works:** the role notices at its end that its undo is gone, and goes back
+  to the kept copy. Before this check, public SSH ended closed with no mark and no undo.
 - **The timer cannot be started again:** `fleet-rollback arm` undoes the change at once and exits with 1.
 - **Nobody confirms:** the timer runs the undo. It waits 15 minutes while the role works, because the `sshd` role alone
   may wait 10 minutes for another program that uses apt, and an undo in the middle would leave the later steps without
