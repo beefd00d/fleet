@@ -65,6 +65,26 @@
   loop: "{{ sshd_socket_exists | ternary(['ssh.socket', 'ssh.service'], ['ssh.service']) }}"
   when: sshd_turned_off
 
+# The service makes this folder and takes it away. Without it even "sshd -T" fails, so this role could never run again.
+- name: Keep the folder that sshd needs to check its settings
+  when: sshd_turned_off
+  block:
+    - name: Make it at every start of the machine
+      ansible.builtin.copy:
+        content: "d /run/sshd 0755 root root -\n"
+        dest: /etc/tmpfiles.d/fleet-sshd.conf
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Make it now
+      ansible.builtin.file:
+        path: /run/sshd
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
 # Only has work after fleet_sshd_mode was off.
 - name: Turn the SSH server on
   ansible.builtin.systemd_service:

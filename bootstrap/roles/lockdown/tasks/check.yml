@@ -78,8 +78,9 @@
            else 'fleet_rollback_minutes must be at least ' ~ lockdown_minimum_undo_minutes ~ ' for lockdown' }}
       - >-
         {{ '' if lockdown_foreign_ssh_rules | default('', true) | trim | length == 0
-           else 'These UFW rules let the internet reach SSH and are not from Fleet, so Fleet does not remove them. Delete them with sudo ufw delete: '
-                ~ (lockdown_foreign_ssh_rules | default('', true) | trim).splitlines() | join(', ') }}
+           else 'These UFW rules let the internet reach SSH. They are not from Fleet, so Fleet does not remove them: '
+                ~ (lockdown_foreign_ssh_rules | default('', true) | trim).splitlines() | unique | join(', ')
+                ~ '. Find their numbers with sudo ufw status numbered and delete them with sudo ufw delete <number>' }}
       - >-
         {{ '' if ansible_connection | default('ssh') == 'local'
               or (lockdown_connection.stdout.split(' ') + ['', '', ''])[2] in lockdown_tailscale.addresses.values()

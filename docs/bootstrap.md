@@ -196,6 +196,8 @@ The admin user, SSH keys, passwordless sudo and a console password.
 - **Only the lockdown role may turn the server off.** On a machine that is locked down already, a normal run with
   `fleet_sshd_mode: off` stops with an error. Otherwise it would close one of the two ways in without proof that the
   other works. Back to `tailnet` works in a normal run.
+- With the server off, `/etc/tmpfiles.d/fleet-sshd.conf` keeps `/run/sshd`. The service normally makes that folder, and
+  without it `sshd -T` fails. Then this role could not run again, not even to turn SSH back on.
 - `fleet_sshd_mode: off` without quotes is `false` in YAML. The roles and the installer accept both.
 - `AllowStreamLocalForwarding` must stay on, which is sshd's default. Dokploy forwards a socket over SSH to monitor
   remote servers, and that stops working without it. The role does not set it, but fails if another file turns it off.
