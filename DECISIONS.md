@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.9.0 |
+| Version | 0.10.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 13:13 CST |
+| Last modified | 2026-12-29 15:15 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -47,3 +47,14 @@ Choices made where the spec left room, with the reason. Newest last.
 | 35 | ARM machines and macOS are not supported and not tested | Owner's decision. The installer refuses other architectures than x86-64. It still avoids bash features newer than 3.2, but nothing checks that on a Mac |
 | 36 | Owner confirmed: Dokploy is not updated by the role until backups exist (19), `master` and tag protection wait for Phase 1, Tailscale's own automatic updates are left alone (30) | Owner's answers on 2026-12-29 |
 | 37 | Tailscale policy: servers reach each other and Pulse, the central machine reaches servers, and servers reach nothing else on the central machine. The central machine carries `tag:fleet` only, never `tag:server` | Owner's choice. With both tags the server-to-server rule would open the central machine to every server. Log servers are ordinary servers, so log delivery needs no extra rule |
+| 38 | `fleet-rollback confirm lockdown` writes the lockdown fact before it cancels the undo, and the fact is one of the paths the undo restores. A machine counts as locked down when the setting or the fact says so (`fleet_is_locked_down`) | State and settings cannot disagree, and a settings file cannot reopen SSH |
+| 39 | The undo waits 15 minutes while lockdown applies, then `fleet_rollback_minutes` (at least 5). A restart begins the wait again. An undo that is already armed makes lockdown refuse | The `sshd` role can wait 10 minutes for apt. Two changes must not share one undo |
+| 40 | The proof for lockdown is two new logins before and one after: on 5822 over the tailnet, or Tailscale SSH on 22 when `fleet_sshd_mode` is off. Only `install.sh --lockdown` or the person who ran the role confirms | A login over the public address or a reused connection proves nothing |
+| 41 | `fleet-restore-ssh` goes back to the state before the first lockdown | A later lockdown run on a locked machine must not replace the copy with a closed state |
+| 42 | Only lockdown may turn the SSH server off, and off means masked | An ordinary run would close a way in without proof. cloud-init on Ubuntu 26.04 starts a disabled service |
+| 43 | Lockdown refuses when the machine's Tailscale key expires within 90 days, and when any UFW rule that is not Fleet's lets the internet reach SSH. At home, rules for private source addresses are allowed | An expired key cuts off the only way in. Fleet never removes an owner's rule, and with it the machine would not be closed |
+| 44 | A machine keeps the playbook of its first run (`/var/lib/fleet/bootstrap/playbook`) unless `--central` is given | A second run without `--machine-only` started the central playbook |
+| 45 | The firewall role owns `/etc/ufw/before.init` and `after.init`: a guard in the `mangle` table covers the moment in which `ufw reload` has no rules | Measured: every port open for 0.6 to 1.1 seconds, and a connection made then stays |
+| 46 | Containers may not reach port 22 through `tailscale0`. A worker of Fleet in a container gets its own exception in Phase 3 | Tailscale SSH trusts the machine, so a container on the central machine was root on every server |
+| 47 | Docker is restarted inside its role when its settings file is newer than its start, not by a handler | The handler restarted Dokploy and Fleet after their checks, and never ran when the run was cut off |
+| 48 | Shared settings in a workstation inventory are attached to each host | `group_vars/all.yml` next to the playbook wins over every group in an inventory file |

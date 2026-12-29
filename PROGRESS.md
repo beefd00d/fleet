@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.4.0 |
+| Version | 0.5.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 13:13 CST |
+| Last modified | 2026-12-29 15:15 CST |
 
 ## Standing rules for everyone working on this
 
@@ -44,18 +44,17 @@
 | `tailscale`, `firewall`, `docker`, undo tool | Merged. Tested by its author on all three systems: join with a key and with a link, second run with no change, ports closed from outside on IPv4 and IPv6 (also Swarm and a second interface), same after reload and restart, undo with and without a restart in the middle, restore with no network. Not yet tested together with the other roles |
 | `dokploy_panel`, `dokploy_remote`, `fleet_app` placeholder | Merged. Tested by its author on Ubuntu 24.04 only, with a hand-made firewall. Not yet run with the real `firewall` and `docker` roles |
 | `audit` | Merged. Tested by its author on all three systems. 41 unit tests |
-| `lockdown`, `install.sh --lockdown` | In progress |
+| `lockdown`, `install.sh --lockdown`, `fleet-restore-ssh` | Merged. Tested by its author on all three systems: public SSH closed on IPv4 and IPv6, Tailscale SSH works, repeat runs change nothing, restore with no network, `fleet_sshd_mode: off`. Failure cases (Tailscale down, Tailscale off at boot, killed installer, failure while applying) all undid themselves, but ran on earlier commits |
 | Second agent breaking the installer and the SSH roles | Done and merged. 12 starting states that locked everyone out now stop with an error and root still working. Fresh install and unchanged second run pass on all three systems. Open items are in `KNOWN_ISSUES.md` |
-| Full run of the installer for the central machine by a separate tester, who tries to break the firewall and sign-in | In progress |
-| Separate tester tries to break lockdown | Next, after `lockdown` is merged |
-| Installer accepts a first login whose sudo asks for a password | Next, after `lockdown` is merged |
+| Full run of the installer for the central machine by a separate tester, who tries to break the firewall and sign-in | Done and merged. Passes on all three systems, also with another SSH port and a first login that is not root together, from a workstation with Ansible, and over HTTPS with a real certificate. Found and fixed: `ufw reload` opened every port for about a second, a container on the central machine was root on every server, a rule put before Fleet's Docker rules went unnoticed, the inventory example did not work, Docker restarted at the end of the run |
+| Separate tester tries to break lockdown, and the firewall fixes together with it | In progress |
+| Installer accepts a first login whose sudo asks for a password | In progress |
 
 Open points:
 
-- After lockdown, a playbook run that leaves `fleet_locked_down` at its default would reopen port 22. The lockdown role must save its state on the machine, and `sshd` and `firewall` must read it.
 - `--build` cannot work from a copy of `bootstrap/` alone, because the app's source is elsewhere. To be decided in Phase 1.
-- Another SSH port (`-p`) and a first login that is not root each passed alone. Still to run together in the full test.
-- Tailnet certificates are now on. The identity header test and the published addresses must be repeated over HTTPS.
+- The identity header test over HTTPS passed for the machine's own tailnet name. For a Tailscale Service it ran over HTTP only.
+- Left for the end of Phase 0: reinstall a machine from nothing with the final commit, and the documentation test by a fresh agent.
 
 ## Next
 

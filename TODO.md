@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.1.0 |
+| Version | 0.2.0 |
 | Created | 2026-12-29 12:58 CST |
-| Last modified | 2026-12-29 12:58 CST |
+| Last modified | 2026-12-29 15:15 CST |
 
 Two lists that only the owner can clear. Whoever works on Fleet adds to them and removes an entry once the owner
 has dealt with it. Decisions already made are in `DECISIONS.md`.
@@ -21,5 +21,4 @@ Work continues with the stated choice until the owner says otherwise.
 
 | # | Added | Question | Choice in use until answered |
 |---|---|---|---|
-
-None open.
+| 1 | 2026-12-29 | The Tailscale policy lets `tag:fleet` log in to servers as root with no key. Any local user on the central machine, or a container with `--network host`, gets that too. Keep it, or limit the rule to a user without sudo (Fleet's own jobs would then need another way to become root)? | Kept as it is. Containers on Docker networks are blocked from port 22 on the tailnet. Only the admin user has an account on the central machine |
