@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.2.0 |
+| Version | 0.3.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 07:20 CST |
+| Last modified | 2026-12-29 07:48 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -166,3 +166,102 @@ The admin user, SSH keys, passwordless sudo and a console password.
 - `AllowStreamLocalForwarding` must stay on, which is sshd's default. Dokploy forwards a socket over SSH to monitor
   remote servers, and that stops working without it. The role does not set it, but fails if another file turns it off.
 - `fail2ban` also ignores the tailnet's IPv6 range.
+
+## Role: audit
+
+Installs [`/usr/local/sbin/fleet-audit`](../bootstrap/roles/audit/files/fleet-audit), one Python file that uses only
+the standard library. It prints facts as JSON and judges nothing: what is expected, and how bad a difference is, is
+Fleet's job. It must run as root, because half of the answers would silently be missing otherwise.
+
+Exit code 0 means that the audit ran, whatever it found. 2 is a wrong option or a user other than root, and anything
+else a failure of the script itself. `--section <name>` runs one area, for the hourly SSH and firewall check.
+
+### JSON layout
+
+```
+{"schema_version": 1, "script_version": "...", "generated_at": "...Z", "duration_milliseconds": 257,
+ "sections": {"<section>": {"<check>": <result>}}}
+```
+
+Every result has a `status`:
+
+| Status | Also has | Meaning |
+|---|---|---|
+| `known` | `value` | The whole answer. It says nothing about whether the answer is good |
+| `partial` | `value`, `problems` | Part of it could not be read. Never treat what is missing as absent |
+| `unknown` | `reason`, sometimes `detail` | `not installed`, `not running`, `timed out`, `command failed`, `unreadable` or `unexpected output` |
+
+New sections and checks can be added freely. Raise `SCHEMA_VERSION` when an existing value changes its meaning or
+place, and `SCRIPT_VERSION` on every change.
+
+### What each section reads
+
+| Section | From |
+|---|---|
+| `system` | Running and configured hostname |
+| `network` | `ip`. Scopes: `public`, `private`, `tailnet`, and `reserved` for documentation and test ranges. Loopback, link-local, Docker and temporary addresses are left out |
+| `ssh` | `sshd -T`, `Match` blocks, units, sockets, and the keys of **every** user, also those who cannot log in |
+| `firewall` | UFW's files, the rules loaded in the kernel, the Docker rules in both, and other firewalls |
+| `exposure` | `ss`, and Docker's socket for the ports of containers and Swarm services |
+| `accounts` | `/etc/passwd`, `/etc/shadow` (only whether a password is set), `/etc/group`, sudoers files |
+| `tailscale` | `tailscale status`, and one value of `tailscale debug prefs` |
+| `services` | systemd, apt's settings, the clock, where the journal is. Pulse agent, vlagent and journal upload are `not installed` until their roles exist, under unit names that those roles must keep or change here |
+| `recovery` | Checksum, owner and mode of `fleet-restore-ssh` and `fleet-rollback` |
+
+How to read some of them:
+
+- `scope: any` with address `*` is IPv4 and IPv6 together. `0.0.0.0` and `::` are one family each.
+- `lan` from the spec is reported as `private`. Only Fleet knows whether a machine is at home.
+- `100.64.0.0/10` counts as `tailnet` only on `tailscale0`, because providers use that range too.
+- `ufw_loaded` is what the kernel does now, `ufw_settings` and `ufw_rules` are what UFW would load. Compare both.
+- `other_files_sha256` covers the UFW files that hold rules without a comment, such as `before.rules`.
+- `docker_rules.used_by_docker` is `false` until Docker has started once.
+- `key_expires_at: null` is a Tailscale key that never expires.
+- tailscaled listens on two random ports of the tailnet addresses, which change when it restarts.
+- `unit` for a listening program is `container <name>` or `login session` where the real unit has a number that
+  changes. The `user` of a program in a container is a number, because the names inside are different.
+
+### Why it is made this way
+
+- **It never runs `ufw`.** Even `ufw status` opens UFW's lock file for writing and waits for it. The rules come from the
+  `### tuple ###` lines in `user.rules`, where `ufw status` gets them as well. This also shows them while UFW is off.
+- **UFW is active only if its `ufw-user-input` chain exists.** After `ufw disable` the first jumps stay in `INPUT`. The
+  first version looked only at those, and reported a stopped firewall as active.
+- **`iptables-save`, not `iptables -S`,** which can create the tables it is asked about.
+- **Docker is asked only while it runs.** Connecting to its socket would start a stopped Docker.
+- **`sshd -T` leaves out `Match` blocks,** so one could turn passwords on for a single user unseen. They are listed
+  separately.
+- **Accounts come from the files,** because asking the system could reach a directory server. If
+  `/etc/nsswitch.conf` names other sources, the result is `partial`.
+- **Command lines of programs are not reported at all.** A secret in the middle of one cannot be told from an
+  ordinary word. Program, path and unit identify it well enough.
+- `hide_secrets` guesses. It runs over text that people write: sudo rules, key options and comments, UFW comments,
+  `Match` settings and error messages. A password that looks like an ordinary word, in a place no pattern knows, stays
+  visible.
+- Lines in `authorized_keys` that are not keys are reported by number only. Someone may have pasted a private key.
+- `sshd -T` sorts its own listening addresses with a UDP `connect` to `0.0.0.0` and `::`. It shows in `strace`, but
+  sends nothing.
+
+### What it cannot see
+
+- Whether a port answers from outside. Provider firewalls and routers are invisible from inside.
+- Programs that listen inside a container or another network namespace, unless Docker publishes the port. Podman.
+- Tailscale Serve and Funnel settings, and ports that Tailscale answers by itself, such as Tailscale SSH on 22.
+- Rights that come from elsewhere: polkit, setuid programs, cron jobs.
+- Anything that a program with root rights hides on purpose. A changed `fleet-audit` can say what it wants.
+
+### On the central machine
+
+Fleet does not log in to its own machine, so `fleet-audit.timer` runs the audit 2 minutes after a start and then every
+hour, and [`fleet-audit.service`](../bootstrap/roles/audit/templates/fleet-audit.service.j2) saves it as
+`/var/lib/fleet/audit/latest.json`. Other machines get only the script.
+
+- The role does this when the play contains the `fleet_app` role (`audit_saves_result`), so also with `--tags audit`.
+- Only root and the group `fleet-audit` can read it. A container needs the **number** of that group
+  (`getent group fleet-audit`), and must mount the folder, not the file: each run replaces the file with a new one, and
+  a mounted file would stay the old one forever.
+- `/var/lib/fleet` becomes 0711, because the installer creates it for root alone. Everything else in it must keep its
+  own 0700.
+- After a failure the old file stays. Look at `generated_at`, and treat an old one as `unknown`.
+- The service can write only to that folder (`ProtectSystem=strict`).
+- systemd refuses more than 5 starts in 10 seconds. That matters only in tests.

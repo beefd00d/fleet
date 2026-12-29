@@ -31,6 +31,8 @@ COMMAND_TIMEOUT_SECONDS = 10
 MAXIMUM_FILE_BYTES = 1024 * 1024
 MAXIMUM_INCLUDE_DEPTH = 16
 MAXIMUM_DETAIL_LENGTH = 300
+# The patterns that find secrets get slow on long text, and any user can write a long key comment.
+MAXIMUM_TEXT_LENGTH = 1000
 COMMAND_ENVIRONMENT = {
     "PATH": "/usr/sbin:/usr/bin:/sbin:/bin",
     "LC_ALL": "C.UTF-8",
@@ -46,6 +48,7 @@ UNREADABLE = "unreadable"
 UNEXPECTED_OUTPUT = "unexpected output"
 
 HIDDEN = "[hidden]"
+CUT = " [cut]"
 
 TAILNET_INTERFACE = "tailscale0"
 TAILNET_IPV4 = ipaddress.ip_network("100.64.0.0/10")
@@ -76,13 +79,19 @@ LOCAL_ACCOUNT_SOURCES = {"files", "compat", "systemd"}
 OTHER_FIREWALL_SERVICES = ["firewalld", "nftables", "netfilter-persistent", "shorewall", "ferm"]
 # iptables-nft keeps its rules in tables with these fixed names. Those rules are examined one by one instead.
 KNOWN_NFTABLES_TABLES = re.compile(r"^((ip|ip6) (filter|nat|mangle|raw|security)|(ip|ip6) docker-bridges|inet f2b-table)$")
-KNOWN_FIREWALL_RULE = re.compile(
-    r" -j (ufw6?-|ts-|DOCKER|f2b-)"
-    r"|^-A FORWARD (-i|-o) (docker0|docker_gwbridge|br-[0-9a-f]{12}) "
-    r"|^-A DOCKER-USER .*--comment \"?fleet\"?( |$)"
-    r"|^-A DOCKER-USER -j RETURN$"
-)
-EXAMINED_CHAINS = ("INPUT", "FORWARD", "OUTPUT", "DOCKER-USER")
+BUILT_IN_CHAINS = {"PREROUTING", "INPUT", "FORWARD", "OUTPUT", "POSTROUTING"}
+KNOWN_TARGET = re.compile(r"^(ufw6?-|ts-|DOCKER|f2b-)")
+DOCKER_NETWORK = r"(docker0|docker_gwbridge|br-[0-9a-f]{12})"
+# Rules that Docker and Tailscale write into the built-in chains themselves.
+KNOWN_RULES = {
+    "filter": re.compile(
+        rf"^-A FORWARD (-i {DOCKER_NETWORK} (! )?-o {DOCKER_NETWORK} -j (ACCEPT|DROP)"
+        rf"|-o {DOCKER_NETWORK} -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT)$"
+    ),
+    "nat": re.compile(rf"^-A POSTROUTING (-s \S+ ! )?-o {DOCKER_NETWORK} (-m addrtype --src-type LOCAL )?-j MASQUERADE$"),
+    "raw": re.compile(r"^-A PREROUTING -d \S+ ! -i \S+ (-p \S+ -m \S+ --dport \d+ )?-j DROP$"),
+    "mangle": re.compile(r"^-A (PREROUTING|OUTPUT) .*-j CONNMARK --(save|restore)-mark --nfmask 0xff0000 --ctmask 0xff0000$"),
+}
 UFW_POLICIES = {"DROP": "deny", "ACCEPT": "allow", "REJECT": "reject"}
 UFW_RULE_FILES = [
     "before.init", "before.rules", "before6.rules", "after.init", "after.rules", "after6.rules",
@@ -116,19 +125,20 @@ class Partial:
 SENSITIVE_NAME = (
     r"(?:pass|pwd|secret|token|credential|authorization|api[_-]?key|access[_-]?key|private[_-]?key|auth[_-]?key)"
 )
-VALUE = r"(?:\"[^\"]*\"?|'[^']*'?|[^\s,;&]+)"
+# sudoers writes a backslash before signs such as "=", ":" and ",".
+VALUE = r"(?:\"[^\"]*\"?|'[^']*'?|(?:\\.|[^\s,;&\\])+)"
 SECRET_PATTERNS = [
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*", re.DOTALL), HIDDEN),
+    (re.compile(r"(\bauthorization\\?\s*[:=]).*", re.IGNORECASE), r"\1 " + HIDDEN),
     (re.compile(r"\b(Bearer|Basic)\s+[^\s\"']+", re.IGNORECASE), r"\1 " + HIDDEN),
-    # sudoers writes http\://
     (re.compile(r"(\w+\\?://)[^/\s]+@"), r"\1" + HIDDEN + "@"),
     # --password value, --password=value
-    (re.compile(r"((?<!\S)--?[\w.-]*" + SENSITIVE_NAME + r"[\w.-]*(?:\s+|=))" + VALUE, re.IGNORECASE), r"\1" + HIDDEN),
-    # PASSWORD=value, "X-Api-Key: value". The sudoers tags PASSWD: and NOPASSWD: are not names of secrets.
-    (re.compile(r"((?<![\w.-])(?!(?:NO)?PASSWD\s*:)[\w.-]*(?i:" + SENSITIVE_NAME + r")[\w.-]*[\"']?\s*[:=]\s*)(?!\[hidden\]|Bearer |Basic )" + VALUE), r"\1" + HIDDEN),
-    (re.compile(r"((?<![\w.-])[\w.-]*key\s*=\s*)" + VALUE, re.IGNORECASE), r"\1" + HIDDEN),
+    (re.compile(r"((?<!\S)--?[\w.-]*" + SENSITIVE_NAME + r"[\w.-]*(?:\s+|\\?=))" + VALUE, re.IGNORECASE), r"\1" + HIDDEN),
+    # PASSWORD=value, "X-Api-Key: value". PASSWD: and passwd_tries= in sudoers are not secrets.
+    (re.compile(r"((?<![\w.-])(?!(?:NO)?PASSWD\s*:|passwd_(?:tries|timeout)\b)[\w.-]*(?i:" + SENSITIVE_NAME + r")[\w.-]*[\"']?\s*\\?[:=]\s*)(?!\[hidden\]|Bearer |Basic )" + VALUE), r"\1" + HIDDEN),
+    (re.compile(r"((?<![\w.-])[\w.-]*key\s*\\?=\s*)" + VALUE, re.IGNORECASE), r"\1" + HIDDEN),
     # curl -u user:password
-    (re.compile(r"((?<!\S)-u\s*[^\s:]+:)[^\s:]+"), r"\1" + HIDDEN),
+    (re.compile(r"((?<!\S)(?:-u\s*|--user[\s=]+)[^\s:]+:)\S+"), r"\1" + HIDDEN),
     (re.compile(r"\b(?:gh[pousr]_|github_pat_|glpat-|sk-|[prs]k_(?:live|test)_|xox[a-z]-|tskey-|AKIA|dop_v1_|hvs\.|eyJ)[\w.=-]{8,}"), HIDDEN),
 ]
 PASSWORD_AFTER_P = re.compile(r"((?:mysql|mariadb|sshpass).*?(?<!\S)-p)\s?[^\s]+")
@@ -144,6 +154,8 @@ def hide_random_word(match):
 
 def hide_secrets(text):
     """Hides what looks like a secret. A guess: a secret that looks like an ordinary word stays visible."""
+    if len(text) > MAXIMUM_TEXT_LENGTH:
+        text = text[:MAXIMUM_TEXT_LENGTH] + CUT
     for pattern, replacement in SECRET_PATTERNS:
         text = pattern.sub(replacement, text)
     text = PASSWORD_AFTER_P.sub(r"\1" + HIDDEN, text)
@@ -154,18 +166,33 @@ def hide_secrets(text):
 
 
 def read_file(path):
-    # A user can put a pipe or a device in their home folder, and reading that as root would wait forever.
+    # A user can put a pipe or a link to a device in their home folder. Opening one can wait forever or, for some
+    # devices, start something. O_PATH only looks up the file, so its type is known before it is really opened.
     try:
-        descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC | os.O_NOCTTY)
+        handle = os.open(path, os.O_PATH | os.O_CLOEXEC)
+        try:
+            if not stat.S_ISREG(os.fstat(handle).st_mode):
+                raise Unknown(UNREADABLE, f"{path}: not a regular file")
+            with open(f"/proc/self/fd/{handle}", "rb") as file:
+                content = file.read(MAXIMUM_FILE_BYTES + 1)
+        finally:
+            os.close(handle)
     except OSError as error:
         raise Unknown(UNREADABLE, f"{path}: {error.strerror}") from None
-    with os.fdopen(descriptor, "rb") as file:
-        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-            raise Unknown(UNREADABLE, f"{path}: not a regular file")
-        content = file.read(MAXIMUM_FILE_BYTES + 1)
     if len(content) > MAXIMUM_FILE_BYTES:
         raise Unknown(UNREADABLE, f"{path}: larger than {MAXIMUM_FILE_BYTES} bytes")
     return content
+
+
+def is_absent(path):
+    """False when it cannot be told, so that reading the file then reports the problem."""
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
+        return False
+    return False
 
 
 def read_text(path):
@@ -295,7 +322,8 @@ def split_socket_address(text):
 
 def parse_listening(output):
     sockets = []
-    for line in output.splitlines():
+    # Not splitlines, which also splits at characters that a program can put in its own name.
+    for line in output.split("\n"):
         fields = line.split(None, 6)
         if len(fields) < 6:
             continue
@@ -313,14 +341,17 @@ def parse_listening(output):
 
 def name_owning_unit(cgroup_text, container_names):
     """The systemd unit of a process, without the numbers that change at every login or container start."""
-    path = cgroup_text.strip().splitlines()[-1].split(":", 2)[2]
-    container = re.search(r"docker[-/]([0-9a-f]{64})", path)
+    path = cgroup_text.rstrip("\n").split("\n")[-1].split(":", 2)[2]
+    folders = path.split("/")[1:]
+    # Users name the groups below their own slice themselves, so those names prove nothing.
+    if folders[0] == "user.slice":
+        return "login session"
+    # Only the first one is systemd's own. A service can create more below it.
+    unit = next((folder for folder in folders if not folder.endswith(".slice")), "")
+    container = re.fullmatch(r"docker-([0-9a-f]{64})\.scope", unit)
     if container:
         return CONTAINER_PREFIX + container_names.get(container.group(1), "(name unknown)")
-    if re.search(r"/session-[^/]+\.scope", path):
-        return "login session"
-    units = re.findall(r"[^/]+\.(?:service|scope|socket)", path)
-    return units[-1] if units else None
+    return unit if unit.endswith((".service", ".scope", ".socket")) else None
 
 
 def describe_process(name, process_id, container_names):
@@ -328,7 +359,7 @@ def describe_process(name, process_id, container_names):
     description = {"program": name, "executable": None, "user": None, "unit": None}
     try:
         user_id = os.stat(folder).st_uid
-        with open(f"{folder}/cgroup", encoding="utf-8") as file:
+        with open(f"{folder}/cgroup", encoding="utf-8", errors="replace") as file:
             description["unit"] = name_owning_unit(file.read(), container_names)
         # Inside a container the same number belongs to another name.
         in_container = (description["unit"] or "").startswith(CONTAINER_PREFIX)
@@ -515,6 +546,24 @@ def read_ssh_listening():
     ])
 
 
+def parse_ssh_start(output, default_settings):
+    """Options on sshd's command line win over every file, and sshd -T does not know them."""
+    command = re.search(r"^ExecStart=.*?argv\[\]=(.*?) ;", output, re.MULTILINE)
+    environment = re.search(r"^Environment=(.*)", output, re.MULTILINE)
+    variables = dict(word.split("=", 1) for word in shlex.split(environment[1])) if environment else {}
+    options = default_settings.get("SSHD_OPTS", variables.get("SSHD_OPTS", ""))
+    return {"command": hide_secrets(command[1]) if command else None, "options": hide_secrets(options)}
+
+
+def read_ssh_start():
+    read_unit("ssh.service")  # Fails when there is none.
+    path = "/etc/default/ssh"
+    return parse_ssh_start(
+        run_command(["systemctl", "show", "--property=ExecStart,Environment", "ssh.service"]),
+        {} if is_absent(path) else parse_shell_settings(read_text(path)),
+    )
+
+
 def find_match_blocks(path, blocks, problems, current=None, depth=0):
     if depth > MAXIMUM_INCLUDE_DEPTH:
         problems.append(f"{path}: too many nested files")
@@ -565,7 +614,7 @@ def describe_key_options(text):
 def parse_authorized_keys(text):
     """Returns the keys, and the numbers of lines that are not keys. Those lines are never repeated."""
     keys, invalid_lines = [], []
-    for number, line in enumerate(text.splitlines(), start=1):
+    for number, line in enumerate(text.split("\n"), start=1):
         line = line.strip()
         if not line or line.startswith("#"):
             continue
@@ -601,24 +650,39 @@ def list_key_files(patterns, account):
     return paths
 
 
+def list_match_values(blocks, name):
+    """What Match blocks set for one setting. sshd -T shows only the value outside them."""
+    return [
+        value.strip('"')
+        for block in blocks for setting in block["settings"]
+        if setting.lower().startswith(name + " ")
+        for value in setting.split()[1:]
+    ]
+
+
 def read_authorized_keys():
-    problems = []
+    problems, blocks = [], []
     try:
-        patterns = read_ssh_settings()["authorizedkeysfile"]
+        settings = read_ssh_settings()
+        find_match_blocks("/etc/ssh/sshd_config", blocks, problems)
     except Unknown:
-        patterns = []
+        settings = {"authorizedkeysfile": [], "trustedusercakeys": None}
         problems.append("Only the default places were searched, because the SSH settings are unknown")
+    patterns = settings["authorizedkeysfile"] + list_match_values(blocks, "authorizedkeysfile") + DEFAULT_KEY_FILES
+    places = [(account["name"], path) for account in read_accounts() for path in list_key_files(patterns, account)]
+    # Whoever holds one of these keys can sign a key for any user.
+    authorities = [settings["trustedusercakeys"] or "none", *list_match_values(blocks, "trustedusercakeys")]
+    places += [(None, path) for path in dict.fromkeys(authorities) if path.lower() != "none"]
     files = []
-    for account in read_accounts():
-        for path in list_key_files(patterns + DEFAULT_KEY_FILES, account):
-            if not os.path.lexists(path):
-                continue
-            try:
-                keys, invalid_lines = parse_authorized_keys(read_text(path))
-            except Unknown as failure:
-                problems.append(failure.detail)
-                continue
-            files.append({"user": account["name"], "path": path, "keys": keys, "invalid_lines": invalid_lines})
+    for user, path in places:
+        if is_absent(path):
+            continue
+        try:
+            keys, invalid_lines = parse_authorized_keys(read_text(path))
+        except Unknown as failure:
+            problems.append(failure.detail)
+            continue
+        files.append({"user": user, "path": path, "keys": keys, "invalid_lines": invalid_lines})
     return Partial(files, problems) if problems else files
 
 
@@ -626,35 +690,33 @@ def read_authorized_keys():
 
 
 def parse_iptables_save(output):
-    """Policies and rules of the filter table."""
-    policies, rules, table = {}, [], None
+    """Policies of the filter table, and the rules of every table."""
+    policies, rules, table = {}, {"filter": []}, None
     for line in output.splitlines():
         if line.startswith("*"):
             table = line[1:].strip()
-        elif table != "filter":
-            continue
-        elif line.startswith(":"):
+        elif line.startswith(":") and table == "filter":
             chain, policy = line[1:].split()[:2]
             policies[chain] = policy
         elif line.startswith("-A "):
-            rules.append(line.strip())
+            rules.setdefault(table, []).append(line.strip())
     return policies, rules
 
 
 @functools.cache
-def read_loaded_filter(family):
-    # iptables-save only reads. "iptables -S" can create the tables it is asked about, and "ufw status"
-    # writes and waits for UFW's lock file.
+def read_loaded_rules(family):
+    # iptables-save only reads. "ufw status" writes to UFW's lock file and waits for it.
     return parse_iptables_save(run_command(["iptables-save" if family == "ipv4" else "ip6tables-save"]))
 
 
-def describe_loaded_ufw(family, policies, rules):
+def describe_loaded_ufw(family, policies, rules_by_table):
+    rules = rules_by_table["filter"]
     prefix = "ufw" if family == "ipv4" else "ufw6"
     return {
         # "ufw disable" leaves the first jump in place and removes the chain with the user's rules.
         "active": f"-A INPUT -j {prefix}-before-input" in rules and f"{prefix}-user-input" in policies,
         "policies": {chain.lower(): policies.get(chain) for chain in ("INPUT", "FORWARD", "OUTPUT")},
-        "rules": [rule for rule in rules if re.match(rf"-A {prefix}-user-(input|output|forward) ", rule)],
+        "rules": [rule for rule in rules if re.match(rf"-A {prefix}-", rule)],
     }
 
 
@@ -665,7 +727,7 @@ def require_ufw():
 
 def read_ufw_loaded():
     require_ufw()
-    return {family: describe_loaded_ufw(family, *read_loaded_filter(family)) for family in ("ipv4", "ipv6")}
+    return {family: describe_loaded_ufw(family, *read_loaded_rules(family)) for family in ("ipv4", "ipv6")}
 
 
 def parse_shell_settings(text):
@@ -752,7 +814,7 @@ def select_docker_rules(rules):
 
 
 def describe_docker_rules(file_text, loaded_rules):
-    in_file = select_docker_rules(parse_iptables_save(file_text)[1])
+    in_file = select_docker_rules(parse_iptables_save(file_text)[1]["filter"])
     loaded = select_docker_rules(loaded_rules)
     return {
         "in_file": in_file,
@@ -765,15 +827,34 @@ def describe_docker_rules(file_text, loaded_rules):
 def read_docker_rules():
     require_ufw()
     return {
-        family: describe_docker_rules(read_text(f"/etc/ufw/{name}"), read_loaded_filter(family)[1])
+        family: describe_docker_rules(read_text(f"/etc/ufw/{name}"), read_loaded_rules(family)[1]["filter"])
         for family, name in (("ipv4", "after.rules"), ("ipv6", "after6.rules"))
     }
 
 
-def select_foreign_rules(rules):
+def is_known_rule(table, rule):
+    words = shlex.split(rule)
+    target = comment = None
+    options = iter(words)
+    for word in options:
+        # A comment can hold any text, also " -j ufw-".
+        if word == "--comment":
+            comment = next(options)
+        elif word in ("-j", "-g"):
+            target = next(options)
+    if words[1] == "DOCKER-USER":
+        return comment == "fleet" or rule == "-A DOCKER-USER -j RETURN"
+    if target and KNOWN_TARGET.match(target):
+        return True
+    return comment is None and table in KNOWN_RULES and bool(KNOWN_RULES[table].match(rule))
+
+
+def select_foreign_rules(rules_by_table):
     return [
-        rule for rule in rules
-        if rule.split()[1] in EXAMINED_CHAINS and not KNOWN_FIREWALL_RULE.search(rule)
+        {"table": table, "rule": hide_secrets(rule)}
+        for table, rules in rules_by_table.items()
+        for rule in rules
+        if rule.split()[1] in BUILT_IN_CHAINS | {"DOCKER-USER"} and not is_known_rule(table, rule)
     ]
 
 
@@ -812,7 +893,7 @@ def read_other_firewalls():
         problems.append(f"legacy iptables tables: {failure.detail}")
     for family in ("ipv4", "ipv6"):
         try:
-            result["rules"][family] = [hide_secrets(rule) for rule in select_foreign_rules(read_loaded_filter(family)[1])]
+            result["rules"][family] = select_foreign_rules(read_loaded_rules(family)[1])
         except Unknown as failure:
             problems.append(f"{family} rules: {failure.detail}")
     return Partial(result, problems) if problems else result
@@ -822,74 +903,118 @@ def read_other_firewalls():
 
 
 def parse_accounts(text):
-    accounts = []
-    for line in text.splitlines():
-        fields = line.split(":")
-        if len(fields) == 7:
-            accounts.append({
-                "name": fields[0], "user_id": int(fields[2]), "group_id": int(fields[3]),
-                "home": fields[5], "shell": fields[6] or "/bin/sh",
-            })
-    return accounts
+    """Returns the accounts, and the numbers of lines that are not accounts."""
+    accounts, invalid_lines = [], []
+    for number, line in enumerate(text.split("\n"), start=1):
+        # The system also accepts lines with the last fields missing.
+        fields = (line.split(":") + [""] * 3)[:7]
+        if not line.strip():
+            continue
+        if line.count(":") < 3 or not (fields[2].isdecimal() and fields[3].isdecimal()):
+            invalid_lines.append(number)
+            continue
+        accounts.append({
+            "name": fields[0], "user_id": int(fields[2]), "group_id": int(fields[3]),
+            "home": fields[5], "shell": fields[6] or "/bin/sh",
+        })
+    return accounts, invalid_lines
 
 
 @functools.cache
-def read_accounts():
+def read_account_file():
     # Read as a file, because asking the system could reach a directory server over the network.
     return parse_accounts(read_text("/etc/passwd"))
 
 
+def read_accounts():
+    return read_account_file()[0]
+
+
 def parse_password_states(text):
     states = {}
-    for line in text.splitlines():
-        name, password = line.split(":")[:2]
+    for line in text.split("\n"):
+        name, _, rest = line.partition(":")
+        password = rest.split(":")[0]
         states[name] = "empty" if password == "" else "locked" if password[0] in "!*" else "set"
     return states
 
 
+def merge_password_states(account_text, shadow_text):
+    """/etc/shadow counts only for accounts that have an "x" in /etc/passwd."""
+    in_shadow = parse_password_states(shadow_text)
+    states = parse_password_states(account_text)
+    for line in account_text.split("\n"):
+        fields = line.split(":")
+        if fields[1:2] == ["x"]:
+            states[fields[0]] = in_shadow.get(fields[0], "missing")
+    return states
+
+
 def read_login_users():
-    passwords = parse_password_states(read_text("/etc/shadow"))
+    passwords = merge_password_states(read_text("/etc/passwd"), read_text("/etc/shadow"))
     users = [
-        {**account, "password": passwords.get(account["name"], "missing")}
+        {**account, "password": passwords[account["name"]]}
         for account in read_accounts()
         if os.path.basename(account["shell"]) not in NO_LOGIN_SHELLS
     ]
+    problems = [f"/etc/passwd: line {number} is not an account" for number in read_account_file()[1]]
     source_line = re.search(r"^passwd:([^#\n]*)", read_text("/etc/nsswitch.conf"), re.MULTILINE)
     sources = set(re.sub(r"\[.*?\]", "", source_line.group(1)).split()) if source_line else set()
     if sources - LOCAL_ACCOUNT_SOURCES:
         others = ", ".join(sorted(sources - LOCAL_ACCOUNT_SOURCES))
-        return Partial(users, [f"Accounts from other sources are not listed: {others}"])
-    return users
+        problems.append(f"Accounts from other sources are not listed: {others}")
+    return Partial(users, problems) if problems else users
 
 
-def list_admin_groups(group_text, accounts):
+def list_admin_groups(group_text, accounts, names):
     groups = {}
-    for line in group_text.splitlines():
+    for line in group_text.split("\n"):
         fields = line.split(":")
-        if len(fields) == 4 and fields[0] in ADMIN_GROUPS:
+        if len(fields) == 4 and (fields[0] in names or f"#{fields[2]}" in names):
             members = {name for name in fields[3].split(",") if name}
-            members.update(account["name"] for account in accounts if account["group_id"] == int(fields[2]))
+            members.update(account["name"] for account in accounts if str(account["group_id"]) == fields[2])
             groups[fields[0]] = sorted(members)
     return groups
 
 
+def find_sudo_groups(rules):
+    """Groups that sudo rules name, as in "%ops" or "%#1000"."""
+    return {
+        name for rule in rules
+        for name in re.findall(r"(?:(?<!\w)%|\bexempt_group\s*=\s*\"?)(#?[\w.-]+)", rule["text"])
+    }
+
+
 def read_admin_groups():
-    return list_admin_groups(read_text("/etc/group"), read_accounts())
+    rules, problems = find_sudo_rules()
+    groups = list_admin_groups(
+        read_text("/etc/group"), read_accounts(), set(ADMIN_GROUPS) | find_sudo_groups(rules)
+    )
+    return Partial(groups, problems) if problems else groups
+
+
+def join_sudo_lines(text):
+    """Joins lines that end in a backslash. sudo does not do so after a comment, so the next line counts there."""
+    lines, unfinished = [], ""
+    for line in text.split("\n"):
+        is_include = not unfinished and re.match(r"\s*#include(dir)?\s", line)
+        # "#1000" is a user number, not a comment.
+        line = unfinished + (line if is_include else re.sub(r"(^|\s)#(?!\d).*", "", line))
+        unfinished = line[:-1] + " " if line.endswith("\\") else ""
+        if not unfinished:
+            lines.append(" ".join(line.split()))
+    return lines + [" ".join(unfinished.split())]
 
 
 def parse_sudo_rules(text):
     """Returns the rules, and the files and folders that the text includes."""
     rules, includes = [], []
-    for line in text.replace("\\\n", " ").splitlines():
-        line = " ".join(line.split())
+    for line in join_sudo_lines(text):
         include = re.match(r"[@#](include|includedir) (.+)", line)
         if include:
             includes.append((include.group(1), include.group(2).strip('"')))
-            continue
-        # "#1000" is a user number, not a comment.
-        line = re.sub(r"(^|\s)#(?!\d).*", "", line).strip()
-        without_password = bool(re.search(r"\bNOPASSWD\b|!\s*authenticate\b", line))
-        if line and (without_password or not line.startswith("Defaults")):
+        elif line:
+            without_password = bool(re.search(r"\bNOPASSWD\b|!\s*authenticate\b|\bexempt_group\b", line))
             rules.append({"text": hide_secrets(line), "without_password": without_password})
     return rules, includes
 
@@ -906,9 +1031,7 @@ def list_included_files(kind, path):
     return [os.path.join(path, name) for name in names if "." not in name and not name.endswith("~")]
 
 
-def read_sudo_rules():
-    if not os.path.exists("/etc/sudoers"):
-        raise Unknown(NOT_INSTALLED)
+def find_sudo_rules():
     # sudo-rs prefers its own file when there is one. Both are read, because either program may be installed.
     waiting = [path for path in ("/etc/sudoers", "/etc/sudoers-rs") if os.path.exists(path)]
     rules, problems, seen = [], [], set()
@@ -923,11 +1046,19 @@ def read_sudo_rules():
             problems.append(failure.detail)
             continue
         rules.extend({"file": path, **rule} for rule in found)
+        problems.extend(f"{path}: a rule is too long to show" for rule in found if CUT in rule["text"])
         for kind, included in includes:
             try:
                 waiting.extend(list_included_files(kind, included))
             except Unknown as failure:
                 problems.append(failure.detail)
+    return rules, problems
+
+
+def read_sudo_rules():
+    if is_absent("/etc/sudoers") and is_absent("/etc/sudoers-rs"):
+        raise Unknown(NOT_INSTALLED)
+    rules, problems = find_sudo_rules()
     return Partial(rules, problems) if problems else rules
 
 
@@ -1026,6 +1157,7 @@ SECTIONS = {
     "ssh": {
         "settings": read_ssh_settings,
         "match_blocks": read_ssh_match_blocks,
+        "start": read_ssh_start,
         "units": read_ssh_units,
         "listening": read_ssh_listening,
         "authorized_keys": read_authorized_keys,
