@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.21.2 |
+| Version | 0.22.2 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 09:58 CST |
+| Last modified | 2026-12-30 10:25 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -135,12 +135,13 @@ Everything is in `/var/lib/fleet/app/data` on the machine (`/data` in the contai
 | `manual` | With **Back up now** in Settings > Backups, or `sudo fleet backup` |
 | `before-update`, `before-go-back`, `before-restore` | By the updater, after Fleet has stopped |
 | `before-undo` | By the updater, before it undoes a change that was cut off. Has what was saved since then |
+| `from-elsewhere` | By `fleet restore`, from a copy that was given with its path |
 | `damaged` | Instead of the one before a restore or undo, when the database cannot be read. For a rescue by hand. `fleet restore` refuses it, because the newest changes can be missing |
 | `before-migration` | By `web`, before it changes the tables of an older database |
 
 - **A copy gets its name only when it is complete and checked.** One that was cut off ends in `.unfinished`, is not in the list,
   and is removed by a nightly backup after a day.
-- Every copy is made with SQLite's own backup. Never copy `fleet.sqlite` alone while Fleet runs: the newest
+- Every copy but `from-elsewhere` is made with SQLite's own backup. That one is copied as it is, and checked only by the restore. Never copy `fleet.sqlite` alone while Fleet runs: the newest
   changes are in `fleet.sqlite-wal`.
 - **Copies older than 14 days are removed after the nightly backup,** and only after it worked. This covers every kind in
   the table, and any other file named `<small letters and hyphens>-<time>.sqlite`. The age comes from the time in the name, not
@@ -166,7 +167,8 @@ otherwise. The installed version stays the same. What exactly is checked is unde
 
 **A copy from elsewhere,** such as from restic, can have any name, folder and owner: `sudo fleet restore ./my-copy.sqlite`. A path has a
 `/` in it. `fleet` first copies the file into the folder as `from-elsewhere-<time of now>.sqlite`, which is kept for 14 days,
-and leaves the original as it is. The app owns that folder, so `fleet` writes through the opened folder and
+and leaves the original as it is. It takes no link, nothing that is not a file of SQLite, and no database with a `-wal` file beside it, whose newest
+changes would be lost. The app owns that folder, so `fleet` writes through the opened folder and
 follows no link in it.
 
 **On a new machine:** install Fleet there first, then do the same, and enter the client of Tailscale and the keys of Porkbun

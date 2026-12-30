@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.32.2 |
+| Version | 0.33.2 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 10:12 CST |
+| Last modified | 2026-12-30 10:25 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -715,7 +715,7 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
   `fleet_version` there would undo every update made with the button.
 - **The owner's login** is `fleet_owner_login`, else what an earlier run saved, else the Tailscale user of the machine. A
   tagged machine has no user, so the role then stops and asks for the setting. It looks at the tags, because Tailscale gives the
-  name of such a machine as its login (seen with 1.106.6), and before 0.1.3 the role took that for the owner. `install.sh --owner-login` also counts on a
+  name of such a machine as its login (seen with 1.106.6), and up to 0.1.3 the role took that for the owner. `install.sh --owner-login` also counts on a
   machine that has its answers: it replaces an empty `fleet_owner_login` and says so. When another one is saved, the run stops
   before it changes anything and names both, and with `--lockdown` the option is refused. A setup that already runs goes on without it, with a warning.
   The other options for answers are used on a new machine only.

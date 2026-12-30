@@ -67,9 +67,9 @@
       changed_when: false
       failed_when: false
 
-    - name: Stop when nobody opened the link
+    - name: Stop when the machine did not join in time
       ansible.builtin.fail:
         msg: >-
-          Nobody opened the link within {{ fleet_tailscale_sign_in_minutes }} minutes, so the machine is not in your tailnet.
-          Run the same command again. It shows a new link
+          The machine did not join your tailnet within {{ fleet_tailscale_sign_in_minutes }} minutes. Run the same command again,
+          open the link that it shows, and approve the machine if your tailnet asks for that
       when: tailscale_sign_in.rc != 0

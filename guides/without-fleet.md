@@ -1,8 +1,8 @@
 ---
 title: Setting up a machine without Fleet
-version: 1.1.0
+version: 1.2.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 09:58 CST
+modified: 2026-12-30 10:25 CST
 tested:
 tested_versions:
 ---
@@ -83,8 +83,9 @@ ssh -p 5822 alex@atlas 'sudo fleet backup >&2 && sudo tar -C / -cz var/lib/fleet
 
 1. **You:** turn the old machine off, so that two of them never run at once, and delete it in Tailscale's [list of machines](https://login.tailscale.com/admin/machines).
 2. **You:** install Fleet on the new one as in [Installing Fleet](installing-fleet.md). Give it the same name and location as the old one, because the database has them.
-3. **You:** bring the copy to it:
+3. **You:** bring the copy to it. The first line makes your computer forget the old machine, which had the same name. Then `ssh` asks for the fingerprint of the new one:
    ```sh On your computer
+   ssh-keygen -R '[atlas]:5822'
    ssh -p 5822 alex@atlas 'mkdir -m 700 old && tar -C old -xz' < fleet-copy.tar.gz
    ```
 4. **You:** put the old keys and the old secret in the place of the new ones:

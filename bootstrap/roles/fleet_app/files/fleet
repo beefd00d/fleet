@@ -62,6 +62,8 @@ RELEASE_WORKFLOW = ".github/workflows/release.yml"
 
 VERSION_PATTERN = re.compile(r"(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})")
 BACKUP_PATTERN = re.compile(r"[a-z-]{1,40}-[0-9TZ.-]{10,40}\.sqlite")
+# The first bytes of every file of SQLite.
+DATABASE_START = b"SQLite format 3\0"
 LARGEST_REQUEST_BYTES = 32
 LARGEST_DOWNLOAD_BYTES = 1_048_576
 LARGEST_REASON_LENGTH = 300
@@ -1248,6 +1250,43 @@ def check_backup_name(name):
         raise FleetError(f"There is no {name} in {BACKUP_FOLDER}. For a file in another folder, give its path, such as ./{name}")
 
 
+def open_backup_folder():
+    """Opens the folder of backups, and makes it when no backup was made yet.
+
+    The app owns the folder around it and could put a link there, which root would follow. So nothing here uses the path.
+    """
+    data = os.open(os.path.dirname(BACKUP_FOLDER), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    name = os.path.basename(BACKUP_FOLDER)
+    try:
+        is_new = False
+        with contextlib.suppress(FileExistsError):
+            os.mkdir(name, 0o700, dir_fd=data)
+            is_new = True
+        try:
+            backups = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=data)
+        except OSError as error:
+            raise FleetError(f"{BACKUP_FOLDER} is not a folder that can be used") from error
+        if is_new:
+            owner = os.fstat(data)
+            os.fchown(backups, owner.st_uid, owner.st_gid)
+        return backups
+    finally:
+        os.close(data)
+
+
+def open_given_backup(given):
+    """Refuses what is no database before the app gets a copy of it, such as a file with secrets given by mistake."""
+    try:
+        source = open(os.open(given, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb")
+    except OSError as error:
+        raise FleetError(f"{given} cannot be read. Give the path of a file, not of a link: {error.strerror}") from error
+    if not stat.S_ISREG(os.fstat(source.fileno()).st_mode) or source.read(len(DATABASE_START)) != DATABASE_START:
+        source.close()
+        raise FleetError(f"{given} is not a database of Fleet")
+    source.seek(0)
+    return source
+
+
 def bring_backup(given):
     """Copies a backup from anywhere on this machine into the folder of backups. Returns its name there.
 
@@ -1258,36 +1297,36 @@ def bring_backup(given):
         return name
     if name.startswith("damaged-"):
         raise FleetError(f"{name} is a copy of a damaged database, for a rescue by hand")
-    if not os.path.isfile(given):
-        raise FleetError(f"There is no file {given}")
     if not read_state()["current"]:
         raise FleetError(NOT_INSTALLED)
-    # The copy here, and the one that takes the place of the database.
-    check_room(DATABASE_COPIES_OF_A_CHANGE, other_bytes=2 * os.stat(given).st_size)
+    if os.path.exists(f"{given}-wal") and os.stat(f"{given}-wal").st_size > 0:
+        raise FleetError(
+            f"The newest changes are in {given}-wal and not in {given} itself, so it would be restored without them. "
+            f"Join the two first: sqlite3 {given} 'pragma wal_checkpoint(truncate)'"
+        )
     copied = f"from-elsewhere-{now().strftime('%Y-%m-%dT%H-%M-%S')}.000Z.sqlite"
     unfinished = f"{copied}.unfinished"
-    # The app can write to the folder and could put a link there, which root would follow. So everything goes through
-    # the opened folder, and the file is a new one.
-    try:
-        backups = os.open(BACKUP_FOLDER, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    except OSError as error:
-        raise FleetError(f"{BACKUP_FOLDER} is not a folder that can be used. Run install.sh again") from error
-    try:
-        target = os.open(unfinished, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=backups)
+    with open_given_backup(given) as source:
+        # The copy here, and the one that takes the place of the database.
+        check_room(DATABASE_COPIES_OF_A_CHANGE, other_bytes=2 * os.fstat(source.fileno()).st_size)
+        backups = open_backup_folder()
         try:
-            with os.fdopen(target, "wb") as copy, open(given, "rb") as source:
-                shutil.copyfileobj(source, copy)
-                copy.flush()
-                owner = os.fstat(backups)
-                os.fchown(copy.fileno(), owner.st_uid, owner.st_gid)
-                os.fsync(copy.fileno())
-            os.rename(unfinished, copied, src_dir_fd=backups, dst_dir_fd=backups)
-        except OSError:
-            os.unlink(unfinished, dir_fd=backups)
-            raise
-        os.fsync(backups)
-    finally:
-        os.close(backups)
+            target = os.open(unfinished, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=backups)
+            try:
+                with os.fdopen(target, "wb") as copy:
+                    shutil.copyfileobj(source, copy)
+                    copy.flush()
+                    owner = os.fstat(backups)
+                    os.fchown(copy.fileno(), owner.st_uid, owner.st_gid)
+                    os.fsync(copy.fileno())
+                os.rename(unfinished, copied, src_dir_fd=backups, dst_dir_fd=backups)
+            except (OSError, KeyboardInterrupt):
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(unfinished, dir_fd=backups)
+                raise
+            os.fsync(backups)
+        finally:
+            os.close(backups)
     log(f"Copied {given} to {BACKUP_FOLDER}/{copied}")
     return copied
 
