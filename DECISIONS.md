@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.46.0 |
+| Version | 0.47.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 09:28 CST |
+| Last modified | 2026-12-30 10:50 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -200,3 +200,11 @@ Choices made where the spec left room, with the reason. Newest last.
 | 188 | A Fleet that was stopped by hand starts again at the next boot or run of the updater | The updater cannot tell it from a broken one |
 | 189 | Two commands for running the setup again: `install.sh root@<ip>` on the workstation that set the machine up, `install.sh --admin-user <user> root@<Tailscale address>` on any other. The repair by hand removes all containers of the project, not one by name | Shown on locked-down guests; after real power cuts the unusable container was sometimes `web` and the error another one |
 | 190 | `v0.1.3` with the fix of the updater: `Machine setup: changed`, as for 0.1.2 | The button does not replace the updater |
+| 191 | An empty "Password for sudo" means the password of the login. After Fleet's key is added the worker tries sudo without a password, and keeps the sealed password until the job ends only when sudo asks | The form said so; most users have one password |
+| 192 | The `sshd` role makes `/run/sshd`, checks Fleet's settings and only then starts and enables a stopped SSH server | Starting it first would open root and password logins of the distribution's default |
+| 193 | The join command for a Proxmox node goes on with `apt-get install tailscale` when Tailscale's script stops at the refused enterprise source. It changes no package source | The sources are the setup's job; a node with a subscription takes the first half |
+| 194 | `fleet restore` takes a path from anywhere, makes the folder of backups itself through descriptors, and refuses links, files that are not SQLite and a database with a non-empty `-wal` beside it. The role does not make the folder | Root would follow a link planted by the app's user |
+| 195 | `--owner-login` replaces an empty saved answer and says so; with a different saved answer it stops and names both. Refused with `--lockdown` and on a machine without Fleet. A saved owner without `@` is ignored, and a machine with a tag has no owner | A machine with a tag became its own owner and locked everybody out |
+| 196 | Saving the console password is optional; the installer says how to set another | `sudo passwd` works at any time over SSH |
+| 197 | The installer stops for a running job only when it would start a different Fleet; the block on a running job is the button's | The spec asks for it only on the button; the guide was wrong |
+| 198 | No guide is marked tested after the test and its fixes | The fixes changed steps that nobody has followed again, and some steps need the owner's accounts |
