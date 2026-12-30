@@ -4,7 +4,15 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { event, fleetKey, job, jobStep, machine, machineAddress, sshAccess } from '../../src/server/database/schema';
+import {
+  event,
+  fleetKey,
+  job as jobTable,
+  jobStep,
+  machine,
+  machineAddress,
+  sshAccess,
+} from '../../src/server/database/schema';
 import { savePorkbunKeys } from '../../src/server/integrations/porkbunAccess';
 import { runJobAgain, startHostKeyReading, startLoginTest, startSetup } from '../../src/server/jobs/changeJobs';
 import { claimJob } from '../../src/server/jobs/claimJob';
@@ -583,7 +591,7 @@ describe('setting up a machine', () => {
     it('says that the central machine blocks it when only port 22 is silent', async () => {
       answers({ 5822: 'refuses' });
       startHostKeyReading(database, { machineId, connection }, options());
-      const { id } = database.select().from(job).get() ?? { id: '' };
+      const { id } = database.select().from(jobTable).get() ?? { id: '' };
       await runNext();
       expect(read(id)?.failureReason).toBe('tailscale_ssh_blocked');
       expect(read(id)?.steps[0]?.note).toContain('install.sh for the central machine again');
@@ -592,7 +600,7 @@ describe('setting up a machine', () => {
     it('waits two minutes for a machine that is not on the tailnet', async () => {
       answers({});
       startHostKeyReading(database, { machineId, connection }, options());
-      const { id } = database.select().from(job).get() ?? { id: '' };
+      const { id } = database.select().from(jobTable).get() ?? { id: '' };
       vi.spyOn(Date, 'now').mockReturnValueOnce(0);
       await runNext();
       vi.restoreAllMocks();
