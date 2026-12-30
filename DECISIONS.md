@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.52.0 |
+| Version | 0.53.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 15:09 CST |
+| Last modified | 2026-12-30 16:16 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -220,3 +220,8 @@ Choices made where the spec left room, with the reason. Newest last.
 | 208 | Extra `Port` and `ListenStream` lines of the main SSH server are turned off and named on all systems. A second SSH server is reported and makes the lockdown fail, never changed. A public address that Fleet has under another machine fails the lockdown | Fleet changes only what it manages |
 | 209 | After `fleet-restore-ssh` the page is corrected by the daily look from outside, not by a mark on the machine | No schedule logs in to other servers |
 | 210 | The lock of the undo tool is `/run/fleet-rollback.lock`, mode 600 | In `/run/lock` every user could hold it; `/run` is in memory, so a full disk does not matter |
+| 211 | cloud-init is kept away from `/etc/hosts` by giving it the machine's list of modules without that one, not by editing its template or turning cloud-init off | The provider's user data wins over a plain setting |
+| 212 | `fleet restore` checks in the `fleet` program that a file is a database of Fleet before Fleet stops | An older image would not know such a command |
+| 213 | A tested mark has its limits written beside it (`tested_limits`), and is emptied or the guide followed again when its steps change. Six guides are marked on 2026-12-30 | A mark without limits would claim more than was done |
+| 214 | A block of commands in a guide is one command that fails loudly, or one line per block; a test refuses a line after one with `sudo` or `ssh` | A paste lost lines without a message |
+| 215 | Release 0.1.4 waits for the fixes of the stuck run and of the saved state without its list | Machines locked down by 0.1.3 carry exactly such a state |
