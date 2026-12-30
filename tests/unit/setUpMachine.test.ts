@@ -83,7 +83,9 @@ beforeEach(async () => {
   const { fetch: realFetch } = globalThis;
   vi.stubGlobal('fetch', (url: string, request?: RequestInit) =>
     url.startsWith('https://api.tailscale.com/')
-      ? Promise.resolve(Response.json(url.endsWith('/oauth/token') ? { access_token: 'token' } : { key: authKey }))
+      ? Promise.resolve(
+          Response.json(url.endsWith('/oauth/token') ? { access_token: 'token' } : { id: 'kExample', key: authKey }),
+        )
       : realFetch(url, request),
   );
 
@@ -382,11 +384,11 @@ describe('setting up a machine', () => {
     expect(porkbun.records).toHaveLength(1);
   });
 
-  it('goes on when the first look at the machine fails, and fails when the last one does', async () => {
+  it('stops before the first change when it cannot find out what the machine is', async () => {
     writeFileSync(join(fakes, 'audit.json'), 'python3: not found');
     const id = await setUp(passwordLogin);
-    expect(stateOf(id)).toMatchObject({ preflight: { state: 'succeeded' }, facts: { state: 'failed' } });
-    expect(stateOf(id).facts?.note).toContain('fleet-audit gave no answer');
+    expect(stateOf(id).preflight?.note).toContain('fleet-audit gave no answer');
+    expect(existsSync(join(fakes, 'tags'))).toBe(false);
   });
 
   it.each([true, false])('skips exactly what the plan says, with a Tailscale client: %s', async (hasClient) => {
@@ -426,6 +428,7 @@ describe('setting up a machine', () => {
       expect(read(id)?.failureReason).toBeNull();
       await runNext();
       expect(read(id)).toMatchObject({ state: 'succeeded', failureReason: null });
+      expect(access()?.status).toBe('untested');
     });
 
     it('gives a reason for a machine that is in use, and for a refused key', async () => {
@@ -442,7 +445,34 @@ describe('setting up a machine', () => {
       expect(access()?.status).toBe('working');
       await test({ ...passwordLogin, password: 'wrong' });
       expect(access()).toMatchObject({ method: 'fleet_key', status: 'working' });
+
+      writeFileSync(join(fakes, 'closed-127.0.0.1'), '');
+      await test({ method: 'fleet_key', keyType: 'rsa4096', sudoPassword: null });
+      expect(access()?.status).toBe('working');
+      await test({ method: 'fleet_key', keyType: 'ed25519', sudoPassword: null });
+      expect(access()?.status).toBe('refused');
     });
+
+    it('never hides a changed host key', async () => {
+      writeFileSync(join(fakes, 'fail-base'), '');
+      await setUp(passwordLogin);
+      const changed = '#!/bin/sh\necho "Host key verification failed." >&2; exit 255\n';
+      const fingerprint = await readFingerprint();
+      writeFileSync(join(fakes, 'ssh'), changed);
+      const input = { machineId, connection, fingerprint, login: passwordLogin, tryAnyway: true };
+      const result = startLoginTest(database, input, options());
+      await runNext();
+      expect(result.ok && read(result.jobId)?.failureReason).toBe('host_key_changed');
+      expect(access()?.status).toBe('host_key_changed');
+    });
+  });
+
+  it('refuses port 22 over the tailnet, which the central machine blocks for Fleet', () => {
+    database.update(machineAddress).set({ address: '100.64.0.9', scope: 'tailnet' }).run();
+    const startOn = (port: number) =>
+      startHostKeyReading(database, { machineId, connection: { ...connection, port } }, options());
+    expect(startOn(22)).toMatchObject({ ok: false, problem: expect.stringContaining('5822') as string });
+    expect(startOn(5822)).toMatchObject({ ok: true });
   });
 
   it('refuses another fingerprint than the one the owner saw', async () => {

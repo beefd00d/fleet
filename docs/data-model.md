@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.11.0 |
+| Version | 0.12.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:25 CST |
+| Last modified | 2026-12-30 02:35 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -54,6 +54,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `fleet_update` | The last version that was asked for. While `isRunning` is true, no job and no scheduled task starts. For the exception see "Updating Fleet" in `docs/architecture.md` |
 | `setup_skipped_items` | The skipped parts of the first-run setup |
 | `porkbun_check` | What the last test of the keys of Porkbun found. The keys are in a file: see `docs/security.md` |
+| `tailscale_check` | What the last test of the client of Tailscale found, with an HMAC of its ID and secret. A result for another client is ignored |
 
 ### Machines (`machines.ts`)
 

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.14.0 |
+| Version | 0.15.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:25 CST |
+| Last modified | 2026-12-30 02:35 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -115,16 +115,18 @@ With `--build` there is no signature. Root made the images on the same machine.
 
 ## Keys of outside services
 
-The keys of Porkbun are entered in the app and saved in `integrations/porkbun` in the data folder.
+The keys of Porkbun and the client of Tailscale are entered in the app and saved in `integrations/porkbun` and
+`integrations/tailscale` in the data folder.
 
 - **Locked with `FLEET_SECRET_KEY`** (AES-256-GCM), which is outside that folder. So neither the folder nor a copy of it is enough.
   Backups of Fleet hold only the database, which never has the keys.
 - Someone who took over the app has both and can read them. Limit the key at Porkbun to DNS, to the domains of
   Fleet and to the address of the machine. The page shows that address.
 - **They go to the server once and never come back.** The page knows only: not set, set, or cannot be opened.
+  Of the Tailscale client it also gets the ID, which is no secret. The database has an HMAC of the ID, made with the secret, to know which client was tested.
 - They are never logged. An error names the problem and not the request. The form accepts only letters, digits and `_` after the start,
   because Node repeats a header with a wrong character in its error message.
-- The client follows no redirect, which would take the keys to another address.
+- The clients follow no redirect, which would take the keys to another address.
 
 ## Who can reach what
 
@@ -247,14 +249,17 @@ With its key, Fleet can become root on every machine that it set up. **Whoever h
 
 ### The Tailscale client
 
-`FLEET_TAILSCALE_CLIENT_ID` and `_SECRET` go to `worker` and to `web`. They need the scope `auth_keys` and `tag:server`, and nothing
-else. Whoever has them can add machines with that tag to the tailnet. Fleet makes a key for each machine that works once
+The owner enters it in Settings > Integrations, and it is kept like the keys of Porkbun: see "Keys of outside services". The
+installer can bring one too, as `FLEET_TAILSCALE_CLIENT_ID` and `_SECRET` in `settings.env`. **What was entered in Fleet comes first,**
+also when it cannot be opened. It needs the scope `auth_keys` with `tag:server`. `devices:core:read` is optional. Whoever has it can add machines with that tag to the tailnet. Fleet makes a key for each machine that works once
 and for 15 minutes.
 
-`web` has them for the command with which the owner joins a machine by hand. That key works once, for an hour, and is in one
-answer to the signed-in owner. Fleet does not save or log it. `web` gains nothing that it could not reach before: with
-`FLEET_SECRET_KEY` and the data folder it could open the SSH keys already. The other way, a job that hands the key back, would
-have to store it.
+**The test makes a real key:** ephemeral, for one use and one second, and deletes it at once.
+
+`web` uses the client for the command with which the owner joins a machine by hand. That key works once, for an hour, and is in one
+answer to the signed-in owner. Fleet does not save or log it. **An accepted
+risk:** whoever takes over `web` can open the client and add devices with `tag:server` from anywhere, until the client is
+revoked at Tailscale. The form is in `web`, so it needs the client anyway, and a job that hands the key back would have to store it.
 
 **A machine is found on the tailnet by its name,** through the resolver of the central machine, so the client needs no right to list
 devices. A name proves nothing: the owner still confirms the fingerprint, and Fleet never takes over an address that it knows

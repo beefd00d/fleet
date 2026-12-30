@@ -4,27 +4,28 @@ import type { Reader } from '../database/connection';
 import { machine, machineAddress, machineRole, role } from '../database/schema';
 import { findNamesSkip } from '../dns/machineNames';
 import type { PorkbunSettings } from '../integrations/porkbunAccess';
-import { findTailscaleClient } from '../integrations/tailscale';
+import { readTailscaleClient, type TailscaleSettings } from '../integrations/tailscaleAccess';
 import type { WorkerSettings } from '../settings';
 
 type SetupStepKey = JobStepKey<'set_up_machine'>;
 
-export type PlanSettings = PorkbunSettings &
-  Pick<WorkerSettings, 'FLEET_ADMIN_USER' | 'FLEET_TAILSCALE_CLIENT_ID' | 'FLEET_TAILSCALE_CLIENT_SECRET'>;
+export type PlanSettings = PorkbunSettings & TailscaleSettings & Pick<WorkerSettings, 'FLEET_ADMIN_USER'>;
 
 /** Gives the reason to skip a step, or null. */
 type SkipRule = (database: Reader, settings: PlanSettings, machineId: string) => string | null;
 
-export const noTailscaleNote = 'Tailscale is not connected to Fleet yet, so the machine does not join the tailnet';
+export const noTailscaleNote =
+  'Tailscale is not set up, so the machine does not join the tailnet. Enter its client in Settings > Integrations';
 
-const findTailnetSkip: SkipRule = (database, settings, machineId) =>
-  findTailscaleClient(settings) || isOnTailnet(database, machineId) ? null : noTailscaleNote;
+/** Not whether the machine is on the tailnet already, because the job may find that out only after the owner read the plan. */
+const findTailnetSkip: SkipRule = (_, settings) =>
+  readTailscaleClient(settings).state === 'missing' ? noTailscaleNote : null;
 
 const skipRules: Partial<Record<SetupStepKey, SkipRule>> = {
   dns: findNamesSkip,
   tailscale: findTailnetSkip,
   verify_tailnet: (...input) =>
-    findTailnetSkip(...input) && 'The machine is not on the tailnet, so there is no login to test',
+    findTailnetSkip(...input) && 'Tailscale is not set up, so Fleet does not log in over the tailnet',
   pulse: () => 'Pulse is not connected to Fleet yet',
   logs: () => 'There are no log servers yet',
   dokploy: () => 'Dokploy is not connected to Fleet yet',
@@ -40,17 +41,6 @@ export const findStepSkip = (key: SetupStepKey, ...input: Parameters<SkipRule>):
 
 const findMachine = (database: Reader, machineId: string) =>
   database.select().from(machine).where(eq(machine.id, machineId)).get();
-
-const isOnTailnet = (database: Reader, machineId: string) =>
-  listActiveAddresses(database, machineId).some(({ scope }) => scope === 'tailnet');
-
-const listActiveAddresses = (database: Reader, machineId: string) =>
-  database
-    .select()
-    .from(machineAddress)
-    .where(and(eq(machineAddress.machineId, machineId), eq(machineAddress.status, 'active')))
-    .orderBy(asc(machineAddress.family))
-    .all();
 
 // The only roles whose machines may answer the internet on the web ports: `firewall_is_web` in `bootstrap/`.
 const publicWebRoles: readonly string[] = ['app', 'prx'];
@@ -73,8 +63,19 @@ export function readSetupPlan(database: Reader, machineId: string, settings: Pla
       .where(eq(machineRole.machineId, machineId))
       .all(),
   ].map(({ code }) => code);
-  const publicAddresses = listActiveAddresses(database, machineId)
-    .filter(({ scope, isPrimary }) => scope === 'public' && isPrimary)
+  const publicAddresses = database
+    .select()
+    .from(machineAddress)
+    .where(
+      and(
+        eq(machineAddress.machineId, machineId),
+        eq(machineAddress.scope, 'public'),
+        eq(machineAddress.isPrimary, true),
+        eq(machineAddress.status, 'active'),
+      ),
+    )
+    .orderBy(asc(machineAddress.family))
+    .all()
     .map(({ address }) => address);
 
   const { hosting, identifier } = target;

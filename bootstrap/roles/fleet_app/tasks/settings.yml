@@ -62,10 +62,13 @@
 
 - name: Check the values that end up between quotes
   ansible.builtin.assert:
-    that: (fleet_tailscale_client_id ~ fleet_tailscale_client_secret) is match('^[A-Za-z0-9_-]*$')
-    fail_msg: fleet_tailscale_client_id or fleet_tailscale_client_secret has a sign that no such client has
-    quiet: true
-  no_log: true
+    that:
+      - fleet_tailscale_client_id is match('^(?!tskey-)[A-Za-z0-9]*$')
+      - fleet_tailscale_client_secret is match('^(tskey-client-[A-Za-z0-9-]+)?$')
+    fail_msg: >-
+      fleet_tailscale_client_id must have only letters and digits, and fleet_tailscale_client_secret must start with tskey-client-.
+      They may have been swapped
+    quiet: true # Without no_log, so that the owner sees the message. A failure shows the names and never the values.
 
 # The audit role makes the same group and folder, but may run later. Fleet is not started again only because of that.
 - name: Create the group that may read what fleet-audit finds

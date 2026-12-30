@@ -6,14 +6,14 @@ import { createJoinKey, findOnTailnet } from '../../src/server/machines/tailnet'
 import { parseWebSettings, parseWorkerSettings, type WebSettings } from '../../src/server/settings';
 import { readMachineAccess } from '../../src/server/ssh/access';
 import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
+import { exampleAuthKey, exampleClient, startFakeTailscale, type FakeTailscale } from '../fakeTailscale';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
 const actor = 'owner@example.dev';
-const authKey = 'tskey-auth-kExample1CNTRL-abcdefgh';
-const clientSecret = 'tskey-client-secret';
 
 let database: Database;
 let settings: WebSettings;
+let tailscale: FakeTailscale;
 let addMachine: ReturnType<typeof prepareMachines>['addMachine'];
 let machineId: string;
 let centralId: string;
@@ -22,14 +22,17 @@ let names: Record<string, string[]>;
 
 beforeEach(async () => {
   database = await createDatabase();
+  tailscale = await startFakeTailscale();
+  onTestFinished(() => tailscale.stop());
   const environment = {
     FLEET_DATA_DIRECTORY: createTemporaryDirectory(),
     FLEET_OWNER_LOGINS: actor,
     FLEET_SECRET_KEY: 'a1'.repeat(32),
     FLEET_ADMIN_USER: 'alex',
     FLEET_ADMIN_SSH_KEYS: '["ssh-ed25519 AAAAexample alex"]',
-    FLEET_TAILSCALE_CLIENT_ID: 'client',
-    FLEET_TAILSCALE_CLIENT_SECRET: clientSecret,
+    FLEET_TAILSCALE_ADDRESS: tailscale.address,
+    FLEET_TAILSCALE_CLIENT_ID: exampleClient.clientId,
+    FLEET_TAILSCALE_CLIENT_SECRET: exampleClient.clientSecret,
   };
   settings = parseWebSettings(environment);
   ({ addMachine } = prepareMachines(database));
@@ -108,37 +111,28 @@ describe('finding a machine on the tailnet by its name', () => {
 });
 
 describe('the key for a machine that joins by hand', () => {
-  const answerWith = (answer: () => Response) => {
-    const asked = vi.fn((_url: string, _request: RequestInit) => Promise.resolve(answer()));
-    vi.stubGlobal('fetch', asked);
-    const written = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
-    onTestFinished(() => {
-      vi.unstubAllGlobals();
-      written.mockRestore();
-    });
-    return { asked, written };
-  };
-
   it('works once, has the tag of a server, and is kept nowhere', async () => {
-    const { asked, written } = answerWith(() => Response.json({ access_token: 'token', key: authKey }));
-    expect(await createJoinKey(database, machineId, settings)).toEqual({ ok: true, authKey, validMinutes: 60 });
-    expect(JSON.parse(asked.mock.calls[1]?.[1].body as string)).toMatchObject({
-      expirySeconds: 3600,
-      capabilities: { devices: { create: { reusable: false, tags: ['tag:server'] } } },
-    });
-    expect(database.$client.serialize().includes(authKey)).toBe(false);
-    expect(JSON.stringify(written.mock.calls)).not.toContain(authKey);
+    const written = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    onTestFinished(() => written.mockRestore());
+    const answer = await createJoinKey(database, machineId, settings);
+    expect(answer).toEqual({ ok: true, authKey: exampleAuthKey, validMinutes: 60 });
+    expect(tailscale.created).toMatchObject([
+      { expirySeconds: 3600, capabilities: { devices: { create: { reusable: false, tags: ['tag:server'] } } } },
+    ]);
+    expect(database.$client.serialize().includes(exampleAuthKey)).toBe(false);
+    expect(JSON.stringify(written.mock.calls)).not.toContain(exampleAuthKey);
   });
 
   it('is refused without a client, for the central machine, and when Tailscale refuses', async () => {
-    const { asked, written } = answerWith(() => new Response(clientSecret, { status: 401 }));
     const withoutClient = { ...settings, FLEET_TAILSCALE_CLIENT_ID: undefined };
     expect(await createJoinKey(database, machineId, withoutClient)).toMatchObject({ ok: false });
     expect(await createJoinKey(database, centralId, settings)).toMatchObject({ ok: false });
-    expect(asked).not.toHaveBeenCalled();
-    const refused = await createJoinKey(database, machineId, settings);
-    expect(refused).toMatchObject({ ok: false, problem: expect.stringContaining('401') as string });
-    expect(JSON.stringify([refused, written.mock.calls])).not.toContain(clientSecret);
+    tailscale.hasServerTag = false;
+    expect(await createJoinKey(database, machineId, settings)).toMatchObject({
+      ok: false,
+      problem: expect.stringContaining('tag:server') as string,
+    });
+    expect(tailscale.created).toEqual([]);
   });
 });
 

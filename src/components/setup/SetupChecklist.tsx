@@ -6,6 +6,7 @@ import { setupQuery, skipItem } from '../../functions/setup';
 import type { SetupItem, SetupStatus } from '../../shared';
 import { useChange } from '../common/useChange';
 import { PorkbunForm } from '../integrations/PorkbunForm';
+import { TailscaleForm } from '../integrations/TailscaleForm';
 import { CentralMachineForm } from './CentralMachineForm';
 import { ReservedNamesForm } from './ReservedNamesForm';
 
@@ -27,6 +28,7 @@ export function SetupChecklist() {
       title: 'Reserved names',
       content: <ReservedNamesForm saved={setup.reservedNames} />,
     },
+    { item: 'tailscale', title: 'Tailscale', content: <TailscaleForm /> },
     { item: 'porkbun', title: 'Porkbun', content: <PorkbunForm /> },
   ];
   return (

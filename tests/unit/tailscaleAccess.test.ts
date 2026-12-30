@@ -1,0 +1,159 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import type { Database } from '../../src/server/database/connection';
+import { event, setting } from '../../src/server/database/schema';
+import {
+  isTailscaleReady,
+  readTailscaleAccess,
+  readTailscaleClient,
+  removeTailscaleClient,
+  saveTailscaleClient,
+  testTailscaleClient,
+  type TailscaleSettings,
+} from '../../src/server/integrations/tailscaleAccess';
+import { exampleAuthKey, exampleClient, startFakeTailscale, type FakeTailscale } from '../fakeTailscale';
+import { createDatabase, createTemporaryDirectory } from '../testDatabase';
+
+const actor = 'owner@example.dev';
+let database: Database;
+let settings: TailscaleSettings;
+let tailscale: FakeTailscale;
+
+beforeEach(async () => {
+  const directory = createTemporaryDirectory();
+  database = await createDatabase(directory);
+  tailscale = await startFakeTailscale();
+  onTestFinished(() => tailscale.stop());
+  settings = {
+    FLEET_DATA_DIRECTORY: directory,
+    FLEET_SECRET_KEY: 'a'.repeat(64),
+    FLEET_TAILSCALE_ADDRESS: tailscale.address,
+  };
+});
+
+const save = () => saveTailscaleClient(database, settings, exampleClient, actor);
+const read = () => readTailscaleAccess(database, settings);
+const fromInstaller = {
+  FLEET_TAILSCALE_CLIENT_ID: 'kInstallerCNTRL',
+  FLEET_TAILSCALE_CLIENT_SECRET: 'tskey-client-kInstallerCNTRL-abc',
+};
+
+describe('the client of Tailscale', () => {
+  it('is tested, then kept in a locked file and nowhere else', async () => {
+    const log = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    onTestFinished(() => log.mockRestore());
+    expect(read()).toEqual({ state: 'missing', clientId: null, source: null, check: null });
+    expect(await save()).toEqual({ ok: true });
+    expect(read()).toMatchObject({
+      state: 'set',
+      clientId: exampleClient.clientId,
+      source: 'entered',
+      check: { problems: [], notes: [] },
+    });
+    expect(isTailscaleReady(database, settings)).toBe(true);
+
+    const directory = join(settings.FLEET_DATA_DIRECTORY, 'integrations');
+    expect(readdirSync(directory)).toEqual(['tailscale']);
+    expect(statSync(join(directory, 'tailscale')).mode & 0o777).toBe(0o600);
+    const saved = JSON.stringify([
+      database.select().from(setting).all(),
+      database.select().from(event).all(),
+      readFileSync(join(directory, 'tailscale'), 'latin1'),
+      log.mock.calls,
+    ]);
+    for (const hidden of [exampleClient.clientId, exampleClient.clientSecret, exampleAuthKey]) {
+      expect(saved).not.toContain(hidden);
+    }
+    expect(JSON.stringify(read())).not.toContain(exampleClient.clientSecret);
+  });
+
+  it('is tested with a key that can do almost nothing and is deleted', async () => {
+    await save();
+    expect(tailscale.created).toMatchObject([
+      {
+        expirySeconds: 1,
+        capabilities: {
+          devices: { create: { reusable: false, ephemeral: true, preauthorized: true, tags: ['tag:server'] } },
+        },
+      },
+    ]);
+    expect(tailscale.keys).toEqual([]);
+  });
+
+  it('is not saved when Tailscale refuses it or Fleet cannot lock it', async () => {
+    const wrong = { ...exampleClient, clientSecret: 'tskey-client-other' };
+    expect(await saveTailscaleClient(database, settings, wrong, actor)).toEqual({
+      ok: false,
+      problem: 'Tailscale does not accept this client ID and secret',
+    });
+    settings = { ...settings, FLEET_SECRET_KEY: undefined };
+    expect(await save()).toMatchObject({ ok: false, problem: expect.stringContaining('FLEET_SECRET_KEY') as string });
+    expect(readTailscaleClient(settings)).toEqual({ state: 'missing' });
+  });
+
+  it.each([
+    ['hasKeysScope', 'Auth Keys: Write'],
+    ['hasServerTag', 'tag:server'],
+  ] as const)('is saved with a remark that names what is missing: %s', async (right, missing) => {
+    tailscale[right] = false;
+    expect(await save()).toEqual({ ok: true });
+    expect(read().check?.problems).toEqual([expect.stringContaining(missing)]);
+    expect(isTailscaleReady(database, settings)).toBe(false);
+    tailscale[right] = true;
+    expect(await testTailscaleClient(database, settings)).toEqual({ ok: true, hasProblems: false });
+    expect(isTailscaleReady(database, settings)).toBe(true);
+  });
+
+  it('is ready without the right to read devices, with a note', async () => {
+    tailscale.hasDevicesScope = false;
+    await save();
+    expect(read().check).toMatchObject({ problems: [], notes: [expect.stringContaining('Devices, Core: Read')] });
+    expect(isTailscaleReady(database, settings)).toBe(true);
+  });
+
+  it('is ready when only the key of the test could not be deleted, with a note', async () => {
+    tailscale.canDeleteKeys = false;
+    await save();
+    expect(read().check).toMatchObject({ problems: [], notes: [expect.stringContaining('did not delete')] });
+    expect(isTailscaleReady(database, settings)).toBe(true);
+  });
+
+  it('of the installer is tested again after its secret changed, and never shows a secret in the place of the ID', async () => {
+    const { clientId: FLEET_TAILSCALE_CLIENT_ID, clientSecret } = exampleClient;
+    settings = { ...settings, FLEET_TAILSCALE_CLIENT_ID, FLEET_TAILSCALE_CLIENT_SECRET: 'tskey-client-typo' };
+    await testTailscaleClient(database, settings);
+    expect(read().check?.problems).toHaveLength(1);
+    settings = { ...settings, FLEET_TAILSCALE_CLIENT_SECRET: clientSecret };
+    expect(read().check).toBeNull();
+    settings = { ...settings, FLEET_TAILSCALE_CLIENT_ID: clientSecret };
+    expect(JSON.stringify(read())).not.toContain(clientSecret);
+  });
+
+  it('keeps the earlier result when Tailscale is away', async () => {
+    await save();
+    await tailscale.stop();
+    expect(await testTailscaleClient(database, settings)).toEqual({
+      ok: false,
+      problem: 'Tailscale cannot be reached',
+    });
+    expect(isTailscaleReady(database, settings)).toBe(true);
+  });
+
+  it('that was entered comes before the one of the installer, which needs its own test', async () => {
+    settings = { ...settings, ...fromInstaller };
+    expect(read()).toMatchObject({ state: 'set', source: 'installer', clientId: 'kInstallerCNTRL', check: null });
+    expect(isTailscaleReady(database, settings)).toBe(false);
+    await save();
+    expect(read()).toMatchObject({ source: 'entered', clientId: exampleClient.clientId });
+    removeTailscaleClient(database, settings, actor);
+    expect(read()).toMatchObject({ source: 'installer', check: null });
+    expect(await testTailscaleClient(database, settings)).toEqual({ ok: true, hasProblems: true });
+  });
+
+  it('that cannot be opened is not replaced by the one of the installer', async () => {
+    await save();
+    const other = { ...settings, ...fromInstaller, FLEET_SECRET_KEY: 'b'.repeat(64) };
+    expect(readTailscaleAccess(database, other)).toMatchObject({ state: 'unreadable', check: null });
+  });
+});
