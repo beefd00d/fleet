@@ -291,6 +291,11 @@ class Firewall(unittest.TestCase):
             docker = audit.describe_docker_rules(text % before, audit.parse_iptables_save(text % before)[1])
             self.assertEqual(docker["tailnet_rules_come_first"], expected)
             self.assertEqual((len(docker["in_file"]), len(docker["loaded"])), (1, 1))
+        whole = text % ""
+        emptied = "".join(line for line in whole.splitlines(True) if not line.startswith("-A fleet-tailnet "))
+        for file_text, loaded_text in ((whole, emptied), (emptied, whole), (emptied, emptied)):
+            docker = audit.describe_docker_rules(file_text, audit.parse_iptables_save(loaded_text)[1])
+            self.assertFalse(docker["tailnet_rules_come_first"])
 
     def test_foreign_tables_are_found(self):
         output = "table ip filter\ntable ip6 nat\ntable inet f2b-table\ntable inet filter\ntable inet firewalld\n"

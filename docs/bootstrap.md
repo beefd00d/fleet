@@ -799,7 +799,8 @@ How to read some of them:
   load. Compare both.
 - `other_files_sha256` covers the UFW files that hold rules without a comment, such as `before.rules`.
 - `docker_rules.used_by_docker` is `false` until Docker has started once. `tailnet_rules_come_first` is `false` when a container
-  could use the Tailscale SSH rights of the machine.
+  could use the Tailscale SSH rights of the machine: the jump to `fleet-tailnet` is not first, or that chain is empty or
+  differs from the file.
 - `key_expires_at: null` is a Tailscale key that never expires.
 - tailscaled listens on two random ports of the tailnet addresses, which change when it restarts.
 - `unit` for a listening program is `container <name>` or `login session` where the real unit has a number that
