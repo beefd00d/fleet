@@ -96,7 +96,7 @@ sshd listens on every address, IPv4 and IPv6, and **UFW alone decides who reache
 | Proof on the machine | `firewall/files/probe-ssh-locally <open or closed> <port>...`, called by `confirm-local.yml` and by lockdown's `apply.yml` | 22 and `fleet_ssh_port`. One call has one expectation for all its ports |
 | Is lockdown done already | `lockdown_is_done` in lockdown's `apply.yml` | `sshd -T` must show `fleet_ssh_port` and no other, and the server must start at boot, or with `fleet_sshd_mode: off` neither start nor run |
 | Rules of the owner that stop lockdown | `lockdown_foreign_ssh_rules` in `lockdown/vars/main.yml` | Any that lets the internet reach 22 or `fleet_ssh_port` |
-| Containers to other machines | First rule in `firewall/templates/docker-rules.j2` | Only 22 through `tailscale0` is blocked |
+| Containers to other machines | Chain `fleet-tailnet` in `firewall/templates/docker-rules.j2` | Only 22 through `tailscale0` is blocked |
 | **The installer** | `fleet_ssh_port` and `fleet_ssh_ports` in `install.sh` | `fleet_ssh_port`. See "Another SSH port" |
 | `fleet-audit` | | Reports whatever ports it finds. It knows no expected ones |
 
