@@ -302,6 +302,9 @@ def fetch_release(settings, version, report):
     for service, image in release["images"].items():
         run_cosign(["verify", *signer, image], f"the image for {service}")
         docker("pull", "--quiet", image)
+    # Docker does not wait for the disk. After a power failure the image would be there with empty files, and Docker would
+    # not download it again, so the same update could never work.
+    os.sync()
     save_release(release)
     return release
 

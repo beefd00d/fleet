@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.4 |
+| Version | 0.7.5 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:53 CST |
+| Last modified | 2026-12-29 23:13 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -124,7 +124,8 @@ it from the folder, so keep the original.
 | "is for another version, repository or version of the updater" | The updater is too old for it, or the wrong repository. The same |
 | "does not keep running", "was not healthy" | The new version fails. The page has the last error from its log. Fleet runs the old version |
 | "Putting back ... failed too" | Fleet was not healthy in time with the old version either. `sudo fleet status`, then the log of `web`. The old version and its data are back, so restore another backup or install a release with the fix. If putting them back was itself what failed, such as on a full disk, repair that and run `sudo systemctl restart fleet-updater` |
-| The machine lost power during an update | Nothing to do. The updater undoes it at the next start. During the download nothing had changed yet, so the page only says that it was cut off, and you can try again |
+| The machine lost power during an update | Nothing to do. The updater undoes it at the next start. During the download nothing had changed yet, so the page only says that it was cut off, and you can try again. If that fails too, see the next row |
+| After a power failure during the download, the same update fails with "docker pull failed: failed to prepare extraction snapshot", or is undone with "its log has no reason" | Docker kept half of the image and does not download it again. `sudo docker image prune --all --force`, then press the button again. It removes every image that no container uses, on the whole machine. Go back then downloads its images again |
 | "its backup ... is gone", or "Putting back ... failed too: ... The backup ... is damaged" | The change that was cut off cannot be undone with its own backup, and every other command stops there. Choose another: `sudo fleet restore <file>`. It puts back the old version with that one. Until a backup works, Fleet can stay stopped, so choose again if that one is damaged too. What was in Fleet is saved first as `before-undo` |
 | The updater was killed during an update, such as when memory ran out | Nothing to do. It starts again after 30 seconds and undoes the update. If it was still downloading, nothing had changed: press the button again. When `install.sh` or `fleet restore` was killed instead, nothing starts by itself: `sudo systemctl restart fleet-updater` undoes what they began |
 | "A job is running" from `install.sh` or `fleet restore` | Wait for the job. Stopping Fleet would cut it off. If the job hangs: `docker compose --project-directory /opt/fleet stop worker`, then try again |

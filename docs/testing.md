@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.15.1 |
+| Version | 0.15.2 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:47 CST |
+| Last modified | 2026-12-29 23:13 CST |
 
 ## The web app
 
@@ -260,6 +260,8 @@ else is the same code. Never sign a test with cosign's defaults, because that wr
 | In the request file: a path, `;` and `$()`, 1 MB, nothing, a link, a pipe, a folder | Ignored, nothing of it in the log, and the file is gone. A link to nothing starts nothing and stays |
 | Go back | Old version and old rows |
 | Restart the machine by force while the new version is watched | Undone at boot |
+| `echo b > /proc/sysrq-trigger` as soon as `update.json` says `backing_up`, **without `sync` before it**, then the same update again | Installed. The images have their files: `find /app -type f -size 0` in them does not find nearly all of `/app`. With a `sync` in the test, a missing `os.sync()` in the updater is not noticed |
+| The same during `docker pull` | The second try can fail. `docker image prune --all --force` repairs it |
 | `fleet restore` | The rows of the backup, and a copy of what was there before |
 | Role again | `changed=0` |
 | `install.sh --build`, twice | Second time `changed=0` |
