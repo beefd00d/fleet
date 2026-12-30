@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.9.0 |
+| Version | 0.10.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:49 CST |
+| Last modified | 2026-12-29 20:01 CST |
 
 ## Standing rules for everyone working on this
 
@@ -34,7 +34,9 @@
 | Actions can publish a package | Works. An image was pushed, signed without a key and verified in the workflow. It can be pulled without a login |
 | IPv6 from the build workstation | **Not available.** IPv6 tests from outside run from a second VM |
 
-## Phase 0: Central machine and compatibility test (tests done; documentation test still to run)
+## Phase 0: Central machine and compatibility test (done, merged to `master` on 2026-12-29)
+
+The documentation test ran: a fresh agent could not plan a change to the machine setup from the documents alone. The gaps are fixed on `phase-1`, and a second fresh reader could then plan both changes. Code faults found on the way are `KNOWN_ISSUES.md` 37 to 41.
 
 | Part | State |
 |---|---|
@@ -70,4 +72,4 @@ Open points:
 
 ## Next
 
-Phase 0: the reinstall from nothing passed in the lockdown tester's final proof on plain images. Still to run: the documentation test by a fresh agent, then push and merge to `master`.
+Finish Phase 1: merge naming and the releases work, publish the first release, then the documentation test for Phase 1.
