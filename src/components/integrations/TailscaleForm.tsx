@@ -9,6 +9,8 @@ import {
 } from '../../functions/integrations';
 import { tailscaleClientSchema, type TailscaleClient } from '../../shared';
 import { useChange } from '../common/useChange';
+import { GuideLink } from '../guides/GuideLink';
+import { guideLinks } from '../guides/guideLinks';
 import { IntegrationCard } from './IntegrationCard';
 import { describeStatus, fieldRule } from './savedKeys';
 import { TailscaleRule } from './TailscaleRule';
@@ -53,6 +55,9 @@ export function TailscaleForm() {
             <strong>Devices, Core: Read</strong>. Optional now, and needed later for monitoring
           </li>
         </ul>
+      </div>
+      <div>
+        <GuideLink to={guideLinks.tailscaleClient}>How to create the client</GuideLink>
       </div>
       {clientId && (
         <div>

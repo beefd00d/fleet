@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.18.0 |
+| Version | 0.18.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 06:47 CST |
+| Last modified | 2026-12-30 07:38 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -51,7 +51,7 @@ Fleet looks for a new release once a day. **Settings > Updates** shows what chan
 3. stops Fleet, makes a backup, starts the new version and watches it for 2 minutes.
 4. puts back the old version **and the backup** when that fails, and says why on the page.
 
-Fleet is away for a few seconds. The page connects again by itself.
+Fleet is away for less than a minute. The page connects again by itself.
 
 A release marked **Also changes this machine's setup** needs one more step, from your clone of Fleet on the workstation:
 
@@ -358,6 +358,8 @@ Tailscale SSH stay possible for people whom your Tailscale policy lets log in as
 
 ## Locked out
 
+The owner's version is the guide `guides/locked-out.md`. Change both together.
+
 **During a lockdown:** wait. The machine opens public SSH again by itself 5 minutes after the change, or after its
 restart. Then log in as before, with `ssh -p 5822 alex@<ip>`. If the job or the installer was cut off while it made the
 change, it is 15 minutes. The job page says when the machine went back. **Run again** waits for that by itself.
@@ -372,7 +374,7 @@ sudo fleet-restore-ssh
 It needs no network. SSH answers on the public address again, on 22 and 5822, with your key. The firewall is as it was
 before the first lockdown, so UFW rules added since then are gone. Repair Tailscale, run `install.sh` again for that machine, because newer rules of Fleet
 are gone too, and then run `--lockdown` again.
-Fleet does not notice this by itself: the page says "closed" until you press **Check it now**, which also closes it again.
+Fleet does not notice this by itself: the page says "closed" until you press **Check it now** and then **Close public SSH**, which also closes it again.
 
 **A Proxmox node** has no `fleet-restore-ssh`. In the provider's console, log in as root with its password and run this. It opens the panel and SSH
 to the internet again, and passwords over SSH:

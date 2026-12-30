@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.16.0 |
+| Version | 0.17.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 06:13 CST |
+| Last modified | 2026-12-30 07:22 CST |
 
 ## What Fleet is
 
@@ -21,6 +21,7 @@ to build. This file and `docs/` describe only what exists now.
 - Jobs: the worker sets up another machine with the roles in `bootstrap/`, started from the screens at `/machines/<id>/setup`
   and shown step by step. It reads the specs and addresses, creates the names in DNS and closes public SSH. Pulse, logs and
   Dokploy are skipped steps for now. Closing public SSH, and turning off the user of the first login, are also jobs of their own.
+- Guides: at `/guides`, from the files in `guides/`, and over the screens that need one. A test compares them with the code.
 - Settings: Updates (install a release, go back), Backups (list, back up now), Integrations (the keys of Tailscale and Porkbun). No page changes a schedule.
 - Four scheduled tasks in the worker: the nightly backup, the daily check for releases, the daily refresh of what is
   detected (the specs and addresses of the central machine, and the reverse DNS names of all public addresses), and a look at

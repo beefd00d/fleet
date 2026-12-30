@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.27.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:24 CST |
+| Last modified | 2026-12-30 07:38 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -158,7 +158,7 @@ No test runs two versions together. Check a change to one of these by hand in bo
 | `src/web/`, `src/worker/` | The start of each process | **No** |
 | `src/server/integrations/` | One client for each outside service, with a Zod schema for its answers | **No** |
 | `data/` | What a new database and the suggested names start from: words, reserved words and locations. In the image of `web` | |
-| `guides/` | Guides as Markdown, with lines about version and testing on top. The build puts them into the pages that use them | Yes |
+| `guides/` | Guides as Markdown, with lines about version and testing on top. The build puts all of them into the main script. A page with a `GuideLink` can so open them while Fleet is away, but `/guides` may not | Yes |
 | `drizzle/` | Migrations | |
 | `scripts/` | Development and build tools, not in the images | |
 | `docker/` | One Dockerfile per process | |
@@ -179,6 +179,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/machines/<id>` | `machines.$machineId.tsx` | `machines/MachinePage`: order card while it waits for an address, then the tabs. See "The page of a machine" | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
 | `/machines/<id>/setup` | `machines.$machineId_.setup.tsx` | `bootstrap/SetUpMachine`: connection, fingerprint, login, review. See "Before a setup starts" | `jobs.ts`, `machines.ts` |
 | `/jobs/<id>` | `jobs.$jobId.tsx` | `jobs/JobPage`: steps, output, cancel, run again | `jobs.ts` |
+| `/guides`, `/guides/<name>` | `guides/index.tsx`, `guides/$guide.tsx` | `guides/GuideList`: search, and **Download all guides** as one Markdown file. `guides/GuideText` shows one guide, here and in the drawer of `GuideLink` | None |
 | `/settings/setup` (Settings > Setup) | `settings/setup.tsx` | `setup/SetupChecklist`, with one form for each part | `setup.ts`, `locations.ts`, `catalog.ts` |
 | `/settings/updates` | `settings/updates.tsx` | `updates/UpdatePage`, which follows an update with `useUpdateProgress` | `updates.ts`, and the route `update-progress.ts` |
 | `/settings/backups` | `settings/backups.tsx` | `backups/BackupPage`: the list, and **Back up now** | `backups.ts` |
@@ -634,8 +635,17 @@ error goes to the log and the browser gets a general message, so return what the
 **A part of the first-run setup.** Add it to `setupItems` in `src/shared/setup.ts`, say in `readSetup.ts` when it is done,
 and give it a form in `SetupChecklist.tsx`.
 
-**A guide.** Add a file to `guides/` with the lines that `readGuide.ts` expects. Leave `tested` empty until somebody has
-followed it: the page then says so.
+**A guide.** Add a file to `guides/` with the lines that `readGuide.ts` expects, and write its parts as `##` headings. Leave `tested` empty until
+somebody has followed it: the page then says so. For something that Fleet leaves out on purpose, `unavailable` says why.
+
+- **A command** is a block whose first line says where to run it, such as ` ```sh On your computer `. The page shows it with a copy button.
+- **A link to another guide** is `locked-out.md#a-proxmox-node`, and `#afterwards` in the same one.
+- **To open it from a screen,** add the place to `guideLinks.ts` and put a `GuideLink` on the screen. It opens the guide over the page
+  at that heading, so nothing that was typed is lost.
+- **Bold text is a button or field of Fleet,** unless it ends in a colon or a period. `tests/unit/guides.test.ts` looks for it in the
+  source of the screens. It also checks every link and heading, the options of `install.sh`, the `fleet` commands, the port of each `ssh -p`, and that the commands which a screen
+  shows too are the same. When it fails after a change of a screen, change the guide. A label of another website belongs in `labelsElsewhere`.
+- **It cannot check the order of steps** or what a button does. For that, somebody has to follow the guide on a machine.
 
 **Keys for an outside service.** Follow `porkbunAccess.ts` in `src/server/integrations/`: test the keys, then save them with
 `writeSealedFile` in `integrationKeysDirectoryIn`. The browser gets only whether they are set. Read the file at each use, so that

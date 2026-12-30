@@ -1,7 +1,8 @@
 import { InfoCircleOutlined } from '@ant-design/icons';
 import { Button, Popover } from 'antd';
 import type { RoleChoice } from '../../server/catalog/listRoles';
-import { BuyingGuideButton } from '../guides/BuyingGuide';
+import { GuideLink } from '../guides/GuideLink';
+import { guideLinks } from '../guides/guideLinks';
 
 /** Everything a machine with this role needs, for reading before buying one. */
 export function RoleHintList({ role }: { role: RoleChoice }) {
@@ -21,7 +22,7 @@ export function RoleHintList({ role }: { role: RoleChoice }) {
         ))}
       </dl>
       <p className="m-0">These are starting points, not rules.</p>
-      <BuyingGuideButton />
+      <GuideLink to={guideLinks.buying}>Read the full buying guide</GuideLink>
     </div>
   );
 }

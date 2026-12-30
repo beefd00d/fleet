@@ -12,6 +12,8 @@ import {
   type JobStepView,
 } from '../../shared';
 import { useChange } from '../common/useChange';
+import { GuideLink } from '../guides/GuideLink';
+import { failedJobLinks } from '../guides/guideLinks';
 import { firstLoginValues, LoginFields, readLogin, refusalQuestion, type LoginValues } from './LoginFields';
 import { JobStateText } from './jobText';
 
@@ -23,6 +25,7 @@ export function JobPage({ jobId }: { jobId: string }) {
   const { data: job } = useSuspenseQuery(jobQuery(jobId));
   const lines = useJobLog(jobId, job?.isActive ?? false);
   if (!job) return null;
+  const problemGuide = job.state === 'failed' ? failedJobLinks[job.type] : null;
   return (
     <PageContainer
       title={job.title}
@@ -35,6 +38,7 @@ export function JobPage({ jobId }: { jobId: string }) {
             </Link>
           )}
           <span className="text-text-secondary">Started {job.createdAt}</span>
+          {problemGuide && <GuideLink to={problemGuide}>What to do when this fails</GuideLink>}
           {job.finishedAt && <span className="text-text-secondary">Ended {job.finishedAt}</span>}
         </div>
       }

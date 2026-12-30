@@ -1,5 +1,7 @@
 import { PageContainer } from '@ant-design/pro-components';
 import { createFileRoute } from '@tanstack/react-router';
+import { GuideLink } from '../../components/guides/GuideLink';
+import { guideLinks } from '../../components/guides/guideLinks';
 import { SetupChecklist } from '../../components/setup/SetupChecklist';
 import { porkbunQuery, tailscaleQuery } from '../../functions/integrations';
 import { locationsQuery } from '../../functions/locationsQuery';
@@ -14,7 +16,15 @@ export const Route = createFileRoute('/settings/setup')({
       queryClient.query({ ...porkbunQuery(), staleTime: 'static' }),
     ]),
   component: () => (
-    <PageContainer title="Setup" content="You can skip any part and finish it later.">
+    <PageContainer
+      title="Setup"
+      content={
+        <>
+          You can skip any part and finish it later.{' '}
+          <GuideLink to={guideLinks.firstRun}>Guide for the first-run setup</GuideLink>
+        </>
+      }
+    >
       <SetupChecklist />
     </PageContainer>
   ),
