@@ -32,6 +32,11 @@ Use this when Fleet cannot reach SSH on the public address, or for a machine at 
    ```
    When `curl` is missing, install it first with `apt-get install curl`.
 4. **You:** under "2. Let Fleet log in", copy the first command and run it at the console. It makes SSH listen on port 5822 too, because Fleet cannot use port 22 over Tailscale.
+
+   **Paste it in two parts:** first everything up to the line `fi`, and the last line, which begins with `$S mkdir`, after that has finished. Many consoles lose the last line when all of it comes at once. Then look for `:5822` in this:
+   ```sh In the provider's console
+   ss -ltn
+   ```
 5. **You:** copy the second command there and run it as the user from step 2. It adds Fleet's key for that user. You can leave this out when SSH accepts a password for the user.
 6. **You:** under "3. Find the machine", press **Find it on the tailnet**.
 
@@ -64,6 +69,6 @@ Use the user from step 2 in place of `root`. When the name is not known, use the
   ```
 - **The key was used or is older than an hour:** press **Make another command**.
 - **Fleet does not find the machine:** its name in Tailscale must be the one in Fleet. Use the address instead.
-- **No answer on port 5822:** run the command of step 4 again and read what it prints. Your Tailscale policy must also let the central machine reach this one.
+- **No answer on port 5822:** run the last line of the command in step 4 again, and look with `ss -ltn`. Your Tailscale policy must also let the central machine reach this one.
 - **You joined with a link:** the machine then belongs to you and has no tag, and its key expires after about 6 months. Turn that off in Tailscale's [list of machines](https://login.tailscale.com/admin/machines), in the menu of the machine.
 - **At home:** Fleet leaves SSH open in your home network, because it is a way back in. The router blocks the internet.

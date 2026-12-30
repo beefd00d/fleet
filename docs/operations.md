@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.17.0 |
+| Version | 0.17.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:55 CST |
+| Last modified | 2026-12-30 06:55 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -351,6 +351,8 @@ To turn it on again: `sudo usermod --unlock --expiredate '' --shell /bin/bash ub
 Tailscale SSH stay possible for people whom your Tailscale policy lets log in as that user. To end that, delete the user.
 
 ## Locked out
+
+The owner's version is the guide `guides/locked-out.md`. Change both together.
 
 **During a lockdown:** wait. The machine opens public SSH again by itself 5 minutes after the change, or after its
 restart. Then log in as before, with `ssh -p 5822 alex@<ip>`. If the job or the installer was cut off while it made the
