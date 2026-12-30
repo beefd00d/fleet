@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.26.0 |
+| Version | 0.27.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 10:50 CST |
+| Last modified | 2026-12-30 13:02 CST |
 
 ## Standing rules for everyone working on this
 
@@ -81,7 +81,7 @@ Open points:
 | Wizard to add and set up a machine | Merged and proven on VMs of Ubuntu 24.04, Ubuntu 26.04 and Debian 13: three setups at once, every kind of login, the failure messages, cancel, a killed worker, a cut-off after root was closed, a full disk. Not seen from the internet and not on IPv6 |
 | Full disk with jobs, inline editing of details | Merged |
 | Lockdown from the app, first-login user | Merged. Shown on droplets from the page: closed on IPv4 and IPv6, and the undo came back by itself after a tailnet cut, a killed worker and a forced restart |
-| Proxmox nodes | Setup from the app is merged: repositories, UTC, user and keys, Tailscale, passwords off, Proxmox's firewall, read-only API account, names, facts. Shown on a droplet with Proxmox VE 9: fresh node, second run, undo after a killed worker, a node set up by hand. Guests have a table of their own and a tab on the node's page, read every 5 minutes; shown on a node inside a VM |
+| Proxmox nodes | Setup from the app is merged: repositories, UTC, user and keys, Tailscale, passwords off, Proxmox's firewall, read-only API account, names, facts. Shown on a droplet with Proxmox VE 9: fresh node, second run, undo after a killed worker, a node set up by hand. Guests have a table of their own and a tab on the node's page, read every 5 minutes; shown on a node inside a VM. The owner set up a real Proxmox server from the live app on 2026-12-30, over its tailnet address with Fleet's key |
 | Kind is hardware, role is software; reserved names | Merged (owner, 2026-12-30). "What is it?" offers VPS, Dedicated server, SFTP storage and Network device; Proxmox node and TrueNAS are roles. A name on the list of reserved names can be given to the machine that has it, after a confirmation |
 | Containers and Tailscale SSH | A tester found that containers on the central machine reach port 22 on the tailnet whenever Tailscale starts. Fixed, merged and released as 0.1.2 |
 | Tailscale SSH for the first login (one join command) | Merged. One command on the machine, then the normal wizard; shown on Ubuntu 24.04 and Debian 13 guests in 4 to 5 minutes. The owner adds one SSH rule to the Tailscale policy; Fleet shows it |
