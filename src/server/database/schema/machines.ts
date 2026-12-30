@@ -10,6 +10,7 @@ import {
   type AnySQLiteColumn,
 } from 'drizzle-orm/sqlite-core';
 import type { Disk, JsonValue, WatchedFolder } from '../../../shared/documents';
+import { largestSequence, smallestSequence } from '../../../shared/formats';
 import {
   addressFamilies,
   addressScopes,
@@ -99,7 +100,10 @@ export const machine = sqliteTable(
       'machine_identifier_format',
       sql`${table.identifier} glob '[a-z][a-z][a-z][0-9][0-9].[a-z0-9][a-z0-9][a-z0-9]'`,
     ),
-    check('machine_sequence_range', sql`${table.sequence} between 1 and 99`),
+    check(
+      'machine_sequence_range',
+      sql`${table.sequence} between ${sql.raw(String(smallestSequence))} and ${sql.raw(String(largestSequence))}`,
+    ),
     check(
       'machine_identifier_complete',
       sql`(${table.identifier} is null and ${table.sequence} is null) or (${table.identifier} is not null and ${table.sequence} is not null and ${table.primaryRoleId} is not null and ${table.locationId} is not null)`,

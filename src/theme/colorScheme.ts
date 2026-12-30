@@ -23,7 +23,7 @@ export const colorSchemeScript = `(() => {
   const wanted = matchMedia('${darkQuery}').matches ? 'dark' : 'light';
   if (document.documentElement.dataset.colorScheme === wanted) return;
   const saved = '${colorSchemeCookie}=' + wanted;
-  document.cookie = saved + '; path=/; max-age=${oneYearInSeconds}; samesite=strict';
+  document.cookie = saved + '; path=/; max-age=${oneYearInSeconds}; samesite=lax';
   if (document.cookie.split('; ').includes(saved)) location.reload();
 })();`;
 
@@ -34,7 +34,7 @@ export function useColorScheme(initial: ColorScheme): ColorScheme {
     const query = matchMedia(darkQuery);
     const follow = () => {
       const wanted: ColorScheme = query.matches ? 'dark' : 'light';
-      document.cookie = `${colorSchemeCookie}=${wanted}; path=/; max-age=${oneYearInSeconds}; samesite=strict`;
+      document.cookie = `${colorSchemeCookie}=${wanted}; path=/; max-age=${oneYearInSeconds}; samesite=lax`;
       setColorScheme(wanted);
     };
     follow();

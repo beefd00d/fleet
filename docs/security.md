@@ -70,7 +70,7 @@ hole of a container on the same network**, which connects from its own address. 
 **It does not stop a program on the machine itself**, or a container with `--network host`. Both also seem to come from the
 gateway. The list above still applies to them.
 
-- **Without a sign-in** Fleet answers `/healthz`, which says only whether it works, the files in `dist/client`, which are
+- **Without a sign-in** Fleet answers `GET` and `HEAD` of `/healthz`, which says only whether it works, the files in `dist/client`, which are
   the same for every installation, and `//path`, which redirects to `/path`. A test goes through every route and
   server function and fails when another one answers.
 - **Requests from other sites are refused** for every change and every server function, from `Sec-Fetch-Site` or `Origin`.
@@ -78,6 +78,7 @@ gateway. The list above still applies to them.
   Pages also cannot be shown in a frame.
 - **`FLEET_DEVELOPMENT_LOGIN` signs in everyone who reaches the port.** Fleet does not start with it unless `NODE_ENV` is
   `development` or `test`. A missing `NODE_ENV` counts as production.
+- **A failed server function sends the browser only a general message.** The reason is in the log.
 - The log has the reason, address and path of a refused request, never the login.
 - The database and its copies can be read only by the user that Fleet runs as.
 

@@ -14,7 +14,8 @@ machine yet: `fleet_app` still runs a placeholder.
 Everything is in `FLEET_DATA_DIRECTORY` (`/data` in the images): `fleet.sqlite`, and `backups/`.
 
 - **Before it changes the tables, `web` copies the database** to `backups/before-migration-<time>.sqlite` and checks the
-  copy. If that fails, nothing is migrated and Fleet does not start. A new database is not copied.
+  copy. If that fails, nothing is migrated and Fleet does not start. A new database is not copied. When the migration
+  fails and nothing was changed, the copy is removed again.
 - These copies are never removed, and they are on the same disk. They help after a bad update, not after a lost disk.
 - **To go back:** stop `web` and `worker`, delete `fleet.sqlite-wal` and `fleet.sqlite-shm`, put the copy in the place of
   `fleet.sqlite`, and start the version from before. With the two files left there, SQLite would mix them into the copy.
@@ -25,6 +26,7 @@ Everything is in `FLEET_DATA_DIRECTORY` (`/data` in the images): `fleet.sqlite`,
 | `Settings are missing or wrong` | Names the setting, never its value. See `.env.example` |
 | `migrations were skipped` | The new version has a migration dated before one that is applied. A mistake in the release |
 | `rows that refer to missing rows` | The database is damaged. Go back to a copy |
+| `A server function failed` | Has the reason that the browser does not show |
 | `Refused a request`, `untrusted_proxy` | The request did not come through Tailscale Serve, or `FLEET_TRUSTED_PROXIES` is wrong |
 | Nothing after the start of `worker` | It waits for `web` to create or migrate the database |
 

@@ -17,6 +17,8 @@ export function openDatabase(databaseFile: string) {
   // Safe with WAL: a power cut can lose the last transactions, but never damages the file.
   connection.pragma('synchronous = NORMAL');
   connection.pragma('foreign_keys = ON');
+  // Without this, `insert or replace` removes rows without running the triggers that protect them.
+  connection.pragma('recursive_triggers = ON');
   return drizzle(connection, { schema, casing: 'snake_case' });
 }
 

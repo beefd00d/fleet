@@ -12,16 +12,26 @@ const browserFilesDirectory = 'dist/client';
 const pageServerFile = 'dist/server/server.js';
 const largestRequestBytes = 1_048_576;
 const internalServerError = 500;
+const notFound = 404;
 const oneYearInSeconds = 31_536_000;
 
 /** Answers without a sign-in. These files are the same for everyone, and their names change with their content. */
 const browserFiles = staticMiddleware({ dir: browserFilesDirectory, maxAge: oneYearInSeconds, immutable: true });
 
+/** TanStack Start fails on a server function without a name before it checks the sign-in. */
+const nameOfServerFunctionMissing = /^\/+_serverFn\/*$/;
+
 /** Keeps another site from showing Fleet in a frame and tricking the owner into pressing its buttons. */
-const protectPages: ServerMiddleware = async (_request, next) => {
+const protectPages: ServerMiddleware = async (request, next) => {
   const response = await next();
   // A copy, because the headers of a redirect cannot be changed.
   const headers = new Headers(response.headers);
+  // Start writes its own address in full, with `http`, because it does not see that Tailscale Serve uses HTTPS.
+  const location = headers.get('location');
+  const { origin } = new URL(request.url);
+  if (location?.startsWith(`${origin}/`)) {
+    headers.set('location', location.slice(origin.length));
+  }
   headers.set('content-security-policy', "frame-ancestors 'none'");
   headers.set('x-content-type-options', 'nosniff');
   headers.set('referrer-policy', 'same-origin');
@@ -52,7 +62,10 @@ async function start() {
     maxRequestBodySize: largestRequestBytes,
     silent: true,
     middleware: [protectPages, browserFiles],
-    fetch: (request) => pages.fetch(request),
+    fetch: (request) =>
+      nameOfServerFunctionMissing.test(new URL(request.url).pathname)
+        ? new Response(null, { status: notFound })
+        : pages.fetch(request),
     error: (error) => {
       writeLog('error', 'A request failed', { error: describeError(error) });
       return new Response('Fleet could not answer. The reason is in its log.', { status: internalServerError });

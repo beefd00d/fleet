@@ -1,7 +1,8 @@
+import { isNotFound, isRedirect } from '@tanstack/react-router';
 import { createCsrfMiddleware, createMiddleware } from '@tanstack/react-start';
 import { getWebSettings } from '../server/settings';
-import { writeLog } from '../server/log';
-import { identifyRequest, pathsWithoutSignIn, refusalResponse } from '../server/signIn/identifyRequest';
+import { describeError, writeLog } from '../server/log';
+import { identifyRequest, needsSignIn, refusalResponse } from '../server/signIn/identifyRequest';
 import { peerAddressOf } from '../server/signIn/peerAddress';
 import { getTrustedProxies } from '../server/signIn/trustedProxies';
 
@@ -9,7 +10,7 @@ const methodsWithoutChanges: readonly string[] = ['GET', 'HEAD', 'OPTIONS'];
 
 /** Runs before every page, server function, API route and stream. See `start.ts`. */
 export const signInMiddleware = createMiddleware().server(({ next, request, pathname }) => {
-  if (pathsWithoutSignIn.includes(pathname)) {
+  if (!needsSignIn(request.method, pathname)) {
     return next();
   }
   const peerAddress = peerAddressOf(request);
@@ -29,4 +30,20 @@ export const signInMiddleware = createMiddleware().server(({ next, request, path
 /** Refuses a change, and any call of a server function, that another site made the owner's browser send. */
 export const crossSiteMiddleware = createCsrfMiddleware({
   filter: ({ handlerType, request }) => handlerType === 'serverFn' || !methodsWithoutChanges.includes(request.method),
+});
+
+/** Keeps the reason of a failed server function in the log. The browser gets only a general message. */
+export const errorMiddleware = createMiddleware({ type: 'function' }).server(async ({ next, serverFnMeta }) => {
+  try {
+    return await next();
+  } catch (error) {
+    // Not failures: this is how a server function sends the browser somewhere else.
+    if (error instanceof Response || isRedirect(error) || isNotFound(error)) {
+      throw error;
+    }
+    writeLog('error', 'A server function failed', { name: serverFnMeta.name, error: describeError(error) });
+    // Without the cause, because the error is sent to the browser.
+    // eslint-disable-next-line preserve-caught-error
+    throw new Error('Fleet could not do this. The reason is in its log.');
+  }
 });

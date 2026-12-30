@@ -21,7 +21,7 @@
     "@tanstack/react-router": "1.172.1",
     "@tanstack/react-router-ssr-query": "1.167.4",
     "@tanstack/react-start": "1.170.3",
-    "@types/better-sqlite3": "^9.6.0",
+    "@types/better-sqlite3": "9.6.0",
     "@types/node": "22.20.8",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
@@ -58,6 +58,6 @@
     "test:e2e": "PLAYWRIGHT_BROWSERS_PATH=0 playwright test",
     "test:e2e:install": "PLAYWRIGHT_BROWSERS_PATH=0 playwright install chromium",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "tsx scripts/migrate.ts"
+    "db:migrate": "tsx --env-file-if-exists=.env scripts/migrate.ts"
   }
 }

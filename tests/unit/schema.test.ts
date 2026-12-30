@@ -12,6 +12,7 @@ import {
   location,
   machine,
   machineAddress,
+  role,
   schedule,
 } from '../../src/server/database/schema';
 import { machineIdentifierSchema, machineNameSchema } from '../../src/shared';
@@ -316,5 +317,62 @@ describe('a job', () => {
     database.insert(job).values({ machineId: id, type: 'example' }).run();
     database.delete(machine).where(eq(machine.id, id)).run();
     expect(database.select().from(job).all()).toEqual([]);
+  });
+});
+
+describe('the rules in triggers.ts', () => {
+  const run = (statement: string, ...values: unknown[]) => database.$client.prepare(statement).run(...values);
+
+  it('also apply to rows that are replaced', () => {
+    const { id } = database.insert(event).values({ type: 'example', message: 'One', actor: 'owner' }).returning().get();
+    expect(() =>
+      run(
+        'insert or replace into event (id, created_at, updated_at, type, message, actor) values (?, 1, 1, ?, ?, ?)',
+        id,
+        'example',
+        'Two',
+        'owner',
+      ),
+    ).toThrow(/Events cannot be deleted/);
+  });
+
+  it('refuse an identifier that does not match its parts, and let an old one stay after a change of role', () => {
+    expect(() => prepared.addMachine({ identifier: 'app02.nyc', sequence: 3 })).toThrow(/does not match/);
+    const { id } = prepared.addMachine({ identifier: 'app02.nyc', sequence: 2 });
+    expect(() => run('update machine set identifier = ? where id = ?', 'prx02.nyc', id)).toThrow(/does not match/);
+    const other = database.insert(role).values({ name: 'Other', code: 'oth', color: 'blue' }).returning().get();
+    expect(() => run('update machine set primary_role_id = ? where id = ?', other.id, id)).not.toThrow();
+  });
+
+  it('give the identifier of an order back when it is corrected', () => {
+    const { id } = prepared.addMachine({
+      name: 'atlas',
+      lifecycle: 'awaiting_ip',
+      identifier: 'app01.nyc',
+      sequence: 1,
+    });
+    run('update machine set identifier = ?, sequence = 2 where id = ?', 'app02.nyc', id);
+    expect(database.select().from(identifierHistory).all()).toEqual([]);
+  });
+
+  it('keep a machine that exists from freeing its identifier', () => {
+    const { id } = prepared.addMachine({ name: 'atlas', lifecycle: 'active', identifier: 'app01.nyc', sequence: 1 });
+    expect(() => run(`update machine set lifecycle = 'awaiting_ip' where id = ?`, id)).toThrow(/cannot go back/);
+    run('delete from machine where id = ?', id);
+    expect(() => run('delete from identifier_history')).toThrow(/cannot be deleted/);
+    expect(() => run(`update identifier_history set identifier = 'app09.nyc'`)).toThrow(/cannot be changed/);
+  });
+
+  it('keep the code of a location taken while a machine uses it', () => {
+    const { locationId } = prepared.addMachine({ name: 'atlas' });
+    run('update location set in_use = 1 where id = ?', locationId);
+    expect(() => run('update location set in_use = 0 where id = ?', locationId)).toThrow(/uses this location/);
+  });
+
+  it('keep an event with its machine until the machine is deleted', () => {
+    const { id } = prepared.addMachine({ name: 'atlas' });
+    database.insert(event).values({ machineId: id, type: 'example', message: 'One', actor: 'owner' }).run();
+    expect(() => run('update event set machine_id = null')).toThrow(/cannot be changed/);
+    expect(() => run('delete from machine where id = ?', id)).not.toThrow();
   });
 });

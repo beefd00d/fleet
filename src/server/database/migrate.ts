@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync } from 'node:fs';
+import { chmodSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import DatabaseDriver from 'better-sqlite3';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
@@ -39,13 +39,19 @@ export async function migrateDatabase(
     try {
       removeTriggers(connection);
       migrate(database, { migrationsFolder: migrationsDirectory, migrationsTable });
+      // Drizzle skips a migration that is dated before the last one it applied, without an error.
+      const skipped = countPendingMigrations(connection, migrationsDirectory);
+      if (skipped > 0) {
+        throw new Error(`${skipped} migrations were skipped, because they are older than one that is already applied`);
+      }
+    } catch (error) {
+      // Nothing was changed. Without this, a container that restarts for ever would fill the disk with copies.
+      if (backupFile && countPendingMigrations(connection, migrationsDirectory) === pending) {
+        rmSync(backupFile);
+      }
+      throw error;
     } finally {
       connection.pragma('foreign_keys = ON');
-    }
-    // Drizzle skips a migration that is dated before the last one it applied, without an error.
-    const skipped = countPendingMigrations(connection, migrationsDirectory);
-    if (skipped > 0) {
-      throw new Error(`${skipped} migrations were skipped, because they are older than one that is already applied`);
     }
   }
 

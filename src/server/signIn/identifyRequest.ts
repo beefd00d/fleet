@@ -3,7 +3,12 @@ import type { WebSettings } from '../settings';
 const loginHeader = 'tailscale-user-login';
 
 /** Answered without a sign-in. The page says only whether Fleet works, for the container and the updater. */
-export const pathsWithoutSignIn: readonly string[] = ['/healthz'];
+const pathsWithoutSignIn: readonly string[] = ['/healthz'];
+// With any other method the path has no handler, and the page would be rendered instead.
+const methodsWithoutSignIn: readonly string[] = ['GET', 'HEAD'];
+
+export const needsSignIn = (method: string, pathname: string): boolean =>
+  !(pathsWithoutSignIn.includes(pathname) && methodsWithoutSignIn.includes(method));
 
 export interface SignedInUser {
   login: string;

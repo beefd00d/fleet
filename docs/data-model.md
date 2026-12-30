@@ -85,11 +85,16 @@ migrations**, because Drizzle rebuilds a table to change it and SQLite then drop
 
 - A parent is a Proxmox node or a TrueNAS system, never the machine itself or one below it.
 - A VM or container has the hosting of its parent. Changing the parent's changes theirs. A new one must be given it.
-- An identifier in `identifier_history` cannot be used again. Changing one, or deleting its machine, adds it there.
-  Deleting a machine that is still `awaiting_ip` gives the identifier back.
+- A new identifier matches the role, number and location. After a change of role or location the old one may stay,
+  because the owner is only offered a new one.
+- An identifier in `identifier_history` cannot be used again or removed. Changing one, or deleting its machine, adds it
+  there. While a machine is `awaiting_ip` both give the identifier back, so a machine with one cannot return to that state.
 - The central machine cannot be deleted. A constraint also keeps it from being retired.
-- A location's code cannot change once a machine uses it.
+- A location's code cannot change, and `in_use` cannot be turned off, while a machine uses it.
 - An event cannot be changed or deleted.
+
+`openDatabase` turns on `recursive_triggers`. Without it, `insert or replace` gets around these rules. Always open the
+database through it.
 
 ## Rules that code must keep
 
@@ -102,6 +107,11 @@ The database does not check these.
   that gets it.
 - Update rows of `service` in place. Deleting and adding them again empties `monitor.service_id` and
   `dns_record.service_id`.
+- Set `machine.accepts_new_services` for a machine with the role `app`. The column's default is no.
+- Refuse to retire a machine while DNS records point at it. Only deleting it is refused by the database.
+- `dns_record.machine_address_id` must be an address of `dns_record.machine_id`.
+- Do not change the code of a role in use. Identifiers would keep the old one.
+- Store IPv6 addresses in one spelling (RFC 5952), or the same address can be there twice.
 - Do not list the main role in `machine_role`.
 - A machine named by a DNS record cannot be deleted. Change or remove the record first.
 - Old rows are not removed yet: `monitor_result` (7 days), `monitor_result_hour` (1 year), `schedule_run` (90 days).

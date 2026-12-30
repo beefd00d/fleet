@@ -47,6 +47,7 @@ continues from it without asking again.
 Two checks keep server code out of the browser. The build refuses an import of a server folder from browser code.
 Then `scripts/check-browser-files.ts` searches the finished files for the names of all settings and a few other words
 (`scripts/findForbiddenText.ts`). It finds names, not values, so a value copied into browser code by hand goes unseen.
+Vite copies every variable that starts with `VITE_` into browser code: never give a secret such a name.
 
 ## How to add
 
@@ -56,7 +57,8 @@ signed in by itself.
 
 **A server function.** Put the query in `src/server/<subject>/` and a `createServerFn` in `src/functions/<subject>.ts`.
 Always call `.validator()` with a Zod schema, or `noInputSchema` when there is no input: a test fails without it. Use
-`GET` to read and `POST` to change. Return only the columns the page needs, because all of it goes to the browser.
+`GET` to read and `POST` to change. Return only the columns the page needs, because all of it goes to the browser. A thrown
+error goes to the log and the browser gets a general message, so return what the owner must read as a value.
 
 **An address for programs, or a stream.** A route with `server.handlers`, as in `src/routes/healthz.ts`. Validate its
 input with Zod by hand. The test for server functions does not see it.

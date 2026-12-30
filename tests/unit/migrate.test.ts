@@ -116,6 +116,17 @@ describe('migrateDatabase', () => {
     });
   });
 
+  it('leaves no copy behind when a migration fails, however often it is tried', async () => {
+    const directory = createTemporaryDirectory();
+    const database = await createDatabase(directory);
+    const backupDirectory = join(directory, 'backups');
+    const broken = addMigration(directory, 'create table (;');
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await expect(migrateDatabase(database, { migrationsDirectory: broken, backupDirectory })).rejects.toThrow();
+    }
+    expect(readdirSync(backupDirectory)).toEqual([]);
+  });
+
   it('refuses a migration that Drizzle would skip because of its date', async () => {
     const directory = createTemporaryDirectory();
     const database = await createDatabase(directory);

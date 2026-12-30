@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { openDatabase } from '../../src/server/database/connection';
+import { databaseFileIn } from '../../src/server/settings';
 import { ownerLogin, signedHeaders, startFleet, type RunningFleet } from '../startFleet';
 
 // The only addresses that answer without a sign-in. Adding one here needs a reason in docs/security.md.
@@ -13,7 +15,7 @@ const notFound = 404;
 /** Every route, from the route tree that Fleet was built with. */
 function listRoutes(): string[] {
   const routeTree = readFileSync('src/routeTree.gen.ts', 'utf8');
-  const byPath = /interface FileRoutesByFullPath \{([^}]*)\}/.exec(routeTree)?.[1] ?? '';
+  const byPath = /interface FileRoutesByFullPath \{\n([\s\S]*?)\n\}/.exec(routeTree)?.[1] ?? '';
   return [...byPath.matchAll(/^\s*'([^']+)':/gm)].map(([, path = '']) => path);
 }
 
@@ -35,7 +37,7 @@ function findServerFunctionDefinitions() {
     );
 }
 
-const fillParameters = (path: string) => path.replaceAll(/\$\w*/g, 'example');
+const fillParameters = (path: string) => path.replaceAll(/\{-?\$\w*\}|\$\w*/g, 'example');
 
 const routes = listRoutes();
 const serverFunctions = listServerFunctions();
@@ -53,6 +55,11 @@ describe('every entrance', () => {
   it('is on the lists', () => {
     expect(routes).toContain('/');
     expect(routes).toEqual(expect.arrayContaining(openRoutes));
+    // One address for each route file. A layout without an address of its own needs a change here.
+    const routeFiles = readdirSync('src/routes', { recursive: true, encoding: 'utf8' })
+      .filter((file) => /\.tsx?$/.test(file))
+      .filter((file) => file !== '__root.tsx');
+    expect(routes).toHaveLength(routeFiles.length);
     expect(serverFunctions.length).toBeGreaterThan(0);
     // When this fails, the way to find server functions no longer fits TanStack Start, and the tests below miss some.
     expect(serverFunctions).toHaveLength(findServerFunctionDefinitions().length);
@@ -70,10 +77,26 @@ describe('every entrance', () => {
     });
   });
 
+  it.each(methods.filter((method) => !['GET', 'HEAD'].includes(method)))(
+    'refuses an unsigned %s of an open route',
+    async (method) => {
+      const headers = { 'Sec-Fetch-Site': 'same-origin' };
+      for (const path of openRoutes) {
+        expect((await request(path, method, headers)).status).toBe(401);
+      }
+    },
+  );
+
+  it('does not know a server function without a name', async () => {
+    const response = await request('/_serverFn/', 'GET');
+    expect(response.status).toBe(notFound);
+    expect(await response.text()).toBe('');
+  });
+
   it('sends an address with two slashes to the one with a single slash', async () => {
     const response = await request('//there-is-no-such-page', 'GET');
     expect(response.status).toBe(308);
-    expect(response.headers.get('location')).toMatch(/^\/there-is-no-such-page$|^http:\/\/127\.0\.0\.1:\d+\/there/);
+    expect(response.headers.get('location')).toBe('/there-is-no-such-page');
     expect(await response.text()).toBe('');
   });
 
@@ -144,6 +167,25 @@ describe('every entrance', () => {
 
   it('writes no login to the log', () => {
     expect(fleet.output()).not.toContain('example.dev');
+  });
+});
+
+describe('a server function that fails', () => {
+  it('writes the reason to the log and does not send it to the browser', async () => {
+    const fleet = await startFleet();
+    try {
+      const database = openDatabase(databaseFileIn(fleet.dataDirectory));
+      database.$client.exec('alter table machine rename to moved');
+      database.$client.close();
+      const page = await fetch(fleet.address, { headers: signedHeaders });
+      expect(page.status).toBe(500);
+      const text = await page.text();
+      expect(text).toContain('This page could not be loaded');
+      expect(text).not.toContain('no such table');
+      expect(fleet.output()).toMatch(/A server function failed.*no such table/);
+    } finally {
+      await fleet.stop();
+    }
   });
 });
 
