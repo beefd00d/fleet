@@ -149,6 +149,7 @@ second, private IPv4 address on the public interface, and other customers may sh
   - over IPv4 within a day: once a day it asks 22, 5822 and every TCP port that UFW's rules let everybody reach at the last check, without a login. On other ports than those two, only an SSH server's greeting counts;
   - over IPv6 not before the next "Check it now", because the worker has no IPv6;
   - on a port that was opened after the last check, also not before the next one.
+- **What no check sees:** an SSH server that greets only some clients or only after a knock, one that is reached over UDP, and one in a container.
 - **No schedule logs in to a locked machine to repeat the check.** It would find such a change over IPv6 within a day, but Fleet would then log in with sudo everywhere every day, without anybody asking.
 
 ## Published container ports
