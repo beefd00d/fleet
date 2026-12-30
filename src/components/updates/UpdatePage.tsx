@@ -182,7 +182,8 @@ function ReleaseNotes({ release }: { release: Release }) {
 function SetupStep() {
   return (
     <Typography.Paragraph className="mt-2 mb-0">
-      After the update, run this on your workstation, in your clone of Fleet: <code>{setupCommand}</code>
+      The update leaves the machine&apos;s own setup alone. For that, run this on your workstation afterwards, in your
+      clone of Fleet: <code>{setupCommand}</code>
     </Typography.Paragraph>
   );
 }

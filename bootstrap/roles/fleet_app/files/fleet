@@ -686,6 +686,15 @@ def restore(name):
     report.finish("succeeded", f"The database is the one from {name}. The one from before is {backup}.")
 
 
+def is_changing():
+    with open(LOCK_FILE, "w", encoding="ascii") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+    return False
+
+
 def show_status():
     state, problems = read_state(), []
     current, previous = state["current"], state["previous"]
@@ -707,7 +716,10 @@ def show_status():
     if report:
         log(f"Last change:  {report['action']} to {report['version']}: {report['result'] or report['phase']}. {report['message']}")
     if state["switching"]:
-        problems.append("A change of the version is running, or was cut off. Restart fleet-updater to undo it")
+        if is_changing():
+            log("Now:          a change is running. Wait until it has finished")
+        else:
+            problems.append("A change was cut off. To undo it: systemctl restart fleet-updater")
     for problem in problems:
         log(f"Problem:      {problem}")
     if problems:
