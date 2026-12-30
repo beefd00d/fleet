@@ -237,6 +237,9 @@ test('continues over Tailscale when SSH does not answer', async ({ page, startOw
   // A machine that Fleet has set up before has its own SSH server on another port there.
   await page.getByRole('radio', { name: /^With Fleet's key/ }).click();
   await expect(page.getByLabel('SSH port')).toHaveValue('5822');
+  await page.getByLabel('SSH port').fill('22');
+  await button(page, 'Continue').click();
+  await expect(page.getByText('Port 22 belongs to Tailscale SSH here')).toBeVisible();
   await throughTailscale.click();
   await expect(page.getByLabel('SSH port')).toHaveValue('22');
   await readFingerprint(page, fleet);

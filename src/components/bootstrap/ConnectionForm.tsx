@@ -160,7 +160,6 @@ export function ConnectionForm(props: ConnectionFormProps) {
         extra={`${defaultSshPort}, unless the provider says something else.${canUseTailscale ? ` Over Tailscale ${fleetSshPort} for a normal login, because ${defaultSshPort} belongs to Tailscale SSH there.` : ''}`}
         disabled={isTailscale}
         fieldProps={{ precision: 0, controls: false }}
-        dependencies={['addressId', 'username', 'way']}
         rules={[
           schemaRule(connectionSchema.shape.port, 'Enter a port from 1 to 65535'),
           ({ getFieldsValue }) => ({
