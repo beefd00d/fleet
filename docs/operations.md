@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.4.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 18:40 CST |
+| Last modified | 2026-12-29 19:34 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`. The web app can be built and started, but nothing installs it on a
 machine yet: `fleet_app` still runs a placeholder.
@@ -80,6 +80,18 @@ before the first lockdown, so UFW rules added since then are gone. Repair Tailsc
 
 Without a console password, start the machine in the provider's rescue system and set one for your user. **Set it
 before you need it:** `sudo passwd <user>`. The installer shows one only once.
+
+## New connections fail after a firewall reload
+
+If `ufw reload` was cut off, a guard keeps the machine closed: no new connections from the internet, except SSH before
+lockdown. The tailnet still works. Log in over it and load the rules again:
+
+```
+sudo ufw --force enable && sudo ufw reload
+```
+
+Do this before the next restart. UFW can be marked as off at that point, and the machine would then start with every
+port open. Running the setup again does the same.
 
 ## Never do this on a machine with Dokploy
 

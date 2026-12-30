@@ -61,6 +61,11 @@ save_state() {
     echo "$unit $(systemctl is-enabled "$unit" 2>/dev/null || true) $(systemctl is-active "$unit" 2>/dev/null || true)"
   done > "$partial/units"
   [ -f "$partial/files/etc/ufw/ufw.conf" ] || fail "UFW is not installed, so there is nothing to go back to"
+  # UFW can be off on a locked down machine only by accident, such as after a reload that was cut off. Going back to
+  # that would open SSH to the internet while the mark still says that it is closed.
+  if grep -qs '"locked_down": *true' "$partial/files$LOCKDOWN_FACT"; then
+    sed -i 's/^ENABLED=.*/ENABLED=yes/' "$partial/files/etc/ufw/ufw.conf" || fail "could not store the saved state"
+  fi
   date -u +%FT%TZ > "$partial/complete"
   sync
   mv "$partial" "$SAVED" || fail "could not store the saved state"
@@ -148,8 +153,12 @@ confirm() {
   if [ "$change" = lockdown ]; then
     mark_locked_down || fail "could not write $LOCKDOWN_FACT, so nothing is confirmed"
   fi
+  # A power failure drops what is not on disk yet. Before: the changes, which nothing would undo any more. After: the
+  # removal, or the undo would be armed again at the next start.
+  sync
   stop_timer
   rm -rf "$SAVED"
+  sync
   echo "Confirmed. The changes stay."
 }
 
@@ -232,6 +241,7 @@ run() {
     "$(date -u +%FT%TZ)" "$(cat "$from/complete")" "$result" "$failures" > "$LAST_RUN"
   # After a failure the saved state and the timer stay, so the next start of the machine tries again.
   [ "$failures" -eq 0 ] || fail "$failures steps failed. Fix them and run it again"
+  sync # The restored files, before the only copy goes.
   if [ "$from" = "$SAVED" ]; then
     stop_timer
     rm -rf "$SAVED"

@@ -4,41 +4,7 @@
 |---|---|
 | Version | 0.9.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 18:59 CST |
-
-## The web app
-
-`pnpm install`, and once `pnpm test:e2e:install`, which puts a browser into `node_modules`.
-
-| Command | Checks |
-|---|---|
-| `pnpm lint`, `pnpm typecheck` | oxlint (type-aware, rules in `.oxlintrc.json`), Prettier, TypeScript 7 |
-| `pnpm test` | Everything in `tests/unit` and `tests/integration`. Builds Fleet first |
-| `pnpm exec vitest run --project unit` | Only the unit tests, without a build |
-| `pnpm test:e2e` | Builds Fleet and opens it with sample data in Chromium: computer and phone, light and dark |
-| `pnpm build` | Also searches the browser files for server-only text |
-
-- `tests/integration/everyEntrance.test.ts` finds routes in `src/routeTree.gen.ts` and server functions in the built server,
-  so new ones are covered by themselves. It was checked by removing the sign-in: every request then failed the test.
-- **Do not check only for a word in the HTML.** The data for the browser is in the page too, so the word is there even
-  when the server failed to render. Look for an element, or turn scripts off as the browser test does.
-- `pnpm dev` loads packages differently from the build and can break alone. It has its own test.
-- Tests use a database in a temporary folder with the real migrations: `tests/testDatabase.ts`.
-
-### The images
-
-```
-docker build --file docker/web.Dockerfile --tag fleet:web .
-docker build --file docker/worker.Dockerfile --tag fleet:worker .
-```
-
-There is no script for the rest. Run both on one new volume and one network with `--read-only --tmpfs /tmp --cap-drop ALL`,
-and publish `web` on `127.0.0.1`. Check that:
-
-- `web` becomes healthy and logs one applied migration, and the worker says it is ready.
-- `/` gives 401 without a login, 403 with another one and 200 with the owner's.
-- The owner's login sent from a container on the same network gives 401.
-- `ansible --version` works in the worker, and both stop with exit code 0.
+| Last modified | 2026-12-29 19:34 CST |
 
 ## Checking bootstrap/ without a server
 
@@ -134,6 +100,10 @@ Save checksums of `/etc/ufw` and `/etc/ssh`, with names, owners and modes, befor
 | Every reason to refuse in `check.yml` | `changed=0`, same checksums, nothing armed |
 | `fleet-restore-ssh` from a systemd unit, with every interface down | Public SSH is back after a restart, no fact, and a normal run keeps it open |
 | `fleet_sshd_mode: off`, then a restart | `ssh.service` inactive and masked, `ssh.socket` inactive and disabled, also after a second restart. Tailscale SSH works. The undo brings SSH back |
+| Cut the power (`echo b > /proc/sysrq-trigger`) as soon as `install.sh` prints "Confirmed" | Still locked down after the start, no undo armed |
+| A rule for 5822 in `/etc/ufw/before6.rules` before `--lockdown` | Fails and is undone at once |
+| Kill `ufw-init start` in the middle of `ufw reload` | The guard stays, nothing new opens. `ufw --force enable` or a restart takes it down |
+| `ENABLED=no` in `ufw.conf` with the rules loaded, then the firewall role | Changed, and `ENABLED=yes` again |
 | `fleet_lockdown_reboot: false` | Confirmed without a restart |
 | A container on `-p 8080:80` | Closed from outside on IPv4 and IPv6, open on the tailnet |
 
