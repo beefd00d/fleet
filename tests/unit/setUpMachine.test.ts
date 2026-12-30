@@ -625,12 +625,33 @@ describe('setting up a machine', () => {
       const id = await setUp(tailscaleLogin);
       expect(read(id)).toMatchObject({ failureReason: 'tailscale_ssh_refused', needsLogin: false, refusedLogins: 0 });
       expect(stateOf(id).preflight?.note).toContain('tag:fleet to tag:server with the user root');
+      expect(runJobAgain(database, { jobId: id, login: passwordLogin, tryAnyway: false }, options())).toMatchObject({
+        ok: false,
+        problem: expect.stringContaining('only for Tailscale SSH') as string,
+      });
       writeFileSync(join(fakes, 'ssh'), `#!/bin/sh\nhere=$(dirname "$0")\n${programs.ssh}\n`);
       expect(runJobAgain(database, { jobId: id, login: null, tryAnyway: false }, options())).toMatchObject({
         ok: true,
       });
       await runNext();
       expect(read(id)?.state).toBe('succeeded');
+    });
+
+    it('never offers a key there, also after a login that worked', async () => {
+      writeFileSync(join(fakes, 'fail-base'), '');
+      const id = await setUp(tailscaleLogin);
+      expect(ways()).toMatchObject({ 'root:22': 'working' });
+      const fingerprint = await readFingerprint();
+      answerWith("echo 'Permission denied (publickey,password).' >&2; exit 255");
+      const test = startLoginTest(
+        database,
+        { machineId, connection, fingerprint, login: tailscaleLogin, tryAnyway: false },
+        options(),
+      );
+      await runNext();
+      expect(test.ok && read(test.jobId)?.failureReason).toBe('tailscale_ssh_off');
+      expect(ways()).toMatchObject({ 'root:22': 'refused' });
+      expect(read(id)?.refusedLogins).toBe(0);
     });
 
     it('says that the rule must not ask for a check', async () => {

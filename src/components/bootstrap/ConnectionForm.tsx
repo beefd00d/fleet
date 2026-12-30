@@ -160,7 +160,20 @@ export function ConnectionForm(props: ConnectionFormProps) {
         extra={`${defaultSshPort}, unless the provider says something else. Over Tailscale ${fleetSshPort} for a normal login, because ${defaultSshPort} belongs to Tailscale SSH there.`}
         disabled={isTailscale}
         fieldProps={{ precision: 0, controls: false }}
-        rules={[schemaRule(connectionSchema.shape.port, 'Enter a port from 1 to 65535')]}
+        dependencies={['addressId', 'username', 'way']}
+        rules={[
+          schemaRule(connectionSchema.shape.port, 'Enter a port from 1 to 65535'),
+          ({ getFieldsValue }) => ({
+            validator: (_, port: unknown) => {
+              const { addressId, username, way } = getFieldsValue() as FormValues;
+              const isTaken =
+                offersTailscale(findAddress(addressId)) && username === rootUsername && way !== 'tailscale_ssh';
+              return isTaken && port === defaultSshPort
+                ? Promise.reject(new Error(`Port ${defaultSshPort} belongs to Tailscale SSH here. Choose that way to log in, or another port`))
+                : Promise.resolve();
+            },
+          }),
+        ]}
       />
       <ProFormText
         name="username"

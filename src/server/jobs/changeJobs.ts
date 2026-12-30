@@ -138,6 +138,13 @@ interface StartOptions {
   settings: AccessSettings;
 }
 
+/** Why this login does not fit the address, port and user. */
+function findLoginProblem(database: Reader, access: Access, { method }: Login): string | null {
+  const isTailscale = isTailscaleSsh(database, access);
+  if ((method === 'tailscale_ssh') === isTailscale) return null;
+  return isTailscale ? tailscalePortProblem : tailscaleSshProblem;
+}
+
 function startWithLogin(
   database: Database,
   type: LoginJobType,
@@ -155,10 +162,8 @@ function startWithLogin(
     if (!known?.access || !hostKey || fingerprintOf(hostKey) !== fingerprint) {
       return { ok: false, problem: 'The fingerprint is no longer the one that you saw. Read it again' };
     }
-    const isTailscale = isTailscaleSsh(transaction, known.access);
-    if ((login.method === 'tailscale_ssh') !== isTailscale) {
-      return { ok: false, problem: isTailscale ? tailscalePortProblem : tailscaleSshProblem };
-    }
+    const loginProblem = findLoginProblem(transaction, known.access, login);
+    if (loginProblem) return { ok: false, problem: loginProblem };
     // A test keeps what is known about a login that worked, so that a wrong password does not lose it.
     const isKept = type === 'test_login' && isUsable(known.access) && known.access.hostKey === hostKey;
     const access = isKept
@@ -323,6 +328,9 @@ export function runJobAgain(
       findRepetitionProblem(transaction, type, { machineId, parameters: parameters.data, settings }) ??
       (type === 'read_host_key' ? null : findRefusalProblem(transaction, machineId, tryAnyway));
     if (problem) return { ok: false, problem };
+    const access = login && parameters.data.accessId && readAccess(transaction, parameters.data.accessId);
+    const loginProblem = access ? findLoginProblem(transaction, access, login) : null;
+    if (loginProblem) return { ok: false, problem: loginProblem };
     recordJobEvent(transaction, type, { machineId, actor });
     if (target.status === 'succeeded') {
       return { ok: true, jobId: queueJob(transaction, type, machineId, parameters.data) };

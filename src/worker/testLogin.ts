@@ -15,10 +15,11 @@ export const testLogin: Step = async (context) => {
   try {
     await checkMachine(context, { access, files, sudoPassword: login.sudoPassword }, loginWithOf(login));
   } catch (error) {
-    // The row says whether Fleet's own ed25519 key works, and the failure of another login does not change that.
-    const isOwnKey = login.method === 'fleet_key' && login.keyType === 'ed25519';
+    // The row says whether Fleet can log in alone, and the failure of another login does not change that.
+    const isOwnLogin =
+      login.method === 'tailscale_ssh' || (login.method === 'fleet_key' && login.keyType === 'ed25519');
     const hasOtherHostKey = error instanceof StepFailure && error.reason === 'host_key_changed';
-    if (isUsable(access) && !isOwnKey && !hasOtherHostKey) {
+    if (isUsable(access) && !isOwnLogin && !hasOtherHostKey) {
       setAccessStatus(context.database, access.id, access.status);
     }
     throw error;

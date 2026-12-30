@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.24.0 |
+| Version | 0.25.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:29 CST |
+| Last modified | 2026-12-30 06:01 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -500,6 +500,8 @@ that, for the bridge `br-fleet-worker` and IPv4 only. `docs/security.md` says wh
   `roles/fleet_app/files/compose.yaml`. A test of `fleet_app` compares them.
 - `central.yml` sets it for the whole play, because `lockdown` applies the role `firewall` too, and would take the rule away.
   `run.sh` therefore uses `central.yml` for a lockdown of the central machine.
+- **A central machine cannot be turned back.** `install.sh --machine-only` on it takes the rule away, until the next run
+  without that option.
 - **An update with the button does not change the firewall.** After one from a version without the exception, run `install.sh` again.
   Until then only the login through Tailscale SSH fails, and Fleet says why.
 

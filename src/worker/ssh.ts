@@ -7,6 +7,7 @@ import {
   markUnreachable,
   readAccess,
   recordRefusedLogin,
+  rootUser,
   setAccessStatus,
   type Access,
 } from '../server/ssh/access';
@@ -220,8 +221,10 @@ export async function runOnMachine(
   context: JobContext,
   access: Access,
   files: SshFiles,
-  { command, input, loginWith, timeoutMilliseconds = commandMilliseconds }: MachineCommand,
+  { command, input, loginWith: givenLogin, timeoutMilliseconds = commandMilliseconds }: MachineCommand,
 ): Promise<CommandResult> {
+  // Without this, an SSH server that answers there after Tailscale SSH was turned off would be asked for Fleet's key.
+  const loginWith = isTailscaleSsh(context.database, access) ? 'tailscale_ssh' : givenLogin;
   const isWithPassword = loginWith !== 'tailscale_ssh' && 'password' in loginWith;
   const parameters = [
     '-F',
@@ -297,9 +300,15 @@ async function explainLoginFailure(
   }
   if (tailscaleRefusal.test(problems) || tailscaleCheck.test(problems)) {
     await save('refused');
+    if (username !== rootUser) {
+      return new StepFailure(
+        `Port ${port} of ${host} belongs to Tailscale SSH, which Fleet uses only as root. Choose Tailscale SSH as the way to log ` +
+          `in, or the port of the SSH server of the machine for ${username}`,
+      );
+    }
     const fault = tailscaleCheck.test(problems)
       ? `wants somebody to approve each login of Fleet to ${host} in a browser`
-      : `does not let Fleet log in to ${host} as ${username}`;
+      : `does not let Fleet log in to ${host} as root`;
     return new StepFailure(
       `Your Tailscale policy ${fault}. It needs the SSH rule from ${centralTag} to ${serverTag} with the user root and ` +
         `the action accept. The central machine needs the tag ${centralTag}, and this machine ${serverTag}`,
