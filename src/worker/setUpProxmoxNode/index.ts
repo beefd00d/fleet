@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { machineAddress } from '../../server/database/schema';
 import { describeAddress } from '../../server/machines/addressScope';
 import { listAccess, setAccessStatus } from '../../server/ssh/access';
-import { defaultSshPort, type JobStepKey } from '../../shared';
+import { defaultSshPort, proxmoxPanelPort, type JobStepKey } from '../../shared';
 import { runPlaybook } from '../ansible';
 import { skipped, StepFailure, succeeded, type JobContext, type Step } from '../jobContext';
 import { defineSetup, finishSetup, isNotBuilt, publishNames } from '../setUpMachine';
@@ -15,7 +15,6 @@ import { createApiToken } from './apiToken';
 import { checkNode } from './checkNode';
 
 const playbook = 'proxmox.yml';
-const panelPort = 8006;
 
 /** Runs one role of `proxmox.yml` over the best way in that is known. */
 const runsRole =
@@ -59,7 +58,7 @@ async function proveClosed({ database, job, log, signal }: JobContext) {
     )
     .all();
   for (const { address } of addresses) {
-    for (const port of [defaultSshPort, panelPort]) {
+    for (const port of [defaultSshPort, proxmoxPanelPort]) {
       if (!(await findPortProblem(address, port, signal))) {
         throw new StepFailure(
           `The firewall is on, but port ${port} of ${address} still answers. Look at Firewall in the panel of the node`,

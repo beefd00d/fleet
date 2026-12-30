@@ -6,9 +6,10 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import { event, fleetKey, jobStep, machine, machineAddress, sshAccess } from '../../src/server/database/schema';
 import { savePorkbunKeys } from '../../src/server/integrations/porkbunAccess';
+import { readProxmoxToken } from '../../src/server/integrations/proxmoxAccess';
 import { runJobAgain, startHostKeyReading, startLoginTest, startSetup } from '../../src/server/jobs/changeJobs';
 import { claimJob } from '../../src/server/jobs/claimJob';
-import { readJob } from '../../src/server/jobs/readJobs';
+import { readJob, readJobLog } from '../../src/server/jobs/readJobs';
 import { readSetupPlan } from '../../src/server/jobs/setupPlan';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import { readMachineAccess } from '../../src/server/ssh/access';
@@ -37,13 +38,18 @@ if [ -e "$here/slow-$command" ]; then sleep 30; fi
 for argument; do if [ -e "$here/closed-$argument" ]; then echo 'Permission denied (publickey).' >&2; exit 255; fi; done
 case "$command" in
   *authorized_keys*) cat > "$here/added-key" ;;
-  *'sudo -S'*) if grep -q END_OF_FLEET_AUDIT; then echo 'Welcome to this machine'; cat "$here/audit.json"; exit; fi
+  *'sudo -S'*) input=$(cat)
+    case "$input" in
+      *END_OF_FLEET_AUDIT*) echo 'Welcome to this machine'; cat "$here/audit.json"; exit ;;
+      *END_OF_PROGRAM*) echo "$input" > "$here/token-program"; cat "$here/token.json"; exit ;;
+      *pveversion*) echo 'sudo=works'; cat "$here/node"; exit ;;
+    esac
     printf 'sudo=works\\nsystem=debian-13\\nprocessor=x86_64\\nsystemd=runs\\nmemory=3900\\ndisk=70\\n'
     if [ -e "$here/occupied" ]; then echo "used=port 80 is in use"; fi ;;
   'tailscale status'*) if [ -e "$here/joined" ]; then
     echo '{"BackendState":"Running","Self":{"DNSName":"atlas.example.ts.net.","TailscaleIPs":["100.64.0.9"]}}'; fi ;;
 esac`,
-  'ansible-playbook': `echo "$4" >> "$here/tags"; cat "$2" > "$here/inventory-$4"
+  'ansible-playbook': `echo "$4" >> "$here/tags"; echo "$5" >> "$here/playbooks"; cat "$2" > "$here/inventory-$4"
 if [ "$4" = tailscale ]; then touch "$here/joined"; fi
 printf '{"_event":"v2_runner_on_ok","task":{"name":"%s : Say"},"hosts":{"atlas":{"action":"debug","msg":"%s"}}}\\n' "$4" "$(tr -d '\\n"' < "$2")"
 if [ -e "$here/fail-$4" ]; then
@@ -51,6 +57,13 @@ if [ -e "$here/fail-$4" ]; then
 fi
 echo '{"_event":"v2_playbook_on_stats","stats":{"atlas":{"ok":1,"changed":0}}}'`,
 };
+
+/** Whether the public ports of the node still answer after its firewall is on. */
+let isStillOpen = false;
+vi.mock('../../src/worker/ssh', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/worker/ssh')>()),
+  findPortProblem: () => Promise.resolve(isStillOpen ? null : 'does not answer'),
+}));
 
 let database: Database;
 let settings: WorkerSettings;
@@ -484,5 +497,118 @@ describe('setting up a machine', () => {
       ok: false,
       problem: 'The fingerprint is no longer the one that you saw. Read it again',
     });
+  });
+});
+
+describe('setting up a Proxmox node', () => {
+  const secret = '7d6c1a52-6a0f-4a0e-9d0b-0f2f3c4d5e6f';
+  const answer = {
+    token_id: 'fleet@pve!fleet',
+    secret,
+    changes: ['Created the account fleet@pve'],
+    privileges: ['Sys.Audit', 'VM.Audit'],
+    nodes: ['atlas'],
+  };
+  const saveAnswer = (values: object) =>
+    writeFileSync(join(fakes, 'token.json'), JSON.stringify({ ...answer, ...values }));
+
+  beforeEach(() => {
+    isStillOpen = false;
+    database.update(machine).set({ kind: 'proxmox_node' }).run();
+    writeFileSync(
+      join(fakes, 'node'),
+      'version=pve-manager/9.3.1/4cbab754 (running kernel: 7.0.14-37-pve)\nsettings=mounted\n',
+    );
+    saveAnswer({});
+  });
+
+  it('runs only the roles for a node, closes nothing before the login over the tailnet, and keeps the token locked', async () => {
+    const id = await setUp(passwordLogin);
+    expect(read(id)).toMatchObject({ state: 'succeeded', type: 'set_up_proxmox_node', needsLogin: false });
+    expect(lifecycle()).toBe('active');
+    expect(tagsRun()).toEqual([
+      'proxmox_clock',
+      'proxmox_repositories',
+      'proxmox_users',
+      'tailscale',
+      'proxmox_ssh',
+      'proxmox_firewall',
+      'audit',
+    ]);
+    expect(new Set(readFileSync(join(fakes, 'playbooks'), 'utf8').trim().split('\n'))).toEqual(
+      new Set(['proxmox.yml']),
+    );
+    for (const tag of ['proxmox_ssh', 'proxmox_firewall']) {
+      const inventory = readFileSync(join(fakes, `inventory-${tag}`), 'utf8');
+      expect(inventory).toContain('"ansible_host": !unsafe "100.64.0.9"');
+      expect(inventory).toContain('"ansible_port": 5822');
+    }
+    expect(readProxmoxToken(settings, machineId)).toEqual({ tokenId: 'fleet@pve!fleet', secret });
+    const stored = JSON.stringify([
+      database.select().from(jobStep).all(),
+      database.select().from(event).all(),
+      readJobLog(database, id, null),
+    ]);
+    expect(stored).toContain('can read atlas and change nothing');
+    expect(stored).not.toContain(secret);
+    expect(readFileSync(join(settings.FLEET_DATA_DIRECTORY, 'integrations', `proxmox-${machineId}`))).not.toContain(
+      secret,
+    );
+  });
+
+  it('leaves every way in open without a tailnet', async () => {
+    settings = { ...settings, FLEET_TAILSCALE_CLIENT_ID: undefined };
+    const id = await setUp(passwordLogin);
+    expect(read(id)?.state).toBe('succeeded');
+    expect(stateOf(id)).toMatchObject({ proxmox_ssh: { state: 'skipped' }, proxmox_firewall: { state: 'skipped' } });
+    expect(tagsRun()).not.toContain('proxmox_firewall');
+  });
+
+  it('shows why a role left its work out', async () => {
+    writeFileSync(
+      join(fakes, 'ansible-playbook'),
+      programs['ansible-playbook']
+        .replace('#', '')
+        .replace(/^/, '#!/bin/sh\nhere=$(dirname "$0")\n')
+        .replace(
+          /printf .*\n/,
+          `echo '{"_event":"v2_runner_on_ok","task":{"name":"Say"},"hosts":{"atlas":{"action":"debug","msg":"Skipped: it has a subscription."}}}'\n`,
+        ),
+    );
+    chmodSync(join(fakes, 'ansible-playbook'), 0o700);
+    const id = await setUp(passwordLogin);
+    expect(stateOf(id).proxmox_repositories).toEqual({ state: 'skipped', note: 'It has a subscription.' });
+  });
+
+  it('fails when a port still answers from outside, and when the token may do more than read', async () => {
+    isStillOpen = true;
+    const id = await setUp(passwordLogin);
+    expect(stateOf(id).proxmox_firewall).toMatchObject({ state: 'failed' });
+    expect(stateOf(id).proxmox_firewall?.note).toContain('port 22 of 127.0.0.1 still answers');
+    isStillOpen = false;
+    saveAnswer({ privileges: ['Sys.Audit', 'VM.PowerMgmt'] });
+    runJobAgain(database, { jobId: id, login: null, tryAnyway: false }, options());
+    await runNext();
+    expect(stateOf(id).proxmox_api?.note).toContain('may do more than look: VM.PowerMgmt');
+
+    // The node then checks the saved secret and makes no other.
+    saveAnswer({ secret: null, changes: [] });
+    runJobAgain(database, { jobId: id, login: null, tryAnyway: false }, options());
+    await runNext();
+    expect(read(id)?.state).toBe('succeeded');
+    expect(readFileSync(join(fakes, 'token-program'), 'utf8')).toContain(`SAVED_SECRET = "${secret}"`);
+    expect(readProxmoxToken(settings, machineId)?.secret).toBe(secret);
+  });
+
+  it.each([
+    ['', 'does not run Proxmox VE'],
+    ['version=pve-manager/8.4.1/abc\nsettings=mounted\n', 'can only set up version 9'],
+    ['version=pve-manager/9.3.1/abc\n', 'cannot be read'],
+  ])('refuses a machine that it cannot set up as a node, and changes nothing: %j', async (node, problem) => {
+    writeFileSync(join(fakes, 'node'), node);
+    const id = await setUp(passwordLogin);
+    expect(stateOf(id).preflight).toMatchObject({ state: 'failed' });
+    expect(stateOf(id).preflight?.note).toContain(problem);
+    expect(existsSync(join(fakes, 'tags'))).toBe(false);
   });
 });

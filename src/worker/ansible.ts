@@ -168,7 +168,7 @@ export class PlaybookReport {
       this.log(`${result.changed ? 'changed' : 'ok     '}  ${task.name}`);
       if (result.action?.endsWith('debug') && typeof result.msg === 'string') {
         this.log(`         ${result.msg}`);
-        if (result.msg.startsWith(skipMark)) this.skipNote = result.msg.slice(skipMark.length);
+        if (result.msg.startsWith(skipMark)) this.skipNote = startWithCapital(result.msg.slice(skipMark.length));
       }
       return;
     }
@@ -183,6 +183,8 @@ export class PlaybookReport {
     this.summary = `${stats.ok} tasks, ${stats.changed === 0 ? 'nothing changed' : `${stats.changed} changed something`}`;
   }
 }
+
+const startWithCapital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 function parseEvent(line: string) {
   try {

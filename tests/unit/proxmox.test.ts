@@ -1,0 +1,140 @@
+import { eq } from 'drizzle-orm';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Database } from '../../src/server/database/connection';
+import { event, machine, machineAddress } from '../../src/server/database/schema';
+import { applyDetection } from '../../src/server/detection/applyDetection';
+import { addAddress } from '../../src/server/machines/addresses';
+import { listMachines } from '../../src/server/machines/listMachines';
+import { readProxmoxFacts } from '../../src/server/machines/proxmoxFacts';
+import { createDatabase, prepareMachines } from '../testDatabase';
+
+const gigabyte = 1024 ** 3;
+const publicAddress = '93.184.215.14';
+
+let database: Database;
+let nodeId: string;
+let addMachine: ReturnType<typeof prepareMachines>['addMachine'];
+beforeEach(async () => {
+  vi.stubEnv('FLEET_OWNER_LOGINS', 'owner@example.dev');
+  database = await createDatabase();
+  ({ addMachine } = prepareMachines(database));
+  nodeId = addMachine({ name: 'atlas', kind: 'proxmox_node', hosting: 'provider' }).id;
+});
+
+const known = (value: unknown) => ({ status: 'known', value });
+const web = {
+  id: 101,
+  kind: 'lxc',
+  name: 'web',
+  state: 'running',
+  is_template: false,
+  cores: null,
+  memory_bytes: gigabyte / 4,
+  disks: [{ name: 'rootfs', size_bytes: gigabyte }],
+  networks: [
+    {
+      name: 'net0',
+      bridge: 'vmbr1',
+      addresses: [{ address: '10.10.10.10', family: 'ipv4', prefix_length: 24, scope: 'private' }],
+    },
+  ],
+};
+const databaseServer = {
+  ...web,
+  id: 102,
+  kind: 'vm',
+  name: 'Database.Server',
+  state: 'stopped',
+  cores: 4,
+  networks: [
+    {
+      name: 'net0',
+      bridge: 'vmbr0',
+      addresses: [{ address: publicAddress, family: 'ipv4', prefix_length: 24, scope: 'public' }],
+    },
+  ],
+};
+
+function detect(guests: unknown, version = '9.3.1') {
+  const proxmox = {
+    node: known({ name: 'atlas', version, in_cluster: false }),
+    storage: known([
+      { name: 'local', type: 'dir', enabled: true, active: true, size_bytes: 80 * gigabyte, used_bytes: 6 * gigabyte },
+      { name: 'nas', type: 'nfs', enabled: true, active: false, size_bytes: null, used_bytes: null },
+    ]),
+    guests,
+  };
+  const result = applyDetection(database, { machineId: nodeId, audit: { schema_version: 1, sections: { proxmox } } });
+  if (!result.ok) throw new Error(result.problem);
+  return result;
+}
+const listGuests = () =>
+  database.select().from(machine).where(eq(machine.parentId, nodeId)).orderBy(machine.providerLabel).all();
+const addressesOf = (id: string) =>
+  database.select().from(machineAddress).where(eq(machineAddress.machineId, id)).all();
+
+describe('the guests of a Proxmox node', () => {
+  it('become machines that Fleet only shows, once each, and stay out of the dashboard', () => {
+    detect(known([web, databaseServer]));
+    detect(known([web, databaseServer]));
+    const guests = listGuests();
+    expect(guests).toMatchObject([
+      {
+        providerLabel: 'Database.Server',
+        kind: 'vm',
+        name: null,
+        lifecycle: 'unassigned',
+        manageLevel: 'record',
+        threads: 4,
+      },
+      { providerLabel: 'web', kind: 'lxc', threads: null, ramMb: 256, diskTotalGb: 1, virtualization: 'lxc' },
+    ]);
+    expect(guests.map(({ id }) => addressesOf(id).map(({ address }) => address))).toEqual([
+      [publicAddress],
+      ['10.10.10.10'],
+    ]);
+    expect(listMachines(database).map(({ name }) => name)).toEqual(['atlas']);
+    expect(readProxmoxFacts(database, nodeId)).toMatchObject({
+      version: '9.3.1',
+      storage: [
+        { name: 'local', sizeGb: 80, usedGb: 6 },
+        { name: 'nas', isActive: false, sizeGb: null },
+      ],
+      guests: [{ id: 101, state: 'running', bridges: ['vmbr1'] }, { id: 102 }],
+    });
+  });
+
+  it('stay as machines after they are gone from the node, unless only their list could not be read in full', () => {
+    detect(known([web, databaseServer]));
+    detect({ status: 'partial', value: [web], problems: ['guest 102: unreadable'] });
+    expect(readProxmoxFacts(database, nodeId)?.guests).toHaveLength(2);
+    detect({ status: 'unknown', reason: 'timed out' });
+    expect(readProxmoxFacts(database, nodeId)?.guests).toHaveLength(2);
+    expect(detect(known([web]), '9.4.1').changes).toEqual([
+      'Proxmox VE: 9.3.1 → 9.4.1',
+      'No longer on the node: VM 102 (Database.Server)',
+    ]);
+    expect(readProxmoxFacts(database, nodeId)?.guests).toHaveLength(1);
+    expect(listGuests()).toHaveLength(2);
+    expect(database.select().from(event).all().at(-1)?.message).toContain('No longer on the node');
+  });
+
+  it('take over an address that the owner entered on the node, and none of another machine', () => {
+    const enter = (machineId: string) =>
+      addAddress(
+        database,
+        { machineId, address: publicAddress, label: null },
+        { actor: 'owner@example.dev', detectedLocation: null },
+      );
+    expect(enter(nodeId)).toEqual({ ok: true });
+    expect(detect(known([databaseServer])).problems).toEqual([]);
+    expect(addressesOf(nodeId)).toEqual([]);
+
+    database.delete(machineAddress).run();
+    const other = addMachine({ name: 'copper' }).id;
+    enter(other);
+    expect(detect(known([databaseServer])).problems[0]).toContain('belongs to copper');
+    expect(addressesOf(other)).toHaveLength(1);
+    expect(listGuests().flatMap(({ id }) => addressesOf(id))).toEqual([]);
+  });
+});

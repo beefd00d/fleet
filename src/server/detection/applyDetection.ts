@@ -15,6 +15,7 @@ import { machine, machineAddress, systemDetails } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { findPublicOwner } from '../machines/addresses';
 import { scopeAt } from '../machines/addressScope';
+import { saveProxmox } from './saveProxmox';
 import { describeAudit, type DetectedAddress, type DetectedSpecs, type Detection } from './describeAudit';
 
 type Machine = typeof machine.$inferSelect;
@@ -70,6 +71,11 @@ export function saveDetection(transaction: Transaction, target: Machine, detecti
   const problems = [...detection.unread];
   if (addresses) {
     const outcome = saveAddresses(transaction, target, addresses, seenAt);
+    changes.push(...outcome.changes);
+    problems.push(...outcome.problems);
+  }
+  if (detection.proxmox) {
+    const outcome = saveProxmox(transaction, target, detection.proxmox, seenAt);
     changes.push(...outcome.changes);
     problems.push(...outcome.problems);
   }
@@ -145,7 +151,7 @@ function listSpecChanges(before: Machine, found: DetectedSpecs): string[] {
   return lines;
 }
 
-function saveSpecs(transaction: Transaction, target: Machine, detected: DetectedSpecs, seenAt: Date): string[] {
+export function saveSpecs(transaction: Transaction, target: Machine, detected: DetectedSpecs, seenAt: Date): string[] {
   if (Object.keys(detected).length === 0) return [];
   const found = { ...detected };
   // The old value stays, so that many small steps are noticed once they add up.
@@ -175,7 +181,7 @@ function saveTailnetName(transaction: Transaction, target: Machine, tailnetName:
   return before?.includes('.') ? [`Name on the tailnet: ${before} → ${tailnetName}`] : [];
 }
 
-function saveAddresses(
+export function saveAddresses(
   transaction: Transaction,
   { id: machineId, name, hosting }: Machine,
   { found, isComplete, isProviderDataUnread }: NonNullable<Detection['addresses']>,

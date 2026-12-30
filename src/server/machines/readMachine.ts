@@ -18,6 +18,7 @@ import { formatMoment } from '../formatMoment';
 import { networkOf } from './addressScope';
 import { getWebSettings } from '../settings';
 import { describeStatus } from './health';
+import { readProxmoxFacts } from './proxmoxFacts';
 
 /** The fields that the owner edits, as the form shows them. */
 export function readDetails(database: Reader, machineId: string): MachineDetails | undefined {
@@ -108,14 +109,27 @@ export function readMachine(database: Database, machineId: string) {
   if (!row || !details) return null;
 
   const { updatedAt, specsDetectedAt, ...values } = row;
+  const addressesOf = new Map<string, string[]>();
+  for (const { childId, address } of database
+    .select({ childId: machine.id, address: machineAddress.address })
+    .from(machineAddress)
+    .innerJoin(machine, eq(machineAddress.machineId, machine.id))
+    .where(and(eq(machine.parentId, machineId), eq(machineAddress.status, 'active')))
+    .orderBy(asc(machineAddress.family), asc(machineAddress.address))
+    .all()) {
+    addressesOf.set(childId, [...(addressesOf.get(childId) ?? []), address]);
+  }
+  const isGuestOnly = row.lifecycle === 'unassigned' && row.parentId !== null;
   const { FLEET_BASE_DOMAIN: baseDomain, FLEET_ADMIN_USER: adminUser } = getWebSettings();
   return {
     ...values,
     ...describeStatus(row.lifecycle),
+    ...(isGuestOnly && { reasons: ['Found on its Proxmox node. Fleet only shows it, and never logs in to it'] }),
     details,
     seenUpdatedAt: updatedAt.getTime(),
     specsDetectedAt: specsDetectedAt && formatMoment(specsDetectedAt),
     kernel: readKernel(database, machineId),
+    proxmox: readProxmoxFacts(database, machineId),
     // Only over the tailnet, because that is the only way in that stays open.
     sshCommand: row.tailnetName && adminUser ? `ssh ${adminUser}@${row.tailnetName}` : null,
     hostname: row.name && baseDomain ? `${row.name}.${baseDomain}` : null,
@@ -167,11 +181,20 @@ export function readMachine(database: Database, machineId: string) {
         lastSeenAt: lastSeenAt && formatMoment(lastSeenAt),
       })),
     children: database
-      .select({ id: machine.id, name: machine.name, identifier: machine.identifier })
+      .select({
+        id: machine.id,
+        name: machine.name,
+        identifier: machine.identifier,
+        providerLabel: machine.providerLabel,
+        threads: machine.threads,
+        ramMb: machine.ramMb,
+        diskTotalGb: machine.diskTotalGb,
+      })
       .from(machine)
       .where(eq(machine.parentId, machineId))
-      .orderBy(asc(machine.name))
-      .all(),
+      .orderBy(asc(machine.name), asc(machine.providerLabel))
+      .all()
+      .map((child) => ({ ...child, addresses: addressesOf.get(child.id) ?? [] })),
   };
 }
 

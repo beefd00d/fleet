@@ -23,7 +23,7 @@ interface MachinePageProperties {
 export function MachinePage({ machine, events, jobs }: MachinePageProperties) {
   return (
     <PageContainer
-      title={machineTitle(machine)}
+      title={machineTitle({ name: machine.name, providerLabel: machine.details.providerLabel })}
       subTitle={machine.identifier}
       tags={machine.isCentral ? <Tag>Central</Tag> : undefined}
       extra={

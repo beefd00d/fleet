@@ -10,11 +10,13 @@ import {
   formatDisk,
   formatPrice,
   machineKindLabels,
+  proxmoxPanelPort,
   trafficCountingLabels,
   virtualizationLabels,
 } from '../../shared';
 import { Markdown } from '../common/Markdown';
-import { diskText, machineTitle, memoryText, threadsText, unknownText } from './machineText';
+import { Guests, ProxmoxStorage } from './ProxmoxNode';
+import { diskText, memoryText, threadsText, unknownText } from './machineText';
 
 const columns = { xs: 1, sm: 2, lg: 3 };
 const monthsPerYear = 12;
@@ -119,6 +121,14 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
             : []),
         ]}
       />
+      {machine.proxmox && machine.tailnetName && (
+        <p className="mb-4">
+          Proxmox panel over Tailscale:{' '}
+          <a href={`https://${machine.tailnetName}:${proxmoxPanelPort}`} target="_blank" rel="noreferrer">
+            https://{machine.tailnetName}:{proxmoxPanelPort}
+          </a>
+        </p>
+      )}
       {machine.sshCommand && (
         <p className="mb-4">
           Log in over Tailscale:{' '}
@@ -142,6 +152,7 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
             { label: 'System', children: orUnknown(machine.os) },
             { label: 'Architecture', children: orUnknown(machine.arch) },
             { label: 'Kernel', children: orUnknown(machine.kernel) },
+            ...(machine.proxmox ? [{ label: 'Proxmox VE', children: machine.proxmox.version }] : []),
             {
               label: 'Virtualization',
               children: machine.virtualization ? virtualizationLabels[machine.virtualization] : unknownText,
@@ -157,21 +168,8 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
           <Markdown text={details.notes} />
         </section>
       )}
-      {machine.children.length > 0 && (
-        <section aria-label="Machines inside">
-          <h3 className="mt-0 mb-2 text-base font-semibold">Machines inside</h3>
-          <ul>
-            {machine.children.map((child) => (
-              <li key={child.id}>
-                <Link to="/machines/$machineId" params={{ machineId: child.id }}>
-                  {machineTitle(child)}
-                </Link>{' '}
-                {child.identifier}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      {machine.proxmox && <ProxmoxStorage proxmox={machine.proxmox} />}
+      {machine.children.length > 0 && <Guests machine={machine} />}
     </>
   );
 }
