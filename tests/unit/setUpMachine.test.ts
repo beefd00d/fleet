@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { event, fleetKey, jobStep, machine, machineAddress, sshAccess } from '../../src/server/database/schema';
+import { event, fleetKey, job, jobStep, machine, machineAddress, sshAccess } from '../../src/server/database/schema';
 import { savePorkbunKeys } from '../../src/server/integrations/porkbunAccess';
 import { runJobAgain, startHostKeyReading, startLoginTest, startSetup } from '../../src/server/jobs/changeJobs';
 import { claimJob } from '../../src/server/jobs/claimJob';
@@ -322,26 +322,53 @@ describe('setting up a machine', () => {
       expect(wayOf(adminUser)?.status).toBe('working');
     });
 
+    /** Makes the role stop with this message before it changes anything. Returns what ends that. */
+    function failLoginOfSshd(message: string) {
+      const failure = `{"_event":"v2_runner_on_unreachable","task":{"name":"Log in"},"hosts":{"atlas":{"msg":"${message}"}}}`;
+      const program = join(fakes, 'ansible-playbook');
+      const original = readFileSync(program, 'utf8');
+      writeFileSync(
+        program,
+        original.replace('echo "$4"', `if [ "$4" = sshd ]; then echo '${failure}'; exit 4; fi\necho "$4"`),
+      );
+      return () => writeFileSync(program, original);
+    }
+    const userOf = (tag: string) =>
+      /"ansible_user": !unsafe "([^"]+)"/.exec(readFileSync(join(fakes, `inventory-${tag}`), 'utf8'))?.[1];
+
     it('goes on as root when root was not closed yet', async () => {
       writeFileSync(join(fakes, 'fail-sshd'), '');
       const id = await setUp(passwordLogin);
       expect(read(id)).toMatchObject({ state: 'failed', needsLogin: false });
       rmSync(join(fakes, 'fail-sshd'));
       await continueSetup(id);
+      expect(userOf('sshd')).toBe('root');
       expect(read(id)).toMatchObject({ state: 'succeeded', refusedLogins: 0 });
     });
 
+    it('goes on as root when the connection was lost before root was closed', async () => {
+      const repair = failLoginOfSshd('Connection timed out');
+      const id = await setUp(passwordLogin);
+      expect(wayOf('root')?.status).toBe('unreachable');
+      expect(wayOf(adminUser)?.status).toBe('unreachable');
+      repair();
+      await continueSetup(id);
+      expect(userOf('user')).toBe('root');
+      expect(userOf('sshd')).toBe('root');
+      expect(read(id)).toMatchObject({ state: 'succeeded', refusedLogins: 0 });
+    });
+
+    it('keeps the login as the admin user when root is refused because it is closed', async () => {
+      await openFleetPort();
+      failLoginOfSshd('Permission denied');
+      const id = await setUp(passwordLogin);
+      expect(wayOf('root')?.status).toBe('refused');
+      expect(wayOf(adminUser)?.status).toBe('unreachable');
+      expect(read(id)).toMatchObject({ state: 'failed', needsLogin: false });
+    });
+
     it('asks for a login when the machine refuses the admin user and stays as it was', async () => {
-      const refusal =
-        '{"_event":"v2_runner_on_unreachable","task":{"name":"Log in"},"hosts":{"atlas":{"msg":"Permission denied"}}}';
-      const program = join(fakes, 'ansible-playbook');
-      writeFileSync(
-        program,
-        readFileSync(program, 'utf8').replace(
-          'echo "$4"',
-          `if [ "$4" = sshd ]; then echo '${refusal}'; exit 4; fi\necho "$4"`,
-        ),
-      );
+      failLoginOfSshd('Permission denied');
       const id = await setUp(passwordLogin);
       expect(stateOf(id).users?.note).toContain('Permission denied');
       expect(wayOf(adminUser)?.status).toBe('untested');
@@ -374,9 +401,9 @@ describe('setting up a machine', () => {
   });
 
   it.each(['unreachable', 'host_key_changed'] as const)(
-    'starts an active machine from the beginning once one of its logins is %s',
+    'starts an active machine from the beginning once its last setup failed and one of its logins is %s',
     async (status) => {
-      await setUp(passwordLogin);
+      const id = await setUp(passwordLogin);
       const problem = () => readMachineAccess(database, machineId, settings)?.problem;
       expect(problem()).toContain('set up already');
       const adminWays = and(eq(sshAccess.username, adminUser), eq(sshAccess.port, fleetSshPort));
@@ -387,6 +414,8 @@ describe('setting up a machine', () => {
         .where(eq(sshAccess.id, way?.id ?? ''))
         .run();
       expect(database.select().from(sshAccess).where(eq(sshAccess.status, 'working')).all()).not.toHaveLength(0);
+      expect(problem()).toContain('set up already');
+      database.update(job).set({ status: 'failed' }).where(eq(job.id, id)).run();
       expect(problem()).toBeNull();
     },
   );

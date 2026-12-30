@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.21.2 |
+| Version | 0.21.3 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 04:51 CST |
+| Last modified | 2026-12-30 05:11 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -648,8 +648,8 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
   global nameserver, and without one it says SERVFAIL. Without `systemd-resolved` it passes them on to the machine's old
   resolver. On DigitalOcean, Hetzner, AWS, Google Cloud and Azure it hides this by asking the provider's resolver, so tests there cannot find the fault. The order counts: Docker asks one after the other and goes on only after no
   answer, SERVFAIL or REFUSED. "No such name" from Tailscale is final, so nobody else answers for a tailnet name while Tailscale runs.
-- The role checks from inside the container that a tailnet name and a public name resolve, so MagicDNS must be on. A machine whose
-  only resolver is on itself, such as `127.0.0.1`, needs a global nameserver in the tailnet.
+- The role checks from inside the container that a tailnet name and a public name resolve, so MagicDNS must be on. A machine that has
+  no resolver with an IPv4 address outside itself, such as only `127.0.0.1`, needs a global nameserver in the tailnet.
 - **The role installs an older version only with `fleet_allow_downgrade`.** `bootstrap/VERSION` names the release that belongs to
   this clone, and `fleet_version` overrides it. An older clone stops the role at its first tasks: see "An older clone".
   A `fleet_version` older than what runs does not stop it. The role then keeps what runs and only uses changed settings.

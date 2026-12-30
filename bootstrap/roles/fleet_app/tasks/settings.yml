@@ -107,7 +107,7 @@
   ansible.builtin.set_fact:
     fleet_app_machine_resolver: >-
       {{ fleet_app_resolver_files.results | map(attribute='content', default='') | map('b64decode') | join('\n')
-         | regex_findall('(?m)^\s*nameserver\s+([0-9.]+)\s*$')
+         | regex_findall('(?m)^\s*nameserver\s+([0-9.]+)(?:\s|$)')
          | reject('match', '^127\.') | reject('equalto', '100.100.100.100') | first | default('') }}
 
 - name: Write the settings of the app

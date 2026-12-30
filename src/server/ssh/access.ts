@@ -29,6 +29,14 @@ export interface AccessSettings extends SecretSettings {
 const kindsToSetUp: readonly string[] = ['vps', 'dedicated', 'vm', 'lxc', 'other'];
 const lifecyclesToSetUp: readonly string[] = ['draft', 'bootstrapping', 'failed'];
 
+const findLastSetup = (database: Reader, machineId: string) =>
+  database
+    .select({ status: job.status })
+    .from(job)
+    .where(and(eq(job.machineId, machineId), eq(job.type, 'set_up_machine')))
+    .orderBy(desc(job.createdAt))
+    .get();
+
 /** Why a machine cannot be set up, or null. */
 export function findSetupProblem(database: Reader, machineId: string, settings: AccessSettings): string | null {
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
@@ -36,10 +44,11 @@ export function findSetupProblem(database: Reader, machineId: string, settings: 
   if (target.isCentral) return 'Fleet runs on this machine. The installer sets it up';
   if (!kindsToSetUp.includes(target.kind)) return 'Fleet cannot set up this kind of machine';
   const isActive = target.lifecycle === 'active';
-  // After a new installation one login has failed, and the others only look as if they still work.
+  // After a new installation the next setup fails at one login, and the others only look as if they still work.
   const statuses = listAccess(database, machineId).map(({ status }) => status);
   const hasLostLogin = statuses.some((status) => status === 'unreachable' || status === 'host_key_changed');
-  if (isActive && statuses.includes('working') && !hasLostLogin) {
+  const isLostToFleet = hasLostLogin && findLastSetup(database, machineId)?.status === 'failed';
+  if (isActive && statuses.includes('working') && !isLostToFleet) {
     return 'This machine is set up already. Run its last setup again from Jobs';
   }
   if (!isActive && !lifecyclesToSetUp.includes(target.lifecycle)) return 'This machine is not ready to be set up';

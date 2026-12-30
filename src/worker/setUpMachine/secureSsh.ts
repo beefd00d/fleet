@@ -20,20 +20,32 @@ function describeAdminWay({ settings }: JobContext, { machineId, host }: { machi
 }
 
 /**
- * An earlier try can have closed root without living long enough to save that. The role opens its port and closes root in
- * one change, so an answer there says which login to use, and no refused one brings Fleet closer to a ban.
+ * Finds out how far an earlier try got. It can have been cut off just before or just after root was closed, and guessing
+ * wrong costs a refused login. SSH keeps the port of the first login in both cases, so when that one answers and the
+ * admin user's does not, root is still open.
  */
-async function continueAsAdmin(context: JobContext) {
+async function continueEarlierTry(context: JobContext) {
   const wayIn = openWayIn(context);
   const adminWay = describeAdminWay(context, wayIn.access);
-  const known = findAccess(context.database, adminWay);
-  if (!known || known.id === wayIn.access.id || !isUsable(known)) return;
-  if (await doesPortAnswer(context, known)) await proveAdminLogin(context, wayIn, adminWay);
+  const admin = findAccess(context.database, adminWay);
+  if (!admin || !isUsable(admin)) return;
+  const isChosen = admin.id === wayIn.access.id;
+  if (isChosen && admin.status === 'working') return;
+  if (await doesPortAnswer(context, admin)) {
+    if (!isChosen) await proveAdminLogin(context, wayIn, adminWay);
+    return;
+  }
+  const first = listAccess(context.database, admin.machineId).find(
+    ({ host, port }) => host === admin.host && port !== admin.port,
+  );
+  if (first && (await doesPortAnswer(context, first))) {
+    await saveFinding(context, (transaction) => setAccessStatus(transaction, admin.id, 'untested'));
+  }
 }
 
 /** Creates the admin user, then lets nobody else in. */
 export const secureSsh: Step = async (context) => {
-  await continueAsAdmin(context);
+  await continueEarlierTry(context);
   const wayIn = await runRoles(context, 'user');
   const { id, hostKey } = wayIn.access;
   const adminWay = describeAdminWay(context, wayIn.access);
