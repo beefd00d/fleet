@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.29.0 |
+| Version | 0.29.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 04:48 CST |
+| Last modified | 2026-12-30 05:00 CST |
 
 ## The web app
 
@@ -233,7 +233,7 @@ Test on Debian 13, Ubuntu 24.04 and Ubuntu 26.04. They differ in how SSH starts,
 - **Preview:** `ansible-playbook -i hosts.yml machine.yml --check --diff` must reach the end, both on a new machine
   and on a finished one.
 - **Names in the containers:** a central machine at a provider that Tailscale does not recognize, such as on Proxmox, in a tailnet
-  without a global nameserver. Once with `systemd-resolved` and once without it. Both must end with "Done", and
+  without a global nameserver. Once with `systemd-resolved`, which shows the fault, and once without it. Both must end with "Done", and
   `getent hosts ghcr.io` must work in the `worker` container. DigitalOcean cannot show this fault: see "Role: fleet_app" in
   `docs/bootstrap.md`.
 - **bash 3.2:** run `install.sh` with the bash from the `bash:3.2` image, which is what macOS has.
