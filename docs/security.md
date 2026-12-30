@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.26.0 |
+| Version | 0.27.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 11:26 CST |
+| Last modified | 2026-12-30 11:44 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -314,9 +314,10 @@ the machine shows the command and a button.
 - This is the last step, after Fleet's second login, because the timer cannot bring programs back. That the user's services ran
   without a login ("lingering") is remembered in `/var/lib/fleet/login-undo/<user>.had-lingering`, so that a repeated job still
   shows the whole command that turns the user on again.
-- **Left alone: programs in containers, and services of the machine with `User=<user>`.** The first user of an image often has the
+- **Left alone: programs in containers, and services of the machine that have programs of this user,** such as a
+  unit with `User=<user>` or a pool of PHP. The first user of an image often has the
   same number, 1000, so ending every process with that number would stop unrelated apps. A service was set up by somebody with
-  root, and systemd would start it again. The job names those services. A program that the user put into a process namespace
+  root, and would start its programs again. `cron`, `atd`, `ssh` and `tailscaled` do not count, because they run what the user asked for. The job names those services. A program that the user put into a process namespace
   of its own, outside of its session, is not found either.
 - A connection that forwards ports through Tailscale SSH and is open already stays open, because it belongs to `tailscaled`. One
   through the normal SSH server is ended.

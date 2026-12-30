@@ -740,7 +740,7 @@ describe('turning off the first login', () => {
     set('result', 'armed');
     set('stopped', 'lingering=yes\nservices=shop.service \nresult=stopped\n');
     const { output } = await run();
-    expect(output).toContain('not of the user: shop.service');
+    expect(output).toContain('leaves them alone: shop.service');
     expect(output).toContain(`${turnOnCommand('ubuntu')} && sudo loginctl enable-linger ubuntu`);
   });
 
@@ -756,7 +756,7 @@ describe('turning off the first login', () => {
   it('ends every program of the user except the services of the machine, and remembers the lingering', async () => {
     set('result', 'armed');
     await run();
-    const programsOfUser = ['user@1000.service', 'session-3.scope', 'shop.service'].map((unit) => {
+    const programsOfUser = ['user@1000.service', 'cron.service', 'session-3.scope', 'shop.service'].map((unit) => {
       const program = spawn('/bin/sleep', ['60'], { stdio: 'ignore' });
       onTestFinished(() => void program.kill());
       return { unit, pid: program.pid ?? 0, program };
@@ -766,7 +766,6 @@ describe('turning off the first login', () => {
       loginctl: `echo "$*" >> "$here/loginctl.log"; if [ "$1" = disable-linger ]; then rm "$here/lib/systemd/linger/$2"; fi`,
       pgrep: `found=1; for process in ${programsOfUser.map(({ pid }) => pid).join(' ')}; do if kill -0 $process 2> /dev/null; then echo $process; found=0; fi; done; exit $found`,
       ps: `if [ "$2" = stat= ]; then exec /bin/ps -o stat= -p "$4"; fi; case "$* " in ${programsOfUser.map(({ pid, unit }) => `*" ${pid} ") echo ${unit} ;;`).join(' ')} esac`,
-      systemctl: `if [ "$5" = shop.service ]; then echo ubuntu; fi`,
       sleep: ':',
     };
     for (const [name, script] of Object.entries(stand)) {
@@ -785,7 +784,7 @@ describe('turning off the first login', () => {
     expect(stop()).toBe('lingering=yes\nservices=shop.service \nresult=stopped\n');
     expect(read('loginctl.log').match(/disable-linger/g)).toHaveLength(1);
     await vi.waitFor(() =>
-      expect(programsOfUser.map(({ program }) => program.signalCode)).toEqual(['SIGKILL', 'SIGKILL', null]),
+      expect(programsOfUser.map(({ program }) => program.signalCode)).toEqual(['SIGKILL', 'SIGKILL', 'SIGKILL', null]),
     );
   });
 

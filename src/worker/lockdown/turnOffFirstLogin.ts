@@ -87,7 +87,8 @@ const stopTries = 10;
  * Ends what the user still runs. The expiry keeps cron, `at` and the user's own systemd from starting anything again.
  *
  * Programs in a container are left alone, because the first user of an image often has the same number. So are services of the
- * machine that run as this user: somebody with root set them up, and systemd would start them again.
+ * machine with programs of this user: somebody with root set them up, and they would start again. Only the services that
+ * start something for a login or a schedule of the user do not count as such.
  */
 const stopPrograms = `
 set -eu${undoOf}
@@ -111,12 +112,10 @@ while true; do
     case "$(ps -o stat= -p "$process")" in '' | Z*) continue ;; esac
     unit=$(ps -o unit= -p "$process" || true)
     case "$unit" in
-      user@*) ;;
-      *.service)
-        runs_as=$(systemctl show -p User --value "$unit")
-        if [ "$runs_as" = "$user" ] || [ "$runs_as" = "$number" ]; then services="$services $unit"; continue; fi ;;
+      user@*.service | cron.service | atd.service | ssh.service | ssh@*.service | sshd*.service | tailscaled.service) ;;
+      *.service) services="$services $unit"; continue ;;
     esac
-    left="$left $process"
+    left="$left $process ($(ps -o comm= -p "$process" || true))"
     kill -KILL "$process" 2> /dev/null || true
   done
   if [ -z "$left" ]; then break; fi
@@ -241,7 +240,7 @@ async function stopWhatStillRuns(context: JobContext, wayIn: WayIn, username: st
   const services = /^services=(.*)$/m.exec(output)?.[1]?.trim();
   if (services) {
     context.log(
-      `Still running as ${username}, because they are services of the machine and not of the user: ${services}`,
+      `These services of the machine still run programs as ${username}, because Fleet leaves them alone: ${services}`,
     );
   }
   const lingerCommand = output.includes('lingering=yes') ? ` && ${turnLingeringOnCommand(username)}` : '';

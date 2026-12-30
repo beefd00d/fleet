@@ -4,7 +4,13 @@ import { Button, Popconfirm } from 'antd';
 import { useState } from 'react';
 import { publicSshQuery, turnOffFirstLogin } from '../../functions/publicSsh';
 import type { MachinePage } from '../../server/machines/readMachine';
-import { stopProgramsCommand, turnOffCommand, turnOnCommand, type PublicSsh as PublicSshState } from '../../shared';
+import {
+  stopProgramsCommand,
+  turnLingeringOnCommand,
+  turnOffCommand,
+  turnOnCommand,
+  type PublicSsh as PublicSshState,
+} from '../../shared';
 import { CopyableText } from '../common/CopyableText';
 import { useChange } from '../common/useChange';
 import { GuideLink } from '../guides/GuideLink';
@@ -97,7 +103,7 @@ function FirstLogin({ machineId, username, adminUser }: FirstLoginProperties) {
       <p className="mb-2">
         The setup started with the user <strong>{username}</strong>. It can still log in with its key and use sudo. Once
         you have logged in as {adminUser} yourself, turn it off here, or with these commands on the machine. The second
-        one ends what it still runs:
+        one ends its sessions and its own services:
       </p>
       <p className="mb-2">
         <CopyableText text={turnOffCommand(username)} />
@@ -107,14 +113,15 @@ function FirstLogin({ machineId, username, adminUser }: FirstLoginProperties) {
       </p>
       <p className="mb-2 text-text-secondary">
         SFTP and port forwarding through Tailscale SSH stay possible for people whom your Tailscale policy lets log in
-        as {username}. Only deleting the user ends that. To turn it on again: <code>{turnOnCommand(username)}</code>
+        as {username}. Only deleting the user ends that. To turn it on again: <code>{turnOnCommand(username)}</code>. If
+        its own services ran without a login before, also: <code>{turnLingeringOnCommand(username)}</code>
       </p>
       <p className="mb-2">
         <GuideLink to={guideLinks.firstLogin}>Guide for turning off this user</GuideLink>
       </p>
       <Popconfirm
         title={`Turn off ${username}?`}
-        description={`Fleet first proves that it can log in as ${adminUser}. The files of ${username} stay. Its sessions, its programs and its scheduled commands stop, but not a service of the machine that runs as ${username}.`}
+        description={`Fleet first proves that it can log in as ${adminUser}. The files of ${username} stay. Its sessions, its programs and its scheduled commands stop, but not a service of the machine that has programs running as ${username}.`}
         okText={`Turn off ${username}`}
         cancelText="Keep it"
         onConfirm={() => void turnOff()}
