@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.5.0 |
+| Version | 0.5.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:50 CST |
+| Last modified | 2026-12-29 20:02 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`. The web app can be built and started, but nothing installs it on a
 machine yet: `fleet_app` still runs a placeholder.

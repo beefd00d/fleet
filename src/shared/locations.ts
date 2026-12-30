@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { idSchema, locationCodeSchema } from './formats';
+import { addressSchema } from './machines';
 
 const longestPlaceName = 80;
 const longestProductName = 200;
@@ -27,7 +28,7 @@ export const locationSchema = z.object({
   common: z.boolean(),
   inUse: z.boolean(),
 });
-export type Location = z.infer<typeof locationSchema>;
+export type LocationChoice = z.infer<typeof locationSchema>;
 
 /** Without an id it adds a place. `common` keeps its value when it is left out. */
 export const saveLocationSchema = z.strictObject({
@@ -46,9 +47,9 @@ export const savedLocationSchema = z.discriminatedUnion('ok', [
 ]);
 export type SavedLocation = z.infer<typeof savedLocationSchema>;
 
-/** With a product name or a chosen place, the note also says when the lookup disagrees with it. */
+/** With a product name or a chosen place, the answer also says when the lookup disagrees with it. */
 export const suggestLocationSchema = z.strictObject({
-  address: z.union([z.ipv4(), z.ipv6()], { error: 'Enter an IPv4 or IPv6 address' }),
+  address: addressSchema,
   productName: z.string().max(longestProductName).optional(),
   chosenLocationId: idSchema.optional(),
 });
@@ -61,7 +62,9 @@ export const locationSuggestionSchema = z.object({
   location: locationSchema.nullable(),
   /** The start of a new place when none fits. It has no code, because codes are never made up. */
   proposal: z.object({ country: z.string(), city: z.string(), region: z.string().nullable() }).nullable(),
-  /** Why there is no suggestion, or what it disagrees with. A sentence for the owner. */
+  /** Why there is no suggestion. A sentence for the owner. */
   note: z.string().nullable(),
+  /** How it differs from the chosen place or the product name. A sentence for the owner, whose choice stays. */
+  disagreement: z.string().nullable(),
 });
 export type LocationSuggestion = z.infer<typeof locationSuggestionSchema>;

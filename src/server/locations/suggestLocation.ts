@@ -1,14 +1,15 @@
 import { eq } from 'drizzle-orm';
-import type { Location, LocationQuestion, LocationSuggestion } from '../../shared';
+import type { LocationChoice, LocationQuestion, LocationSuggestion } from '../../shared';
 import type { Database } from '../database/connection';
 import { location } from '../database/schema';
 import { lookUpAddress, type DetectedPlace } from '../integrations/dbIpCityLite';
 import { describeError, writeLog } from '../log';
-import { listLocations, locationColumns } from './locations';
+import { listLocations } from './locations';
 import { isSamePlace, matchLocation } from './matchLocation';
 import { normalizePlaceName } from './placeNames';
+import { locationColumns } from './searchLocations';
 
-const nothingFound = { detected: null, location: null, proposal: null };
+const nothingFound = { detected: null, location: null, proposal: null, disagreement: null };
 
 /** Suggests where a machine is from its address. The owner decides, and a wrong or missing answer stops nothing. */
 export async function suggestLocation(
@@ -37,14 +38,13 @@ export async function suggestLocation(
     detected,
     location: match,
     proposal: match || isAmbiguous || city === null ? null : { country, city, region },
-    note:
-      describeDisagreement(place, detected, chosen, findNamedPlaces(database, productName)) ??
-      (match ? null : describeMissingMatch(place, detected, isAmbiguous)),
+    note: match ? null : describeMissingMatch(place, detected, isAmbiguous),
+    disagreement: describeDisagreement(place, detected, chosen, findNamedPlaces(database, productName)),
   };
 }
 
 /** The well-known cities in the name of a product, such as `VPS Dallas 4 GB`. */
-function findNamedPlaces(database: Database, productName = ''): Location[] {
+function findNamedPlaces(database: Database, productName = ''): LocationChoice[] {
   const text = ` ${normalizePlaceName(productName)} `;
   return listLocations(database).filter(({ city }) => text.includes(` ${normalizePlaceName(city)} `));
 }
@@ -52,15 +52,13 @@ function findNamedPlaces(database: Database, productName = ''): Location[] {
 function describeDisagreement(
   place: DetectedPlace,
   detected: string,
-  chosen: Location | undefined,
-  named: Location[],
+  chosen: LocationChoice | undefined,
+  named: LocationChoice[],
 ): string | null {
-  const isElsewhere = (other: Location) =>
+  const isElsewhere = (other: LocationChoice) =>
     place.city === null ? other.country !== place.country : !isSamePlace(other, place);
   if (chosen) {
-    return isElsewhere(chosen)
-      ? `The lookup says ${detected}, and you chose ${chosen.city} (${chosen.country}). Your choice is kept`
-      : null;
+    return isElsewhere(chosen) ? `The lookup says ${detected}, and you chose ${chosen.city} (${chosen.country})` : null;
   }
   const [first] = named;
   return first && named.every(isElsewhere)

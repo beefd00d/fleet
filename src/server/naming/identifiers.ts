@@ -1,22 +1,16 @@
 import { and, eq, ne } from 'drizzle-orm';
-import { largestSequence, smallestSequence, type IdentifierPreview, type IdentifierRequest } from '../../shared';
+import {
+  buildIdentifier,
+  centralRoleCode,
+  largestSequence,
+  smallestSequence,
+  type IdentifierPreview,
+  type IdentifierRequest,
+} from '../../shared';
 import type { Database } from '../database/connection';
 import { identifierHistory, location, machine, reservedLabel, role } from '../database/schema';
-import { findCodeUser } from '../locations/locations';
+import { findLocationProblem } from '../machines/labelRules';
 import { checkName } from './names';
-
-const digitsInSequence = 2;
-/** The role of the one machine that Fleet runs on. */
-const centralRoleCode = 'mgt';
-
-interface IdentifierParts {
-  roleCode: string;
-  sequence: number;
-  locationCode: string;
-}
-
-export const buildIdentifier = ({ roleCode, sequence, locationCode }: IdentifierParts) =>
-  `${roleCode}${String(sequence).padStart(digitsInSequence, '0')}.${locationCode}`;
 
 const refuse = (problem: string): IdentifierPreview => ({ identifier: null, problem });
 
@@ -50,13 +44,8 @@ export function previewIdentifier(
   if (mainRole.code === centralRoleCode && central && central.id !== existing?.id) {
     return refuse(`${mainRole.name} is only for ${central.name ?? 'the machine'}, which Fleet runs on`);
   }
-  const codeUser = findCodeUser(database, place);
-  if (codeUser) {
-    return refuse(
-      `${codeUser.city} (${codeUser.country}) already uses the code ${place.code}. ` +
-        `Give ${place.city} another code, or choose another place`,
-    );
-  }
+  const locationProblem = findLocationProblem(database, place);
+  if (locationProblem !== null) return refuse(locationProblem);
 
   const withSequence = (sequence: number) =>
     buildIdentifier({ roleCode: mainRole.code, sequence, locationCode: place.code });

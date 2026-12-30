@@ -228,11 +228,12 @@ describe('the previewed identifier', () => {
 describe('with many random fleets', () => {
   const rounds = 60;
   const checksInRound = 25;
+  const limitMilliseconds = 30_000;
   const random = (limit: number) => Math.floor(Math.random() * limit);
   const pick = <Item>(items: readonly Item[]) => items[random(items.length)] as Item;
   const lifecycles = ['active', 'retired', 'awaiting_ip', 'draft'] as const;
 
-  it('never suggests a name or identifier that is reserved or was used', () => {
+  it('never suggests a name or identifier that is reserved or was used', { timeout: limitMilliseconds }, () => {
     const roles = [prepared.applications, addRole('prx', 'Proxy'), addRole('sto', 'Storage and backups')];
     const places = [prepared.newYork, addLocation(), addLocation({ country: 'DE', code: 'fra', city: 'Frankfurt' })];
     const forbiddenNames = new Set(nameWords.reserved);

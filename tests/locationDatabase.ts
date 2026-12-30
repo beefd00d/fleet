@@ -1,4 +1,6 @@
-import recorded from './recorded/dbIpCityLite.json';
+import { writeFileSync } from 'node:fs';
+import { locationDatabaseFileIn } from '../src/server/integrations/dbIpCityLite';
+import recorded from './recorded/dbIpCityLite.json' with { type: 'json' };
 
 /** Records as DB-IP City Lite of December 2026 has them, by a name for each. */
 export const recordedPlaces = recorded.records;
@@ -103,3 +105,13 @@ export function buildLocationDatabase(entries: Entry[], databaseType: string = r
   };
   return Buffer.concat([tree, Buffer.alloc(separatorBytes), ...data, metadataMarker, encode(metadata)]);
 }
+
+/** What the lookup answers in the browser tests: only these two addresses have a place. */
+export const writeExampleLookups = (dataDirectory: string) =>
+  writeFileSync(
+    locationDatabaseFileIn(dataDirectory),
+    buildLocationDatabase([
+      ['192.0.2.30', recordedPlaces.newYork],
+      ['198.51.100.20', recordedPlaces.frankfurt],
+    ]),
+  );

@@ -20,7 +20,11 @@ export function seedDatabase(database: Database, seedDirectory: string): boolean
   database.transaction(
     (transaction) => {
       // What is there already was put there by someone, so it stays as it is.
-      transaction.insert(role).values(firstRoles).onConflictDoNothing().run();
+      transaction
+        .insert(role)
+        .values([...firstRoles])
+        .onConflictDoNothing()
+        .run();
       // Prepared by hand, because building over 100,000 statements with Drizzle takes several seconds.
       const addLocation = database.$client.prepare(
         `insert into location (id, created_at, updated_at, unlocode, country, code, city, region, common, in_use)

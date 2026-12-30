@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.15.0 |
+| Version | 0.16.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:34 CST |
+| Last modified | 2026-12-29 19:49 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -85,3 +85,11 @@ Choices made where the spec left room, with the reason. Newest last.
 | 73 | The undo never saves UFW as off on a locked machine | Going back to that opened SSH while the fact said closed |
 | 74 | `fleet-rollback confirm` writes to disk before and after it cancels the undo, and `run` before it drops the saved copy | A power cut right after "Confirmed" reopened SSH although the installer had said Done |
 | 75 | Lockdown keeps its own copy of the state it started from and goes back to that on failure, then cancels the armed undo | Someone running `fleet-restore-ssh` or `confirm` during lockdown left SSH closed with no fact and no undo |
+| 76 | The setting for the domain is `FLEET_BASE_DOMAIN`. The spec calls it `BASE_DOMAIN` | Every setting of the app starts with `FLEET_` |
+| 77 | Until monitoring exists, an active machine shows "Unknown" health, and other machines show their lifecycle state | Showing "healthy" without a check would be a lie |
+| 78 | The role `mgt` is hidden in the role picker and refused by the server. The central machine's name is the one the installer gave it | There is one central machine, and its hostname is already set |
+| 79 | A change to a machine is refused when the machine changed after the form was opened, and the server checks the identifier the owner confirmed | Two tabs, or a job, must not overwrite each other without notice |
+| 80 | Facts about the central machine come from the installer's settings and the audit file. Audit data older than 3 hours is ignored | The app runs in a container and cannot look at the host |
+| 81 | Dashboard filters are in a drawer, and phones hide the density and column controls | `LightFilter` did not fit a phone |
+| 82 | A location's code cannot change once an identifier was made with it | Identifiers never change |
+| 83 | Pages are rendered with `renderToPipeableStream` and wait for all parts. `antd-pro` is in the CSS layer order | Pro Components load field code late, and their styles overrode Tailwind's |

@@ -3,7 +3,7 @@ import type { role } from '../database/schema';
 const mebibytesPerGigabyte = 1024;
 
 /** The roles that Fleet starts with. After the first start the database counts, and the owner may change all of it. */
-export const firstRoles: (typeof role.$inferInsert)[] = [
+export const firstRoles = [
   {
     name: 'Applications',
     code: 'app',
@@ -74,4 +74,4 @@ export const firstRoles: (typeof role.$inferInsert)[] = [
     hintStartingPoint: 'Dedicated, 64 GB RAM, 2 matching NVMe disks',
     startingRamMb: 64 * mebibytesPerGigabyte,
   },
-];
+] as const satisfies (typeof role.$inferInsert)[];

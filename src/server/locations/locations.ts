@@ -1,24 +1,12 @@
 import { and, asc, eq, ne, or } from 'drizzle-orm';
-import type { Location, LocationInput, SavedLocation } from '../../shared';
-import type { Database } from '../database/connection';
+import type { LocationChoice, LocationInput, SavedLocation } from '../../shared';
+import type { Database, Reader } from '../database/connection';
 import { location, machine } from '../database/schema';
 import { normalizePlaceName } from './placeNames';
-
-type Reader = Pick<Database, 'select'>;
-
-export const locationColumns = {
-  id: location.id,
-  unlocode: location.unlocode,
-  country: location.country,
-  code: location.code,
-  city: location.city,
-  region: location.region,
-  common: location.common,
-  inUse: location.inUse,
-};
+import { locationColumns } from './searchLocations';
 
 /** The places to offer first. The full list has over 100,000, so it is only ever searched. */
-export const listLocations = (database: Database): Location[] =>
+export const listLocations = (database: Database): LocationChoice[] =>
   database
     .select(locationColumns)
     .from(location)

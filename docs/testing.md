@@ -2,9 +2,87 @@
 
 | | |
 |---|---|
-| Version | 0.9.2 |
+| Version | 0.13.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:50 CST |
+| Last modified | 2026-12-29 20:02 CST |
+
+## The web app
+
+`pnpm install`, and once `pnpm test:e2e:install`, which puts a browser into `node_modules`.
+
+| Command | Checks |
+|---|---|
+| `pnpm lint`, `pnpm typecheck` | oxlint (type-aware, rules in `.oxlintrc.json`), Prettier, TypeScript 7 |
+| `pnpm test` | Everything in `tests/unit` and `tests/integration`. Builds Fleet first |
+| `pnpm exec vitest run --project unit` | Only the unit tests, without a build |
+| `pnpm test:e2e` | Builds Fleet and opens it with sample data in Chromium: computer and phone, light and dark |
+| `pnpm build` | Also searches the browser files for server-only text |
+
+- `tests/integration/everyEntrance.test.ts` finds routes in `src/routeTree.gen.ts` and server functions in the built server,
+  so new ones are covered by themselves. It was checked by removing the sign-in: every request then failed the test.
+- **Do not check only for a word in the HTML.** The data for the browser is in the page too, so the word is there even
+  when the server failed to render. Look for an element, or turn scripts off as the browser test does.
+- `pnpm dev` loads packages differently from the build and can break alone. It has its own test.
+- Browser tests import `test` from `tests/end-to-end/helpers.ts`. It fails a test when the browser logs an error.
+  `startOwnFleet` gives a test an empty Fleet of its own, with the first roles and locations, and with `installer: true` also
+  what the installer passes on.
+- Open pages there with `openPage`. It waits for the scripts of the page. A click before that is lost.
+- `ERR_NETWORK_CHANGED` in a browser test means that a network interface of this computer changed, such as when Docker
+  makes a network. Run the test again.
+- `SCREENSHOT_DIRECTORY=<folder> pnpm test:e2e` saves a picture of every screen, in both sizes and color schemes. Look at
+  them after a change of layout.
+- `FLEET_TEST_PORT=4273 pnpm test:e2e` uses another port than 4173, for two checkouts at the same time.
+- The browser tests build with `NODE_ENV=production`. With `test`, Ant Design gives every element the same id.
+- The suggested location in the browser tests comes from `writeExampleLookups`. See "Location lookups in tests".
+- Tests use a database in a temporary folder with the real migrations: `tests/testDatabase.ts`.
+
+### Tests of the machine screens
+
+| File | Covers |
+|---|---|
+| `tests/unit/sharedText.test.ts` | `listChanges`, `machineDetailsSchema` (what it refuses), the search and filters. Has a complete `MachineDetails` that needs every new field |
+| `tests/unit/machines.test.ts` | Adding, saving (`updateMachine`, under "changes"), role and location, addresses, against a real database |
+| `tests/unit/schema.test.ts`, `migrate.test.ts` | The rules in the database. Fails when the schema has a change without a migration |
+| `tests/end-to-end/machine.spec.ts` | Edits a machine: the form, a refused value, the question, the page and the event after it, emptied fields, a change from elsewhere |
+| `tests/end-to-end/dashboard.spec.ts` | Table and cards, search, filters, columns |
+| `tests/integration/everyEntrance.test.ts` | Sign-in and a validator for every server function, by itself |
+
+**Only for a phone, or different there:** every browser test runs in four projects (`playwright.config.ts`): computer
+and phone, each light and dark. A test takes `{ project }` as its second argument and asks `isPhone(project.name)` from
+`helpers.ts`:
+
+- To look in the right place, choose the locator: `page.getByRole('list', { name: 'Machines' })` holds the cards,
+  `.ant-table` the table. Both are always in the page, so a text is found twice. Search inside the one that is shown, or
+  add `.locator('visible=true')`.
+- To leave the others out: `test.skip(!isPhone(project.name), '<reason>')`.
+- After a change of the cards, also call `expectNoSidewaysScrolling` and `expectCardsToHoldTheirContent`, with a long value.
+
+**Sample data:**
+
+| File | Used by |
+|---|---|
+| `data/` | The real first roles and locations, for everything below |
+| `tests/seed/` | Six locations instead of 116,000, for unit tests that need roles and places: `seedDatabase(database, exampleSeedDirectory)` |
+| `scripts/sampleData.ts` | Three machines, for `pnpm dev` and for browser tests that open `/` without an address. Added only to a database without machines: delete `.data/` to get a changed sample |
+| `tests/end-to-end/manyMachines.ts` | Fifty machines, for tests with `startOwnFleet({ prepare: addManyMachines })`. `prepare` gets the migrated `Database` with the first roles and locations in it, so a test can also insert its own rows |
+
+The four projects share the server with the three machines, so a test that changes something starts its own Fleet.
+
+### The images
+
+```
+docker build --file docker/web.Dockerfile --tag fleet:web .
+docker build --file docker/worker.Dockerfile --tag fleet:worker .
+```
+
+There is no script for the rest. Run both on one new volume and one network with `--read-only --tmpfs /tmp --cap-drop ALL`,
+and publish `web` on `127.0.0.1`. Check that:
+
+- `web` becomes healthy and logs `The database is up to date`. On the new volume `applied` is the number of files
+  `drizzle/*.sql`, and after a restart it is 0. The worker says it is ready.
+- `/` gives 401 without a login, 403 with another one and 200 with the owner's.
+- The owner's login sent from a container on the same network gives 401.
+- `ansible --version` works in the worker, and both stop with exit code 0.
 
 ## Checking bootstrap/ without a server
 
@@ -12,9 +90,13 @@ In `bootstrap/`, with a virtual environment in `.venv` (ignored by Git) that has
 `ansible-lint`, and the collections from `requirements.yml` installed with `--no-deps`:
 
 ```
-ansible-lint --offline --profile production central.yml machine.yml roles/<role>
-shellcheck -x -P .. install.sh remote/*.sh
+ansible-lint --offline --profile production central.yml machine.yml
+shellcheck -x -P .. install.sh remote/*.sh roles/firewall/files/* roles/lockdown/files/*
 ```
+
+These, the tests of `fleet-audit` and real servers are all there is: the roles and `install.sh` have no automated tests.
+The two playbooks bring in every role. The scripts of the roles have no file ending, so a search for `*.sh` misses them.
+Not checked: `before.init.j2` and `after.init.j2` of the firewall role, because they are templates.
 
 The pinned ansible-core runs on Python 3.12 to 3.14 only. On 3.15 it stops with `module 'dataclasses' has no attribute
 '_is_type'`. `uv venv --python 3.13 .venv` helps.
@@ -28,13 +110,6 @@ python3 -m unittest discover bootstrap/roles/audit/tests
 Needs only Python. `samples/` holds output recorded on each supported system, with example addresses. When a system is
 added or its output changes, record it again with the commands that `fleet-audit` runs, and replace every real address.
 Example addresses count as `reserved`, never `public`, so scopes are tested separately.
-
-## Static checks
-
-```
-ansible-lint bootstrap/roles/tailscale bootstrap/roles/firewall bootstrap/roles/docker
-shellcheck bootstrap/roles/firewall/files/*
-```
 
 ## Location lookups in tests
 
@@ -92,8 +167,9 @@ Do refused-login checks last. `fail2ban` bans the tester for 30 minutes on both 
 
 ### Lockdown
 
-Needs a new VM set up by the installer and joined to the tailnet, and a second VM that has IPv6 to look from outside.
-Save checksums of `/etc/ufw` and `/etc/ssh`, with names, owners and modes, before each test and compare them after it.
+5822 here is the default of `fleet_ssh_port`. Needs a new VM set up by the installer and joined to the tailnet, and a
+second VM that has IPv6 to look from outside. Save checksums of `/etc/ufw` and `/etc/ssh`, with names, owners and modes,
+before each test and compare them after it.
 
 | Test | Expected |
 |---|---|
@@ -117,8 +193,8 @@ Trigger the sabotage from a unit started with `systemd-run`, because a login may
 
 ### dokploy_panel, dokploy_remote and fleet_app
 
-Needs a central machine with 4 GB and a second machine with 2 GB, both on the tailnet, with UFW, the `DOCKER-USER`
-rules and Docker in place. IPv6 is polled from the second machine if the workstation has none.
+Needs a central machine with 4 GB and a second machine with 2 GB, both on the tailnet, with UFW, the `DOCKER-USER` rules
+and Docker in place. IPv6 is polled from the second machine if the workstation has none. In `bootstrap/`:
 
 ```
 ansible-playbook -i <inventory> central.yml --tags dokploy_panel,fleet_app
@@ -138,21 +214,19 @@ ansible-playbook -i <inventory> machine.yml --tags dokploy_remote
 | Restart both machines | All of the above still holds |
 | Register the second machine through the API and read `server.validate` | Docker, Swarm, network, Traefik and tools present, with the versions of the role |
 
-
 ### fleet-audit on a VM
 
 The unit tests did not find that UFW was reported as active after `ufw disable`, so repeat these on a real machine:
 
 - Save the output, change one thing, and compare: `ufw disable`, a user in `sudo`, a key, a settings file for SSH that
-  sorts before `00-fleet.conf`, a program on the public address, a container on `0.0.0.0`, a `nat` redirect, a folder in place of
-  `authorized_keys`, Docker stopped.
+  sorts before `00-fleet.conf`, a program on the public address, a container on `0.0.0.0`, a `nat` redirect, a folder in
+  place of `authorized_keys`, Docker stopped.
 - Put a different made-up word in each place that can hold a secret, such as a container's environment, a unit's command
   line, a sudo rule, a key option and a private key pasted into `authorized_keys`. Then search the output for them.
 - `strace -f -e trace=%file,%network fleet-audit` must open nothing but `/dev/null` for writing, and connect only to
   local sockets.
 - On a machine set up with `central.yml`, replace the script with one that prints half a line and fails. After
   `systemctl start fleet-audit`, `latest.json` must be unchanged.
-
 
 ### Tailscale, firewall, Docker and the undo
 

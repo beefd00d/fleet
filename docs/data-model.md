@@ -2,20 +2,34 @@
 
 | | |
 |---|---|
-| Version | 0.3.0 |
+| Version | 0.4.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:50 CST |
+| Last modified | 2026-12-29 20:02 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
 filled: see "First data".
 
+## What this file holds
+
+A new table gets a row under "Tables". **A new column is not listed,** because the schema is the list. Write about it
+here only when the schema does not show something:
+
+- a unit, or what null or a value means, when the name does not say it, or a name that differs from the spec: under
+  "Conventions"
+- a trigger: under "Rules the database enforces across rows"
+- something that code must check or keep in step: under "Rules that code must keep"
+
 ## Conventions
 
 - Every table has `id` (UUID), `created_at` and `updated_at`. Drizzle fills them, so plain SQL has to do it itself.
 - A moment is milliseconds since 1970 in UTC. A day without a time is `YYYY-MM-DD`.
+- A column is `camelCase` in the schema and `snake_case` in SQL. Drizzle converts the name.
 - Null means unknown. For yes-or-no values too: `disk_health.smart_ok` null is not a failure.
 - Money is in cents (`machine.price_cents`). The spec calls it `price_amount`.
+- **The length of a text is limited only in the Zod schema** (`src/shared/`), not in the database. Checks in the
+  database are for allowed values, ranges, formats, and columns that depend on each other. A nullable column is one
+  `ALTER TABLE`, but a new check makes Drizzle build the whole table again.
 - No column holds a secret, and neither do `job.parameters`, `setting.value` or any `payload`.
 
 ## Tables
@@ -30,7 +44,7 @@ filled: see "First data".
 | `reserved_label` | Names and identifiers in use elsewhere, never given to a new machine | |
 | `fleet_key` | Fleet's public SSH keys | |
 | `provider_key` | Which key was uploaded to which provider | `provider`, `fleet_key` |
-| `setting` | The owner's choices in Settings, by key | |
+| `setting` | The owner's choices, by key. So far only `setup_skipped_items`: the skipped parts of the first-run setup | |
 
 ### Machines (`machines.ts`)
 
@@ -53,7 +67,7 @@ filled: see "First data".
 
 | Table | Holds | Relations |
 |---|---|---|
-| `expected_state`, `check_result` | What should be, and the latest that is, per check | `machine` |
+| `expected_state`, `check_result` | What should be, and the latest that is, per check. No code uses them yet, so no expected port is recorded anywhere | `machine` |
 | `system_details` | Versions of each section of what a machine reports | `machine` |
 | `firewall_state`, `update_state` | Latest state, one row per machine | `machine` |
 | `benchmark_run` | Every run, with the machine as it was then | `machine`, null once deleted |
@@ -76,7 +90,7 @@ filled: see "First data".
 | Table | Holds | Relations |
 |---|---|---|
 | `job`, `job_step` | Work for the worker, and its progress | `machine`, or null |
-| `event` | What happened, only ever added to | `machine`, null once deleted |
+| `event` | What happened, only ever added to. `message` is text for the owner, with old and new values cut short | `machine`, null once deleted |
 | `schedule`, `schedule_run` | When tasks run, and the last runs | `machine`. Null in `schedule` is the default for all |
 
 ## Rules the database enforces across rows
@@ -140,9 +154,14 @@ database.** That needs a migration.
 
 The database does not check these.
 
+- The number is unique for a role and location too, also when the identifier says something else. Look at `sequence`, and
+  not only at identifiers, when suggesting the next one.
+- Clear `location.in_use` with `releaseUnusedLocation` when a machine leaves. It keeps the code of a place that any
+  identifier was made with.
 - Set `location.in_use` when a machine first uses a location. Codes are unique only among locations in use, so this can
   fail, and the owner then has to choose another code.
-- Look in `reserved_label` before giving out a name or an identifier. Nothing else refuses them.
+- Look in `reserved_label` before giving out a name or an identifier. Nothing else refuses them. `labelRules.ts` does it
+  for saving, and `src/server/naming/` for suggesting.
 - When a machine is retired, set its addresses to `missing`. Otherwise its public address blocks the next machine
   that gets it.
 - Update rows of `service` in place. Deleting and adding them again empties `monitor.service_id` and
@@ -153,7 +172,6 @@ The database does not check these.
 - Do not change the code of a role in use. Identifiers would keep the old one.
 - Store IPv6 addresses in one spelling (RFC 5952), or the same address can be there twice.
 - Do not list the main role in `machine_role`.
-- A machine named by a DNS record cannot be deleted. Change or remove the record first.
 - Old rows are not removed yet: `monitor_result` (7 days), `monitor_result_hour` (1 year), `schedule_run` (90 days).
 
 ## Jobs

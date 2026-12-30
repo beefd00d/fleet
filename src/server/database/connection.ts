@@ -23,3 +23,9 @@ export function openDatabase(databaseFile: string) {
 }
 
 export type Database = ReturnType<typeof openDatabase>;
+
+/** What a change works with. */
+export type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
+
+/** The database, or the transaction of a change. */
+export type Reader = Pick<Database, 'select'>;

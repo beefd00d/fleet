@@ -1,7 +1,11 @@
+import { eq } from 'drizzle-orm';
 import type { Database } from '../src/server/database/connection';
-import { location, machine, provider, role } from '../src/server/database/schema';
+import { event, location, machine, machineAddress, provider, role } from '../src/server/database/schema';
 
-/** Made-up machines for development and for the browser tests. Does nothing when there are machines already. */
+/**
+ * Made-up machines for development and for the browser tests. Needs the first roles and locations. Does nothing when
+ * there are machines already.
+ */
 export function addSampleData(database: Database) {
   database.transaction((transaction) => {
     if (transaction.select({ id: machine.id }).from(machine).limit(1).get()) {
@@ -12,31 +16,20 @@ export function addSampleData(database: Database) {
       .values({ name: 'Example Hosting', website: 'https://hosting.example.dev' })
       .returning()
       .get();
-    const management = transaction
-      .insert(role)
-      .values({ name: 'Management', code: 'mgt', color: 'purple' })
-      .onConflictDoUpdate({ target: role.code, set: { color: 'purple' } })
-      .returning()
-      .get();
-    const applications = transaction
-      .insert(role)
-      .values({ name: 'Applications', code: 'app', color: 'blue' })
-      .onConflictDoUpdate({ target: role.code, set: { color: 'blue' } })
-      .returning()
-      .get();
+    const findRole = (code: string) => transaction.select().from(role).where(eq(role.code, code)).get()?.id;
     const newYork = transaction
-      .insert(location)
-      .values({ unlocode: 'US NYC', country: 'US', code: 'nyc', city: 'New York', region: 'NY', inUse: true })
-      .onConflictDoUpdate({ target: location.unlocode, set: { inUse: true } })
+      .update(location)
+      .set({ inUse: true })
+      .where(eq(location.unlocode, 'US NYC'))
       .returning()
       .get();
 
-    transaction
+    const [central] = transaction
       .insert(machine)
       .values([
         {
           name: 'atlas',
-          primaryRoleId: management.id,
+          primaryRoleId: findRole('mgt'),
           locationId: newYork.id,
           sequence: 1,
           identifier: 'mgt01.nyc',
@@ -45,6 +38,7 @@ export function addSampleData(database: Database) {
           lifecycle: 'active',
           providerId: hosting.id,
           purpose: 'Runs Fleet',
+          tailnetName: 'atlas',
           threads: 2,
           ramMb: 3915,
           diskTotalGb: 78,
@@ -52,7 +46,7 @@ export function addSampleData(database: Database) {
         },
         {
           name: 'copper',
-          primaryRoleId: applications.id,
+          primaryRoleId: findRole('app'),
           locationId: newYork.id,
           sequence: 1,
           identifier: 'app01.nyc',
@@ -64,6 +58,26 @@ export function addSampleData(database: Database) {
         },
         { kind: 'dedicated', providerId: hosting.id, productName: 'Example Server 64' },
       ])
+      .returning()
+      .all();
+    if (!central) return;
+    const detected = { machineId: central.id, isPrimary: true, source: 'detected' as const, firstSeenAt: new Date() };
+    transaction
+      .insert(machineAddress)
+      .values([
+        { ...detected, address: '192.0.2.10', family: 'ipv4', scope: 'public' },
+        { ...detected, address: '2001:db8::10', family: 'ipv6', scope: 'public' },
+        { ...detected, address: '100.64.0.10', family: 'ipv4', scope: 'tailnet' },
+      ])
+      .run();
+    transaction
+      .insert(event)
+      .values({
+        machineId: central.id,
+        type: 'machine_added',
+        message: 'Registered as atlas (mgt01.nyc), the machine that Fleet runs on',
+        actor: 'owner@example.dev',
+      })
       .run();
   });
 }

@@ -1,4 +1,11 @@
-import type { MachineKind, MachineLifecycle } from './values';
+import type {
+  AddressScope,
+  HealthStatus,
+  HostingKind,
+  MachineKind,
+  MachineLifecycle,
+  TrafficCountingMethod,
+} from './values';
 
 export const machineKindLabels: Record<MachineKind, string> = {
   vps: 'VPS',
@@ -21,3 +28,27 @@ export const machineLifecycleLabels: Record<MachineLifecycle, string> = {
   failed: 'Setup failed',
   retired: 'Retired',
 };
+
+export const healthStatusLabels: Record<HealthStatus, string> = {
+  at_risk: 'At risk',
+  down: 'Down',
+  warning: 'Warning',
+  unknown: 'Unknown',
+  healthy: 'Healthy',
+};
+
+export const trafficCountingLabels: Record<TrafficCountingMethod, string> = {
+  unknown: 'Unknown',
+  in_and_out: 'In and out together',
+  out_only: 'Only out',
+  larger_of_in_or_out: 'The larger of in or out',
+};
+
+export const addressScopeLabels: Record<AddressScope, string> = {
+  public: 'Public',
+  tailnet: 'Tailscale',
+  lan: 'Home network',
+  private: 'Private',
+};
+
+export const hostingKindLabels: Record<HostingKind, string> = { provider: 'Rented', home: 'At home' };

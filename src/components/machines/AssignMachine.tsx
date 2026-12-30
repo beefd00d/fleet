@@ -1,0 +1,113 @@
+import { useSuspenseQuery } from '@tanstack/react-query';
+import { Alert, Button, Drawer, Form, Radio } from 'antd';
+import { useState } from 'react';
+import { rolesQuery } from '../../functions/catalog';
+import { locationsQuery } from '../../functions/locationsQuery';
+import { saveAssignment } from '../../functions/machines';
+import type { MachinePage } from '../../server/machines/readMachine';
+import type { FieldChange } from '../../shared';
+import { useChange, useConfirmChanges } from '../common/useChange';
+import { LocationSelect } from '../locations/LocationSelect';
+import { locationText } from '../locations/locationText';
+import { IdentifierField } from '../naming/IdentifierField';
+import { useIdentifier } from '../naming/useIdentifier';
+import { RolePicker } from '../roles/RolePicker';
+
+type AssignedMachine = MachinePage & { primaryRoleId: string; locationId: string };
+
+/** Changes the main role or the location. Both are part of the identifier, so a new one is offered with them. */
+export function AssignMachine({ machine }: { machine: AssignedMachine }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const label = machine.isCentral ? 'Change location' : 'Change role or location';
+  return (
+    <>
+      <Button onClick={() => setIsOpen(true)}>{label}</Button>
+      <Drawer
+        title={label}
+        open={isOpen}
+        onClose={() => setIsOpen(false)}
+        size={560}
+        styles={{ wrapper: { maxWidth: '100vw' } }}
+        destroyOnHidden
+      >
+        <AssignmentForm machine={machine} onDone={() => setIsOpen(false)} />
+      </Drawer>
+    </>
+  );
+}
+
+function AssignmentForm({ machine: current, onDone }: { machine: AssignedMachine; onDone: () => void }) {
+  // As it was when the drawer opened, so that the server notices a change in the meantime.
+  const [machine] = useState(current);
+  const { data: roles } = useSuspenseQuery(rolesQuery());
+  const { data: places } = useSuspenseQuery(locationsQuery());
+  const oldLocation = places.find(({ id }) => id === machine.locationId) ?? null;
+  const [roleId, setRoleId] = useState(machine.primaryRoleId);
+  const [location, setLocation] = useState(oldLocation);
+  const [takesNewIdentifier, setTakesNewIdentifier] = useState(true);
+  const change = useChange();
+  const confirmChanges = useConfirmChanges();
+  const isDifferent = roleId !== machine.primaryRoleId || (location !== null && location.id !== machine.locationId);
+  const { suggested, identifier, identifierProblem, setIdentifier } = useIdentifier({
+    roles: [roleId],
+    locationId: location?.id ?? null,
+    name: machine.name ?? '',
+  });
+  const roleName = (id: string) => roles.find((role) => role.id === id)?.name ?? '';
+
+  const save = async () => {
+    if (!location) return;
+    const newIdentifier = takesNewIdentifier ? identifier : null;
+    const changes: FieldChange[] = [
+      { label: 'Role', before: roleName(machine.primaryRoleId), after: roleName(roleId) },
+      { label: 'Location', before: oldLocation ? locationText(oldLocation) : '', after: locationText(location) },
+      {
+        label: machine.lifecycle === 'awaiting_ip' ? 'Identifier' : 'Identifier. The old one is never used again',
+        before: machine.identifier ?? 'none',
+        after: newIdentifier ?? machine.identifier ?? 'none',
+      },
+    ].filter(({ before, after }) => before !== after);
+    if (!(await confirmChanges(`Change ${machine.name ?? 'this machine'}?`, changes))) return;
+    const data = {
+      machineId: machine.id,
+      seenUpdatedAt: machine.seenUpdatedAt,
+      primaryRoleId: roleId,
+      locationId: location.id,
+      newIdentifier,
+    };
+    if (await change(() => saveAssignment({ data }), 'Saved')) onDone();
+  };
+
+  return (
+    <Form layout="vertical" onFinish={() => void save()}>
+      {!machine.isCentral && (
+        <Form.Item label="What is it for?">
+          <RolePicker value={roleId} onChange={setRoleId} />
+        </Form.Item>
+      )}
+      <Form.Item label="Where is it?" htmlFor="new-location">
+        <LocationSelect id="new-location" value={location} onChange={setLocation} />
+      </Form.Item>
+      {isDifferent && suggested && identifier && (
+        <Form.Item label="Identifier" extra="The name stays the same.">
+          <Radio.Group
+            name="identifier"
+            className="flex flex-col gap-2"
+            value={takesNewIdentifier}
+            onChange={(event) => setTakesNewIdentifier(event.target.value as boolean)}
+          >
+            <div className="flex flex-wrap items-center">
+              <Radio value>Take the new one:</Radio>
+              <IdentifierField key={suggested} suggested={suggested} value={identifier} onChange={setIdentifier} />
+            </div>
+            <Radio value={false}>Keep {machine.identifier}</Radio>
+          </Radio.Group>
+        </Form.Item>
+      )}
+      {isDifferent && identifierProblem && <Alert className="mb-4" type="warning" showIcon title={identifierProblem} />}
+      <Button type="primary" htmlType="submit" disabled={!isDifferent || (takesNewIdentifier && !identifier)}>
+        Review changes
+      </Button>
+    </Form>
+  );
+}

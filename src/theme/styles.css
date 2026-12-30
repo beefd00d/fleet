@@ -1,4 +1,4 @@
-@layer theme, base, antd, components, utilities;
+@layer theme, base, antd, antd-pro, components, utilities;
 
 @import 'tailwindcss';
 
@@ -36,6 +36,43 @@
 }
 
 @layer components {
+  /* Tailwind removes the look of ordinary HTML, which text from Markdown needs. */
+  .markdown {
+    overflow-wrap: anywhere;
+    & :is(p, ul, ol, table, pre, h1, h2, h3) {
+      margin: 0 0 12px;
+    }
+    & :is(h1, h2, h3) {
+      font-weight: 600;
+    }
+    & ul {
+      padding-left: 20px;
+      list-style: disc;
+    }
+    & ol {
+      padding-left: 20px;
+      list-style: decimal;
+    }
+    & table {
+      display: block;
+      overflow-x: auto;
+      overflow-wrap: normal;
+    }
+    & :is(th, td) {
+      min-width: 120px;
+      padding: 4px 8px;
+      border: 1px solid var(--ant-color-border);
+      text-align: left;
+      vertical-align: top;
+    }
+    & a {
+      color: var(--ant-color-link);
+    }
+  }
+  /* antd's sticky scrollbar starts wider than its table and shrinks, which would push the page to the side meanwhile. */
+  .machine-table .ant-table-sticky-scroll {
+    overflow: hidden;
+  }
   @media (width < 768px) {
     /* The server does not know that it renders for a phone and sends the menu for a computer. ProLayout replaces it
        with a menu button once its script runs. Until then it would push the page to the side. */
@@ -43,8 +80,17 @@
     .ant-pro-layout > .ant-layout > .ant-pro-sider {
       display: none;
     }
+    /* Density and columns belong to the table. A phone shows cards. */
+    .machine-table .ant-pro-table-list-toolbar-setting-items {
+      display: none;
+    }
     .ant-pro-layout .ant-pro-layout-content {
       padding: 16px;
+    }
+    /* A page with a title has a margin of its own, which a phone has no room for. */
+    .ant-pro-page-container .ant-pro-page-container-warp-page-header,
+    .ant-pro-page-container .ant-pro-page-container-children-container {
+      padding-inline: 0;
     }
   }
 }

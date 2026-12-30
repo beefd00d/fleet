@@ -136,6 +136,7 @@ describe('the suggested location', () => {
       location: expect.objectContaining({ id: prepared.newYork.id }),
       proposal: null,
       note: null,
+      disagreement: null,
     });
   });
 
@@ -190,6 +191,7 @@ describe('the suggested location', () => {
       location: null,
       proposal: null,
       note: expect.stringMatching(/Several places/),
+      disagreement: null,
     });
   });
 
@@ -205,6 +207,7 @@ describe('the suggested location', () => {
       location: null,
       proposal: { country: 'US', city: 'Mountain View', region: 'California' },
       note: expect.stringMatching(/not on the list/),
+      disagreement: null,
     });
   });
 
@@ -214,11 +217,12 @@ describe('the suggested location', () => {
       location: null,
       proposal: null,
       note: expect.stringMatching(/only knows the country/),
+      disagreement: null,
     });
   });
 
   it('leaves the choice to the owner for an unknown address and without a database', async () => {
-    const nothing = { detected: null, location: null, proposal: null };
+    const nothing = { detected: null, location: null, proposal: null, disagreement: null };
     const unknown = await suggestLocation(database, databaseFile, { address: '198.51.100.1' });
     expect(unknown).toEqual({ ...nothing, note: expect.stringMatching(/does not know/) });
     const missing = await suggestLocation(database, `${databaseFile}.missing`, { address: addresses.newYork });
@@ -230,31 +234,34 @@ describe('the suggested location', () => {
       const dallas = addLocation({ region: 'TX' });
       expect(await suggest('newYork', { chosenLocationId: dallas.id })).toMatchObject({
         location: { id: prepared.newYork.id },
-        note: 'The lookup says New York, New York, US, and you chose Dallas (US). Your choice is kept',
+        note: null,
+        disagreement: 'The lookup says New York, New York, US, and you chose Dallas (US)',
       });
-      expect((await suggest('newYork', { chosenLocationId: prepared.newYork.id })).note).toBeNull();
+      expect((await suggest('newYork', { chosenLocationId: prepared.newYork.id })).disagreement).toBeNull();
     });
 
     it('with the city in the product name, says so', async () => {
       addLocation({ region: 'TX', common: true });
-      expect((await suggest('newYork', { productName: 'KVM Dallas-2 4 GB' })).note).toBe(
+      expect((await suggest('newYork', { productName: 'KVM Dallas-2 4 GB' })).disagreement).toBe(
         'The lookup says New York, New York, US, and the product name says Dallas. Check it with the provider',
       );
-      expect((await suggest('newYork', { productName: 'KVM new york 4 GB' })).note).toBeNull();
-      expect((await suggest('newYork', { productName: 'KVM 4 GB' })).note).toBeNull();
-      expect((await suggest('newYork', { productName: 'Dallas or New York' })).note).toBeNull();
+      expect((await suggest('newYork', { productName: 'KVM new york 4 GB' })).disagreement).toBeNull();
+      expect((await suggest('newYork', { productName: 'KVM 4 GB' })).disagreement).toBeNull();
+      expect((await suggest('newYork', { productName: 'Dallas or New York' })).disagreement).toBeNull();
     });
 
     it('with both, trusts the owner over the product name', async () => {
       addLocation({ region: 'TX', common: true });
       const question = { chosenLocationId: prepared.newYork.id, productName: 'KVM Dallas' };
-      expect((await suggest('newYork', question)).note).toBeNull();
+      expect((await suggest('newYork', question)).disagreement).toBeNull();
     });
 
     it('compares only the country when it knows no more', async () => {
       const place = addLocation({ country: 'HM', code: 'xyz', city: 'Exampleville' });
-      expect((await suggest('withoutCity', { chosenLocationId: place.id })).note).not.toMatch(/you chose/);
-      expect((await suggest('withoutCity', { chosenLocationId: prepared.newYork.id })).note).toMatch(/you chose/);
+      expect((await suggest('withoutCity', { chosenLocationId: place.id })).disagreement).toBeNull();
+      expect((await suggest('withoutCity', { chosenLocationId: prepared.newYork.id })).disagreement).toMatch(
+        /you chose/,
+      );
     });
   });
 });

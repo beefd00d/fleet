@@ -1,25 +1,44 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
-import { MachineCards } from '../components/machines/MachineCards';
+import { createFileRoute, Link } from '@tanstack/react-router';
+import { Alert } from 'antd';
+import { machineSearchSchema } from '../components/machines/machineFilters';
 import { MachineTable } from '../components/machines/MachineTable';
+import { SummaryStrip } from '../components/machines/SummaryStrip';
 import { machinesQuery } from '../functions/machines';
+import { setupProgressQuery } from '../functions/setup';
 
 export const Route = createFileRoute('/')({
-  loader: ({ context }) => context.queryClient.query({ ...machinesQuery(), staleTime: 'static' }),
+  validateSearch: machineSearchSchema,
+  loader: ({ context: { queryClient } }) =>
+    Promise.all([
+      queryClient.query({ ...machinesQuery(), staleTime: 'static' }),
+      queryClient.query({ ...setupProgressQuery(), staleTime: 'static' }),
+    ]),
   component: Dashboard,
 });
 
-// Both lists are in the page and the stylesheet shows one, because the server does not know the width of the screen.
 function Dashboard() {
   const { data: machines } = useSuspenseQuery(machinesQuery());
+  const { data: progress } = useSuspenseQuery(setupProgressQuery());
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
   return (
     <>
-      <div className="hidden md:block">
-        <MachineTable machines={machines} />
-      </div>
-      <div className="md:hidden">
-        <MachineCards machines={machines} />
-      </div>
+      {progress.some(({ status }) => status === 'open') && (
+        <Alert
+          type="info"
+          showIcon
+          className="mb-4"
+          title="The first-run setup is not finished"
+          action={<Link to="/setup">Continue</Link>}
+        />
+      )}
+      <SummaryStrip machines={machines} />
+      <MachineTable
+        machines={machines}
+        search={search}
+        onSearch={(chosen) => void navigate({ search: chosen, replace: true, resetScroll: false })}
+      />
     </>
   );
 }

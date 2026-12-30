@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const port = 4173;
+// Another port lets two checkouts run their tests at the same time.
+const port = Number(process.env.FLEET_TEST_PORT ?? 4173);
 const login = 'owner@example.dev';
 const phone = devices['Pixel 7'];
 
@@ -16,7 +17,8 @@ export default defineConfig({
     { name: 'phone, dark', use: { ...phone, colorScheme: 'dark' } },
   ],
   webServer: {
-    command: 'pnpm build && tsx tests/end-to-end/startWithSampleData.ts',
+    // antd gives every element the same id when NODE_ENV is `test`, and what is shipped is built for production.
+    command: 'NODE_ENV=production pnpm build && tsx tests/end-to-end/startWithSampleData.ts',
     url: `http://127.0.0.1:${port}/healthz`,
     env: {
       NODE_ENV: 'test',

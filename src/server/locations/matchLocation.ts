@@ -1,11 +1,11 @@
 import { eq } from 'drizzle-orm';
-import type { Location } from '../../shared';
+import type { LocationChoice } from '../../shared';
 import type { Database } from '../database/connection';
 import { location } from '../database/schema';
 import type { DetectedPlace } from '../integrations/dbIpCityLite';
-import { locationColumns } from './locations';
 import { normalizePlaceName } from './placeNames';
 import { findRegionCode } from './regions';
+import { locationColumns } from './searchLocations';
 
 /** What the lookup calls a place that Fleet has under another name, by UN/LOCODE. */
 const namesInLookup: Record<string, string> = {
@@ -16,7 +16,7 @@ const namesInLookup: Record<string, string> = {
   'US WAS': 'Washington D.C.',
 };
 
-type Match = { location: Location; isAmbiguous: false } | { location: null; isAmbiguous: boolean };
+type Match = { location: LocationChoice; isAmbiguous: false } | { location: null; isAmbiguous: boolean };
 
 /** Finds the place in Fleet for a detected city. When several fit equally well it chooses none of them. */
 export function matchLocation(database: Database, place: DetectedPlace): Match {
@@ -38,7 +38,7 @@ export function matchLocation(database: Database, place: DetectedPlace): Match {
 }
 
 /** Compares country, city and, where both sides have one that Fleet can compare, the region. */
-export function isSamePlace(candidate: Location, { country, region, city }: DetectedPlace): boolean {
+export function isSamePlace(candidate: LocationChoice, { country, region, city }: DetectedPlace): boolean {
   if (candidate.country !== country || city === null) return false;
   const names = [candidate.city, namesInLookup[candidate.unlocode ?? ''] ?? candidate.city].map(normalizePlaceName);
   if (!names.includes(normalizePlaceName(city))) return false;

@@ -1,0 +1,183 @@
+import { and, asc, eq } from 'drizzle-orm';
+import type { ChangeResult } from '../../shared';
+import type { Database, Reader, Transaction } from '../database/connection';
+import { machine, machineAddress } from '../database/schema';
+import { recordEvent } from '../events/events';
+import { describeAddress } from './addressScope';
+
+type Address = typeof machineAddress.$inferSelect;
+
+/** Why an address cannot be added to any machine. */
+export function findAddressProblem(
+  database: Reader,
+  text: string,
+  { mustBePublic }: { mustBePublic: boolean },
+): string | null {
+  const { address, scope } = describeAddress(text);
+  if (scope === null) return `${address} cannot be the address of a machine`;
+  if (scope !== 'public') {
+    return mustBePublic ? `${address} is a private address. Enter the public one that the provider shows` : null;
+  }
+  const other = database
+    .select({ name: machine.name })
+    .from(machineAddress)
+    .innerJoin(machine, eq(machineAddress.machineId, machine.id))
+    .where(
+      and(eq(machineAddress.address, address), eq(machineAddress.scope, 'public'), eq(machineAddress.status, 'active')),
+    )
+    .get();
+  return other ? `${address} already belongs to ${other.name ?? 'a machine without a name'}` : null;
+}
+
+interface NewAddress {
+  machineId: string;
+  address: string;
+  label: string | null;
+}
+
+/** The first address of its family and scope is the primary one. Check it with `findAddressProblem` first. */
+export function addAddressTo(transaction: Transaction, { machineId, address: text, label }: NewAddress) {
+  const { address, family, scope } = describeAddress(text);
+  if (scope === null) throw new Error('An address without a scope was not refused');
+  transaction
+    .insert(machineAddress)
+    .values({
+      machineId,
+      address,
+      family,
+      scope,
+      label,
+      isPrimary: !findPrimary(transaction, { machineId, family, scope }),
+      source: 'entered',
+      firstSeenAt: new Date(),
+    })
+    .run();
+}
+
+const findPrimary = (database: Reader, { machineId, family, scope }: Pick<Address, 'machineId' | 'family' | 'scope'>) =>
+  database
+    .select()
+    .from(machineAddress)
+    .where(
+      and(
+        eq(machineAddress.machineId, machineId),
+        eq(machineAddress.family, family),
+        eq(machineAddress.scope, scope),
+        eq(machineAddress.isPrimary, true),
+      ),
+    )
+    .get();
+
+const findOldestActive = (database: Reader, { machineId, family, scope }: Address) =>
+  database
+    .select()
+    .from(machineAddress)
+    .where(
+      and(
+        eq(machineAddress.machineId, machineId),
+        eq(machineAddress.family, family),
+        eq(machineAddress.scope, scope),
+        eq(machineAddress.status, 'active'),
+      ),
+    )
+    .orderBy(asc(machineAddress.firstSeenAt))
+    .get();
+
+/** Adds an address that the owner typed. An order that waited for its public address is then a draft. */
+export function addAddress(
+  database: Database,
+  input: NewAddress,
+  { actor, detectedLocation }: { actor: string; detectedLocation: string | null },
+): ChangeResult {
+  return database.transaction(
+    (transaction) => {
+      const target = transaction.select().from(machine).where(eq(machine.id, input.machineId)).get();
+      if (!target) return { ok: false, problem: 'This machine no longer exists' };
+      const isWaiting = target.lifecycle === 'awaiting_ip';
+      const { address } = describeAddress(input.address);
+      const isKnown = transaction
+        .select({ id: machineAddress.id })
+        .from(machineAddress)
+        .where(and(eq(machineAddress.machineId, target.id), eq(machineAddress.address, address)))
+        .get();
+      if (isKnown) return { ok: false, problem: `${address} is already on the list` };
+      const problem = findAddressProblem(transaction, address, { mustBePublic: isWaiting });
+      if (problem) return { ok: false, problem };
+
+      addAddressTo(transaction, { ...input, address });
+      if (isWaiting) {
+        transaction
+          .update(machine)
+          .set({ lifecycle: 'draft', detectedLocation })
+          .where(eq(machine.id, target.id))
+          .run();
+      }
+      recordEvent(transaction, {
+        machineId: target.id,
+        type: 'address_added',
+        message: `Added the address ${address}`,
+        actor,
+      });
+      return { ok: true };
+    },
+    { behavior: 'immediate' },
+  );
+}
+
+type AddressChange = { type: 'address_changed' | 'address_removed'; message: string } | { problem: string };
+
+function changeAddress(
+  database: Database,
+  addressId: string,
+  actor: string,
+  change: (transaction: Transaction, address: Address) => AddressChange,
+): ChangeResult {
+  return database.transaction(
+    (transaction) => {
+      const address = transaction.select().from(machineAddress).where(eq(machineAddress.id, addressId)).get();
+      if (!address) return { ok: false, problem: 'This address is no longer on the list' };
+      const outcome = change(transaction, address);
+      if ('problem' in outcome) return { ok: false, problem: outcome.problem };
+      recordEvent(transaction, { machineId: address.machineId, ...outcome, actor });
+      return { ok: true };
+    },
+    { behavior: 'immediate' },
+  );
+}
+
+export const labelAddress = (database: Database, addressId: string, label: string | null, actor: string) =>
+  changeAddress(database, addressId, actor, (transaction, { address, label: before }) => {
+    transaction.update(machineAddress).set({ label }).where(eq(machineAddress.id, addressId)).run();
+    return { type: 'address_changed', message: `Label of ${address}: ${before ?? 'empty'} → ${label ?? 'empty'}` };
+  });
+
+export const makeAddressPrimary = (database: Database, addressId: string, actor: string) =>
+  changeAddress(database, addressId, actor, (transaction, address) => {
+    if (address.status === 'missing') {
+      return { problem: `${address.address} is no longer on the machine` };
+    }
+    const before = findPrimary(transaction, address);
+    // One after the other, because the database allows only one primary address at any moment.
+    if (before) {
+      transaction.update(machineAddress).set({ isPrimary: false }).where(eq(machineAddress.id, before.id)).run();
+    }
+    transaction.update(machineAddress).set({ isPrimary: true }).where(eq(machineAddress.id, address.id)).run();
+    return {
+      type: 'address_changed',
+      message: `Primary address: ${before?.address ?? 'none'} → ${address.address}`,
+    };
+  });
+
+/** Only an address that the owner typed. A detected one would come back. */
+export const removeAddress = (database: Database, addressId: string, actor: string) =>
+  changeAddress(database, addressId, actor, (transaction, address) => {
+    if (address.source !== 'entered') {
+      return { problem: `${address.address} was found on the machine, so it cannot be removed here` };
+    }
+    transaction.delete(machineAddress).where(eq(machineAddress.id, addressId)).run();
+    const message = `Removed the address ${address.address}`;
+    const next = address.isPrimary ? findOldestActive(transaction, address) : undefined;
+    if (!next) return { type: 'address_removed', message };
+    transaction.update(machineAddress).set({ isPrimary: true }).where(eq(machineAddress.id, next.id)).run();
+    return { type: 'address_removed', message: `${message}. ${next.address} is the primary one now` };
+  });

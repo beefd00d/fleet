@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.4.0 |
+| Version | 0.5.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:50 CST |
+| Last modified | 2026-12-29 20:02 CST |
 
 Clients are in `src/server/integrations/`. Only DB-IP has one. For Tailscale and Dokploy this file records what was
 proven on disposable Ubuntu 24.04 machines on 2026-12-29, by hand and then with the roles, for whoever writes the clients.
@@ -21,8 +21,8 @@ Finds the city of an IP address. Client: `src/server/integrations/dbIpCityLite.t
 | Licence | CC BY 4.0. Every page that shows a result needs a link to `https://db-ip.com` |
 
 **Lookups stay on the machine.** Only the download goes out, and it contains nothing about the owner. The worker makes it
-when the file is missing or damaged, and tries again every hour. It needs `FLEET_LOCATION_DATABASE_ADDRESS`, which only the worker
-image sets, so tests and `pnpm dev` never download. **The monthly refresh is not scheduled yet.**
+when the file is missing or damaged, and tries again every hour. It needs `FLEET_LOCATION_DATABASE_ADDRESS`, which only
+the worker image sets, so tests and `pnpm dev` never download. **The monthly refresh is not scheduled yet.**
 
 - A download has 10 minutes and must be a readable city database before it replaces the old file. The size and format are
   all that can be checked: Fleet knows no checksum for it.
@@ -49,7 +49,7 @@ Tested: client 1.106.6 on Linux, API v2.
 | Purpose | Call |
 |---|---|
 | Join | `tailscale up --auth-key=file:/run/ts.key --ssh --hostname=atlas`. The `file:` form keeps the key out of `ps` |
-| Publish on the machine's own name | `tailscale serve --bg --https=443 http://127.0.0.1:PORT` |
+| Publish on the machine's own name | `tailscale serve --bg --https=443 http://127.0.0.1:PORT`. Fleet uses 8443 and 8444 instead: "Publishing on the tailnet" in `docs/bootstrap.md` says why |
 | Publish as a Service | `tailscale serve --service=svc:fleet --https=443 http://127.0.0.1:PORT` |
 | Stop hosting a Service | `tailscale serve drain svc:fleet`, then `tailscale serve clear svc:fleet` |
 | List, create or change, delete a Service | `GET /tailnet/-/services`, `PUT` and `DELETE /tailnet/-/services/svc:fleet` |
@@ -66,8 +66,8 @@ from the documentation, not proven.
 ### What to know
 
 - **HTTPS must be enabled for the tailnet first, by the owner.** While it is off, `tailscale serve --https`
-  prints a link and **waits forever**. Check `CertDomains` before calling it, and set a time limit. The test
-  tailnet had it off, so everything here ran over `--http=80`. HTTPS itself is untested.
+  prints a link and **waits forever**. Check `CertDomains` before calling it, and set a time limit. HTTPS is tested for the
+  machine's own name. The tests of a Service ran over `--http=80` only.
 - **A Service works without `autoApprovers`.** One API call approves the host. The order does not matter: the
   machine may advertise before the Service exists.
 - **The ports in the Service must match what the host serves.** With `tcp:80` and `tcp:443` defined and only 80

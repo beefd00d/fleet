@@ -1,0 +1,18 @@
+import { PageContainer } from '@ant-design/pro-components';
+import { createFileRoute } from '@tanstack/react-router';
+import { SetupChecklist } from '../components/setup/SetupChecklist';
+import { locationsQuery } from '../functions/locationsQuery';
+import { setupQuery } from '../functions/setup';
+
+export const Route = createFileRoute('/setup')({
+  loader: ({ context: { queryClient } }) =>
+    Promise.all([
+      queryClient.query({ ...setupQuery(), staleTime: 'static' }),
+      queryClient.query({ ...locationsQuery(), staleTime: 'static' }),
+    ]),
+  component: () => (
+    <PageContainer title="First-run setup" content="You can skip any part and finish it later.">
+      <SetupChecklist />
+    </PageContainer>
+  ),
+});

@@ -3,6 +3,7 @@ import { machineNameSchema, type NameCheck, type NameRequest } from '../../share
 import type { Database } from '../database/connection';
 import { location, machine, reservedLabel, role } from '../database/schema';
 import { splitWords } from '../locations/placeNames';
+import { findNameInUse, findNameProblem } from '../machines/labelRules';
 import type { NameWords } from './nameWords';
 
 /** Whether a new machine can get this name. A word from the list of reserved words is allowed when the owner types it. */
@@ -11,24 +12,10 @@ export function checkName(database: Database, name: string): NameCheck {
   if (!success) {
     return { status: 'invalid', problem: error.issues[0]?.message ?? 'This is not a valid name' };
   }
-  const user = database.select({ lifecycle: machine.lifecycle }).from(machine).where(eq(machine.name, name)).get();
-  if (user) {
-    return {
-      status: 'taken',
-      problem:
-        user.lifecycle === 'retired'
-          ? `${name} was the name of a machine that is retired. Names are never used twice`
-          : `${name} is already the name of a machine`,
-    };
-  }
-  const reservation = database
-    .select({ id: reservedLabel.id })
-    .from(reservedLabel)
-    .where(eq(reservedLabel.name, name))
-    .get();
-  return reservation
-    ? { status: 'reserved', problem: `${name} is on your list of reserved names` }
-    : { status: 'available', problem: null };
+  const takenProblem = findNameInUse(database, name);
+  if (takenProblem !== null) return { status: 'taken', problem: takenProblem };
+  const problem = findNameProblem(database, name);
+  return problem === null ? { status: 'available', problem } : { status: 'reserved', problem };
 }
 
 /** Random words that no machine has or had, and that cannot be mistaken for a place, a role or a tool. */

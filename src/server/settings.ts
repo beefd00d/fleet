@@ -1,8 +1,10 @@
 import { join } from 'node:path';
 import { z } from 'zod';
+import { locationCodeSchema, machineNameSchema } from '../shared/formats';
 
 const defaultWebPort = 8080;
 const localAddress = '127.0.0.1';
+const defaultTimezone = 'America/Chicago';
 
 /** Stands for the router of the container's network, which is where requests to a published port come from. */
 export const gatewayKeyword = 'gateway';
@@ -16,6 +18,17 @@ const loginSchema = z
   .toLowerCase()
   .regex(/^[^\s,]+$/, 'Must be one login, such as alex@example.dev')
   .refine((login) => login !== taggedDevicesLogin, 'Devices with a tag have no user and can never sign in');
+
+const timezoneSchema = z.string().refine(
+  (timezone) => {
+    try {
+      return Boolean(new Intl.DateTimeFormat('en-US', { timeZone: timezone }));
+    } catch {
+      return false;
+    }
+  },
+  { message: 'Must be a timezone, such as America/Chicago' },
+);
 
 const commaSeparated = <Item extends z.ZodType<string, string>>(item: Item) =>
   z
@@ -53,6 +66,17 @@ export const webSettingsSchema = z
       '::1',
     ]),
     FLEET_DEVELOPMENT_LOGIN: loginSchema.optional(),
+    FLEET_TIMEZONE: timezoneSchema.default(defaultTimezone),
+    // What the installer was told about the machine that Fleet runs on. The first-run setup starts with it.
+    FLEET_BASE_DOMAIN: z.hostname().optional(),
+    FLEET_ADMIN_USER: z
+      .string()
+      .regex(/^[a-z_][a-z0-9_-]*$/, 'Must be the name of a Linux user')
+      .optional(),
+    FLEET_CENTRAL_NAME: machineNameSchema.optional(),
+    FLEET_CENTRAL_LOCATION: locationCodeSchema.optional(),
+    // The folder with `latest.json` from fleet-audit. The folder, not the file, because each run replaces the file.
+    FLEET_AUDIT_DIRECTORY: z.string().min(1).optional(),
   })
   .superRefine((settings, context) => {
     if (settings.FLEET_DEVELOPMENT_LOGIN && settings.NODE_ENV === 'production') {
