@@ -1,9 +1,10 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
-import type { ChangeResult, HostingKind } from '../../shared';
+import { findSetupExclusion, type ChangeResult, type HostingKind } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
 import { machine, machineAddress } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { describeAddress, scopeAt } from './addressScope';
+import { readMainRoleCode } from './mainRole';
 
 type Address = typeof machineAddress.$inferSelect;
 
@@ -126,9 +127,10 @@ export function addAddress(
 
       addAddressTo(transaction, { ...input, address, hosting: target.hosting });
       if (isWaiting) {
+        const hasNothingToSetUp = findSetupExclusion(target.kind, readMainRoleCode(transaction, target.id)) !== null;
         transaction
           .update(machine)
-          .set({ lifecycle: 'draft', detectedLocation })
+          .set({ lifecycle: hasNothingToSetUp ? 'active' : 'draft', detectedLocation })
           .where(eq(machine.id, target.id))
           .run();
       }

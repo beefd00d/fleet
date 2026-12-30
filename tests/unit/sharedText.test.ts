@@ -33,6 +33,7 @@ const details: MachineDetails = {
   additionalRoleCodes: [],
   tags: [],
   alwaysOn: true,
+  isHomeGateway: false,
   acceptsNewServices: false,
   placementNotes: null,
   notes: null,

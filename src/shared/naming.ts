@@ -9,7 +9,8 @@ const longestTypedName = 200;
 const typedNameSchema = z.string().max(longestTypedName);
 
 export const suggestNamesSchema = z.strictObject({
-  roles: rolesSchema,
+  // None for a network device.
+  roles: z.array(idSchema),
   locationId: idSchema,
   count: z.number().int().min(1).max(mostSuggestions),
 });

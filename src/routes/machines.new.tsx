@@ -3,7 +3,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { GuideLink } from '../components/guides/GuideLink';
 import { guideLinks } from '../components/guides/guideLinks';
 import { AddMachine } from '../components/machines/AddMachine';
-import { rolesQuery } from '../functions/catalog';
+import { rolesQuery, suggestionsQuery } from '../functions/catalog';
 import { locationsQuery } from '../functions/locationsQuery';
 
 export const Route = createFileRoute('/machines/new')({
@@ -11,6 +11,7 @@ export const Route = createFileRoute('/machines/new')({
     Promise.all([
       queryClient.query({ ...rolesQuery(), staleTime: 'static' }),
       queryClient.query({ ...locationsQuery(), staleTime: 'static' }),
+      queryClient.query({ ...suggestionsQuery(), staleTime: 'static' }),
     ]),
   component: () => (
     <PageContainer

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { MachineSummary } from '../../server/machines/listMachines';
-import { hostingKindLabels, machineKindLabels } from '../../shared';
+import { describeHosting, machineKindLabels } from '../../shared';
 import { statusLabels } from './StatusText';
 
 interface FilterDefinition {
@@ -18,7 +18,7 @@ export const machineFilters = [
   { key: 'location', label: 'Location', valuesOf: ({ city }) => present(city) },
   { key: 'provider', label: 'Provider', valuesOf: ({ providerName }) => present(providerName) },
   { key: 'kind', label: 'Kind', valuesOf: ({ kind }) => [machineKindLabels[kind]] },
-  { key: 'hosting', label: 'Hosting', valuesOf: ({ hosting }) => [hostingKindLabels[hosting]] },
+  { key: 'hosting', label: 'Hosting', valuesOf: (machine) => [describeHosting(machine)] },
   { key: 'tag', label: 'Tag', valuesOf: ({ tags }) => tags },
 ] as const satisfies FilterDefinition[];
 

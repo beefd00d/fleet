@@ -41,7 +41,7 @@ describe('findSetupProblem', () => {
     );
     expect(find(machineId)).toContain('does not have the settings');
     database.update(machine).set({ kind: 'sftp' }).where(eq(machine.id, machineId)).run();
-    expect(find(machineId)).toBe('Fleet cannot set up this kind of machine');
+    expect(find(machineId)).toBe('SFTP storage is only a login, so there is nothing for Fleet to set up');
   });
 });
 
