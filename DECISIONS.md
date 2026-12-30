@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.51.0 |
+| Version | 0.52.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 14:55 CST |
+| Last modified | 2026-12-30 15:09 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -208,7 +208,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 196 | Saving the console password is optional; the installer says how to set another | `sudo passwd` works at any time over SSH |
 | 197 | The installer stops for a running job only when it would start a different Fleet; the block on a running job is the button's | The spec asks for it only on the button; the guide was wrong |
 | 198 | No guide is marked tested after the test and its fixes | The fixes changed steps that nobody has followed again, and some steps need the owner's accounts |
-| 199 | The firewall of a Proxmox node drops everything that comes in on the public interface unless it is allowed, instead of dropping a list of ports (owner, 2026-12-30). In work | A service started later on another port was public |
+| 199 | The firewall of a Proxmox node drops everything that comes in unless it is allowed (owner, 2026-12-30): `policy_in` DROP, also when the owner had set it by hand. Allowed: all of `tailscale0`, ping, DHCP replies, MLD queries, bridges with nothing but guests on them, ports opened on purpose. The explicit drops for the public interface stay, and 60000:60050 joins them, because Proxmox's own accepts for its local network come before the policy. No rule for 41641/udp, which `tailscaled` opens itself. A node in a cluster is skipped with a message; a node at home gets its SSH ports from the home network and no drops. Fleet's first rules go above the owner's and its last below; the owner's rules are never removed | A service started later on another port was public |
 | 200 | Turning off the user of the first login also ends its sessions, lingering and programs, after the proven login and last, because the undo cannot bring programs back. Programs in containers and in services of the machine stay and are named | The first user of an image often has the same number; root set those services up |
 | 201 | `install.sh` repeats a login that the SSH server dropped for 60 seconds of real time and stops at once on a refused key; `reconnect` counts real time | Bots fill `MaxStartups` on a new public address |
 | 202 | The connection form adds an address through the existing address form, and offers the Tailscale address when a public one does not answer; nothing is saved before the owner presses | The owner could not correct a wrong address (2026-12-30) |
