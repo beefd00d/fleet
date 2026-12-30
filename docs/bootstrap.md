@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.24.0 |
+| Version | 0.25.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:55 CST |
+| Last modified | 2026-12-30 06:13 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -795,7 +795,7 @@ place, and `SCRIPT_VERSION` on every change.
 | `accounts` | `/etc/passwd`, `/etc/shadow` (only whether a password is set), the groups that give root or are named in a sudo rule, and every line of the sudoers files |
 | `tailscale` | `tailscale status`, and one value of `tailscale debug prefs`. `name` has `full_name`, such as `atlas.example-tailnet.ts.net`, without a dot at the end. It is `unknown` while Tailscale is off or MagicDNS is |
 | `services` | systemd, apt's settings, the clock, where the journal is. Pulse agent, vlagent and journal upload are `not installed` until their roles exist, under unit names that those roles must keep or change here |
-| `proxmox` | `pveversion`, `/etc/pve` and `pvesh`: `node`, `storage` with sizes in bytes, and `guests` with their state, processors, memory, disks, bridges and set addresses |
+| `proxmox` | `pveversion`, `/etc/pve` and `pvesh`: `node`, `storage` with sizes in bytes, and `guests` with their state, processors, memory, disks, bridges and addresses |
 | `recovery` | Checksum, owner and mode of `fleet-restore-ssh` and `fleet-rollback`, whether an undo is armed and how the last one ended, whether the machine is marked as locked down, and the time that `fleet-restore-ssh` goes back to |
 
 How to read some of them:
@@ -823,8 +823,9 @@ How to read some of them:
   addresses are taken from the file. See "What the provider says about addresses".
 - `tailscale.name` can differ from the hostname: Tailscale adds `-1` when the name is taken.
 - `scope: any` with address `*` is IPv4 and IPv6 together. `0.0.0.0` and `::` are one family each.
-- `proxmox` is there only on a Proxmox node. Nothing is asked in a guest. For a container that runs, the addresses are those in use, read with
-  `nsenter` from its network. For all others they are those in its settings, and `complete_families` leaves out each family for which the guest uses DHCP, or all when it has no address there.
+- `proxmox` is there only on a Proxmox node. For a container that runs, the addresses are those in use, read with
+  `nsenter` from its network. For a VM that runs with the option for the guest agent, its agent is asked, which is the only question to a guest. Without an answer within 10 seconds,
+  and for all others, they are those in its settings, and `complete_families` leaves out each family for which the guest uses DHCP, or all when it has no address there.
 - `lan` from the spec is reported as `private`. Only Fleet knows whether a machine is at home.
 - `100.64.0.0/10` counts as `tailnet` only on `tailscale0`, because providers use that range too.
 - `ufw_loaded` is what the kernel does now, with all of UFW's chains; `ufw_settings` and `ufw_rules` are what UFW would

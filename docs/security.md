@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.19.0 |
+| Version | 0.20.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:55 CST |
+| Last modified | 2026-12-30 06:13 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -153,6 +153,8 @@ second, private IPv4 address on the public interface, and other customers may sh
 
 - **Root can log in with a key,** on 22 and 5822, unlike on other machines. Nodes of a cluster need it. From the internet neither port answers.
 - **The panel still takes the password of root,** over the tailnet only. Turn on two-factor sign-in there.
+- **Fleet logs in to every node each 5 minutes,** as the admin user with sudo, to read its guests. This is in the log of SSH on the node. Nothing is changed there.
+- **What a guest says about itself is not trusted.** Only its agent is asked, for its addresses. A wrong answer costs only the addresses of that guest.
 - **Without Tailscale nothing is closed,** and passwords stay on: they may be the only way in.
 - **Nodes of a cluster share the keys of root.** Setting up one of them lets you and Fleet into all of them with a key.
 - **The token for monitoring can only read,** and is locked like Porkbun's keys. It never reaches a page, the database or a log.

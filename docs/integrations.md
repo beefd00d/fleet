@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.14.0 |
+| Version | 0.15.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:00 CST |
+| Last modified | 2026-12-30 06:13 CST |
 
 | Service | Client |
 |---|---|
@@ -197,7 +197,7 @@ from the documentation, not proven.
 ## Proxmox
 
 Tested: Proxmox VE 9.3.1. No client in the app yet. The setup of a node makes an account for reading, over SSH with `pveum`
-(`src/worker/setUpProxmoxNode/apiToken.ts`), for Pulse and for later.
+(`src/worker/setUpProxmoxNode/apiToken.ts`), for Pulse and for later. Fleet itself reads the node over SSH: see "Reading Proxmox nodes" in `docs/architecture.md`.
 
 | | |
 |---|---|
