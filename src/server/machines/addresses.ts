@@ -10,7 +10,12 @@ type Address = typeof machineAddress.$inferSelect;
 /** The machine that has a public address now. No two can have the same one. */
 export const findPublicOwner = (database: Reader, address: string) =>
   database
-    .select({ machineId: machine.id, name: machine.name })
+    .select({
+      machineId: machine.id,
+      name: machine.name,
+      addressId: machineAddress.id,
+      lastSeenAt: machineAddress.lastSeenAt,
+    })
     .from(machineAddress)
     .innerJoin(machine, eq(machineAddress.machineId, machine.id))
     .where(
@@ -48,6 +53,11 @@ export function addAddressTo(transaction: Transaction, { machineId, address: tex
   const { address, family, scope: writtenScope } = describeAddress(text);
   if (writtenScope === null) throw new Error('An address without a scope was not refused');
   const scope = scopeAt(writtenScope, hosting);
+  const primary = findPrimary(transaction, { machineId, family, scope });
+  const isReplaced = primary?.status === 'missing';
+  if (isReplaced) {
+    transaction.update(machineAddress).set({ isPrimary: false }).where(eq(machineAddress.id, primary.id)).run();
+  }
   transaction
     .insert(machineAddress)
     .values({
@@ -56,7 +66,7 @@ export function addAddressTo(transaction: Transaction, { machineId, address: tex
       family,
       scope,
       label,
-      isPrimary: !findPrimary(transaction, { machineId, family, scope }),
+      isPrimary: !primary || isReplaced,
       source: 'entered',
       firstSeenAt: new Date(),
     })

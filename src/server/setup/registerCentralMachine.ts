@@ -6,7 +6,7 @@ import { saveDetection } from '../detection/applyDetection';
 import { recordEvent } from '../events/events';
 import { findIdentifierProblem, findLocationProblem, findNameInUse } from '../machines/labelRules';
 import type { WebSettings } from '../settings';
-import { readCentralDetection } from './centralFacts';
+import { logProblems, readCentralDetection } from './centralFacts';
 
 type InstallerSettings = Pick<WebSettings, 'FLEET_CENTRAL_NAME' | 'FLEET_AUDIT_DIRECTORY'>;
 
@@ -59,7 +59,7 @@ export function registerCentralMachine(
         .returning()
         .get();
       const { id: machineId } = central;
-      if (detected) saveDetection(transaction, central, detected.detection, detected.seenAt);
+      if (detected) logProblems(saveDetection(transaction, central, detected.detection, detected.seenAt));
       // It was on the list because this machine has it.
       const reservation = transaction.delete(reservedLabel).where(eq(reservedLabel.name, name)).returning().get();
       if (reservation?.identifier && reservation.identifier !== input.identifier) {

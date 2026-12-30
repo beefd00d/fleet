@@ -212,10 +212,10 @@ class Storage(unittest.TestCase):
         self.assertEqual(audit.measure_filesystems(mounts, {}, fail).problems, ["/: Input/output error"])
 
     def test_disks_in_arrays(self):
-        def part(name, kind, children=(), filesystem=None, label=None):
+        def part(name, kind, children=(), filesystem=None, label=None, identifier=None):
             return {
                 "name": name, "path": f"/dev/{name}", "maj:min": name, "type": kind, "size": 100, "rota": False,
-                "tran": None, "fstype": filesystem, "label": label, "children": list(children),
+                "tran": None, "fstype": filesystem, "label": label, "uuid": identifier, "children": list(children),
             }
 
         array = part("md0", "raid1", [part("group-root", "lvm")])
@@ -223,12 +223,21 @@ class Storage(unittest.TestCase):
             part("sdb", "disk", [part("sdb1", "part", [array])]),
             part("nvme0n1", "disk", [part("nvme0n1p1", "part", filesystem="zfs_member", label="tank")]),
             *[part(name, "disk") for name in ("zram0", "nbd0", "zd0", "rbd0")],
+            *[part(name, "disk", filesystem="btrfs", identifier="x") for name in ("sdc", "sdd")],
+            part("sde", "disk", filesystem="btrfs", identifier="y"),
+            part("sdf", "disk", [part("pve-vm--100--disk--0", "lvm", filesystem="zfs_member", label="guest")]),
             part("sr0", "rom"),
             part("loop0", "loop"),
-        ]}), [{"device_number": "group-root", "source": "/dev/mapper/group-root", "mount_points": ["/"]}])
+        ]}), audit.parse_mounts(
+            "20 1 group-root / / rw - ext4 /dev/mapper/group-root rw\n21 20 0:30 / /srv rw - zfs tank/data rw\n"
+            "22 20 0:40 / /home rw - btrfs /dev/sdc rw\n"
+        ))
         self.assertEqual(
             [(disk["name"], disk["arrays"], disk["mount_points"]) for disk in disks],
-            [("nvme0n1", ["tank (zfs)"], []), ("sdb", ["md0 (raid1)"], ["/"])],
+            [
+                ("nvme0n1", ["tank (zfs)"], ["/srv"]), ("sdb", ["md0 (raid1)"], ["/"]),
+                ("sdc", ["x (btrfs)"], ["/home"]), ("sdd", ["x (btrfs)"], ["/home"]), ("sde", [], []), ("sdf", [], []),
+            ],
         )
 
     def test_a_container_does_not_report_the_disks_of_its_host(self):

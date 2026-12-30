@@ -25,6 +25,8 @@ const detectionActor = 'fleet';
 // A new kernel keeps a few megabytes more or less for itself, which is no change of the machine.
 const ignoredDifference = 0.02;
 const unknownText = 'unknown';
+// Machines are looked at once a day. After two missed days, another machine that shows the address has it.
+const longestAbsenceMilliseconds = 2 * 86_400_000;
 
 interface AuditOfMachine {
   machineId: string;
@@ -57,7 +59,9 @@ export function applyDetection(
 }
 
 /** The part of `applyDetection` for a transaction that does more. */
-export function saveDetection(transaction: Transaction, target: Machine, detection: Detection, seenAt: Date) {
+export function saveDetection(transaction: Transaction, target: Machine, detection: Detection, answeredAt: Date) {
+  // The clock of a machine can be wrong. A moment in the future would stay the latest one until it has passed.
+  const seenAt = new Date(Math.min(answeredAt.getTime(), Date.now()));
   const { system, hardware, addresses } = detection;
   if (system) saveSection(transaction, target.id, 'system', { ...system }, seenAt);
   if (hardware) saveSection(transaction, target.id, 'hardware', { ...hardware }, seenAt);
@@ -130,19 +134,24 @@ function listSpecChanges(before: Machine, found: DetectedSpecs): string[] {
   const lines = texts(after).flatMap(([label, text]) =>
     old.get(label) === text ? [] : [`${label}: ${old.get(label) ?? unknownText} → ${text}`],
   );
-  if (!isAboutEqual(before.ramMb, after.ramMb)) {
+  if (before.ramMb !== after.ramMb) {
     const format = (value: number | null) => (value === null ? unknownText : formatMemory(value));
     lines.push(`RAM: ${format(before.ramMb)} → ${format(after.ramMb)}`);
   }
-  if (!isAboutEqual(before.diskTotalGb, after.diskTotalGb)) {
+  if (before.diskTotalGb !== after.diskTotalGb) {
     const format = (value: number | null) => (value === null ? unknownText : `${value} GB`);
     lines.push(`Disk space: ${format(before.diskTotalGb)} → ${format(after.diskTotalGb)}`);
   }
   return lines;
 }
 
-function saveSpecs(transaction: Transaction, target: Machine, found: DetectedSpecs, seenAt: Date): string[] {
-  if (Object.keys(found).length === 0) return [];
+function saveSpecs(transaction: Transaction, target: Machine, detected: DetectedSpecs, seenAt: Date): string[] {
+  if (Object.keys(detected).length === 0) return [];
+  const found = { ...detected };
+  // The old value stays, so that many small steps are noticed once they add up.
+  for (const column of ['ramMb', 'diskTotalGb'] as const) {
+    if (isAboutEqual(target[column], found[column] ?? null)) delete found[column];
+  }
   transaction
     .update(machine)
     .set({
@@ -168,8 +177,8 @@ function saveTailnetName(transaction: Transaction, target: Machine, tailnetName:
 
 function saveAddresses(
   transaction: Transaction,
-  { id: machineId, hosting }: Machine,
-  { found, isComplete }: NonNullable<Detection['addresses']>,
+  { id: machineId, name, hosting }: Machine,
+  { found, isComplete, isProviderDataUnread }: NonNullable<Detection['addresses']>,
   seenAt: Date,
 ) {
   const listRows = () => transaction.select().from(machineAddress).where(eq(machineAddress.machineId, machineId)).all();
@@ -186,14 +195,29 @@ function saveAddresses(
     const row = known.get(address.address);
     const scope = scopeAt(reportedScope, hosting);
     const owner = scope === 'public' ? findPublicOwner(transaction, address.address) : undefined;
-    if (owner && owner.machineId !== machineId) {
+    if (owner && owner.machineId !== machineId && hasLost(owner, seenAt)) {
+      change(owner.addressId, { status: 'missing' });
+      recordEvent(transaction, {
+        machineId: owner.machineId,
+        type: 'machine_detected',
+        message: `${address.address} is on ${name ?? 'a machine without a name'} now`,
+        actor: detectionActor,
+      });
+    } else if (owner && owner.machineId !== machineId) {
       problems.push(
         `${address.address} is on this machine, but belongs to ${owner.name ?? 'a machine without a name'}`,
       );
       continue;
     }
     // It would come back after the owner removed it, so from now on it counts as detected. The label stays.
-    const seen = { ...address, scope, source: 'detected', status: 'active', lastSeenAt: seenAt } as const;
+    const seen = {
+      ...address,
+      scope,
+      evidence: scope === 'private' ? (isProviderDataUnread && keepProviderEvidence(row)) || address.evidence : null,
+      source: 'detected',
+      status: 'active',
+      lastSeenAt: seenAt,
+    } as const;
     if (!row) {
       transaction
         .insert(machineAddress)
@@ -219,6 +243,13 @@ function saveAddresses(
   changes.push(...choosePrimaryAddresses(listRows(), found, change));
   return { changes: wasDetected ? changes : [], problems };
 }
+
+/** Whether a machine was not seen with its address for so long that another one can have it. A typed address stays. */
+const hasLost = ({ lastSeenAt }: Pick<Address, 'lastSeenAt'>, now: Date) =>
+  lastSeenAt !== null && now.getTime() - lastSeenAt.getTime() > longestAbsenceMilliseconds;
+
+const keepProviderEvidence = (row: Address | undefined) =>
+  row?.evidence === 'cloud_init_anchor' || row?.evidence === 'cloud_init_private' ? row.evidence : null;
 
 /** Gives each family and scope a primary address when it has none that is active. The owner's choice stays. */
 function choosePrimaryAddresses(

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.15.0 |
+| Version | 0.15.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:13 CST |
+| Last modified | 2026-12-30 01:20 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -716,7 +716,8 @@ How to read some of them:
 - `hardware.processor.threads` counts the processors that are switched on. In a container it is the container's share, while
   `sockets` and `cores` are those of the host. `maximum_megahertz` is null on most virtual machines.
 - `hardware.disks` has everything that `lsblk` calls a disk, so also the tiny one on which a provider hands over its settings.
-  `rotational` says nothing on a virtual machine. `arrays` has names such as `md0 (raid1)` and `tank (zfs)`.
+  `rotational` says nothing on a virtual machine. `arrays` has names such as `md0 (raid1)`, `tank (zfs)` and
+  `<label or UUID> (btrfs)`. What is inside the disk of a Proxmox guest is left out.
 - `hardware.filesystems` counts each filesystem once, wherever it is mounted, and a ZFS pool as one. Network storage, memory
   and read-only images are left out.
 - `network.outgoing` is null for a family without a way out. The kernel is asked for a route, and nothing is sent.

@@ -11,7 +11,8 @@ import { createDatabase, prepareMachines } from '../testDatabase';
 
 const actor = 'owner@example.dev';
 const day = 86_400_000;
-const start = new Date('2026-12-29T12:00:00Z');
+// In the past, because a moment in the future is replaced by the present one.
+const start = new Date('2026-06-01T12:00:00Z');
 const daysLater = (days: number) => new Date(start.getTime() + days * day);
 
 interface ExampleAudit {
@@ -91,6 +92,8 @@ describe('describeAudit', () => {
     expect(evidenceOn('kvm')).toEqual(['shared_interface', 'separate_interface']);
     expect(evidenceOn('none')).toEqual(['shared_interface', null]);
     expect(evidenceOn('kvm', false)).toEqual(['shared_interface', null]);
+    const unread = { system: { virtualization: { status: 'unknown', reason: 'timed out' } } };
+    expect(describeAudit(auditWith(unread))?.specs).not.toHaveProperty('disks');
   });
 
   it('tells the kinds of disk apart only on a physical machine', () => {
@@ -194,8 +197,11 @@ describe('applyDetection', () => {
     expect(apply(memory(4_020_000), daysLater(1)).changes).toEqual([]);
     expect(apply(memory(8_040_000), daysLater(2)).changes).toEqual(['RAM: 3.8 GB → 7.7 GB']);
     expect(apply(memory(8_040_000), daysLater(3)).changes).toEqual([]);
-    expect(detectionEvents()).toMatchObject([{ machineId, message: 'RAM: 3.8 GB → 7.7 GB', actor: 'fleet' }]);
-    expect(readMachine()?.ramMb).toBe(7852);
+    // Many small steps add up.
+    const steps = [7_920_000, 7_800_000, 7_680_000].map((size) => apply(memory(size), daysLater(4)).changes.length);
+    expect(steps).toEqual([0, 1, 0]);
+    expect(detectionEvents()[0]).toMatchObject({ machineId, message: 'RAM: 3.8 GB → 7.7 GB', actor: 'fleet' });
+    expect(detectionEvents()).toHaveLength(2);
   });
 
   it('keeps older versions of the system, and only when something changed', () => {
@@ -277,6 +283,38 @@ describe('applyDetection', () => {
     expect(addresses().map(({ address }) => address)).toEqual(['10.0.0.5']);
   });
 
+  it('takes a public address over from a machine that was not seen with it for days', () => {
+    const other = database.insert(machine).values({ kind: 'vps' }).returning().get();
+    const audit = auditWithAddresses(found('192.0.2.10'));
+    applyDetection(database, { machineId: other.id, audit, seenAt: start });
+    apply(audit, daysLater(1));
+    expect(addresses()).toEqual([]);
+    expect(apply(audit, daysLater(3)).problems).toEqual([]);
+    expect(addressOf('192.0.2.10')).toMatchObject({ status: 'active', isPrimary: true });
+    const events = database.select().from(event).where(eq(event.machineId, other.id)).all();
+    expect(events).toMatchObject([{ message: '192.0.2.10 is on a machine without a name now' }]);
+  });
+
+  it('is not confused by a clock that is ahead', () => {
+    apply(recorded('ubuntu-24.04'), new Date(Date.now() + 365 * day));
+    expect(readMachine()?.specsDetectedAt?.getTime()).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('keeps what the provider said when it cannot be read again', () => {
+    apply(recorded('ubuntu-24.04'));
+    apply(auditWith({ network: { cloud_init: { status: 'unknown', reason: 'unreadable' } } }), daysLater(1));
+    expect(addressOf('10.10.0.5').evidence).toBe('cloud_init_anchor');
+    apply(auditWith({ network: { cloud_init: { status: 'unknown', reason: 'not installed' } } }), daysLater(1));
+    expect(addressOf('10.10.0.5').evidence).toBe('shared_interface');
+  });
+
+  it('gives a typed address the primary mark of one that is missing', () => {
+    apply(auditWithAddresses(found('192.0.2.10')));
+    apply(auditWithAddresses(), daysLater(1));
+    enter('192.0.2.20');
+    expect(primaries()).toEqual(['192.0.2.20']);
+  });
+
   it('puts the private addresses of a machine at home in the home network', () => {
     database.update(machine).set({ hosting: 'home' }).run();
     enter('192.168.1.10');
@@ -287,6 +325,7 @@ describe('applyDetection', () => {
         .map(({ scope }) => scope)
         .sort(),
     ).toEqual(['lan', 'lan', 'tailnet']);
+    expect(addressOf('192.168.1.10').evidence).toBeNull();
   });
 
   it('corrects the scope of a typed address, also of a primary one', () => {

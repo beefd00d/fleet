@@ -109,7 +109,7 @@ function RegistrationForm({ installer, managementRoleId }: RegistrationFormProps
                 <span className="font-mono break-all">{address}</span>
                 <span className="text-text-secondary">
                   {addressScopeLabels[scope]} {addressFamilyLabels[family]}
-                  {scope === 'private' && `: ${place}`}
+                  {scope === 'private' && place && `: ${place}`}
                 </span>
               </li>
             ))}

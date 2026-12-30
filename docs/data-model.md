@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.8.0 |
+| Version | 0.8.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:13 CST |
+| Last modified | 2026-12-30 01:20 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -203,8 +203,8 @@ The database does not check these.
 
 - **What could not be read keeps its old value.** Null is only written when the machine says that it does not know. An older
   `fleet-audit` without the section `hardware` still gives addresses: the button in Fleet does not update it.
-- **A change becomes one event** (`machine_detected`, by `fleet`), not the first detection. RAM and disk space may differ by 2%
-  without one, because a new kernel keeps a few megabytes more or less. Addresses and the tailnet name are in it too.
+- **A change becomes one event** (`machine_detected`, by `fleet`), not the first detection. RAM and disk space keep their old value
+  while they differ by 2% or less, because a new kernel keeps a few megabytes more or less. Addresses and the tailnet name are in it too.
 - The kernel, cores, sockets and swap are only in `system_details`, which gets a new row when one of its values changed. No code
   removes old rows yet.
 - `machine.updated_at` stays as it was. It decides whether a form that the owner has open can be saved.
@@ -218,8 +218,9 @@ The database does not check these.
 - **Primary:** Fleet only chooses when a family and scope has no active primary. It takes the address used for outgoing traffic,
   and otherwise not the provider's internal one. When the primary one goes missing, another active one gets the mark and keeps
   it when the first comes back, because nothing records who chose it.
-- A public address that another machine has is not added. The log of the caller says so. The other machine loses it when it is
-  looked at itself, or when the owner removes it.
+- A public address that another machine has is not added. The log of the caller says so. The other machine loses it when it
+  is looked at itself, or when it was not seen with it for more than 2 days. One that the owner typed there and that was never
+  seen has to be removed by hand.
 - `private` from `fleet-audit` is stored as `lan` for a machine whose `hosting` is `home`, and so is a typed one. Both kinds of
   address use `src/server/machines/addressScope.ts` for that. The ranges are there for typed addresses and in
   `classify_address` of `fleet-audit` for detected ones, which knows the interface.

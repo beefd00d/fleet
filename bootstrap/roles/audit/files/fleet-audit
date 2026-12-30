@@ -68,6 +68,8 @@ CLOUD_INIT_FILES = ["/run/cloud-init/instance-data-sensitive.json", "/run/cloud-
 OPERATING_SYSTEM_FILES = ["/etc/os-release", "/usr/lib/os-release"]
 # "disk" for lsblk, but not a disk of this machine: memory, files, network storage and volumes made on other disks.
 UNREAL_DISK = re.compile(r"^(loop|ram|zram|zd|nbd|rbd|drbd|fd|sr)\d")
+# A volume that holds the disk of a virtual machine on Proxmox. What is inside belongs to that machine.
+GUEST_DISK = re.compile(r"-(vm|base)--\d+--")
 LOOP_DEVICE = re.compile(r"^/dev/loop\d")
 # Filesystems that hold data of this machine. Left out: network storage, memory, and read-only images such as snaps.
 STORAGE_FILESYSTEMS = {"ext2", "ext3", "ext4", "xfs", "btrfs", "zfs", "f2fs", "jfs", "bcachefs", "vfat", "exfat", "ntfs3"}
@@ -382,30 +384,50 @@ def read_mounts():
 
 def list_descendants(device):
     for child in device.get("children", []):
-        yield child
-        yield from list_descendants(child)
+        if not GUEST_DISK.search(child["name"]):
+            yield child
+            yield from list_descendants(child)
 
 
 def parse_disks(output, mounts):
     # The number of a Btrfs filesystem is not the one of its device, so the path is compared too.
-    places_by_device = {
-        device: mount["mount_points"] for mount in mounts for device in (mount["device_number"], mount["source"])
-    }
+    places_by_device = {}
+    for mount in mounts:
+        for name in (mount["device_number"], mount["source"]):
+            places_by_device.setdefault(name, []).extend(mount["mount_points"])
+        if mount["type"] == "zfs":
+            places_by_device.setdefault(f"pool {mount['source'].split('/')[0]}", []).extend(mount["mount_points"])
+    devices = [
+        (device, [device, *list_descendants(device)])
+        for device in json.loads(output)["blockdevices"]
+        if device["type"] == "disk" and not UNREAL_DISK.match(device["name"])
+    ]
+    # Btrfs can use several devices, and only one of them is named where it is mounted.
+    btrfs_members = {}
+    for _, parts in devices:
+        for part in parts:
+            if part["fstype"] == "btrfs" and part.get("uuid"):
+                btrfs_members.setdefault(part["uuid"], set()).add(part["path"])
+
     disks = []
-    for device in json.loads(output)["blockdevices"]:
-        if device["type"] != "disk" or UNREAL_DISK.match(device["name"]):
-            continue
-        parts = [device, *list_descendants(device)]
-        arrays = {f"{part['name']} ({part['type']})" for part in parts if part["type"].startswith("raid")}
-        arrays |= {f"{part['label']} (zfs)" for part in parts if part["fstype"] == "zfs_member" and part["label"]}
+    for device, parts in devices:
+        names = {name for part in parts for name in (part["maj:min"], part["path"])}
+        arrays = set()
+        for part in parts:
+            if part["type"].startswith("raid"):
+                arrays.add(f"{part['name']} ({part['type']})")
+            elif part["fstype"] == "zfs_member" and part["label"]:
+                arrays.add(f"{part['label']} (zfs)")
+                names.add(f"pool {part['label']}")
+            elif part["fstype"] == "btrfs" and len(btrfs_members.get(part.get("uuid"), [])) > 1:
+                arrays.add(f"{part['label'] or part['uuid']} (btrfs)")
+                names |= btrfs_members[part["uuid"]]
         disks.append({
             "name": device["name"],
             "size_bytes": device["size"],
             "rotational": device["rota"],
             "transport": device["tran"],
-            "mount_points": sorted({
-                place for part in parts for name in (part["maj:min"], part["path"]) for place in places_by_device.get(name, [])
-            }),
+            "mount_points": sorted({place for name in names for place in places_by_device.get(name, [])}),
             "arrays": sorted(arrays),
         })
     return sorted(disks, key=lambda disk: disk["name"])
@@ -414,7 +436,7 @@ def parse_disks(output, mounts):
 def read_disks():
     if read_virtualization()["is_container"]:
         raise Unknown(INSIDE_CONTAINER, "lsblk shows the disks of the host")
-    columns = "NAME,PATH,MAJ:MIN,TYPE,SIZE,ROTA,TRAN,FSTYPE,LABEL"
+    columns = "NAME,PATH,MAJ:MIN,TYPE,SIZE,ROTA,TRAN,FSTYPE,LABEL,UUID"
     return parse_disks(run_command(["lsblk", "--json", "--bytes", "--output", columns]), read_mounts())
 
 

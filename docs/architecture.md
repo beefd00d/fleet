@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.9.0 |
+| Version | 0.9.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:13 CST |
+| Last modified | 2026-12-30 01:20 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -208,8 +208,8 @@ It opens its own transaction and is safe to repeat. It needs only the sections `
 takes what is there. What it writes, and why, is under "What is detected" in `docs/data-model.md`.
 
 For the central machine, `refreshCentralMachine` in `src/server/setup/centralFacts.ts` reads the file. This happens at registration
-(`web`), at each start of the worker, and daily with the task `specs_refresh`. A file older than 3 hours is refused and the task
-fails. No other machine is read yet. The same task looks up the reverse DNS names of all machines.
+(`web`), after each start of the worker, and daily with the task `specs_refresh`. A file older than 3 hours is refused and the
+task fails. After a start the worker tries again every 5 minutes until there is an answer. No other machine is read yet. The same task looks up the reverse DNS names of all machines.
 
 ### The page of a machine
 

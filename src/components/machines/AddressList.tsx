@@ -107,7 +107,7 @@ function AddressNotes({ address }: { address: AddressRow }) {
     <>
       {/* The owner's label takes the place of what Fleet concludes. */}
       {label ? (
-        networkInterface && <div>on {networkInterface}</div>
+        networkInterface && <div>On {networkInterface}</div>
       ) : (
         <>
           {place.text && <div>{place.text}</div>}
@@ -116,7 +116,7 @@ function AddressNotes({ address }: { address: AddressRow }) {
       )}
       {range && <div>In the range {range}</div>}
       {address.scope === 'public' && (
-        <div className="break-all">
+        <div className="wrap-anywhere">
           Reverse DNS:{' '}
           {reverseNames === null
             ? 'unknown'

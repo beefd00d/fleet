@@ -134,7 +134,7 @@ export interface Detection {
   system: SystemFacts | null;
   hardware: HardwareFacts | null;
   /** Null when they could not be read. With `isComplete` false, an address that is not here may still exist. */
-  addresses: { found: DetectedAddress[]; isComplete: boolean } | null;
+  addresses: { found: DetectedAddress[]; isComplete: boolean; isProviderDataUnread: boolean } | null;
   /** The full name on the tailnet. Null when it is not known. */
   tailnetName: string | null;
   /** The checks that gave no usable answer, for the log. */
@@ -178,6 +178,7 @@ export function describeAudit(audit: unknown): Detection | null {
   const disks = read('hardware.disks')?.value;
   const filesystems = read('hardware.filesystems');
   const addresses = read('network.addresses');
+  const providerData = read('network.cloud_init')?.value;
 
   const virtualizationKind = virtualization && (virtualizationKindOf[virtualization.type] ?? 'other');
   const specs: DetectedSpecs = {
@@ -191,17 +192,19 @@ export function describeAudit(audit: unknown): Detection | null {
         processor.maximum_megahertz === null ? null : roundTo(processor.maximum_megahertz / megahertzPerGigahertz, 2),
     }),
     ...(memory && { ramMb: toMegabytes(memory.total_kilobytes) }),
-    ...(disks && {
-      disks: disks
-        .filter(({ size_bytes: size }) => size >= smallestDiskBytes)
-        .map((disk) => ({
-          device: disk.name,
-          sizeGb: Math.round(disk.size_bytes / bytesPerGigabyte),
-          type: findDiskType(disk, virtualizationKind),
-          mounts: disk.mount_points,
-          raidMembership: disk.arrays.join(', ') || null,
-        })),
-    }),
+    // Without it the type of every disk would seem to change.
+    ...(disks &&
+      virtualizationKind && {
+        disks: disks
+          .filter(({ size_bytes: size }) => size >= smallestDiskBytes)
+          .map((disk) => ({
+            device: disk.name,
+            sizeGb: Math.round(disk.size_bytes / bytesPerGigabyte),
+            type: findDiskType(disk, virtualizationKind),
+            mounts: disk.mount_points,
+            raidMembership: disk.arrays.join(', ') || null,
+          })),
+      }),
     // A sum without one of them would look like a lost disk.
     ...(filesystems?.isComplete && {
       diskTotalGb: Math.round(
@@ -237,10 +240,11 @@ export function describeAudit(audit: unknown): Detection | null {
       ? {
           found: describeAddresses(addresses.value, {
             outgoing: read('network.outgoing')?.value,
-            providerNames: read('network.cloud_init')?.value.addresses ?? [],
+            providerNames: providerData?.addresses ?? [],
             isVirtual: virtualizationKind !== undefined && virtualizationKind !== 'bare_metal',
           }),
           isComplete: addresses.isComplete,
+          isProviderDataUnread: unread.some((line) => line.startsWith('network.cloud_init:')),
         }
       : null,
     tailnetName: read('tailscale.name')?.value.full_name ?? null,
@@ -253,9 +257,8 @@ const roundTo = (value: number, digits: number) => Number(value.toFixed(digits))
 
 function findDiskType(
   { name, rotational }: { name: string; rotational: boolean },
-  virtualization: VirtualizationKind | undefined,
+  virtualization: VirtualizationKind,
 ): Disk['type'] {
-  if (virtualization === undefined) return 'unknown';
   // What a virtual disk says about itself is not true of the real one.
   if (virtualization !== 'bare_metal') return 'virtual';
   if (name.startsWith('nvme')) return 'nvme';

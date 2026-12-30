@@ -42,13 +42,19 @@ export function readCentralDetection(
   return null;
 }
 
-/** Brings the row of this machine up to date. Throws when fleet-audit has no answer that can be used. */
+export function logProblems({ problems }: { problems: string[] }) {
+  if (problems.length > 0) writeLog('warning', 'Parts of the output of fleet-audit were not used', { problems });
+}
+
+/**
+ * Brings the row of this machine up to date. False when there is nothing to do yet. Throws when fleet-audit has no answer
+ * that can be used.
+ */
 export function refreshCentralMachine(database: Database, directory: string | undefined, now = Date.now()) {
   const central = database.select({ id: machine.id }).from(machine).where(eq(machine.isCentral, true)).get();
-  if (!directory || !central) return;
+  if (!directory || !central) return false;
   const result = applyDetection(database, { machineId: central.id, ...readCentralAudit(directory, now) });
   if (!result.ok) throw new Error(result.problem);
-  if (result.problems.length > 0) {
-    writeLog('warning', 'Parts of the output of fleet-audit were not used', { problems: result.problems });
-  }
+  logProblems(result);
+  return true;
 }
