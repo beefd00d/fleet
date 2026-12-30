@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.9.2 |
+| Version | 0.9.3 |
 | Created | 2026-12-29 05:55 CST |
 | Last modified | 2026-12-30 01:44 CST |
 
@@ -100,6 +100,7 @@ sudo fleet install X.Y.Z --allow-downgrade --backup <file>
 
 - **What was changed in Fleet since that backup is lost.** It is still in the new `before-go-back` backup, which only the newer
   version can read.
+- Give the file name only. A path, an empty name, a missing file and a `damaged` copy are refused before Fleet stops.
 - **`fleet restore` does not replace this step.** It keeps the version, and the newer Fleet changes the tables of the old backup as
   soon as it starts.
 - Backups are deleted after 14 days. For an older one, see "A copy from elsewhere".
