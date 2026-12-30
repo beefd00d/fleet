@@ -52,6 +52,7 @@ case "$command" in
     if [ -e "$here/slow-confirmation" ]; then sleep 30; fi
     if [ -e "$here/lose-answer" ]; then echo 'Connection reset' >&2; exit 255; fi ;;
   *'sh -s'*) cat > "$here/script"
+    if [ -e "$here/lose-answer" ] && grep -q "$(cat "$here/lose-answer")" "$here/script"; then echo 'Connection reset' >&2; exit 255; fi
     if [ -e "$here/break-sudo" ]; then touch "$here/no-sudo"; fi
     if grep -q 'result=armed' "$here/script"; then echo "result=$(cat "$here/result")"; else echo "result=$(cat "$here/kept" 2> /dev/null || echo off)"; fi ;;
   'sudo -n true') if [ -e "$here/no-sudo" ]; then echo 'a password is required' >&2; exit 1; fi ;;
@@ -158,13 +159,13 @@ function killWorker(jobId: string) {
   database.update(jobStep).set({ status: 'running' }).where(eq(jobStep.jobId, jobId)).run();
   endInterruptedJobs(database, (transaction, ended) => jobDefinitions[ended.type as JobType].end?.(transaction, ended));
 }
-/** Refuses every change of rows in this table while `isFull`. */
-function fillDisk(table: 'job_step' | 'ssh_access', isFull: () => boolean) {
+/** Refuses every change of rows of the logins while `isFull`. */
+function fillLoginTable(isFull: () => boolean) {
   database.$client.function('check_space', () => {
     if (isFull()) throw Object.assign(new Error('database or disk is full'), { code: 'SQLITE_FULL' });
     return null;
   });
-  database.$client.exec(`create trigger full_disk before update on ${table} begin select check_space(); end`);
+  database.$client.exec(`create trigger full_disk before update on ssh_access begin select check_space(); end`);
 }
 
 describe('closing public SSH', () => {
@@ -292,8 +293,8 @@ describe('closing public SSH', () => {
     cancelJob(database, id, options());
     await running;
     const { output } = stepOf(id);
-    expect(output.match(/Sending the confirmation/g)).toHaveLength(2);
-    expect(output).toContain('can be closed for good');
+    expect(output.match(/Sending the confirmation/g)).toHaveLength(1);
+    expect(output).toContain('closed for good, or nothing was confirmed');
     expect(publicSsh()?.state).toBe('unknown');
   });
 
@@ -314,17 +315,8 @@ describe('closing public SSH', () => {
     expect(publicSsh()?.state).toBe('closed');
   });
 
-  it('confirms nothing when the line about the confirmation cannot be saved', async () => {
-    fillDisk('job_step', () => has('changed') && !has('last-run'));
-    const { state, note } = stepOf(await lockDown());
-    expect(state).toBe('failed');
-    expect(note).toContain(jobDiskFullProblem);
-    expect(note).toContain('put its firewall and SSH settings back');
-    expect(read('ssh.log')).not.toContain('confirm lockdown');
-  });
-
   it('does not wait for space while the undo runs', async () => {
-    fillDisk('ssh_access', () => has('changed') && !has('last-run'));
+    fillLoginTable(() => has('changed') && !has('last-run'));
     const { state, note } = stepOf(await lockDown());
     expect(state).toBe('failed');
     expect(note).toContain(jobDiskFullProblem);
@@ -515,12 +507,24 @@ describe('turning off the first login', () => {
 
   it('says that the user comes back when the disk is full after the change', async () => {
     set('result', 'armed');
-    fillDisk('ssh_access', () => has('script'));
+    fillLoginTable(() => has('script'));
     const { state, note } = await run();
     expect(state).toBe('failed');
     expect(note).toContain(jobDiskFullProblem);
     expect(note).toContain('turns ubuntu on again within 5 minutes');
     expect(read('ssh.log').match(/sh -s/g)).toHaveLength(1);
+  });
+
+  it.each([
+    ['result=armed', 'If ubuntu was turned off before that, the machine turns it on again within 5 minutes'],
+    ['result=on', 'ubuntu stays turned off, or the machine turns it on again within 5 minutes'],
+  ])('says what the machine can do when the answer with %s is lost', async (answer, consequence) => {
+    set('result', 'armed');
+    set('lose-answer', answer);
+    const { state, note } = await run();
+    expect(state).toBe('failed');
+    expect(note).toContain(consequence);
+    expect(publicSsh()?.firstLogins).toEqual(['ubuntu']);
   });
 
   it('explains what the machine does when the worker was killed', () => {

@@ -30,7 +30,6 @@ const longestUndoMinutes = 15;
 const watchMilliseconds = (longestUndoMinutes + undoMinutes) * 60_000;
 const lookAgainMilliseconds = 15_000;
 const secondsPerMinute = 60;
-const sendingNote = 'Sending the confirmation';
 const noTailnetLogin = 'Fleet has no login over Tailscale on this machine';
 
 /** The step of a setup. `findStepSkip` leaves it out where public SSH has to stay. */
@@ -103,9 +102,7 @@ async function closePublicSsh(context: JobContext, access: Access, { mayRestart 
     if (state.isArmed) log(`The undo is armed. Without the confirmation of Fleet it runs ${describeWait(state)}`);
     await expectSilence(context, publicPorts, answersBefore);
     if (state.isArmed) {
-      log(sendingNote);
-      // If Fleet stops from here on, only this line tells that the change can be kept.
-      context.saveOutput();
+      log('Sending the confirmation');
       hasSentConfirmation = true;
       lockdown = await confirm(context, wayIn, before);
     } else {
@@ -325,9 +322,10 @@ function describeWait({ secondsLeft }: UndoState): string {
   return `in ${Math.floor(seconds / secondsPerMinute)} min ${seconds % secondsPerMinute} s, at ${at}`;
 }
 
+/** Leaves open which of both it is: the output of an earlier try is above it, and the last lines can be lost. */
 const cutOffText =
-  `Fleet stopped in the middle. If the lines above say "${sendingNote}", public SSH can be closed for good, and the login over ` +
-  'Tailscale worked. Otherwise nothing was confirmed: a machine that had begun to close SSH opens it again by itself, at the ' +
+  'Fleet stopped in the middle, so it does not know how this ended. Either the login over Tailscale worked and public SSH is ' +
+  'closed for good, or nothing was confirmed: then a machine that had begun to close SSH opens it again by itself, at the ' +
   `latest ${longestUndoMinutes} minutes after its last change or restart. Run the job again to finish. Fleet then waits for ` +
   'the undo first\n';
 

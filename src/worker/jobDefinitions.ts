@@ -1,7 +1,7 @@
 import type { Transaction } from '../server/database/connection';
 import type { Job } from '../server/jobs/claimJob';
 import type { JobStepKey, JobType } from '../shared';
-import type { JobContext, Step, StepOutput } from './jobContext';
+import type { JobContext, Step } from './jobContext';
 import { explainCutOffLockdown, lockDownMachine } from './lockdown/closePublicSsh';
 import { explainCutOffTurnOff, turnOffFirstLogin } from './lockdown/turnOffFirstLogin';
 import { readHostKey } from './readHostKey';
@@ -11,7 +11,7 @@ import { testLogin } from './testLogin';
 export interface JobDefinition {
   steps: Readonly<Partial<Record<string, Step>>>;
   /** Before the first step, each time the job starts. */
-  begin?: (context: Omit<JobContext, StepOutput>) => void;
+  begin?: (context: Omit<JobContext, 'log'>) => void;
   /** In the same change that saves how the job ended, also when the worker had stopped in the middle of it. */
   end?: (transaction: Transaction, job: Job) => void;
 }

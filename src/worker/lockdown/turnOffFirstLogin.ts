@@ -92,6 +92,12 @@ async function runAbout(context: JobContext, wayIn: WayIn, username: string, scr
   return { result: /^result=(\w+)$/m.exec(output)?.[1], problems };
 }
 
+/** The connection can break after the machine has done what it was told. */
+function explainLostAnswer(error: unknown, consequence: string): never {
+  if (error instanceof StepFailure) throw new StepFailure(`${error.message}. ${consequence}`, error.reason);
+  throw error;
+}
+
 /** Turns off the user that a setup began with, after Fleet has proven that it does not need it. */
 export const turnOffFirstLogin: Step = async (context) => {
   const { database, job, log, settings } = context;
@@ -103,7 +109,12 @@ export const turnOffFirstLogin: Step = async (context) => {
   log(`Fleet has to get in as ${wayIn.access.username} with sudo before it turns off ${username}`);
   await proveAdminLogin(context, wayIn, wayIn.access);
 
-  const { result, problems } = await runAbout(context, wayIn, username, turnOff);
+  const { result, problems } = await runAbout(context, wayIn, username, turnOff).catch((error: unknown) =>
+    explainLostAnswer(
+      error,
+      `If ${username} was turned off before that, the machine turns it on again within ${undoMinutes} minutes`,
+    ),
+  );
   switch (result) {
     case 'missing':
       log(`There is no user ${username} on this machine any more`);
@@ -149,7 +160,12 @@ async function keepTurnedOff(
       `${isFull ? jobDiskFullProblem : `${describeError(error)}.`} Fleet has confirmed nothing, so the machine turns ${username} on again within ${undoMinutes} minutes, or that long after a restart`,
     );
   }
-  const { result, problems } = await runAbout(context, wayIn, username, keepOff);
+  const { result, problems } = await runAbout(context, wayIn, username, keepOff).catch((error: unknown) =>
+    explainLostAnswer(
+      error,
+      `${username} stays turned off, or the machine turns it on again within ${undoMinutes} minutes. Run this job again`,
+    ),
+  );
   if (result === 'on') throw new StepFailure(`The machine has turned ${username} on again. Run this job again`);
   if (result !== 'off') {
     throw new StepFailure(`Fleet could not see whether ${username} stays turned off. Run this job again. ${problems}`);
