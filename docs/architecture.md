@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.25.0 |
+| Version | 0.25.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 06:31 CST |
+| Last modified | 2026-12-30 06:34 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -355,8 +355,9 @@ machine, and the pages start and show both in the same way. `defineSetup` in `se
   reads a template in it. Ansible gets no settings of the worker.
 - **The login as the admin user is saved before `sshd` closes root,** because the job can be cut off at any moment after that. The
   role opens 5822 and closes root in one change. So when the step runs again and 5822 answers, it goes on as the admin user. When
-  that port refuses the connection, root is still open and it goes on as root. When it is silent, a firewall may block it, so the
-  step waits up to 10 minutes for it and keeps the saved login. A first login that is not root is asked for again.
+  that port refuses the connection while the port of the first login answers, root is still open and it goes on as root. In every
+  other case the SSH server can be down, or a firewall or a ban can hide the port, so the step waits up to 10 minutes for it and
+  keeps the saved login. A first login that is not root is asked for again.
 - **After two refused logins in 30 minutes** the owner must tick "Try anyway", because servers ban an address after a few.
   A step makes one attempt with one method.
 

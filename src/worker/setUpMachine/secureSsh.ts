@@ -21,7 +21,8 @@ function describeAdminWay({ settings }: JobContext, { machineId, host }: { machi
 
 /**
  * Finds out how far an earlier try got. It can have been cut off just before or just after root was closed, and guessing
- * wrong costs a refused login. Only a refused connection says that the role has not opened its port. Silence says
+ * wrong costs a refused login. Only a refused connection says that the role has not opened its port, and only while the
+ * port of the first login answers: without it the SSH server can be down, or the machine has banned Fleet. Silence says
  * nothing, because a firewall of the provider can block that port on a machine where root is closed already.
  */
 async function continueEarlierTry(context: JobContext) {
@@ -31,11 +32,13 @@ async function continueEarlierTry(context: JobContext) {
   if (!admin || !isUsable(admin)) return;
   const isChosen = admin.id === wayIn.access.id;
   if (isChosen && admin.status === 'working') return;
-  const answer = await probePort(admin.host, admin.port, context.signal);
-  const hasOtherWay = listAccess(context.database, admin.machineId).some(
+  const firstWay = listAccess(context.database, admin.machineId).find(
     (access) => access.id !== admin.id && access.host === admin.host && isUsable(access),
   );
-  if (answer === 'refused' && hasOtherWay) {
+  // In this order, so that a server that starts in between is not taken for one without the admin user's port.
+  const firstAnswer = firstWay && (await probePort(firstWay.host, firstWay.port, context.signal));
+  const answer = await probePort(admin.host, admin.port, context.signal);
+  if (firstAnswer === 'open' && answer === 'refused') {
     await saveFinding(context, (transaction) => setAccessStatus(transaction, admin.id, 'untested'));
     return;
   }
@@ -47,7 +50,7 @@ async function continueEarlierTry(context: JobContext) {
 export const secureSsh: Step = async (context) => {
   await continueEarlierTry(context);
   const wayIn = await runRoles(context, 'user');
-  const { id, hostKey } = wayIn.access;
+  const { id, host, port, hostKey } = wayIn.access;
   const adminWay = describeAdminWay(context, wayIn.access);
   // Before root is closed, because Fleet can be stopped at any moment after that, and this is then the only way in.
   await saveFinding(context, (transaction) => {
@@ -60,7 +63,9 @@ export const secureSsh: Step = async (context) => {
   } catch (error) {
     // The role stops with root still open when the admin user is refused. The owner then has to send a login again.
     const wasRefused = readAccess(context.database, id)?.status === 'refused';
-    const isRootOpen = async () => (await probePort(adminWay.host, adminWay.port, context.signal)) === 'refused';
+    const isRootOpen = async () =>
+      (await probePort(host, port, context.signal)) === 'open' &&
+      (await probePort(host, adminWay.port, context.signal)) === 'refused';
     if (wasRefused && !context.signal.aborted && (await isRootOpen())) {
       await saveFinding(context, (transaction) => {
         const admin = findAccess(transaction, adminWay);

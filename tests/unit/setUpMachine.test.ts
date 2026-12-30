@@ -26,6 +26,7 @@ import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
 import { fleetSshPort, type Login, type SshAccessStatus } from '../../src/shared';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
 import { runJob } from '../../src/worker/runJob';
+import type { PortAnswer } from '../../src/worker/ssh';
 import { exampleKeys, startFakePorkbun } from '../fakePorkbun';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
@@ -350,6 +351,8 @@ describe('setting up a machine', () => {
         .from(sshAccess)
         .all()
         .find((way) => way.username === username);
+    const answerOnce = (firstPort: PortAnswer, adminPort: PortAnswer) =>
+      ports.probe.mockResolvedValueOnce(firstPort).mockResolvedValueOnce(adminPort);
     const continueSetup = async (jobId: string) => {
       const again = runJobAgain(database, { jobId, login: null, tryAnyway: false }, options());
       expect(again).toMatchObject({ ok: true });
@@ -368,7 +371,7 @@ describe('setting up a machine', () => {
       expect(read(started.jobId)).toMatchObject({ state: 'interrupted', needsLogin: false });
       expect(wayOf(adminUser)).toMatchObject({ port: fleetSshPort, status: 'unreachable' });
 
-      ports.probe.mockResolvedValueOnce('open');
+      answerOnce('open', 'open');
       await continueSetup(started.jobId);
       expect(read(started.jobId)).toMatchObject({ state: 'succeeded', refusedLogins: 0 });
       expect(userOf('sshd')).toBe(adminUser);
@@ -394,7 +397,7 @@ describe('setting up a machine', () => {
       const id = await setUp(passwordLogin);
       expect(read(id)).toMatchObject({ state: 'failed', needsLogin: false });
       rmSync(join(fakes, 'fail-sshd'));
-      ports.probe.mockResolvedValueOnce('refused');
+      answerOnce('open', 'refused');
       await continueSetup(id);
       expect(userOf('sshd')).toBe('root');
       expect(read(id)).toMatchObject({ state: 'succeeded', refusedLogins: 0 });
@@ -406,23 +409,34 @@ describe('setting up a machine', () => {
       expect(wayOf('root')?.status).toBe('unreachable');
       expect(wayOf(adminUser)?.status).toBe('unreachable');
       repair();
-      ports.probe.mockResolvedValueOnce('refused');
+      answerOnce('open', 'refused');
       await continueSetup(id);
       expect(userOf('user')).toBe('root');
       expect(userOf('sshd')).toBe('root');
       expect(read(id)).toMatchObject({ state: 'succeeded', refusedLogins: 0 });
     });
 
-    it.each([
-      ['silent', 'refused'],
-      ['refused', 'refused'],
-      ['silent', 'working'],
-    ] as const)('waits for the port when it is %s and root was %s, and keeps the login', async (answer, rootStatus) => {
+    it('waits for the port when it is refused and root is closed, and keeps the login', async () => {
       writeFileSync(join(fakes, 'fail-sshd'), '');
       const id = await setUp(passwordLogin);
       rmSync(join(fakes, 'fail-sshd'));
-      database.update(sshAccess).set({ status: rootStatus }).where(eq(sshAccess.username, 'root')).run();
-      ports.probe.mockResolvedValueOnce(answer);
+      database.update(sshAccess).set({ status: 'refused' }).where(eq(sshAccess.username, 'root')).run();
+      ports.probe.mockResolvedValueOnce('refused');
+      ports.wait.mockResolvedValueOnce(undefined);
+      await continueSetup(id);
+      expect(userOf('user')).toBe(adminUser);
+      expect(read(id)).toMatchObject({ state: 'succeeded', refusedLogins: 0 });
+    });
+
+    it.each([
+      ['open', 'silent'],
+      ['refused', 'refused'],
+      ['silent', 'refused'],
+    ] as const)('waits when port 22 is %s and 5822 is %s, because root can be closed', async (firstPort, adminPort) => {
+      writeFileSync(join(fakes, 'fail-sshd'), '');
+      const id = await setUp(passwordLogin);
+      rmSync(join(fakes, 'fail-sshd'));
+      answerOnce(firstPort, adminPort);
       ports.wait.mockResolvedValueOnce(undefined);
       await continueSetup(id);
       expect(ports.wait).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ port: fleetSshPort }));
@@ -431,7 +445,7 @@ describe('setting up a machine', () => {
     });
 
     it('keeps the login as the admin user when root is refused because it is closed', async () => {
-      ports.probe.mockResolvedValueOnce('open');
+      answerOnce('open', 'open');
       failLoginOfSshd('Permission denied');
       const id = await setUp(passwordLogin);
       expect(wayOf('root')?.status).toBe('refused');
@@ -439,8 +453,16 @@ describe('setting up a machine', () => {
       expect(read(id)).toMatchObject({ state: 'failed', needsLogin: false });
     });
 
+    it('keeps the login as the admin user when no port answers after a refusal', async () => {
+      answerOnce('refused', 'refused');
+      failLoginOfSshd('Permission denied');
+      const id = await setUp(passwordLogin);
+      expect(wayOf(adminUser)?.status).toBe('unreachable');
+      expect(read(id)).toMatchObject({ state: 'failed', needsLogin: false });
+    });
+
     it('asks for a login when the machine refuses the admin user and stays as it was', async () => {
-      ports.probe.mockResolvedValueOnce('refused');
+      answerOnce('open', 'refused');
       failLoginOfSshd('Permission denied');
       const id = await setUp(passwordLogin);
       expect(stateOf(id).users?.note).toContain('Permission denied');
@@ -497,6 +519,18 @@ describe('setting up a machine', () => {
         expect(problem()).toBeNull();
       },
     );
+
+    it('does not start from the beginning when only an old address of the tailnet does not answer', async () => {
+      const id = await setUp(passwordLogin);
+      const current = database.select().from(sshAccess).where(eq(sshAccess.host, '100.64.0.9')).get();
+      if (!current) throw new Error('The setup saved no login over the tailnet');
+      database
+        .insert(sshAccess)
+        .values({ ...current, id: 'old-address', host: '100.64.0.8', status: 'unreachable' })
+        .run();
+      database.update(job).set({ status: 'failed' }).where(eq(job.id, id)).run();
+      expect(problem()).toContain('set up already');
+    });
 
     it('starts from the beginning when no login works any more', async () => {
       await setUp(passwordLogin);
