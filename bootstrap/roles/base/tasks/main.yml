@@ -8,6 +8,20 @@
     fail_msg: "fleet_name is required, such as atlas"
     quiet: true
 
+- name: Look for the timezone that Fleet shows times in
+  ansible.builtin.stat:
+    path: "/usr/share/zoneinfo/{{ fleet_timezone }}"
+    follow: true # Some names, such as US/Central, are links.
+  register: base_shown_timezone
+
+- name: Stop when that timezone does not exist
+  ansible.builtin.assert:
+    that:
+      - fleet_timezone is match('^[A-Za-z0-9_+/-]+$')
+      - base_shown_timezone.stat.isreg | default(false)
+    fail_msg: "fleet_timezone is {{ fleet_timezone }}, which is not a timezone. Use a name such as America/Chicago."
+    quiet: true
+
 - name: Look for cloud-init
   ansible.builtin.stat:
     path: /etc/cloud/cloud.cfg.d
@@ -38,17 +52,6 @@
 - name: Set the clock of the machine to UTC
   community.general.timezone:
     name: "{{ base_machine_timezone }}"
-
-- name: Look for the timezone that Fleet shows times in
-  ansible.builtin.stat:
-    path: "/usr/share/zoneinfo/{{ fleet_timezone }}"
-  register: base_shown_timezone
-
-- name: Stop when that timezone does not exist
-  ansible.builtin.assert:
-    that: base_shown_timezone.stat.isreg | default(false)
-    fail_msg: "fleet_timezone is {{ fleet_timezone }}, which is not a timezone. Use a name such as America/Chicago."
-    quiet: true
 
 - name: Upgrade all packages
   ansible.builtin.apt:

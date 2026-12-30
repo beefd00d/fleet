@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.18.0 |
+| Version | 0.19.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:41 CST |
+| Last modified | 2026-12-30 02:42 CST |
 
 ## The web app
 
@@ -168,6 +168,8 @@ Test on Debian 13, Ubuntu 24.04 and Ubuntu 26.04. They differ in how SSH starts,
 - **Dropped connection:** kill the local `ssh` processes during "Upgrade all packages", and separately
   `install.sh` itself. The same command attaches again.
 - **Failure:** put a wrong `fleet_timezone` in `/etc/fleet/bootstrap.yml`, run, correct it, run again.
+  The first run changes nothing. After the second, `timedatectl` says `Etc/UTC`, and `date` in the `web` container has the
+  time of `fleet_timezone`.
 - **Cut off:** on the VM, `systemctl kill --kill-whom=all -s KILL fleet-bootstrap` as soon as `00-fleet.conf` exists, as
   soon as `jail.d/fleet.local` exists, and while `dpkg` unpacks. The same command must finish, both ports must listen,
   and `fail2ban-client get sshd bantime` must say 1800.
