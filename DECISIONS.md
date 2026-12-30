@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.19.0 |
+| Version | 0.20.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:56 CST |
+| Last modified | 2026-12-30 00:38 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -108,3 +108,5 @@ Choices made where the spec left room, with the reason. Newest last.
 | 96 | New dependency `croner` 11.2.1 (MIT) for the schedules | Small, no dependencies of its own, reads cron text with time zones |
 | 97 | When the backup of an unfinished update is unusable, `fleet restore <file>` uses the owner's file for the undo and remembers that choice. The updater restarts itself after an abnormal end, not after a normal failure | Before, the only way out was editing the state file by hand. A restart after a normal failure would make another `before-undo` copy on each try |
 | 98 | A backup gets its final name only when it is complete and checked. A file without Fleet's migrations table, and a `damaged-` copy, are refused before Fleet stops | An empty or partial file must never be restored as a new, empty Fleet |
+| 99 | The common hosting city Fairfax is `US FXX` (Virginia), not `US FYA` (South Carolina) as the spec first said. Spec, seed script and data changed. Owner, 2026-12-30 | The owner meant Virginia. No release exists yet, so no installed database holds the old mark |
+| 100 | `install.sh` stops when its own version is older than the installed one, unless a flag acknowledges the downgrade. Owner, 2026-12-30. Replaces 93 | A downgrade must be possible, but never by accident from an old clone |
