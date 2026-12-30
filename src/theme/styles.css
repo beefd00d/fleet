@@ -85,6 +85,10 @@
     & :is(tr, td) {
       display: block;
     }
+    /* Kept in the table, so that no other field moves when one is hidden. See `Details`. */
+    & tr:has(> .hidden) {
+      display: none;
+    }
   }
   /* While a value is edited its label goes above it, because beside a long one there is no room for the input. */
   .ant-descriptions-item-container:has(> .ant-descriptions-item-content form) {

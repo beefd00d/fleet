@@ -1,8 +1,8 @@
 import { ProDescriptions } from '@ant-design/pro-components';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Tag, Typography } from 'antd';
-import type { ReactNode } from 'react';
+import { Button, Tag, Typography } from 'antd';
+import { useState, type ReactNode } from 'react';
 import { rolesQuery } from '../../functions/catalog';
 import { CopyableAddress } from '../common/CopyableAddress';
 import type { MachinePage } from '../../server/machines/readMachine';
@@ -27,6 +27,7 @@ const emptyText = '-';
 interface Item {
   label: string;
   children: ReactNode;
+  isHidden?: boolean;
 }
 
 const orUnknown = (value: string | number | null, unit = '') =>
@@ -44,6 +45,29 @@ const editable = (machine: MachinePage, field: DetailField, shown: ReactNode): I
   ),
 });
 
+/** What a machine at home has only now and then. */
+const rentalFields = [
+  'providerName',
+  'consoleUrl',
+  'priceCents',
+  'termMonths',
+  'renewalDate',
+  'trafficAllowanceTb',
+] as const satisfies DetailField[];
+type RentalField = (typeof rentalFields)[number];
+
+/** For a machine at home, the fields about renting it are shown when they have a value or the owner asks for them. */
+function useRentalFields({ hosting, details }: MachinePage, fieldsHere: readonly RentalField[]) {
+  const [areShown, setAreShown] = useState(false);
+  const isHidden = (field: RentalField) => hosting === 'home' && !areShown && details[field] === null;
+  const button = fieldsHere.some(isHidden) && (
+    <Button className="mb-4" onClick={() => setAreShown(true)}>
+      Show the fields for a rented machine
+    </Button>
+  );
+  return { isHidden, button };
+}
+
 function Details({ title, items }: { title: string; items: Item[] }) {
   return (
     <ProDescriptions
@@ -53,7 +77,12 @@ function Details({ title, items }: { title: string; items: Item[] }) {
       column={1}
       className="machine-details mb-4"
       dataSource={{}}
-      columns={items.map(({ label, children }) => ({ title: label, key: label, render: () => children }))}
+      columns={items.map(({ label, children, isHidden }) => ({
+        title: label,
+        key: label,
+        render: () => children,
+        className: isHidden ? 'hidden' : undefined,
+      }))}
     />
   );
 }
@@ -76,6 +105,7 @@ function DiskCount({ machine: { id, storage } }: { machine: MachinePage }) {
 export function MachineOverview({ machine }: { machine: MachinePage }) {
   const { data: roles } = useSuspenseQuery(rolesQuery());
   const { details } = machine;
+  const rental = useRentalFields(machine, ['providerName', 'consoleUrl']);
   const mainRole = roles.find(({ id }) => id === machine.primaryRoleId);
   const additionalRoles = roles.filter(({ code }) => details.additionalRoleCodes.includes(code));
   return (
@@ -100,7 +130,10 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
           kindsWithParent.includes(details.kind)
             ? { label: detailLabel('kind'), children: machineKindLabels[details.kind] }
             : editable(machine, 'kind', machineKindLabels[details.kind]),
-          editable(machine, 'providerName', details.providerName ?? unknownText),
+          {
+            ...editable(machine, 'providerName', details.providerName ?? unknownText),
+            isHidden: rental.isHidden('providerName'),
+          },
           editable(
             machine,
             'tags',
@@ -110,17 +143,20 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
           editable(machine, 'acceptsNewServices', yesOrNo(details.acceptsNewServices)),
           editable(machine, 'placementNotes', details.placementNotes ?? emptyText),
           editable(machine, 'providerLabel', details.providerLabel ?? emptyText),
-          editable(
-            machine,
-            'consoleUrl',
-            details.consoleUrl ? (
-              <a href={details.consoleUrl} target="_blank" rel="noreferrer">
-                Open the console
-              </a>
-            ) : (
-              emptyText
+          {
+            ...editable(
+              machine,
+              'consoleUrl',
+              details.consoleUrl ? (
+                <a href={details.consoleUrl} target="_blank" rel="noreferrer">
+                  Open the console
+                </a>
+              ) : (
+                emptyText
+              ),
             ),
-          ),
+            isHidden: rental.isHidden('consoleUrl'),
+          },
           // What can appear later stays below the fields, so that none of them moves while it is edited.
           ...(machine.detectedLocation ? [{ label: 'Detected from IP', children: machine.detectedLocation }] : []),
           ...(machine.hostname ? [{ label: 'Full hostname', children: machine.hostname }] : []),
@@ -142,6 +178,7 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
             : []),
         ]}
       />
+      {rental.button}
       {machine.sshCommand && (
         <p className="mb-4">
           Log in over Tailscale:{' '}
@@ -202,6 +239,8 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
 export function MachineCosts({ machine }: { machine: MachinePage }) {
   const { details } = machine;
   const { priceCents, termMonths } = details;
+  const rental = useRentalFields(machine, ['priceCents', 'termMonths', 'renewalDate', 'trafficAllowanceTb']);
+  const isPriceHidden = rental.isHidden('priceCents');
   const monthlyCents = priceCents === null || termMonths === null ? null : priceCents / termMonths;
   return (
     <>
@@ -209,14 +248,28 @@ export function MachineCosts({ machine }: { machine: MachinePage }) {
         title="Costs"
         items={[
           editable(machine, 'productName', orUnknown(details.productName)),
-          editable(machine, 'priceCents', priceCents === null ? unknownText : formatPrice(priceCents)),
-          editable(machine, 'termMonths', orUnknown(termMonths, 'months')),
-          { label: 'Per month', children: monthlyCents === null ? unknownText : formatPrice(monthlyCents) },
+          {
+            ...editable(machine, 'priceCents', priceCents === null ? unknownText : formatPrice(priceCents)),
+            isHidden: isPriceHidden,
+          },
+          {
+            ...editable(machine, 'termMonths', orUnknown(termMonths, 'months')),
+            isHidden: rental.isHidden('termMonths'),
+          },
+          {
+            label: 'Per month',
+            children: monthlyCents === null ? unknownText : formatPrice(monthlyCents),
+            isHidden: isPriceHidden,
+          },
           {
             label: 'Per year',
             children: monthlyCents === null ? unknownText : formatPrice(monthlyCents * monthsPerYear),
+            isHidden: isPriceHidden,
           },
-          editable(machine, 'renewalDate', orUnknown(details.renewalDate)),
+          {
+            ...editable(machine, 'renewalDate', orUnknown(details.renewalDate)),
+            isHidden: rental.isHidden('renewalDate'),
+          },
         ]}
       />
       <Details
@@ -224,13 +277,17 @@ export function MachineCosts({ machine }: { machine: MachinePage }) {
         items={[
           editable(machine, 'networkGbps', orUnknown(details.networkGbps, 'Gbit/s')),
           editable(machine, 'trafficUnmetered', yesOrNo(details.trafficUnmetered)),
-          details.trafficUnmetered
-            ? { label: detailLabel('trafficAllowanceTb'), children: 'No limit' }
-            : editable(machine, 'trafficAllowanceTb', orUnknown(details.trafficAllowanceTb, 'TB a month')),
+          {
+            ...(details.trafficUnmetered
+              ? { label: detailLabel('trafficAllowanceTb'), children: 'No limit' }
+              : editable(machine, 'trafficAllowanceTb', orUnknown(details.trafficAllowanceTb, 'TB a month'))),
+            isHidden: rental.isHidden('trafficAllowanceTb'),
+          },
           editable(machine, 'trafficResetDay', orUnknown(details.trafficResetDay)),
           editable(machine, 'trafficCounting', trafficCountingLabels[details.trafficCounting]),
         ]}
       />
+      {rental.button}
     </>
   );
 }

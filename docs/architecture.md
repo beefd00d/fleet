@@ -444,6 +444,8 @@ identifier. Empty fields are shown as `-` or `Unknown`, because without a place 
 - **An item of `Details` never moves to another row of the table,** because React would then drop a field that is being edited. So
   `ProDescriptions` gets one column, `styles.css` puts the rows beside each other, and items that can appear later come after the fields.
 - While a field is edited, a rule in `styles.css` puts its label above it.
+- **For a machine at home** the provider, console, price, term, renewal date and traffic allowance are hidden while they are empty, with a
+  button that shows them (`useRentalFields` in `MachineOverview.tsx`). They stay in the table and CSS hides their rows, because of the rule about rows above.
 
 ### The dashboard
 
