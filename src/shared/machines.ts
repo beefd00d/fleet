@@ -15,15 +15,31 @@ export type ChangeResult<Value = unknown> = ({ ok: true } & Value) | { ok: false
 /** The role of the one machine that Fleet runs on. No other machine may have it. */
 export const centralRoleCode = 'mgt';
 
-/** Kinds that the owner can add before Fleet has connected to the machine. The others come with their own guides. */
-export const kindsToAdd = ['vps', 'dedicated', 'proxmox_node'] as const;
+/**
+ * The answers to "What is it?", in this order. Virtual machines and containers are never entered by hand. "Other" can be
+ * saved and is shown, and no screen offers it.
+ */
+export const kindsToAdd = ['vps', 'dedicated', 'sftp', 'network_device'] as const;
 export const kindToAddSchema = z.enum(kindsToAdd);
 
 /** A machine inside another one keeps its kind, because its parent and hosting depend on it. */
 export const kindsWithParent: readonly string[] = ['vm', 'lxc'];
 
-/** Only these can have other machines inside. */
-export const kindsWithChildren: readonly string[] = ['proxmox_node', 'truenas'];
+const proxmoxRoleCode = 'pve';
+const trueNasRoleCode = 'nas';
+
+/**
+ * Kind is hardware, role is software: the main role alone says that a machine is a Proxmox node or a TrueNAS system. Ask
+ * these functions, and never the kind.
+ */
+export const isProxmoxNode = (mainRoleCode: string | null | undefined) => mainRoleCode === proxmoxRoleCode;
+export const isTrueNas = (mainRoleCode: string | null | undefined) => mainRoleCode === trueNasRoleCode;
+
+/** For the rules in the database. Everything else asks `isHostRole`. */
+export const hostRoleCodes: readonly string[] = [proxmoxRoleCode, trueNasRoleCode];
+
+/** A role that is the whole system of a machine. Only such a machine has others inside, and it is never an additional role. */
+export const isHostRole = (roleCode: string | null | undefined) => isProxmoxNode(roleCode) || isTrueNas(roleCode);
 
 const longestLine = 200;
 const longestText = 20_000;
@@ -111,6 +127,8 @@ export const addMachineSchema = z.strictObject({
   primaryRoleId: idSchema,
   locationId: idSchema,
   name: machineNameSchema,
+  // The owner confirmed that this is the machine for which the name is on the list of reserved names.
+  usesReservedName: z.boolean().optional(),
   identifier: machineIdentifierSchema,
 });
 export type NewMachine = z.infer<typeof addMachineSchema>;

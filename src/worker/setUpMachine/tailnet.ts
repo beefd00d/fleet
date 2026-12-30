@@ -7,7 +7,7 @@ import { readTailscaleClient, unreadableClientProblem } from '../../server/integ
 import { noTailscaleNote } from '../../server/jobs/setupPlan';
 import { saveTailnetMembership } from '../../server/machines/tailnet';
 import { fleetSshPort } from '../../shared';
-import { runPlaybook } from '../ansible';
+import { runPlaybook, type PlaybookRun } from '../ansible';
 import { skipped, StepFailure, succeeded, type JobContext, type Step } from '../jobContext';
 import { openWayIn, proveAdminLogin, readFromMachine, type WayIn } from './login';
 import { readVariables } from './variables';
@@ -37,40 +37,44 @@ async function readTailnet(context: JobContext, wayIn: WayIn) {
   return { tailnetName: name.replace(/\.$/, '') || null, addresses: addresses ?? [] };
 }
 
-export const joinTailnet: Step = async (context) => {
-  const { database, settings, job, log, protectSecret, signal } = context;
-  const wayIn = openWayIn(context);
-  let authKey = '';
-  if (!(await readTailnet(context, wayIn))) {
-    const saved = readTailscaleClient(settings);
-    if (saved.state === 'missing') return skipped(noTailscaleNote);
-    if (saved.state === 'unreadable') throw new StepFailure(unreadableClientProblem);
-    protectSecret(saved.client.clientSecret);
-    log('Asking Tailscale for a key that works once');
-    try {
-      const { FLEET_TAILSCALE_ADDRESS: address } = settings;
-      const tailscale = await connectToTailscale({ address, client: saved.client, signal });
-      authKey = await tailscale.createServerKey(authKeyMinutes);
-    } catch (error) {
-      if (!(error instanceof TailscaleError)) throw error;
-      throw new StepFailure(`Fleet got no key for the machine. ${error.message}`);
+export const joinTailnet =
+  (playbook?: PlaybookRun['playbook']): Step =>
+  async (context) => {
+    const { database, settings, job, log, protectSecret, signal } = context;
+    const wayIn = openWayIn(context);
+    let authKey = '';
+    if (!(await readTailnet(context, wayIn))) {
+      const saved = readTailscaleClient(settings);
+      if (saved.state === 'missing') return skipped(noTailscaleNote);
+      if (saved.state === 'unreadable') throw new StepFailure(unreadableClientProblem);
+      protectSecret(saved.client.clientSecret);
+      log('Asking Tailscale for a key that works once');
+      try {
+        const { FLEET_TAILSCALE_ADDRESS: address } = settings;
+        const tailscale = await connectToTailscale({ address, client: saved.client, signal });
+        authKey = await tailscale.createServerKey(authKeyMinutes);
+      } catch (error) {
+        if (!(error instanceof TailscaleError)) throw error;
+        throw new StepFailure(`Fleet got no key for the machine. ${error.message}`);
+      }
+      protectSecret(authKey);
     }
-    protectSecret(authKey);
-  }
-  const variables = { ...readVariables(context), fleet_tailscale_auth_key: authKey };
-  await runPlaybook(context, { ...wayIn, tags: ['tailscale'], variables });
+    const variables = { ...readVariables(context), fleet_tailscale_auth_key: authKey };
+    await runPlaybook(context, { ...wayIn, tags: ['tailscale'], variables, ...(playbook && { playbook }) });
 
-  const tailnet = await readTailnet(context, wayIn);
-  const { machineId } = job;
-  if (!tailnet || !machineId) throw new StepFailure('The machine is not on the tailnet after joining it');
-  database.transaction((transaction) => saveTailnetMembership(transaction, machineId, tailnet));
-  log(`On the tailnet as ${tailnet.tailnetName ?? 'a machine without a name'} with ${tailnet.addresses.join(' and ')}`);
-  return succeeded;
-};
+    const tailnet = await readTailnet(context, wayIn);
+    const { machineId } = job;
+    if (!tailnet || !machineId) throw new StepFailure('The machine is not on the tailnet after joining it');
+    database.transaction((transaction) => saveTailnetMembership(transaction, machineId, tailnet));
+    log(
+      `On the tailnet as ${tailnet.tailnetName ?? 'a machine without a name'} with ${tailnet.addresses.join(' and ')}`,
+    );
+    return succeeded;
+  };
 
-export const verifyTailnet: Step = async (context) => {
-  const { database, job } = context;
-  const address = database
+/** The address at which the machine answers on the tailnet, if it has joined. */
+export const findTailnetHost = ({ database, job }: Pick<JobContext, 'database' | 'job'>) =>
+  database
     .select({ host: machineAddress.address })
     .from(machineAddress)
     .where(
@@ -81,9 +85,12 @@ export const verifyTailnet: Step = async (context) => {
         eq(machineAddress.status, 'active'),
       ),
     )
-    .get();
-  if (!address) return skipped('The machine is not on the tailnet, so there is no login to test');
-  await proveTailnetLogin(context, openWayIn(context), address.host);
+    .get()?.host;
+
+export const verifyTailnet: Step = async (context) => {
+  const host = findTailnetHost(context);
+  if (!host) return skipped('The machine is not on the tailnet, so there is no login to test');
+  await proveTailnetLogin(context, openWayIn(context), host);
   return succeeded;
 };
 

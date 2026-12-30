@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.31.0 |
+| Version | 0.33.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:24 CST |
+| Last modified | 2026-12-30 06:08 CST |
 
 ## The web app
 
@@ -85,7 +85,8 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/integration/worker.test.ts` | The built worker starts, makes Fleet's keys, leaves a job of an unknown type alone and stops cleanly |
 | `tests/unit/runJob.test.ts` | Steps in order, skip, failure, run again, cancel, interruption, hidden secrets, a full disk, and `runCommand` |
 | `tests/unit/setUpMachine.test.ts` | All three jobs from start to end. Small scripts stand in for `ssh`, `sshpass`, `ssh-keyscan` and `ansible-playbook`, and keep what they were given |
-| `tests/unit/setupPlan.test.ts` | What the owner reads before a setup. That the job skips the same steps is in the file above |
+| `tests/unit/proxmox.test.ts` | Guests, storage and addresses of a node. Its job is in the file above |
+| `tests/unit/setupPlan.test.ts` | What the owner reads before a setup. That the job skips the same steps is in `setUpMachine.test.ts` |
 | `tests/unit/tailscaleAccess.test.ts` | Entering, testing and removing the client of Tailscale. `tests/fakeTailscale.ts` plays its API with recorded answers |
 | `tests/unit/tailnet.test.ts` | The key for joining by hand, finding a machine by its name, Fleet's own address |
 | `tests/unit/ansible.test.ts`, `secrets.test.ts` | The inventory, the lines made from Ansible's events, locked files, what `hideSecrets` finds |
@@ -307,6 +308,7 @@ ansible-playbook -i <inventory> machine.yml --tags dokploy_remote
 | `docker swarm leave --force`, then run | Refused, `changed=0` |
 | Open `/` on port 8443, with and without a forged `Tailscale-User-Login` | 200 both times for the owner. 401 from a tagged machine |
 | From a container on `dokploy-network`, open Fleet by container address, name, gateway and host address, with the owner's login in the header | No connection. A container on `fleet-private` connects and gets 401 |
+| From a container on `dokploy-network` and on the default bridge: `ssh-keyscan` a server on the tailnet, on IPv4 and IPv6. Again after a restart of `tailscaled`, of Docker, of UFW and of the machine, and after `tailscale up` | No connection each time, and the drop rule in `iptables -t mangle -nvL fleet-tailnet` counts. From the machine itself it connects, as proof that the test works |
 | Restart both machines | All of the above still holds |
 | Register the second machine through the API and read `server.validate` | Docker, Swarm, network, Traefik and tools present, with the versions of the role |
 
@@ -378,6 +380,22 @@ The unit tests did not find that UFW was reported as active after `ufw disable`,
   local sockets.
 - On a machine set up with `central.yml`, replace the script with one that prints half a line and fails. After
   `systemctl start fleet-audit`, `latest.json` must be unchanged.
+
+### A Proxmox node
+
+A droplet with Debian 13 can become one: 8 GB of RAM, the packages `proxmox-ve`, `postfix`, `open-iscsi` and `chrony` from the
+`pve-no-subscription` repository, a restart into Proxmox's kernel, and a bridge `vmbr0` over `eth0` with the public addresses. Containers run there, and
+virtual machines only without KVM. Then make it like a fresh installation: no sudo, root with a password, and the enterprise repositories on.
+Add a second bridge with NAT and a container behind it, **with "Firewall" ticked on its network card**.
+
+- **The undo needs three tests:** rules that cut the tailnet; Ansible killed after "Turn the firewall on" and before the confirm; and both, with a power cycle
+  in between. A rule that drops `tailscale0` does nothing by itself, because Tailscale accepts its traffic first. Run `tailscale set --netfilter-mode=off` for the test.
+- **Do them also on a node that has the firewall files already,** for example after `pvesh set /cluster/firewall/options --enable 0`. A fresh node has none, and
+  the undo then only deletes. That hid a fault once.
+- Look from outside over IPv4 and IPv6, and from the container to the internet, before and after.
+- Compare `pveversion`, `uptime -s`, and the checksums of `/etc/ssh/sshd_config`, `/etc/hosts` and `/etc/hostname`.
+- `machine.yml`, `central.yml` and each of their unsafe roles alone must stop with `changed=0`.
+- UFW on the other machine limits new SSH connections, so ask all its ports in one login.
 
 ### Tailscale, firewall, Docker and the undo
 

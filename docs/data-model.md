@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.14.0 |
+| Version | 0.17.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 04:26 CST |
+| Last modified | 2026-12-30 05:55 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -108,7 +108,8 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 These are triggers in `src/server/database/triggers.ts`. `web` installs them again at every start. They are **not in the
 migrations**, because Drizzle rebuilds a table to change it and SQLite then drops its triggers silently.
 
-- A parent is a Proxmox node or a TrueNAS system, never the machine itself or one below it.
+- A new parent is a Proxmox node or a TrueNAS system by its main role, never the machine itself or one below it. While machines
+  are inside, the main role of the parent cannot become another one.
 - A VM or container has the hosting of its parent. Changing the parent's changes theirs. A new one must be given it.
 - A new identifier matches the role, number and location. After a change of role or location the old one may stay,
   because the owner is only offered a new one.
@@ -123,7 +124,7 @@ database through it.
 
 ## First data
 
-`web` calls `seedDatabase` after the migrations. The first time it adds 6 roles and about 116,000 locations in one
+`web` calls `seedDatabase` after the migrations. The first time it adds 7 roles and about 116,000 locations in one
 transaction, and saves `first_data_added_at` in `setting`. With that row present it does nothing, so what the owner
 renamed or removed stays that way. **A later change to the files in `data/` therefore never reaches an existing
 database.** That needs a migration.
@@ -136,6 +137,26 @@ database.** That needs a migration.
 - The Internet Archive answered the script with 429 on 2026-12-29. `words.txt` was made from a copy downloaded earlier
   that day, with the same cleaning and the same check of the hash.
 
+## Kind is hardware, role is software
+
+Read this before adding a kind or a role. `machine.kind` says what the owner rents or owns, and the main role says what runs on
+it. A Proxmox node is a dedicated server (or a VPS) with the main role `pve`, and a TrueNAS system has the main role `nas`. The spec
+lists both as kinds, which made the owner answer the same question twice (`DECISIONS.md` 142).
+
+- **Ask `isProxmoxNode`, `isTrueNas` or `isHostRole` in `src/shared/machines.ts`, with the code of the main role.** Nothing else may
+  decide it. The triggers use `hostRoleCodes` from the same place. The codes `pve` and `nas` must therefore not be changed.
+- Both are the whole system of a machine, so `updateMachine` refuses them as additional roles. A machine that had one before this rule
+  keeps it until its additional roles are changed.
+- To make a machine a Proxmox node, or to stop it being one, its main role is changed. Its identifier follows unless the owner
+  keeps the old one, so a node can still be called `app01.nyc`.
+- "What is it?" offers `kindsToAdd`: VPS, dedicated server, SFTP storage and network device. `other` is valid and shown, and not offered.
+- **`vm` and `lxc` are never entered by hand.** No screen offers them or puts a machine inside another. `listMachines` leaves out every
+  machine with a parent, and so do the counts and filters of the dashboard. It is on the page of its parent.
+- The migration `0002_kind_is_hardware` turned the old kinds into `dedicated` and added the role `nas`. A machine with one of these kinds
+  and another main role kept that role and its identifier, so for Fleet it is an ordinary server that can be set up. An event on its
+  page says what it was and which main role to choose. It can have machines inside although its role says otherwise, so the
+  triggers only refuse a change away from such a role.
+
 ## Names and identifiers
 
 - **The lowest free number is suggested**, not the one after the highest. A reserved `app99.nyc` would otherwise block
@@ -146,8 +167,13 @@ database.** That needs a migration.
   that adds a new machine must also ask `checkName`, which says that the name is taken.
 - The role `mgt` is recognized by its code, so that code must not be changed.
 - A preview keeps nothing free. Two orders can see the same identifier, and saving the second one fails.
-- Reserved names and identifiers are never given out, with one exception. When the central machine is registered, a
-  reservation with its name is its own. An identifier reserved with it that it does not get goes into its history.
+- **The list of reserved names holds the machines that the owner has already.** Its names and identifiers are never suggested, and
+  only the machine that has one gets it: the central machine when it is registered, and one that is added with its address
+  after the owner confirms that it is that machine (`usesReservedName`). An order cannot use such a name, because its machine does not
+  exist yet.
+- `releaseReservation` takes the name off the list in the same transaction. The machine is offered the identifier that is reserved
+  with the name when it fits its role and location. If it gets another one, the reserved one goes into its history, so that it stays
+  blocked.
 - Words in `data/reserved-words.txt`, and the names of roles and of common or used cities, are only left out of the
   suggestions. The owner may type them.
 - A provider is free text. While typing, Fleet offers the names that a machine has now (`listSuggestions`), and a name that
@@ -228,6 +254,26 @@ The database does not check these.
 - The kernel, cores, sockets, swap and everything under "Disks" are only in `system_details`, which gets a new row when one of its values changed. No code
   removes old rows yet.
 - `machine.updated_at` stays as it was. It decides whether a form that the owner has open can be saved.
+
+### Proxmox nodes and their guests
+
+`saveProxmox` in `src/server/detection/saveProxmox.ts`, called by `applyDetection`, writes them. Fleet shows guests, and never logs in to one or changes it.
+
+| What | Where |
+|---|---|
+| Version, storage, and state, bridges and number of each guest | One row in `snapshot` with the integration `proxmox`, overwritten each time. The type is `ProxmoxFacts` in `src/server/machines/proxmoxFacts.ts` |
+| Each guest | A `machine` of the kind `vm` or `lxc` with the node as parent, `unassigned`, without a name. Its name in Proxmox is in `provider_label` |
+| Which one it is | `integration_link` with the external id `<id of the node>/<vm or lxc>/<number>` |
+
+- **Only a machine with the main role `pve` gets guests.** On any other one `saveProxmox` keeps the version and the storage, and `readMachine` gives a `roleNote`,
+  which the page shows. It gives one also for a machine with that role on which Proxmox was not found. Neither changes the role.
+- **A guest that is gone stays as a machine,** marked on the page of the node, because the owner may have written something on its page. Its addresses become `missing`,
+  so another guest can have them. A new guest with the number of an old one continues the old row, and an event of the node says that it is new.
+- **A machine that the owner had added** with a public address of the guest is linked instead of added twice. The node only shows it then, and changes nothing in it. The link follows its address when the guest gets another number.
+  The other order does not work yet: an address that a guest has cannot be given to a new machine.
+- `provider_label` follows the name in Proxmox until the owner writes something else there.
+- **An address belongs to the guest that uses it.** One that the owner typed on the node and that was never seen there moves to the
+  guest, unless a DNS record uses it. An address that another machine showed in the last 2 days stays there, and the log says so.
 
 ### Disks
 

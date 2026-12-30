@@ -1,0 +1,7 @@
+# {{ ansible_managed }}
+# The first value sshd finds wins, so this file must sort before others. Port, host keys and the files with keys stay
+# as Proxmox sets them, because the nodes of a cluster log in to each other as root with keys.
+PermitRootLogin prohibit-password
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes

@@ -1,0 +1,19 @@
+---
+- name: Read the settings and rules of the firewall
+  ansible.builtin.command: pvesh get {{ item }} --output-format json
+  loop:
+    - /cluster/firewall/options
+    - /cluster/firewall/rules
+    - "/nodes/{{ proxmox_node_name }}/firewall/options"
+    - "/nodes/{{ proxmox_node_name }}/firewall/rules"
+  register: proxmox_firewall_answers
+  changed_when: false
+  check_mode: false
+
+# A guest can have its own firewall switched on without any effect, because the switch for all of Proxmox is off.
+- name: Look for guests whose firewall would start to work
+  ansible.builtin.shell:
+    cmd: grep -lsE '^\s*enable:\s*1' /etc/pve/firewall/[0-9]*.fw || true
+  register: proxmox_firewall_guest_files
+  changed_when: false
+  check_mode: false

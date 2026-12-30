@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.18.0 |
+| Version | 0.20.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:24 CST |
+| Last modified | 2026-12-30 06:08 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -143,6 +143,20 @@ The keys of Porkbun and the client of Tailscale are entered in the app and saved
 Rules match the **interface** a packet arrives on, never a private or `100.x` source address. Some providers put a
 second, private IPv4 address on the public interface, and other customers may share that network.
 
+## Proxmox nodes
+
+| From | Can reach | Why |
+|---|---|---|
+| Tailnet | Every port, also the panel on 8006 | As everywhere |
+| Internet, after the setup | Not SSH, the panel, SPICE, the consoles and rpcbind. Every other port as before | Only what the node itself offers is closed. Closing everything would cut off guests |
+| Guests | As before | Fleet changes no guest, NAT or forwarding |
+
+- **Root can log in with a key,** on 22 and 5822, unlike on other machines. Nodes of a cluster need it. From the internet neither port answers.
+- **The panel still takes the password of root,** over the tailnet only. Turn on two-factor sign-in there.
+- **Without Tailscale nothing is closed,** and passwords stay on: they may be the only way in.
+- **Nodes of a cluster share the keys of root.** Setting up one of them lets you and Fleet into all of them with a key.
+- **The token for monitoring can only read,** and is locked like Porkbun's keys. It never reaches a page, the database or a log.
+
 ## Lockdown
 
 - **Only a login from outside can confirm it.** The machine cannot tell whether someone can reach it. A local check that
@@ -166,7 +180,7 @@ second, private IPv4 address on the public interface, and other customers may sh
 
 Docker sends traffic for a published port through `FORWARD`, past UFW's `INPUT` rules, so UFW alone leaves it public: with
 all incoming traffic denied, a container published with `-p 8088:80` answered from the internet over IPv4. Fleet's rules
-are in `DOCKER-USER`, which Docker checks first and never empties. They are kept in UFW's `after.rules` and
+are in `DOCKER-USER`, which Docker checks before its own and never empties. They are kept in UFW's `after.rules` and
 `after6.rules` ([template](../bootstrap/roles/firewall/templates/docker-rules.j2)).
 
 - **They load before Docker is installed.** An unused chain does no harm, and no panel is public even for a moment. This
@@ -190,7 +204,7 @@ are in `DOCKER-USER`, which Docker checks first and never empties. They are kept
   another container's published port through the host's address.
 - **`ufw disable` also opens a locked down machine.** `fleet_ssh_port` answers from the internet at once. Nothing warns.
 - `ufw disable` leaves the IPv4 Docker rules in place until the next restart. Container ports on IPv6 and Swarm's 2377
-  are public at once, and after the restart every published port is.
+  are public at once, and after the restart every published port is, and containers reach Tailscale SSH.
 - **A reload must not open the machine.** `ufw reload` removes every rule and loads them again, and for 0.6 to 1.1
   seconds every port answered from the internet, container ports too. A connection made then stayed open afterwards. A
   single probe after the reload does not see this: probe every 25 ms while it runs. The role installs
@@ -233,7 +247,17 @@ What the screens at `/machines/<id>/setup` do. How a login is kept while it is q
 
 Tailscale SSH on port 22 trusts the machine's tag, not the program that connects. On the central machine, which the
 policy lets log in to every server, an unprivileged container was root on a server with `ssh root@<server>` and no
-key. The first `DOCKER-USER` rule drops traffic from containers to port 22 that leaves through `tailscale0`.
+key. The rule in the chain `fleet-tailnet` drops traffic from containers to port 22 that leaves through `tailscale0`, on IPv4
+and IPv6.
+
+- **The rule is in the `mangle` table, not in `DOCKER-USER`.** Each time `tailscaled` starts, also after an upgrade of its package,
+  it puts its chain `ts-forward` first in `FORWARD`. That chain accepts everything that leaves through `tailscale0`, so a rule
+  in `DOCKER-USER` was never reached, and any container could log in to the servers. Every forwarded packet passes `mangle` before
+  the filter table, and a packet dropped there is gone, whatever the order of the chains is. Neither Docker nor Tailscale
+  writes to `FORWARD` in that table.
+- **Test it with a connection from a container,** after a restart of `tailscaled`. That the rule is there proves nothing.
+- **No other rule depends on that order.** `ts-forward` and `ts-input` accept only what comes in on `tailscale0`, which Fleet allows
+  anyway, what leaves through it, and Tailscale's own UDP port. Traffic from the internet still reaches Fleet's rules.
 
 - **This does not stop a local user of the central machine**, or a container with `--network host`. Only the admin
   user should have an account there.

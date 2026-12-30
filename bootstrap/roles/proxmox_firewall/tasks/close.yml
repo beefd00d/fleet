@@ -1,0 +1,16 @@
+---
+- name: Look for a cluster
+  ansible.builtin.stat:
+    path: /etc/pve/corosync.conf
+  register: proxmox_firewall_cluster
+
+- name: Leave a node of a cluster as it is
+  ansible.builtin.debug:
+    msg: >-
+      Skipped: this node is part of a cluster. Its firewall is turned on for all nodes at once, and Fleet knows only this
+      one. Close the ports to the internet yourself, under Datacenter > Firewall in the panel.
+  when: proxmox_firewall_cluster.stat.exists
+
+- name: Set up the firewall of this node
+  ansible.builtin.include_tasks: rules.yml
+  when: not proxmox_firewall_cluster.stat.exists

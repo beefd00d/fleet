@@ -5,14 +5,15 @@ import { rolesQuery, suggestionsQuery } from '../../functions/catalog';
 import type { MachinePage } from '../../server/machines/readMachine';
 import {
   centralRoleCode,
-  kindsWithParent,
-  machineKindLabels,
-  machineKinds,
+  isHostRole,
+  kindsToAdd,
   trafficCountingLabels,
   trafficCountingMethods,
   type DetailField,
   type MachineDetails,
+  type MachineKind,
 } from '../../shared';
+import { KindSelect } from './KindSelect';
 
 const centsPerDollar = 100;
 /** Above the input, because the buttons to save and cancel are below it. */
@@ -84,14 +85,13 @@ export function DetailInput({ field, machine, draft, onChange, isReadOnly, input
       );
     case 'kind':
       return (
-        <Select
+        <KindSelect<MachineKind>
           {...inputProps}
           placement={listPlacement}
           defaultOpen
           value={draft.kind}
-          options={machineKinds
-            .filter((kind) => !kindsWithParent.includes(kind))
-            .map((kind) => ({ value: kind, label: machineKindLabels[kind] }))}
+          // With the one that it has, which may be a kind that is not offered.
+          kinds={[...new Set([...kindsToAdd, machine.details.kind])]}
           onChange={(kind) => onChange({ kind })}
         />
       );
@@ -118,7 +118,7 @@ export function DetailInput({ field, machine, draft, onChange, isReadOnly, input
           value={draft.additionalRoleCodes}
           placeholder="Only if it has more than one role"
           options={roles
-            .filter(({ id, code }) => id !== machine.primaryRoleId && code !== centralRoleCode)
+            .filter(({ id, code }) => id !== machine.primaryRoleId && code !== centralRoleCode && !isHostRole(code))
             .map(({ code, name, summary }) => ({ value: code, label: summary ? `${name}: ${summary}` : name }))}
           onChange={(additionalRoleCodes) => {
             onChange({ additionalRoleCodes });

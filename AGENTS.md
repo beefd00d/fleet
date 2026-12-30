@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.14.0 |
+| Version | 0.15.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 04:26 CST |
+| Last modified | 2026-12-30 05:35 CST |
 
 ## What Fleet is
 
@@ -30,6 +30,7 @@ to build. This file and `docs/` describe only what exists now.
   of a machine calls it.
 - For a machine without SSH: server functions that make a key to join the tailnet, find the machine there and test a login.
   The screens before a setup use them.
+- Proxmox nodes have a setup of their own, `bootstrap/proxmox.yml`. Their guests are shown and never touched.
 - `docker/`: images for `web` and `worker`. `.github/workflows/` tests, builds, signs and publishes them, and the
   `fleet_app` role installs them.
 

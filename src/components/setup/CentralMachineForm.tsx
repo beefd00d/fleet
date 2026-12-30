@@ -1,12 +1,13 @@
 import { Link } from '@tanstack/react-router';
-import { Alert, Button, Form, Input, Select } from 'antd';
+import { Alert, Button, Form, Input } from 'antd';
 import { useState } from 'react';
 import { registerThisMachine } from '../../functions/setup';
 import type { Setup } from '../../server/setup/readSetup';
-import { addressFamilyLabels, addressScopeLabels, machineKindLabels, type CentralMachine } from '../../shared';
+import { addressFamilyLabels, addressScopeLabels, type CentralMachine } from '../../shared';
 import { CopyableAddress } from '../common/CopyableAddress';
 import { useChange } from '../common/useChange';
 import { LocationSelect } from '../locations/LocationSelect';
+import { KindSelect } from '../machines/KindSelect';
 import { IdentifierField } from '../naming/IdentifierField';
 import { useIdentifier, useNameProblem } from '../naming/useIdentifier';
 
@@ -85,12 +86,7 @@ function RegistrationForm({ installer, managementRoleId }: RegistrationFormProps
         />
       </Form.Item>
       <Form.Item label="What is it?" htmlFor="central-kind">
-        <Select
-          id="central-kind"
-          value={kind}
-          onChange={setKind}
-          options={kinds.map((value) => ({ value, label: machineKindLabels[value] }))}
-        />
+        <KindSelect id="central-kind" kinds={kinds} value={kind} onChange={setKind} />
       </Form.Item>
       <Form.Item label="Where is it?" htmlFor="central-location">
         <LocationSelect id="central-location" value={location} onChange={setLocation} />

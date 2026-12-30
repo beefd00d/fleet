@@ -16,6 +16,7 @@ import { machine, machineAddress, systemDetails } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { findPublicOwner } from '../machines/addresses';
 import { scopeAt } from '../machines/addressScope';
+import { saveProxmox } from './saveProxmox';
 import { saveLockdownState } from '../ssh/lockdownState';
 import { describeAudit, type DetectedAddress, type DetectedSpecs, type Detection } from './describeAudit';
 
@@ -75,6 +76,11 @@ export function saveDetection(transaction: Transaction, target: Machine, detecti
   const problems = [...detection.unread];
   if (addresses) {
     const outcome = saveAddresses(transaction, target, addresses, seenAt);
+    changes.push(...outcome.changes);
+    problems.push(...outcome.problems);
+  }
+  if (detection.proxmox) {
+    const outcome = saveProxmox(transaction, target, detection.proxmox, seenAt);
     changes.push(...outcome.changes);
     problems.push(...outcome.problems);
   }
@@ -190,7 +196,7 @@ function listDiskChanges(before: Disk[] | null, after: Disk[] | null): string[] 
   ];
 }
 
-function saveSpecs(transaction: Transaction, target: Machine, detected: DetectedSpecs, seenAt: Date): string[] {
+export function saveSpecs(transaction: Transaction, target: Machine, detected: DetectedSpecs, seenAt: Date): string[] {
   if (Object.keys(detected).length === 0) return [];
   const found = { ...detected };
   // The old value stays, so that many small steps are noticed once they add up.
@@ -220,10 +226,10 @@ function saveTailnetName(transaction: Transaction, target: Machine, tailnetName:
   return before?.includes('.') ? [`Name on the tailnet: ${before} → ${tailnetName}`] : [];
 }
 
-function saveAddresses(
+export function saveAddresses(
   transaction: Transaction,
   { id: machineId, name, hosting }: Machine,
-  { found, isComplete, isProviderDataUnread }: NonNullable<Detection['addresses']>,
+  { found, completeFamilies, isProviderDataUnread }: NonNullable<Detection['addresses']>,
   seenAt: Date,
 ) {
   const listRows = (id = machineId) =>
@@ -280,22 +286,21 @@ function saveAddresses(
     if (row.status === 'missing') changes.push(`${address.address} is on the machine again`);
   }
 
-  if (isComplete) {
-    const present = new Set(found.map(({ address }) => address));
-    for (const { id, address, status, lastSeenAt } of before) {
-      // One that was never seen here cannot be seen from inside, such as one that the provider translates.
-      if (status === 'missing' || lastSeenAt === null || present.has(address)) continue;
-      change(id, { status: 'missing' });
-      changes.push(`${address} is no longer on the machine`);
-    }
+  const present = new Set(found.map(({ address }) => address));
+  for (const { id, address, family, status, lastSeenAt } of before) {
+    // One that was never seen here cannot be seen from inside, such as one that the provider translates.
+    if (status === 'missing' || lastSeenAt === null || present.has(address)) continue;
+    if (!completeFamilies.includes(family)) continue;
+    change(id, { status: 'missing' });
+    changes.push(`${address} is no longer on the machine`);
   }
 
   changes.push(...choosePrimaryAddresses(listRows(), found, change));
   return { changes: wasDetected ? changes : [], problems };
 }
 
-/** Whether a machine was not seen with its address for so long that another one can have it. A typed address stays. */
-const hasLost = ({ lastSeenAt }: Pick<Address, 'lastSeenAt'>, now: Date) =>
+/** Whether the machine was not seen with the address for so long that another one can have it. A typed address stays. */
+export const hasLost = ({ lastSeenAt }: Pick<Address, 'lastSeenAt'>, now: Date) =>
   lastSeenAt !== null && now.getTime() - lastSeenAt.getTime() > longestAbsenceMilliseconds;
 
 const keepProviderEvidence = (row: Address | undefined) =>
