@@ -208,7 +208,7 @@ test('says why there will be no names', async ({ page, startOwnFleet }) => {
 
   await saveKeys(fleet);
   await openReview(page, fleet, true);
-  await expect(names(page)).toContainText('no public address, only private ones');
+  await expect(names(page)).toContainText('Fleet knows no public address of this machine, only private ones');
   await expectToFit(page);
   await takeScreenshot(page, 'names-private-address');
 });
