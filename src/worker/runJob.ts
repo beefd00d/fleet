@@ -38,18 +38,19 @@ export async function runJob(job: Job, { database, settings, definitions, stoppi
       writeLog('warning', 'Could not see whether a job was cancelled', { error: describeError(error) });
     }
   }, cancelCheckMilliseconds);
-  const directory = mkdtempSync(join(tmpdir(), 'fleet-job-'));
+  let directory: string | undefined;
   const secrets = new Set<string>();
   const definition = definitions[job.type];
-  const context: Omit<JobContext, 'log'> = {
-    database,
-    settings,
-    job,
-    signal: AbortSignal.any([stopping, cancelled.signal]),
-    directory,
-    protectSecret: (secret) => secrets.add(secret),
-  };
   try {
+    directory = mkdtempSync(join(tmpdir(), 'fleet-job-'));
+    const context: Omit<JobContext, 'log'> = {
+      database,
+      settings,
+      job,
+      signal: AbortSignal.any([stopping, cancelled.signal]),
+      directory,
+      protectSecret: (secret) => secrets.add(secret),
+    };
     if (!definition) throw new Error(`There is no definition for jobs of type ${job.type}`);
     definition.begin?.(context);
     const steps = database.select().from(jobStep).where(eq(jobStep.jobId, job.id)).orderBy(asc(jobStep.order)).all();
@@ -76,8 +77,12 @@ export async function runJob(job: Job, { database, settings, definitions, stoppi
     );
   } finally {
     clearInterval(cancelTimer);
-    eraseQueuedLogin(settings, job.id);
-    rmSync(directory, { recursive: true, force: true });
+    try {
+      eraseQueuedLogin(settings, job.id);
+      if (directory) rmSync(directory, { recursive: true, force: true });
+    } catch (error) {
+      writeLog('error', 'The files of a job could not be deleted', { jobId: job.id, error: describeError(error) });
+    }
   }
 }
 

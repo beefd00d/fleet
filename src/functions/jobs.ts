@@ -1,4 +1,4 @@
-import { queryOptions } from '@tanstack/react-query';
+import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { createServerFn } from '@tanstack/react-start';
 import { getDatabase } from '../server/database';
 import {
@@ -18,6 +18,7 @@ import {
   runJobAgainSchema,
   startHostKeyReadingSchema,
   startSetupSchema,
+  type JobLog,
 } from '../shared';
 import { machinesKey } from './machines';
 
@@ -51,6 +52,19 @@ export const machineJobsQuery = (machineId: string) =>
 
 export const jobQuery = (jobId: string) =>
   queryOptions({ queryKey: ['jobs', jobId], queryFn: () => fetchJob({ data: { jobId } }) });
+
+/** Everything read so far. Asking again gets only what is new and adds it. */
+export const jobLogQuery = (jobId: string, queryClient: QueryClient) => {
+  const queryKey = ['jobs', jobId, 'log'];
+  return queryOptions({
+    queryKey,
+    queryFn: async (): Promise<JobLog> => {
+      const before = queryClient.getQueryData<JobLog>(queryKey);
+      const { lines, cursor } = await fetchJobLog({ data: { jobId, after: before?.cursor ?? null } });
+      return { lines: [...(before?.lines ?? []), ...lines], cursor };
+    },
+  });
+};
 
 export const startHostKeyReading = createServerFn({ method: 'POST' })
   .validator(startHostKeyReadingSchema)

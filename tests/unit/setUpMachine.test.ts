@@ -1,0 +1,227 @@
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import type { Database } from '../../src/server/database/connection';
+import { event, jobStep, machine, machineAddress, sshAccess } from '../../src/server/database/schema';
+import { runJobAgain, startHostKeyReading, startSetup } from '../../src/server/jobs/changeJobs';
+import { claimJob } from '../../src/server/jobs/claimJob';
+import { readJob } from '../../src/server/jobs/readJobs';
+import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
+import { readMachineAccess } from '../../src/server/ssh/access';
+import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
+import type { Login } from '../../src/shared';
+import { jobDefinitions } from '../../src/worker/jobDefinitions';
+import { runJob } from '../../src/worker/runJob';
+import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
+
+const actor = 'owner@example.dev';
+const adminUser = 'alex';
+const password = 'correct horse';
+const authKey = 'tskey-auth-kExample1CNTRL-abcdefgh';
+const passwordLogin: Login = { method: 'password', password, sudoPassword: null };
+
+/** Programs that stand in for the real ones. They keep what they were given in the folder they are in. */
+const programs = {
+  'ssh-keyscan': 'echo "192.0.2.10 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample"',
+  sshpass: `read -r given <&3
+if [ "$given" != "${password}" ]; then echo "Permission denied, please try again." >&2; exit 5; fi
+shift 2; exec "$@"`,
+  ssh: `for command; do :; done
+echo "$*" >> "$here/ssh.log"
+case "$command" in
+  *authorized_keys*) cat > "$here/added-key" ;;
+  *'sudo -S'*) printf 'sudo=works\\nsystem=debian-13\\nprocessor=x86_64\\nsystemd=runs\\nmemory=3900\\ndisk=70\\n'
+    if [ -e "$here/occupied" ]; then echo "used=port 80 is in use"; fi ;;
+  'tailscale status'*) if [ -e "$here/joined" ]; then
+    echo '{"BackendState":"Running","Self":{"DNSName":"atlas.example.ts.net.","TailscaleIPs":["100.64.0.9"]}}'; fi ;;
+esac`,
+  'ansible-playbook': `echo "$4" >> "$here/tags"; cat "$2" > "$here/inventory-$4"
+if [ "$4" = tailscale ]; then touch "$here/joined"; fi
+printf '{"_event":"v2_runner_on_ok","task":{"name":"%s : Say"},"hosts":{"atlas":{"action":"debug","msg":"%s"}}}\\n' "$4" "$(tr -d '\\n"' < "$2")"
+if [ -e "$here/fail-$4" ]; then
+  echo '{"_event":"v2_runner_on_failed","task":{"name":"Install"},"hosts":{"atlas":{"msg":"No space left"}}}'; exit 2
+fi
+echo '{"_event":"v2_playbook_on_stats","stats":{"atlas":{"ok":1,"changed":0}}}'`,
+};
+
+let database: Database;
+let settings: WorkerSettings;
+let fakes: string;
+let machineId: string;
+let connection: { addressId: string; port: number; username: string };
+
+beforeEach(async () => {
+  vi.stubEnv('FLEET_OWNER_LOGINS', actor);
+  fakes = createTemporaryDirectory();
+  for (const [name, script] of Object.entries(programs)) {
+    writeFileSync(join(fakes, name), `#!/bin/sh\nhere=$(dirname "$0")\n${script}\n`);
+    chmodSync(join(fakes, name), 0o700);
+  }
+  const directory = createTemporaryDirectory();
+  settings = parseWorkerSettings({
+    FLEET_DATA_DIRECTORY: directory,
+    FLEET_SECRET_KEY: 'a1'.repeat(32),
+    FLEET_ADMIN_USER: adminUser,
+    FLEET_BASE_DOMAIN: 'example.dev',
+    FLEET_ADMIN_SSH_KEYS: '["ssh-ed25519 AAAAexample alex"]',
+    FLEET_TAILSCALE_CLIENT_ID: 'client',
+    FLEET_TAILSCALE_CLIENT_SECRET: 'tskey-client-secret',
+  });
+  database = await createDatabase();
+  mkdirSync(join(directory, 'keys'), { mode: 0o700 });
+  await makeMissingFleetKeys(database, settings);
+  vi.stubEnv('PATH', `${fakes}:${process.env.PATH ?? ''}`);
+  vi.stubGlobal('fetch', (url: string) =>
+    Promise.resolve(Response.json(url.endsWith('/oauth/token') ? { access_token: 'token' } : { key: authKey })),
+  );
+
+  const server = createServer((socket) => socket.destroy());
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  onTestFinished(() => {
+    server.close();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+  machineId = prepareMachines(database).addMachine({ name: 'atlas', lifecycle: 'draft' }).id;
+  const seenAt = new Date();
+  const { id: addressId } = database
+    .insert(machineAddress)
+    .values({
+      machineId,
+      address: '127.0.0.1',
+      family: 'ipv4',
+      scope: 'public',
+      source: 'entered',
+      isPrimary: true,
+      firstSeenAt: seenAt,
+      lastSeenAt: seenAt,
+    })
+    .returning()
+    .get();
+  connection = { addressId, port: (server.address() as AddressInfo).port, username: 'root' };
+});
+
+const runNext = () => {
+  const job = claimJob(database, Object.keys(jobDefinitions));
+  if (!job) throw new Error('There is no job');
+  return runJob(job, { database, settings, definitions: jobDefinitions, stopping: new AbortController().signal });
+};
+const options = () => ({ actor, settings });
+
+async function start(login: Login) {
+  expect(startHostKeyReading(database, { machineId, connection }, options())).toMatchObject({ ok: true });
+  await runNext();
+  const fingerprint = readMachineAccess(database, machineId, settings)?.ways[0]?.fingerprint ?? '';
+  expect(fingerprint).toMatch(/^SHA256:/);
+  return startSetup(database, { machineId, connection, fingerprint, login, tryAnyway: false }, options());
+}
+async function setUp(login: Login) {
+  const result = await start(login);
+  if (!result.ok) throw new Error(result.problem);
+  await runNext();
+  return result.jobId;
+}
+const read = (id: string) => readJob(database, id, adminUser);
+const stateOf = (id: string) =>
+  Object.fromEntries(read(id)?.steps.map(({ key, state, note }) => [key, { state, note }]) ?? []);
+const lifecycle = () => database.select().from(machine).where(eq(machine.id, machineId)).get()?.lifecycle;
+const tagsRun = () => readFileSync(join(fakes, 'tags'), 'utf8').trim().split('\n');
+
+describe('setting up a machine', () => {
+  it('goes from a password to a machine on the tailnet, and stores no secret', async () => {
+    const id = await setUp(passwordLogin);
+    expect(stateOf(id)).toMatchObject({
+      preflight: { state: 'succeeded' },
+      dns: { state: 'skipped' },
+      tailscale: { state: 'succeeded' },
+      verify_tailnet: { state: 'succeeded' },
+      lockdown: { state: 'skipped' },
+      finalize: { state: 'succeeded' },
+    });
+    expect(read(id)).toMatchObject({ state: 'succeeded', needsLogin: false });
+    expect(lifecycle()).toBe('active');
+    expect(tagsRun()).toEqual(['base', 'user,sshd', 'tailscale', 'firewall', 'docker', 'audit']);
+    expect(readFileSync(join(fakes, 'added-key'), 'utf8')).toMatch(/^ssh-ed25519 /);
+    // The best way in changes as the setup goes on.
+    expect(readFileSync(join(fakes, 'inventory-base'), 'utf8')).toContain('"ansible_user": !unsafe "root"');
+    expect(readFileSync(join(fakes, 'inventory-docker'), 'utf8')).toContain('"ansible_host": !unsafe "100.64.0.9"');
+    expect(readFileSync(join(fakes, 'inventory-tailscale'), 'utf8')).toContain(authKey);
+
+    const stored = JSON.stringify([
+      database.select().from(jobStep).all(),
+      database.select().from(event).all(),
+      database.select().from(sshAccess).all(),
+    ]);
+    for (const secret of [password, authKey, 'tskey-client-secret', 'PRIVATE KEY']) {
+      expect(stored).not.toContain(secret);
+    }
+    expect(readFileSync(join(fakes, 'ssh.log'), 'utf8')).not.toContain(password);
+    expect(readdirSync(join(settings.FLEET_DATA_DIRECTORY, 'queued-logins'))).toEqual([]);
+  });
+
+  it('says plainly that the password is wrong, and warns after two refusals', async () => {
+    const wrong: Login = { method: 'password', password: 'wrong', sudoPassword: null };
+    const id = await setUp(wrong);
+    expect(stateOf(id).preflight).toEqual({
+      state: 'failed',
+      note: '127.0.0.1 refused the password for root. Check the user name and the password',
+    });
+    expect(lifecycle()).toBe('failed');
+    expect(existsSync(join(fakes, 'tags'))).toBe(false);
+
+    const again = { jobId: id, login: null, tryAnyway: false };
+    expect(runJobAgain(database, again, options())).toMatchObject({ ok: false });
+    expect(runJobAgain(database, { ...again, login: wrong }, options())).toMatchObject({ ok: true });
+    await runNext();
+    expect(runJobAgain(database, { ...again, login: passwordLogin }, options())).toMatchObject({ ok: false });
+    expect(runJobAgain(database, { ...again, login: passwordLogin, tryAnyway: true }, options())).toMatchObject({
+      ok: true,
+    });
+    await runNext();
+    expect(read(id)?.state).toBe('succeeded');
+  });
+
+  it('goes on after a failed role without a new login', async () => {
+    writeFileSync(join(fakes, 'fail-docker'), '');
+    const id = await setUp({ method: 'fleet_key', keyType: 'ed25519', sudoPassword: null });
+    expect(stateOf(id).docker).toEqual({ state: 'failed', note: 'Install: No space left' });
+    expect(read(id)).toMatchObject({ state: 'failed', needsLogin: false });
+    writeFileSync(join(fakes, 'tags'), '');
+    writeFileSync(
+      join(fakes, 'ansible-playbook'),
+      '#!/bin/sh\necho "$4" >> "$(dirname "$0")/tags"\n' +
+        `echo '{"_event":"v2_playbook_on_stats","stats":{"atlas":{"ok":1,"changed":0}}}'\n`,
+    );
+    expect(runJobAgain(database, { jobId: id, login: null, tryAnyway: false }, options())).toEqual({
+      ok: true,
+      jobId: id,
+    });
+    await runNext();
+    expect(read(id)?.state).toBe('succeeded');
+    expect(tagsRun()).toEqual(['docker', 'audit']);
+  });
+
+  it('skips the tailnet without a Tailscale client, and refuses a machine that is in use', async () => {
+    settings = { ...settings, FLEET_TAILSCALE_CLIENT_ID: undefined };
+    const id = await setUp(passwordLogin);
+    expect(read(id)?.state).toBe('succeeded');
+    expect(stateOf(id)).toMatchObject({ tailscale: { state: 'skipped' }, verify_tailnet: { state: 'skipped' } });
+
+    database.update(machine).set({ lifecycle: 'draft' }).run();
+    writeFileSync(join(fakes, 'occupied'), '');
+    expect(stateOf(await setUp(passwordLogin)).preflight?.note).toContain('port 80 is in use');
+  });
+
+  it('refuses another fingerprint than the one the owner saw', async () => {
+    startHostKeyReading(database, { machineId, connection }, options());
+    await runNext();
+    const fingerprint = `SHA256:${'A'.repeat(43)}`;
+    const other = { machineId, connection, fingerprint, login: passwordLogin, tryAnyway: false };
+    expect(startSetup(database, other, options())).toEqual({
+      ok: false,
+      problem: 'The fingerprint is no longer the one that you saw. Read it again',
+    });
+  });
+});

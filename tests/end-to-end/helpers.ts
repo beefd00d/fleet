@@ -118,6 +118,8 @@ function installerSettings(directory: string): Record<string, string> {
     FLEET_CENTRAL_LOCATION: 'nyc',
     FLEET_BASE_DOMAIN: 'example.dev',
     FLEET_ADMIN_USER: 'alex',
+    FLEET_ADMIN_SSH_KEYS: '["ssh-ed25519 AAAAexample alex"]',
+    FLEET_SECRET_KEY: 'a1'.repeat(32),
     FLEET_AUDIT_DIRECTORY: auditDirectory,
   };
 }
