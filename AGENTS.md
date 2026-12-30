@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.4.0 |
+| Version | 0.5.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:21 CST |
+| Last modified | 2026-12-29 20:00 CST |
 
 ## What Fleet is
 
@@ -15,8 +15,9 @@ to build. This file and `docs/` describe only what exists now.
 ## What exists now
 
 - `bootstrap/`: Ansible roles and the installer. Under construction in Phase 0. See `PROGRESS.md`.
-- The foundation of the web app: database with every table, sign-in, page layout, and a dashboard that lists machines.
-  It updates itself and makes backups. No machine can be added or changed in it yet, and the worker knows no jobs.
+- The web app: database with every table, sign-in, a first-run setup, a dashboard, and machines that can be added and edited.
+  A machine cannot be retired or deleted yet, names and locations come from a stand-in, and the worker knows no jobs.
+  Fleet updates itself with a button and makes backups.
 - `docker/`: images for `web` and `worker`. `.github/workflows/` tests, builds, signs and publishes them, and the
   `fleet_app` role installs them.
 
@@ -25,7 +26,8 @@ to build. This file and `docs/` describe only what exists now.
 - Web app: `pnpm install`, then `pnpm dev` with sample data at `http://localhost:8080`. Data is in `.data/`.
 - Before a change is finished: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:e2e`. The browser for the last one
   comes from `pnpm test:e2e:install`. Always pnpm, never npm.
-- How to add a page, server function, table, job or setting: `docs/architecture.md`.
+- How to add a page, server function, editable field, table, job or setting: "How to add" in `docs/architecture.md`.
+- How to add a setting for the roles or the installer: "Adding a shared setting" in `docs/bootstrap.md`.
 - Bootstrap roles: see `docs/bootstrap.md` and `docs/testing.md`.
 - Release: write `releases/X.Y.Z.md`, set the version in `package.json` and `bootstrap/VERSION`, then the lead or owner
   pushes the tag `vX.Y.Z`. See "Making a release" in `docs/operations.md`.
@@ -44,16 +46,15 @@ to build. This file and `docs/` describe only what exists now.
 8. Every documentation file starts with a version, a created timestamp and a last modified timestamp.
    Raise the version on each change.
 9. Do not add features beyond the spec. Ideas go in `IDEAS.md`.
-
 10. Every page, server function and route is signed in by `src/start.ts`. Never remove or go around it.
 11. Browser code never imports from `src/server/`, `src/web/` or `src/worker/`.
 12. One database migration per branch, made last. Never change one that is on the main branch. See `docs/data-model.md`.
 
 ## Index of docs/
 
-- `docs/architecture.md`: processes, data flow, where things live in the code
-- `docs/data-model.md`: tables, relations, rules the schema does not show
-- `docs/bootstrap.md`: installer, each Ansible role, order, how lockdown undoes itself
+- `docs/architecture.md`: processes, data flow, where things live in the code, how a machine is read and changed, how to add things
+- `docs/data-model.md`: tables, relations, migrations, rules the schema does not show
+- `docs/bootstrap.md`: order of the roles, shared settings, SSH ports, installer, each Ansible role, how lockdown undoes itself
 - `docs/integrations.md`: per outside service: endpoints, permissions, version tested, surprises
 - `docs/security.md`: who can reach what, sign-in, why each protection exists
 - `docs/testing.md`: how to run each kind of test, including on real servers
