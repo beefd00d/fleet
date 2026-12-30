@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.8.1 |
+| Version | 0.9.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:05 CST |
+| Last modified | 2026-12-30 01:35 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -115,6 +115,23 @@ Each side must therefore keep working with the other:
 | Health and logs | `/healthz` on `127.0.0.1:8700` answers 200. Each line of the log is JSON with `level`, `message` and `error` |
 
 No test runs two versions together. Check a change to one of these by hand in both directions.
+
+### A full disk in the app
+
+`src/server/disk.ts` decides what a full disk is: `isDiskFull` for an error, `readDiskState` for the notice in
+`src/components/disk/DiskNotice.tsx`.
+
+- **SQLite cannot open the database without free space,** not even to read, because it needs a `-shm` file beside it. So
+  `openDatabaseOrCopy` in `connection.ts` copies the database to `/tmp`, which is memory, and opens that one for reading.
+  `getDatabase` tries the real one again at each call. A connection that is already open keeps reading.
+- **The start of `web` writes nothing when nothing changed.** Keep it so: `installTriggers` compares before it writes.
+  When a migration is needed on a full disk, `web` does not start and says why.
+- **A write that fails** throws `diskFullProblem` from `errorMiddleware`, and `useChange` shows it. Each change is one
+  transaction, so nothing is half saved.
+- **The worker** starts no work on a full disk. The end of a job or task goes through `saveWhenPossible`, which tries again
+  every 10 seconds.
+- **A restore without room for a second file** writes over the database in place, after the backup was checked. The space
+  of the database is the only space that Fleet's user is sure to have.
 
 ## Where things live
 

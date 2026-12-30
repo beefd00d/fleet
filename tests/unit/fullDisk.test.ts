@@ -20,7 +20,7 @@ import {
 } from '../testDatabase';
 
 // A disk that is really full needs a machine for it: see "A full disk" in docs/testing.md.
-const files = vi.hoisted(() => ({ refuseCopyTo: null as string | null }));
+const files = vi.hoisted(() => ({ refuseCopyTo: null as string | null, freeBytes: 0 }));
 vi.mock('node:fs', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs')>();
   const copyFileSync: typeof real.copyFileSync = (from, to, mode) => {
@@ -31,7 +31,7 @@ vi.mock('node:fs', async (importOriginal) => {
     }
     real.copyFileSync(from, to, mode);
   };
-  return { ...real, copyFileSync };
+  return { ...real, copyFileSync, statfsSync: () => ({ bavail: files.freeBytes, bsize: 1 }) };
 });
 afterEach(() => {
   files.refuseCopyTo = null;
@@ -65,8 +65,15 @@ it('recognizes a full disk, also below an error of Drizzle, and nothing else', a
   expect(isDiskFull('full')).toBe(false);
 });
 
-it('says how full the disk is', () => {
-  expect(['enough', 'nearly_full', 'full']).toContain(readDiskState(createTemporaryDirectory()));
+it.each([
+  [0, 'full'],
+  [9_999_999, 'full'],
+  [10_000_000, 'nearly_full'],
+  [2_999_999_999, 'nearly_full'],
+  [3_000_000_000, 'enough'],
+])('calls a disk with %i free bytes %s', (freeBytes, state) => {
+  files.freeBytes = freeBytes;
+  expect(readDiskState('/data')).toBe(state);
 });
 
 it('starts without writing when nothing has changed, from a copy that has the latest changes', async () => {

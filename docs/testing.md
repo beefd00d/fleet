@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.17.0 |
+| Version | 0.18.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 00:54 CST |
+| Last modified | 2026-12-30 01:35 CST |
 
 ## The web app
 
@@ -82,6 +82,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/end-to-end/update.spec.ts` | Both pages of Settings in a browser. "updates, connects again after the restart, and says how it went" **plays the updater**: it writes the status files and restarts Fleet. "makes a backup and shows it" presses **Back up now** |
 | `bootstrap/roles/fleet_app/tests/test_fleet.py` | The decisions of the `fleet` program, with containers and database replaced: requests, which version is allowed, checks of a release, watching, undoing, downgrading |
 | `bootstrap/roles/fleet_app/tests/test_install_version.py` | Which version of a clone `install.sh` accepts. It cuts the functions out of the script by their names |
+| `tests/unit/fullDisk.test.ts` | What the app does with the errors of a full disk: reading from a copy, restoring in place, the worker that waits. The errors are made up, the disk is not full |
 | `tests/unit/version.test.ts` | The same version in `package.json` and `bootstrap/VERSION`, with notes |
 
 No test covers `fleet restore` or an update with real containers. That is done by hand: see "Releases, updates and backups".
@@ -269,6 +270,20 @@ else is the same code. Never sign a test with cosign's defaults, because that wr
 | The same with `--allow-downgrade`, tables unchanged | The older version runs with every row, and there is a `before-go-back` backup. Again without the option: `changed=0` |
 | The same, when the newer version changed the tables | Undone, all rows are back. The command from the error, with a backup from before the update, then installs the older version |
 | `install.sh --build`, twice | Second time `changed=0` |
+
+**A full disk** needs a real machine too. Use a disposable one: Docker and the system also suffer.
+
+- Fill it with `fallocate`, then with `dd` until not one byte fits. ext4 keeps 5 % for root, so filling it as an ordinary
+  user is another case than filling it as root. Test both.
+- The system frees some space during a restart. To have none when Docker starts, fill the disk in a service with
+  `Before=fleet-reserve.service`.
+
+| Test | Expected |
+|---|---|
+| Full while Fleet runs | Every page loads with the notice. Saving gives the plain message. After space is free, saving works and the containers were not restarted |
+| Restart of the machine with a full disk | The same, from a copy of the database |
+| Update, Go back, `fleet restore`, `fleet backup` on a full disk | Refused, the containers were not restarted |
+| Full in the middle of an update, several times and in each phase | Fleet runs, every row is there, and the same update works when there is space |
 
 `scripts/test-bootstrap.sh debian:13` runs the roles that need no tailnet in a container with systemd. The container is
 privileged, so run it on a disposable machine. GitHub Actions runs it for each supported system. To check the workflows:
