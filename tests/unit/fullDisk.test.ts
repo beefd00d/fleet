@@ -267,13 +267,13 @@ it('starts no other task after one that used the space, or when the worker stops
   database.update(schedule).set({ createdAt }).run();
   const countRuns = () => database.select().from(scheduleRun).all().length;
   files.freeBytes = 5_000_000_000;
-  await runDueTasks(database, settings, AbortSignal.abort());
+  await runDueTasks(database, settings, { signal: AbortSignal.abort(), besideLoop: new Map() });
   expect(countRuns()).toBe(0);
   const backUp = vi.spyOn(DatabaseDriver.prototype, 'backup').mockImplementation(() => {
     files.freeBytes = 0;
     return Promise.reject(new Error('The test makes no backup'));
   });
-  await runDueTasks(database, settings, new AbortController().signal);
+  await runDueTasks(database, settings, { signal: new AbortController().signal, besideLoop: new Map() });
   expect(backUp).toHaveBeenCalledOnce();
   expect(countRuns()).toBe(1);
 });

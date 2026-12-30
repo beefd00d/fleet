@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { guideLinks } from '../../src/components/guides/guideLinks';
+import { connectionLinkOf, guideLinks } from '../../src/components/guides/guideLinks';
 import { findGuide, guides, joinGuides, searchGuides } from '../../src/components/guides/guides';
 import { headingId, readGuideLink, type GuidePlace } from '../../src/components/guides/readGuide';
 import {
@@ -40,7 +40,7 @@ const screens = [
 /** Stand for a value of the owner, which the screens fill in. */
 const exampleValues = /\b(?:atlas|ubuntu|copper)\b/;
 /** Buttons and headings of other websites, which no test here can check. */
-const labelsElsewhere = ['MagicDNS', 'HTTPS Certificates', 'Disable key expiry'];
+const labelsElsewhere = ['MagicDNS', 'HTTPS Certificates', 'Disable key expiry', 'QEMU Guest Agent'];
 
 const headingsOf = (text: string) => [...text.matchAll(/^## (.+)$/gm)].map(([, heading = '']) => headingId(heading));
 const blocksOf = (text: string) => [...text.matchAll(/^ *```(.*)\n([\s\S]*?)^ *```$/gm)];
@@ -156,4 +156,11 @@ describe('the list of guides', () => {
     expect(file).not.toMatch(/\]\([a-z-]+\.md/);
     expect(file).toContain("In the provider's console:\n\n```sh\npvesh");
   });
+});
+
+it('opens the guide that matches the first screen of a setup', () => {
+  expect(connectionLinkOf('home', 'app')).toBe(guideLinks.withoutSsh);
+  expect(connectionLinkOf('home', 'pve')).toBe(guideLinks.withoutSsh);
+  expect(connectionLinkOf('provider', 'pve')).toBe(guideLinks.connectNode);
+  expect(connectionLinkOf('provider', 'app')).toBe(guideLinks.connectVps);
 });

@@ -2,7 +2,7 @@
 title: Adding a new Proxmox node
 version: 1.2.0
 created: 2026-12-30 03:35 CST
-modified: 2026-12-30 06:45 CST
+modified: 2026-12-30 07:22 CST
 tested: 2026-12-30
 tested_versions: Proxmox VE 9.3.1, Tailscale 1.106.6
 ---
@@ -17,7 +17,7 @@ tested_versions: Proxmox VE 9.3.1, Tailscale 1.106.6
 ## Steps
 
 1. **You:** install Proxmox VE 9 with the provider's template or its installer, and choose a password for `root`.
-2. **You:** choose **Add a machine**, and **Rented, or somewhere else**. Under **What is it?** choose **Dedicated server**, or **VPS** for a rented virtual one. Enter the public IP address. Under **What is it for?** choose **Proxmox node**. Confirm the location and choose a name. The name is for Fleet and your tailnet. The node keeps the name that it has in Proxmox.
+2. **You:** choose **Add a machine**, and **Rented, or somewhere else**. Under **What is it?** choose **Dedicated server**, or **VPS** for a rented virtual one. Enter the public IP address. For a node at home, choose **At home** instead, and connect it as in [A machine whose SSH does not work](machine-without-ssh.md#a-proxmox-node). Under **What is it for?** choose **Proxmox node**. Confirm the location and choose a name. The name is for Fleet and your tailnet. The node keeps the name that it has in Proxmox.
 3. **You:** on the page of the machine, press **Set up**. Leave the port at 22 and the user at `root`, choose **With a password**, enter it and continue. Compare the fingerprint and continue. Fleet then tests the login and shows everything that it will do. Start it with the button at the end.
 4. **Fleet:** checks that this is Proxmox VE 9, then:
    - switches to the no-subscription package source, unless you have a subscription
@@ -46,6 +46,7 @@ This is so when Fleet's roles were run on the node by hand. The node must be on 
 
 ## Good to know
 
-- Guests are listed on the page of the node. Fleet only shows them.
+- Virtual machines and containers are under **Guests** on the page of the node. Fleet looks every 5 minutes. You enter nothing, and one that is deleted leaves the list after a week.
+- The addresses of a virtual machine that gets them by DHCP need the QEMU guest agent: install `qemu-guest-agent` in it, and turn on **QEMU Guest Agent** in its options in Proxmox.
 - In a cluster, the nodes share the SSH keys of `root`. Setting up one node lets you and Fleet into all of them.
 - To make a cluster, do it before the setup or over the tailnet, because the nodes no longer reach each other's panel over the internet.

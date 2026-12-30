@@ -2,7 +2,7 @@
 title: First-run setup
 version: 1.0.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 06:45 CST
+modified: 2026-12-30 07:22 CST
 tested:
 tested_versions:
 ---
@@ -55,7 +55,7 @@ With this, Fleet adds new machines to your tailnet. Without it, a setup does not
      "users":  ["autogroup:nonroot"],
    },
    ```
-   The other rules must let you and `tag:fleet` reach `tag:server`. The policy of a new tailnet lets everything through.
+   The other rules must let you reach `tag:fleet` and `tag:server`, and let `tag:fleet` reach `tag:server`. The policy of a new tailnet lets everything through.
 3. **You:** in Tailscale's [list of machines](https://login.tailscale.com/admin/machines), open the menu of the central machine, edit its tags and give it `tag:fleet`. Fleet still opens for you, because the installer has saved your login. Turn off its key expiry there if you have not done so.
 4. **You:** create an OAuth client on [Tailscale's page for clients](https://login.tailscale.com/admin/settings/oauth):
    - **Auth Keys: Write**, with the tag `tag:server`

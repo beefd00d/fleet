@@ -1,4 +1,4 @@
-import { isProxmoxNode, type JobType } from '../../shared';
+import { isProxmoxNode, type HostingKind, type JobType } from '../../shared';
 import type { GuidePlace } from './readGuide';
 
 /** Every place in the guides that a screen opens. A test checks that each one exists. */
@@ -24,9 +24,11 @@ export const guideLinks = {
   machineSetup: { guide: 'updating-fleet', heading: 'when-the-machines-setup-changes-too' },
 } as const satisfies Record<string, GuidePlace>;
 
-/** For the screens before a setup. */
-export const connectionLinkOf = (mainRoleCode: string | null | undefined): GuidePlace =>
-  isProxmoxNode(mainRoleCode) ? guideLinks.connectNode : guideLinks.connectVps;
+/** For the screens before a setup. Those of a machine at home start with joining the tailnet. */
+export const connectionLinkOf = (hosting: HostingKind, mainRoleCode: string | null | undefined): GuidePlace => {
+  if (hosting === 'home') return guideLinks.withoutSsh;
+  return isProxmoxNode(mainRoleCode) ? guideLinks.connectNode : guideLinks.connectVps;
+};
 
 /** What to read when a job has failed. Null where the job itself says all there is. */
 export const failedJobLinks: Readonly<Record<JobType, GuidePlace | null>> = {

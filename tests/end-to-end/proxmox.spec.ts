@@ -54,7 +54,7 @@ function addNode(database: Database) {
   if (!result.ok) throw new Error(result.problem);
 }
 
-test('shows the storage and the guests of a Proxmox node, and lets nobody set up a guest', async ({
+test('shows the storage of a Proxmox node, and its guests with their details in place', async ({
   page,
   startOwnFleet,
 }) => {
@@ -66,16 +66,18 @@ test('shows the storage and the guests of a Proxmox node, and lets nobody set up
 
   await expect(page.getByRole('link', { name: 'https://copper.example-tailnet.ts.net:8006' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Storage' })).toContainText('6 of 80 GB used');
-  const guests = page.getByRole('region', { name: 'Machines inside' });
-  await expect(guests).toContainText('LXC 101');
-  await expect(guests).toContainText('running');
-  await expect(guests).toContainText('10.10.10.10');
-  await expectNoSidewaysScrolling(page);
-  await expectCardsToHoldTheirContent(page);
   await takeScreenshot(page, 'proxmox-node');
 
-  await guests.getByRole('link', { name: guestName }).click();
-  await expect(page.getByText('Fleet only shows it')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Set up' })).toHaveCount(0);
-  await takeScreenshot(page, 'proxmox-guest');
+  await page.getByRole('tab', { name: 'Guests' }).click();
+  await expect(page).toHaveURL(/tab=guests/);
+  const row = page.getByRole('button', { name: guestName });
+  await expect(row).toContainText('LXC 101');
+  await expect(row).toContainText('running');
+  await expect(page.getByText('10.10.10.10')).toHaveCount(0);
+  await row.click();
+  await expect(page.getByText('10.10.10.10')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Copy' })).toBeVisible();
+  await expectNoSidewaysScrolling(page);
+  await expectCardsToHoldTheirContent(page);
+  await takeScreenshot(page, 'proxmox-guests');
 });

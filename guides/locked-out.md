@@ -2,7 +2,7 @@
 title: Locked out
 version: 1.0.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 06:45 CST
+modified: 2026-12-30 07:22 CST
 tested:
 tested_versions:
 ---
@@ -38,7 +38,7 @@ tested_versions:
    ```sh In the provider's console
    sudo tailscale up --reset --ssh --hostname=atlas --advertise-tags=tag:server
    ```
-   For the central machine, write `tag:fleet` in place of `tag:server`. On a Proxmox node, write `--accept-dns=false` in place of `--ssh`.
+   For the central machine, write `tag:fleet` in place of `tag:server`. On a Proxmox node, write `--accept-dns=false` in place of `--ssh`. When Tailscale refuses the tag, leave out `--advertise-tags` and what follows it, and turn off the key expiry of the machine in the admin console afterwards.
 
    When the machine is new for Tailscale, it gets another address, and `-1` behind its name. Delete the old entry in the admin console, and then give the new one its name back there.
 4. **You:** if Tailscale cannot be repaired quickly, open public SSH again. This needs no network:
@@ -83,7 +83,7 @@ sudo journalctl --vacuum-size=200M
 ## Afterwards
 
 1. **You:** repair Tailscale.
-2. **You:** run the setup again, because newer rules of Fleet are gone too. For a machine that Fleet set up, open its last setup under **Jobs** and press **Run again**. If the machine has a new address in Tailscale, this fails after 10 minutes, because Fleet looks for the old one. Then press **Set up** on the page of the machine, and log in as your own user on the public address, on port 5822, with Fleet's key. When you did not open public SSH again, choose the new Tailscale address there instead: **SSH does not work on this machine**, then **Find it on the tailnet**, and change the user and the port in the form. For the central machine, run this in the folder from which you installed Fleet:
+2. **You:** run the setup again, because newer rules of Fleet are gone too. For a machine that Fleet set up, open its last setup under **Jobs** and press **Run again**. If the machine has a new address in Tailscale, this fails after 10 minutes, because Fleet looks for the old one. Then press **Set up** on the page of the machine, and log in as your own user on the public address, on port 5822, with Fleet's key. When you did not open public SSH again, choose the new Tailscale address there instead: **SSH does not work on this machine**, then **Find it on the tailnet**. In the form choose **With Fleet's key** and enter your own user. The port becomes 5822 by itself. A machine at home shows **Find it on the tailnet** at once. For the central machine, run this in the folder from which you installed Fleet:
    ```sh On your computer
    ./bootstrap/install.sh root@<ip>
    ```

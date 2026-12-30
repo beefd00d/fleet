@@ -123,14 +123,22 @@ export interface SshFiles {
   controlDirectory: string;
 }
 
-export function writeSshFiles({ directory, settings, job, protectSecret }: JobContext, access: Access): SshFiles {
+export function writeSshFiles(context: JobContext, access: Access): SshFiles {
   if (!access.hostKey) throw new StepFailure('The fingerprint of this machine is not known. Read it first');
-  const confirmed = jobParametersSchema.parse(job.parameters).fingerprint;
+  const confirmed = jobParametersSchema.parse(context.job.parameters).fingerprint;
   if (fingerprintOf(access.hostKey) !== confirmed) {
     throw new StepFailure(
       'You confirmed another fingerprint after this job was started. Start with "Set up" on the page of the machine',
     );
   }
+  return writeKnownSshFiles(context, access);
+}
+
+/** For a login that has worked before. The host key in its row is the one that the owner confirmed then. */
+export function writeKnownSshFiles(
+  { directory, settings, protectSecret }: Pick<JobContext, 'directory' | 'settings' | 'protectSecret'>,
+  access: Access,
+): SshFiles {
   let keys: Record<FleetKeyType, string>;
   try {
     keys = openFleetKeys(settings);
@@ -221,10 +229,35 @@ export async function runOnMachine(
   context: JobContext,
   access: Access,
   files: SshFiles,
-  { command, input, loginWith: givenLogin, timeoutMilliseconds = commandMilliseconds }: MachineCommand,
+  command: MachineCommand,
 ): Promise<CommandResult> {
   // Without this, an SSH server that answers there after Tailscale SSH was turned off would be asked for Fleet's key.
-  const loginWith = isTailscaleSsh(context.database, access) ? 'tailscale_ssh' : givenLogin;
+  const loginWith = isTailscaleSsh(context.database, access) ? 'tailscale_ssh' : command.loginWith;
+  const isWithPassword = loginWith !== 'tailscale_ssh' && 'password' in loginWith;
+  const result = await runSsh(context, access, files, { ...command, loginWith });
+  if (result.hasTimedOut && !tailscaleCheck.test(result.problems)) {
+    throw new StepFailure(`${access.host} did not answer in time`, 'no_answer');
+  }
+  const mustChangePassword = expiredPassword.test(result.problems);
+  if (
+    result.hasTimedOut ||
+    mustChangePassword ||
+    result.code === sshFailed ||
+    (isWithPassword && result.code === sshpassWrongPassword)
+  ) {
+    const isRefused = result.code === sshpassWrongPassword || /Permission denied/i.test(result.problems);
+    throw await explainLoginFailure(context, access, { problems: result.problems, loginWith, isRefused });
+  }
+  return result;
+}
+
+/** The same without a look at the result. A failure changes nothing that Fleet knows about the login. */
+export function runSsh(
+  { directory, signal }: Pick<JobContext, 'directory' | 'signal'>,
+  access: Access,
+  files: SshFiles,
+  { command, input, loginWith, timeoutMilliseconds = commandMilliseconds }: MachineCommand,
+): Promise<CommandResult> {
   const isWithPassword = loginWith !== 'tailscale_ssh' && 'password' in loginWith;
   const parameters = [
     '-F',
@@ -240,31 +273,17 @@ export async function runOnMachine(
     access.host,
     command,
   ];
-  const result = await runCommand(
+  return runCommand(
     isWithPassword ? 'sshpass' : 'ssh',
     isWithPassword ? ['-d', '3', 'ssh', ...parameters] : parameters,
     {
-      environment: commandEnvironment(context),
-      signal: context.signal,
+      environment: commandEnvironment({ directory }),
+      signal,
       timeoutMilliseconds,
       ...(input !== undefined && { input }),
       ...(isWithPassword && { secret: `${loginWith.password}\n` }),
     },
   );
-  if (result.hasTimedOut && !tailscaleCheck.test(result.problems)) {
-    throw new StepFailure(`${access.host} did not answer in time`, 'no_answer');
-  }
-  const mustChangePassword = expiredPassword.test(result.problems);
-  if (
-    result.hasTimedOut ||
-    mustChangePassword ||
-    result.code === sshFailed ||
-    (isWithPassword && result.code === sshpassWrongPassword)
-  ) {
-    const isRefused = result.code === sshpassWrongPassword || /Permission denied/i.test(result.problems);
-    throw await explainLoginFailure(context, access, { problems: result.problems, loginWith, isRefused });
-  }
-  return result;
 }
 
 /** What a program that Fleet starts may see. The worker's own environment has secrets. */

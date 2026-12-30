@@ -2,7 +2,7 @@
 title: Choosing what to buy
 version: 1.1.0
 created: 2026-12-29 19:00 CST
-modified: 2026-12-30 06:45 CST
+modified: 2026-12-30 07:22 CST
 tested:
 tested_versions:
 ---
@@ -13,10 +13,10 @@ Fleet shows the short version when you pick a role. This is the full one. The si
 |---|---|---|---|
 | **Applications** (`app`) | RAM, NVMe disk, fast cores | Very large disks | 4 vCPU, 8 GB RAM, 80 GB NVMe |
 | **Proxy** (`prx`) | A location near your visitors, a good network, generous traffic | RAM, disk | 1 vCPU, 1 GB RAM, 10 GB |
-| **Storage** (`sto`) | Low price per TB, RAID, generous traffic | Fast disks, CPU | 1 vCPU, 2 GB RAM, twice your data |
+| **Storage and backups** (`sto`) | Low price per TB, RAID, generous traffic | Fast disks, CPU | 1 vCPU, 2 GB RAM, twice your data |
 | **Logging** (`log`) | Disk space, traffic | CPU | 2 GB RAM, 50 GB SSD |
 | **Management** (`mgt`), the central machine only | Reliability, snapshots, a web console | Speed | 2 to 4 vCPU, 4 GB RAM, 60 GB |
-| **Proxmox** (`pve`) | RAM, cores, two matching NVMe disks, ECC memory, extra IPs | Location | Dedicated, 64 GB RAM |
+| **Proxmox node** (`pve`) | RAM, cores, two matching NVMe disks, ECC memory, extra IPs | Location | Dedicated, 64 GB RAM |
 | **TrueNAS** (`nas`) | Matching disks, RAM, ECC memory, a disk controller without its own RAID | CPU speed, disk speed | Dedicated, 16 GB RAM, 2 or more matching disks, and a small disk for the system |
 
 ## Notes for each
@@ -35,4 +35,4 @@ Fleet shows the short version when you pick a role. This is the full one. The si
 4. **What happens at the traffic limit.** Some providers slow you down, others charge.
 5. **Renewal price.** Many offers cost more after the first term.
 6. **CPU limits.** "Shared" or "fair use" CPU slows down when others are busy.
-7. **The system.** The provider's list must have Debian 13, Ubuntu 24.04 or Ubuntu 26.04, on x86-64. ARM does not work.
+7. **The system.** This is not for Proxmox and TrueNAS, which bring their own. The provider's list must have Debian 13, Ubuntu 24.04 or Ubuntu 26.04, on x86-64. ARM does not work.

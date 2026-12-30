@@ -1,15 +1,16 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { event, machine, machineAddress } from '../../src/server/database/schema';
+import { event, guest, machine } from '../../src/server/database/schema';
 import { applyDetection } from '../../src/server/detection/applyDetection';
 import { addAddress } from '../../src/server/machines/addresses';
 import { listMachines } from '../../src/server/machines/listMachines';
+import { listGuests, readProxmoxFacts } from '../../src/server/machines/proxmoxFacts';
 import { readMachine } from '../../src/server/machines/readMachine';
-import { readProxmoxFacts } from '../../src/server/machines/proxmoxFacts';
 import { createDatabase, prepareMachines } from '../testDatabase';
 
 const gigabyte = 1024 ** 3;
+const day = 86_400_000;
 const publicAddress = '192.0.2.14';
 
 let database: Database;
@@ -25,6 +26,12 @@ beforeEach(async () => {
 });
 
 const known = (value: unknown) => ({ status: 'known', value });
+const network = (address: string, complete_families = ['ipv4', 'ipv6']) => ({
+  name: 'net0',
+  bridge: 'vmbr1',
+  complete_families,
+  addresses: [{ address, family: 'ipv4', prefix_length: 24, scope: 'private' }],
+});
 const web = {
   id: 101,
   kind: 'lxc',
@@ -34,14 +41,7 @@ const web = {
   cores: null,
   memory_bytes: gigabyte / 4,
   disks: [{ name: 'rootfs', size_bytes: gigabyte }],
-  networks: [
-    {
-      name: 'net0',
-      bridge: 'vmbr1',
-      complete_families: ['ipv4', 'ipv6'],
-      addresses: [{ address: '10.10.10.10', family: 'ipv4', prefix_length: 24, scope: 'private' }],
-    },
-  ],
+  networks: [network('10.10.10.10')],
 };
 const databaseServer = {
   ...web,
@@ -50,14 +50,11 @@ const databaseServer = {
   name: 'Database.Server',
   state: 'stopped',
   cores: 4,
-  networks: [
-    {
-      name: 'net0',
-      bridge: 'vmbr0',
-      complete_families: ['ipv4', 'ipv6'],
-      addresses: [{ address: publicAddress, family: 'ipv4', prefix_length: 24, scope: 'public' }],
-    },
+  disks: [
+    { name: 'scsi0', size_bytes: 4 * gigabyte },
+    { name: 'scsi1', size_bytes: null },
   ],
+  networks: [network(publicAddress)],
 };
 
 function detect(guests: unknown, { version = '9.3.1', seenAt = new Date() } = {}) {
@@ -75,175 +72,149 @@ function detect(guests: unknown, { version = '9.3.1', seenAt = new Date() } = {}
     seenAt,
   });
   if (!result.ok) throw new Error(result.problem);
-  return result;
+  return result.changes;
 }
-const listGuests = () =>
-  database.select().from(machine).where(eq(machine.parentId, nodeId)).orderBy(machine.providerLabel).all();
-const addressesOf = (id: string) =>
-  database.select().from(machineAddress).where(eq(machineAddress.machineId, id)).all();
+const numbers = () => listGuests(database, nodeId).map(({ number }) => number);
+const daysAgo = (days: number) => new Date(Date.now() - days * day);
 
 describe('the guests of a Proxmox node', () => {
-  it('become machines that Fleet only shows, once each, and stay out of the dashboard', () => {
-    detect(known([web, databaseServer]));
-    detect(known([web, databaseServer]));
-    const guests = listGuests();
-    expect(guests).toMatchObject([
+  it('are listed on its page only, once each, and are no machines', () => {
+    expect(detect(known([web, databaseServer]))).toEqual([]);
+    expect(detect(known([web, { ...databaseServer, state: 'running' }]))).toEqual([]);
+    expect(readMachine(database, nodeId)?.guests).toMatchObject([
       {
-        providerLabel: 'Database.Server',
-        kind: 'vm',
-        name: null,
-        lifecycle: 'unassigned',
-        manageLevel: 'record',
-        threads: 4,
+        number: 101,
+        kind: 'lxc',
+        name: 'web',
+        cores: null,
+        ramMb: 256,
+        diskTotalGb: 1,
+        disks: [{ name: 'rootfs', sizeGb: 1 }],
+        bridges: ['vmbr1'],
+        addresses: [{ address: '10.10.10.10', networkInterface: 'net0' }],
       },
-      { providerLabel: 'web', kind: 'lxc', threads: null, ramMb: 256, diskTotalGb: 1, virtualization: 'lxc' },
+      // Without the size of one disk there is no sum.
+      { number: 102, kind: 'vm', state: 'running', cores: 4, diskTotalGb: null },
     ]);
-    expect(guests.map(({ id }) => addressesOf(id).map(({ address }) => address))).toEqual([
-      [publicAddress],
-      ['10.10.10.10'],
-    ]);
+    expect(database.select().from(machine).all()).toHaveLength(1);
     expect(listMachines(database).map(({ name }) => name)).toEqual(['atlas']);
     expect(readProxmoxFacts(database, nodeId)).toMatchObject({
       version: '9.3.1',
+      isOutdated: false,
       storage: [
         { name: 'local', sizeGb: 80, usedGb: 6 },
         { name: 'nas', isActive: false, sizeGb: null },
       ],
-      guests: [{ id: 101, state: 'running', bridges: ['vmbr1'] }, { id: 102 }],
     });
   });
 
-  it('stay as machines after they are gone from the node, unless only their list could not be read in full', () => {
-    detect(known([web, databaseServer]));
-    detect({ status: 'partial', value: [web], problems: ['guest 102: unreadable'] });
-    expect(readProxmoxFacts(database, nodeId)?.guests).toHaveLength(2);
-    detect({ status: 'unknown', reason: 'timed out' });
-    expect(readProxmoxFacts(database, nodeId)?.guests).toHaveLength(2);
-    expect(detect(known([web]), { version: '9.4.1' }).changes).toEqual([
+  it('are marked when they are gone, but not when the list has gaps, and are removed after a week', () => {
+    detect(known([web, databaseServer]), { seenAt: daysAgo(10) });
+    detect({ status: 'partial', value: [web], problems: ['guest 102: unreadable'] }, { seenAt: daysAgo(9) });
+    detect({ status: 'unknown', reason: 'timed out' }, { seenAt: daysAgo(9) });
+    expect(listGuests(database, nodeId)).toMatchObject([{ goneAt: null }, { goneAt: null }]);
+
+    expect(detect(known([web]), { version: '9.4.1', seenAt: daysAgo(8) })).toEqual([
       'Proxmox VE: 9.3.1 → 9.4.1',
       'No longer on the node: VM 102 (Database.Server)',
     ]);
-    expect(readProxmoxFacts(database, nodeId)?.guests).toMatchObject([
-      { id: 101, isGone: false },
-      { id: 102, isGone: true },
+    expect(listGuests(database, nodeId)).toMatchObject([
+      { number: 101, goneAt: null },
+      { number: 102, goneAt: expect.any(String) as string },
     ]);
-    expect(detect(known([web]), { version: '9.4.1' }).changes).toEqual([]);
-    expect(listGuests()).toHaveLength(2);
     expect(database.select().from(event).all().at(-1)?.message).toContain('No longer on the node');
+    expect(detect(known([web]), { version: '9.4.1', seenAt: daysAgo(2) })).toEqual([]);
+    expect(numbers()).toEqual([101, 102]);
+    expect(detect(known([web]), { version: '9.4.1' })).toEqual([]);
+    expect(numbers()).toEqual([101]);
   });
 
-  it('take over an address that the owner entered on the node, and none of another machine', () => {
-    const enter = (machineId: string) =>
-      addAddress(
-        database,
-        { machineId, address: publicAddress, label: null },
-        { actor: 'owner@example.dev', detectedLocation: null },
-      );
-    expect(enter(nodeId)).toEqual({ ok: true });
-    expect(detect(known([databaseServer])).problems).toEqual([]);
-    expect(addressesOf(nodeId)).toEqual([]);
+  it('start anew when their number belongs to another guest, and go on when they only got a new name', () => {
+    detect(known([web, databaseServer]), { seenAt: daysAgo(3) });
+    const idOf = (number: number) => listGuests(database, nodeId).find((row) => row.number === number)?.id;
+    const [webId, serverId] = [idOf(101), idOf(102)];
+    const container = { ...web, id: 102, name: 'shop' };
+    expect(detect(known([{ ...web, name: 'web2' }, container]), { seenAt: daysAgo(2) })).toEqual([
+      'No longer on the node: VM 102 (Database.Server)',
+      'New on the node: container 102 (shop)',
+    ]);
+    expect(idOf(101)).toBe(webId);
+    expect(idOf(102)).not.toBe(serverId);
 
-    database.delete(machineAddress).run();
-    const other = addMachine({ name: 'copper', kind: 'dedicated' }).id;
-    enter(other);
-    expect(detect(known([databaseServer])).problems[0]).toContain('belongs to copper');
-    expect(addressesOf(other)).toHaveLength(1);
-    expect(listGuests().flatMap(({ id }) => addressesOf(id))).toEqual([]);
-  });
-
-  const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
-
-  it('give their address to the guest that takes their place', () => {
-    detect(known([databaseServer]), { seenAt: daysAgo(1) });
-    const successor = { ...databaseServer, id: 105, name: 'successor' };
-    expect(detect(known([successor])).problems).toEqual([]);
-    const [old, next] = listGuests();
-    expect(addressesOf(old?.id ?? '')).toMatchObject([{ status: 'missing' }]);
-    expect(addressesOf(next?.id ?? '')).toMatchObject([{ address: publicAddress, status: 'active' }]);
-  });
-
-  it('are the machines that the owner has added already, which the node changes in nothing', () => {
-    const added = addMachine({ name: 'copper', lifecycle: 'active', threads: 8 }).id;
-    addAddress(
-      database,
-      { machineId: added, address: publicAddress, label: null },
-      { actor: 'owner@example.dev', detectedLocation: null },
-    );
-    detect(known([databaseServer]));
-    detect(known([databaseServer]));
-    expect(listGuests()).toEqual([]);
-    expect(database.select().from(machine).where(eq(machine.id, added)).get()).toMatchObject({
-      kind: 'vps',
-      threads: 8,
-      providerLabel: null,
-    });
-    expect(readMachine(database, nodeId)?.children).toMatchObject([{ id: added, addresses: [publicAddress] }]);
+    detect(known([container]), { seenAt: daysAgo(1) });
+    expect(detect(known([{ ...web, name: 'other' }, container]))).toEqual(['New on the node: container 101 (other)']);
+    expect(idOf(101)).not.toBe(webId);
+    const shopId = idOf(102);
     detect(known([]));
-    expect(addressesOf(added)).toMatchObject([{ status: 'active' }]);
+    expect(detect(known([container]))).toEqual(['New on the node: container 102 (shop)']);
+    expect(idOf(102)).toBe(shopId);
+    expect(listGuests(database, nodeId)[0]).toMatchObject({ number: 102, goneAt: null });
+  });
 
-    // Restored from a backup under another number, while an unrelated one gets the old number.
-    const other = { ...databaseServer, name: 'other', networks: [] };
+  it('keep an address that could not be read, and lose one that is not theirs any more', () => {
+    const addressesOf = () => listGuests(database, nodeId)[0]?.addresses.map(({ address }) => address);
+    detect(known([web]));
+    detect(known([{ ...web, networks: [{ ...network(''), complete_families: ['ipv6'], addresses: [] }] }]));
+    expect(addressesOf()).toEqual(['10.10.10.10']);
+    detect(known([{ ...web, networks: [network('10.10.10.11', ['ipv4'])] }]));
+    expect(addressesOf()).toEqual(['10.10.10.11']);
+  });
+
+  it('take no address from a machine, so that one of them can be added as a machine too', () => {
+    detect(known([databaseServer]));
+    const { id: machineId } = addMachine({ name: 'copper' });
+    const input = { machineId, address: publicAddress, label: null };
+    expect(addAddress(database, input, { actor: 'owner@example.dev', detectedLocation: null })).toEqual({ ok: true });
     detect(known([{ ...databaseServer, id: 105 }]));
-    detect(known([other, { ...databaseServer, id: 105 }]));
-    expect(listGuests()).toMatchObject([{ providerLabel: 'other' }]);
-    expect(readProxmoxFacts(database, nodeId)?.guests.find(({ id }) => id === 105)?.machineId).toBe(added);
+    expect(readMachine(database, machineId)?.addresses).toMatchObject([{ address: publicAddress, status: 'active' }]);
+    expect(database.select().from(machine).all()).toHaveLength(2);
   });
 
-  it('keep an address that could not be read, and the label of the owner', () => {
-    detect(known([web]));
-    const [guest] = listGuests();
-    database
-      .update(machine)
-      .set({ providerLabel: 'Shop' })
-      .where(eq(machine.id, guest?.id ?? ''))
-      .run();
-    const unread = {
-      ...web,
-      name: 'web2',
-      networks: [{ name: 'net0', bridge: 'vmbr1', complete_families: [], addresses: [] }],
-    };
-    detect(known([unread]));
-    expect(listGuests()).toMatchObject([{ providerLabel: 'Shop' }]);
-    expect(addressesOf(guest?.id ?? '')).toMatchObject([{ status: 'active' }]);
-  });
-
-  it('lose an old fixed address while the other family is automatic', () => {
-    const [network] = databaseServer.networks;
-    const withAddress = (address: string) => ({
-      ...databaseServer,
-      networks: [
-        {
-          ...network,
-          complete_families: ['ipv4'],
-          addresses: [{ address, family: 'ipv4', prefix_length: 24, scope: 'public' }],
-        },
-      ],
+  it('lose the addresses of a card that is gone or was read in full, and those of another guest', () => {
+    const card = (name: string, address: string, complete: string[]) => ({
+      ...network(address, complete),
+      name,
+      addresses: address ? network(address).addresses : [],
     });
-    detect(known([withAddress('192.0.2.14')]));
-    detect(known([withAddress('192.0.2.15')]));
-    expect(addressesOf(listGuests()[0]?.id ?? '')).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ address: '192.0.2.14', status: 'missing', isPrimary: false }),
-        expect.objectContaining({ address: '192.0.2.15', status: 'active', isPrimary: true }),
-      ]),
-    );
+    const addressesOf = () => listGuests(database, nodeId)[0]?.addresses.map(({ address }) => address);
+    detect(known([{ ...web, networks: [card('net0', '10.0.0.5', ['ipv4']), card('net1', '10.0.0.9', ['ipv4'])] }]));
+    detect(known([{ ...web, networks: [card('net0', '10.0.0.6', ['ipv4']), card('net1', '', [])] }]));
+    expect(addressesOf()).toEqual(['10.0.0.6', '10.0.0.9']);
+    detect(known([{ ...web, networks: [card('net0', '', [])] }]));
+    expect(addressesOf()).toEqual(['10.0.0.6']);
+    detect(known([{ ...web, name: 'shop', networks: [card('net0', '', [])] }]));
+    expect(addressesOf()).toEqual([]);
   });
 
-  it('are named in an event when their number comes back', () => {
-    detect(known([web]));
-    detect(known([]));
-    expect(detect(known([{ ...web, name: 'shop' }])).changes).toEqual(['New on the node: container 101 (shop)']);
-    expect(listGuests()).toMatchObject([{ providerLabel: 'shop' }]);
+  it('are an event when they are the first on a node that had none', () => {
+    expect(detect(known([]))).toEqual([]);
+    expect(detect(known([web]))).toEqual(['New on the node: container 101 (web)']);
+  });
+
+  it('are listed once when a container took the number while the node answered', () => {
+    detect(known([{ ...databaseServer, id: 101 }, web]));
+    expect(listGuests(database, nodeId)).toMatchObject([{ number: 101, kind: 'lxc', name: 'web' }]);
+  });
+
+  it('are called old after some readings without a list, and go away with their node', () => {
+    detect(known([web]), { seenAt: new Date(Date.now() - 20 * 60_000) });
+    detect({ status: 'unknown', reason: 'timed out' });
+    expect(readProxmoxFacts(database, nodeId)?.isOutdated).toBe(true);
+    database.delete(machine).where(eq(machine.id, nodeId)).run();
+    expect(database.select().from(guest).all()).toEqual([]);
   });
 });
 
 describe('a machine whose main role does not fit its system', () => {
   it('gets a note, keeps the rest of the detection, and has no guests before its role is Proxmox node', () => {
     database.update(machine).set({ primaryRoleId: applications.id }).where(eq(machine.id, nodeId)).run();
-    expect(detect(known([web])).changes).toEqual([]);
-    expect(listGuests()).toEqual([]);
-    expect(readProxmoxFacts(database, nodeId)).toMatchObject({ version: '9.3.1', guests: [] });
-    expect(readMachine(database, nodeId)?.roleNote).toContain('Proxmox runs on this machine');
+    expect(detect(known([web]))).toEqual([]);
+    expect(numbers()).toEqual([]);
+    expect(readProxmoxFacts(database, nodeId)).toMatchObject({ version: '9.3.1' });
+    expect(readMachine(database, nodeId)).toMatchObject({
+      guests: null,
+      roleNote: expect.stringContaining('Proxmox runs on this machine') as string,
+    });
   });
 
   it('gets a note when Proxmox is not there', () => {

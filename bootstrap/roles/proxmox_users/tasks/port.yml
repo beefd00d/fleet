@@ -34,12 +34,13 @@
       register: proxmox_users_sshd_after
       changed_when: false
 
-    # The file is not read when the main one leaves out the folder.
+    # The file is not read when the main one leaves out the folder. A port is there twice when another file names it too, such as
+    # the one from the command that Fleet shows for a machine without SSH. The server then opens it once.
     - name: Check that every port is there
       ansible.builtin.assert:
         that: >-
           proxmox_users_sshd_after.stdout_lines | select('match', '^port ') | map('regex_replace', '^port ', '')
-          | map('int') | sort == proxmox_users_ports
+          | map('int') | unique | sort == proxmox_users_ports
         fail_msg: "/etc/ssh/sshd_config does not read the files in /etc/ssh/sshd_config.d"
         quiet: true
 

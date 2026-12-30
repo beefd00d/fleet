@@ -2,7 +2,7 @@
 title: A machine whose SSH does not work
 version: 1.0.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 06:45 CST
+modified: 2026-12-30 07:22 CST
 tested:
 tested_versions:
 ---
@@ -61,4 +61,4 @@ Use this when Fleet cannot reach SSH on the public address, and for every machin
 
 ## A Proxmox node
 
-Fleet does not use Tailscale SSH there, because Proxmox needs its own SSH server on port 22. The command has no `--ssh`, and Fleet then logs in over Tailscale with a password or with its key, on the port where SSH listens: 22, or 5822 after Fleet has set up the node. Change **User** and the port in the form when they are different.
+Fleet does not use Tailscale SSH there, because Proxmox needs its own SSH server on port 22. The command has no `--ssh`, and Fleet then logs in over Tailscale with a password or with its key, on the port where SSH listens: 22, or 5822 after Fleet has set up the node. On a new node choose **With a password**: Fleet's key is chosen first, and the node does not have it yet. Change **User** and the port in the form when they are different.
