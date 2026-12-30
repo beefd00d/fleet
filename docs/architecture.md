@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.18.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:39 CST |
+| Last modified | 2026-12-30 03:41 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -135,8 +135,8 @@ No test runs two versions together. Check a change to one of these by hand in bo
   keys are made the same way when they are missing.
 - **A job that runs** goes on, because its files are in `/tmp`. A step that must save something fails with
   `jobDiskFullProblem`. Its output waits in memory and is saved together with its end: see "Jobs".
-- **What a step learned about the logins of a machine** goes through `saveFinding`, which waits for space. The role `sshd`
-  has then closed root and passwords, so a step that failed there would leave Fleet with only a login that is refused.
+- **A login that was refused, or that a role has changed,** is saved through `saveFinding`, which waits for space. The role
+  `sshd` has then closed root and passwords, so a step that failed there would leave Fleet with only a login that is refused.
 - **A restore without room for a second file** writes over the database in place, after the backup was checked. The space
   of the database is the only space that Fleet's user is sure to have.
 

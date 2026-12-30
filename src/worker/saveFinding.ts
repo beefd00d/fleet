@@ -7,8 +7,14 @@ const retryMilliseconds = 1000;
 /**
  * Saves what a step has found out or changed about the logins of a machine. With a full disk the step waits for space
  * instead of failing: without the row Fleet would use a login that the machine no longer accepts, and be locked out.
+ * When the job is stopped meanwhile, it is tried a last time. What was saved never fails because of the stop, so that a
+ * second finding that belongs to the first is saved too.
  */
 export async function saveFinding({ database, signal }: JobContext, save: (transaction: Transaction) => void) {
-  await saveWhenPossible(() => database.transaction(save), signal, retryMilliseconds);
-  signal.throwIfAborted();
+  const saveNow = () => {
+    database.transaction(save, { behavior: 'immediate' });
+    return true;
+  };
+  const isSaved = await saveWhenPossible(saveNow, signal, retryMilliseconds);
+  if (!isSaved) saveNow();
 }
