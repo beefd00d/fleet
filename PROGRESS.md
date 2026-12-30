@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.12.0 |
+| Version | 0.13.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:37 CST |
+| Last modified | 2026-12-30 00:40 CST |
 
 ## Standing rules for everyone working on this
 
@@ -67,7 +67,7 @@ Open points:
 | Project setup, database schema, shared types, sign-in | Merged into `phase-1`. 177 unit and 24 browser tests pass, both images build and run on a workstation. Not yet tested behind a real Tailscale Serve: part of the releases work |
 | Naming, identifiers, reserved labels, locations with IP lookup, seed data | Merged, and the screens use it. 631 unit and 86 browser tests pass. Not done: the monthly refresh of the lookup file (needs the scheduler from the releases work), a warning for names that exist in DNS or on the tailnet |
 | First-run setup, dashboard, detail page, role picker, add a machine | Merged. 527 unit and 78 browser tests pass at computer and phone size, light and dark. Not built yet: retiring or deleting a machine (a draft added by mistake cannot be removed), tree view, edit table, CSV |
-| Releases, images, the update button, backups, `fleet_app` role | Merged into `phase-1`. 752 unit and 94 browser tests pass. Tested on droplets with a test registry and test key only. A second agent is trying to break sign-in and the update button on droplets, a third reviews the code. Not done: the first real release (known issue 42) |
+| Releases, images, the update button, backups, `fleet_app` role | Merged into `phase-1`, with the fixes of a code review and of a second agent who tried to break sign-in, updates and backups on droplets (no way past sign-in found; fresh install on a plain image twice, second run `changed=0`). 761 unit and 98 browser tests pass. Open: known issues 42 to 64. Not done: the first real release, the flag for a downgrade (decision 100) |
 - **Live machine (owner's request, 2026-12-29):** one extra droplet, outside the limit for test droplets, runs the latest merged state of the app for the owner to look at over the tailnet. The lead redeploys it after every merge into the phase branch, with a script outside the repository that builds the images on the workstation and loads them over SSH. It is not installed from a release.
 
 ## Next
