@@ -10,13 +10,14 @@ const endOfProgram = 'END_OF_FLEET_AUDIT';
 
 /**
  * Runs fleet-audit on the machine and saves what it finds. The program goes in through the connection, so this also works
- * before anything is installed, and always with the version that this Fleet knows.
+ * before anything is installed, and always with the version that this Fleet knows. `-IB` as in its first line: nothing in the
+ * folder of the user is loaded or written.
  */
 export async function detectMachine(context: JobContext, wayIn: WayIn) {
   const { database, settings, job, log } = context;
   const program = readFileSync(join(settings.FLEET_BOOTSTRAP_DIRECTORY, auditFile), 'utf8');
   const { output, problems } = await runAsRoot(context, wayIn, {
-    script: `python3 - <<'${endOfProgram}'\n${program}\n${endOfProgram}\n`,
+    script: `python3 -IB - <<'${endOfProgram}'\n${program}\n${endOfProgram}\n`,
     timeoutMilliseconds: auditMilliseconds,
   });
   let audit: unknown;

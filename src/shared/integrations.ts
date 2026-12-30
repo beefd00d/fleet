@@ -24,3 +24,29 @@ export type PorkbunCheck = z.infer<typeof porkbunCheckSchema>;
 
 /** `unreadable` are keys that Fleet's secret key does not open. The keys themselves never leave the server. */
 export type SavedKeysState = 'missing' | 'unreadable' | 'set';
+
+/** An OAuth client of Tailscale, which can make keys for new machines. The form allows only what its website shows. */
+export const tailscaleClientSchema = z.strictObject({
+  clientId: z
+    .string()
+    .trim()
+    .max(longestKey)
+    .regex(/^(?!tskey-)[A-Za-z0-9]+$/, 'Has only letters and digits'),
+  clientSecret: z
+    .string()
+    .trim()
+    .max(longestKey)
+    .regex(/^tskey-client-[A-Za-z0-9-]+$/, 'Starts with tskey-client- and has only letters, digits and -'),
+});
+export type TailscaleClient = z.infer<typeof tailscaleClientSchema>;
+
+export const tailscaleCheckSchema = z.object({
+  /** A hash of the ID of the client that was tested. */
+  client: z.string(),
+  checkedAt: z.iso.datetime(),
+  /** Sentences for the owner. Empty when new machines can join the tailnet. */
+  problems: z.array(z.string()),
+  /** What is not needed yet. */
+  notes: z.array(z.string()),
+});
+export type TailscaleCheck = z.infer<typeof tailscaleCheckSchema>;

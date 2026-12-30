@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.11.0 |
+| Version | 0.12.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:25 CST |
+| Last modified | 2026-12-30 02:35 CST |
 
 ## What Fleet is
 
@@ -21,12 +21,12 @@ to build. This file and `docs/` describe only what exists now.
 - Jobs: the worker sets up another machine with the roles in `bootstrap/`, started from the page of the machine and shown
   step by step. It reads the specs and addresses, and creates the names in DNS. Pulse, logs, Dokploy and closing public
   SSH are skipped steps for now.
-- Settings, with two pages: Updates (install a release, go back) and Backups (list, back up now). No page changes a schedule.
+- Settings: Updates (install a release, go back), Backups (list, back up now), Integrations (the keys of Tailscale and Porkbun). No page changes a schedule.
 - Three scheduled tasks in the worker: the nightly backup, the daily check for releases, and the daily refresh of what is
   detected: the specs and addresses of the central machine, and the reverse DNS names of all public addresses.
 - The `fleet` command on the central machine: `status`, `backup`, `restore`. The same program is the updater. See
   `docs/operations.md`.
-- Names in DNS: a client for Porkbun, its keys in Settings, and a function that creates the names of a machine. The setup
+- Names in DNS: a client for Porkbun and a function that creates the names of a machine. The setup
   of a machine calls it.
 - For a machine without SSH: server functions that make a key to join the tailnet, find the machine there and test a login.
   No page uses them yet.

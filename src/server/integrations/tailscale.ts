@@ -1,67 +1,129 @@
 import { z } from 'zod';
-import type { WorkerSettings } from '../settings';
+import type { TailscaleClient } from '../../shared';
 
-const apiAddress = 'https://api.tailscale.com/api/v2';
 const answerMilliseconds = 30_000;
 const secondsPerMinute = 60;
 /** The tag of every server that Fleet sets up. The Tailscale policy decides by it who may reach the machine. */
 export const serverTag = 'tag:server';
+/** How the admin console calls what Fleet needs. In the API they are `auth_keys` and `devices:core:read`. */
+const keysScope = '"Auth Keys: Write"';
+const devicesScope = '"Devices, Core: Read"';
+
+const badRequestStatus = 400;
+/** For a scope that the client does not have. Tested on 2026-12-30: it answers 404, and the documentation says 403. */
+const missingScopeStatuses: readonly number[] = [403, 404];
+const temporaryStatuses: readonly number[] = [408, 429];
+const firstServerErrorStatus = 500;
 
 const tokenSchema = z.object({ access_token: z.string().min(1) });
-const authKeySchema = z.object({ key: z.string().startsWith('tskey-') });
+const authKeySchema = z.object({ id: z.string().regex(/^[A-Za-z0-9]+$/), key: z.string().startsWith('tskey-') });
 
-export interface TailscaleClient {
-  clientId: string;
-  clientSecret: string;
+/** The message is a sentence for the owner, without secrets. */
+export class TailscaleError extends Error {
+  constructor(
+    message: string,
+    /** Null when there was no answer that Fleet can use. */
+    readonly status: number | null = null,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+  }
+
+  /** False when Tailscale is away or busy, which says nothing about the client. */
+  get wasRefused() {
+    return this.status !== null && this.status < firstServerErrorStatus && !temporaryStatuses.includes(this.status);
+  }
 }
 
-type ClientSettings = Pick<WorkerSettings, 'FLEET_TAILSCALE_CLIENT_ID' | 'FLEET_TAILSCALE_CLIENT_SECRET'>;
-
-export const findTailscaleClient = ({
-  FLEET_TAILSCALE_CLIENT_ID: clientId,
-  FLEET_TAILSCALE_CLIENT_SECRET: clientSecret,
-}: ClientSettings): TailscaleClient | null => (clientId && clientSecret ? { clientId, clientSecret } : null);
-
-/** Makes a key with which one server can join the tailnet once. */
-export async function createAuthKey(
-  client: TailscaleClient,
-  { validMinutes, signal }: { validMinutes: number; signal?: AbortSignal },
-): Promise<string> {
-  const { access_token: token } = await ask(
-    '/oauth/token',
-    { body: new URLSearchParams({ client_id: client.clientId, client_secret: client.clientSecret }) },
-    tokenSchema,
-    signal,
-  );
-  const create = { reusable: false, ephemeral: false, preauthorized: true, tags: [serverTag] };
-  const { key } = await ask(
-    '/tailnet/-/keys',
-    {
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        capabilities: { devices: { create } },
-        expirySeconds: validMinutes * secondsPerMinute,
-        description: 'Fleet machine setup',
-      }),
-    },
-    authKeySchema,
-    signal,
-  );
-  return key;
+interface Connection {
+  address: string;
+  client: TailscaleClient;
+  signal?: AbortSignal | undefined;
 }
 
-async function ask<Schema extends z.ZodType>(
-  path: string,
-  request: Pick<RequestInit, 'body' | 'headers'>,
-  schema: Schema,
-  signal: AbortSignal | undefined,
-): Promise<z.infer<Schema>> {
-  const response = await fetch(apiAddress + path, {
-    ...request,
+/** Asks for the rights of the client. Every function throws a `TailscaleError` when it fails. */
+export async function connectToTailscale({ address, client, signal }: Connection) {
+  const ask = async (path: string, request: RequestInit = {}): Promise<unknown> => {
+    let response: Response;
+    try {
+      response = await fetch(address + path, {
+        ...request,
+        // The secret must not follow to another address.
+        redirect: 'error',
+        signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(answerMilliseconds)]),
+      });
+      // Never the text of a refusal, because it could repeat what was sent.
+      if (response.ok) return await response.json().catch(() => null);
+    } catch (error) {
+      signal?.throwIfAborted();
+      throw new TailscaleError('Tailscale cannot be reached', null, { cause: error });
+    }
+    throw new TailscaleError(`Tailscale answered with HTTP ${response.status}`, response.status);
+  };
+
+  const { clientId, clientSecret } = client;
+  const token = await ask('/oauth/token', {
     method: 'POST',
-    signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(answerMilliseconds)]),
-  });
-  // Never the text of the answer, because it could repeat what was sent.
-  if (!response.ok) throw new Error(`Tailscale answered ${response.status} to ${path}`);
-  return schema.parse(await response.json());
+    body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret }),
+  }).catch(explain(() => 'Tailscale does not accept this client ID and secret'));
+  const headers = {
+    Authorization: `Bearer ${read(tokenSchema, token).access_token}`,
+    'Content-Type': 'application/json',
+  };
+
+  const createKey = async (isEphemeral: boolean, expirySeconds: number, description: string) => {
+    const create = { reusable: false, ephemeral: isEphemeral, preauthorized: true, tags: [serverTag] };
+    const answer = await ask('/tailnet/-/keys', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ capabilities: { devices: { create } }, expirySeconds, description }),
+    }).catch(
+      explain((status) => {
+        if (missingScopeStatuses.includes(status)) {
+          return `The client may not create keys for new machines. Give it the scope ${keysScope}`;
+        }
+        return status === badRequestStatus
+          ? `The client may not use ${serverTag}. Add this tag to the client, and to the tag owners in the policy file`
+          : undefined;
+      }),
+    );
+    return read(authKeySchema, answer);
+  };
+
+  return {
+    /** Makes a key with which one server can join the tailnet once. */
+    createServerKey: async (validMinutes: number) =>
+      (await createKey(false, validMinutes * secondsPerMinute, 'Fleet machine setup')).key,
+    /** Makes a key like that for one second and deletes it. */
+    tryServerKey: async () => {
+      const { id } = await createKey(true, 1, 'Fleet test');
+      await ask(`/tailnet/-/keys/${id}`, { method: 'DELETE', headers }).catch(
+        explain(() => 'Tailscale did not delete the key that Fleet made for this test. It expired after one second'),
+      );
+    },
+    /** Null when the client may read devices, else what is missing. */
+    findDevicesProblem: async (): Promise<string | null> => {
+      try {
+        await ask('/tailnet/-/devices', { headers });
+        return null;
+      } catch (error) {
+        if (!(error instanceof TailscaleError && missingScopeStatuses.includes(error.status ?? 0))) throw error;
+        return `The client may not read devices. Fleet will need the scope ${devicesScope} later, for monitoring`;
+      }
+    },
+  };
+}
+
+/** Puts a sentence for the owner in the place of a refusal, when `describe` knows one. */
+const explain =
+  (describe: (status: number) => string | undefined) =>
+  (error: unknown): never => {
+    if (!(error instanceof TailscaleError) || error.status === null || !error.wasRefused) throw error;
+    throw new TailscaleError(describe(error.status) ?? error.message, error.status);
+  };
+
+function read<Schema extends z.ZodType>(schema: Schema, answer: unknown): z.infer<Schema> {
+  const result = schema.safeParse(answer);
+  if (!result.success) throw new TailscaleError('Tailscale gave an answer that Fleet does not know');
+  return result.data;
 }
