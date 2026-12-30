@@ -54,6 +54,7 @@ test('the buying guide opens over the page', async ({ page }, { project }) => {
   await (isPhone(project.name) ? button.tap() : button.hover());
   await page.getByRole('button', { name: 'Read the full buying guide' }).click();
   const guide = page.getByRole('dialog', { name: 'Choosing what to buy' });
+  await expect(guide.getByText('Not tested yet')).toBeVisible();
   await expect(guide.getByRole('table')).toBeVisible();
   await expect(guide.getByText('Full virtualization (KVM).')).toBeVisible();
   await expectNoSidewaysScrolling(page);

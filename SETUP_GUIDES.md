@@ -15,7 +15,7 @@ This file is the starting content for the guides shown inside Fleet. Section 6 o
 - `[include: name]` inserts a shared block in full, so the reader never has to jump to another page. `[include: G4]` inserts that guide's steps the same way.
 - **You** marks something the owner does. **Fleet** marks something Fleet does by itself. **Check** marks something Fleet tests before the next step unlocks.
 - **Keep the owner's part as small as possible.** If Fleet can do or check something safely, it must not ask the owner to do it. Start each guide with "Your part".
-- Commands have not been run on the owner's machines. Test every guide on a real or virtual machine, then record the date and versions tested in its front matter. The app shows no notice about it.
+- Commands have not been run on the owner's machines. Test every guide on a real or virtual machine, then record the date and versions tested in its front matter. Show "Not tested yet" until then.
 
 ## Which guide do I need?
 

@@ -372,7 +372,7 @@ Fleet has full, built-in instructions for every way a machine can be added, chan
 - Expand shared blocks in place. Never send the reader to another page mid-task.
 - When a step fails, show the likely causes and fixes for that step, not only the error.
 - Show secrets, such as join keys, once. Do not store them in progress records.
-- Store guides as Markdown files in `guides/` with front matter: title, version, created, modified, last tested date and tested software versions. Show no notice about testing in the app.
+- Store guides as Markdown files in `guides/` with front matter: title, version, created, modified, last tested date and tested software versions. Show a notice when a guide has not been tested, or was tested on an older major version.
 - All guides are also readable at any time from a **Guides** page, with search.
 - Offer "Download all guides" as one Markdown file, because the lockout guide is needed most when Fleet is down.
 - Where a guide and this spec disagree, stop and ask the owner.
