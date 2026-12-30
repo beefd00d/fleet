@@ -36,9 +36,11 @@ tested_versions:
    If you can log in again, you are done.
 3. **You:** if it says that it is logged out, sign in again. This prints a link. Open it on your own computer:
    ```sh In the provider's console
-   sudo tailscale login
+   sudo tailscale up --reset --ssh --hostname=atlas --advertise-tags=tag:server
    ```
-   The machine then belongs to you, and no longer has its tag. Turn off its key expiry in Tailscale's list of machines.
+   Leave out `--advertise-tags=tag:server` for the central machine, which belongs to you and has no tag. Then turn off its key expiry again in Tailscale's list of machines. On a Proxmox node, write `--accept-dns=false` in place of `--ssh`.
+
+   When the machine is new for Tailscale, it gets another address, and `-1` behind its name. Delete the old entry in the admin console, and then give the new one its name back there.
 4. **You:** if Tailscale cannot be repaired quickly, open public SSH again. This needs no network:
    ```sh In the provider's console
    sudo fleet-restore-ssh
@@ -82,7 +84,7 @@ sudo journalctl --vacuum-size=200M
 ## Afterwards
 
 1. **You:** repair Tailscale.
-2. **You:** run the setup again, because newer rules of Fleet are gone too. For a machine that Fleet set up, open its last setup under **Jobs** and press **Run again**. If Fleet cannot log in there any more, press **Set up** on the page of the machine instead. For the central machine, run this in the folder from which you installed Fleet:
+2. **You:** run the setup again, because newer rules of Fleet are gone too. For a machine that Fleet set up, open its last setup under **Jobs** and press **Run again**. If the machine has a new address in Tailscale, this fails after 10 minutes, because Fleet looks for the old one. Then press **Set up** on the page of the machine, and log in as your own user on the public address, on port 5822, with Fleet's key. For the central machine, run this in the folder from which you installed Fleet:
    ```sh On your computer
    ./bootstrap/install.sh root@<ip>
    ```

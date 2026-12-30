@@ -22,7 +22,11 @@ const textOf = (node: Element): string =>
 /** One guide with what is known about it. Its commands can be copied and say where to run them. */
 export function GuideText({ guide, renderLink }: GuideTextProps) {
   const components: Components = {
-    h2: ({ node, children }) => <h2 id={node && headingId(textOf(node))}>{children}</h2>,
+    h2: ({ node, children }) => (
+      <h2 id={node && headingId(textOf(node))} className="mt-6 text-base">
+        {children}
+      </h2>
+    ),
     // The word after the language of a block, such as "sh On your computer".
     pre: ({ node }) => {
       const [code] = node?.children ?? [];
