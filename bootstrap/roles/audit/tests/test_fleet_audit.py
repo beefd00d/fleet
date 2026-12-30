@@ -806,6 +806,10 @@ class Firewall(unittest.TestCase):
             ("ufw-user-input -m comment --comment -i -j ACCEPT", None),
             ("ufw-user-input -m recent --set --name DEFAULT --rsource -j ACCEPT", None),
             ("ufw-user-input -p tcp -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT", None),
+            ("ufw-user-input -m conntrack --ctstate RELATED,ESTABLISHED,DNAT -j ACCEPT", None),
+            ("ufw-user-input -m conntrack --ctstate UNTRACKED -j ACCEPT", None),
+            ("ufw-user-input -m conntrack ! --ctstate INVALID -j ACCEPT", None),
+            ("ufw-user-input -p tcp -m tcp --dport 5822 -j NFQUEUE --queue-num 1", None),
         ):
             with self.subTest(rule):
                 self.assertEqual(self.find_openings(*jumps, rule), [{"rule": f"-A {rule}", "source": source, "ports": [5822]}])
@@ -820,6 +824,11 @@ class Firewall(unittest.TestCase):
         self.assertEqual(self.find_openings("mine -j ACCEPT"), [])
         self.assertEqual(self.find_openings(policy="ACCEPT", ports=[22, 5822])[0]["ports"], [22, 5822])
         self.assertEqual(audit.find_ssh_openings({}, [], [22])[0]["rule"], "-P INPUT ACCEPT")
+
+    def test_rule_without_a_target_is_not_understood(self):
+        with self.assertRaises(audit.Unknown):
+            self.find_openings("INPUT -i eth0 -p tcp")
+        self.assertEqual(self.find_openings("INPUT -i lo -p tcp", "INPUT -p udp"), [])
 
     def test_what_cannot_let_a_stranger_in_is_no_opening(self):
         self.assertEqual(self.find_openings(

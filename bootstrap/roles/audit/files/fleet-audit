@@ -1508,7 +1508,9 @@ def can_let_in(options, port):
     for name in ("--ctstate", "--state"):
         if name in options:
             states, is_not_state = options[name]
-            if ("NEW" in states.split(",")) == is_not_state:
+            words = set(states.split(","))
+            # A connection that a redirect brings here has a state of its own, DNAT, and one without tracking has UNTRACKED.
+            if ("NEW" in words) if is_not_state else words <= {"RELATED", "ESTABLISHED", "INVALID"}:
                 return False
     return True
 
@@ -1535,8 +1537,12 @@ def find_ssh_openings(policies, rules, ports):
             address, is_not_address = options.get("-s", (None, False))
             rule_source = address if address and not is_not_address else source
             # A plain jump to a chain says nothing about what is let in.
-            rule_path = path if len(words) == 4 and target != "ACCEPT" else [*path, rule]
-            if target == "ACCEPT":
+            rule_path = path if len(words) == 4 and target not in ("ACCEPT", "NFQUEUE") else [*path, rule]
+            if not target:
+                # iptables shows some rules of nft without their end.
+                raise Unknown(UNEXPECTED_OUTPUT, f"a rule without a target, which can be one that only nft can show: {hide_secrets(rule)}")
+            # A program decides about what is in a queue.
+            if target in ("ACCEPT", "NFQUEUE"):
                 add(", then ".join(rule_path), rule_source, port)
             elif target in policies and target not in BUILT_IN_CHAINS:
                 follow(target, port, rule_path, rule_source)
