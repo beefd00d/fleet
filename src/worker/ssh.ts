@@ -19,6 +19,7 @@ const privateFolderMode = 0o700;
 const privateFileMode = 0o600;
 const sshFailed = 255;
 const sshpassWrongPassword = 5;
+const refusedConnection = 'refused the connection';
 const expiredPassword = /password change required|password has expired/i;
 
 /** Waits until something accepts connections, without trying to log in. A new server may still be starting. */
@@ -28,11 +29,12 @@ export async function waitForPort({ database, log, signal }: JobContext, { id, h
   while (problem) {
     if (Date.now() + portWaitMilliseconds > until) {
       const advice =
-        problem === 'refused the connection'
+        problem === refusedConnection
           ? 'Its SSH server is not running, or uses another port'
           : 'Check the address, that the machine is on, and that no firewall of the provider blocks the port';
       markUnreachable(database, id);
-      throw new StepFailure(`Port ${port} of ${host} ${problem}. ${advice}`);
+      const reason = problem === refusedConnection ? 'connection_refused' : 'no_answer';
+      throw new StepFailure(`Port ${port} of ${host} ${problem}. ${advice}`, reason);
     }
     log(`Port ${port} of ${host} ${problem}. Fleet tries again in 30 seconds, for up to 10 minutes`);
     await wait(portWaitMilliseconds, undefined, { signal });
@@ -44,7 +46,7 @@ export async function waitForPort({ database, log, signal }: JobContext, { id, h
 async function tryPort(host: string, port: number, signal: AbortSignal): Promise<string | null> {
   const answer = await probePort(host, port, signal);
   if (answer === 'open') return null;
-  return answer === 'refused' ? 'refused the connection' : 'does not answer';
+  return answer === 'refused' ? refusedConnection : 'does not answer';
 }
 
 /** `no_route` when this machine cannot even try, such as an IPv6 address without IPv6 here. */
@@ -147,12 +149,19 @@ const passwordOptions = [
 
 export type LoginWith = { keyType: FleetKeyType } | { password: string };
 
+interface MachineCommand {
+  command: string;
+  input?: string;
+  loginWith: LoginWith;
+  timeoutMilliseconds?: number;
+}
+
 /** Runs one fixed command on the machine over a new connection. Values go in through `input`, never into the command. */
 export async function runOnMachine(
   context: JobContext,
   access: Access,
   files: SshFiles,
-  { command, input, loginWith }: { command: string; input?: string; loginWith: LoginWith },
+  { command, input, loginWith, timeoutMilliseconds = commandMilliseconds }: MachineCommand,
 ): Promise<CommandResult> {
   const isWithPassword = 'password' in loginWith;
   const parameters = [
@@ -175,12 +184,12 @@ export async function runOnMachine(
     {
       environment: commandEnvironment(context),
       signal: context.signal,
-      timeoutMilliseconds: commandMilliseconds,
+      timeoutMilliseconds,
       ...(input !== undefined && { input }),
       ...(isWithPassword && { secret: `${loginWith.password}\n` }),
     },
   );
-  if (result.hasTimedOut) throw new StepFailure(`${access.host} did not answer in time`);
+  if (result.hasTimedOut) throw new StepFailure(`${access.host} did not answer in time`, 'no_answer');
   const mustChangePassword = expiredPassword.test(result.problems);
   if (mustChangePassword || result.code === sshFailed || (isWithPassword && result.code === sshpassWrongPassword)) {
     const isRefused = result.code === sshpassWrongPassword || /Permission denied/i.test(result.problems);
@@ -215,21 +224,28 @@ export function explainLoginFailure(
     return new StepFailure(
       `The fingerprint of ${host} is not the one that you confirmed, so Fleet stopped before the login. If the ` +
         'machine was installed again, read its fingerprint again. If not, somebody may be between Fleet and the machine',
+      'host_key_changed',
     );
   }
   if (expiredPassword.test(problems)) {
     save('refused');
     return new StepFailure(
       `${host} wants a new password for ${username} at the first login. Log in once yourself, choose one, and enter it here`,
+      'password_expired',
     );
   }
   if (isWithPassword && isRefused) {
     save('refused');
     recordRefusedLogin(database, access);
+    if (/Permission denied \((?!.*password)/.test(problems)) {
+      return new StepFailure(
+        `${host} does not accept passwords for ${username}. Add Fleet's public key to the machine and log in with that`,
+        'password_not_accepted',
+      );
+    }
     return new StepFailure(
-      /Permission denied \((?!.*password)/.test(problems)
-        ? `${host} does not accept passwords for ${username}. Add Fleet's public key to the machine and log in with that`
-        : `${host} refused the password for ${username}. Check the user name and the password`,
+      `${host} refused the password for ${username}. Check the user name and the password`,
+      'password_refused',
     );
   }
   if (isRefused || /Too many authentication failures/i.test(problems)) {
@@ -237,8 +253,12 @@ export function explainLoginFailure(
     recordRefusedLogin(database, access);
     return new StepFailure(
       `${host} refused Fleet's key for ${username}. Check the user name, and that Fleet's public key is on the machine`,
+      'key_refused',
     );
   }
   markUnreachable(database, access.id);
-  return new StepFailure(`Fleet could not connect to port ${port} of ${host}: ${problems.split('\n').at(-1) ?? ''}`);
+  return new StepFailure(
+    `Fleet could not connect to port ${port} of ${host}: ${problems.split('\n').at(-1) ?? ''}`,
+    'no_answer',
+  );
 }

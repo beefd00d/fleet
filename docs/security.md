@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.13.0 |
+| Version | 0.14.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:12 CST |
+| Last modified | 2026-12-30 02:25 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -119,8 +119,6 @@ The keys of Porkbun are entered in the app and saved in `integrations/porkbun` i
 
 - **Locked with `FLEET_SECRET_KEY`** (AES-256-GCM), which is outside that folder. So neither the folder nor a copy of it is enough.
   Backups of Fleet hold only the database, which never has the keys.
-- **The installer does not set `FLEET_SECRET_KEY` on a machine yet**, and passes `FLEET_BASE_DOMAIN` only to `web`. Until it does, the
-  page refuses to save keys there and says why.
 - Someone who took over the app has both and can read them. Limit the key at Porkbun to DNS, to the domains of
   Fleet and to the address of the machine. The page shows that address.
 - **They go to the server once and never come back.** The page knows only: not set, set, or cannot be opened.
@@ -249,6 +247,15 @@ With its key, Fleet can become root on every machine that it set up. **Whoever h
 
 ### The Tailscale client
 
-`FLEET_TAILSCALE_CLIENT_ID` and `_SECRET` go only to `worker`. They need the scope `auth_keys` and `tag:server`, and nothing
+`FLEET_TAILSCALE_CLIENT_ID` and `_SECRET` go to `worker` and to `web`. They need the scope `auth_keys` and `tag:server`, and nothing
 else. Whoever has them can add machines with that tag to the tailnet. Fleet makes a key for each machine that works once
 and for 15 minutes.
+
+`web` has them for the command with which the owner joins a machine by hand. That key works once, for an hour, and is in one
+answer to the signed-in owner. Fleet does not save or log it. `web` gains nothing that it could not reach before: with
+`FLEET_SECRET_KEY` and the data folder it could open the SSH keys already. The other way, a job that hands the key back, would
+have to store it.
+
+**A machine is found on the tailnet by its name,** through the resolver of the central machine, so the client needs no right to list
+devices. A name proves nothing: the owner still confirms the fingerprint, and Fleet never takes over an address that it knows
+from another machine.

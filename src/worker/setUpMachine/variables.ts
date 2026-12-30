@@ -1,11 +1,9 @@
 import { asc, eq } from 'drizzle-orm';
 import { location, machine, machineRole, role } from '../../server/database/schema';
+import { serverTag } from '../../server/integrations/tailscale';
 import { readFleetPublicKeys } from '../../server/ssh/fleetKeys';
 import type { Variables } from '../ansible';
 import { StepFailure, type JobContext } from '../jobContext';
-
-/** The tag of every server that Fleet sets up. The Tailscale policy decides by it who may reach the machine. */
-export const serverTag = 'tag:server';
 
 /** What the roles are told about the machine. Without secrets. */
 export function readVariables({ database, settings, job }: JobContext): Variables {

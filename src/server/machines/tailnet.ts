@@ -1,0 +1,173 @@
+import { and, eq, inArray, notInArray } from 'drizzle-orm';
+import type { ChangeResult, JoinKey, TailnetMachine } from '../../shared';
+import type { Database, Reader, Transaction } from '../database/connection';
+import { machine, machineAddress } from '../database/schema';
+import { recordEvent } from '../events/events';
+import { createAuthKey, findTailscaleClient } from '../integrations/tailscale';
+import type { TailnetLookup } from '../integrations/tailnetNames';
+import { describeError, writeLog } from '../log';
+import type { WebSettings } from '../settings';
+import { findSetupProblem } from '../ssh/access';
+import { describeAddress } from './addressScope';
+
+/** The owner has to open a console and log in there first. */
+const joinKeyMinutes = 60;
+/** Tailscale adds `-1` and so on to the name of a machine while an older one still has it. */
+const nameEndings = ['', '-1', '-2', '-3'];
+
+const isTailnetAddressOf = (machineId: string) =>
+  and(eq(machineAddress.machineId, machineId), eq(machineAddress.scope, 'tailnet'));
+
+/** The name and the addresses that the machine has now. It has other ones after it was installed again. */
+export function saveTailnetMembership(
+  transaction: Transaction,
+  machineId: string,
+  { tailnetName, addresses: found }: { tailnetName: string | null; addresses: string[] },
+) {
+  const target = transaction.select().from(machine).where(eq(machine.id, machineId)).get();
+  if (!target) return;
+  // The moment of the last change stays, because a form that the owner has open would otherwise be refused.
+  transaction.update(machine).set({ tailnetName, updatedAt: target.updatedAt }).where(eq(machine.id, machineId)).run();
+  const addresses = found.map(describeAddress).filter(({ scope }) => scope === 'tailnet');
+  transaction
+    .update(machineAddress)
+    .set({ status: 'missing', isPrimary: false })
+    .where(
+      and(
+        isTailnetAddressOf(machineId),
+        notInArray(
+          machineAddress.address,
+          addresses.map(({ address }) => address),
+        ),
+      ),
+    )
+    .run();
+  const seenAt = new Date();
+  const isSeen = { status: 'active', isPrimary: true, lastSeenAt: seenAt } as const;
+  for (const { address, family } of addresses) {
+    transaction
+      .insert(machineAddress)
+      .values({ machineId, address, family, scope: 'tailnet', source: 'detected', firstSeenAt: seenAt, ...isSeen })
+      .onConflictDoUpdate({ target: [machineAddress.machineId, machineAddress.address], set: isSeen })
+      .run();
+  }
+}
+
+/** Makes the key for a machine that the owner joins by hand. The answer is the only place where it is. */
+export async function createJoinKey(
+  database: Reader,
+  machineId: string,
+  settings: WebSettings,
+): Promise<ChangeResult<JoinKey>> {
+  const problem = findSetupProblem(database, machineId, settings);
+  if (problem) return { ok: false, problem };
+  const client = findTailscaleClient(settings);
+  if (!client) {
+    return { ok: false, problem: 'Tailscale is not connected to Fleet yet. Run install.sh again with its client' };
+  }
+  try {
+    return {
+      ok: true,
+      authKey: await createAuthKey(client, { validMinutes: joinKeyMinutes }),
+      validMinutes: joinKeyMinutes,
+    };
+  } catch (error) {
+    writeLog('warning', 'Tailscale gave no key for a machine', { error: describeError(error) });
+    return { ok: false, problem: `Fleet got no key from Tailscale. ${describeError(error)}` };
+  }
+}
+
+interface Search {
+  machineId: string;
+  actor: string;
+  lookUp: TailnetLookup;
+}
+
+/** Finds a machine that has joined the tailnet by its name in Fleet, and saves its Tailscale addresses. */
+export async function findOnTailnet(
+  database: Database,
+  { machineId, actor, lookUp }: Search,
+): Promise<ChangeResult<TailnetMachine>> {
+  const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
+  if (!target?.name || target.isCentral) return { ok: false, problem: 'This machine has no name, or no longer exists' };
+  const central = database.select().from(machine).where(eq(machine.isCentral, true)).get();
+  // The full name of the central machine ends with the name of the tailnet.
+  const [, ...tailnet] = central?.tailnetName?.split('.') ?? [];
+  if (tailnet.length === 0) {
+    return { ok: false, problem: 'Fleet does not know the name of your tailnet yet. Enter the Tailscale address' };
+  }
+
+  let found: { tailnetName: string; addresses: string[] }[];
+  try {
+    found = await Promise.all(
+      nameEndings.map(async (ending) => {
+        const tailnetName = [`${target.name}${ending}`, ...tailnet].join('.');
+        const answer = (await lookUp(tailnetName)).map(describeAddress);
+        return {
+          tailnetName,
+          addresses: answer.filter(({ scope }) => scope === 'tailnet').map(({ address }) => address),
+        };
+      }),
+    );
+  } catch (error) {
+    writeLog('warning', 'The names on the tailnet could not be looked up', { error: describeError(error) });
+    return { ok: false, problem: 'Tailscale does not answer on the central machine. Enter the Tailscale address' };
+  }
+
+  return database.transaction(
+    (transaction): ChangeResult<TailnetMachine> => {
+      const owners = new Map(
+        transaction
+          .select({ address: machineAddress.address, machineId: machineAddress.machineId })
+          .from(machineAddress)
+          .where(
+            and(
+              inArray(
+                machineAddress.address,
+                found.flatMap(({ addresses }) => addresses),
+              ),
+              eq(machineAddress.status, 'active'),
+            ),
+          )
+          .all()
+          .map((row) => [row.address, row.machineId]),
+      );
+      const isFree = (address: string) => !owners.has(address);
+      const candidates = found.filter(
+        ({ addresses }) =>
+          addresses.length > 0 && addresses.every((address) => isFree(address) || owners.get(address) === machineId),
+      );
+      // After it was installed again, the machine from before can still be there under the same name.
+      const added = candidates.filter(({ addresses }) => addresses.some(isFree));
+      const [joined, ...others] = added.length > 0 ? added : candidates;
+      if (!joined) {
+        return { ok: false, problem: `No machine called ${target.name} is on the tailnet yet. Try again in a moment` };
+      }
+      if (others.length > 0) {
+        const names = [joined, ...others].map(({ tailnetName }) => tailnetName).join(' and ');
+        return {
+          ok: false,
+          problem: `More than one machine could be this one: ${names}. Remove the old one in Tailscale, or enter the address`,
+        };
+      }
+      saveTailnetMembership(transaction, machineId, joined);
+      if (added.length > 0) {
+        recordEvent(transaction, {
+          machineId,
+          type: 'address_added',
+          message: `Found on the tailnet as ${joined.tailnetName}: ${joined.addresses.join(' and ')}`,
+          actor,
+        });
+      }
+      const [first] = transaction
+        .select({ addressId: machineAddress.id, address: machineAddress.address })
+        .from(machineAddress)
+        .where(and(isTailnetAddressOf(machineId), inArray(machineAddress.address, joined.addresses)))
+        .orderBy(machineAddress.family)
+        .all();
+      if (!first) throw new Error('The addresses were not saved');
+      return { ok: true, tailnetName: joined.tailnetName, ...first };
+    },
+    { behavior: 'immediate' },
+  );
+}

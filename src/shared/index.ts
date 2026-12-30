@@ -12,3 +12,4 @@ export * from './addresses';
 export * from './specs';
 export * from './integrations';
 export * from './jobs';
+export * from './setupPlan';

@@ -12,7 +12,7 @@ import { forgetLockdownState, saveLockdownState, type LockdownState } from '../.
 import { findLockdownProblem, findTailnetAccess } from '../../server/ssh/publicSsh';
 import { defaultSshPort } from '../../shared';
 import { runPlaybook } from '../ansible';
-import { skipped, StepFailure, succeeded, type JobContext, type Step } from '../jobContext';
+import { StepFailure, succeeded, type JobContext, type Step } from '../jobContext';
 import { cancelledNote } from '../runJob';
 import { readFromMachine, type WayIn } from '../setUpMachine/login';
 import { proveTailnetLogin } from '../setUpMachine/tailnet';
@@ -29,22 +29,15 @@ const longestUndoMinutes = 15;
 const watchMilliseconds = (longestUndoMinutes + undoMinutes) * 60_000;
 const lookAgainMilliseconds = 15_000;
 const secondsPerMinute = 60;
+const noTailnetLogin = 'Fleet has no login over Tailscale on this machine';
 
-/** The step of a setup. Skipped where public SSH has to stay, because that is no failure of the setup. */
+/** The step of a setup. `findStepSkip` leaves it out where public SSH has to stay. */
 export const lockDownNewMachine: Step = async (context) => {
   const { database, job, settings } = context;
-  const target = readTarget(context);
-  if (target.hosting === 'home') {
-    return skipped(
-      'Off for a machine at home: the router blocks the internet, and SSH at home is a way back in. You can close it on the page of the machine',
-    );
-  }
   const access = findTailnetAccess(database, job.machineId ?? '', settings.FLEET_ADMIN_USER);
-  if (!access) {
-    return skipped('The machine is not on the tailnet, so public SSH stays open. It is the only way in');
-  }
+  if (!access) throw new StepFailure(noTailnetLogin);
   // A machine that was active before may have work on it, and only the owner can allow a restart then.
-  await closePublicSsh(context, access, { mayRestart: target.lifecycle === 'bootstrapping' });
+  await closePublicSsh(context, access, { mayRestart: readTarget(context).lifecycle === 'bootstrapping' });
   return succeeded;
 };
 
@@ -54,7 +47,7 @@ export const lockDownMachine: Step = async (context) => {
   const machineId = job.machineId ?? '';
   const problem = findLockdownProblem(database, machineId, settings);
   const access = findTailnetAccess(database, machineId, settings.FLEET_ADMIN_USER);
-  if (problem || !access) throw new StepFailure(problem ?? 'Fleet has no login over Tailscale on this machine');
+  if (problem || !access) throw new StepFailure(problem ?? noTailnetLogin);
   const { mayRestart = false } = jobParametersSchema.parse(job.parameters);
   await closePublicSsh(context, access, { mayRestart });
   return succeeded;

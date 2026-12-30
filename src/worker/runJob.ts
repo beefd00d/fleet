@@ -6,10 +6,12 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Database } from '../server/database/connection';
 import { job as jobTable, jobStep } from '../server/database/schema';
 import { endInterruptedJob, interruptedNote, type Job } from '../server/jobs/claimJob';
+import { saveJobParameters } from '../server/jobs/jobParameters';
 import { describeError, writeLog } from '../server/log';
 import { hideSecrets } from '../server/secrets/hideSecrets';
 import { eraseQueuedLogin } from '../server/secrets/queuedLogins';
 import type { WorkerSettings } from '../server/settings';
+import type { FailureReason } from '../shared';
 import { StepFailure, type JobContext, type Step } from './jobContext';
 import type { JobDefinition } from './jobDefinitions';
 import { StepLog } from './stepLog';
@@ -102,6 +104,7 @@ async function runStep(
     .run();
   const log = new StepLog(database, row.id, secrets);
   let result: Pick<StepRow, 'status' | 'error'>;
+  let failureReason: FailureReason | undefined;
   try {
     // A line between the output of the last try and this one.
     if (row.output) log.write(`--- Run again on ${new Date().toISOString()}`);
@@ -119,19 +122,26 @@ async function runStep(
         status: 'failed',
         error: error instanceof StepFailure ? reason : `Something unexpected failed: ${reason}`,
       };
+      if (error instanceof StepFailure) failureReason = error.reason;
       writeLog('error', 'A step of a job failed', { jobId: job.id, step: row.key, error: reason });
     }
     log.write(result.error ?? '');
   } finally {
     log.close();
   }
-  await saveUntilItWorks(stopping, () => {
-    database
-      .update(jobStep)
-      .set({ ...result, finishedAt: new Date() })
-      .where(eq(jobStep.id, row.id))
-      .run();
-  });
+  await saveUntilItWorks(stopping, () =>
+    database.transaction(
+      (transaction) => {
+        transaction
+          .update(jobStep)
+          .set({ ...result, finishedAt: new Date() })
+          .where(eq(jobStep.id, row.id))
+          .run();
+        if (failureReason) saveJobParameters(transaction, job.id, { failureReason });
+      },
+      { behavior: 'immediate' },
+    ),
+  );
   return result.status !== 'failed';
 }
 

@@ -1,0 +1,73 @@
+import { eq } from 'drizzle-orm';
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { Database } from '../../src/server/database/connection';
+import { machine, machineAddress } from '../../src/server/database/schema';
+import { readSetupPlan, type PlanSettings } from '../../src/server/jobs/setupPlan';
+import { parseWorkerSettings } from '../../src/server/settings';
+import { jobStepKeys } from '../../src/shared';
+import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
+
+let database: Database;
+let settings: PlanSettings;
+let machineId: string;
+beforeEach(async () => {
+  database = await createDatabase();
+  settings = parseWorkerSettings({
+    FLEET_DATA_DIRECTORY: createTemporaryDirectory(),
+    FLEET_BASE_DOMAIN: 'example.dev',
+    FLEET_ADMIN_USER: 'alex',
+  });
+  machineId = prepareMachines(database).addMachine({
+    name: 'atlas',
+    identifier: 'app01.nyc',
+    sequence: 1,
+    lifecycle: 'draft',
+  }).id;
+});
+
+const readStep = (key: string) => readSetupPlan(database, machineId, settings)?.steps.find((step) => step.key === key);
+
+// That the job skips the same steps for the same reasons is tested in `setUpMachine.test.ts`.
+describe('readSetupPlan', () => {
+  it('lists every step in order, and nothing for an unknown machine', () => {
+    const plan = readSetupPlan(database, machineId, settings);
+    expect(plan?.steps.map(({ key }) => key)).toEqual(jobStepKeys.set_up_machine);
+    expect(plan?.steps.every(({ effect }) => effect.length > 0)).toBe(true);
+    expect(readSetupPlan(database, crypto.randomUUID(), settings)).toBeNull();
+  });
+
+  it('names what the machine gets', () => {
+    expect(readStep('users')?.effect).toContain('alex');
+    expect(readStep('firewall')?.effect).toContain('80 and 443');
+    expect(readStep('dns')?.effect).toContain('app01.nyc.example.dev');
+    expect(readStep('dns')?.effect).toContain('the public address that Fleet finds');
+  });
+
+  it('gives a machine at home no public name and no web ports', () => {
+    database.update(machine).set({ hosting: 'home' }).where(eq(machine.id, machineId)).run();
+    expect(readStep('dns')?.skipped).toContain('at home');
+    expect(readStep('lockdown')?.skipped).toContain('at home');
+    expect(readStep('firewall')?.effect).not.toContain('443');
+  });
+
+  it('needs no Tailscale client for a machine that has joined already', () => {
+    expect(readStep('tailscale')?.skipped).toContain('not connected');
+    expect(readStep('verify_tailnet')?.skipped).toContain('not on the tailnet');
+    expect(readStep('lockdown')?.skipped).toContain('the only way in');
+    database
+      .insert(machineAddress)
+      .values({
+        machineId,
+        address: '100.64.0.9',
+        family: 'ipv4',
+        scope: 'tailnet',
+        source: 'entered',
+        firstSeenAt: new Date(),
+      })
+      .run();
+    expect(readStep('tailscale')?.skipped).toBeNull();
+    expect(readStep('verify_tailnet')?.skipped).toBeNull();
+    expect(readStep('lockdown')?.skipped).toBeNull();
+    expect(readSetupPlan(database, machineId, settings)?.permanent.join()).toContain('public SSH is closed');
+  });
+});

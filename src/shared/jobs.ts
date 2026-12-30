@@ -1,15 +1,22 @@
 import { z } from 'zod';
 import { idSchema } from './formats';
-import { fleetKeyTypeSchema, type SshAccessStatus, type SshMethod } from './values';
+import { fleetKeyTypeSchema, type AddressFamily, type SshAccessStatus, type SshMethod } from './values';
 
 // The contract between the pages, the server functions and the worker. See "Jobs" in `docs/architecture.md`.
 
-export const jobTypes = ['read_host_key', 'set_up_machine', 'lock_down_machine', 'turn_off_first_login'] as const;
+export const jobTypes = [
+  'read_host_key',
+  'test_login',
+  'set_up_machine',
+  'lock_down_machine',
+  'turn_off_first_login',
+] as const;
 export const jobTypeSchema = z.enum(jobTypes);
 export type JobType = z.infer<typeof jobTypeSchema>;
 
 export const jobTitles: Readonly<Record<JobType, string>> = {
   read_host_key: 'Read the fingerprint',
+  test_login: 'Test the login',
   set_up_machine: 'Set up the machine',
   lock_down_machine: 'Close public SSH',
   turn_off_first_login: 'Turn off the first login',
@@ -18,6 +25,7 @@ export const jobTitles: Readonly<Record<JobType, string>> = {
 /** The steps of each job, in the order in which they run. */
 export const jobStepKeys = {
   read_host_key: ['read_host_key'],
+  test_login: ['test_login'],
   set_up_machine: [
     'preflight',
     'dns',
@@ -41,6 +49,7 @@ export type JobStepKey<Type extends JobType = JobType> = (typeof jobStepKeys)[Ty
 
 export const jobStepTitles: Readonly<Record<JobStepKey, string>> = {
   read_host_key: 'Read the fingerprint',
+  test_login: 'Log in and check the machine',
   preflight: 'Connect and check the machine',
   dns: 'Create the names in DNS',
   base: 'Update the system and install the basics',
@@ -67,6 +76,29 @@ export type JobState = (typeof jobStates)[number];
 
 export const jobStepStates = ['pending', 'running', 'succeeded', 'skipped', 'failed', 'interrupted'] as const;
 export type JobStepState = (typeof jobStepStates)[number];
+
+/**
+ * Why a login or the check of the machine failed, for a page that gives advice. The note of the step says the same as a
+ * sentence.
+ */
+export const failureReasons = [
+  'no_answer',
+  'connection_refused',
+  'host_key_changed',
+  'password_refused',
+  /** The SSH server takes no passwords from this user. */
+  'password_not_accepted',
+  /** The machine wants a new password at the first login. */
+  'password_expired',
+  'key_refused',
+  'sudo_missing',
+  'sudo_password_needed',
+  'sudo_password_refused',
+  /** The login works, but Fleet cannot set up this system. */
+  'machine_not_supported',
+] as const;
+export const failureReasonSchema = z.enum(failureReasons);
+export type FailureReason = z.infer<typeof failureReasonSchema>;
 
 /** How a step ended. The note is a sentence for the owner. A step that fails throws a `StepFailure` instead. */
 export type StepResult = { status: 'succeeded' } | { status: 'skipped'; note: string };
@@ -129,6 +161,7 @@ export const refusedLoginMinutes = 30;
 export const startHostKeyReadingSchema = z.strictObject({ machineId: idSchema, connection: connectionSchema });
 export type HostKeyReading = z.infer<typeof startHostKeyReadingSchema>;
 
+/** Also for `startLoginTest`, which takes the same and changes nothing on the machine. */
 export const startSetupSchema = z.strictObject({
   machineId: idSchema,
   connection: connectionSchema,
@@ -190,6 +223,8 @@ export interface JobPage extends JobSummary {
   canRunAgain: boolean;
   /** Whether running it again must send a login, because Fleet cannot log in by itself yet. */
   needsLogin: boolean;
+  /** Null when the job did not fail, or failed for a reason that has no code. */
+  failureReason: FailureReason | null;
   /** Refused logins to this machine in the last `refusedLoginMinutes`. */
   refusedLogins: number;
 }
@@ -212,6 +247,8 @@ export interface MachineAccess {
   refusedLogins: number;
   /** For the owner to add to the machine or to upload to a provider. Null until the worker has made them. */
   publicKeys: { ed25519: string; rsa4096: string } | null;
+  /** From where Fleet logs in over the internet, for the command that ends a ban. Null for a family that is not known. */
+  fleetAddresses: Record<AddressFamily, string | null>;
   ways: {
     host: string;
     port: number;

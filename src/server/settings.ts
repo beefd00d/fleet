@@ -88,6 +88,9 @@ const sharedSettings = {
     .optional(),
   FLEET_ADMIN_SSH_KEYS: publicKeysSchema.default([]),
   FLEET_TIMEZONE: timezoneSchema.default(defaultTimezone),
+  // Without this OAuth client, new machines cannot join the tailnet by themselves.
+  FLEET_TAILSCALE_CLIENT_ID: z.string().min(1).optional(),
+  FLEET_TAILSCALE_CLIENT_SECRET: z.string().min(1).optional(),
 };
 
 export const workerSettingsSchema = z.object({
@@ -96,9 +99,6 @@ export const workerSettingsSchema = z.object({
   FLEET_LOCATION_DATABASE_ADDRESS: z.url({ protocol: /^https?$/ }).optional(),
   /** The roles that set up a machine. In the image it is a copy of `bootstrap/`. */
   FLEET_BOOTSTRAP_DIRECTORY: z.string().min(1).default('bootstrap'),
-  // Without this OAuth client, new machines cannot join the tailnet by themselves.
-  FLEET_TAILSCALE_CLIENT_ID: z.string().min(1).optional(),
-  FLEET_TAILSCALE_CLIENT_SECRET: z.string().min(1).optional(),
 });
 
 export const webSettingsSchema = z

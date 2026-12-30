@@ -5,22 +5,25 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import { event, fleetKey, jobStep, machine, machineAddress, sshAccess } from '../../src/server/database/schema';
-import { runJobAgain, startHostKeyReading, startSetup } from '../../src/server/jobs/changeJobs';
+import { savePorkbunKeys } from '../../src/server/integrations/porkbunAccess';
+import { runJobAgain, startHostKeyReading, startLoginTest, startSetup } from '../../src/server/jobs/changeJobs';
 import { claimJob } from '../../src/server/jobs/claimJob';
 import { readJob } from '../../src/server/jobs/readJobs';
+import { readSetupPlan } from '../../src/server/jobs/setupPlan';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import { readMachineAccess } from '../../src/server/ssh/access';
 import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
 import type { Login } from '../../src/shared';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
 import { runJob } from '../../src/worker/runJob';
+import { exampleKeys, startFakePorkbun } from '../fakePorkbun';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
 const actor = 'owner@example.dev';
 const adminUser = 'alex';
 const password = 'correct horse';
 const authKey = 'tskey-auth-kExample1CNTRL-abcdefgh';
-const passwordLogin: Login = { method: 'password', password, sudoPassword: null };
+const passwordLogin: Extract<Login, { method: 'password' }> = { method: 'password', password, sudoPassword: null };
 
 /** Programs that stand in for the real ones. They keep what they were given in the folder they are in. */
 const programs = {
@@ -34,7 +37,8 @@ if [ -e "$here/slow-$command" ]; then sleep 30; fi
 for argument; do if [ -e "$here/closed-$argument" ]; then echo 'Permission denied (publickey).' >&2; exit 255; fi; done
 case "$command" in
   *authorized_keys*) cat > "$here/added-key" ;;
-  *'sudo -S'*) printf 'sudo=works\\nsystem=debian-13\\nprocessor=x86_64\\nsystemd=runs\\nmemory=3900\\ndisk=70\\n'
+  *'sudo -S'*) if grep -q END_OF_FLEET_AUDIT; then echo 'Welcome to this machine'; cat "$here/audit.json"; exit; fi
+    printf 'sudo=works\\nsystem=debian-13\\nprocessor=x86_64\\nsystemd=runs\\nmemory=3900\\ndisk=70\\n'
     if [ -e "$here/occupied" ]; then echo "used=port 80 is in use"; fi ;;
   *'fleet-rollback status'*) echo "{\\"armed\\":$(if [ -e "$here/armed" ]; then echo true; else echo false; fi),\\"seconds_left\\":null,\\"last_run\\":null}"
     if [ -e "$here/mark" ]; then cat "$here/mark"; fi ;;
@@ -72,6 +76,7 @@ beforeEach(async () => {
     writeFileSync(join(fakes, name), `#!/bin/sh\nhere=$(dirname "$0")\n${script}\n`);
     chmodSync(join(fakes, name), 0o700);
   }
+  writeFileSync(join(fakes, 'audit.json'), '{"schema_version":1,"sections":{}}');
   const directory = createTemporaryDirectory();
   settings = parseWorkerSettings({
     FLEET_DATA_DIRECTORY: directory,
@@ -86,8 +91,11 @@ beforeEach(async () => {
   mkdirSync(join(directory, 'keys'), { mode: 0o700 });
   await makeMissingFleetKeys(database, settings);
   vi.stubEnv('PATH', `${fakes}:${process.env.PATH ?? ''}`);
-  vi.stubGlobal('fetch', (url: string) =>
-    Promise.resolve(Response.json(url.endsWith('/oauth/token') ? { access_token: 'token' } : { key: authKey })),
+  const { fetch: realFetch } = globalThis;
+  vi.stubGlobal('fetch', (url: string, request?: RequestInit) =>
+    url.startsWith('https://api.tailscale.com/')
+      ? Promise.resolve(Response.json(url.endsWith('/oauth/token') ? { access_token: 'token' } : { key: authKey }))
+      : realFetch(url, request),
   );
 
   const server = createServer((socket) => socket.destroy());
@@ -123,11 +131,15 @@ const runNext = (stopping = new AbortController().signal) => {
 };
 const options = () => ({ actor, settings });
 
-async function start(login: Login) {
+async function readFingerprint() {
   expect(startHostKeyReading(database, { machineId, connection }, options())).toMatchObject({ ok: true });
   await runNext();
   const fingerprint = readMachineAccess(database, machineId, settings)?.ways[0]?.fingerprint ?? '';
   expect(fingerprint).toMatch(/^SHA256:/);
+  return fingerprint;
+}
+async function start(login: Login) {
+  const fingerprint = await readFingerprint();
   return startSetup(database, { machineId, connection, fingerprint, login, tryAnyway: false }, options());
 }
 async function setUp(login: Login) {
@@ -339,6 +351,117 @@ describe('setting up a machine', () => {
     await makeMissingFleetKeys(database, settings);
     expect(readMachineAccess(database, machineId, settings)?.publicKeys?.ed25519).toBe(before?.publicKey);
     expect(database.select().from(fleetKey).all()).toHaveLength(3);
+  });
+
+  it('fills in specs, addresses, the tailnet name and the names in DNS with nothing typed', async () => {
+    const porkbun = await startFakePorkbun();
+    onTestFinished(() => porkbun.stop());
+    settings = { ...settings, FLEET_PORKBUN_ADDRESS: porkbun.address };
+    await savePorkbunKeys(database, settings, exampleKeys, actor);
+    database.update(machineAddress).set({ isPrimary: false }).run();
+    const known = (value: unknown) => ({ status: 'known', value });
+    const audit = JSON.parse(readFileSync('tests/recorded/fleetAudit/debian-13.json', 'utf8')) as {
+      sections: { network: Record<string, unknown>; tailscale?: unknown };
+    };
+    const inAudit = (address: string, scope: string) => ({
+      address,
+      scope,
+      family: 'ipv4',
+      interface: 'eth0',
+      prefix_length: 24,
+    });
+    audit.sections.network.addresses = known([inAudit('192.0.2.10', 'public'), inAudit('100.64.0.9', 'tailnet')]);
+    audit.sections.network.outgoing = known({ ipv4: '192.0.2.10', ipv6: null });
+    audit.sections.tailscale = { name: known({ full_name: 'atlas.example.ts.net' }) };
+    writeFileSync(join(fakes, 'audit.json'), JSON.stringify(audit));
+
+    const id = await setUp(passwordLogin);
+    expect(stateOf(id)).toMatchObject({ dns: { state: 'succeeded' }, facts: { state: 'succeeded' } });
+    expect(database.select().from(machine).get()).toMatchObject({
+      specsSource: 'detected',
+      tailnetName: 'atlas.example.ts.net',
+      os: expect.stringContaining('Debian') as string,
+    });
+    const active = database.select().from(machineAddress).where(eq(machineAddress.status, 'active')).all();
+    expect(Object.fromEntries(active.map(({ address, isPrimary }) => [address, isPrimary]))).toEqual({
+      '100.64.0.9': true,
+      '192.0.2.10': true,
+    });
+    expect(porkbun.records).toMatchObject([{ type: 'A', name: 'atlas.example.dev', content: '192.0.2.10' }]);
+  });
+
+  it('stops with the problem when a name in DNS belongs to something else', async () => {
+    const porkbun = await startFakePorkbun();
+    onTestFinished(() => porkbun.stop());
+    settings = { ...settings, FLEET_PORKBUN_ADDRESS: porkbun.address };
+    await savePorkbunKeys(database, settings, exampleKeys, actor);
+    porkbun.records.push({ id: '1', type: 'A', name: 'atlas.example.dev', content: '192.0.2.99', ttl: '600' });
+    const id = await setUp(passwordLogin);
+    expect(stateOf(id).dns).toMatchObject({ state: 'failed', note: expect.stringContaining('192.0.2.99') as string });
+    expect(porkbun.records).toHaveLength(1);
+  });
+
+  it('goes on when the first look at the machine fails, and fails when the last one does', async () => {
+    writeFileSync(join(fakes, 'audit.json'), 'python3: not found');
+    const id = await setUp(passwordLogin);
+    expect(stateOf(id)).toMatchObject({ preflight: { state: 'succeeded' }, facts: { state: 'failed' } });
+    expect(stateOf(id).facts?.note).toContain('fleet-audit gave no answer');
+  });
+
+  it.each([true, false])('skips exactly what the plan says, with a Tailscale client: %s', async (hasClient) => {
+    if (!hasClient) settings = { ...settings, FLEET_TAILSCALE_CLIENT_ID: undefined };
+    const plan = readSetupPlan(database, machineId, settings);
+    const planned = plan?.steps.map(({ key, skipped }) => [key, skipped]);
+    const id = await setUp(passwordLogin);
+    expect(read(id)?.steps.map(({ key, state, note }) => [key, state === 'skipped' ? note : null])).toEqual(planned);
+  });
+
+  describe('the test of a login', () => {
+    async function test(login: Login) {
+      const fingerprint = await readFingerprint();
+      const input = { machineId, connection, fingerprint, login, tryAnyway: true };
+      const result = startLoginTest(database, input, options());
+      if (!result.ok) throw new Error(result.problem);
+      await runNext();
+      return result.jobId;
+    }
+    const access = () => database.select().from(sshAccess).get();
+
+    it('changes nothing on the machine and leaves the setup possible', async () => {
+      const id = await test(passwordLogin);
+      expect(read(id)).toMatchObject({ state: 'succeeded', failureReason: null, needsLogin: true });
+      expect(existsSync(join(fakes, 'added-key'))).toBe(false);
+      expect(existsSync(join(fakes, 'tags'))).toBe(false);
+      expect(lifecycle()).toBe('draft');
+      expect(readdirSync(join(settings.FLEET_DATA_DIRECTORY, 'queued-logins'))).toEqual([]);
+      expect(read(await setUp(passwordLogin))?.state).toBe('succeeded');
+    });
+
+    it('gives a reason for a refused password, and forgets it when it runs again', async () => {
+      const id = await test({ ...passwordLogin, password: 'wrong' });
+      expect(read(id)).toMatchObject({ state: 'failed', failureReason: 'password_refused', refusedLogins: 1 });
+      expect(access()?.status).toBe('refused');
+      runJobAgain(database, { jobId: id, login: passwordLogin, tryAnyway: false }, options());
+      expect(read(id)?.failureReason).toBeNull();
+      await runNext();
+      expect(read(id)).toMatchObject({ state: 'succeeded', failureReason: null });
+    });
+
+    it('gives a reason for a machine that is in use, and for a refused key', async () => {
+      const keyLogin: Login = { method: 'fleet_key', keyType: 'rsa4096', sudoPassword: null };
+      writeFileSync(join(fakes, 'occupied'), '');
+      expect(read(await test(keyLogin))?.failureReason).toBe('machine_not_supported');
+      writeFileSync(join(fakes, 'closed-127.0.0.1'), '');
+      expect(read(await test(keyLogin))?.failureReason).toBe('key_refused');
+    });
+
+    it("keeps what is known about Fleet's key when a password is refused", async () => {
+      writeFileSync(join(fakes, 'fail-base'), '');
+      await setUp(passwordLogin);
+      expect(access()?.status).toBe('working');
+      await test({ ...passwordLogin, password: 'wrong' });
+      expect(access()).toMatchObject({ method: 'fleet_key', status: 'working' });
+    });
   });
 
   it('refuses another fingerprint than the one the owner saw', async () => {

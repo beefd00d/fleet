@@ -41,6 +41,27 @@ const skipped = (note: string): MachineNamesResult => ({ status: 'skipped', note
 const failed = (problem: string, lines: string[] = []): MachineNamesResult => ({ status: 'failed', problem, lines });
 
 /**
+ * Why Fleet creates no names for this machine, as far as it is known before the machine was looked at, or null. Asks
+ * nobody.
+ */
+export function findNamesSkip(database: Reader, settings: PorkbunSettings, machineId: string): string | null {
+  const { FLEET_BASE_DOMAIN: baseDomain } = settings;
+  const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
+  if (target?.hosting === 'home') {
+    return (
+      'Machines at home get no names in public DNS. Use the Tailscale name' +
+      (hasRecords(database, target) ? '. Names that Fleet created before are still there' : '')
+    );
+  }
+  if (readPorkbunKeys(settings).state === 'missing') {
+    return 'Porkbun is not set up, so Fleet creates no names. Enter its keys in Settings > Integrations';
+  }
+  if (!baseDomain) return 'Fleet does not know the domain of your machines, so it creates no names';
+  const domainRow = database.select().from(domain).where(eq(domain.name, baseDomain)).get();
+  return domainRow && !domainRow.managed ? `${baseDomain} is not managed by Fleet, so Fleet creates no names` : null;
+}
+
+/**
  * Gives a machine its names in DNS: A and AAAA for its name, and a CNAME for its identifier. Safe to call again. Reads
  * the present records first, and changes only those that Fleet made and nobody else changed. Never run two calls at
  * once.
@@ -52,29 +73,18 @@ export async function publishMachineNames(
 ): Promise<MachineNamesResult> {
   const saved = readPorkbunKeys(settings);
   const { FLEET_BASE_DOMAIN: baseDomain, FLEET_PORKBUN_ADDRESS: address } = settings;
-  if (saved.state === 'missing') {
-    return skipped('Porkbun is not set up, so Fleet created no names. Enter its keys in Settings > Integrations');
-  }
-  if (!baseDomain) return skipped('Fleet does not know the domain of your machines, so it created no names');
+  const note = findNamesSkip(database, settings, machineId);
+  if (note) return skipped(note);
+  if (saved.state === 'missing' || !baseDomain) return failed('The settings for names in DNS were just removed');
   if (saved.state === 'unreadable') {
     return failed('The keys of Porkbun cannot be opened. Enter them again in Settings > Integrations');
   }
 
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
   if (!target?.name) return failed('This machine has no name yet, or no longer exists');
-  if (target.hosting === 'home') {
-    return skipped(
-      'Machines at home get no names in public DNS. Use the Tailscale name' +
-        (hasRecords(database, target) ? '. Names that Fleet created before are still there' : ''),
-    );
-  }
   const names = findWantedRecords(database, target, target.name, baseDomain);
-  const domainRow = database.select().from(domain).where(eq(domain.name, baseDomain)).get();
   if (names.wanted.length === 0 && names.untouchedTypes.length === 0 && !hasRecords(database, target)) {
-    return skipped('This machine has no public address, so Fleet created no names');
-  }
-  if (domainRow && !domainRow.managed) {
-    return skipped(`${baseDomain} is not managed by Fleet, so Fleet created no names`);
+    return skipped('This machine has no public address, so Fleet creates no names');
   }
 
   const lines: string[] = [];

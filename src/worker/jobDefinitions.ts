@@ -6,6 +6,7 @@ import { explainCutOffLockdown, lockDownMachine } from './lockdown/closePublicSs
 import { turnOffFirstLogin } from './lockdown/turnOffFirstLogin';
 import { readHostKey } from './readHostKey';
 import { setUpMachine } from './setUpMachine';
+import { testLogin } from './testLogin';
 
 export interface JobDefinition {
   steps: Readonly<Partial<Record<string, Step>>>;
@@ -20,6 +21,7 @@ type CompleteDefinition<Type extends JobType> = JobDefinition & { steps: Readonl
 /** Every type of job, with all the steps that `jobStepKeys` in `src/shared/jobs.ts` lists for it. */
 export const jobDefinitions: { readonly [Type in JobType]: CompleteDefinition<Type> } = {
   read_host_key: { steps: { read_host_key: readHostKey } },
+  test_login: { steps: { test_login: testLogin } },
   set_up_machine: setUpMachine,
   lock_down_machine: {
     steps: { lockdown: lockDownMachine },

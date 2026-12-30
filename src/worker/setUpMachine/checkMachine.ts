@@ -1,27 +1,12 @@
-import type { Access } from '../../server/ssh/access';
+import type { FailureReason } from '../../shared';
 import { StepFailure, type JobContext } from '../jobContext';
-import { runOnMachine, type SshFiles } from '../ssh';
+import { loginWithFleetKey, runAsRoot, type WayIn } from './login';
 
 const smallestMemoryMb = 700;
 const smallestDiskGb = 4;
 /** The same as in `bootstrap/remote/preflight.sh`, which does this work without Fleet. */
 const supportedSystems = ['debian-13', 'ubuntu-24.04', 'ubuntu-26.04'];
 const supportedProcessor = 'x86_64';
-
-/**
- * Runs what follows the first line of the input as root. The first line is the sudo password, or empty. sudo gets it
- * from a pipe and remembers the login for the shell that asked, so the second sudo needs none.
- */
-const asRoot = [
-  `sh -c 'IFS= read -r password`,
-  `if [ "$(id -u)" = 0 ]; then sh -s`,
-  `elif ! command -v sudo > /dev/null; then echo sudo=missing`,
-  `elif sudo -n true 2> /dev/null; then sudo -n sh -s`,
-  `elif [ -z "$password" ]; then echo sudo=password`,
-  `elif printf "%s\\n" "$password" | sudo -S -p "" -v 2> /dev/null; then sudo -n sh -s`,
-  `else echo sudo=refused; fi`,
-  `exit $?'`,
-].join('; ');
 
 /** Prints `name=value` lines and changes nothing. The mark is a file that Fleet's setup leaves on every machine. */
 const checks = `
@@ -50,19 +35,16 @@ for path in /etc/dokploy /etc/pve /etc/kubernetes /data/coolify; do
 done
 `;
 
-const sudoProblems: Readonly<Record<string, string>> = {
-  missing: 'is not root, and this machine has no sudo. Log in as root',
-  password: 'needs a password for sudo. Enter the sudo password too',
-  refused: 'cannot use sudo with this password. Check it, and that the user may use sudo',
+const sudoProblems: Readonly<Partial<Record<string, [problem: string, reason: FailureReason]>>> = {
+  missing: ['is not root, and this machine has no sudo. Log in as root', 'sudo_missing'],
+  password: ['needs a password for sudo. Enter the sudo password too', 'sudo_password_needed'],
+  refused: ['cannot use sudo with this password. Check it, and that the user may use sudo', 'sudo_password_refused'],
 };
 
 /** Finds out whether Fleet can set up this machine, before anything on it is changed. */
-export async function checkMachine(context: JobContext, access: Access, files: SshFiles, sudoPassword: string | null) {
-  const { output, problems } = await runOnMachine(context, access, files, {
-    command: asRoot,
-    input: `${sudoPassword ?? ''}\n${checks}`,
-    loginWith: { keyType: 'ed25519' },
-  });
+export async function checkMachine(context: JobContext, wayIn: WayIn, loginWith = loginWithFleetKey) {
+  const { access } = wayIn;
+  const { output, problems } = await runAsRoot(context, wayIn, { script: checks, loginWith });
   // Only lines of the expected form, because some providers print a greeting.
   const found = output.split('\n').flatMap((line) => {
     const [, name, value] = /^(\w+)=(.*)$/.exec(line) ?? [];
@@ -70,7 +52,8 @@ export async function checkMachine(context: JobContext, access: Access, files: S
   });
   const read = (name: string) => found.find((entry) => entry.name === name)?.value;
   const sudo = read('sudo');
-  if (sudo && sudo in sudoProblems) throw new StepFailure(`${access.username} ${sudoProblems[sudo]}`);
+  const [sudoProblem, reason] = sudoProblems[sudo ?? ''] ?? [];
+  if (sudoProblem) throw new StepFailure(`${access.username} ${sudoProblem}`, reason);
   if (sudo !== 'works') throw new StepFailure(`The machine did not answer the first questions. ${problems}`);
 
   const [system = '', processor, memory, disk] = [read('system'), read('processor'), read('memory'), read('disk')];
@@ -86,6 +69,9 @@ export async function checkMachine(context: JobContext, access: Access, files: S
     ...found.filter(({ name }) => name === 'used').map(({ value }) => value),
   ].filter(Boolean);
   if (faults.length > 0) {
-    throw new StepFailure(`This machine cannot be used as it is: ${faults.join('; ')}. Nothing on it was changed`);
+    throw new StepFailure(
+      `This machine cannot be used as it is: ${faults.join('; ')}. Nothing on it was changed`,
+      'machine_not_supported',
+    );
   }
 }
