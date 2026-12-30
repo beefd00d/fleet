@@ -20,10 +20,7 @@ const statesToShow: readonly string[] = ['running', 'failed', 'interrupted'];
 
 /** One job: its steps, and what they print while they run. */
 export function JobPage({ jobId }: { jobId: string }) {
-  const { data: job } = useSuspenseQuery({
-    ...jobQuery(jobId),
-    refetchInterval: ({ state }) => (state.data?.isActive ? pollMilliseconds : false),
-  });
+  const { data: job } = useSuspenseQuery(jobQuery(jobId));
   const lines = useJobLog(jobId, job?.isActive ?? false);
   if (!job) return null;
   return (

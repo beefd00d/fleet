@@ -274,16 +274,38 @@ describe('setting up a machine', () => {
     expect(problem()).toBeNull();
   });
 
-  it('never logs in with a fingerprint that was read after the owner confirmed another one', async () => {
+  it('remembers a changed fingerprint until the owner starts a setup that accepts it', async () => {
     writeFileSync(join(fakes, 'occupied'), '');
     const id = await setUp(passwordLogin);
-    writeFileSync(join(fakes, 'ssh.log'), '');
+    const readWays = () => readMachineAccess(database, machineId, settings)?.ways ?? [];
+    const old = readWays()[0]?.fingerprint ?? '';
     writeFileSync(join(fakes, 'ssh-keyscan'), '#!/bin/sh\necho "192.0.2.10 ssh-ed25519 AAAAother"\n');
-    startHostKeyReading(database, { machineId, connection }, options());
+    const readAgain = async (username: string) => {
+      startHostKeyReading(database, { machineId, connection: { ...connection, username } }, options());
+      await runNext();
+      return readWays().find((way) => way.username === username);
+    };
+    const changed = { status: 'host_key_changed', previousFingerprint: old };
+    const [first, second] = [await readAgain('root'), await readAgain('root')];
+    expect(first).toMatchObject(changed);
+    expect(second).toEqual(first);
+    expect(first?.fingerprint).not.toBe(old);
+    expect(await readAgain('ubuntu')).toMatchObject(changed);
+    expect(database.select().from(sshAccess).all()[0]?.hostKey).toContain('AAAAC3NzaC1lZDI1NTE5AAAAIExample');
+
+    const setup = { machineId, connection, login: passwordLogin, tryAnyway: false };
+    expect(startSetup(database, { ...setup, fingerprint: old }, options())).toMatchObject({ ok: false });
+    rmSync(join(fakes, 'occupied'));
+    const fingerprint = first?.fingerprint ?? '';
+    expect(startSetup(database, { ...setup, fingerprint }, options())).toMatchObject({ ok: true });
     await runNext();
+    expect(readWays().map(({ previousFingerprint }) => previousFingerprint)).toEqual([null, null, null]);
+
+    // The first setup had confirmed the old one.
+    writeFileSync(join(fakes, 'ssh.log'), '');
     runJobAgain(database, { jobId: id, login: passwordLogin, tryAnyway: false }, options());
     await runNext();
-    expect(stateOf(id).preflight?.note).toContain('The fingerprint was read again');
+    expect(stateOf(id).preflight?.note).toContain('You confirmed another fingerprint');
     expect(readFileSync(join(fakes, 'ssh.log'), 'utf8')).toBe('');
   });
 

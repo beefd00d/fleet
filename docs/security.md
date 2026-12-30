@@ -120,7 +120,7 @@ With `--build` there is no signature. Root made the images on the same machine.
 | Tailnet (`tailscale0`) | Every port, including container ports. The rule is `ufw allow in on tailscale0` | The Tailscale policy decides who gets this far |
 | Internet, before lockdown | 22 and `fleet_ssh_port` | A mistake during setup must not cut off the first connection |
 | Internet, after lockdown | Nothing for SSH | Two ways in are left, both only on the tailnet, except at home: Tailscale SSH on 22, and the normal server on `fleet_ssh_port`, unless `fleet_sshd_mode` is off |
-| Internet, roles `app` and `prx` | 80/tcp, 443/tcp and 443/udp (HTTP/3) | Only these machines serve public sites |
+| Internet, roles `app` and `prx`, but never with `fleet_hosting: home` | 80/tcp, 443/tcp and 443/udp (HTTP/3) | Only these machines serve public sites. A service at home is published through a `prx` machine |
 | Home network, with `fleet_hosting: home` | 22 and `fleet_ssh_port` | A way back in without the tailnet |
 | Containers | The internet and each other as Docker allows | |
 | Fleet's `worker` | Other machines: the port of the first login, and `fleet_ssh_port`, over the public address until the machine is on the tailnet. The Tailscale API | It sets them up. Port 22 on the tailnet stays closed to it like to any container |
@@ -224,7 +224,8 @@ With its key, Fleet can become root on every machine that it set up. **Whoever h
 
 ### The first login
 
-- **The owner confirms the fingerprint first.** Fleet reads it without a login. The job keeps that
+- **The owner confirms the fingerprint first.** Fleet reads it without a login. A changed fingerprint stays marked, and
+  both are kept, until the owner starts a setup with the new one. The job keeps that
   fingerprint and accepts no other one, also when it is read again later, for every address of the machine, and stops before it sends anything when another one answers.
 - **A password is never in the database, a log or the arguments of a program.** `web` locks it into a file in
   `/data/queued-logins`. The worker hands it to `sshpass` through a pipe, adds Fleet's key to the machine and then erases it.

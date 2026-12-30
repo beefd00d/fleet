@@ -6,5 +6,7 @@ export const jobParametersSchema = z.object({
   accessId: idSchema,
   /** The one that the owner confirmed for this setup. Reading a fingerprint has none. */
   fingerprint: fingerprintSchema.optional(),
+  /** What reading a fingerprint found, when the machine had another host key before. */
+  changedHostKey: z.string().optional(),
 });
 export type JobParameters = z.infer<typeof jobParametersSchema>;

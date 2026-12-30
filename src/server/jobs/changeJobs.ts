@@ -21,8 +21,10 @@ import {
   countRefusedLogins,
   findAccess,
   findActiveAddress,
+  findHostKey,
   findSetupProblem,
   forgetOtherAccess,
+  readShownHostKey,
   saveAccess,
   type AccessSettings,
 } from '../ssh/access';
@@ -93,7 +95,8 @@ export function startHostKeyReading(
       const { id: accessId } = saveAccess(transaction, way, {
         method: access?.method ?? 'fleet_key',
         status: access?.status ?? 'untested',
-        hostKey: access?.hostKey ?? null,
+        // Another user on the same SSH server gets the same key.
+        hostKey: access?.hostKey ?? findHostKey(transaction, way),
       });
       recordJobEvent(transaction, 'read_host_key', { machineId, actor });
       return { ok: true, jobId: queueJob(transaction, 'read_host_key', machineId, { accessId }) };
@@ -121,13 +124,14 @@ export function startSetup(
       findRefusalProblem(transaction, machineId, tryAnyway);
     if (problem) return { ok: false, problem };
     const known = findKnownWay(transaction, machineId, connection);
-    if (!known?.access?.hostKey || fingerprintOf(known.access.hostKey) !== fingerprint) {
+    const hostKey = known?.access && readShownHostKey(transaction, known.access);
+    if (!hostKey || fingerprintOf(hostKey) !== fingerprint) {
       return { ok: false, problem: 'The fingerprint is no longer the one that you saw. Read it again' };
     }
     const access = saveAccess(transaction, known.way, {
       method: login.method,
       status: 'untested',
-      hostKey: known.access.hostKey,
+      hostKey,
     });
     forgetOtherAccess(transaction, access);
     recordJobEvent(transaction, 'set_up_machine', { machineId, actor });

@@ -22,6 +22,9 @@ import {
 } from '../shared';
 import { machinesKey } from './machines';
 
+/** The pages follow a job while it waits or runs. */
+const pollMilliseconds = 1000;
+
 export const fetchMachineAccess = createServerFn({ method: 'GET' })
   .validator(machineIdSchema)
   .handler(({ data }) => readMachineAccess(getDatabase(), data.machineId, getWebSettings()));
@@ -48,10 +51,16 @@ export const machineJobsQuery = (machineId: string) =>
   queryOptions({
     queryKey: [...machinesKey, machineId, 'jobs'],
     queryFn: () => fetchMachineJobs({ data: { machineId } }),
+    refetchInterval: ({ state }) =>
+      state.data?.some((job) => job.state === 'queued' || job.state === 'running') ? pollMilliseconds : false,
   });
 
 export const jobQuery = (jobId: string) =>
-  queryOptions({ queryKey: ['jobs', jobId], queryFn: () => fetchJob({ data: { jobId } }) });
+  queryOptions({
+    queryKey: ['jobs', jobId],
+    queryFn: () => fetchJob({ data: { jobId } }),
+    refetchInterval: ({ state }) => (state.data?.isActive ? pollMilliseconds : false),
+  });
 
 /** Everything read so far. Asking again gets only what is new and adds it. */
 export const jobLogQuery = (jobId: string, queryClient: QueryClient) => {

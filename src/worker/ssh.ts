@@ -69,8 +69,7 @@ export function writeSshFiles({ directory, settings, job, protectSecret }: JobCo
   const confirmed = jobParametersSchema.parse(job.parameters).fingerprint;
   if (fingerprintOf(access.hostKey) !== confirmed) {
     throw new StepFailure(
-      'The fingerprint was read again after you confirmed it, and it is another one now. Start with "Set up" on the ' +
-        'page of the machine',
+      'You confirmed another fingerprint after this job was started. Start with "Set up" on the page of the machine',
     );
   }
   let keys: Record<FleetKeyType, string>;

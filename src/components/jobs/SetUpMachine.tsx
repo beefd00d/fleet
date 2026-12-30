@@ -8,8 +8,6 @@ import { defaultSshPort, type Connection } from '../../shared';
 import { useChange } from '../common/useChange';
 import { firstLoginValues, LoginFields, readLogin, type LoginValues } from './LoginFields';
 
-const pollMilliseconds = 1000;
-
 /** Starts the setup of a machine: where to connect, the fingerprint, and the first login. */
 export function SetUpMachine({ machine }: { machine: MachinePage }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -41,7 +39,6 @@ function SetupForms({ machine }: { machine: MachinePage }) {
   const { data: reading } = useQuery({
     ...jobQuery(readingJobId ?? ''),
     enabled: readingJobId !== null,
-    refetchInterval: ({ state }) => (state.data?.isActive === false ? false : pollMilliseconds),
   });
   const active = machine.addresses.filter(({ status }) => status === 'active');
 

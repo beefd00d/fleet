@@ -200,7 +200,10 @@ export interface MachineAccess {
     port: number;
     username: string;
     method: SshMethod;
+    /** What the machine showed when it was read last. `startSetup` must get this one back. */
     fingerprint: string | null;
+    /** The one from before, while the status is `host_key_changed` and the owner has not accepted the new one. */
+    previousFingerprint: string | null;
     status: SshAccessStatus;
   }[];
 }

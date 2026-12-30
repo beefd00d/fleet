@@ -1,5 +1,7 @@
+import { eq } from 'drizzle-orm';
+import { job as jobTable } from '../server/database/schema';
 import { jobParametersSchema } from '../server/jobs/jobParameters';
-import { readAccess, saveAccess } from '../server/ssh/access';
+import { readAccess, saveAccess, setAccessStatus } from '../server/ssh/access';
 import { fingerprintOf } from '../server/ssh/fingerprint';
 import { StepFailure, succeeded, type JobContext, type Step } from './jobContext';
 import { runCommand } from './runCommand';
@@ -20,7 +22,7 @@ export function readJobAccess({ database, job }: JobContext) {
 
 /** Asks the SSH server for its key without a login, and saves it for the owner to confirm. */
 export const readHostKey: Step = async (context) => {
-  const { database, log, signal } = context;
+  const { database, job, log, signal } = context;
   const access = readJobAccess(context);
   const { host, port, hostKey: before } = access;
   await waitForPort(context, access);
@@ -36,11 +38,20 @@ export const readHostKey: Step = async (context) => {
     .filter((key) => key !== undefined);
   const hostKey = keyTypes.map((type) => found.find((key) => key.startsWith(`${type} `))).find(Boolean);
   if (!hostKey) throw new StepFailure(`Port ${port} of ${host} answers, but not like an SSH server`);
-  if (before && before !== hostKey) log(`The fingerprint was ${fingerprintOf(before)} before. Now it is another one`);
   log(`The fingerprint is ${fingerprintOf(hostKey)}`);
+  if (before && before !== hostKey) {
+    log(`It was ${fingerprintOf(before)} before. Fleet does not log in until you accept the new one`);
+    // The row keeps the old key, so that the change is not forgotten.
+    const parameters = { ...jobParametersSchema.parse(job.parameters), changedHostKey: hostKey };
+    database.transaction((transaction) => {
+      transaction.update(jobTable).set({ parameters }).where(eq(jobTable.id, job.id)).run();
+      setAccessStatus(transaction, access.id, 'host_key_changed');
+    });
+    return succeeded;
+  }
   saveAccess(database, access, {
     method: access.method,
-    status: hostKey === before ? access.status : 'untested',
+    status: access.status,
     hostKey,
   });
   return succeeded;

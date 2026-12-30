@@ -1,8 +1,9 @@
-import { and, eq, gt, ne } from 'drizzle-orm';
+import { and, desc, eq, gt, ne, sql } from 'drizzle-orm';
 import { refusedLoginMinutes, type MachineAccess, type SshAccessStatus, type SshMethod } from '../../shared';
 import type { Database, Reader } from '../database/connection';
-import { event, machine, machineAddress, sshAccess } from '../database/schema';
+import { event, job, machine, machineAddress, sshAccess } from '../database/schema';
 import { recordEvent } from '../events/events';
+import { jobParametersSchema } from '../jobs/jobParameters';
 import { describeAddress } from '../machines/addressScope';
 import type { SecretSettings } from '../secrets/queuedLogins';
 import { fingerprintOf } from './fingerprint';
@@ -65,15 +66,43 @@ export function readMachineAccess(
     problem: findSetupProblem(database, machineId, settings),
     refusedLogins: countRefusedLogins(database, machineId),
     publicKeys: readFleetPublicKeys(database),
-    ways: listAccess(database, machineId).map(({ host, port, username, method, hostKey, status }) => ({
-      host,
-      port,
-      username,
-      method,
-      fingerprint: hostKey && fingerprintOf(hostKey),
-      status,
-    })),
+    ways: listAccess(database, machineId).map((access) => {
+      const { host, port, username, method, hostKey, status } = access;
+      const shownKey = readShownHostKey(database, access);
+      return {
+        host,
+        port,
+        username,
+        method,
+        fingerprint: shownKey && fingerprintOf(shownKey),
+        previousFingerprint: hostKey && hostKey !== shownKey ? fingerprintOf(hostKey) : null,
+        status,
+      };
+    }),
   };
+}
+
+/**
+ * The host key that the machine showed last. The row keeps the old one after a change, until the owner starts a setup
+ * with the new one.
+ */
+export function readShownHostKey(database: Reader, { id, machineId, status, hostKey }: Access): string | null {
+  if (status !== 'host_key_changed') return hostKey;
+  const lastRead = database
+    .select({ parameters: job.parameters })
+    .from(job)
+    .where(
+      and(
+        eq(job.machineId, machineId),
+        eq(job.type, 'read_host_key'),
+        eq(job.status, 'succeeded'),
+        eq(sql`json_extract(${job.parameters}, '$.accessId')`, id),
+      ),
+    )
+    .orderBy(desc(job.finishedAt))
+    .limit(1)
+    .get();
+  return jobParametersSchema.safeParse(lastRead?.parameters).data?.changedHostKey ?? hostKey;
 }
 
 export const listAccess = (database: Reader, machineId: string): Access[] =>
@@ -83,6 +112,9 @@ export const findAccess = (database: Reader, { machineId, host, port, username }
   listAccess(database, machineId).find(
     (access) => access.host === host && access.port === port && access.username === username,
   );
+
+export const findHostKey = (database: Reader, { machineId, host, port }: Way): string | null =>
+  listAccess(database, machineId).find((access) => access.host === host && access.port === port)?.hostKey ?? null;
 
 export const readAccess = (database: Reader, accessId: string) =>
   database.select().from(sshAccess).where(eq(sshAccess.id, accessId)).get();

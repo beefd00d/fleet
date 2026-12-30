@@ -198,7 +198,7 @@ would fail the jobs of the first.
 
 | Column | Rule |
 |---|---|
-| `job.parameters` | `accessId`, the row of `ssh_access` that the job uses, and for a setup the `fingerprint` that the owner confirmed. Never a secret |
+| `job.parameters` | `accessId`, the row of `ssh_access` that the job uses, for a setup the `fingerprint` that the owner confirmed, and for a reading that found another host key `changedHostKey`. Never a secret |
 | `job.status` | `cancelled` while a step is still `running` means that the worker has not let go yet. The machine stays taken |
 | `job_step.output` | Lines, only ever added to. Running a step again adds a line that says so. Secrets are hidden before it is saved |
 | `job_step.error` | The sentence for the owner, also for a `skipped` step |
@@ -208,8 +208,10 @@ show the job that way.
 
 ## Logging in
 
-- `ssh_access` has one row for each address, port and user of a machine. `host_key` is the host key that was
-  read last. A job uses it only while it has the fingerprint in its `parameters`. `unreachable` means that the way worked before, or
+- `ssh_access` has one row for each address, port and user of a machine. `host_key` is the first host key
+  that was read, and later the one that the owner accepted with a setup. **A changed one does not replace it:** the status becomes
+  `host_key_changed`, and the new key waits in `changedHostKey` of the job that read it until a setup accepts it. A job uses
+  `host_key` only while it has the fingerprint in its `parameters`. `unreachable` means that the way worked before, or
   that the roles have just opened it. Only rows with `fleet_key` that are `working`
   or `unreachable` are used again. A new setup removes the other rows, because the
   machine may have been installed again.
