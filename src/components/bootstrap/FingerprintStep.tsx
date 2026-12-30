@@ -75,7 +75,7 @@ export function FingerprintStep({ jobId, answers, onDone, ...failure }: Fingerpr
 interface ComparisonProps extends Pick<FingerprintStepProps, 'isBusy' | 'onBack' | 'onDone'> {
   host: string;
   fingerprint: string;
-  /** Set until the owner has accepted the new one. */
+  /** Set until a login with the new one has worked. */
   previous: PreviousFingerprint | null;
   hasWorked: boolean;
 }

@@ -314,7 +314,7 @@ export interface MachineAccess {
     method: Login['method'];
     /** What the machine showed when it was read last. `startSetup` must get this one back. */
     fingerprint: string | null;
-    /** The one that Fleet knows, while the machine shows another that the owner has not accepted. */
+    /** The one that Fleet knows, while the machine shows another with which no login has worked since. */
     previous: PreviousFingerprint | null;
     /** Whether a login to this machine has worked with this fingerprint. */
     hasWorked: boolean;

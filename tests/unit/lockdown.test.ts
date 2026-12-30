@@ -214,6 +214,9 @@ function fillLoginTable(isFull: () => boolean) {
     return null;
   });
   database.$client.exec(`create trigger full_disk before update on ssh_access begin select check_space(); end`);
+  database.$client.exec(
+    `create trigger full_disk_for_jobs before update of parameters on job begin select check_space(); end`,
+  );
 }
 
 describe('closing public SSH', () => {

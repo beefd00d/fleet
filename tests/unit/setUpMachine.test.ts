@@ -914,6 +914,26 @@ describe('setting up a machine', () => {
       ]);
     });
 
+    it('takes no proof from an old test that runs again without a login', async () => {
+      await logInAt(connection);
+      const old = database.select().from(job).where(eq(job.type, 'test_login')).get();
+      answers = { '127.0.0.1': newKey, [otherAddress]: newKey, [strangerAddress]: ownKey };
+      expect(await logInAt(connection)).toBe('succeeded');
+      const again = runJobAgain(database, { jobId: old?.id ?? '', login: passwordLogin, tryAnyway: true }, options());
+      await runNext();
+      expect(again.ok && stateOf(again.jobId).test_login?.note).toContain('You confirmed another fingerprint');
+      expect(await readAt(connectionTo(otherAddress))).toMatchObject({ previous: null });
+      expect(await readAt(connectionTo(strangerAddress))).toMatchObject({
+        previous: { fingerprint: fingerprintOf(newKey) },
+      });
+    });
+
+    it('takes no proof from a program that failed before it had logged in', async () => {
+      writeFileSync(join(fakes, 'sshpass'), '#!/bin/sh\nexit 3\n');
+      expect(await logInAt(connectionTo(strangerAddress))).toBe('failed');
+      expect(await readAt(connection)).toMatchObject(firstUse);
+    });
+
     it('raises no alarm for what an older version copied from a mistyped address', async () => {
       const mistyped = connectionTo(strangerAddress);
       await readAt(mistyped);

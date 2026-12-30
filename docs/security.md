@@ -310,8 +310,9 @@ With its key, Fleet can become root on every machine that it set up. **Whoever h
   - A key that was only read counts for **that address and port** alone. It never raises an alarm for another address: a mistyped address can be
     a stranger's server, and a false alarm there would teach the owner to click through a real one.
   - Without either, it is a first contact, and the page says that no login has worked with it yet.
-  - The alarm stays, and both keys are kept, until the owner sends a login with the new one, for a test or a setup. When that login fails,
-    reading again raises it again, because the proven key stays the known one until a login works with another.
+  - The alarm stays, and both keys are kept, until a login with the new one has worked. The owner can send one after the alarm, for a
+    test or a setup. When it fails, reading again raises the alarm again. A known key with which no login ever worked is replaced
+    as soon as the owner sends a login.
 - **The confirmed fingerprint belongs to the job.** The job keeps that
   fingerprint and accepts no other one, also when it is read again later, for every address of the machine, and stops before it sends anything when another one answers.
 - **A password is never in the database, a log or the arguments of a program.** `web` locks it into a file in

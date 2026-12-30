@@ -358,7 +358,9 @@ export function runJobAgain(
     if (loginProblem) return { ok: false, problem: loginProblem };
     recordJobEvent(transaction, type, { machineId, actor });
     if (target.status === 'succeeded') {
-      return { ok: true, jobId: queueJob(transaction, type, machineId, parameters.data) };
+      // The new job has not logged in yet.
+      const { hasLoggedIn: _, ...settingsOfJob } = parameters.data;
+      return { ok: true, jobId: queueJob(transaction, type, machineId, settingsOfJob) };
     }
     const isFirstLogin = Boolean(login) || startsWithLogin(transaction, target, adminUser);
     // Skipped ones too, because what was missing may be there now.

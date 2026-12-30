@@ -2,6 +2,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
+import { eq } from 'drizzle-orm';
+import { job as jobTable } from '../server/database/schema';
 import {
   isTailscaleSsh,
   markUnreachable,
@@ -247,9 +249,19 @@ export async function runOnMachine(
     const isRefused = result.code === sshpassWrongPassword || /Permission denied/i.test(result.problems);
     throw await explainLoginFailure(context, access, { problems: result.problems, loginWith, isRefused });
   }
-  // Now, because what follows the login can fail, and the fingerprint is proven all the same.
-  await saveFinding(context, (transaction) => saveJobParameters(transaction, context.job.id, { hasLoggedIn: true }));
+  if (result.code === 0) await rememberLogin(context);
   return result;
+}
+
+/**
+ * Right after the login, because what follows can fail and the fingerprint is proven all the same. Only once for a job:
+ * saving waits when the disk is full, and nothing may wait while a machine is about to undo a change.
+ */
+async function rememberLogin(context: JobContext) {
+  const { database, job } = context;
+  const row = database.select({ parameters: jobTable.parameters }).from(jobTable).where(eq(jobTable.id, job.id)).get();
+  if (jobParametersSchema.safeParse(row?.parameters).data?.hasLoggedIn) return;
+  await saveFinding(context, (transaction) => saveJobParameters(transaction, job.id, { hasLoggedIn: true }));
 }
 
 /** The same without a look at the result. A failure changes nothing that Fleet knows about the login. */
