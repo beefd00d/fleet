@@ -73,8 +73,9 @@ MEGABYTE = 1_000_000
 # What Docker needs to stop and start the containers of the machine, many times over.
 RESERVE_BYTES = 64 * MEGABYTE
 RESERVE_STEP_BYTES = 4 * MEGABYTE
-# The reserve grows only when it leaves the app this much. Otherwise it would take what the owner just freed.
-APP_ROOM_BYTES = 50 * MEGABYTE
+# The reserve grows only when it leaves the app this much. Otherwise it would take what the owner just freed. With much
+# more, it could not take back what it gave away at a start, and Docker would have nothing at the next one.
+APP_ROOM_BYTES = 20 * MEGABYTE
 # How long the other containers have to start before the reserve is taken back.
 RESERVE_RELEASED_SECONDS = 60
 # For what every change needs besides the database and images: containers, logs, small files.

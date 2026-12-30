@@ -623,7 +623,7 @@ What the owner sees is in `docs/operations.md`. This is why the updater does wha
   size of the installed images. The numbers are constants at the top of `files/fleet`.
 - **Docker needs space to start and stop a container.** Without any, it forgets its containers when it starts, and none
   runs. So the updater keeps a file of 64 MB, and deletes it when the disk is full: before Docker starts, and before an undo.
-  It makes the file again when that leaves 50 MB for the app.
+  It makes the file again as far as that leaves 20 MB for the app.
 - **Only root can use what the file frees,** when root filled the disk. Fleet's own user cannot, so the app does not count on it.
 - **Docker's list of containers can be wrong after a full disk.** It could not save that a container stopped, still lists it
   as running, and `docker compose up` then starts nothing, also when there is space again. `remove_forgotten_containers`
