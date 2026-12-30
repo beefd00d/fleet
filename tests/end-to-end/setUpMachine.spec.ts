@@ -158,7 +158,7 @@ test("shows Fleet's key and the command that copies it", async ({ page, startOwn
   await openSetup(page, fleet);
   await page.getByRole('radio', { name: /With my own SSH key/ }).check();
   await page.getByLabel('SSH port').fill('2222');
-  await expect(page.getByText(`ssh-copy-id -f -i ./fleet.pub -p 2222 root@${draftAddress}`)).toBeVisible();
+  await expect(page.getByText(`ssh-copy-id -f -i ./fleet-ed25519.pub -p 2222 root@${draftAddress}`)).toBeVisible();
   await page.getByLabel('User', { exact: true }).fill('$(id)');
   await expect(page.getByText('ssh-copy-id')).toHaveCount(0);
   await page.getByLabel('User', { exact: true }).fill('root');
@@ -167,7 +167,7 @@ test("shows Fleet's key and the command that copies it", async ({ page, startOwn
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download public key' }).click();
   const file = await download;
-  expect(file.suggestedFilename()).toBe('fleet.pub');
+  expect(file.suggestedFilename()).toBe('fleet-rsa4096.pub');
   expect(readFileSync(await file.path(), 'utf8')).toBe(`${examplePublicKeys.rsa4096}\n`);
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-copy-key');
@@ -277,6 +277,16 @@ test('warns about another fingerprint until it is accepted', async ({ page, star
   await page.getByLabel('Password', { exact: true }).fill(password);
   await readFingerprint(page, fleet, otherHostKey);
   await expect(page.getByText(changedTitle)).toBeVisible();
+  // Nor is another port, and the form remembers the one that was used last.
+  await button(page, 'Back').click();
+  await page.getByLabel('SSH port').fill('2222');
+  await readFingerprint(page, fleet, otherHostKey);
+  await expect(page.getByText(changedTitle)).toBeVisible();
+  await openPage(page, page.url());
+  await expect(page.getByLabel('SSH port')).toHaveValue('2222');
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await readFingerprint(page, fleet, otherHostKey);
+  await expect(page.getByText(changedTitle)).toBeVisible();
   await button(page, 'I know why it changed').click();
   await testLogin(page, fleet);
   await expect(steps(page)).toHaveCount(14, jobTime);
@@ -325,7 +335,7 @@ test('asks before a third login after two refused ones', async ({ page, startOwn
     read_host_key: () => Promise.reject(new StepFailure('Port 22 refused the connection', 'connection_refused')),
   });
   await expect(page.getByText('The machine refused 3 logins shortly before')).toBeVisible(jobTime);
-  await expect(page.getByText('sudo fail2ban-client set sshd unbanip 192.0.2.10')).toBeVisible();
+  await expect(page.getByText('fail2ban-client set sshd unbanip 192.0.2.10')).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-banned');
 });

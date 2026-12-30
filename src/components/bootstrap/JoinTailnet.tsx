@@ -39,7 +39,9 @@ export function JoinTailnet({ machine, publicKeys, addresses, onDone, onBack }: 
 
   const create = async () => {
     setIsCreating(true);
-    setJoinKey(await change(() => createJoinKey({ data }), 'The command is ready'));
+    const created = await change(() => createJoinKey({ data }), 'The command is ready');
+    // The one before still works when this failed.
+    if (created) setJoinKey(created);
     setIsCreating(false);
   };
   const find = async () => {
@@ -87,7 +89,8 @@ export function JoinTailnet({ machine, publicKeys, addresses, onDone, onBack }: 
         <details>
           <summary className="cursor-pointer">The console cannot paste, or the command fails</summary>
           <div className="pt-3">
-            <p className="mb-2">Type these two instead. The second one prints a link. Open it on your own computer.</p>
+            <p className="mb-2">Type these two instead, without sudo when you are root. The second one prints a link. Open it on your own
+              computer. When curl is missing, install it first with apt-get install curl.</p>
             {joinCommandsToType(name).map((text) => (
               <Command key={text} where={where} text={text} />
             ))}

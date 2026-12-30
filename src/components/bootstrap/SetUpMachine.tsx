@@ -42,15 +42,16 @@ export function SetUpMachine({ machine, access, plan }: SetUpMachineProps) {
   const isHome = machine.hosting === 'home';
   const [progress, setProgress] = useState<Progress>({ at: 'connection' });
   const [isWithoutSsh, setIsWithoutSsh] = useState(isHome);
-  const [joinedAddressId, setJoinedAddressId] = useState<string | null>(null);
+  const [joined, setJoined] = useState<{ addressId: string; count: number } | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const { data: jobs } = useSuspenseQuery(machineJobsQuery(machine.id));
   const ownJobId = progress.at === 'connection' ? null : progress.jobId;
-  const { data: loginTest } = useQuery({ ...jobQuery(ownJobId ?? ''), enabled: progress.at === 'login' });
-  const isTested = progress.at === 'login' && loginTest?.state === 'succeeded' && !loginTest.isActive;
+  const { data: ownJob, isError: hasNoAnswer } = useQuery({ ...jobQuery(ownJobId ?? ''), enabled: ownJobId !== null });
+  const isWaiting = ownJob === undefined || (ownJob?.isActive ?? false);
+  const isTested = progress.at === 'login' && !isWaiting && ownJob?.state === 'succeeded';
   const step = { connection: 0, fingerprint: 1, login: isTested ? 3 : 2 }[progress.at];
   const content = useRef<HTMLDivElement>(null);
-  const screen = `${step} ${isWithoutSsh}`;
+  const screen = `${step} ${isWithoutSsh} ${ownJobId !== null && isWaiting}`;
   const shownScreen = useRef(screen);
   const change = useChange();
   const startLogin = useLoginStart();
@@ -121,9 +122,9 @@ export function SetUpMachine({ machine, access, plan }: SetUpMachineProps) {
           {addresses.length > 0 ? (
             <ConnectionForm
               // The form reads where it starts only once.
-              key={joinedAddressId}
+              key={joined?.count}
               addresses={addresses}
-              chosenAddressId={joinedAddressId}
+              chosenAddressId={joined?.addressId ?? null}
               ways={access.ways}
               publicKeys={publicKeys}
               isBusy={isBusy}
@@ -146,7 +147,8 @@ export function SetUpMachine({ machine, access, plan }: SetUpMachineProps) {
             publicKeys={publicKeys}
             addresses={tailnetAddresses}
             onDone={(addressId) => {
-              setJoinedAddressId(addressId);
+              // Counted, so that the form also starts again with an address that was chosen before.
+              setJoined({ addressId, count: (joined?.count ?? 0) + 1 });
               setIsWithoutSsh(false);
             }}
             onBack={isHome ? null : () => setIsWithoutSsh(false)}
@@ -163,16 +165,17 @@ export function SetUpMachine({ machine, access, plan }: SetUpMachineProps) {
             onDone={(fingerprint) => void testLogin(progress.answers, fingerprint)}
           />
         )}
-        {progress.at === 'login' && !isTested && (loginTest === undefined || loginTest?.isActive) && (
+        {progress.at === 'login' && isWaiting && (
           <JobWait
-            job={loginTest}
+            job={ownJob ?? undefined}
+            hasNoAnswer={hasNoAnswer}
             text={`Logging in to ${progress.answers.address.address} as ${progress.answers.connection.username} and checking the machine.`}
           />
         )}
-        {progress.at === 'login' && !isTested && loginTest !== undefined && !loginTest?.isActive && (
+        {progress.at === 'login' && !isTested && !isWaiting && (
           <JobFailure
             {...failure}
-            job={loginTest}
+            job={ownJob ?? null}
             address={progress.answers.address}
             onRetry={() => void testLogin(progress.answers, progress.fingerprint)}
             onReadFingerprint={() => void readFingerprint(progress.answers)}

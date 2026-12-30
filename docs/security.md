@@ -218,7 +218,7 @@ What the screens at `/machines/<id>/setup` do. How a login is kept while it is q
 - No answer of a server function has a password. The form comes back empty.
 - **An input that is refused does not reach the log.** Zod names the field and never repeats the value. Keep it so: do not
   turn on `reportInput`.
-- `everyEntrance` does not see any of this. `setUpMachine.spec.ts` searches the answers, the log and every file of the data
+- `everyEntrance` does not see any of this. `setUpMachine.spec.ts` searches the answers, the log of `web` and every file of the data
   folder for the password.
 - **A join key is shown once.** `createJoinKey` answers a `POST`, and the page keeps it outside the query cache.
 - The commands to copy hold only values whose schema allows no character that a shell reads (name, user, port, address), and
@@ -256,7 +256,8 @@ With its key, Fleet can become root on every machine that it set up. **Whoever h
 ### The first login
 
 - **The owner confirms the fingerprint first.** Fleet reads it without a login. A changed fingerprint stays marked, and
-  both are kept, until the owner starts a setup with the new one. The job keeps that
+  both are kept, until the owner sends a login with the new one, for a test or a setup. A new address or port of the
+  machine is compared with the key that Fleet knows already. The job keeps that
   fingerprint and accepts no other one, also when it is read again later, for every address of the machine, and stops before it sends anything when another one answers.
 - **A password is never in the database, a log or the arguments of a program.** `web` locks it into a file in
   `/data/queued-logins`. The worker hands it to `sshpass` through a pipe, adds Fleet's key to the machine and then erases it.

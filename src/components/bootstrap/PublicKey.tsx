@@ -1,6 +1,6 @@
 import { Button, Radio, Space, Typography } from 'antd';
 import type { FleetKeyType, MachineAccess } from '../../shared';
-import { publicKeyFile } from './setupCommands';
+import { publicKeyFileOf } from './setupCommands';
 
 export type PublicKeys = NonNullable<MachineAccess['publicKeys']>;
 
@@ -28,7 +28,7 @@ export function PublicKey({ keys, value: keyType = 'ed25519', onChange }: Public
             { value: 'rsa4096', label: 'RSA 4096' },
           ]}
         />
-        <Button size="small" href={`data:text/plain,${encodeURIComponent(`${key}\n`)}`} download={publicKeyFile}>
+        <Button size="small" href={`data:text/plain,${encodeURIComponent(`${key}\n`)}`} download={publicKeyFileOf(keyType)}>
           Download public key
         </Button>
       </Space>

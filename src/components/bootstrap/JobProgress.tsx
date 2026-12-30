@@ -6,11 +6,21 @@ import { Command } from '../common/Command';
 import { useChange } from '../common/useChange';
 import { banCommands } from './setupCommands';
 
-/** What a page shows while a job that it waits for has not ended. `job` is undefined until its first answer. */
-export function JobWait({ job, text }: { job: JobPage | undefined; text: string }) {
+interface JobWaitProps {
+  /** Undefined until the first answer. */
+  job: JobPage | undefined;
+  hasNoAnswer: boolean;
+  text: string;
+}
+
+/** What a page shows while a job that it waits for has not ended. */
+export function JobWait({ job, hasNoAnswer, text }: JobWaitProps) {
   const change = useChange();
   return (
     <>
+      {hasNoAnswer && (
+        <Alert className="mb-4" type="warning" showIcon title="Fleet does not answer. This page keeps asking" />
+      )}
       <div className="mb-4 flex items-center gap-3" role="status">
         <Spin />
         <span>
@@ -52,6 +62,14 @@ const reasonsToChangeTheInput: readonly (FailureReason | null)[] = [
   'sudo_password_refused',
 ];
 
+/** The console is only for a machine that Fleet cannot log in to. */
+const reasonsWithWorkingSsh: readonly (FailureReason | null)[] = [
+  'sudo_missing',
+  'sudo_password_needed',
+  'sudo_password_refused',
+  'machine_not_supported',
+];
+
 function sentenceOf(job: JobPage | null): string {
   if (!job) return 'Fleet cannot find this job any more';
   if (job.state === 'cancelled') return 'You stopped this';
@@ -80,7 +98,6 @@ export function JobFailure({ job, address, fleetAddresses, isBusy, ...actions }:
   const { onBack, onRetry, onNoSsh, onReadFingerprint } = actions;
   const reason = job?.failureReason ?? null;
   const questions = reason && advice[reason];
-  const isWaiting = isBusy || job?.isActive;
   const mustChangeInput = reasonsToChangeTheInput.includes(reason);
   return (
     <>
@@ -102,7 +119,7 @@ export function JobFailure({ job, address, fleetAddresses, isBusy, ...actions }:
       {job && reasonsThatCanBeABan.includes(reason) && job.refusedLogins > 0 && (
         <>
           <p className="mb-2">
-            The machine refused {job.refusedLogins} logins shortly before. It may have banned Fleet&apos;s address. The
+            The machine refused {job.refusedLogins} {job.refusedLogins === 1 ? 'login' : 'logins'} shortly before. It may have banned Fleet&apos;s address. The
             first command shows that, and the second one ends it:
           </p>
           <Command
@@ -117,15 +134,15 @@ export function JobFailure({ job, address, fleetAddresses, isBusy, ...actions }:
           Change the connection
         </Button>
         {reason === 'host_key_changed' && onReadFingerprint ? (
-          <Button type="primary" disabled={isWaiting} onClick={onReadFingerprint}>
+          <Button type="primary" disabled={isBusy} onClick={onReadFingerprint}>
             Read the fingerprint again
           </Button>
         ) : (
-          <Button type={mustChangeInput ? 'default' : 'primary'} disabled={isWaiting} onClick={onRetry}>
+          <Button type={mustChangeInput ? 'default' : 'primary'} disabled={isBusy} onClick={onRetry}>
             Try again
           </Button>
         )}
-        <Button onClick={onNoSsh}>Connect without SSH</Button>
+        {!reasonsWithWorkingSsh.includes(reason) && <Button onClick={onNoSsh}>Connect without SSH</Button>}
       </Space>
     </>
   );

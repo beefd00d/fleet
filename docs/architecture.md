@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.17.0 |
+| Version | 0.18.0 |
 | Created | 2026-12-29 05:55 CST |
 | Last modified | 2026-12-30 03:26 CST |
 
@@ -329,7 +329,8 @@ up, and always for a draft or a failed setup: the screens then say what is missi
   because Fleet comes from another address there.
 - **A machine that joins by hand** needs three things: Tailscale without `--ssh`, its SSH server on 5822 too, and
   a login that works there. `JoinTailnet` has a command for each. The one for the port writes `00-fleet.conf`, the file that the
-  role `sshd` replaces later. A second file with a `Port` line would add a port to the ones of Fleet.
+  role `sshd` replaces later. A second file with a `Port` line would add a port to the ones of Fleet. It leaves a file that is
+  there alone, because that one also refuses root and passwords.
 - `findOnTailnet` then finds the machine, and the form opens with its address and port 5822. When it cannot, the owner enters the
   address. One from before a reinstall may still be on the list.
 - Private addresses are not offered, because Fleet is outside those networks.
@@ -381,16 +382,7 @@ follow within seconds, from the loop of the worker. After the setup nothing read
 
 ### The page of a machine
 
-<<<<<<< HEAD
-`MachinePage.tsx` has the title, the status, the buttons (`SetUpButton`, `AssignMachine`,
-`EditMachine`), and these tabs:
-||||||| f886d2e
-`MachinePage.tsx` has the title, the status, the buttons (`SetUpMachine` when Fleet can set it up, `AssignMachine`,
-`EditMachine`), and these tabs:
-=======
-`MachinePage.tsx` has the title, the status, the buttons (`SetUpMachine` when Fleet can set it up, `AssignMachine`), and
-these tabs:
->>>>>>> phase-2
+`MachinePage.tsx` has the title, the status, the buttons (`SetUpButton`, `AssignMachine`), and these tabs:
 
 | Tab | Component | Parts |
 |---|---|---|
@@ -631,16 +623,8 @@ for in the browser files.
   differs from what the server sent.
 - **Never read `localStorage` while rendering**, for the same reason. ProTable does when it stores the columns itself, so
   `useColumnChoice.ts` does it after the first picture.
-<<<<<<< HEAD
-- **Give a form with fields that can be emptied `omitNil={false}`.** Pro Components otherwise leaves them out, and the old
-  value stays.
 - **Queries run with `networkMode: 'always'`** (`src/router.tsx`). With the default, TanStack Query waits without an error for
   as long as the browser says that it is offline, and a page that follows a job then stands still.
-||||||| f886d2e
-- **Give a form with fields that can be emptied `omitNil={false}`.** Pro Components otherwise leaves them out, and the old
-  value stays.
-=======
->>>>>>> phase-2
 - **The address of the page changes too late to be the value of a text field.** `useSearchText.ts` keeps the text itself.
 - **`BlockList` of Node takes `::ffff:0:0/96` as every IPv4 address.** See `addressScope.ts`.
 - **Light or dark comes from a cookie.** On the first visit the server guesses light. A script saves the right one and

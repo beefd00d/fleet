@@ -157,8 +157,8 @@ export function ConnectionForm(props: ConnectionFormProps) {
           { value: 'copied_key', label: 'With my own SSH key. I can log in from my computer' },
         ]}
       />
-      <ProFormDependency name={['way', 'username', 'addressId', 'port']}>
-        {({ way, username, addressId, port }: Partial<FormValues>) => {
+      <ProFormDependency name={['way', 'keyType', 'username', 'addressId', 'port']}>
+        {({ way, keyType = 'ed25519', username, addressId, port }: Partial<FormValues>) => {
           const connection = connectionSchema.safeParse({ addressId, port, username });
           const host = connection.success ? findAddress(connection.data.addressId)?.address : undefined;
           return (
@@ -183,7 +183,7 @@ export function ConnectionForm(props: ConnectionFormProps) {
                     Download the key, then run this once in the folder where you saved it. Fleet never sees your own key.
                   </p>
                   {connection.success && host ? (
-                    <Command where="On your computer" text={copyKeyCommand({ ...connection.data, host })} />
+                    <Command where="On your computer" text={copyKeyCommand({ ...connection.data, host }, keyType)} />
                   ) : (
                     <p>The command appears when the address, the port and the user are filled in.</p>
                   )}

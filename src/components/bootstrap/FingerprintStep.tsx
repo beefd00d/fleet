@@ -19,7 +19,7 @@ interface FingerprintStepProps extends FailureActions {
 export function FingerprintStep({ machineId, jobId, answers, onDone, ...failure }: FingerprintStepProps) {
   const { address, connection } = answers;
   const queryClient = useQueryClient();
-  const { data: job } = useQuery(jobQuery(jobId));
+  const { data: job, isError: hasNoAnswer } = useQuery(jobQuery(jobId));
   const hasSucceeded = job?.state === 'succeeded';
   const accessKey = machineAccessQuery(machineId).queryKey;
   const { data: access, isError } = useQuery({
@@ -38,6 +38,7 @@ export function FingerprintStep({ machineId, jobId, answers, onDone, ...failure 
     return (
       <JobWait
         job={job}
+        hasNoAnswer={hasNoAnswer}
         text={`Looking for ${address.address} on port ${connection.port}. A new machine may still be starting, so this can take up to 10 minutes.`}
       />
     );
@@ -101,7 +102,7 @@ function Comparison({ host, fingerprint, previousFingerprint, isBusy, onBack, on
       </Typography.Paragraph>
       <p className="mb-2">
         It shows that Fleet talks to your machine and not to another one. Comparing it matters most with a password,
-        because a password sent to the wrong machine is no longer secret. This command must show the same:
+        because a password sent to the wrong machine is no longer secret. One line of this command must show the same:
       </p>
       <Command where="On the machine itself, or in the provider's console" text={readFingerprintCommand} />
       <p className="mb-4 text-text-secondary">
