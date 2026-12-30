@@ -14,6 +14,7 @@ import json
 import os
 import pathlib
 import signal
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -29,6 +30,12 @@ loader.exec_module(fleet)
 IMAGE_NAME = "ghcr.io/example/fleet"
 OLD_WEB = "0123456789ab"
 OLD_WORKER = "ba9876543210"
+
+
+def make_database(path, tables=("__drizzle_migrations", "machine")):
+    with contextlib.closing(sqlite3.connect(path)) as database:
+        for table in tables:
+            database.execute(f"create table {table} (id text)")
 
 
 def disk_full():
@@ -391,8 +398,7 @@ class Interrupted(unittest.TestCase):
 
     def restore_after_a_cut_off_change(self):
         chosen = "manual-2026-12-28T10-00-00.000Z.sqlite"
-        with open(f"{fleet.BACKUP_FOLDER}/{chosen}", "w", encoding="ascii"):
-            pass
+        make_database(f"{fleet.BACKUP_FOLDER}/{chosen}")
         fleet.write_state(self.state)
         fleet.restore(chosen)
         self.assertEqual(self.calls[-2:], [("restore", chosen), ("watch",)])
@@ -563,8 +569,7 @@ class Interrupted(unittest.TestCase):
             with self.assertRaisesRegex(fleet.DiskFullError, "A change was cut off, and the disk is too full"):
                 fleet.finish_interrupted_switch(self.state)
             fleet.write_state(self.state)
-            with open(f"{fleet.BACKUP_FOLDER}/manual-2026-12-28T10-00-00.000Z.sqlite", "w", encoding="ascii"):
-                pass
+            make_database(f"{fleet.BACKUP_FOLDER}/manual-2026-12-28T10-00-00.000Z.sqlite")
             with self.assertRaises(fleet.DiskFullError):
                 fleet.restore("manual-2026-12-28T10-00-00.000Z.sqlite")
         self.assertEqual(self.calls, [])
@@ -719,7 +724,7 @@ class Downgrades(unittest.TestCase):
         )
         patches.start()
         self.addCleanup(patches.stop)
-        (pathlib.Path(folder.name) / self.backup).touch()
+        make_database(f"{folder.name}/{self.backup}")
         output = contextlib.redirect_stdout(io.StringIO())
         output.__enter__()
         self.addCleanup(output.__exit__, None, None, None)
@@ -793,18 +798,20 @@ class BackupsFromElsewhere(unittest.TestCase):
         self.backups = self.folder / "backups"
         self.backups.mkdir()
         self.given = self.folder / "my copy.sqlite"
-        self.content = fleet.DATABASE_START + b"rows"
-        self.given.write_bytes(self.content)
+        make_database(self.given)
+        self.content = self.given.read_bytes()
         patches = mock.patch.multiple(
             fleet, BACKUP_FOLDER=str(self.backups), STATE_FILE=f"{folder.name}/state", check_room=mock.DEFAULT, log=mock.DEFAULT,
         )
         self.room = patches.start()["check_room"]
         self.addCleanup(patches.stop)
-        (self.folder / "state").write_text(json.dumps({"current": {"version": "0.1.0"}, "previous": None, "switching": None}))
+        (self.folder / "state").write_text(json.dumps(
+            {"current": {"version": "0.1.0", "name": "0.1.0"}, "previous": None, "switching": None},
+        ))
 
     def test_copies_it_under_a_name_that_can_be_restored(self):
         name = fleet.bring_backup(str(self.given))
-        fleet.check_backup_name(name)
+        fleet.check_backup(name)
         # The app takes only names with milliseconds: `backupName` in src/server/backups/backups.ts.
         self.assertRegex(name, r"^[a-z-]+-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z\.sqlite$")
         self.assertEqual((self.backups / name).read_bytes(), self.content)
@@ -829,6 +836,66 @@ class BackupsFromElsewhere(unittest.TestCase):
             with self.subTest(name), self.assertRaisesRegex(fleet.FleetError, reason):
                 fleet.bring_backup(f"{self.folder}/{name}")
         self.assertEqual(list(self.backups.iterdir()), [])
+
+    def test_refuses_the_database_of_another_program_before_it_is_copied(self):
+        for number, tables in enumerate(((), ("machine",), ("__drizzle_migrations",), ("moz_cookies",))):
+            given = self.folder / f"other-{number}.sqlite"
+            make_database(given, (*tables, "notes"))
+            with self.subTest(tables), self.assertRaisesRegex(fleet.FleetError, "is not a database of Fleet"):
+                fleet.bring_backup(str(given))
+        self.assertEqual(list(self.backups.iterdir()), [])
+        self.room.assert_not_called()
+
+    def test_refuses_a_damaged_database_before_it_is_copied(self):
+        self.given.write_bytes(fleet.DATABASE_START + b"rows")
+        with self.assertRaisesRegex(fleet.FleetError, "is damaged, or not a database of Fleet"):
+            fleet.bring_backup(str(self.given))
+        self.assertEqual(list(self.backups.iterdir()), [])
+
+    def test_reads_a_database_that_writes_ahead_without_making_files(self):
+        with contextlib.closing(sqlite3.connect(self.given)) as database:
+            database.execute("pragma journal_mode = wal")
+        name = fleet.bring_backup(str(self.given))
+        self.assertEqual([path.name for path in self.backups.iterdir()], [name])
+        self.assertEqual(sorted(path.name for path in self.folder.glob("my copy*")), ["my copy.sqlite"])
+
+    def test_a_name_is_checked_before_fleet_stops(self):
+        name = "manual-2026-12-29T10-00-00.000Z.sqlite"
+        make_database(self.backups / name, ("notes",))
+        make_database(self.backups / "my-own.sqlite")
+        for given, reason in (
+            ("nofile.sqlite", f"There is no nofile.sqlite in {self.backups}"), (name, "not a database of Fleet"),
+            ("my-own.sqlite", "does not have the name of a backup"), ("", "Give the name of a file"),
+        ):
+            with self.subTest(given), self.assertRaisesRegex(fleet.FleetError, reason), mock.patch.object(fleet, "switch") as switch:
+                fleet.restore(given)
+            switch.assert_not_called()
+        self.assertEqual(len(list(self.backups.iterdir())), 2)
+
+    def restore_and_fail(self, given, switching=None):
+        def fail(state, *_, **__):
+            fleet.write_json(fleet.STATE_FILE, {**state, "switching": switching})
+            raise fleet.FleetError("The backup is damaged")
+
+        with mock.patch.multiple(
+            fleet, switch=fail, load_release=lambda _: {"version": "0.1.0"}, Report=mock.DEFAULT, refuse=mock.DEFAULT,
+        ), self.assertRaisesRegex(fleet.FleetError, "The backup is damaged"):
+            fleet.restore(given)
+
+    def test_removes_the_copy_when_the_restore_fails(self):
+        self.restore_and_fail(str(self.given))
+        self.assertEqual(list(self.backups.iterdir()), [])
+        self.assertTrue(self.given.exists())
+
+        name = "manual-2026-12-29T10-00-00.000Z.sqlite"
+        make_database(self.backups / name)
+        self.restore_and_fail(name)
+        self.restore_and_fail(f"{self.backups}/{name}")
+        self.assertEqual([path.name for path in self.backups.iterdir()], [name])
+
+        # The undo is still open and can need it.
+        self.restore_and_fail(str(self.given), switching={"action": "restore"})
+        self.assertEqual(len(list(self.backups.iterdir())), 2)
 
     def test_refuses_a_database_whose_newest_changes_are_in_another_file(self):
         (self.folder / "my copy.sqlite-wal").write_bytes(b"changes")
@@ -1048,7 +1115,7 @@ class Containers(unittest.TestCase):
             self.addCleanup(patch.stop)
         self.current = {"version": "1.0.0", "name": "1.0.0", "built": False, "installedAt": days_from_now(-9)}
         self.backup = "before-update-2026-12-29T10-00-00.000Z.sqlite"
-        pathlib.Path(folder.name, self.backup).touch()
+        make_database(f"{folder.name}/{self.backup}")
 
     def database(self, *arguments):
         self.assertNotIn("running", self.fake.containers.values(), "the database was used while Fleet ran")

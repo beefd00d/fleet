@@ -17,6 +17,7 @@ import re
 import shlex
 import shutil
 import signal
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -65,6 +66,8 @@ VERSION_PATTERN = re.compile(r"(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9
 BACKUP_PATTERN = re.compile(r"[a-z-]{1,40}-[0-9TZ.-]{10,40}\.sqlite")
 # The first bytes of every file of SQLite.
 DATABASE_START = b"SQLite format 3\0"
+# Every version of Fleet has these. The first is where it notes its migrations: src/server/database/migrate.ts.
+FLEET_TABLES = {"__drizzle_migrations", "machine"}
 LARGEST_REQUEST_BYTES = 32
 LARGEST_DOWNLOAD_BYTES = 1_048_576
 LARGEST_REASON_LENGTH = 300
@@ -1083,7 +1086,7 @@ def downgrade(state, version, backup):
     try:
         # An empty name, such as from a variable that is not set, must not pass for "with the present data".
         if backup is not None:
-            check_backup_name(backup)
+            check_backup(backup)
         check_room(DATABASE_COPIES_OF_A_CHANGE, with_images=True)
         release = fetch_release(read_json(SETTINGS_FILE), version, report)
         switch(
@@ -1242,13 +1245,17 @@ def apply_settings(state):
         log("Fleet runs already. Nothing changed")
 
 
-def check_backup_name(name):
-    if not BACKUP_PATTERN.fullmatch(name):
+def check_backup(name):
+    """Refuses a backup that cannot be used, as far as that shows without stopping Fleet."""
+    if not name:
         raise FleetError(f"Give the name of a file in {BACKUP_FOLDER}, without its folder")
     if name.startswith("damaged-"):
         raise FleetError(f"{name} is a copy of a damaged database, for a rescue by hand")
     if not os.path.lexists(f"{BACKUP_FOLDER}/{name}"):
         raise FleetError(f"There is no {name} in {BACKUP_FOLDER}. For a file in another folder, give its path, such as ./{name}")
+    if not BACKUP_PATTERN.fullmatch(name):
+        raise FleetError(f"{name} does not have the name of a backup. Move it to another folder, and give its path there")
+    open_backup(f"{BACKUP_FOLDER}/{name}").close()
 
 
 def open_backup_folder():
@@ -1275,17 +1282,39 @@ def open_backup_folder():
         os.close(data)
 
 
-def open_given_backup(given):
-    """Refuses what is no database before the app gets a copy of it, such as a file with secrets given by mistake."""
+def open_backup(path):
+    """Refuses what is no database of Fleet before the app gets a copy of it, such as a file with secrets given by mistake."""
     try:
-        source = open(os.open(given, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb")
+        source = open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb")
     except OSError as error:
-        raise FleetError(f"{given} cannot be read. Give the path of a file, not of a link: {error.strerror}") from error
-    if not stat.S_ISREG(os.fstat(source.fileno()).st_mode) or source.read(len(DATABASE_START)) != DATABASE_START:
+        raise FleetError(f"{path} cannot be read. Give the path of a file, not of a link: {error.strerror}") from error
+    try:
+        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode) or source.read(len(DATABASE_START)) != DATABASE_START:
+            raise FleetError(f"{path} is not a database of Fleet")
+        check_tables(source, path)
+        source.seek(0)
+    except BaseException:
         source.close()
-        raise FleetError(f"{given} is not a database of Fleet")
-    source.seek(0)
+        raise
     return source
+
+
+def check_tables(source, path):
+    # Immutable, so that SQLite makes no files beside it and needs none that is missing.
+    address = f"file:/proc/self/fd/{source.fileno()}?mode=ro&immutable=1"
+    try:
+        with contextlib.closing(sqlite3.connect(address, uri=True)) as database:
+            tables = {name for (name,) in database.execute("select name from sqlite_master where type = 'table'")}
+    except sqlite3.Error as error:
+        raise FleetError(f"{path} is damaged, or not a database of Fleet: {error}") from error
+    if not FLEET_TABLES <= tables:
+        raise FleetError(f"{path} is not a database of Fleet")
+
+
+def is_in_backup_folder(given):
+    """A name without a folder means one there too."""
+    folder = os.path.dirname(given)
+    return not folder or os.path.abspath(folder) == BACKUP_FOLDER
 
 
 def bring_backup(given):
@@ -1293,8 +1322,8 @@ def bring_backup(given):
 
     Its new name has the time of now, so it needs no name of a certain form, replaces none and is kept for 14 days.
     """
-    folder, name = os.path.split(given)
-    if not folder or os.path.abspath(folder) == BACKUP_FOLDER:
+    name = os.path.basename(given)
+    if is_in_backup_folder(given):
         return name
     if name.startswith("damaged-"):
         raise FleetError(f"{name} is a copy of a damaged database, for a rescue by hand")
@@ -1308,7 +1337,7 @@ def bring_backup(given):
         )
     copied = f"from-elsewhere-{now().strftime('%Y-%m-%dT%H-%M-%S')}.000Z.sqlite"
     unfinished = f"{copied}.unfinished"
-    with open_given_backup(given) as source:
+    with open_backup(given) as source:
         # The copy here, and the one that takes the place of the database.
         check_room(DATABASE_COPIES_OF_A_CHANGE, other_bytes=2 * os.fstat(source.fileno()).st_size)
         backups = open_backup_folder()
@@ -1335,7 +1364,26 @@ def bring_backup(given):
 
 def restore(given):
     name = bring_backup(given)
-    check_backup_name(name)
+    try:
+        restore_backup(name)
+    except (Exception, KeyboardInterrupt):
+        # A change that is still open needs the copy when it is tried again.
+        if not is_in_backup_folder(given) and not read_state()["switching"]:
+            with contextlib.suppress(OSError):
+                remove_backup(name)
+        raise
+
+
+def remove_backup(name):
+    backups = open_backup_folder()
+    try:
+        os.unlink(name, dir_fd=backups)
+    finally:
+        os.close(backups)
+
+
+def restore_backup(name):
+    check_backup(name)
     state = read_state()
     try:
         finish_interrupted_switch(state)
