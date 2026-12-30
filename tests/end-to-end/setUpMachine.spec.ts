@@ -213,7 +213,9 @@ test('continues over Tailscale when SSH does not answer', async ({ page, startOw
   await expect(page.getByText(`tailscale up --ssh --hostname=${draftName} --auth-key=${exampleAuthKey}`)).toBeVisible();
   await expect(page.getByText('works once and expires in an hour')).toBeVisible();
   await page.getByText('The console cannot paste').click();
-  await expect(page.getByText(`sudo tailscale up --ssh --hostname=${draftName}`, { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(`sudo tailscale up --ssh --hostname=${draftName} --advertise-tags=tag:server`, { exact: true }),
+  ).toBeVisible();
   // This Fleet does not know the name of its tailnet, so it cannot look the machine up.
   await button(page, 'Find it on the tailnet').click();
   await expect(page.getByText('Fleet does not know the name of your tailnet yet')).toBeVisible();

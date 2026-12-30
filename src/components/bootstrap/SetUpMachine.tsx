@@ -56,9 +56,11 @@ export function SetUpMachine({ machine, access, plan }: SetUpMachineProps) {
   const change = useChange();
   const startLogin = useLoginStart();
   const addresses = machine.addresses.filter(
-    ({ scope, status }) => status === 'active' && reachableScopes.includes(scope),
+    // A machine on the tailnet always has both, and Fleet's containers reach only the IPv4 one.
+    ({ scope, status, family }) =>
+      status === 'active' && reachableScopes.includes(scope) && (scope !== 'tailnet' || family === 'ipv4'),
   );
-  const tailnetAddresses = addresses.filter(({ scope, family }) => scope === 'tailnet' && family === 'ipv4');
+  const tailnetAddresses = addresses.filter(({ scope }) => scope === 'tailnet');
   const otherJob = jobs.find((job) => job.id !== ownJobId && isUnfinished(job));
 
   // The button that was pressed is gone, and a keyboard or a screen reader would start again at the top of the page.

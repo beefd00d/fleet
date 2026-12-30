@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.14.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 04:39 CST |
+| Last modified | 2026-12-30 04:49 CST |
 
 | Service | Client |
 |---|---|
@@ -172,7 +172,9 @@ in `src/shared/integrations.ts`:
 },
 ```
 
-- The central machine needs `tag:fleet`. The network rules of the policy (`grants` or `acls`) must also let it reach `tag:server`.
+- The central machine needs `tag:fleet`. The new machine needs `tag:server`: the key in the command brings it, and the commands to
+  type ask for it with `--advertise-tags`, which works only for an owner of the tag in the policy.
+- The network rules of the policy (`grants` or `acls`) must also let `tag:fleet` reach `tag:server`.
 - **`accept`, not `check`.** With `check`, Tailscale waits until somebody approves the login in a browser.
 - The login uses the SSH method `none`, so plain `ssh` works, and `ssh-keyscan` reads the host key of the machine.
 - Traffic of a container is rewritten to the address of the central machine, so Tailscale sees that machine and its tag.

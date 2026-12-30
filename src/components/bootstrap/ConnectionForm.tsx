@@ -111,7 +111,11 @@ export function ConnectionForm(props: ConnectionFormProps) {
       onValuesChange={({ addressId, way }: Partial<FormValues>, values: FormValues) => {
         if (!addressId && !way) return;
         const address = findAddress(values.addressId);
-        const mustChangeWay = addressId && (offersTailscale(address) || values.way === 'tailscale_ssh');
+        // Between two addresses of the same kind, what the owner chose stays.
+        const mustChangeWay =
+          addressId &&
+          address?.scope !== chosenAddress?.scope &&
+          (offersTailscale(address) || values.way === 'tailscale_ssh');
         const nextWay = mustChangeWay ? usualWayOf(address) : values.way;
         form.setFieldValue('way', nextWay);
         if (nextWay === 'tailscale_ssh') form.setFieldValue('username', rootUsername);

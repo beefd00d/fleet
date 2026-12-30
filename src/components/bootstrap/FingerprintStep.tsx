@@ -17,7 +17,7 @@ interface FingerprintStepProps extends FailureActions {
 
 /** Follows the job that reads the fingerprint, and lets the owner compare it. No login is sent before that. */
 export function FingerprintStep({ machineId, jobId, answers, onDone, ...failure }: FingerprintStepProps) {
-  const { address, connection } = answers;
+  const { address, connection, login } = answers;
   const queryClient = useQueryClient();
   const { data: job, isError: hasNoAnswer } = useQuery(jobQuery(jobId));
   const hasSucceeded = job?.state === 'succeeded';
@@ -39,7 +39,7 @@ export function FingerprintStep({ machineId, jobId, answers, onDone, ...failure 
       <JobWait
         job={job}
         hasNoAnswer={hasNoAnswer}
-        text={`Looking for ${address.address} on port ${connection.port}. A new machine may still be starting, so this can take up to 10 minutes.`}
+        text={`Looking for ${address.address} on port ${connection.port}. A new machine may still be starting, so this can take up to ${login.method === 'tailscale_ssh' ? 2 : 10} minutes.`}
       />
     );
   }

@@ -148,10 +148,12 @@ export const findHostKey = (database: Reader, { machineId, host, port }: Way): s
 
 /**
  * Whether Tailscale answers there and not the SSH server of the machine, as far as Fleet can know without asking: it
- * takes port 22 of the tailnet address when it is on.
+ * takes port 22 of the tailnet address when it is on. Only IPv4, because the firewall of the central machine lets no more
+ * through. No other login is accepted there, so that this answer is the same for every job.
  */
 export function isTailscaleSsh(database: Reader, { machineId, host, port, username }: Way): boolean {
-  if (port !== defaultSshPort || username !== rootUser || describeAddress(host).scope !== 'tailnet') return false;
+  const { scope, family } = describeAddress(host);
+  if (port !== defaultSshPort || username !== rootUser || scope !== 'tailnet' || family !== 'ipv4') return false;
   const target = database.select({ kind: machine.kind }).from(machine).where(eq(machine.id, machineId)).get();
   return Boolean(target && canUseTailscaleSsh(target.kind));
 }

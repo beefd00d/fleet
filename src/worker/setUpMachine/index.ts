@@ -11,14 +11,14 @@ import type { JobDefinition } from '../jobDefinitions';
 import { saveFinding } from '../saveFinding';
 import { checkMachine } from './checkMachine';
 import { detectMachine } from './detectMachine';
-import { logInFirst, openWayIn, proveAdminLogin } from './login';
+import { keepHostKeys, logInFirst, openWayIn, proveAdminLogin } from './login';
 import { joinTailnet, verifyTailnet } from './tailnet';
 import { readVariables } from './variables';
 
 /** Runs roles of `bootstrap/` by their tags, over the best way in that is known. */
 async function runRoles(context: JobContext, ...tags: string[]) {
   const wayIn = openWayIn(context);
-  await runPlaybook(context, { ...wayIn, tags, variables: readVariables(context) });
+  await runPlaybook(context, { ...wayIn, tags, variables: readVariables(context, wayIn.access) });
   return wayIn;
 }
 
@@ -51,6 +51,7 @@ const work: Record<SetupStepKey, Step> = {
   preflight: async (context) => {
     const wayIn = await logInFirst(context);
     await checkMachine(context, wayIn);
+    await keepHostKeys(context, wayIn);
     // Already here, because the names in DNS need the public addresses.
     await detectMachine(context, wayIn);
     return succeeded;

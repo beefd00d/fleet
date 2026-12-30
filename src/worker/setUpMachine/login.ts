@@ -28,12 +28,19 @@ const sudoCommand = 'sudo -n true';
  * Without an SSH server on the machine, Tailscale makes host keys of its own. The SSH server that the setup installs keeps
  * a key that is there, so the fingerprint that the owner confirmed stays the right one.
  */
-const keepHostKeys = `
+const keepHostKeysScript = `
+set -e
 for key in /var/lib/tailscale/ssh/ssh_host_*_key; do
   target=/etc/ssh/$(basename "$key")
   if [ ! -e "$key" ] || [ -e "$target" ]; then continue; fi
-  mkdir -p /etc/ssh && install -m 600 "$key" "$target" && ssh-keygen -y -f "$target" > "$target.pub" && echo "$target"
+  mkdir -p /etc/ssh
+  install -m 600 "$key" "$target.fleet"
+  # It ends with 255 when it fails, which would look like a failed connection.
+  if command -v ssh-keygen > /dev/null; then ssh-keygen -y -f "$target.fleet" > "$target.pub" || exit 1; fi
+  mv "$target.fleet" "$target"
+  echo "kept=$target"
 done
+echo done
 `;
 
 /**
@@ -107,13 +114,7 @@ export async function logInFirst(context: JobContext): Promise<WayIn> {
   const files = writeSshFiles(context, access);
   await waitForPort(context, access);
   if (login.method === 'tailscale_ssh') {
-    const { code, output, problems } = await runOnMachine(context, access, files, {
-      command: 'sh -s',
-      input: keepHostKeys,
-      loginWith: login.method,
-    });
-    if (code !== 0) throw new StepFailure(`The host keys of ${access.host} could not be read: ${problems}`);
-    if (output) log('This machine has no SSH server yet. It will keep the fingerprint that you confirmed');
+    await runOnMachine(context, access, files, { command: 'true', loginWith: login.method });
     log(`Logged in as ${access.username} through Tailscale SSH`);
     return { access: rememberWorking(database, access), files, sudoPassword: null };
   }
@@ -134,6 +135,18 @@ export async function logInFirst(context: JobContext): Promise<WayIn> {
   await runOnMachine(context, access, files, { command: 'true', loginWith: loginWithFleetKey });
   log(`Logged in as ${access.username} with Fleet's key`);
   return { access: rememberWorking(database, access), files, sudoPassword: login.sudoPassword };
+}
+
+/** For a machine that Fleet may change. Does nothing after another login than Tailscale SSH. */
+export async function keepHostKeys(context: JobContext, wayIn: WayIn) {
+  if (!isTailscaleSsh(context.database, wayIn.access)) return;
+  const { output, problems } = await runAsRoot(context, wayIn, { script: keepHostKeysScript });
+  if (!output.trimEnd().endsWith('done')) {
+    throw new StepFailure(`The host keys of ${wayIn.access.host} could not be kept: ${problems}`);
+  }
+  if (output.includes('kept=')) {
+    context.log('This machine has no SSH server yet. It will keep the fingerprint that you confirmed');
+  }
 }
 
 const rememberWorking = (database: JobContext['database'], access: Access) =>

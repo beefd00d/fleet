@@ -85,7 +85,7 @@ export function readSetupPlan(database: Reader, machineId: string, settings: Pla
 
   const effects: Record<SetupStepKey, string> = {
     preflight:
-      'Logs in, checks that nothing runs there and that the system is supported, and reads the hardware and the addresses. Adds only its own SSH key.',
+      'Logs in, checks that nothing runs there and that the system is supported, and reads the hardware and the addresses. Adds only its own SSH key, or none when it logs in through Tailscale SSH.',
     dns:
       `Points ${name}.${baseDomain} at ${publicAddresses.join(' and ') || 'the public address that Fleet finds on the machine, if it has one'}` +
       `${identifier ? `, and ${identifier}.${baseDomain} at that name` : ''}. A name that exists with another value is not overwritten.`,

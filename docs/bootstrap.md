@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.22.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 04:39 CST |
+| Last modified | 2026-12-30 04:49 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -51,7 +51,7 @@ Settings that the installer, Fleet or more than one role use start with `fleet_`
 
 - **What belongs to one role stays in that role**, also when its name starts with `fleet_`: `fleet_tailscale_version` and
   `fleet_tailscale_sign_in_minutes`, `fleet_docker_versions`, `fleet_firewall_leave_undo_armed`, which only the lockdown role sets,
-  and `fleet_firewall_allows_worker_ssh`, which only `central.yml` sets.
+  `fleet_firewall_allows_worker_ssh`, which only `central.yml` sets, and `fleet_sshd_keeps_first_user`, which only Fleet sets.
 - **Settings for one machine** come from `/etc/fleet/bootstrap.yml` on the machine, or from inventory variables. They
   win over `group_vars/all.yml` and over a role's `defaults/`, but not over a role's `vars/`.
 - **In an inventory, set them on the host,** as `hosts.example.yml` does. In a group they lose to `group_vars/all.yml`

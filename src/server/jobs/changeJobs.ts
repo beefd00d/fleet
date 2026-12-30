@@ -70,8 +70,10 @@ const hasRunningStep = (database: Reader, condition: ReturnType<typeof eq>) =>
       .get(),
   );
 
+const tailscalePortProblem =
+  'For root, port 22 of a Tailscale address is only for Tailscale SSH. Choose that way to log in, or another port';
 const tailscaleSshProblem =
-  'Fleet uses Tailscale SSH only as root on port 22 of the Tailscale address, and never on a Proxmox node';
+  'Fleet uses Tailscale SSH only as root on port 22 of the Tailscale IPv4 address, and never on a Proxmox node';
 const busyProblem = 'Another job for this machine is waiting or running';
 
 function findRefusalProblem(database: Reader, machineId: string, tryAnyway: boolean): string | null {
@@ -148,8 +150,9 @@ function startWithLogin(
     if (!known?.access || !hostKey || fingerprintOf(hostKey) !== fingerprint) {
       return { ok: false, problem: 'The fingerprint is no longer the one that you saw. Read it again' };
     }
-    if (login.method === 'tailscale_ssh' && !isTailscaleSsh(transaction, known.access)) {
-      return { ok: false, problem: tailscaleSshProblem };
+    const isTailscale = isTailscaleSsh(transaction, known.access);
+    if ((login.method === 'tailscale_ssh') !== isTailscale) {
+      return { ok: false, problem: isTailscale ? tailscalePortProblem : tailscaleSshProblem };
     }
     // A test keeps what is known about a login that worked, so that a wrong password does not lose it.
     const isKept = type === 'test_login' && isUsable(known.access) && known.access.hostKey === hostKey;

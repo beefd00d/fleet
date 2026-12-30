@@ -13,7 +13,7 @@ describe('the commands to copy', () => {
       'curl -fsSL https://tailscale.com/install.sh | sh && ' +
         '$(command -v sudo) tailscale up --ssh --hostname=atlas --auth-key=example-key',
     );
-    expect(joinCommandsToType(machine)[1]).toBe('sudo tailscale up --ssh --hostname=atlas');
+    expect(joinCommandsToType(machine)[1]).toBe('sudo tailscale up --ssh --hostname=atlas --advertise-tags=tag:server');
   });
 
   it('leave Tailscale SSH off where the machine must not have it', () => {

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -63,7 +64,11 @@ if [ -e "$here/slow-$command" ]; then sleep 30; fi
 for argument; do if [ -e "$here/closed-$argument" ]; then echo 'Permission denied (publickey).' >&2; exit 255; fi; done
 case "$command" in
   *authorized_keys*) cat > "$here/added-key" ;;
-  *'sudo -S'*) if grep -q END_OF_FLEET_AUDIT; then echo 'Welcome to this machine'; cat "$here/audit.json"; exit; fi
+  *'sudo -S'*) cat > "$here/input"
+    if grep -q END_OF_FLEET_AUDIT "$here/input"; then echo 'Welcome to this machine'; cat "$here/audit.json"; exit; fi
+    if grep -q /var/lib/tailscale "$here/input"; then
+      sed "1d; s#/var/lib/#$here/machine/#; s#/etc/#$here/machine/#g" "$here/input" | /bin/sh; exit
+    fi
     printf 'sudo=works\\nsystem=debian-13\\nprocessor=x86_64\\nsystemd=runs\\nmemory=3900\\ndisk=70\\n'
     if [ -e "$here/occupied" ]; then echo "used=port 80 is in use"; fi ;;
   'tailscale status'*) if [ -e "$here/joined" ]; then
@@ -555,6 +560,42 @@ describe('setting up a machine', () => {
           ?.ways.map(({ method }) => method)
           .sort(),
       ).toEqual(['fleet_key', 'tailscale_ssh']);
+    });
+
+    it('stays root for the roles until the admin user is proven, because the rule names only root', async () => {
+      await setUp(tailscaleLogin);
+      const keepsRoot = (tags: string) =>
+        /"fleet_sshd_keeps_first_user": (\w+)/.exec(readFileSync(join(fakes, `inventory-${tags}`), 'utf8'))?.[1];
+      expect(keepsRoot('user,sshd')).toBe('true');
+      expect(keepsRoot('firewall')).toBe('false');
+    });
+
+    it('keeps the host keys that Tailscale made, and replaces none', async () => {
+      const [made, used] = [join(fakes, 'machine/tailscale/ssh'), join(fakes, 'machine/ssh')];
+      mkdirSync(made, { recursive: true });
+      mkdirSync(used, { recursive: true });
+      for (const type of ['ed25519', 'ecdsa']) {
+        execFileSync('ssh-keygen', ['-q', '-t', type, '-N', '', '-f', join(made, `ssh_host_${type}_key`)]);
+      }
+      writeFileSync(join(used, 'ssh_host_ecdsa_key'), 'its own');
+      await setUp(tailscaleLogin);
+      const readKey = (folder: string, name: string) => readFileSync(join(folder, name), 'utf8');
+      expect(readKey(used, 'ssh_host_ed25519_key')).toBe(readKey(made, 'ssh_host_ed25519_key'));
+      expect(readKey(used, 'ssh_host_ed25519_key.pub')).toMatch(/^ssh-ed25519 /);
+      expect(readKey(used, 'ssh_host_ecdsa_key')).toBe('its own');
+    });
+
+    it('stops when a host key cannot be kept', async () => {
+      mkdirSync(join(fakes, 'machine/tailscale/ssh'), { recursive: true });
+      writeFileSync(join(fakes, 'machine/tailscale/ssh/ssh_host_ed25519_key'), 'not a key');
+      const id = await setUp(tailscaleLogin);
+      expect(stateOf(id).preflight?.note).toContain('could not be kept');
+      expect(existsSync(join(fakes, 'machine/ssh/ssh_host_ed25519_key'))).toBe(false);
+    });
+
+    it('is the only way for root on that port', async () => {
+      const result = await start(passwordLogin);
+      expect(result).toMatchObject({ ok: false, problem: expect.stringContaining('only for Tailscale SSH') as string });
     });
 
     it('names the rule when the policy refuses, and goes on without a login once it is there', async () => {

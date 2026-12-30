@@ -57,7 +57,7 @@ export const joinTailnet: Step = async (context) => {
     }
     protectSecret(authKey);
   }
-  const variables = { ...readVariables(context), fleet_tailscale_auth_key: authKey };
+  const variables = { ...readVariables(context, wayIn.access), fleet_tailscale_auth_key: authKey };
   await runPlaybook(context, { ...wayIn, tags: ['tailscale'], variables });
 
   const tailnet = await readTailnet(context, wayIn);
