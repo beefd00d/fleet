@@ -1,30 +1,23 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Space, Spin, Typography } from 'antd';
-import { cancelJob, fetchMachineAccess, isUnfinished, jobQuery, machineAccessQuery } from '../../functions/jobs';
-import type { JobPage } from '../../shared';
+import { fetchMachineAccess, jobQuery, machineAccessQuery } from '../../functions/jobs';
+import type { MachineAccess } from '../../shared';
 import { Command } from '../common/Command';
-import { useChange } from '../common/useChange';
-import { banCommands, findWay, readFingerprintCommand } from './setupCommands';
+import type { ConnectionAnswers } from './ConnectionForm';
+import { JobFailure, JobWait, type FailureActions } from './JobProgress';
+import { readFingerprintCommand } from './setupCommands';
 
-interface FingerprintStepProps {
+interface FingerprintStepProps extends FailureActions {
   machineId: string;
   jobId: string;
-  host: string;
-  port: number;
-  username: string;
-  /** The last one that the owner accepted, or the first one that this page saw. */
-  knownFingerprint: string | null;
-  isBusy: boolean;
-  onBack: () => void;
-  onRetry: () => void;
-  onNoSsh: () => void;
+  answers: ConnectionAnswers;
+  fleetAddresses: MachineAccess['fleetAddresses'];
   onDone: (fingerprint: string) => void;
 }
 
 /** Follows the job that reads the fingerprint, and lets the owner compare it. No login is sent before that. */
-export function FingerprintStep(props: FingerprintStepProps) {
-  const { machineId, jobId, host, port, username } = props;
-  const change = useChange();
+export function FingerprintStep({ machineId, jobId, answers, onDone, ...failure }: FingerprintStepProps) {
+  const { address, connection } = answers;
   const queryClient = useQueryClient();
   const { data: job } = useQuery(jobQuery(jobId));
   const hasSucceeded = job?.state === 'succeeded';
@@ -41,91 +34,51 @@ export function FingerprintStep(props: FingerprintStepProps) {
     enabled: hasSucceeded,
   });
 
-  if (job === null) {
-    return <Failure {...props} reason="Fleet cannot find this job any more" />;
+  if (job === undefined || job?.isActive) {
+    return (
+      <JobWait
+        job={job}
+        text={`Looking for ${address.address} on port ${connection.port}. A new machine may still be starting, so this can take up to 10 minutes.`}
+      />
+    );
   }
-  if (!job || isUnfinished(job)) {
+  if (!hasSucceeded) return <JobFailure {...failure} job={job} address={address} />;
+  if (access === undefined && !isError) return <Spin />;
+  const way = access?.ways.find(
+    ({ host, port, username }) =>
+      host === address.address && port === connection.port && username === connection.username,
+  );
+  if (!way?.fingerprint) {
     return (
       <>
-        <div className="mb-4 flex items-center gap-3" role="status">
-          <Spin />
-          <span>
-            Looking for {host} on port {port}. A new machine may still be starting, so this can take up to 10 minutes.
-          </span>
-        </div>
-        <Button
-          disabled={!job?.canCancel}
-          onClick={() => void change(() => cancelJob({ data: { jobId } }), 'Stopped')}
-        >
-          Stop
+        <Alert className="mb-4" type="error" showIcon title="Fleet could not show the fingerprint" />
+        <Button type="primary" disabled={failure.isBusy} onClick={failure.onRetry}>
+          Try again
         </Button>
       </>
     );
   }
-  if (!hasSucceeded) return <Failure {...props} reason={reasonOf(job)} job={job} />;
-  if (access === undefined && !isError) return <Spin />;
-  const way = findWay(access ?? null, { host, port, username });
-  if (!way?.fingerprint) return <Failure {...props} reason="Fleet got no fingerprint from this machine" />;
-  const hasChanged =
-    way.status === 'host_key_changed' ||
-    (props.knownFingerprint !== null && props.knownFingerprint !== way.fingerprint);
-  return <Comparison {...props} fingerprint={way.fingerprint} hasChanged={hasChanged} />;
-}
-
-function reasonOf(job: JobPage): string {
-  if (job.state === 'cancelled') return 'You stopped this';
-  if (job.state === 'interrupted') return 'Fleet stopped while it was looking for the machine';
-  return job.steps.find(({ note }) => note)?.note ?? 'Fleet could not reach the machine';
-}
-
-interface FailureProps extends FingerprintStepProps {
-  reason: string;
-  job?: JobPage;
-}
-
-function Failure({ reason, job, isBusy, onBack, onRetry, onNoSsh }: FailureProps) {
-  const hasNoAnswer = job?.state === 'failed';
   return (
-    <>
-      <Alert
-        className="mb-4"
-        type="error"
-        showIcon
-        title={reason}
-        description={
-          hasNoAnswer && <ul className="m-0 list-disc ps-5">
-            <li>Has the provider finished installing the machine?</li>
-            <li>Are the address and the SSH port right?</li>
-            <li>Does a firewall at the provider allow this port?</li>
-          </ul>
-        }
-      />
-      {hasNoAnswer && job.refusedLogins > 0 && (
-        <>
-          <p className="mb-2">
-            The machine refused {job.refusedLogins} logins shortly before. It may have banned Fleet&apos;s address. The
-            first command shows that, and the second one ends it:
-          </p>
-          <Command where="On the machine itself, or in the provider's console" text={banCommands} />
-        </>
-      )}
-      <Space wrap>
-        <Button onClick={onBack}>Change the connection</Button>
-        <Button type="primary" loading={isBusy || job?.isActive} onClick={onRetry}>
-          Try again
-        </Button>
-        <Button onClick={onNoSsh}>Connect without SSH</Button>
-      </Space>
-    </>
+    <Comparison
+      host={address.address}
+      fingerprint={way.fingerprint}
+      previousFingerprint={way.previousFingerprint}
+      isBusy={failure.isBusy}
+      onBack={failure.onBack}
+      onDone={onDone}
+    />
   );
 }
 
-interface ComparisonProps extends FingerprintStepProps {
+interface ComparisonProps extends Pick<FingerprintStepProps, 'isBusy' | 'onBack' | 'onDone'> {
+  host: string;
   fingerprint: string;
-  hasChanged: boolean;
+  /** Set until the owner has accepted the new one. */
+  previousFingerprint: string | null;
 }
 
-function Comparison({ host, fingerprint, hasChanged, onBack, onDone }: ComparisonProps) {
+function Comparison({ host, fingerprint, previousFingerprint, isBusy, onBack, onDone }: ComparisonProps) {
+  const hasChanged = previousFingerprint !== null;
   return (
     <>
       {hasChanged && (
@@ -134,7 +87,12 @@ function Comparison({ host, fingerprint, hasChanged, onBack, onDone }: Compariso
           type="error"
           showIcon
           title="The fingerprint is not the one from before"
-          description="That is normal after the machine was reinstalled. If it was not, another machine may be answering. Do not continue before you know why."
+          description={
+            <>
+              That is normal after the machine was reinstalled. If it was not, another machine may be answering. Do not
+              continue before you know why. It was <span className="font-mono break-all">{previousFingerprint}</span>
+            </>
+          }
         />
       )}
       <p className="mb-2">{host} answers with this fingerprint:</p>
@@ -146,9 +104,14 @@ function Comparison({ host, fingerprint, hasChanged, onBack, onDone }: Compariso
         because a password sent to the wrong machine is no longer secret. This command must show the same:
       </p>
       <Command where="On the machine itself, or in the provider's console" text={readFingerprintCommand} />
+      <p className="mb-4 text-text-secondary">
+        Next, Fleet logs in once to test the login and look at the machine. That changes nothing on it.
+      </p>
       <Space wrap>
-        <Button onClick={onBack}>Back</Button>
-        <Button type="primary" danger={hasChanged} onClick={() => onDone(fingerprint)}>
+        <Button disabled={isBusy} onClick={onBack}>
+          Back
+        </Button>
+        <Button type="primary" danger={hasChanged} disabled={isBusy} onClick={() => onDone(fingerprint)}>
           {hasChanged ? 'I know why it changed' : 'Continue'}
         </Button>
       </Space>

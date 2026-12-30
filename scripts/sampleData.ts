@@ -1,6 +1,47 @@
 import { eq } from 'drizzle-orm';
 import type { Database } from '../src/server/database/connection';
-import { event, location, machine, machineAddress, provider, role } from '../src/server/database/schema';
+import { event, location, machine, machineAddress, provider, role, systemDetails } from '../src/server/database/schema';
+import type { DiskSection, FilesystemSection } from '../src/shared';
+
+const gigabyte = 1024 ** 3;
+const megabyte = 1024 ** 2;
+
+const partition = { typeName: null, label: null, isEncrypted: false, group: null, mounts: [] };
+const exampleDisks: DiskSection = {
+  disks: [
+    {
+      device: 'vda',
+      sizeBytes: 80 * gigabyte,
+      type: 'virtual',
+      transport: 'virtio',
+      model: null,
+      serial: null,
+      mounts: ['/', '/boot'],
+      volumes: [
+        { ...partition, name: 'vda1', sizeBytes: 79 * gigabyte, filesystemType: 'ext4', mounts: ['/'] },
+        { ...partition, name: 'vda14', sizeBytes: 4 * megabyte, filesystemType: null, typeName: 'BIOS boot' },
+        { ...partition, name: 'vda16', sizeBytes: 913 * megabyte, filesystemType: 'ext4', mounts: ['/boot'] },
+      ],
+    },
+  ],
+  groups: [],
+};
+const exampleFilesystems: FilesystemSection = {
+  filesystems: [
+    {
+      type: 'ext4',
+      mounts: ['/'],
+      isReadOnly: false,
+      space: { sizeBytes: 77 * gigabyte, usedBytes: 21 * gigabyte, freeBytes: 56 * gigabyte },
+    },
+    {
+      type: 'ext4',
+      mounts: ['/boot'],
+      isReadOnly: false,
+      space: { sizeBytes: 880 * megabyte, usedBytes: 117 * megabyte, freeBytes: 701 * megabyte },
+    },
+  ],
+};
 
 /**
  * Made-up machines for development and for the browser tests. Needs the first roles and locations. Does nothing when
@@ -38,11 +79,17 @@ export function addSampleData(database: Database) {
           lifecycle: 'active',
           providerId: hosting.id,
           purpose: 'Runs Fleet',
-          tailnetName: 'atlas',
+          tailnetName: 'atlas.example-tailnet.ts.net',
+          os: 'Ubuntu 24.04.5 LTS',
+          arch: 'x86_64',
+          virtualization: 'kvm',
           threads: 2,
+          cpuModel: 'Example Processor',
           ramMb: 3915,
+          disks: [{ device: 'vda', sizeGb: 80, type: 'virtual', mounts: ['/', '/boot'], raidMembership: null }],
           diskTotalGb: 78,
           specsSource: 'detected',
+          specsDetectedAt: new Date(),
         },
         {
           name: 'copper',
@@ -61,13 +108,61 @@ export function addSampleData(database: Database) {
       .returning()
       .all();
     if (!central) return;
-    const detected = { machineId: central.id, isPrimary: true, source: 'detected' as const, firstSeenAt: new Date() };
+    const now = new Date();
+    const detected = {
+      machineId: central.id,
+      isPrimary: true,
+      source: 'detected' as const,
+      interface: 'eth0',
+      firstSeenAt: now,
+      lastSeenAt: now,
+    };
+    const lookedUp = { reverseLookedUpAt: now };
     transaction
       .insert(machineAddress)
       .values([
-        { ...detected, address: '192.0.2.10', family: 'ipv4', scope: 'public' },
-        { ...detected, address: '2001:db8::10', family: 'ipv6', scope: 'public' },
-        { ...detected, address: '100.64.0.10', family: 'ipv4', scope: 'tailnet' },
+        {
+          ...detected,
+          address: '192.0.2.10',
+          family: 'ipv4',
+          scope: 'public',
+          ...lookedUp,
+          reverseNames: ['atlas.example.dev'],
+        },
+        {
+          ...detected,
+          address: '2001:db8::10',
+          family: 'ipv6',
+          scope: 'public',
+          prefix: 64,
+          ...lookedUp,
+          reverseNames: [],
+        },
+        { ...detected, address: '100.64.0.10', family: 'ipv4', scope: 'tailnet', interface: 'tailscale0' },
+        {
+          ...detected,
+          address: '10.20.0.2',
+          family: 'ipv4',
+          scope: 'private',
+          interface: 'eth1',
+          evidence: 'cloud_init_private',
+        },
+        {
+          ...detected,
+          address: '10.10.0.5',
+          family: 'ipv4',
+          scope: 'private',
+          evidence: 'cloud_init_anchor',
+          isPrimary: false,
+        },
+      ])
+      .run();
+    const seen = { machineId: central.id, hash: 'example', firstSeenAt: now, lastSeenAt: now };
+    transaction
+      .insert(systemDetails)
+      .values([
+        { ...seen, section: 'disks', data: exampleDisks },
+        { ...seen, section: 'filesystems', data: exampleFilesystems },
       ])
       .run();
     transaction

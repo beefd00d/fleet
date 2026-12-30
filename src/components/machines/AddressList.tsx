@@ -1,27 +1,35 @@
 import { ModalForm, ProFormText } from '@ant-design/pro-components';
 import { useQueryClient } from '@tanstack/react-query';
-import { App, Button, Empty, Popconfirm, Tag, Typography } from 'antd';
+import { App, Button, Empty, Popconfirm, Tag } from 'antd';
 import type { ReactElement } from 'react';
 import { addMachineAddress, chooseMainAddress, removeMachineAddress, saveAddressLabel } from '../../functions/machines';
 import { suggestLocationForAddress } from '../../functions/locations';
 import type { AddressRow, MachinePage } from '../../server/machines/readMachine';
-import { addressScopeLabels, addressSchema } from '../../shared';
+import { addressFamilyLabels, addressScopeLabels, addressSchema, addressScopes } from '../../shared';
+import { CopyableAddress } from '../common/CopyableAddress';
+import { TimedValue } from '../common/TimedValue';
 import { useChange } from '../common/useChange';
 
-const familyLabels: Record<AddressRow['family'], string> = { ipv4: 'IPv4', ipv6: 'IPv6' };
-
-/** All addresses of a machine. A list instead of a table, so that it also fits on a phone. */
+/** All addresses of a machine, by how they are reached. Lists instead of a table, so that they also fit on a phone. */
 export function AddressList({ machine }: { machine: MachinePage }) {
   return (
     <>
       {machine.addresses.length === 0 ? (
         <Empty description="No addresses yet" />
       ) : (
-        <ul className="m-0 mb-4 flex list-none flex-col gap-2 p-0" aria-label="Addresses">
-          {machine.addresses.map((address) => (
-            <AddressItem key={address.id} address={address} />
-          ))}
-        </ul>
+        addressScopes
+          .map((scope) => ({ scope, addresses: machine.addresses.filter((address) => address.scope === scope) }))
+          .filter(({ addresses }) => addresses.length > 0)
+          .map(({ scope, addresses }) => (
+            <section key={scope} aria-label={`${addressScopeLabels[scope]} addresses`} className="mb-4">
+              <h3 className="mt-0 mb-2 text-base font-semibold">{addressScopeLabels[scope]}</h3>
+              <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                {addresses.map((address) => (
+                  <AddressItem key={address.id} address={address} />
+                ))}
+              </ul>
+            </section>
+          ))
       )}
       {machine.lifecycle !== 'awaiting_ip' && (
         <AddressForm machineId={machine.id} trigger={<Button>Add an address</Button>} />
@@ -32,19 +40,19 @@ export function AddressList({ machine }: { machine: MachinePage }) {
 
 function AddressItem({ address }: { address: AddressRow }) {
   const change = useChange();
-  const kind = `${addressScopeLabels[address.scope]} ${familyLabels[address.family]}`;
+  const kind = `${addressScopeLabels[address.scope]} ${addressFamilyLabels[address.family]}`;
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3">
       <div>
-        <Typography.Text copyable className="font-mono break-all">
-          {address.address}
-        </Typography.Text>
+        <CopyableAddress address={address.address} />
         <div className="mt-1 flex flex-wrap gap-1">
-          <Tag>{kind}</Tag>
+          <Tag>{addressFamilyLabels[address.family]}</Tag>
           {address.isPrimary && <Tag color="blue">Primary</Tag>}
           {address.status === 'missing' && <Tag color="warning">No longer on the machine</Tag>}
-          {address.label && <Tag>{address.label}</Tag>}
-          <span className="text-text-secondary">{address.source === 'entered' ? 'Entered by you' : 'Detected'}</span>
+          {address.label && <Tag color="green">{address.label}</Tag>}
+        </div>
+        <div className="mt-1 text-text-secondary">
+          <AddressNotes address={address} />
         </div>
       </div>
       <div className="flex flex-wrap gap-1">
@@ -89,6 +97,39 @@ function AddressItem({ address }: { address: AddressRow }) {
         )}
       </div>
     </li>
+  );
+}
+
+function AddressNotes({ address }: { address: AddressRow }) {
+  const { label, place, networkInterface, range, reverseNames, reverseLookedUpAt, source, status, lastSeenAt } =
+    address;
+  return (
+    <>
+      {/* The owner's label takes the place of what Fleet concludes. */}
+      {label ? (
+        networkInterface && <div>On {networkInterface}</div>
+      ) : (
+        <>
+          {place.text && <div>{place.text}</div>}
+          {place.reason && <div>Why: {place.reason}</div>}
+        </>
+      )}
+      {range && <div>In the range {range}</div>}
+      {address.scope === 'public' && (
+        <div className="wrap-anywhere">
+          Reverse DNS:{' '}
+          {reverseNames === null ? (
+            'unknown'
+          ) : (
+            <TimedValue timeText={`Last looked up ${reverseLookedUpAt ?? ''}`}>
+              {reverseNames.join(', ') || 'none'}
+            </TimedValue>
+          )}
+        </div>
+      )}
+      {source === 'entered' && <div>Entered by you</div>}
+      {status === 'missing' && lastSeenAt && <div>Last seen on the machine {lastSeenAt}</div>}
+    </>
   );
 }
 

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.7 |
+| Version | 0.13.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 00:39 CST |
+| Last modified | 2026-12-30 03:05 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -20,7 +20,8 @@ On the central machine, with `sudo`:
 
 Every command ends with exit code 0, or 1 with `Error: ...` when it failed. `status` lists `Problem: ...` lines instead, and a
 command that you stop says "It was stopped by hand." Wrong arguments and a missing `sudo` give 2. `install`,
-`install-built` and `handle-request` also exist, for the role and the service only.
+`install-built` and `handle-request` also exist, for the role and the service. The only one you may need yourself is
+`fleet install` with `--backup`: see "Downgrading".
 
 `journalctl -u fleet-updater` has every update, also refused ones. `docker compose --project-directory /opt/fleet logs`
 has the app's log.
@@ -58,14 +59,57 @@ A release marked **Also changes this machine's setup** needs one more step, from
 git pull && ./bootstrap/install.sh root@<ip>
 ```
 
-**Without the button,** the same command works: it installs the release named in `bootstrap/VERSION` if that is newer. It
-never installs an older one.
+**Without the button,** the same command works: it installs the release named in `bootstrap/VERSION` if that is newer. From
+a clone with an older version it stops before it changes anything: see "Downgrading".
 
 ## Going back
 
 **Go back** on the same page returns to the version from before, for 7 days after an update. The database goes back too,
 so what was changed in Fleet since the update is lost. A backup of that is made first, as `before-go-back-<time>.sqlite`.
 There is one step back only, and none after `--build`.
+
+## Downgrading
+
+**Use Go back if you can.** It knows the right backup. This is for when it is not offered, or when the machine's setup must
+go back too.
+
+`install.sh` compares `bootstrap/VERSION` of its clone with two versions on the machine: the one that runs, and the one of the
+last setup. If the clone is older than either, it stops, names both versions, and the machine stays as it was. This also
+goes for `--lockdown`. A newer `fleet_version` in the settings counts as the clone's when it is compared with what runs. After **Go back**, the setup can be newer than what runs, so an old clone is stopped then too. To
+go on:
+
+```
+git checkout vX.Y.Z && ./bootstrap/install.sh --allow-downgrade root@<ip>
+```
+
+1. The roles, the settings and the `fleet` program of the older version replace the newer ones. Packages and Docker are not
+   downgraded, and what only the newer setup added stays.
+2. Fleet stops, a `before-go-back` backup is made, and the older release starts **with the present data**. It is watched for 2
+   minutes.
+3. If it does not work, the newer release and its data are put back, and the run ends with an error. The machine then has the
+   older setup and the newer Fleet. Do one of the two below, or run `install.sh` from the newer clone to repair that.
+
+**An older Fleet refuses a database whose tables a newer one has changed.** The error then says "made by a newer or
+different version of Fleet". It needs a backup that the older version made, such as `before-update` or `before-migration`
+from the day of the update. On the machine:
+
+```
+sudo ls /var/lib/fleet/app/data/backups
+sudo fleet install X.Y.Z --allow-downgrade --backup <file>
+```
+
+- **What was changed in Fleet since that backup is lost.** It is still in the new `before-go-back` backup, which only the newer
+  version can read.
+- Give the file name only. A path, an empty name, a missing file and a `damaged` copy are refused before Fleet stops.
+- **`fleet restore` does not replace this step.** It keeps the version, and the newer Fleet changes the tables of the old backup as
+  soon as it starts.
+- Backups are deleted after 14 days. For an older one, see "A copy from elsewhere".
+- There is no Go back after a downgrade. To return, use the button or `install.sh` from the newer clone.
+- With `--build`, the older source is built and installed in the same way, but the backup is named `before-update`, and `--backup`
+  works only for a release.
+- If the newer release needs a setting that the older setup does not write, putting it back fails and Fleet stays stopped.
+  `install.sh` from the newer clone repairs that, with the data from before.
+- **A clone from before this check existed does not stop.** The check is in the clone, not on the machine.
 
 ## Backups
 
@@ -111,8 +155,46 @@ otherwise. The installed version stays the same. What exactly is checked is unde
 (`sudo chown 1000:1000`), then restore it. If the time in its name is more than 14 days ago, the next nightly backup deletes
 it from the folder, so keep the original.
 
-**On a new machine:** install Fleet there first, then do the same. This has not been tested as a whole. The spec's
+**On a new machine:** install Fleet there first, then do the same, and enter the client of Tailscale and the keys of Porkbun
+again, because backups do not have them. This has not been tested as a whole. The spec's
 `install.sh --restore` does not exist yet.
+
+## Setting up other machines
+
+Give a machine an address, open its page and press **Set up**.
+
+**For joining the tailnet, enter an OAuth client in Settings > Integrations.** Create it in the Tailscale admin console with the
+scope "Auth Keys: Write" and the tag `tag:server`. "Devices, Core: Read" is optional and needed later for monitoring. **Test**
+says what is missing. Without a client the step is skipped, and **Run again** joins the machine later.
+
+Fleet also needs these settings on the central machine:
+
+| Setting in `/etc/fleet/bootstrap.yml` | For |
+|---|---|
+| `fleet_admin_user`, `fleet_admin_ssh_keys` | Your user on every machine. The installer has asked for them |
+| `fleet_tailscale_client_id`, `fleet_tailscale_client_secret` | Optional. The same client, for who prefers a file. One that was entered in Fleet is used instead |
+
+Run `install.sh` again after a change. **A Fleet from before this feature also needs that once,** because the button does not
+write new settings.
+
+- **Two ports must be reachable** from the central machine until the machine is on the tailnet: the one of the first login, and
+  5822, where SSH listens after the step "Create your user". Open both in a firewall of the provider. If that step
+  fails because of it, open 5822 and use **Run again**.
+- **A machine that asks for a new password at the first login** cannot be set up with that password. Log in once yourself,
+  choose another, and enter that one.
+- **The console password** of your user is on the new machine until its next restart: `sudo cat /run/fleet/console-password`.
+- **When Fleet's logins are all refused,** or an active machine was installed again, press **Set up** on its page and start from
+  the beginning. After a setup that got past "Create your user", log in as your admin user on port 5822 with Fleet's key.
+- **Names in DNS** need the keys of Porkbun in **Settings > Integrations**. Without them that step is skipped, and **Run again**
+  creates the names later.
+- **After a failure** use **Run again** on the page of the job. It goes on where it stopped.
+
+**If `FLEET_SECRET_KEY` is lost,** such as after moving only `/var/lib/fleet/app/data` to a new machine, Fleet cannot open its
+SSH keys, and the first step fails with "Fleet's own SSH key cannot be opened". Put the old line back into
+`/opt/fleet/settings.env` and run `install.sh` again. Keep a copy of that line and of
+`/var/lib/fleet/app/data/keys/` outside the machine: without them a new installation makes new keys, and the machines set up
+before know only the old one. The nightly
+backups have neither the keys nor this line.
 
 ## When something is wrong
 
@@ -128,14 +210,34 @@ it from the folder, so keep the original.
 | After a power failure during the download, the same update fails with "docker pull failed: failed to prepare extraction snapshot", or is undone with "its log has no reason" | Docker kept half of the image and does not download it again. `sudo docker image prune --all --force`, then press the button again. It removes every image that no container uses, on the whole machine. Go back then downloads its images again, while Fleet is stopped. **Go back to a version made with `--build` no longer works after it**, because no registry has those images |
 | "its backup ... is gone", or "Putting back ... failed too: ... The backup ... is damaged" | The change that was cut off cannot be undone with its own backup, and every other command stops there. Choose another: `sudo fleet restore <file>`. It puts back the old version with that one. Until a backup works, Fleet can stay stopped, so choose again if that one is damaged too. What was in Fleet is saved first as `before-undo` |
 | The updater was killed during an update, such as when memory ran out | Nothing to do. It starts again after 30 seconds and undoes the update. If it was still downloading, nothing had changed: press the button again. When `install.sh` or `fleet restore` was killed instead, nothing starts by itself: `sudo systemctl restart fleet-updater` undoes what they began |
+| "this clone has Fleet ..., which is older than" | `git pull` in the clone. To install the older version on purpose: "Downgrading" |
+| "cannot tell which version of Fleet is on the machine", "its version is not known", or a `from_json` error of the role | `/etc/fleet/updater.json` or `/var/lib/fleet/updater/state.json` is missing or damaged, so an old clone cannot be told from a new one. See "The updater's files are damaged" |
 | "A job is running" from `install.sh` or `fleet restore` | Wait for the job. Stopping Fleet would cut it off. If the job hangs: `docker compose --project-directory /opt/fleet stop worker`, then try again |
 | `Settings are missing or wrong` in the log | Names the setting, never its value. See `.env.example` |
 | `migrations were skipped` | The new version has a migration dated before one that is applied. A mistake in the release |
 | `rows that refer to missing rows` | The database is damaged. Restore a backup |
 | `A server function failed` | Has the reason that the browser does not show |
+| The keys of Porkbun or the client of Tailscale "cannot be opened" | `FLEET_SECRET_KEY` is missing or has changed, or the file was damaged. Enter them again in **Settings > Integrations** |
+| "was changed outside Fleet" | Somebody changed a record of Fleet at Porkbun. Change it back or delete it there, then try again. Fleet creates a deleted one again |
+| "already exists with the value ..., and Fleet does not keep it for this machine" | Another record has the machine's name. Remove it at Porkbun or give the machine another name |
 | `Refused a request`, `untrusted_proxy` | The request did not come through Tailscale Serve, or `FLEET_TRUSTED_PROXIES` is wrong |
 | `The location database cannot be used` | "Detected from IP" does not work, and locations are chosen by hand. Look for `could not be downloaded` in the log of `worker` |
+| `Fleet's SSH keys could not be made` | Has the reason. Without `FLEET_SECRET_KEY` run `install.sh` again |
 | Nothing after the start of `worker` | It waits for `web` to create or migrate the database |
+
+### The updater's files are damaged
+
+Without `state.json` the updater takes the machine for one without Fleet: it installs without a backup and cannot undo that.
+So first find out which version ran, and make the backup by hand:
+
+```
+sudo cat /var/lib/fleet/app/status/installed.json /etc/fleet/updater.json
+sudo fleet backup
+```
+
+`version` in the first file is what ran. `setupVersion` in the second is the version of the last setup. Take a clone with the
+higher of the two, delete the damaged file, and run `./bootstrap/install.sh --allow-downgrade root@<ip>` from it. The option
+is needed only because nothing can be compared. The run writes the missing file again. There is no Go back afterwards.
 
 **Do not edit `/opt/fleet/compose.yaml` or `/opt/fleet/.env`.** Each update replaces both. Settings are in
 `/etc/fleet/bootstrap.yml` and take effect with the next run of `install.sh`.

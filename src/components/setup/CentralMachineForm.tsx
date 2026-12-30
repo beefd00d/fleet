@@ -3,7 +3,8 @@ import { Alert, Button, Form, Input, Select } from 'antd';
 import { useState } from 'react';
 import { registerThisMachine } from '../../functions/setup';
 import type { Setup } from '../../server/setup/readSetup';
-import { machineKindLabels, type CentralMachine } from '../../shared';
+import { addressFamilyLabels, addressScopeLabels, machineKindLabels, type CentralMachine } from '../../shared';
+import { CopyableAddress } from '../common/CopyableAddress';
 import { useChange } from '../common/useChange';
 import { LocationSelect } from '../locations/LocationSelect';
 import { IdentifierField } from '../naming/IdentifierField';
@@ -102,9 +103,21 @@ function RegistrationForm({ installer, managementRoleId }: RegistrationFormProps
         )}
       </Form.Item>
       <Form.Item label="Addresses">
-        {installer.addresses.length > 0
-          ? installer.addresses.join(', ')
-          : 'Not known yet. You can add them on the page of the machine.'}
+        {installer.addresses.length > 0 ? (
+          <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Addresses">
+            {installer.addresses.map(({ address, family, scope, place }) => (
+              <li key={address} className="flex flex-wrap items-baseline gap-x-2">
+                <CopyableAddress address={address} />
+                <span className="text-text-secondary">
+                  {addressScopeLabels[scope]} {addressFamilyLabels[family]}
+                  {scope === 'private' && place && `: ${place}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          'Not known yet. You can add them on the page of the machine.'
+        )}
       </Form.Item>
       <Button type="primary" htmlType="submit" loading={isSaving} disabled={!identifier || Boolean(problem)}>
         Register

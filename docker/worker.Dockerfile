@@ -26,22 +26,24 @@ RUN printf '%s\n' \
   && rm --recursive --force /var/lib/apt/lists/*
 
 FROM system AS ansible
-RUN apt-get update && apt-get install --yes --no-install-recommends python3-venv
-COPY bootstrap/requirements.txt ./
+RUN apt-get update && apt-get install --yes --no-install-recommends git python3-venv
+COPY bootstrap/requirements.txt bootstrap/requirements.yml ./
 RUN python3 -m venv /opt/ansible \
-  && /opt/ansible/bin/pip install --no-cache-dir --require-hashes --only-binary=:all: --requirement requirements.txt
+  && /opt/ansible/bin/pip install --no-cache-dir --require-hashes --only-binary=:all: --requirement requirements.txt \
+  && /opt/ansible/bin/ansible-galaxy collection install --no-deps --requirements-file requirements.yml \
+    --collections-path /opt/ansible/collections
 
 FROM system
 WORKDIR /app
-# Ansible does not start without a folder it can write to, and Fleet's containers can only write to /tmp and /data.
 ENV NODE_ENV=production \
     FLEET_DATA_DIRECTORY=/data \
     FLEET_LOCATION_DATABASE_ADDRESS=https://download.db-ip.com/free/dbip-city-lite-{month}.mmdb.gz \
-    ANSIBLE_HOME=/tmp/ansible \
+    ANSIBLE_COLLECTIONS_PATH=/opt/ansible/collections \
     PATH=/opt/ansible/bin:$PATH
 RUN install --directory --owner=node --group=node --mode=0700 /data
 COPY package.json ./
 COPY drizzle ./drizzle
+COPY bootstrap ./bootstrap
 COPY --from=ansible /opt/ansible /opt/ansible
 COPY --from=packages /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist

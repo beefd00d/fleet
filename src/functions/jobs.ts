@@ -1,84 +1,139 @@
-import { queryOptions } from '@tanstack/react-query';
+import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { createServerFn } from '@tanstack/react-start';
 import { getDatabase } from '../server/database';
-import { createJobsStandIn } from '../server/jobs/jobsStandIn';
+import {
+  cancelJob as cancel,
+  runJobAgain as runAgain,
+  startHostKeyReading as readKey,
+  startLoginTest as testLogin,
+  startSetup as start,
+} from '../server/jobs/changeJobs';
+import { listMachineJobs, readJob, readJobLog } from '../server/jobs/readJobs';
 import { readSetupPlan } from '../server/jobs/setupPlan';
+import { lookUpTailnetAddresses } from '../server/integrations/tailnetNames';
+import { createJoinKey as makeJoinKey, findOnTailnet as findJoined } from '../server/machines/tailnet';
 import { getWebSettings } from '../server/settings';
-import { jobIdSchema, machineIdSchema, startHostKeyReadingSchema, startSetupSchema, type JobSummary } from '../shared';
+import { actorOf } from '../server/signIn/actorOf';
+import { readMachineAccess } from '../server/ssh/access';
+import {
+  jobIdSchema,
+  machineIdSchema,
+  readJobLogSchema,
+  runJobAgainSchema,
+  startHostKeyReadingSchema,
+  startSetupSchema,
+  type JobLog,
+  type JobSummary,
+} from '../shared';
+import { machinesKey } from './machines';
 
-let standIn: ReturnType<typeof createJobsStandIn> | undefined;
-const getEngine = () => (standIn ??= createJobsStandIn({ isProduction: getWebSettings().NODE_ENV === 'production' }));
-
-export const fetchMachineAccess = createServerFn({ method: 'GET' })
-  .validator(machineIdSchema)
-  .handler(({ data }) => getEngine().readMachineAccess(getDatabase(), data.machineId));
-
-export const startHostKeyReading = createServerFn({ method: 'POST' })
-  .validator(startHostKeyReadingSchema)
-  .handler(({ data }) => getEngine().startHostKeyReading(getDatabase(), data));
-
-export const startSetup = createServerFn({ method: 'POST' })
-  .validator(startSetupSchema)
-  .handler(({ data }) => getEngine().startSetup(getDatabase(), data));
-
-export const fetchJob = createServerFn({ method: 'GET' })
-  .validator(jobIdSchema)
-  .handler(({ data }) => getEngine().readJob(data.jobId));
-
-export const fetchMachineJobs = createServerFn({ method: 'GET' })
-  .validator(machineIdSchema)
-  .handler(({ data }) => getEngine().listMachineJobs(data.machineId));
-
-export const cancelJob = createServerFn({ method: 'POST' })
-  .validator(jobIdSchema)
-  .handler(({ data }) => getEngine().cancelJob(data.jobId));
-
-/** Not in the contract of jobs. The answer holds a secret, so call it directly and never through a query. */
-export const createJoinKey = createServerFn({ method: 'POST' })
-  .validator(machineIdSchema)
-  .handler(({ data }) => getEngine().createJoinKey(getDatabase(), data.machineId));
-
-/** Not in the contract of jobs. */
-export const fetchSetupPlan = createServerFn({ method: 'GET' })
-  .validator(machineIdSchema)
-  .handler(({ data }) => {
-    const { FLEET_BASE_DOMAIN: baseDomain, FLEET_ADMIN_USER: adminUser } = getWebSettings();
-    return readSetupPlan(getDatabase(), data.machineId, {
-      services: getEngine().readConnectedServices(),
-      baseDomain,
-      adminUser,
-    });
-  });
-
-const jobsKey = ['jobs'];
-const activeJobMilliseconds = 1000;
-const otherJobMilliseconds = 5000;
+/** The pages follow a job while it waits or runs. */
+const pollMilliseconds = 1000;
 
 export const isUnfinished = ({ state }: JobSummary) => state === 'queued' || state === 'running';
 
+export const fetchMachineAccess = createServerFn({ method: 'GET' })
+  .validator(machineIdSchema)
+  .handler(({ data }) => readMachineAccess(getDatabase(), data.machineId, getWebSettings()));
+
+export const fetchMachineJobs = createServerFn({ method: 'GET' })
+  .validator(machineIdSchema)
+  .handler(({ data }) => listMachineJobs(getDatabase(), data.machineId));
+
+export const fetchJob = createServerFn({ method: 'GET' })
+  .validator(jobIdSchema)
+  .handler(({ data }) => readJob(getDatabase(), data.jobId, getWebSettings().FLEET_ADMIN_USER));
+
+export const fetchJobLog = createServerFn({ method: 'GET' })
+  .validator(readJobLogSchema)
+  .handler(({ data }) => readJobLog(getDatabase(), data.jobId, data.after));
+
 export const machineAccessQuery = (machineId: string) =>
   queryOptions({
-    queryKey: [...jobsKey, 'access', machineId],
+    queryKey: [...machinesKey, machineId, 'access'],
     queryFn: () => fetchMachineAccess({ data: { machineId } }),
-  });
-
-export const setupPlanQuery = (machineId: string) =>
-  queryOptions({
-    queryKey: [...jobsKey, 'plan', machineId],
-    queryFn: () => fetchSetupPlan({ data: { machineId } }),
   });
 
 export const machineJobsQuery = (machineId: string) =>
   queryOptions({
-    queryKey: [...jobsKey, 'machine', machineId],
+    queryKey: [...machinesKey, machineId, 'jobs'],
     queryFn: () => fetchMachineJobs({ data: { machineId } }),
-    refetchInterval: ({ state }) => (state.data?.some(isUnfinished) ? otherJobMilliseconds : false),
+    refetchInterval: ({ state }) => (state.data?.some(isUnfinished) ? pollMilliseconds : false),
   });
 
-/** Asks again for as long as the job is active, and while Fleet does not answer. */
 export const jobQuery = (jobId: string) =>
   queryOptions({
-    queryKey: [...jobsKey, 'job', jobId],
+    queryKey: ['jobs', jobId],
     queryFn: () => fetchJob({ data: { jobId } }),
-    refetchInterval: ({ state }) => (state.data === undefined || state.data?.isActive ? activeJobMilliseconds : false),
+    // Also while there is no answer yet, so that a page does not wait for ever after a failed request.
+    refetchInterval: ({ state }) => (state.data === undefined || state.data?.isActive ? pollMilliseconds : false),
   });
+
+/** Everything read so far. Asking again gets only what is new and adds it. */
+export const jobLogQuery = (jobId: string, queryClient: QueryClient) => {
+  const queryKey = ['jobs', jobId, 'log'];
+  return queryOptions({
+    queryKey,
+    queryFn: async (): Promise<JobLog> => {
+      const before = queryClient.getQueryData<JobLog>(queryKey);
+      const { lines, cursor } = await fetchJobLog({ data: { jobId, after: before?.cursor ?? null } });
+      return { lines: [...(before?.lines ?? []), ...lines], cursor };
+    },
+  });
+};
+
+export const startHostKeyReading = createServerFn({ method: 'POST' })
+  .validator(startHostKeyReadingSchema)
+  .handler(({ data, context }) =>
+    readKey(getDatabase(), data, { actor: actorOf(context), settings: getWebSettings() }),
+  );
+
+export const startSetup = createServerFn({ method: 'POST' })
+  .validator(startSetupSchema)
+  .handler(({ data, context }) => start(getDatabase(), data, { actor: actorOf(context), settings: getWebSettings() }));
+
+/** The same input as `startSetup`. The job tries the login and changes nothing. `JobPage.failureReason` says what is wrong. */
+export const startLoginTest = createServerFn({ method: 'POST' })
+  .validator(startSetupSchema)
+  .handler(({ data, context }) =>
+    testLogin(getDatabase(), data, { actor: actorOf(context), settings: getWebSettings() }),
+  );
+
+/** The steps of a setup, with those that the job will skip. */
+export const fetchSetupPlan = createServerFn({ method: 'GET' })
+  .validator(machineIdSchema)
+  .handler(({ data }) => readSetupPlan(getDatabase(), data.machineId, getWebSettings()));
+
+export const setupPlanQuery = (machineId: string) =>
+  queryOptions({
+    queryKey: [...machinesKey, machineId, 'setup-plan'],
+    queryFn: () => fetchSetupPlan({ data: { machineId } }),
+  });
+
+/** The answer has a secret that is shown once, so call it directly and never through a query. */
+export const createJoinKey = createServerFn({ method: 'POST' })
+  .validator(machineIdSchema)
+  .handler(({ data }) => makeJoinKey(getDatabase(), data.machineId, getWebSettings()));
+
+/** After the owner ran the command that joins the machine. */
+export const findOnTailnet = createServerFn({ method: 'POST' })
+  .validator(machineIdSchema)
+  .handler(({ data, context }) =>
+    findJoined(getDatabase(), {
+      machineId: data.machineId,
+      actor: actorOf(context),
+      lookUp: lookUpTailnetAddresses,
+    }),
+  );
+
+export const cancelJob = createServerFn({ method: 'POST' })
+  .validator(jobIdSchema)
+  .handler(({ data, context }) =>
+    cancel(getDatabase(), data.jobId, { actor: actorOf(context), settings: getWebSettings() }),
+  );
+
+export const runJobAgain = createServerFn({ method: 'POST' })
+  .validator(runJobAgainSchema)
+  .handler(({ data, context }) =>
+    runAgain(getDatabase(), data, { actor: actorOf(context), settings: getWebSettings() }),
+  );

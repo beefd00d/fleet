@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.16.0 |
+| Version | 0.25.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:42 CST |
+| Last modified | 2026-12-30 02:58 CST |
 
 ## The web app
 
@@ -43,8 +43,12 @@
 | `tests/unit/sharedText.test.ts` | `listChanges`, `machineDetailsSchema` (what it refuses), the search and filters. Has a complete `MachineDetails` that needs every new field |
 | `tests/unit/machines.test.ts` | Adding, saving (`updateMachine`, under "changes"), role and location, addresses, against a real database |
 | `tests/unit/schema.test.ts`, `migrate.test.ts` | The rules in the database. Fails when the schema has a change without a migration |
-| `tests/end-to-end/machine.spec.ts` | Edits a machine: the form, a refused value, the question, the page and the event after it, emptied fields, a change from elsewhere |
+| `tests/unit/detection.test.ts` | From the output of `fleet-audit` to specs, addresses, events and reverse names, against a real database |
+| `tests/unit/describeStorage.test.ts` | What the Disks tab says about each recorded machine |
+| `tests/end-to-end/disks.spec.ts` | The Disks tab with those machines, and with nothing detected |
+| `tests/end-to-end/machine.spec.ts` | What was detected, and the groups of addresses. Edits a machine: the form, a refused value, the question, the page and the event after it, emptied fields, a change from elsewhere |
 | `tests/end-to-end/dashboard.spec.ts` | Table and cards, search, filters, columns |
+| `tests/end-to-end/reload.spec.ts` | That nothing moves or changes color during a reload on a computer: it looks at every picture of a slowed browser, and compares a page without scripts to the finished one. Add an element to `watchedByPage` when a page gets a new part. Why it can fail: "The first picture is the last one" in `docs/architecture.md` |
 | `tests/integration/everyEntrance.test.ts` | Sign-in and a validator for every server function, by itself |
 
 **Only for a phone, or different there:** every browser test runs in four projects (`playwright.config.ts`): computer
@@ -72,7 +76,16 @@ The four projects share the server with the three machines, so a test that chang
 
 | File | Covers |
 |---|---|
-| `tests/integration/worker.test.ts` | The built worker starts, leaves a job of an unknown type alone and stops cleanly |
+| `tests/integration/worker.test.ts` | The built worker starts, makes Fleet's keys, leaves a job of an unknown type alone and stops cleanly |
+| `tests/unit/runJob.test.ts` | Steps in order, skip, failure, run again, cancel, interruption, hidden secrets, a full disk, and `runCommand` |
+| `tests/unit/setUpMachine.test.ts` | All three jobs from start to end. Small scripts stand in for `ssh`, `sshpass`, `ssh-keyscan` and `ansible-playbook`, and keep what they were given |
+| `tests/unit/setupPlan.test.ts` | What the owner reads before a setup. That the job skips the same steps is in the file above |
+| `tests/unit/tailscaleAccess.test.ts` | Entering, testing and removing the client of Tailscale. `tests/fakeTailscale.ts` plays its API with recorded answers |
+| `tests/unit/tailnet.test.ts` | The key for joining by hand, finding a machine by its name, Fleet's own address |
+| `tests/unit/ansible.test.ts`, `secrets.test.ts` | The inventory, the lines made from Ansible's events, locked files, what `hideSecrets` finds |
+| `tests/end-to-end/job.spec.ts` | Start a setup, follow it live, run again, cancel. The test plays the worker |
+| `tests/end-to-end/setUpMachine.spec.ts` | The screens before a setup, on `machine-07` of `addManyMachines`: password, key, Tailscale, home, changed fingerprint, refused logins. Also that the password is in no answer, log or file |
+| `tests/unit/setupCommands.test.ts` | The commands that the owner copies. Nothing runs them |
 | `tests/unit/jobs.test.ts` | Claiming a job, jobs that were cut off, how a job ends |
 | `tests/unit/schedules.test.ts` | First schedules, switched off, missed runs, failures, runs that were cut off, 90 days. Of `scheduledTasks.ts` only that nothing starts during an update, in `updates.test.ts` |
 | `tests/unit/dbIpCityLite.test.ts` | Lookup and download of the location database, also `fetchMissingLocationDatabase` of the worker |
@@ -80,23 +93,20 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/integration/database.test.ts` | The commands of `dist/web/database.js`: output and exit codes |
 | `tests/unit/updates.test.ts` | The list of releases, `startUpdate`, `settleUpdate`, no work during an update |
 | `tests/end-to-end/update.spec.ts` | Both pages of Settings in a browser. "updates, connects again after the restart, and says how it went" **plays the updater**: it writes the status files and restarts Fleet. "makes a backup and shows it" presses **Back up now** |
-| `bootstrap/roles/fleet_app/tests/test_fleet.py` | The decisions of the `fleet` program, with containers and database replaced: requests, which version is allowed, checks of a release, watching, undoing |
+| `bootstrap/roles/fleet_app/tests/test_fleet.py` | The decisions of the `fleet` program, with containers and database replaced: requests, which version is allowed, checks of a release, watching, undoing, downgrading |
+| `bootstrap/roles/fleet_app/tests/test_install_version.py` | Which version of a clone `install.sh` accepts. It cuts the functions out of the script by their names |
+| `tests/unit/porkbun.test.ts` | The client against recorded answers: repeating, waiting, refusals, answers in another form |
+| `tests/unit/porkbunAccess.test.ts` | Saving, testing and removing the keys, and that they are nowhere else |
+| `tests/unit/machineNames.test.ts` | The names of a machine in DNS: conflicts, changes outside Fleet, answers that were lost |
+| `tests/end-to-end/integrations.spec.ts` | The keys in the first-run setup and in Settings |
 | `tests/unit/version.test.ts` | The same version in `package.json` and `bootstrap/VERSION`, with notes |
 
 No test covers `fleet restore` or an update with real containers. That is done by hand: see "Releases, updates and backups".
 
-### The setup of a machine
-
-| File | Covers |
-|---|---|
-| `tests/unit/setupPlan.test.ts` | What the review says and skips, also at home, and the commands to copy |
-| `tests/unit/jobsStandIn.test.ts` | The stand-in for the job engine, and that it plays nothing in production |
-| `tests/integration/standIn.test.ts` | That the built app refuses in production |
-| `tests/end-to-end/setUpMachine.spec.ts` | All steps in a browser, on `machine-07` of `addManyMachines`, which is a draft. Also that the password is in no answer, log or file |
-
-The stand-in plays failures for certain input, also in `pnpm dev`: nothing answers on port 9, the fingerprint changes once
-after the first reading on port 2200, and the user `refused` is refused. Everything else works. They are at the top of
-`src/server/jobs/jobsStandIn.ts`. A setup that was started stays queued.
+**Porkbun in tests.** `tests/recorded/porkbun.json` has real answers with example values. `startFakePorkbun` in
+`tests/fakePorkbun.ts` is a small server that gives them, keeps records, and can lose an answer. Point
+`FLEET_PORKBUN_ADDRESS` to it. No test asks the real service. After a change to the client, try it once by hand with a domain for
+tests, names that start with `fleet-test-`, and addresses for documentation, and compare the list of records before and after.
 
 ### The images
 
@@ -112,7 +122,7 @@ and publish `web` on `127.0.0.1`. Check that:
   `drizzle/*.sql`, and after a restart it is 0. The worker says it is ready.
 - `/` gives 401 without a login, 403 with another one and 200 with the owner's.
 - The owner's login sent from a container on the same network gives 401.
-- `ansible --version` works in the worker, and both stop with exit code 0.
+- `ansible --version` works in the worker, `/app/bootstrap` has the roles, `ansible-galaxy collection list` the collections, and both stop with exit code 0.
 
 ## Checking bootstrap/ without a server
 
@@ -129,10 +139,10 @@ What else runs without a server, all of it also in `.github/workflows/ci.yml`:
 | Command | Covers |
 |---|---|
 | `python3 -m unittest discover bootstrap/roles/audit/tests` | The program `fleet-audit` |
-| `python3 -m unittest discover bootstrap/roles/fleet_app/tests` | The `fleet` program. Needs only Python |
+| `python3 -m unittest discover bootstrap/roles/fleet_app/tests` | The `fleet` program, and the check in `install.sh` for an older clone. Needs only Python and bash |
 | `scripts/test-bootstrap.sh debian:13` | The roles `base`, `user`, `sshd` and `audit` in a container, and that a repeated run changes nothing. See "Releases, updates and backups" |
 
-**No automated test** covers `install.sh` or the other roles: `tailscale`, `firewall`, `docker`, `lockdown`, `dokploy_panel`,
+**No automated test** covers the rest of `install.sh` or the other roles: `tailscale`, `firewall`, `docker`, `lockdown`, `dokploy_panel`,
 `dokploy_remote`, and the tasks of `fleet_app`. They are tested on real servers only.
 The two playbooks bring in every role. The scripts of the roles have no file ending, so a search for `*.sh` misses them.
 Not checked: `before.init.j2` and `after.init.j2` of the firewall role, because they are templates.
@@ -149,6 +159,15 @@ python3 -m unittest discover bootstrap/roles/audit/tests
 Needs only Python. `samples/` holds output recorded on each supported system, with example addresses. When a system is
 added or its output changes, record it again with the commands that `fleet-audit` runs, and replace every real address.
 Example addresses count as `reserved`, never `public`, so scopes are tested separately.
+
+`tests/recorded/fleetAudit/` has the sections `system`, `hardware` and `network` of the whole output, recorded on DigitalOcean on
+2026-12-30. There the addresses were replaced afterwards, so the scope is still `public`. The app's tests and the browser tests
+read them. They are from before `fleet-audit` reported partitions, so they also test an older version.
+
+**No physical machine, container, RAID, LVM, ZFS or Btrfs was recorded.** `bootstrap/roles/audit/tests/storage/` has made-up output of
+each program, written by hand and compared with no real machine, for five machines. The files `disks-*.json` in `tests/recorded/fleetAudit/` are what
+`fleet-audit` made of it, with made-up sizes of the filesystems. After a change of the format, change both. On the first real machine with
+one of these, compare the Disks tab with `lsblk`, `cat /proc/mdstat`, `zpool status`, `pvs` and `btrfs filesystem show`.
 
 ## Location lookups in tests
 
@@ -277,6 +296,9 @@ else is the same code. Never sign a test with cosign's defaults, because that wr
 | The same during `docker pull` | The second try can fail. `docker image prune --all --force` repairs it |
 | `fleet restore` | The rows of the backup, and a copy of what was there before |
 | Role again | `changed=0` |
+| `install.sh` from an older clone | Stops before "Copying bootstrap/". The checksums of `/usr/local/sbin/fleet`, `/etc/fleet/updater.json`, `state.json` and `/opt/fleet-bootstrap/source` are the same as before |
+| The same with `--allow-downgrade`, tables unchanged | The older version runs with every row, and there is a `before-go-back` backup. Again without the option: `changed=0` |
+| The same, when the newer version changed the tables | Undone, all rows are back. The command from the error, with a backup from before the update, then installs the older version |
 | `install.sh --build`, twice | Second time `changed=0` |
 
 `scripts/test-bootstrap.sh debian:13` runs the roles that need no tailnet in a container with systemd. The container is

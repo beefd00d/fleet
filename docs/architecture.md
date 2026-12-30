@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.9.0 |
+| Version | 0.17.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:42 CST |
+| Last modified | 2026-12-30 03:05 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -13,7 +13,7 @@
 | Process | Does | Start |
 |---|---|---|
 | `web` | Backs up and migrates the database, fills a new one, then serves pages, server functions and `/healthz` | `src/web/main.ts` |
-| `worker` | Runs the scheduled tasks, and takes jobs from the `job` table, one at a time. Knows no job types yet. Downloads the location database when it is missing or damaged at its start | `src/worker/main.ts` |
+| `worker` | Runs the scheduled tasks and the jobs in the `job` table, up to three at once and one for each machine. Makes Fleet's SSH keys at its first start. Starts `ssh` and Ansible for other machines. Downloads the location database when it is missing or damaged at its start | `src/worker/main.ts` |
 
 `src/web/database.ts` is a command in the `web` image. The updater on the machine runs it to back up and restore: see
 "The database command".
@@ -25,7 +25,8 @@ applied every migration that the worker's own version knows.
 
 ```
 browser -> Tailscale Serve -> web -> middleware: signed in? same site? -> loader or server function -> SQLite
-worker  -> claims a queued job in SQLite -> runs its handler -> writes the result back
+worker  -> claims a queued job in SQLite -> runs its steps -> writes output and result back
+browser -> asks every second for new output while the job runs
 worker  -> a schedule is due -> runs the task in scheduledTasks.ts -> writes a schedule_run
 ```
 
@@ -94,13 +95,13 @@ without restoring it.
 
 ### When the updater and the images have different versions
 
-The button replaces only the images. `install.sh` replaces the `fleet` program with the one from its clone, newer or older,
-and then installs a release only if that is newer. So all of these happen on real machines, and nothing compares the
-two versions:
+The button replaces only the images. `install.sh` replaces the `fleet` program with the one from its clone, and then installs
+the release if that is newer. It accepts an older clone only with `--allow-downgrade`, and the older program then installs the
+older release itself. So all of these happen on real machines:
 
 | Program | Images | When |
 |---|---|---|
-| Older | Newer | After an update with the button, or after `install.sh` from an old clone |
+| Older | Newer | After an update with the button, or after a downgrade that was undone |
 | Newer | Older | After **Go back** or an undone update, or while `install.sh` has replaced the program and not yet the images |
 
 Each side must therefore keep working with the other:
@@ -149,11 +150,12 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/` | `index.tsx` | `machines/SummaryStrip`, `machines/MachineTable` with `MachineCards` and `MachineFilters`, `updates/UpdateNotice` | `machines.ts`, `setup.ts`, `updates.ts` |
 | `/machines/new` | `machines.new.tsx` | `machines/AddMachine`: machine, location, name. Saves nothing before the last step | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
 | `/machines/<id>` | `machines.$machineId.tsx` | `machines/MachinePage`: order card while it waits for an address, then the tabs. See "The page of a machine" | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
-| `/machines/<id>/setup` | `machines.$machineId_.setup.tsx` | `bootstrap/SetUpMachine`: connection, fingerprint, review. See "Before a setup starts" | `jobs.ts`, `machines.ts` |
-| `/jobs/<id>` | `jobs.$jobId.tsx` | A stand-in: state and steps of a job, as plain text | `jobs.ts` |
-| `/setup` | `setup.tsx` | `setup/SetupChecklist`, with one form for each part | `setup.ts`, `locations.ts`, `catalog.ts` |
+| `/machines/<id>/setup` | `machines.$machineId_.setup.tsx` | `bootstrap/SetUpMachine`: connection, fingerprint, login, review. See "Before a setup starts" | `jobs.ts`, `machines.ts` |
+| `/jobs/<id>` | `jobs.$jobId.tsx` | `jobs/JobPage`: steps, output, cancel, run again | `jobs.ts` |
+| `/settings/setup` (Settings > Setup) | `settings/setup.tsx` | `setup/SetupChecklist`, with one form for each part | `setup.ts`, `locations.ts`, `catalog.ts` |
 | `/settings/updates` | `settings/updates.tsx` | `updates/UpdatePage`, which follows an update with `useUpdateProgress` | `updates.ts`, and the route `update-progress.ts` |
 | `/settings/backups` | `settings/backups.tsx` | `backups/BackupPage`: the list, and **Back up now** | `backups.ts` |
+| `/settings/integrations` | `settings/integrations.tsx` | `integrations/PorkbunForm`, which `/settings/setup` shows too | `integrations.ts` |
 
 `/settings` itself has no page. Two addresses are for programs: `/healthz` (`healthz.ts`) and `/update-progress`
 (`update-progress.ts`).
@@ -172,7 +174,47 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
   says whether the two disagree. A machine's product name can be compared too, but no screen sends it yet.
 - **The machine that Fleet runs on** is registered from what the installer passes on: settings that start with
   `FLEET_CENTRAL_`, and `latest.json` of fleet-audit in `FLEET_AUDIT_DIRECTORY`. All are optional. Without them the owner
-  types the name and adds addresses later.
+  types the name, and specs and addresses follow when the worker can read the file.
+
+## Names of machines in DNS
+
+`publishMachineNames(database, settings, { machineId, actor, signal })` in `src/server/dns/machineNames.ts` gives a machine its
+names under `FLEET_BASE_DOMAIN`. **Every change to these records goes through it.** The `dns` step of
+the job that sets up a machine calls it.
+
+| Record | Value |
+|---|---|
+| A and AAAA for the name, such as `atlas.example.dev` | The primary public address of each family |
+| CNAME for the identifier, such as `app01.nyc.example.dev` | The name |
+
+| Answer | When | What a step does with it |
+|---|---|---|
+| `succeeded` with `lines` | The records are right. `lines` is empty when nothing changed | Log the lines |
+| `skipped` with `note` | No keys, no base domain, a machine at home, no public address, or a domain with `managed` off | End as skipped with the note |
+| `failed` with `problem` and `lines` | A record is in the way or was changed outside Fleet, or Porkbun refused or is away | Log the lines, fail with the problem |
+
+It throws only when `signal` is aborted, and for a fault in Fleet or its database.
+
+1. It reads all records of the domain at Porkbun.
+2. It settles changes that an earlier call sent and never saw the answer of. They are `pending` in `dns_change`.
+3. `planRecords.ts` compares three things: what Fleet wants, what it saved, and what is there. One conflict, and nothing is changed.
+4. New and changed records come first, then the ones that are no longer needed go.
+
+| Found | What happens |
+|---|---|
+| A record that Fleet does not keep for this machine, with another value | Conflict |
+| The same with the right value | Left alone and never taken over |
+| Fleet's record, changed outside, when the name is still needed | Conflict with both values. **The way out for the owner** is to change it back or delete it at Porkbun |
+| The same, when the name is no longer needed | Left alone, with a line that says so |
+| Fleet's record, deleted outside | Created again, with a line that says so. This overwrites nothing |
+| Another TTL | Kept |
+| The machine's primary address has the status `missing` | Its record stays as it is |
+
+Never run two calls for one machine at once: the second would settle the open changes of the first. The worker never runs two
+jobs for one machine.
+
+Each record gets a note at Porkbun, `Created by Fleet (<id of dns_record>)`, which is not served in DNS. By it Fleet knows a
+record again when the answer with its ID was lost, and never mistakes one that the owner typed for its own.
 
 ## Jobs
 
@@ -185,49 +227,111 @@ Server functions for the pages, in `src/functions/jobs.ts`:
 | `fetchMachineAccess` | GET | `machineIdSchema` | `MachineAccess` or null |
 | `startHostKeyReading` | POST | `startHostKeyReadingSchema` | `ChangeResult<{ jobId }>` |
 | `startSetup` | POST | `startSetupSchema` | `ChangeResult<{ jobId }>` |
+| `startLoginTest` | POST | `startSetupSchema` | `ChangeResult<{ jobId }>`. Tries the login of a setup and checks the machine |
+| `fetchSetupPlan` | GET | `machineIdSchema` | `SetupPlan` or null: every step, with the reason when it will be skipped |
+| `createJoinKey` | POST | `machineIdSchema` | `ChangeResult<JoinKey>`. Works once, for an hour. Never through a query, which would keep it |
+| `findOnTailnet` | POST | `machineIdSchema` | `ChangeResult<TailnetMachine>`. Saves the Tailscale addresses of the machine |
 | `fetchJob` | GET | `jobIdSchema` | `JobPage` or null |
 | `fetchMachineJobs` | GET | `machineIdSchema` | `JobSummary[]`, newest first |
 | `fetchJobLog` | GET | `readJobLogSchema` | `JobLog`: the lines after a cursor |
 | `cancelJob` | POST | `jobIdSchema` | `ChangeResult` |
 | `runJobAgain` | POST | `runJobAgainSchema` | `ChangeResult<{ jobId }>`. A new job when the old one had succeeded, else the same one |
 
-- **Setting up a machine takes two jobs.** `read_host_key` reads the fingerprint without a login. The owner sees it, and
-  sends it back with `startSetup`.
+- **Setting up a machine takes three jobs.** `read_host_key` reads the fingerprint without a login. The owner sees it, and
+  sends it back with `startLoginTest` and then `startSetup`. The server does not insist on `test_login`. It leaves nothing on the machine, not even Fleet's key.
+- **`JobPage.failureReason`** is a code from `failureReasons` for advice on a page. It is null when a failure has no code. The
+  note of the step has the sentence.
+- **The plan and the job skip the same steps:** both ask `findStepSkip` in `src/server/jobs/setupPlan.ts`. Its rules depend on
+  settings and on what the owner entered, never on what the job finds out.
+  Only what nobody knows before the first login is left to the job: a machine without a public address gets no names.
+- **Tailscale SSH is no way in for Fleet.** It answers on port 22 of the Tailscale address when it is on, and Fleet logs in
+  only with a password or its own key at a normal SSH server. A command that joins a machine by hand must not have `--ssh`.
+  The setup turns it on later, when Fleet uses port 5822.
+- **Over the tailnet, Fleet reaches no port 22.** The central machine blocks it for containers (`docs/security.md`), so
+  `startHostKeyReading` refuses it at once. A machine that joined by hand needs its SSH server on 5822 too before Fleet can go on.
 - A step ends as `succeeded`, as `skipped` with a note, or throws. Skipped never fails the job. After a failure the later
-  steps stay `pending`, and running it again starts with the first step that has not succeeded.
+  steps stay `pending`, and running it again starts with the first step that has not succeeded. Skipped steps are tried
+  again too.
 
-### What plays the jobs today
+| Part | Where |
+|---|---|
+| Queue, cancel, run again: what `web` does | `src/server/jobs/changeJobs.ts` |
+| Claiming, and ending what a stopped worker left | `src/server/jobs/claimJob.ts` |
+| Reading for the pages | `src/server/jobs/readJobs.ts` |
+| Running the steps, saving output and result | `src/worker/runJob.ts`, `stepLog.ts` |
+| What a step gets | `JobContext` in `src/worker/jobContext.ts` |
+| Which function runs which step | `src/worker/jobDefinitions.ts`, `src/worker/setUpMachine/` |
+| Logging in with `ssh`, and explaining a failure | `src/worker/ssh.ts` |
+| Running the roles, and turning Ansible's events into lines | `src/worker/ansible.ts` |
+| Which steps are skipped, and the plan before the setup | `src/server/jobs/setupPlan.ts` |
+| Joining the tailnet by hand, finding a machine there | `src/server/machines/tailnet.ts` |
+| Ways into a machine, refused logins | `src/server/ssh/access.ts` |
+| Fleet's keys, passwords that wait for a job | `src/server/ssh/fleetKeys.ts`, `src/server/secrets/` |
 
-**There is no job engine yet.** `src/server/jobs/jobsStandIn.ts` plays it in the memory of `web`. It connects to nothing, and
-in production it refuses everything with a sentence, so that nobody takes its answers for real ones. `src/functions/jobs.ts`
-is the only file that uses it.
+- **Cancel** sets the job to `cancelled` at once. The worker looks twice a second and stops the running step with
+  everything that it started. Until then the machine is still taken and updates wait: `isHeldByWorker` in `runningJobs.ts`.
+- **A worker that stops** marks its jobs as interrupted, or its next start does. The owner runs them again by hand.
+- **Output** passes `hideSecrets` line by line before it is saved: values that the step gave to `protectSecret`, and
+  anything that looks like a secret. The page asks for new output with a cursor.
+- **With a full disk** the end of a job is saved again and again until it works, because a job that stays `running` would
+  block its machine and every update.
 
-- It has what the screens call, and not the rest of the table above: no `fetchJobLog` and no `runJobAgain`.
-- It has three things that the contract lacks: `createJoinKey`, the services that are connected (none), and scripted
-  failures. See "The setup of a machine" in `docs/testing.md`.
+### Setting up a machine
+
+Each step runs roles of `bootstrap/` by their tags, with the same `machine.yml` that works without Fleet. The image has a
+copy in `/app/bootstrap`.
+
+| Step | Does |
+|---|---|
+| `preflight` | Waits up to 10 minutes for the port, logs in, adds Fleet's key when the login was a password or the RSA key, checks the system. Changes nothing else. Then detects the machine, because `dns` needs its public addresses |
+| `dns` | `publishMachineNames`. Skipped without the keys of Porkbun, at home, and without a public address |
+| `base`, `firewall`, `docker` | The roles with these names |
+| `users` | `user` and `sshd`, then proves a login as the admin user on port 5822 |
+| `tailscale` | Asks Tailscale for a key that works once, joins, saves the tailnet addresses. Skipped without a Tailscale client, also on a machine that is on the tailnet already |
+| `verify_tailnet` | Logs in over the tailnet. Later steps use that way |
+| `facts` | Installs `fleet-audit` and detects the machine again, now with its full name on the tailnet |
+| `finalize` | Makes the machine active |
+| `pulse`, `logs`, `dokploy`, `lockdown` | Always skipped with a note. Not built yet |
+
+- **The way in gets better during the setup:** first login, then the admin user on 5822, then the same over the tailnet.
+  `findWayIn` picks the best one that worked, and then one that did not
+  answer the last time. A login that the owner sends with **Run again** repeats the first step too, because only that one
+  uses it.
+- **The inventory is a file for one job,** made from the database. Every text in it is marked `!unsafe`, so Ansible never
+  reads a template in it. Ansible gets no settings of the worker.
+- **After two refused logins in 30 minutes** the owner must tick "Try anyway", because servers ban an address after a few.
+  A step makes one attempt with one method.
 
 ### Before a setup starts
 
-`/machines/<id>/setup`, opened with **Set up** on the page of a machine that is a draft or whose setup failed.
+`/machines/<id>/setup`, opened with **Set up** on the page of a machine. The button is there when Fleet can set the machine
+up, and always for a draft or a failed setup: the screens then say what is missing (`MachineAccess.problem`).
 
-| Step | Component | What happens |
+| Step | Component in `src/components/bootstrap/` | What happens |
 |---|---|---|
 | Connection | `ConnectionForm` | Address, port, user, and a password or Fleet's key. Checked with the schemas of the contract |
-| Connection, without SSH | `JoinTailnet` | The command for the provider's console, or for a machine at home. It starts here when `hosting` is `home` |
-| Fingerprint | `FingerprintStep` | Follows the job `read_host_key`, and shows the result or why it failed |
+| Connection, without SSH | `JoinTailnet` | Commands for the provider's console, or for a machine at home. It starts here when `hosting` is `home` |
+| Fingerprint | `FingerprintStep` | Follows the job `read_host_key` and shows the result |
+| Login | `JobWait`, `JobFailure` | Follows the job `test_login`. A success opens the review by itself |
 | Review | `ReviewStep` | Every step, what is skipped and why, and what cannot be undone. Its button calls `startSetup` |
 
-- **The texts of the review come from the server,** from `readSetupPlan` in `src/server/jobs/setupPlan.ts`. A new step of the
-  job needs a text there, and `pnpm typecheck` says so. Its rules for skipping only predict: the job decides.
-- **Only the last button sends a login.** Before it, passwords are in the memory of the page. Leaving the page loses them,
-  and coming back starts at the first step with the last address, port and user.
-- **A fingerprint belongs to an address and port,** not to a user. `findWay` looks for it in `MachineAccess.ways`. The page
-  compares a new one with the last one that the owner accepted. After a reload it relies on the status `host_key_changed`,
-  **which must stay until a setup starts with the new fingerprint.** Otherwise a second try hides the warning.
+- **The texts of the review come from the server,** from `readSetupPlan`. A new step of the job needs a text there, and
+  `pnpm typecheck` says so. `SetupPlan.warning` is optional and replaces the sentence about what can stop working, for a
+  kind of machine whose setup changes other things.
+- **A login is sent twice:** by **Continue** under the fingerprint, for the test, and by the button of the review. Both go through
+  `useLoginStart`, which asks first after two refused logins. Until then a password is in the memory of the page. Leaving
+  the page loses it, and coming back starts at the first step with the last address, port and user.
+- **A changed fingerprint** is known from `previousFingerprint` in `MachineAccess.ways`. It stays set until the owner sends a
+  login with the new one, so reading again or loading the page again does not hide the warning.
+- **What to do after a failure** is in `JobProgress.tsx`, by `failureReason`. No answer or a refused connection after refused logins
+  can be a ban, and the commands that end it have the address in `fleetAddresses`. Over the tailnet the owner fills it in,
+  because Fleet comes from another address there.
+- **A machine that joins by hand** needs three things: Tailscale without `--ssh`, its SSH server on 5822 too, and
+  a login that works there. `JoinTailnet` has a command for each. The one for the port writes `00-fleet.conf`, the file that the
+  role `sshd` replaces later. A second file with a `Port` line would add a port to the ones of Fleet.
+- `findOnTailnet` then finds the machine, and the form opens with its address and port 5822. When it cannot, the owner enters the
+  address. One from before a reinstall may still be on the list.
 - Private addresses are not offered, because Fleet is outside those networks.
-- After the command, the owner enters the Tailscale address. Fleet does not find it by itself, and one from before a
-  reinstall may still be on the list. It then connects to port 22 as
-  `root` with the method `fleet_key`, because the contract has no method for Tailscale SSH.
 - A machine at home cannot be added in Fleet yet: no screen sets `hosting`.
 
 ## Reading and changing a machine
@@ -241,6 +345,7 @@ is the only file that uses it.
 | Change role, location and identifier | `saveAssignment`, then `assignMachine`, in the same two files |
 | Read the dashboard | `fetchMachines`, then `listMachines` in `src/server/machines/listMachines.ts` |
 | Read and write events | `src/server/events/events.ts` |
+| Save what was detected | `applyDetection` in `src/server/detection/applyDetection.ts`. See "Detecting specs and addresses" |
 
 - **`updateMachine` writes every field each time,** in one transaction with the event. A field whose name in the schema
   is the name of a column in `machine` is saved without more code. One that lives elsewhere, such as `providerName`,
@@ -249,16 +354,48 @@ is the only file that uses it.
   `event.actor` has the login. Each value is cut after 120 characters, so the event is no copy of a long text. The
   question before saving shows it whole.
 
+### Detecting specs and addresses
+
+```
+fleet-audit on a machine -> JSON -> describeAudit (pure) -> applyDetection -> machine, machine_address, system_details, event
+```
+
+**`applyDetection(database, { machineId, audit, seenAt })`** is the only entrance for the output of `fleet-audit`, from any machine.
+`audit` is the parsed JSON, and `seenAt` the moment of the answer, now if left out. It answers with a `ChangeResult`:
+
+- `{ ok: true, changes, problems }`: `changes` are the lines of the event, and `problems` what could not be read or used, for a log.
+- `{ ok: false, problem }`: the machine is gone, or the JSON is not from a `fleet-audit` that Fleet knows.
+
+It opens its own transaction and is safe to repeat. It needs only the sections `system`, `hardware`, `network` and `tailscale`, and
+takes what is there. What it writes, and why, is under "What is detected" in `docs/data-model.md`.
+
+For the central machine, `refreshCentralMachine` in `src/server/setup/centralFacts.ts` reads the file. This happens at registration
+(`web`), after each start of the worker, and daily with the task `specs_refresh`. A file older than 3 hours, or from the future, is refused and the
+task fails. After a start the worker tries again every 5 minutes until there is an answer. The same task looks up the reverse DNS names of all machines.
+
+Another machine is read while it is set up: `detectMachine` in `src/worker/setUpMachine/detectMachine.ts` sends the program
+through the SSH connection and runs it as root, so it needs nothing installed but Python. The reverse names of new addresses
+follow within seconds, from the loop of the worker. After the setup nothing reads the machine again yet.
+
 ### The page of a machine
 
-`MachinePage.tsx` has the title, the status, the buttons **Set up**, `AssignMachine` and `EditMachine`, and these tabs:
+`MachinePage.tsx` has the title, the status, the buttons (`SetUpButton`, `AssignMachine`,
+`EditMachine`), and these tabs:
 
 | Tab | Component | Parts |
 |---|---|---|
 | Overview | `MachineOverview` in `MachineOverview.tsx` | Inventory, login command, Hardware, Notes, Machines inside |
 | Costs and traffic | `MachineCosts` in the same file | Costs, Network |
-| Addresses | `AddressList.tsx` | |
+| Addresses | `AddressList.tsx` | One group for each scope. In it IPv4 first, then the primary one. The order comes from `readMachine` |
+| Jobs | `jobs/JobList.tsx` | All jobs of the machine, newest first |
+| Disks | `DiskList.tsx` | One entry for each disk, then one for each array, pool and volume group, then filesystems that belong to none of them. The words come from `describeStorage` in `src/server/machines/describeStorage.ts` |
 | Events | `EventList` in `MachinePage.tsx` | The latest 100 |
+
+**The open tab is in the address** (`?tab=disks`, `machineTabs.ts`), so a link can point to it and a reload stays there. Overview
+links to Disks that way. A new tab needs its key in that list too.
+
+On the Disks tab, what several disks hold together is shown with the group and not with each disk. A disk that belongs to a group as
+a whole has no list of parts. A member that is missing, or an array that is not running, is only stated there: it changes no status and raises no alert.
 
 All fields are edited in one drawer, `EditMachine.tsx`, in the groups details, Provider and costs, and Network. Fields
 that are often empty are shown only when they have a value, others as `-` or `Unknown`.
@@ -271,7 +408,35 @@ purpose, roles, provider, location, RAM and disk, in that order (`MachineCards.t
 makes the card tall. Columns in `hiddenAtFirst` are off until the owner turns them on. The search looks at name,
 identifier, purpose and `alsoSearched` (`machineFilters.ts`).
 
+### The first picture is the last one
+
+On a computer a page must not move or change color while its scripts start: what the server sends has to look like the
+page after that. `tests/end-to-end/reload.spec.ts` checks it, also with scripts off. The styles of Ant Design are not
+the difficulty: `renderPage.tsx` sends all of them. The trouble is what components find out in the browser after the first
+picture. This keeps both the same:
+
+| Found out in the browser | Given to it, or replaced |
+|---|---|
+| ProLayout guesses a narrow screen on the server, starts with a narrow menu, and opens it with an animation. Everything beside it shrinks | `defaultCollapsed={false}` and `breakpoint="md"` in `AppShell.tsx`. Between 768 and 992 px the menu therefore starts open too |
+| ProLayout selects and opens entries of the menu in an effect | `selectedKeys` and `openKeys` in `AppShell.tsx`, from the address. A new group in `navigation` needs nothing more |
+| A sticky table is two tables, and the header gets the widths of the rows after they are measured | Every column in `MachineTable.tsx` has a `width`, and `scroll.x` is their sum. **A column without one makes the header jump** |
+| The padding around a `PageContainer`, the color of an open group in the menu, and the line under an open tab | Rules in `styles.css`, under "The next rules give the page" |
+| The light edge of a table with hidden columns | Switched off in `styles.css`. In dark colors it was a white glow that appeared on each reload |
+| The height of a text area with `autoSize` | Also give it `rows`, with the number of lines that its text has |
+
+- Ant Design adds its four elements with variables a second time when the scripts start, because the server and the browser
+  number them differently. Their text is the same, so nothing changes. An element that is **removed** is a sign of a
+  difference.
+- On a phone the server cannot be right about everything: the menu button, the columns of the details of a machine and the
+  tabs that do not fit still change once.
+
 ## How to add
+
+**An outside service in Settings > Integrations.** Wrap its form in `integrations/IntegrationCard`. The state (Not set, Not tested, Working, Needs attention, Cannot be opened) and the time of the last test go in the card's title bar, never as a banner in the body. The body holds only what the owner reads or does, and a problem with what to do about it.
+
+**A value with the time it was read.** Wrap the value in `common/TimedValue`: a dotted underline, and the time in a tooltip. Never the time in brackets after the value.
+
+**An address on a page.** Show every IP address with `common/CopyableAddress`, which adds the button to copy it. Never as plain text.
 
 **A page.** Create `src/routes/<path>.tsx` with `createFileRoute`, load its data in `loader` as `src/routes/index.tsx`
 does, and add it to the navigation in `AppShell.tsx`. Put what it shows in `src/components/<subject>/`. `pnpm dev` and
@@ -308,6 +473,10 @@ and give it a form in `SetupChecklist.tsx`.
 **A guide.** Add a file to `guides/` with the lines that `readGuide.ts` expects. Leave `tested` empty until somebody has
 followed it: the page then says so.
 
+**Keys for an outside service.** Follow `porkbunAccess.ts` in `src/server/integrations/`: test the keys, then save them with
+`writeSealedFile` in `integrationKeysDirectoryIn`. The browser gets only whether they are set. Read the file at each use, so that
+new keys work in both processes at once.
+
 **An address for programs, or a stream.** A route with `server.handlers`, as in `src/routes/healthz.ts`. Validate its
 input with Zod by hand. The test for server functions does not see it.
 
@@ -315,7 +484,18 @@ input with Zod by hand. The test for server functions does not see it.
 and commit all of `drizzle/`. What belongs in `docs/data-model.md` is said there, under "What this file holds". See
 "Migrations" there before two branches do this at once.
 
-**A job type.** Add a handler to `src/worker/jobHandlers.ts`. A type without a handler stays queued.
+**A step of a job.** Replace its `isSkipped(...)` in `src/worker/setUpMachine/index.ts` with a function that gets the
+`JobContext`. For a new one, add its key to `jobStepKeys` and a title to `jobStepTitles` in `src/shared/jobs.ts` too. Then:
+
+1. It must be safe to run twice, and change nothing the second time.
+2. Give every secret to `protectSecret` before the first line of `log`.
+3. Throw `StepFailure` with a sentence for the owner. Return `skipped(...)` when a service is not set up.
+4. Pass `signal` to everything that waits. `runCommand` ends the program and its children with it.
+5. Extend `tests/unit/setUpMachine.test.ts`, which has stand-ins for `ssh` and Ansible.
+
+**A job type.** Add it to `jobTypes`, `jobTitles` and `jobStepKeys` in `src/shared/jobs.ts`, its steps to
+`src/worker/jobDefinitions.ts`, and a function that queues it to `changeJobs.ts`. `pnpm typecheck` finds what is missing. A
+type that the worker does not know stays queued.
 
 **A scheduled task.** It belongs to Fleet itself, not to one machine.
 
@@ -347,15 +527,15 @@ How it runs:
 - **The last run of a task is never removed,** however old. A task without a run counts from the day its row was added, so a
   rare one would run again at once.
 
-**Keep a task to a few seconds.** Tasks and jobs share one loop in `src/worker/main.ts`, one after the other. While a task
-runs, no job starts, no other task starts, and the result of an update is not noticed. A task gets no signal to stop, and an
+**Keep a task to a few seconds.** Tasks run in the loop of `src/worker/main.ts`, one after the other. Jobs run beside it. While
+a task runs, no job starts, no other task starts, and the result of an update is not noticed. A task gets no signal to stop, and an
 update cuts it off: see "Updating Fleet".
 
 **Work that takes minutes runs beside the loop,** as the download of the location database does. That is no scheduled task
 and leaves no `schedule_run`. `work` in `src/worker/main.ts` starts `fetchMissingLocationDatabase` (`src/worker/locationDatabase.ts`)
 once, without waiting for it. It calls `downloadLocationDatabase` (`src/server/integrations/dbIpCityLite.ts`), which may take
-10 minutes and ends when its `signal` says that the worker stops. A task that waited for that function would hold up
-all jobs for as long. **The scheduler cannot start work beside the loop today:** a task counts as finished when its function
+10 minutes and ends when its `signal` says that the worker stops. A task that waited for that function would keep
+new jobs from starting for as long. **The scheduler cannot start work beside the loop today:** a task counts as finished when its function
 returns, and it gets no signal. Work that is both long and scheduled needs a change to `scheduledTasks.ts` and `main.ts` first.
 Never run two downloads at once, because both write `dbip-city-lite.mmdb.new`.
 
@@ -381,7 +561,7 @@ Never run two downloads at once, because both write `dbip-city-lite.mmdb.new`.
 **Something the app asks of the machine.** The app can ask for one thing only: a version of Fleet, through the file
 `request/version`. The updater ignores and removes anything else. This is a safety rule, explained under "The update
 button" in `docs/security.md`. **Everything else that a button does must run inside the app,** in `web` or as a job in
-`worker`. The app sees `/data`, the two status files and, in `web` only, what `fleet-audit` found. It has no root, no Docker and no `fleet`
+`worker`. The app sees `/data`, the two status files and what `fleet-audit` found. It has no root, no Docker and no `fleet`
 command. What needs those is a command for the owner, and the page shows the text to type, as the Backups page does for
 `fleet restore`.
 
@@ -415,6 +595,7 @@ for in the browser files.
   missing there comes last and wins over everything.
 - **The server cannot know the width of the screen.** A list that is a table on a computer and cards on a phone renders
   both, and CSS hides one. ProLayout decides in the browser instead, so `styles.css` hides its menu on phones until then.
+  See "The first picture is the last one".
 - **The server waits for the whole page** (`src/server/renderPage.tsx`). Fields of Pro Components load their code on first
   use, and `renderToString` would leave them out.
 - **Give every form a `name`.** Without one Pro Components makes a random id, and the browser complains that the page

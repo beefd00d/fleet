@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test as base, type Page } from '@playwright/test';
@@ -47,7 +47,11 @@ interface Fixtures {
   /** Fails the test when the browser complains, such as about a page that differs from what the server sent. */
   noProblems: undefined;
   /** Starts a Fleet of its own for this test, with only the first roles and locations. */
-  startOwnFleet: (options?: { prepare?: (database: Database) => void; installer?: boolean }) => Promise<RunningFleet>;
+  startOwnFleet: (options?: {
+    prepare?: (database: Database) => void;
+    installer?: boolean;
+    environment?: Record<string, string>;
+  }) => Promise<RunningFleet>;
 }
 
 export const test = base.extend<Fixtures>({
@@ -69,7 +73,7 @@ export const test = base.extend<Fixtures>({
   startOwnFleet: async ({}, provide) => {
     const directory = mkdtempSync(join(tmpdir(), 'fleet-browser-'));
     const running: RunningFleet[] = [];
-    await provide(async ({ prepare, installer } = {}) => {
+    await provide(async ({ prepare, installer, environment } = {}) => {
       const dataDirectory = join(directory, 'data');
       const database = openDatabase(databaseFileIn(dataDirectory));
       await migrateDatabase(database, {
@@ -85,6 +89,7 @@ export const test = base.extend<Fixtures>({
         FLEET_DEVELOPMENT_LOGIN: ownerLogin,
         FLEET_DATA_DIRECTORY: dataDirectory,
         ...(installer && installerSettings(directory)),
+        ...environment,
       });
       running.push(fleet);
       return fleet;
@@ -100,24 +105,18 @@ export { expect } from '@playwright/test';
 function installerSettings(directory: string): Record<string, string> {
   const auditDirectory = join(directory, 'audit');
   mkdirSync(auditDirectory);
-  const detected = { family: 'ipv4', interface: 'eth0', prefix_length: 24 };
-  const addresses = [
-    { ...detected, address: '192.0.2.10', scope: 'public' },
-    { ...detected, address: '100.64.0.10', scope: 'tailnet', interface: 'tailscale0', prefix_length: 32 },
-  ];
+  const audit = JSON.parse(readFileSync('tests/recorded/fleetAudit/ubuntu-24.04.json', 'utf8')) as object;
   writeFileSync(
     join(auditDirectory, 'latest.json'),
-    JSON.stringify({
-      schema_version: 1,
-      generated_at: new Date().toISOString(),
-      sections: { network: { addresses: { status: 'known', value: addresses } } },
-    }),
+    JSON.stringify({ ...audit, generated_at: new Date().toISOString() }),
   );
   return {
     FLEET_CENTRAL_NAME: 'atlas',
     FLEET_CENTRAL_LOCATION: 'nyc',
     FLEET_BASE_DOMAIN: 'example.dev',
     FLEET_ADMIN_USER: 'alex',
+    FLEET_ADMIN_SSH_KEYS: '["ssh-ed25519 AAAAexample alex"]',
+    FLEET_SECRET_KEY: 'a1'.repeat(32),
     FLEET_AUDIT_DIRECTORY: auditDirectory,
   };
 }

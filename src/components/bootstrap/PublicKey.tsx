@@ -1,23 +1,28 @@
 import { Button, Radio, Space, Typography } from 'antd';
-import { useState } from 'react';
-import type { MachineAccess } from '../../shared';
+import type { FleetKeyType, MachineAccess } from '../../shared';
 import { publicKeyFile } from './setupCommands';
 
-type KeyFormat = keyof NonNullable<MachineAccess['publicKeys']>;
+export type PublicKeys = NonNullable<MachineAccess['publicKeys']>;
+
+interface PublicKeyProps {
+  keys: PublicKeys;
+  /** From the form around it: Fleet logs in with the key that is chosen here. */
+  value?: FleetKeyType;
+  onChange?: (keyType: FleetKeyType) => void;
+}
 
 /** Fleet's public key, to copy or to save as a file. */
-export function PublicKey({ keys }: { keys: NonNullable<MachineAccess['publicKeys']> }) {
-  const [format, setFormat] = useState<KeyFormat>('ed25519');
-  const key = keys[format];
+export function PublicKey({ keys, value: keyType = 'ed25519', onChange }: PublicKeyProps) {
+  const key = keys[keyType];
   return (
     <section aria-label="Fleet's public key" className="mb-6">
       <Space wrap className="mb-2">
         <Radio.Group
-          name="key-format"
+          name="key-type"
           optionType="button"
           size="small"
-          value={format}
-          onChange={(event) => setFormat(event.target.value as KeyFormat)}
+          value={keyType}
+          onChange={(event) => onChange?.(event.target.value as FleetKeyType)}
           options={[
             { value: 'ed25519', label: 'Ed25519' },
             { value: 'rsa4096', label: 'RSA 4096' },
@@ -33,7 +38,9 @@ export function PublicKey({ keys }: { keys: NonNullable<MachineAccess['publicKey
       >
         {key}
       </Typography.Paragraph>
-      <span className="text-text-secondary">Choose RSA only when the provider does not accept Ed25519.</span>
+      <span className="text-text-secondary">
+        Fleet logs in with the one that you choose here. Choose RSA only when the provider does not accept Ed25519.
+      </span>
     </section>
   );
 }

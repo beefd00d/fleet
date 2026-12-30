@@ -65,5 +65,5 @@
   ansible.builtin.debug:
     msg: >-
       A console password was set for {{ fleet_admin_user }}. Until the next restart it can be read with:
-      sudo cat /run/fleet/console-password. install.sh shows it once at the end and removes it.
+      sudo cat /run/fleet/console-password. If install.sh runs this, it shows it once at the end and removes it.
   when: user_new_password is not skipped

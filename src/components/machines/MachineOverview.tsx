@@ -4,8 +4,16 @@ import { Link } from '@tanstack/react-router';
 import { Tag, Typography } from 'antd';
 import type { ReactNode } from 'react';
 import { rolesQuery } from '../../functions/catalog';
+import { CopyableAddress } from '../common/CopyableAddress';
 import type { MachinePage } from '../../server/machines/readMachine';
-import { detailLabel, formatPrice, machineKindLabels, trafficCountingLabels } from '../../shared';
+import {
+  addressFamilyLabels,
+  detailLabel,
+  formatPrice,
+  machineKindLabels,
+  trafficCountingLabels,
+  virtualizationLabels,
+} from '../../shared';
 import { Markdown } from '../common/Markdown';
 import { diskText, machineTitle, memoryText, threadsText, unknownText } from './machineText';
 
@@ -30,6 +38,21 @@ function Details({ title, items }: { title: string; items: Item[] }) {
       dataSource={{}}
       columns={items.map(({ label, children }) => ({ title: label, key: label, render: () => children }))}
     />
+  );
+}
+
+/** The address the world reaches the machine at, one per family. The Addresses tab has the rest. */
+const primaryPublicAddresses = ({ addresses }: Pick<MachinePage, 'addresses'>) =>
+  addresses.filter(({ scope, isPrimary, status }) => scope === 'public' && isPrimary && status === 'active');
+
+/** How many disks there are. Their own tab has the rest. */
+function DiskCount({ machine: { id, storage } }: { machine: MachinePage }) {
+  if (storage.disks === null) return unknownText;
+  const count = storage.disks.length;
+  return (
+    <Link to="/machines/$machineId" params={{ machineId: id }} search={{ tab: 'disks' }}>
+      {count === 1 ? '1 disk' : `${count} disks`}
+    </Link>
   );
 }
 
@@ -83,6 +106,10 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
                 },
               ]
             : []),
+          ...primaryPublicAddresses(machine).map(({ address, family }) => ({
+            label: `Public ${addressFamilyLabels[family]}`,
+            children: <CopyableAddress address={address} />,
+          })),
           ...(machine.parentId && machine.parentName
             ? [
                 {
@@ -100,7 +127,7 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
       {machine.sshCommand && (
         <p className="mb-4">
           Log in over Tailscale:{' '}
-          <Typography.Text code copyable>
+          <Typography.Text code copyable className="break-all">
             {machine.sshCommand}
           </Typography.Text>
         </p>
@@ -115,10 +142,17 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
             { label: 'CPU', children: orUnknown(machine.cpuModel) },
             { label: 'CPU speed', children: orUnknown(machine.cpuGhz, 'GHz') },
             { label: 'RAM', children: memoryText(machine) },
-            { label: 'Disk', children: diskText(machine) },
+            { label: 'Disk space', children: diskText(machine) },
+            { label: 'Disks', children: <DiskCount machine={machine} /> },
             { label: 'System', children: orUnknown(machine.os) },
             { label: 'Architecture', children: orUnknown(machine.arch) },
-            { label: 'Detected', children: orUnknown(machine.specsDetectedAt) },
+            { label: 'Kernel', children: orUnknown(machine.kernel) },
+            {
+              label: 'Virtualization',
+              children: machine.virtualization ? virtualizationLabels[machine.virtualization] : unknownText,
+            },
+            { label: 'Source', children: 'Detected on the machine' },
+            { label: 'Last detected', children: orUnknown(machine.specsDetectedAt) },
           ]}
         />
       )}

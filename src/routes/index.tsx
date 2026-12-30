@@ -33,8 +33,8 @@ function Dashboard() {
           type="info"
           showIcon
           className="mb-4"
-          title="The first-run setup is not finished"
-          action={<Link to="/setup">Continue</Link>}
+          title="The setup is not finished"
+          action={<Link to="/settings/setup">Continue</Link>}
         />
       )}
       <SummaryStrip machines={machines} />

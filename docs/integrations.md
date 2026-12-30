@@ -2,16 +2,20 @@
 
 | | |
 |---|---|
-| Version | 0.7.0 |
+| Version | 0.12.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:45 CST |
+| Last modified | 2026-12-30 02:35 CST |
 
 | Service | Client |
 |---|---|
 | DB-IP | `src/server/integrations/dbIpCityLite.ts` |
+| Reverse DNS | `src/server/integrations/reverseDns.ts` |
+| Porkbun | `src/server/integrations/porkbun.ts`, behind the interface in `dnsProvider.ts` |
 | GitHub, list of releases | `checkForReleases` in `src/server/updates/releases.ts` |
 | GitHub, files of a release, signatures and images | Not in the app. `bootstrap/roles/fleet_app/files/fleet`, on the machine |
-| Tailscale, Dokploy | None in the app. The roles use the commands on the machine |
+| Tailscale, keys for new machines | `src/server/integrations/tailscale.ts`. The saved client and its test: `tailscaleAccess.ts` |
+| Tailscale, addresses of a name | `src/server/integrations/tailnetNames.ts`, through DNS and not the API |
+| Tailscale otherwise, Dokploy | None in the app. The roles use the commands on the machine |
 
 A new client goes into `src/server/integrations/`. For Tailscale and Dokploy, this file records what was
 proven on disposable Ubuntu 24.04 machines on 2026-12-29, by hand and then with the roles, for whoever writes the clients.
@@ -51,6 +55,71 @@ Surprises in the data:
 - Public resolvers show how wrong it can be: the IPv4 address of one is in California and its IPv6 address in Montreal.
 - Private and example addresses have no entry. The country `ZZ` means none.
 
+## Reverse DNS
+
+Finds the names of the public addresses of all machines, to show them. Nothing is compared or judged. The worker asks once a day
+(`specs_refresh`), and within seconds for an address that was never looked up.
+
+- **What leaves the machine is the address, as a DNS question.** It goes to the resolver of the system, in the container
+  Tailscale's `100.100.100.100`, which passes it on to the resolver of the tailnet. Addresses on the tailnet, private and home
+  addresses are never asked for.
+- A lookup has 3 seconds and one try. All run at the same moment, so that the worker is held up only once.
+- `ENOTFOUND` and `ENODATA` mean that there is no name. Any other failure is unknown and changes nothing. No failure stops the
+  refresh.
+- Whoever runs the address writes the answer. Fleet keeps at most 5 names and only shows them. Never trust one.
+- `NODE_ENV` must be `production`. Tests and `pnpm dev` therefore never ask, and unit tests pass a function of their own.
+
+## Porkbun
+
+DNS records. Tested on 2026-12-30 with API version 3.161, against a real domain. Documentation: `https://porkbun.com/llms-full.txt`
+and the OpenAPI file `https://porkbun.com/api/json/v3/spec`. The answer header `X-API-Version` has the version.
+
+| | |
+|---|---|
+| Address | `https://api-ipv4.porkbun.com/api/json/v3`. **Differs from the spec**, which has `api.porkbun.com` |
+| Login | Headers `X-API-Key` and `X-Secret-API-Key` |
+| Key | Permission `dns` (`read` is always included), only the domains that Fleet manages, and only the address of the central machine |
+| Limits | 20 requests in 2 seconds for each key, 429 with `Retry-After` in seconds. The headers said `X-RateLimit-Mode: observe`, so it was only counted |
+
+| Purpose | Call |
+|---|---|
+| Test the key, and learn its permissions and the address Porkbun sees | `GET ping` |
+| Domains | `GET domain/listAll?start=0`, up to 1000 in an answer |
+| Before the first change to a domain | `GET dns/preflight/{domain}`. Fleet uses only the check `nameservers-ours` and what is a `blocker` |
+| All records | `GET dns/retrieve/{domain}` |
+| Create, change, delete | `POST dns/create/{domain}`, `POST dns/edit/{domain}/{id}`, `POST dns/delete/{domain}/{id}` |
+
+**Why the IPv4 host:** `api.porkbun.com` also has IPv6 addresses. A key that is limited to the machine's IPv4 address would
+then be refused whenever a connection happens to use IPv6. A machine without IPv4 cannot use the default.
+
+How the client behaves:
+
+- Each attempt has 10 seconds. It tries 3 times when there is no answer, on 429, on a 5xx, and when the answer says `retryable`.
+  It waits 1 and 2 seconds, or what `Retry-After` says. When that is over 30 seconds it gives up.
+- Every change has an `Idempotency-Key`, the same one for each attempt. Porkbun then repeats its first answer for 24 hours
+  instead of making the change again. Seen for `dns/create`.
+- `isTemporary` is true when the same request can work later.
+- `DnsProviderError.wasRefused` is true only when every attempt was answered with a refusal. False means that the change
+  may have been made.
+- The message of an error is for the owner. For an answer in another form it names the field and not the content.
+
+Surprises:
+
+- **Content is kept as it was sent.** `2001:0DB8:0:0::0010` comes back as `2001:0db8:0:0::0010`. Compare addresses, not text.
+- `dns/create` answers with the ID as a number, everything else has it as text. TTL and priority are text too.
+- A name in an answer includes the domain. In a request it must not.
+- A second record with the same meaning is refused, with `CREATE_ERROR_WE_WERE_UNABLE_TO_CREATE_THE_DNS_RECORD` and not with the
+  documented `DUPLICATE_RECORD`. That was with an IPv6 address in another spelling.
+- Wrong keys give the code `INVALID_API_KEYS`. The documentation has `INVALID_API_KEYS_001`. Keys that do not look like keys got
+  a page of HTML instead of JSON.
+- `dns/edit` keeps the TTL and the notes when they are left out. The ID stays the same.
+- `dns/retrieve` lists NS records of the domain itself, although the documentation says it leaves them out.
+- Changes are accepted for a domain whose nameservers are elsewhere, and have no effect. Porkbun says so in `warnings`
+  (from the documentation, not seen).
+- A key that starts with `pk1_sb_` belongs to Porkbun's sandbox and sees no real domain.
+
+Not tested: a key limited to an address, API access switched off, and reaching the limit.
+
 ## GitHub releases and signatures
 
 No login. Tested: cosign 3.1.7, REST API version 2022-11-28. The app makes only the first call, from the worker once a day and
@@ -78,6 +147,7 @@ Tested: client 1.106.6 on Linux, API v2.
 | Purpose | Call |
 |---|---|
 | Join | `tailscale up --auth-key=file:/run/ts.key --ssh --hostname=atlas`. The `file:` form keeps the key out of `ps` |
+| Key for one new machine, made by the worker. `web` makes the same with 3600 seconds for joining by hand | `POST /oauth/token`, then `POST /tailnet/-/keys` with `reusable: false`, `preauthorized: true`, `tags: ["tag:server"]`, `expirySeconds: 900`. The client needs scope `auth_keys` and that tag |
 | Publish on the machine's own name | `tailscale serve --bg --https=443 http://127.0.0.1:PORT`. Fleet uses 8443 and 8444 instead: "Publishing on the tailnet" in `docs/bootstrap.md` says why |
 | Publish as a Service | `tailscale serve --service=svc:fleet --https=443 http://127.0.0.1:PORT` |
 | Stop hosting a Service | `tailscale serve drain svc:fleet`, then `tailscale serve clear svc:fleet` |
@@ -85,6 +155,19 @@ Tested: client 1.106.6 on Linux, API v2.
 | Hosts of a Service | `GET /tailnet/-/services/svc:fleet/devices` |
 | Approve a host | `POST /tailnet/-/services/svc:fleet/device/{nodeId}/approved` with `{"approved":true}` |
 | Is HTTPS enabled | `GET /tailnet/-/settings`, field `httpsEnabled`. On a machine: `CertDomains` in `tailscale status --json` |
+| Test of the client | The token, then a key with `ephemeral: true` and `expirySeconds: 1`, `DELETE /tailnet/-/keys/{id}`, and `GET /tailnet/-/devices` |
+
+**What a refusal looks like** (tested on 2026-12-30, recorded in `tests/recorded/tailscale.json`):
+
+| Wrong | Answer |
+|---|---|
+| ID or secret | 401 `API token invalid` for the token |
+| Tag that the client may not use | 400 `requested tags [...] are invalid or not permitted` |
+| Missing scope | **404 `not found`,** and not 403. Fleet takes both for a missing scope |
+
+- A deleted key can still be read by its ID, with `revoked` and `invalid: true`.
+- The scopes are `auth_keys` ("Auth Keys: Write") and `devices:core:read` ("Devices, Core: Read"). The second one is only noted when
+  it is missing, because nothing uses it yet.
 
 Create body: `{"name":"svc:fleet","ports":["tcp:443"]}`. On a change, send back both existing `addrs`.
 

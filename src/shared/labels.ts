@@ -1,10 +1,13 @@
+import type { Disk } from './documents';
 import type {
+  AddressFamily,
   AddressScope,
   HealthStatus,
   HostingKind,
   MachineKind,
   MachineLifecycle,
   TrafficCountingMethod,
+  VirtualizationKind,
 } from './values';
 
 export const machineKindLabels: Record<MachineKind, string> = {
@@ -44,11 +47,28 @@ export const trafficCountingLabels: Record<TrafficCountingMethod, string> = {
   larger_of_in_or_out: 'The larger of in or out',
 };
 
+export const addressFamilyLabels: Record<AddressFamily, string> = { ipv4: 'IPv4', ipv6: 'IPv6' };
+
 export const addressScopeLabels: Record<AddressScope, string> = {
   public: 'Public',
   tailnet: 'Tailscale',
   lan: 'Home network',
   private: 'Private',
+};
+
+export const virtualizationLabels: Record<VirtualizationKind, string> = {
+  kvm: 'Virtual machine (KVM)',
+  lxc: 'Container (LXC)',
+  bare_metal: 'None, a physical machine',
+  other: 'Virtual machine or container of another kind',
+};
+
+export const diskTypeLabels: Record<Disk['type'], string> = {
+  nvme: 'NVMe',
+  ssd: 'SSD',
+  hdd: 'HDD',
+  virtual: 'Virtual disk',
+  unknown: 'Unknown type',
 };
 
 export const hostingKindLabels: Record<HostingKind, string> = { provider: 'Rented', home: 'At home' };

@@ -7,12 +7,13 @@ import { schedule, scheduleRun } from '../database/schema';
 const millisecondsPerSecond = 1000;
 const runRetentionMilliseconds = 90 * 86_400_000;
 
-export type TaskKey = 'fleet_backup' | 'fleet_release_check';
+export type TaskKey = 'fleet_backup' | 'fleet_release_check' | 'specs_refresh';
 
 /** Only the first values. After that the table counts, so a change to a schedule works at once. */
 const firstSchedules: Record<TaskKey, { cronExpression: string } | { intervalSeconds: number }> = {
   fleet_backup: { cronExpression: '30 2 * * *' },
   fleet_release_check: { intervalSeconds: 86_400 },
+  specs_refresh: { intervalSeconds: 86_400 },
 };
 const taskKeys = Object.keys(firstSchedules) as TaskKey[];
 

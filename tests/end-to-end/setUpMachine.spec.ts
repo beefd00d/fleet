@@ -3,7 +3,10 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { eq } from 'drizzle-orm';
 import type { Database } from '../../src/server/database/connection';
-import { machine } from '../../src/server/database/schema';
+import { machine, machineAddress } from '../../src/server/database/schema';
+import { StepFailure } from '../../src/worker/jobContext';
+import { exampleAuthKey, exampleClient, startFakeTailscale } from '../fakeTailscale';
+import type { RunningFleet } from '../startFleet';
 import {
   expect,
   expectCardsToHoldTheirContent,
@@ -13,27 +16,65 @@ import {
   test,
 } from './helpers';
 import { addManyMachines } from './manyMachines';
+import {
+  addFleetKeys,
+  done,
+  exampleHostKey,
+  examplePublicKeys,
+  otherHostKey,
+  refusePassword,
+  showHostKey,
+  work,
+} from './playWorker';
 
 // The first draft in `addManyMachines`, with the role Applications.
 const draftName = 'machine-07';
 const draftAddress = '203.0.113.7';
 const password = 'pass word $`"\' example';
+const changedTitle = 'The fingerprint is not the one from before';
 
 // The page asks for the job once a second, and other work on this computer can slow the answer.
 const jobTime = { timeout: 15_000 };
 
 const steps = (page: Page) => page.getByRole('list', { name: 'Steps' }).getByRole('listitem');
+// The form of the connection stays on the page while it is hidden.
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).locator('visible=true');
 
-async function openSetup(page: Page, address: string) {
+function prepare(database: Database) {
+  addManyMachines(database);
+  addFleetKeys(database);
+}
+
+function addCentralMachine(database: Database) {
+  const { id: machineId } = database
+    .insert(machine)
+    .values({ name: 'atlas', kind: 'vps', isCentral: true, lifecycle: 'active' })
+    .returning()
+    .get();
+  const kind = { family: 'ipv4', scope: 'public', source: 'detected', isPrimary: true } as const;
+  database
+    .insert(machineAddress)
+    .values({ machineId, address: '192.0.2.10', ...kind, firstSeenAt: new Date() })
+    .run();
+}
+
+async function openSetup(page: Page, { address }: RunningFleet) {
   await openPage(page, address);
   await page.getByRole('link', { name: draftName, exact: true }).locator('visible=true').click();
-  await page.getByRole('button', { name: 'Set up', exact: true }).click();
+  await button(page, 'Set up').click();
   await expect(page.locator('.ant-page-header-heading')).toContainText(`Set up ${draftName}`);
 }
 
-async function readFingerprint(page: Page) {
-  await page.getByRole('button', { name: 'Continue' }).click();
+async function readFingerprint(page: Page, { dataDirectory }: RunningFleet, hostKey = exampleHostKey) {
+  await button(page, 'Continue').click();
+  await expect(page.getByText(/^Looking for/)).toBeVisible();
+  await work(dataDirectory, { read_host_key: showHostKey(hostKey) });
   await expect(page.getByTestId('fingerprint')).toBeVisible(jobTime);
+}
+
+async function testLogin(page: Page, { dataDirectory }: RunningFleet, step = done) {
+  await expect(page.getByText(/^Logging in to/)).toBeVisible();
+  await work(dataDirectory, { test_login: step });
 }
 
 async function expectToFit(page: Page) {
@@ -42,7 +83,7 @@ async function expectToFit(page: Page) {
 }
 
 test('sets up a machine with a password, which is kept nowhere', async ({ page, startOwnFleet }) => {
-  const fleet = await startOwnFleet({ installer: true, prepare: addManyMachines });
+  const fleet = await startOwnFleet({ installer: true, prepare });
   const sent: string[] = [];
   page.on('request', (request) => {
     if ((request.postData() ?? '').includes('pass word') || request.url().includes('pass')) sent.push(request.url());
@@ -51,9 +92,9 @@ test('sets up a machine with a password, which is kept nowhere', async ({ page, 
   page.on('response', (response) => {
     if (response.url().includes('/_serverFn/')) answers.push(response.text().catch(() => ''));
   });
-  await openSetup(page, fleet.address);
+  await openSetup(page, fleet);
 
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await button(page, 'Continue').click();
   await expect(page.getByText('Enter the password')).toBeVisible();
   await page.getByLabel('User', { exact: true }).fill('Not A User');
   await expect(page.getByText('Enter the name of a Linux user')).toBeVisible();
@@ -62,16 +103,16 @@ test('sets up a machine with a password, which is kept nowhere', async ({ page, 
   await page.getByLabel('Password for sudo').fill(password);
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-connection');
-  await page.getByRole('button', { name: 'Continue' }).click();
-
-  await expect(page.getByText(`Looking for ${draftAddress} on port 22`)).toBeVisible();
-  await expect(page.getByTestId('fingerprint')).toHaveText(/^SHA256:[A-Za-z0-9+/]{43}$/, jobTime);
+  await readFingerprint(page, fleet);
+  await expect(page.getByTestId('fingerprint')).toHaveText(/^SHA256:[A-Za-z0-9+/]{43}$/);
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-fingerprint');
-  await page.getByRole('button', { name: 'Continue' }).click();
+  // Nothing before the owner has seen the fingerprint sends it.
+  expect(sent).toEqual([]);
+  await button(page, 'Continue').click();
+  await testLogin(page, fleet);
 
-  await expect(steps(page)).toHaveCount(14);
-  await expect(steps(page).filter({ hasText: 'Skipped' })).toHaveCount(4);
+  await expect(steps(page)).toHaveCount(14, jobTime);
   await expect(steps(page).filter({ hasText: 'Install the Pulse agent' })).toContainText('Pulse is not connected');
   await expect(steps(page).filter({ hasText: 'Turn on the firewall' })).toContainText('80 and 443');
   await expect(page.getByRole('region', { name: 'What cannot be undone' })).toBeVisible();
@@ -79,13 +120,10 @@ test('sets up a machine with a password, which is kept nowhere', async ({ page, 
   await expect(page.getByText(password)).toHaveCount(0);
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-review');
-  // Nothing before this button sends it.
-  expect(sent).toEqual([]);
-
-  await page.getByRole('button', { name: `Set up ${draftName}` }).click();
-  await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]{36}$/);
+  await button(page, `Set up ${draftName}`).click();
   await expect(page.locator('.ant-page-header-heading')).toContainText('Set up the machine');
-  expect(sent).toHaveLength(1);
+  // For the test of the login and for the setup.
+  expect(sent).toHaveLength(2);
 
   const allAnswers = (await Promise.all(answers)).join('\n');
   // Proof that the answers could be read.
@@ -96,16 +134,16 @@ test('sets up a machine with a password, which is kept nowhere', async ({ page, 
     if (file.isFile()) expect(readFileSync(join(file.parentPath, file.name)).includes('pass word')).toBe(false);
   }
 
-  await page.getByRole('link', { name: 'Back to the machine' }).click();
-  await page.getByRole('button', { name: 'Set up', exact: true }).click();
+  await page.getByRole('link', { name: draftName }).click();
+  await button(page, 'Set up').click();
   await expect(page.getByText('A job of this machine has not finished')).toBeVisible();
   await expect(page.getByLabel('User', { exact: true })).toHaveValue('debian');
   await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');
 });
 
 test("shows Fleet's key and the command that copies it", async ({ page, startOwnFleet }) => {
-  const { address } = await startOwnFleet({ prepare: addManyMachines });
-  await openSetup(page, address);
+  const fleet = await startOwnFleet({ installer: true, prepare });
+  await openSetup(page, fleet);
   await page.getByRole('radio', { name: /With my own SSH key/ }).check();
   await page.getByLabel('SSH port').fill('2222');
   await expect(page.getByText(`ssh-copy-id -f -i ./fleet.pub -p 2222 root@${draftAddress}`)).toBeVisible();
@@ -113,63 +151,98 @@ test("shows Fleet's key and the command that copies it", async ({ page, startOwn
   await expect(page.getByText('ssh-copy-id')).toHaveCount(0);
   await page.getByLabel('User', { exact: true }).fill('root');
   await page.getByText('RSA 4096').click();
-  await expect(page.getByText('ssh-rsa AAAAexample-only fleet')).toBeVisible();
+  await expect(page.getByText(examplePublicKeys.rsa4096)).toBeVisible();
   const download = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download public key' }).click();
   const file = await download;
   expect(file.suggestedFilename()).toBe('fleet.pub');
-  expect(readFileSync(await file.path(), 'utf8')).toBe('ssh-rsa AAAAexample-only fleet\n');
+  expect(readFileSync(await file.path(), 'utf8')).toBe(`${examplePublicKeys.rsa4096}\n`);
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-copy-key');
-  await page.getByRole('button', { name: "I've run it" }).click();
-  await expect(page.getByTestId('fingerprint')).toBeVisible(jobTime);
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByText("root, with Fleet's key")).toBeVisible();
+  await button(page, "I've run it").click();
+  await expect(page.getByText(`Looking for ${draftAddress} on port 2222`)).toBeVisible();
+  await work(fleet.dataDirectory, { read_host_key: showHostKey() });
+  const request = page.waitForRequest((sent) => (sent.postData() ?? '').includes('fleet_key'));
+  await button(page, 'Continue').click();
+  // The kind that was copied, because Fleet offers only one.
+  expect((await request).postData()).toContain('rsa4096');
+  await testLogin(page, fleet);
+  await expect(page.getByText("root, with Fleet's key")).toBeVisible(jobTime);
 });
 
 test('continues over Tailscale when SSH does not answer', async ({ page, startOwnFleet }) => {
-  const { address } = await startOwnFleet({ prepare: addManyMachines });
-  await openSetup(page, address);
-  await page.getByLabel('SSH port').fill('9');
+  // Goes through the first steps several times.
+  test.slow();
+  const tailscale = await startFakeTailscale();
+  const fleet = await startOwnFleet({
+    installer: true,
+    prepare,
+    environment: {
+      FLEET_TAILSCALE_ADDRESS: tailscale.address,
+      FLEET_TAILSCALE_CLIENT_ID: exampleClient.clientId,
+      FLEET_TAILSCALE_CLIENT_SECRET: exampleClient.clientSecret,
+    },
+  });
+  await openSetup(page, fleet);
   await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByText(`${draftAddress} did not answer on port 9`)).toBeVisible(jobTime);
+  await button(page, 'Continue').click();
+  await expect(page.getByText(`Looking for ${draftAddress} on port 22`)).toBeVisible();
+  await work(fleet.dataDirectory, {
+    read_host_key: () => Promise.reject(new StepFailure('Port 22 does not answer', 'no_answer')),
+  });
+  await expect(page.getByText('Port 22 does not answer')).toBeVisible(jobTime);
+  await expect(page.getByText('Does a firewall at the provider allow this port?')).toBeVisible();
+  await expect(page.getByText('fail2ban-client')).toHaveCount(0);
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-no-answer');
-  await page.getByRole('button', { name: 'Connect without SSH' }).click();
+  await button(page, 'Connect without SSH').click();
 
-  await expect(page.getByRole('button', { name: 'Continue' }).locator('visible=true')).toBeDisabled();
-  await page.getByRole('button', { name: 'Make the command' }).click();
-  await expect(page.getByText(`--hostname=${draftName} --auth-key=tskey-auth-example-`)).toBeVisible();
+  await button(page, 'Make the command').click();
+  await expect(page.getByText(`tailscale up --hostname=${draftName} --auth-key=${exampleAuthKey}`)).toBeVisible();
   await expect(page.getByText('works once and expires in an hour')).toBeVisible();
   await page.getByText('The console cannot paste').click();
+  await expect(page.getByText('must listen on port 5822 too')).toBeVisible();
+  await expect(page.getByText('--ssh')).toHaveCount(0);
+  // This Fleet does not know the name of its tailnet, so it cannot look the machine up.
+  await button(page, 'Find it on the tailnet').click();
+  await expect(page.getByText('Fleet does not know the name of your tailnet yet')).toBeVisible();
+  await page.getByText('Use an address instead').click();
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-console');
 
-  await page.getByRole('button', { name: 'Enter the Tailscale address' }).click();
+  await button(page, 'Enter the Tailscale address').click();
   const dialog = page.getByRole('dialog', { name: 'Add an address' });
   await dialog.getByLabel('IP address').fill('100.64.0.7');
   await dialog.getByRole('button', { name: 'Add' }).click();
-  await expect(page.getByRole('radio', { name: '100.64.0.7' })).toBeChecked();
-  await page.getByRole('button', { name: 'Continue' }).locator('visible=true').click();
-  await expect(page.getByTestId('fingerprint')).toBeVisible(jobTime);
-  await page.getByRole('button', { name: 'Continue' }).locator('visible=true').click();
-  await expect(page.getByText('root, over Tailscale')).toBeVisible();
-  await expect(page.getByText('100.64.0.7, port 22')).toBeVisible();
+  await button(page, 'Use 100.64.0.7').click();
+  await expect(page.getByLabel('SSH port')).toHaveValue('5822');
+  await expect(page.getByRole('radio', { name: /^With Fleet's key/ })).toBeChecked();
+  // The server refuses port 22 there, and says which one to use.
+  await page.getByLabel('SSH port').fill('22');
+  await button(page, 'Continue').click();
+  await expect(page.getByText('Let the SSH server of the machine listen on port 5822 too')).toBeVisible();
+  await page.getByLabel('SSH port').fill('5822');
+  await readFingerprint(page, fleet);
+  await button(page, 'Continue').click();
+  await testLogin(page, fleet);
+  await expect(page.getByText('100.64.0.7, port 5822')).toBeVisible(jobTime);
+  await tailscale.stop();
 });
 
 test('starts a machine at home with the command', async ({ page, startOwnFleet }) => {
-  const { address } = await startOwnFleet({
+  const fleet = await startOwnFleet({
+    installer: true,
     prepare: (database: Database) => {
-      addManyMachines(database);
+      prepare(database);
       database.update(machine).set({ hosting: 'home' }).where(eq(machine.name, draftName)).run();
     },
   });
-  await openSetup(page, address);
+  await openSetup(page, fleet);
   await expect(page.getByText('Fleet runs outside your home')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Back', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Make the command' }).click();
-  await expect(page.getByText('On the machine itself').first()).toBeVisible();
+  await expect(button(page, 'Back')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Let Fleet log in' })).toContainText('On the machine itself');
+  await button(page, 'Make the command').click();
+  await expect(page.getByText('Tailscale is not set up. Enter its client')).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-home');
 });
@@ -177,88 +250,94 @@ test('starts a machine at home with the command', async ({ page, startOwnFleet }
 test('warns about another fingerprint until it is accepted', async ({ page, startOwnFleet }) => {
   // Goes through the first steps several times.
   test.slow();
-  const { address } = await startOwnFleet({ prepare: addManyMachines });
-  await openSetup(page, address);
-  await page.getByLabel('SSH port').fill('2200');
+  const fleet = await startOwnFleet({ installer: true, prepare });
+  await openSetup(page, fleet);
   await page.getByLabel('Password', { exact: true }).fill(password);
-  await readFingerprint(page);
-  await expect(page.getByText('The fingerprint is not the one from before')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Back', exact: true }).click();
-  await readFingerprint(page);
-  await expect(page.getByText('The fingerprint is not the one from before')).toBeVisible();
+  await readFingerprint(page, fleet);
+  await expect(page.getByText(changedTitle)).toHaveCount(0);
+  await button(page, 'Back').click();
+  await readFingerprint(page, fleet, otherHostKey);
+  await expect(page.getByText(changedTitle)).toBeVisible();
+  await expect(page.getByText('It was SHA256:')).toBeVisible();
   await takeScreenshot(page, 'set-up-fingerprint-changed');
-  // The same answer again is no reason to trust it, on this page and after loading it again.
-  await page.getByRole('button', { name: 'Back', exact: true }).click();
-  await readFingerprint(page);
-  await expect(page.getByText('The fingerprint is not the one from before')).toBeVisible();
+  // The same answer again is no reason to trust it, also after loading the page again.
   await openPage(page, page.url());
   await page.getByLabel('Password', { exact: true }).fill(password);
-  await expect(page.getByLabel('SSH port')).toHaveValue('2200');
-  await readFingerprint(page);
-  await expect(page.getByText('The fingerprint is not the one from before')).toBeVisible();
-  await page.getByRole('button', { name: 'I know why it changed' }).click();
-  await expect(steps(page)).toHaveCount(14);
+  await readFingerprint(page, fleet, otherHostKey);
+  await expect(page.getByText(changedTitle)).toBeVisible();
+  await button(page, 'I know why it changed').click();
+  await testLogin(page, fleet);
+  await expect(steps(page)).toHaveCount(14, jobTime);
+  await button(page, 'Change the connection').click();
+  await readFingerprint(page, fleet, otherHostKey);
+  await expect(page.getByText(changedTitle)).toHaveCount(0);
 });
 
 test('asks before a third login after two refused ones', async ({ page, startOwnFleet }) => {
   // Goes through the first steps several times.
   test.slow();
-  const { address } = await startOwnFleet({ prepare: addManyMachines });
-  await openSetup(page, address);
-  const review = async () => {
-    await page.getByLabel('Password', { exact: true }).fill(password);
-    await readFingerprint(page);
-    await page.getByRole('button', { name: 'Continue' }).click();
-  };
-  await page.getByLabel('User', { exact: true }).fill('refused');
-  await review();
-  const start = page.getByRole('button', { name: `Set up ${draftName}` });
-  const question = page.getByRole('dialog', { name: /The machine refused 2 logins/ });
-  for (let refusal = 1; refusal <= 2; refusal++) {
-    await start.click();
-    await expect(page.getByText('The machine refused the login')).toBeVisible();
-    await page.goBack();
-    await review();
-  }
-  await start.click();
+  const fleet = await startOwnFleet({
+    installer: true,
+    prepare: (database: Database) => {
+      prepare(database);
+      addCentralMachine(database);
+    },
+  });
+  await openSetup(page, fleet);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await readFingerprint(page, fleet);
+  await button(page, 'Continue').click();
+  await testLogin(page, fleet, refusePassword);
+  await expect(page.getByText('Some providers use another user than root')).toBeVisible(jobTime);
+  await takeScreenshot(page, 'set-up-login-refused');
+  await button(page, 'Try again').click();
+  await testLogin(page, fleet, refusePassword);
+  await expect(page.getByText('The machine refused the password')).toBeVisible(jobTime);
+
+  const question = page.getByRole('dialog', { name: /This machine refused 2 logins/ });
+  await button(page, 'Try again').click();
   await expect(question).toBeVisible();
   await takeScreenshot(page, 'set-up-refused');
   await question.getByRole('button', { name: 'Cancel' }).click();
   await expect(question).toBeHidden();
-  // A click while the button still shows that it is busy is lost.
-  await expect(start).not.toHaveClass(/ant-btn-loading/);
-  await start.click();
+  await button(page, 'Try again').click();
   await question.getByRole('button', { name: 'Try anyway' }).click();
-  // Not the address, which changes before the page does.
-  await expect(page.getByText('The machine refused the login')).toBeVisible();
+  await testLogin(page, fleet, refusePassword);
+  await expect(page.getByText('The machine refused the password')).toBeVisible(jobTime);
 
   // Silence after refused logins can be a ban.
-  await page.goBack();
-  await page.getByLabel('SSH port').fill('9');
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await button(page, 'Change the connection').click();
+  await button(page, 'Continue').click();
+  await expect(page.getByText(/^Looking for/)).toBeVisible();
+  await work(fleet.dataDirectory, {
+    read_host_key: () => Promise.reject(new StepFailure('Port 22 refused the connection', 'connection_refused')),
+  });
   await expect(page.getByText('The machine refused 3 logins shortly before')).toBeVisible(jobTime);
-  await expect(page.getByText('sudo fail2ban-client status sshd')).toBeVisible();
+  await expect(page.getByText('sudo fail2ban-client set sshd unbanip 192.0.2.10')).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-banned');
+});
+
+test('says why a machine cannot be set up', async ({ page, startOwnFleet }) => {
+  await openSetup(page, await startOwnFleet({ installer: true, prepare: addManyMachines }));
+  await expect(page.getByText("Fleet's SSH keys are not ready yet")).toBeVisible();
 });
 
 test('does not set up the machine that Fleet runs on', async ({ page }) => {
   await openPage(page, '/');
   await page.getByRole('link', { name: 'atlas', exact: true }).locator('visible=true').click();
   await expect(page.locator('.ant-page-header-heading')).toContainText('atlas');
-  await expect(page.getByRole('button', { name: 'Set up', exact: true })).toHaveCount(0);
+  await expect(button(page, 'Set up')).toHaveCount(0);
   await openPage(page, `${page.url()}/setup`);
-  await expect(page.getByText('Fleet does not set up the machine that it runs on')).toBeVisible();
+  await expect(page.getByText('Fleet runs on this machine')).toBeVisible();
   expect((await page.request.get('/machines/00000000-0000-4000-8000-000000000000/setup')).status()).toBe(404);
-  expect((await page.request.get('/jobs/00000000-0000-4000-8000-000000000000')).status()).toBe(404);
 });
 
 test('follows a job while the browser believes that it is offline', async ({ page, startOwnFleet }) => {
-  const { address } = await startOwnFleet({ prepare: addManyMachines });
-  await openSetup(page, address);
+  const fleet = await startOwnFleet({ installer: true, prepare });
+  await openSetup(page, fleet);
   // What the browser does when a network interface of the computer goes away. Tailscale can still work then.
   await page.evaluate(() => window.dispatchEvent(new Event('offline')));
   await page.getByLabel('Password', { exact: true }).fill(password);
-  await readFingerprint(page);
+  await readFingerprint(page, fleet);
 });

@@ -19,6 +19,7 @@ from unittest import mock
 
 TESTS = pathlib.Path(__file__).parent
 SAMPLES = sorted((TESTS / "samples").iterdir())
+STORAGE = TESTS / "storage"
 
 sys.dont_write_bytecode = True
 loader = importlib.machinery.SourceFileLoader("fleet_audit", str(TESTS.parent / "files" / "fleet-audit"))
@@ -111,6 +112,508 @@ class RecordedSamples(unittest.TestCase):
             )
 
         self.for_each_sample("user.rules", check)
+
+    def test_operating_system(self):
+        names = [audit.parse_operating_system((folder / "os-release.txt").read_text())["name"] for folder in SAMPLES]
+        self.assertEqual(names, ["Debian GNU/Linux 13 (trixie)", "Ubuntu 24.04.5 LTS", "Ubuntu 26.04.1 LTS"])
+
+    def test_processor(self):
+        def check(text):
+            self.assertEqual(audit.parse_processor(text, 2), {
+                "model": "DO-Regular", "maximum_megahertz": None, "sockets": 1, "cores": 2, "threads": 2,
+            })
+
+        self.for_each_sample("lscpu.json", check)
+
+    def test_disks_and_where_they_are_mounted(self):
+        for folder, places in zip(SAMPLES, [["/", "/boot/efi"], *[["/", "/boot", "/boot/efi"]] * 2], strict=True):
+            with self.subTest(system=folder.name):
+                mounts = audit.parse_mounts((folder / "mountinfo.txt").read_text())
+                disk, settings = audit.parse_disks((folder / "lsblk.json").read_text(), mounts)
+                self.assertEqual((disk["name"], disk["size_bytes"], disk["arrays"]), ("vda", 80 * 1024**3, []))
+                self.assertEqual(disk["mount_points"], places)
+                # The small disk on which the provider hands over its settings.
+                self.assertEqual((settings["name"], settings["mount_points"]), ("vdb", []))
+                self.assertEqual([path for mount in mounts for path in mount["mount_points"]], places)
+
+    def test_names_that_the_provider_gives_addresses(self):
+        def check(text):
+            named = {entry["address"]: entry["name"] for entry in audit.parse_cloud_init(text)["addresses"]}
+            self.assertEqual(named, {
+                "192.0.2.10": "public-ipv4",
+                "2001:db8::10": "public-ipv6",
+                "10.10.0.5": "anchor-ipv4",
+                "10.20.0.2": "private-ipv4",
+            })
+
+        self.for_each_sample("instance-data.json", check)
+
+
+class CloudInit(unittest.TestCase):
+    def test_format_of_digitalocean(self):
+        # Made after the provider's documentation, not recorded.
+        interfaces = {
+            "public": [{"ipv4": {"ip_address": "192.0.2.10"}, "anchor_ipv4": {"ip_address": "10.10.0.5"}, "mac": "x"}],
+            "private": [{"ipv4": {"ip_address": "10.20.0.2"}}],
+        }
+        answer = audit.parse_cloud_init(json.dumps({
+            "v1": {"cloud_name": "digitalocean"}, "ds": {"meta_data": {"interfaces": interfaces}},
+        }))
+        self.assertEqual(answer["cloud"], "digitalocean")
+        self.assertEqual(
+            [(entry["address"], entry["name"]) for entry in answer["addresses"]],
+            [("192.0.2.10", "public-ipv4"), ("10.10.0.5", "anchor_ipv4"), ("10.20.0.2", "private-ipv4")],
+        )
+
+    def test_other_data_is_never_reported(self):
+        secret = {"user_data": "password: hunter2", "admin_pass": "hunter2"}
+        for source in [
+            "redacted for non-root user", None, [], {"meta_data": "hunter2"}, {"network_json": "hunter2"},
+            {"network_json": {"networks": None}}, {"meta_data": {**secret, "interfaces": {"public": "hunter2"}}, **secret},
+            {"network_json": {"networks": [{"id": "network0", "type": "ipv4_dhcp"}]}},
+        ]:
+            with self.subTest(source=source):
+                answer = audit.parse_cloud_init(json.dumps({"ds": source}))
+                self.assertEqual(answer, {"cloud": None, "addresses": []})
+
+
+class Storage(unittest.TestCase):
+    def test_each_filesystem_counts_once(self):
+        mounts = audit.parse_mounts("""\
+20 1 8:1 / / rw - ext4 /dev/sda1 rw
+21 20 8:1 /srv/data /home/data rw - ext4 /dev/sda1 rw
+22 20 0:40 /@home /home rw - btrfs /dev/sdb rw
+23 20 0:40 /@logs /var/log rw - btrfs /dev/sdb rw
+24 20 7:0 / /snap/core/1 ro - squashfs /dev/loop0 ro
+25 20 7:1 / /mnt/image rw - ext4 /dev/loop1 rw
+26 20 0:50 / /mnt/share rw - nfs4 192.0.2.10:/share rw
+27 20 0:51 / /run rw - tmpfs tmpfs rw
+28 20 8:17 /only /mnt/with\\040space rw - xfs /dev/sdc1 rw
+""")
+        self.assertEqual(
+            [(mount["source"], mount["mount_points"]) for mount in mounts],
+            [("/dev/sda1", ["/"]), ("/dev/sdb", ["/home", "/var/log"]), ("/dev/sdc1", ["/mnt/with space"])],
+        )
+
+    def test_a_zfs_pool_counts_once(self):
+        mounts = audit.parse_mounts(
+            "20 1 0:30 / / rw - zfs tank/system rw\n21 20 0:31 / /srv rw - zfs tank/data rw\n"
+        )
+        def measure(place):
+            size = {"/": 100, "/srv": 300}[place]
+            return {"size_bytes": size, "used_bytes": 10, "free_bytes": size - 10}
+
+        expected = {"type": "zfs", "mount_points": ["/", "/srv"], "read_only": False}
+        pool_sizes = audit.parse_pool_sizes("tank\t150\t200\n")
+        self.assertEqual(
+            audit.measure_filesystems(mounts, pool_sizes, measure),
+            [{**expected, "size_bytes": 350, "used_bytes": 150, "free_bytes": 200}],
+        )
+        # The parts use space together, and nobody says how much.
+        self.assertEqual(
+            audit.measure_filesystems(mounts, {}, measure),
+            [{**expected, "size_bytes": 300, "used_bytes": None, "free_bytes": None}],
+        )
+        self.assertEqual(audit.measure_filesystems(mounts[:1], {}, measure)[0]["used_bytes"], 10)
+
+    def test_a_filesystem_is_read_only_when_all_of_it_is(self):
+        mounts = audit.parse_mounts("""\
+20 1 8:1 / / rw - ext4 /dev/sda1 rw
+21 20 8:1 / /srv/copy ro,relatime - ext4 /dev/sda1 rw
+22 20 8:2 / /srv/old ro,relatime shared:1 - ext4 /dev/sda2 rw
+23 20 8:3 / /srv/broken rw,relatime - ext4 /dev/sda3 ro,errors=remount-ro
+""")
+        self.assertEqual([mount["read_only"] for mount in mounts], [False, True, True])
+
+    def test_a_filesystem_that_does_not_answer_is_a_problem(self):
+        def fail(_):
+            raise OSError(5, "Input/output error")
+
+        mounts = audit.parse_mounts("20 1 8:1 / / rw - ext4 /dev/sda1 rw\n")
+        self.assertEqual(audit.measure_filesystems(mounts, {}, fail).problems, ["/: Input/output error"])
+
+    def test_disks_in_arrays(self):
+        def part(name, kind, children=(), filesystem=None, label=None, identifier=None):
+            return {
+                "name": name, "path": f"/dev/{name}", "maj:min": name, "type": kind, "size": 100, "rota": False,
+                "tran": None, "fstype": filesystem, "label": label, "uuid": identifier, "children": list(children),
+            }
+
+        array = part("md0", "raid1", [part("group-root", "lvm")])
+        disks = audit.parse_disks(json.dumps({"blockdevices": [
+            part("sdb", "disk", [part("sdb1", "part", [array])]),
+            part("nvme0n1", "disk", [part("nvme0n1p1", "part", filesystem="zfs_member", label="tank")]),
+            *[part(name, "disk") for name in ("zram0", "nbd0", "zd0", "rbd0")],
+            *[part(name, "disk", filesystem="btrfs", identifier="x") for name in ("sdc", "sdd")],
+            part("sde", "disk", filesystem="btrfs", identifier="y"),
+            part("sdf", "disk", [part("pve-vm--100--disk--0", "lvm", filesystem="zfs_member", label="guest")]),
+            part("sdg", "disk", [part("md1", "raid1", filesystem="zfs_member", label="tank")]),
+            part("sr0", "rom"),
+            part("loop0", "loop"),
+        ]}), audit.parse_mounts(
+            "20 1 group-root / / rw - ext4 /dev/mapper/group-root rw\n21 20 0:30 / /srv rw - zfs tank/data rw\n"
+            "22 20 0:40 / /home rw - btrfs /dev/sdc rw\n"
+        ))
+        self.assertEqual(
+            [(disk["name"], disk["arrays"], disk["mount_points"]) for disk in disks],
+            [
+                ("nvme0n1", ["tank (zfs)"], ["/srv"]), ("sdb", ["md0 (raid1)"], ["/"]),
+                ("sdc", ["x (btrfs)"], ["/home"]), ("sdd", ["x (btrfs)"], ["/home"]), ("sde", [], []), ("sdf", [], []),
+                ("sdg", ["md1 (raid1)", "tank (zfs)"], ["/srv"]),
+            ],
+        )
+
+    def test_a_container_does_not_report_the_disks_of_its_host(self):
+        with mock.patch.object(audit, "read_virtualization", lambda: {"type": "lxc", "is_container": True}):
+            self.assertEqual(audit.run_check(audit.read_disks)["reason"], audit.INSIDE_CONTAINER)
+
+
+class StorageOfMachines(unittest.TestCase):
+    """Whole machines with made-up output. Running a real program is replaced by reading a file."""
+
+    COMMANDS = {
+        "lsblk": "lsblk.json", "zpool": "zpool-status.txt", "zfs": "zfs-list.txt", "pvs": "pvs.json", "lvs": "lvs.json",
+        "btrfs filesystem show": "btrfs-show.txt", "btrfs filesystem df": "btrfs-df.txt",
+    }
+
+    @contextlib.contextmanager
+    def machine(self, name, changes=None):
+        """`changes` replaces the content of files. None takes the program away."""
+        folder = STORAGE / name
+        files = {path.name: path.read_text() for path in folder.iterdir()} | (changes or {})
+
+        def run_command(arguments, accepted_codes=(0,)):
+            command = next(key for key in self.COMMANDS if " ".join(arguments).startswith(key))
+            text = files.get(self.COMMANDS[command])
+            if text is None:
+                raise audit.Unknown(audit.NOT_INSTALLED, f"{arguments[0]} not found")
+            return text
+
+        def read_text(path):
+            return files[{"/proc/1/mountinfo": "mountinfo.txt", "/proc/mdstat": "mdstat.txt"}[path]]
+
+        caches = [audit.read_mounts, audit.read_block_devices, audit.read_storage, audit.read_pool_sizes]
+        with mock.patch.multiple(
+            audit, run_command=run_command, read_text=read_text,
+            read_virtualization=lambda: {"type": "none", "is_container": False},
+            is_absent=lambda path: path == "/proc/mdstat" and "mdstat.txt" not in files,
+            measure_filesystem=lambda place: {"size_bytes": 1000, "used_bytes": 400, "free_bytes": 550},
+        ):
+            for function in caches:
+                function.cache_clear()
+            try:
+                yield audit.run_check(audit.read_disks), audit.run_check(audit.read_disk_groups)
+            finally:
+                for function in caches:
+                    function.cache_clear()
+
+    def read(self, name, changes=None):
+        with self.machine(name, changes) as (disks, groups):
+            self.assertEqual(disks["status"], "known", disks)
+            return {disk["name"]: disk for disk in disks["value"]}, groups
+
+    def list_members(self, group):
+        return [(member["name"], member["disk"], member["role"], member["is_working"]) for member in group["members"]]
+
+    def test_zfs_mirror_and_lvm(self):
+        disks, groups = self.read("zfs-mirror")
+        self.assertEqual(list(disks), ["nvme0n1", "nvme1n1", "sda"])
+        disk = disks["nvme0n1"]
+        self.assertEqual((disk["model"], disk["serial"]), ("Example NVMe 1TB", "EXAMPLE-NVME-0001"))
+        self.assertEqual(
+            [(volume["name"], volume["type_name"], volume["group"]) for volume in disk["volumes"]],
+            [
+                ("nvme0n1p1", "BIOS boot", None), ("nvme0n1p2", "EFI System", None),
+                ("nvme0n1p3", "Solaris /usr & Apple ZFS", "zfs:rpool"),
+            ],
+        )
+        self.assertEqual([(volume["name"], volume["group"]) for volume in disks["sda"]["volumes"]], [("sda", "lvm:backup")])
+        self.assertEqual(groups["status"], "known")
+        pool, volume_group = groups["value"]
+        self.assertEqual((pool["id"], pool["level"], pool["expected_members"]), ("zfs:rpool", "mirror", 2))
+        self.assertEqual(
+            self.list_members(pool), [("nvme0n1p3", "nvme0n1", "data", True), ("nvme1n1p3", "nvme1n1", "data", True)]
+        )
+        self.assertEqual((pool["used_bytes"], pool["free_bytes"]), (212 * 1024**3, 687 * 1024**3))
+        self.assertEqual(pool["mount_points"], ["/", "/rpool", "/rpool/data"])
+        self.assertEqual(self.list_members(volume_group), [("sda", "sda", "data", True)])
+        self.assertEqual(volume_group["used_bytes"], 350 * 1024**3)
+        # The disk of a guest is left out.
+        self.assertEqual(
+            [(volume["name"], volume["filesystem_type"], volume["mount_points"]) for volume in volume_group["volumes"]],
+            [("files", "ext4", ["/mnt/backup"]), ("old-files", "ext4", ["/mnt/old-files"])],
+        )
+
+    def test_missing_programs_cost_only_what_they_know(self):
+        _, groups = self.read("zfs-mirror", {"zpool-status.txt": None, "zfs-list.txt": None, "pvs.json": None})
+        self.assertEqual(groups["status"], "partial")
+        self.assertEqual(groups["problems"], ["ZFS: not installed", "LVM: not installed"])
+        pool, volume_group = groups["value"]
+        self.assertEqual((pool["level"], pool["size_bytes"], len(pool["members"])), (None, None, 2))
+        self.assertEqual((volume_group["name"], volume_group["size_bytes"]), ("backup", None))
+        self.assertEqual(self.list_members(volume_group), [("sda", "sda", "data", True)])
+        _, groups = self.read("zfs-mirror", {"pvs.json": "half an answ"})
+        self.assertEqual(groups["problems"], ["LVM: unexpected output"])
+
+    def test_raid_with_a_missing_disk(self):
+        disks, groups = self.read("raid1-missing-disk")
+        self.assertEqual([volume["group"] for volume in disks["sda"]["volumes"]], ["raid:md0", "raid:md1"])
+        boot, data = groups["value"]
+        self.assertEqual((data["working_members"], data["is_running"]), (1, True))
+        self.assertEqual((data["name"], data["level"], data["expected_members"]), ("md1", "raid1", 2))
+        self.assertEqual(self.list_members(data), [("sda2", "sda", "data", True)])
+        [volume] = data["volumes"]
+        self.assertEqual((volume["encrypted"], volume["filesystem_type"], volume["mount_points"]), (True, "ext4", ["/"]))
+        self.assertEqual((boot["name"], boot["expected_members"]), ("md0", 2))
+
+    def test_btrfs_over_two_disks(self):
+        disks, groups = self.read("btrfs-two-disks")
+        [group] = groups["value"]
+        self.assertEqual((group["name"], group["kind"], group["level"]), ("data", "btrfs", "raid1"))
+        self.assertEqual(self.list_members(group), [("sdb", "sdb", "data", True), ("sdc", "sdc", "data", True)])
+        self.assertEqual((group["mount_points"], group["used_bytes"]), (["/srv/data", "/srv/photos"], 400))
+        self.assertEqual(disks["sdc"]["mount_points"], ["/srv/data", "/srv/photos"])
+        # Shown with the group, and not a second time with each disk.
+        self.assertEqual([volume["mount_points"] for volume in disks["sdc"]["volumes"]], [[]])
+        self.assertEqual([volume["filesystem_type"] for volume in disks["sda"]["volumes"]], ["vfat", "swap", "ext4"])
+
+    def test_btrfs_without_its_second_disk(self):
+        lsblk = json.loads((STORAGE / "btrfs-two-disks" / "lsblk.json").read_text())
+        lsblk["blockdevices"].pop()
+        _, groups = self.read("btrfs-two-disks", {"lsblk.json": json.dumps(lsblk)})
+        [group] = groups["value"]
+        self.assertEqual((group["expected_members"], len(group["members"])), (2, 1))
+
+    def test_a_disk_that_says_nothing_about_itself(self):
+        disks, groups = self.read("no-model")
+        self.assertEqual((disks["vda"]["model"], disks["vda"]["serial"], groups["value"]), (None, None, []))
+        self.assertEqual(disks["vdb"]["volumes"], [])
+
+    def test_virtual_disk(self):
+        disks, _ = self.read("virtual-disk")
+        self.assertEqual(
+            [(volume["label"], volume["mount_points"]) for volume in disks["sda"]["volumes"]],
+            [("cloudimg-rootfs", ["/"]), (None, []), ("UEFI", ["/boot/efi"]), ("BOOT", ["/boot"])],
+        )
+
+    def test_raid_arrays(self):
+        arrays = audit.parse_raid_arrays("""\
+Personalities : [raid1] [raid6] [raid5] [raid4]
+md5 : active raid5 sde1[4](S) sdd1[3] sdc1[1](F) sdb1[0]
+      1953260544 blocks super 1.2 level 5, 512k chunk, algorithm 2 [3/2] [U_U]
+      [=>...................]  recovery =  6.6% (65001/976630272) finish=151.7min speed=100071K/sec
+
+md9 : inactive sdf1[0](S)
+      976630464 blocks super 1.2
+
+md127 : inactive sdh[1](S) sdg[0](S)
+      10402 blocks super external:imsm
+
+md126 : active raid1 sdg[1] sdh[0]
+      976759808 blocks super external:/md127/0 [2/2] [UU]
+
+md3 : active (read-only) raid0 sdj[1] sdi[0]
+      1953260544 blocks super 1.2 512k chunks
+
+unused devices: <none>
+""")
+        self.assertEqual(list(arrays), ["md5", "md9", "md126", "md3"])
+        self.assertEqual((arrays["md5"]["level"], arrays["md5"]["expected_members"]), ("raid5", 3))
+        self.assertEqual(
+            [(member["path"], member["role"], member["is_working"]) for member in arrays["md5"]["members"]],
+            [
+                ("/dev/sde1", "spare", True), ("/dev/sdd1", "data", True), ("/dev/sdc1", "data", False),
+                ("/dev/sdb1", "data", True),
+            ],
+        )
+        self.assertEqual((arrays["md9"]["level"], arrays["md9"]["members"][0]["role"]), (None, "data"))
+        self.assertEqual((arrays["md3"]["level"], arrays["md3"]["expected_members"]), ("raid0", None))
+
+    def test_zfs_pools(self):
+        pools = audit.parse_pools("""\
+  pool: tank
+ state: DEGRADED
+status: One or more devices could not be used because the label is missing or
+\tinvalid.  Sufficient replicas exist for the pool to continue
+\tfunctioning in a degraded state.
+  scan: resilver in progress since Sun Dec 13 00:24:01 2026
+\t1.2T / 3T scanned at 1G/s, 700G / 3T issued at 600M/s
+config:
+
+\tNAME                       STATE     READ WRITE CKSUM
+\ttank                       DEGRADED     0     0     0
+\t  raidz2-0                 DEGRADED     0     0     0
+\t    /dev/sda1              ONLINE       0     0     0
+\t    1234567890123456789    UNAVAIL      0     0     0  was /dev/sdb1
+\t    /dev/sdc1              ONLINE       0     0     0
+\tlogs
+\t  mirror-1                 ONLINE       0     0     0
+\t    /dev/sdd1              ONLINE       0     0     0
+\tspares
+\t  /dev/sde1                AVAIL
+
+errors: No known data errors
+
+  pool: plain
+ state: ONLINE
+config:
+
+\tNAME         STATE     READ WRITE CKSUM
+\tplain        ONLINE       0     0     0
+\t  /dev/sdf1  ONLINE       0     0     0
+\t  mirror-1   ONLINE       0     0     0
+\t    /dev/sdg1  ONLINE       0     0     0
+\t    /dev/sdh1  ONLINE       0     0     0
+
+errors: No known data errors
+""")
+        self.assertEqual((pools["tank"]["level"], pools["tank"]["expected_members"]), ("raidz2", 3))
+        self.assertEqual(
+            [(member["path"], member["role"], member["is_working"]) for member in pools["tank"]["members"]],
+            [
+                ("/dev/sda1", "data", True), ("was sdb1", "data", False), ("/dev/sdc1", "data", True),
+                ("/dev/sdd1", "log", True), ("/dev/sde1", "spare", True),
+            ],
+        )
+        self.assertEqual((pools["plain"]["level"], pools["plain"]["expected_members"]), ("mixed", 3))
+
+    def device(self, name, kind, filesystem, children=(), path=None, **changes):
+        return {
+            "name": name, "kname": name, "path": path or f"/dev/{name}", "maj:min": name, "type": kind, "size": 100,
+            "rota": False, "tran": "sata", "fstype": filesystem, "label": None, "uuid": None,
+            "children": list(children), **changes,
+        }
+
+    def test_a_disk_that_takes_the_place_of_another(self):
+        def read(rows):
+            [pool] = audit.parse_pools(
+                "  pool: tank\nconfig:\n\n\tNAME  STATE  READ WRITE CKSUM\n\ttank  DEGRADED  0 0 0\n"
+                "\t  mirror-0  DEGRADED  0 0 0\n\t    /dev/sda1  ONLINE  0 0 0\n" + rows + "\nerrors: none\n"
+            ).values()
+            members = [(member["path"], member["role"], member["is_working"]) for member in pool["members"]]
+            return pool["expected_members"], members
+
+        self.assertEqual(
+            read("\t    replacing-1  UNAVAIL  0 0 0\n\t      123  UNAVAIL  0 0 0  was /dev/sdb1\n\t      /dev/sdb1  ONLINE  0 0 0\n"),
+            (2, [("/dev/sda1", "data", True), ("was sdb1", "data", False), ("/dev/sdb1", "spare", True)]),
+        )
+        self.assertEqual(
+            read(
+                "\t    spare-1  DEGRADED  0 0 0\n\t      /dev/sdb1  FAULTED  0 0 0\n\t      /dev/sde1  ONLINE  0 0 0\n"
+                "\tspares\n\t  /dev/sde1  INUSE\n"
+            ),
+            (2, [("/dev/sda1", "data", True), ("/dev/sdb1", "data", False), ("/dev/sde1", "spare", True)]),
+        )
+
+    def test_groups_on_encrypted_partitions(self):
+        """zpool and the kernel name an opened partition dm-0, and lsblk does not."""
+        def disk(letter, number, filesystem, label=None, children=()):
+            opened = self.device(
+                f"open{letter}", "crypt", filesystem, children, f"/dev/mapper/open{letter}", kname=f"dm-{number}", label=label
+            )
+            return self.device(f"sd{letter}", "disk", None, [self.device(f"sd{letter}1", "part", "crypto_LUKS", [opened])])
+
+        pool = {"level": "mirror", "expected_members": 2, "members": [
+            {"path": f"/dev/dm-{number}", "role": "data", "is_working": True} for number in (0, 1)
+        ]}
+        output = json.dumps({"blockdevices": [disk(*entry, "zfs_member", "tank") for entry in (("a", 0), ("b", 1))]})
+        volumes, [group] = audit.describe_storage(output, [], audit.StorageFacts(pools={"tank": pool}))
+        self.assertEqual(self.list_members(group), [("sda1", "sda", "data", True), ("sdb1", "sdb", "data", True)])
+        self.assertEqual((volumes["sda"][0]["encrypted"], volumes["sda"][0]["group"]), (True, "zfs:tank"))
+
+        output = json.dumps({"blockdevices": [disk(*entry, "linux_raid_member") for entry in (("a", 0), ("b", 1))]})
+        raid = audit.parse_raid_arrays("md0 : active raid1 dm-1[1] dm-0[0]\n      1 blocks [2/2] [UU]\n")
+        volumes, [group] = audit.describe_storage(output, [], audit.StorageFacts(raid=raid))
+        self.assertEqual(self.list_members(group), [("sda1", "sda", "data", True), ("sdb1", "sdb", "data", True)])
+        self.assertEqual(volumes["sdb"][0]["group"], "raid:md0")
+
+    def test_groups_that_are_not_running(self):
+        output = json.dumps({"blockdevices": [
+            self.device("sda", "disk", "linux_raid_member"), self.device("sdb", "disk", "zfs_member", label="tank"),
+        ]})
+        raid = audit.parse_raid_arrays("md0 : inactive sda[0](S)\n      1 blocks super 1.2\n")
+        _, groups = audit.describe_storage(output, [], audit.StorageFacts(raid=raid, pools={}))
+        self.assertEqual([(group["id"], group["is_running"]) for group in groups], [("raid:md0", False), ("zfs:tank", False)])
+
+    def test_an_array_is_known_without_the_list_of_the_kernel(self):
+        array = self.device("md0", "raid1", "ext4")
+        output = json.dumps({"blockdevices": [self.device(name, "disk", "linux_raid_member", [array]) for name in ("sda", "sdb")]})
+        _, [group] = audit.describe_storage(output, [], audit.StorageFacts())
+        self.assertEqual((group["id"], group["level"], group["is_running"]), ("raid:md0", "raid1", None))
+        self.assertEqual(self.list_members(group), [("sda", "sda", "data", True), ("sdb", "sdb", "data", True)])
+
+    def test_a_member_that_is_still_being_filled_does_not_count(self):
+        array = audit.parse_raid_arrays("""\
+md0 : active raid1 sdb[2] sda[0]
+      1953260544 blocks super 1.2 [2/1] [U_]
+      [=>...................]  recovery =  6.6% (65001/976630272) finish=151.7min speed=100071K/sec
+""")["md0"]
+        self.assertEqual((array["expected_members"], array["working_members"], len(array["members"])), (2, 1, 2))
+
+    def test_a_surprise_costs_only_its_own_part(self):
+        wrong = json.dumps({"report": [{"pv": [{"pv_name": "/dev/sda", "vg_name": "backup", "vg_size": None}]}]})
+        disks, groups = self.read("zfs-mirror", {"pvs.json": wrong})
+        self.assertEqual((len(disks), groups["problems"]), (3, ["LVM: unexpected output"]))
+        with mock.patch.object(audit, "describe_storage", side_effect=TypeError):
+            disks, groups = self.read("zfs-mirror")
+        self.assertNotIn("volumes", disks["sda"])
+        self.assertEqual(groups["status"], "unknown")
+
+    def test_a_group_on_top_of_an_array(self):
+        device = self.device
+        volume = device("my--vg-root", "lvm", "xfs", path="/dev/mapper/my--vg-root")
+        array = device("md0", "raid1", "LVM2_member", [volume])
+        output = json.dumps({"blockdevices": [device(name, "disk", "linux_raid_member", [array]) for name in ("sda", "sdb")]})
+        facts = audit.StorageFacts(
+            raid=audit.parse_raid_arrays("md0 : active raid1 sdb[1] sda[0]\n      1 blocks [2/2] [UU]\n"),
+            volume_groups=audit.parse_volume_groups(
+                json.dumps({"report": [{"pv": [
+                    {"pv_name": "/dev/md0", "vg_name": "my-vg", "vg_size": "100", "vg_free": "40"},
+                    {"pv_name": "[unknown]", "vg_name": "my-vg", "vg_size": "100", "vg_free": "40"},
+                    {"pv_name": "/dev/zd0", "vg_name": "guest", "vg_size": "100", "vg_free": "40"},
+                    {"pv_name": "/dev/sdz", "vg_name": "", "vg_size": "", "vg_free": ""},
+                ]}]}),
+                json.dumps({"report": [{"lv": [
+                    {"vg_name": "my-vg", "lv_name": "root", "lv_size": "60", "lv_layout": "linear"},
+                    {"vg_name": "my-vg", "lv_name": "off", "lv_size": "10", "lv_layout": "thin,pool"},
+                ]}]}),
+            ),
+        )
+        mounts = audit.parse_mounts("20 1 0:9 / / rw - xfs /dev/mapper/my--vg-root rw\n")
+        volumes, [raid, group] = audit.describe_storage(output, mounts, facts)
+        self.assertEqual([volume["group"] for volume in volumes["sda"]], ["raid:md0"])
+        self.assertEqual([volume["group"] for volume in raid["volumes"]], ["lvm:my-vg"])
+        self.assertEqual((group["name"], group["expected_members"]), ("my-vg", 2))
+        self.assertEqual(self.list_members(group), [("md0", None, "data", True)])
+        self.assertEqual(
+            [(volume["name"], volume["type_name"], volume["mount_points"]) for volume in group["volumes"]],
+            [("root", None, ["/"]), ("off", "LVM thin pool", [])],
+        )
+
+
+class Processor(unittest.TestCase):
+    def test_answer_in_levels(self):
+        # Newer versions of lscpu put the details of a processor below its model.
+        output = json.dumps({"lscpu": [{"field": "Vendor ID:", "data": "x", "children": [
+            {"field": "Model name:", "data": "Example 9", "children": [
+                {"field": "Core(s) per socket:", "data": "8"}, {"field": "Socket(s):", "data": "2"},
+                {"field": "CPU max MHz:", "data": "4700.0000"},
+            ]},
+        ]}]})
+        self.assertEqual(audit.parse_processor(output, 32), {
+            "model": "Example 9", "maximum_megahertz": 4700, "sockets": 2, "cores": 16, "threads": 32,
+        })
+
+    def test_memory(self):
+        text = "MemTotal:        4015928 kB\nMemFree: 1 kB\nHugePages_Total:       0\nSwapTotal:             0 kB\n"
+        self.assertEqual(audit.parse_memory(text), {"total_kilobytes": 4015928, "swap_kilobytes": 0})
+
+
+class OutgoingAddress(unittest.TestCase):
+    def test_route(self):
+        self.assertEqual(audit.parse_route('[{"dst":"1.1.1.1","dev":"eth0","prefsrc":"192.0.2.10"}]'), "192.0.2.10")
+        self.assertIsNone(audit.parse_route(""))
+        self.assertIsNone(audit.parse_route("[]"))
 
 
 class ClassifyAddress(unittest.TestCase):
@@ -427,6 +930,22 @@ class Tailscale(unittest.TestCase):
         signed_out = audit.describe_tailscale({"BackendState": "NeedsLogin", "AuthURL": "https://hunter2", "Self": None})
         self.assertFalse(signed_out["connected"])
         self.assertNotIn("hunter2", json.dumps(signed_out))
+
+    def test_full_name(self):
+        status = {
+            "BackendState": "Running", "CurrentTailnet": {"MagicDNSEnabled": True},
+            "Self": {"HostName": "atlas", "DNSName": "atlas-1.example-tailnet.ts.net."},
+        }
+        self.assertEqual(audit.find_tailnet_name(status), {"full_name": "atlas-1.example-tailnet.ts.net"})
+        for changes, reason in [
+            ({"CurrentTailnet": {"MagicDNSEnabled": False}}, audit.NO_TAILNET_NAMES),
+            ({"CurrentTailnet": None}, audit.NO_TAILNET_NAMES),
+            ({"BackendState": "NeedsLogin"}, audit.NOT_RUNNING),
+            ({"Self": None}, audit.UNEXPECTED_OUTPUT),
+        ]:
+            with self.subTest(changes=changes), self.assertRaises(audit.Unknown) as failure:
+                audit.find_tailnet_name({**status, **changes})
+            self.assertEqual(failure.exception.reason, reason)
 
 
 class Recovery(unittest.TestCase):

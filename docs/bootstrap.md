@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.13.1 |
+| Version | 0.19.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:45 CST |
+| Last modified | 2026-12-30 03:05 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -149,6 +149,7 @@ What happens, in order:
 | Step | Where | Detail |
 |---|---|---|
 | Connect | Workstation | One shared connection, so a password is typed once. See "A first login whose sudo asks for a password" |
+| Compare versions | Workstation | Stops when the clone is older than the machine. See "An older clone" |
 | Copy | Workstation | `git archive HEAD bootstrap`. Uncommitted and untracked files never reach the VPS, and are listed as a warning |
 | Check | `preflight.sh` | System, memory, disk, not already in use. Suggests a name and looks up the location |
 | Ask | Workstation | Keys, name, location, user, domain, and roles with `--machine-only`: 6 questions at most. Saved in `/etc/fleet/bootstrap.yml` |
@@ -157,6 +158,30 @@ What happens, in order:
 | Follow | `follow.sh` | Prints the log from a byte offset, and reconnects as often as needed |
 | Finish | Workstation | New login as the admin user, console password, panel ports closed from outside (central machine only), login over Tailscale on 5822 or else 22. See "Looking from outside" |
 
+### An older clone
+
+`stop_before_downgrade` in `install.sh` compares `bootstrap/VERSION` of the last commit with two versions, both read on the
+machine before anything is copied to it:
+
+| Version | Where | Who changes it |
+|---|---|---|
+| Of the setup, so of the `fleet` program | `setupVersion` in `/etc/fleet/updater.json` | The `fleet_app` role |
+| That runs | `current` in `/var/lib/fleet/updater/state.json` | The updater, also for the button and Go back |
+
+- If the clone is older than either, the run stops. When `fleet_version` names a newer release than the clone's, that one is
+  compared with what runs, so a repeated run does not stop. `--allow-downgrade` skips the check and sets `fleet_allow_downgrade` for this
+  run. What then happens is in "Downgrading" in `docs/operations.md`.
+- `start.sh` writes the option to `host_vars/localhost/downgrade.yml`. In `hosts.yml` it would lose to a value in
+  `/etc/fleet/bootstrap.yml`. A run that is already going on does not get it, and `install.sh` warns about that. `run.sh` deletes
+  the file when the run ends, because a playbook started by hand with the same inventory would still go on without asking.
+- `--lockdown` checks too, because it copies `bootstrap/` and runs a role. Reconnecting to a run does not: it copies nothing.
+- `tasks/version.yml` of `fleet_app` checks the same, for a playbook without `install.sh`. **There, the roles before `fleet_app`
+  have run already** when it stops, unless only that tag is asked for.
+- A machine without Fleet (`--machine-only`) has neither file, so nothing is compared there. A file that is damaged, or missing
+  while `status/installed.json` shows that Fleet ran, stops the run instead. Otherwise an old clone would pass, and without
+  `state.json` the updater installs over the database without a backup.
+- `sed` reads both files, so `install.sh` relies on one key per line. `tests/test_install_version.py` in the role covers this.
+
 ### How the installer knows a setting
 
 `install.sh` does not read `group_vars/all.yml`. It has three sources:
@@ -164,7 +189,7 @@ What happens, in order:
 | Source | What | When it is known |
 |---|---|---|
 | Constants at its top | `FLEET_SSH_PORT` (5822), `PRIVATE_PORTS`, `FLEET_PORT` (8443), `PANEL_PORT` (8444), `DEFAULT_UNDO_MINUTES` (5). They repeat defaults of the roles, so change both | Always |
-| `saved_answer <name>` | One setting from `/etc/fleet/bootstrap.yml`: `fleet_admin_user`, `fleet_name`, `fleet_sshd_mode`, `fleet_rollback_minutes`, `fleet_hosting`, `fleet_home_network` | Only after a login |
+| `saved_answer <name>` | One setting from `/etc/fleet/bootstrap.yml`: `fleet_admin_user`, `fleet_name`, `fleet_version`, `fleet_sshd_mode`, `fleet_rollback_minutes`, `fleet_hosting`, `fleet_home_network` | Only after a login |
 | `remember` and `remembered` | `admin_user`, `tailnet_address`, `name` and `address`, in a file per machine in `~/.local/state/fleet/` | Before the first connection, on this workstation only |
 
 - `saved_answer` is one line of `sed`, not a YAML parser. It reads `name: value` on one line, and gives nothing for a
@@ -313,7 +338,7 @@ Only in a preview, the panel's firewall check reports a missing firewall and con
 
 ## Role: base
 
-Hostname, timezone, `/etc/hosts`, full upgrade, standard packages, security updates and time sync.
+Hostname, `/etc/hosts`, full upgrade, standard packages, security updates and time sync. The clock of every machine is set to UTC (`Etc/UTC`), so that logs of different machines line up. `fleet_timezone` does not change the machine: it is how Fleet shows times and when its schedules run, and the role stops when it is not a timezone.
 
 - `manage_etc_hosts: false` is set next to `preserve_hostname`, because some images rewrite `/etc/hosts` at every boot.
   It cannot win against the provider: cloud-init puts vendor data above every file in `cloud.cfg.d`. One tested provider
@@ -382,6 +407,8 @@ in its defaults.
 - **Without a key** the role starts `tailscale up` in the background, prints one line that starts with
   `Open this link to add the machine to your tailnet:`, and waits `fleet_tailscale_sign_in_minutes` (default 15).
 - **Already joined means no change.** A different hostname, tag or SSH setting on a joined machine is left as it is.
+- **A machine where Tailscale's install script ran:** its `tailscale.list` is removed first, because apt stops when two files
+  name different keys for one repository.
 - **Addresses** are recorded in `/etc/ansible/facts.d/fleet_tailscale.fact` as JSON with `ipv4` and `ipv6`. They
   come from `tailscale ip`, never from looking for a `100.x` address on an interface. Other roles read them as
   `ansible_local.fleet_tailscale.ipv4`, after facts are gathered again.
@@ -560,9 +587,9 @@ installation and an update with the button use the same code and the same checks
 |---|---|---|
 | `/usr/local/sbin/fleet` | The updater and the `fleet` command. Python without packages | The role |
 | `fleet-updater.path`, `.service` | Start the updater when the app asks for a version, and at boot | The role |
-| `/etc/fleet/updater.json` | Repository, addresses and name of the images | The role |
+| `/etc/fleet/updater.json` | Repository, addresses, name of the images, and the version of the setup | The role |
 | `/opt/fleet/bin/cosign` | Checks signatures. Pinned with a checksum | The role |
-| `/opt/fleet/settings.env` | Owner login, timezone, address of the list of releases, and what the first-run setup starts with | The role |
+| `/opt/fleet/settings.env` | Owner login, timezone, address of the list of releases, what the first-run setup starts with, and the secrets below | The role |
 | `/opt/fleet/compose.yaml`, `.env`, `releases/` | What runs now, from the signed release | The updater |
 | `/var/lib/fleet/updater/state.json` | Installed version, the one from before, and a change that is not finished | The updater |
 
@@ -578,10 +605,18 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
   `docs/security.md` for why.
 - Its DNS is `100.100.100.100`. The role checks from inside the container that a tailnet name and a public name
   resolve, so MagicDNS must be on.
-- **The role never installs an older version.** `bootstrap/VERSION` names the release that belongs to this clone, and
-  `fleet_version` overrides it. With an older clone, the role keeps what is there and only uses changed settings.
+- **The role installs an older version only with `fleet_allow_downgrade`.** `bootstrap/VERSION` names the release that belongs to
+  this clone, and `fleet_version` overrides it. An older clone stops the role at its first tasks: see "An older clone".
+  A `fleet_version` older than what runs does not stop it. The role then keeps what runs and only uses changed settings.
+- **`fleet_allow_downgrade` is for one run.** `install.sh --allow-downgrade` sets it, and for a playbook
+  `-e fleet_allow_downgrade=true` does. In `/etc/fleet/bootstrap.yml` it would turn the role's check off for good, and a
+  `fleet_version` there would undo every update made with the button.
 - **The owner's login** is `fleet_owner_login`, else what an earlier run saved, else the Tailscale user of the machine. A
   tagged machine has no user, so the role then stops and asks for the setting.
+- **`FLEET_SECRET_KEY` is made once** and read back from `settings.env` on every later run. It locks Fleet's SSH keys. Without
+  the old file a new one is made, and the old keys cannot be opened any more.
+- `fleet_admin_ssh_keys`, `fleet_tailscale_client_id` and `fleet_tailscale_client_secret` are passed on, for setting up
+  other machines. The Tailscale client is optional: one that is entered in Fleet comes first. Tasks that handle these are `no_log`.
 - `fleet_repository` comes from the `origin` of the clone that runs `install.sh`. A value in `/etc/fleet/bootstrap.yml`
   wins.
 - **For tests only:** `fleet_releases_address`, `fleet_release_list_address`, `fleet_image_name` and
@@ -596,7 +631,7 @@ The role passes on what it knows about the central machine, for the first item o
 | `FLEET_CENTRAL_NAME`, `FLEET_CENTRAL_LOCATION` | `fleet_name`, `fleet_location` |
 | `FLEET_BASE_DOMAIN`, `FLEET_ADMIN_USER` | `fleet_base_domain`, `fleet_admin_user` |
 | `FLEET_TIMEZONE` | `fleet_timezone` |
-| `FLEET_AUDIT_DIRECTORY` | `/var/lib/fleet/audit`, mounted read-only. The addresses come from there |
+| `FLEET_AUDIT_DIRECTORY` | `/var/lib/fleet/audit`, mounted read-only. The specs and addresses come from there. `worker` has it too |
 
 The role creates the group `fleet-audit` and that folder when the `audit` role has not done it yet, and gives the container
 the number of the group. The first result of `fleet-audit` appears a few minutes later.
@@ -665,7 +700,7 @@ Every result has a `status`:
 |---|---|---|
 | `known` | `value` | The whole answer. It says nothing about whether the answer is good |
 | `partial` | `value`, `problems` | Part of it could not be read. Never treat what is missing as absent |
-| `unknown` | `reason`, sometimes `detail` | `not installed`, `not running`, `timed out`, `command failed`, `unreadable` or `unexpected output` |
+| `unknown` | `reason`, sometimes `detail` | `not installed`, `not running`, `timed out`, `command failed`, `unreadable`, `unexpected output`, `not visible in a container` or `MagicDNS is off` |
 
 New sections and checks can be added freely. Raise `SCHEMA_VERSION` when an existing value changes its meaning or
 place, and `SCRIPT_VERSION` on every change.
@@ -674,18 +709,41 @@ place, and `SCRIPT_VERSION` on every change.
 
 | Section | From |
 |---|---|
-| `system` | Running and configured hostname |
-| `network` | `ip`. Scopes: `public`, `private`, `tailnet`, and `reserved` for documentation and test ranges. Loopback, link-local, Docker and temporary addresses are left out |
+| `system` | Running and configured hostname, name of the system from `/etc/os-release`, kernel and architecture, and `systemd-detect-virt` |
+| `hardware` | `lscpu`, `/proc/meminfo`, `lsblk`, and the size, used and free space of each mounted filesystem. `disk_groups`: `/proc/mdstat`, and `zpool`, `zfs`, `btrfs`, `pvs` and `lvs` when a disk has something for them |
+| `network` | `addresses` from `ip`. Scopes: `public`, `private`, `tailnet`, and `reserved` for documentation and test ranges. Loopback, link-local, Docker and temporary addresses are left out. `outgoing`: the address used towards the internet, for each family. `cloud_init`: what the provider calls the addresses that it gave the machine |
 | `ssh` | `sshd -T`, `Match` blocks, sshd's start options, units, sockets, and the keys of **every** user, also those who cannot log in. An entry with `user: null` is a trusted certificate authority |
 | `firewall` | UFW's files, the rules loaded in the kernel, the Docker rules in both, and other firewalls |
 | `exposure` | `ss`, and Docker's socket for the ports of containers and Swarm services |
 | `accounts` | `/etc/passwd`, `/etc/shadow` (only whether a password is set), the groups that give root or are named in a sudo rule, and every line of the sudoers files |
-| `tailscale` | `tailscale status`, and one value of `tailscale debug prefs` |
+| `tailscale` | `tailscale status`, and one value of `tailscale debug prefs`. `name` has `full_name`, such as `atlas.example-tailnet.ts.net`, without a dot at the end. It is `unknown` while Tailscale is off or MagicDNS is |
 | `services` | systemd, apt's settings, the clock, where the journal is. Pulse agent, vlagent and journal upload are `not installed` until their roles exist, under unit names that those roles must keep or change here |
 | `recovery` | Checksum, owner and mode of `fleet-restore-ssh` and `fleet-rollback`, whether an undo is armed and how the last one ended, whether the machine is marked as locked down, and the time that `fleet-restore-ssh` goes back to |
 
 How to read some of them:
 
+- `hardware.processor.threads` counts the processors that are switched on. In a container it is the container's share, while
+  `sockets` and `cores` are those of the host. `maximum_megahertz` is null on most virtual machines.
+- `hardware.disks` has everything that `lsblk` calls a disk, so also the tiny one on which a provider hands over its settings.
+  `rotational` says nothing on a virtual machine. `arrays` has names such as `md0 (raid1)`, `tank (zfs)` and
+  `<label or UUID> (btrfs)`. What is inside the disk of a Proxmox guest is left out.
+- `hardware.disks[].volumes` has the partitions, or the disk itself when it has none and holds something. An empty list is an empty disk.
+  `group` is the `id` of an entry in `disk_groups`, such as `zfs:rpool`. `mount_points` is then empty, because the group has them.
+  `encrypted` is LUKS, and `filesystem_type` is what is inside it once it is opened.
+- `hardware.disk_groups` has RAID arrays, ZFS pools, LVM volume groups, and Btrfs filesystems over several disks. `expected_members` counts
+  those that hold data. `working_members` leaves out one that is gone, failed or
+  still being filled. RAID and Btrfs do not name one that is gone, so there are fewer `members`. ZFS says what it `was`, and that name can belong
+  to another disk now. `is_running` is false for an array that did not start and a pool that is not imported, and null when nobody knows. `disk` is null for a member that is itself a
+  group. A group can be on top of another: a volume of `raid:md0` can have the group `lvm:data`.
+- When a program for a group is missing or fails, the check is `partial`. The group is still there, from what `lsblk` says, with null for
+  its level and sizes.
+- `hardware.filesystems` counts each filesystem once, wherever it is mounted, and a ZFS pool as one. Network storage, memory
+  and read-only images are left out. `free_bytes` is without what is kept for root, so used and free can be less than the size.
+  `read_only` is true only when it is so everywhere it is mounted.
+- `network.outgoing` is null for a family without a way out. The kernel is asked for a route, and nothing is sent.
+- `network.cloud_init` has an entry for each address that the provider's data names, such as `anchor-ipv4`. Only names and
+  addresses are taken from the file. See "What the provider says about addresses".
+- `tailscale.name` can differ from the hostname: Tailscale adds `-1` when the name is taken.
 - `scope: any` with address `*` is IPv4 and IPv6 together. `0.0.0.0` and `::` are one family each.
 - `lan` from the spec is reported as `private`. Only Fleet knows whether a machine is at home.
 - `100.64.0.0/10` counts as `tailnet` only on `tailscale0`, because providers use that range too.
@@ -710,6 +768,10 @@ How to read some of them:
 - **Docker is asked only while it runs.** Connecting to its socket would start a stopped Docker.
 - **`sshd -T` leaves out `Match` blocks and the options in `SSHD_OPTS`,** so either could turn passwords on unseen.
   They are listed separately.
+- **Mounts are those of the first process.** `fleet-audit.service` protects the machine with mounts of its own, and
+  `lsblk` would list `/home` and `/root` as places where the disk is mounted.
+- **ZFS and Btrfs are asked only when the kernel has them loaded.** `zpool` can load the module by itself, which would be a change.
+- **LVM is asked with `--readonly --nohints`.** Otherwise `pvs` and `lvs` take locks and write under `/run`.
 - **Accounts come from the files,** because asking the system could reach a directory server. If
   `/etc/nsswitch.conf` names other sources, the result is `partial`.
 - **Command lines of programs are not reported at all.** A secret in the middle of one cannot be told from an
@@ -724,6 +786,24 @@ How to read some of them:
 - `sshd -T` sorts its own listening addresses with a UDP `connect` to `0.0.0.0` and `::`. It shows in `strace`, but
   sends nothing.
 
+### What the provider says about addresses
+
+An address alone does not tell what it is for. cloud-init keeps the data that the provider gave the machine at its start, and
+some providers name each address there. `fleet-audit` reads that file and asks no metadata service.
+
+| Format | Where in the file | Checked |
+|---|---|---|
+| OpenStack's `network_data.json` | `ds.network_json.networks`, each with `id` and `ip_address` | On DigitalOcean on 2026-12-30, with Debian 13, Ubuntu 24.04 and 26.04. The names are `public-ipv4`, `public-ipv6`, `anchor-ipv4` and `private-ipv4` |
+| DigitalOcean's own | `ds.meta_data.interfaces` | No. Made after the provider's documentation. The machines above did not have it |
+
+- It reads `/run/cloud-init/instance-data-sensitive.json`, which only root can read. The file for everybody,
+  `instance-data.json`, has `redacted for non-root user` in place of the names on Ubuntu. The first version read that one and
+  found nothing there.
+- **The file also holds passwords and the owner's start script.** Never report anything else from it.
+- `v1.cloud_name` is how cloud-init got the data, and not always the provider: on DigitalOcean it is `configdrive`.
+- No other provider was checked. OpenStack itself calls its networks `network0`, which says nothing, so Fleet then uses only
+  what the network looks like.
+
 ### What it cannot see
 
 - Whether a port answers from outside. Provider firewalls and routers are invisible from inside.
@@ -734,6 +814,9 @@ How to read some of them:
 - Foreign nftables tables where the `nft` program is missing. The check is then `partial`. The `base` role installs
   the `nftables` package for this reason, because Debian 13 has no `nft` until Docker is installed. The package's own
   service must stay off: an enabled `nftables.service` counts as a second firewall.
+- The disks of a machine from inside a container: `lsblk` would show those of the host.
+- Maker, model, serial number and BIOS of the machine itself, and the health of its disks.
+- What is behind a hardware RAID controller: its array looks like one disk. Two paths to the same disk look like two disks.
 - Anything that a program with root rights hides on purpose. A changed `fleet-audit` can say what it wants.
 
 ### On the central machine

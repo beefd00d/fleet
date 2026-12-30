@@ -1,9 +1,10 @@
-import type { Connection, MachineAccess } from '../../shared';
+import { defaultSshPort, fleetSshPort, type Connection } from '../../shared';
 
-// Every value in these commands has passed its schema, and none of the schemas allows a character that a shell reads.
+// Every value in these commands has passed its schema or was made by Fleet, and none has a character that a shell reads.
 
 const installTailscale = 'curl -fsSL https://tailscale.com/install.sh | sh';
-const joinTailnet = (name: string) => `sudo tailscale up --ssh --hostname=${name}`;
+// Without `--ssh`: Tailscale would answer on port 22 of the tailnet address, where Fleet cannot log in.
+const joinTailnet = (name: string) => `sudo tailscale up --hostname=${name}`;
 
 /** For the console of a provider, or for a machine at home. */
 export const joinCommand = (name: string, authKey: string) =>
@@ -11,6 +12,21 @@ export const joinCommand = (name: string, authKey: string) =>
 
 /** For a console that cannot paste. The second command prints a link to sign in with. */
 export const joinCommandsToType = (name: string) => [installTailscale, joinTailnet(name)];
+
+/**
+ * Port 22 stays open. The file has the name of the one that the setup writes, which replaces it: a second file with ports
+ * would keep them open after public SSH is closed. Ubuntu starts SSH through a socket and Debian does not.
+ */
+export const openFleetPortCommand = [
+  String.raw`printf 'Port ${defaultSshPort}\nPort ${fleetSshPort}\n' | sudo tee /etc/ssh/sshd_config.d/00-fleet.conf`,
+  'sudo systemctl daemon-reload',
+  'sudo systemctl try-restart ssh.socket',
+  'sudo systemctl try-restart ssh.service',
+].join(' && ');
+
+/** For the user who runs it. In a subshell, so that the mask does not stay. SSH ignores the file when others can write it. */
+export const addKeyCommand = (publicKey: string) =>
+  `(umask 077; mkdir -p ~/.ssh; echo '${publicKey}' >> ~/.ssh/authorized_keys)`;
 
 type Endpoint = Pick<Connection, 'port' | 'username'> & { host: string };
 
@@ -22,12 +38,6 @@ export const copyKeyCommand = ({ host, port, username }: Endpoint) =>
 
 export const readFingerprintCommand = 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub';
 
-/** What Fleet knows about the SSH server at an address. A fingerprint belongs to the server and not to one user. */
-export function findWay(access: MachineAccess | null, { host, port, username }: Endpoint) {
-  const ways = access?.ways.filter((way) => way.host === host && way.port === port && way.fingerprint !== null) ?? [];
-  // The one that was just read has this user. Another one of the same server may be older.
-  return ways.find((way) => way.username === username) ?? ways[0];
-}
-
-/** For the machine, when it may have banned Fleet after refused logins. The owner fills in the address. */
-export const banCommands = "sudo fail2ban-client status sshd\nsudo fail2ban-client set sshd unbanip <Fleet's address>";
+/** For the machine, when it may have banned Fleet after refused logins. */
+export const banCommands = (fleetAddress: string | null) =>
+  `sudo fail2ban-client status sshd\nsudo fail2ban-client set sshd unbanip ${fleetAddress ?? "<Fleet's address>"}`;

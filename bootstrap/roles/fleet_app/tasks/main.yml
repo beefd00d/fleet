@@ -1,4 +1,7 @@
 ---
+- name: Compare the version with the installed one
+  ansible.builtin.import_tasks: version.yml
+
 - name: Look for Docker
   ansible.builtin.stat:
     path: /usr/bin/docker
@@ -40,7 +43,7 @@
   vars:
     fleet_app_install_arguments: >-
       {{ 'install-built ' ~ fleet_app_updater_folder ~ '/built-release.json' if fleet_build | bool
-         else 'install ' ~ fleet_app_wanted_version }}
+         else 'install ' ~ fleet_app_wanted_version ~ (' --allow-downgrade' if fleet_allow_downgrade | bool else '') }}
 
 - name: Publish Fleet on the tailnet
   ansible.builtin.import_tasks: publish.yml

@@ -27,6 +27,7 @@
     src: "{{ fleet_app_folder }}/settings.env"
   register: fleet_app_earlier_content
   when: fleet_app_earlier_settings.stat.exists
+  no_log: true
 
 # The machine loses its owner in Tailscale once it gets a tag, so the first answer is kept.
 - name: Find out who may use Fleet
@@ -46,6 +47,28 @@
       Nobody could sign in to Fleet, because this machine has a tag and so no owner in Tailscale.
       Set fleet_owner_login in /etc/fleet/bootstrap.yml to your Tailscale login
     quiet: true
+
+# Made once and then kept: another one would not open Fleet's SSH keys any more.
+- name: Choose the key that locks Fleet's secrets
+  ansible.builtin.set_fact:
+    fleet_app_secret_key: >-
+      {{ fleet_app_earlier_key
+         | default(lookup('community.general.random_string', length=64, base64=false, override_all='0123456789abcdef'), true) }}
+  vars:
+    fleet_app_earlier_key: >-
+      {{ (fleet_app_earlier_content.content | default('') | b64decode
+          | regex_search("FLEET_SECRET_KEY='([0-9a-f]{64})'", '\1') | default([''], true)) | first }}
+  no_log: true
+
+- name: Check the values that end up between quotes
+  ansible.builtin.assert:
+    that:
+      - fleet_tailscale_client_id is match('^(?!tskey-)[A-Za-z0-9]*$')
+      - fleet_tailscale_client_secret is match('^(tskey-client-[A-Za-z0-9-]+)?$')
+    fail_msg: >-
+      fleet_tailscale_client_id must have only letters and digits, and fleet_tailscale_client_secret must start with tskey-client-.
+      They may have been swapped
+    quiet: true # Without no_log, so that the owner sees the message. A failure shows the names and never the values.
 
 # The audit role makes the same group and folder, but may run later. Fleet is not started again only because of that.
 - name: Create the group that may read what fleet-audit finds
@@ -75,3 +98,4 @@
     owner: root
     group: root
     mode: "0600"
+  no_log: true

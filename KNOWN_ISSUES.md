@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.10.0 |
+| Version | 0.16.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 00:40 CST |
+| Last modified | 2026-12-30 03:01 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -54,7 +54,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 45 | When the `fleet_app` role repairs a missing `compose.yaml` it reports `changed=0` | A repair is not visible in the run summary | Read the task output |
 | 46 | A local user on the central machine, or a container there with host networking, can reach Fleet's port on the loopback and forge the owner's login. Same cause as 11 | Anyone with a shell on the central machine is the owner. Accepted by the owner for now (decision 50) | Run nothing untrusted on the central machine |
 | 47 | A failed undo is not tried again. If Docker restarts during an undo, the updater ends and Fleet stays stopped | The page is down until someone acts | `sudo systemctl restart fleet-updater` on the central machine |
-| 48 | `install.sh` run from an older clone replaces the `fleet` host program with an older one, although it never installs older images | A fixed fault in the root program could come back | Always run `install.sh` from the newest release |
+| 48 | A clone from before the downgrade check has no check, so `install.sh` run from it still replaces the `fleet` host program with an older one | Only clones older than the first release | Run `install.sh` from the newest release |
 | 49 | An update does not wait for a running scheduled task | The nightly backup of that night can be missed. No partial file stays | None needed |
 | 50 | When another change holds the updater's lock for over 60 seconds, the page says the updater did not react and withdraws the request | Confusing message, nothing is installed | Press the button again |
 | 51 | After more than 14 days without power in the middle of an update, the nightly cleanup can delete the backup that the undo needs | The undo cannot run by itself | `sudo fleet restore <file>` with another backup |
@@ -71,3 +71,18 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 62 | `install.sh --build` does not wait for the disk after the build, so a power failure right after it may leave a broken image as in 57. Not tested | Unknown | Run `--build` again |
 | 63 | A folder or dead link whose name ends in `.unfinished` or `-wal` in the backups folder may stop the nightly cleanup. From reading, not tested. The same for a backup's own name is fixed | Old backups pile up | Remove the odd entry |
 | 64 | A correctly signed release decides everything about the containers: a test release with a privileged container, the Docker socket and a public port was installed as written. The updater checks the signer, not the content | Whoever can make `release.yml` sign at a `v*` tag has root on every central machine. The tags are protected by a ruleset | Keep the ruleset and the account safe |
+| 65 | `fleet_build: false` saved in `/etc/fleet/bootstrap.yml` silently defeats `install.sh --build` | The build option does nothing on such a machine | Remove the line from the file |
+| 67 | On a reload, a phone still shows one change: the menu button, and on the machine page the detail columns, the heading and tabs that do not fit. On a computer the picture is steady since the fix; a pure white border was never reproduced, so the owner has to confirm. A changed choice of table columns is applied just after load | Cosmetic | None |
+| 69 | Nothing calls the function that publishes machine names in DNS yet: the job engine's DNS step is not merged. `FLEET_SECRET_KEY` is not set by the installer either, so the Porkbun keys cannot be saved on an installed machine | DNS works only in tests and in the proof script | Wait for the job engine |
+| 70 | Not done for DNS in Phase 2: a preview of the DNS changes on the review screen, a warning when a chosen name already exists in DNS, the 15-minute read of records | The owner sees DNS changes only in the job log | None |
+| 71 | A click on a button right after a page loads can be lost before the page's scripts are ready, seen with "Back up now" on a slow connection | The owner has to click again | Click again |
+| 72 | The browser test "stays usable with 50 machines" sometimes misses its 5-second limit when the workstation is busy | A test run fails without a fault | Run again |
+| 73 | On a phone the menu drawer stays open after a link in it is tapped | The owner closes it by hand | Tap outside the menu |
+| 74 | Not detected yet: maker, model, serial number, BIOS, disk model and health, and the other sections of "System details". Specs of machines other than the central one wait for the job engine. No warning when a missing address is still used | Those fields stay empty | Type them |
+| 75 | The data a provider gives a machine was checked only on one provider. Elsewhere Fleet falls back to what the interfaces show. Physical machines, RAID, ZFS, Btrfs and Proxmox were tested only with made-up data | A description may be missing or less exact | Label the address |
+| 76 | A new `fleet-audit` reaches a machine only through `install.sh` or a setup job, not through the update button | After an update, new detected fields stay empty until the installer runs | Run `install.sh` again |
+| 77 | The detection of RAID arrays, ZFS pools, LVM and Btrfs for the Disks tab has only seen samples written by hand, never a real machine. `fleet-audit` 1.3.0 was not run as root or inside its service. Not seen: disks behind a hardware RAID controller, two paths to one disk, disks of a container. Issue 74 is out of date about the disk model | Compare the tab with `lsblk`, `zpool status`, `pvs` and `/proc/mdstat` on the first Proxmox node |
+| 78 | A page that was open while Fleet was updated or restarted can show "This page could not be loaded. The reason is in Fleet's log" on the next click, and the log has nothing. Seen once by the owner on the live machine during a deploy; not reproduced afterwards, so the cause is assumed | Reload the page. To fix: reload by itself when the version changed, and say so instead of pointing at the log |
+| 79 | `fleet status` with a damaged `state.json` ends in a Python traceback, and `fleet install X` typed by hand still takes a missing `state.json` for a first install. Only `install.sh` and the role stop | Follow "When something is wrong" in `docs/operations.md` |
+| 80 | Not tested on a machine: the downgrade repair in the docs except with `state.json` missing, an empty `updater.json` on a new machine, and the role alone after the flag became valid for one run only. Two of the downgrade fixes had no independent review | None needed in normal use |
+

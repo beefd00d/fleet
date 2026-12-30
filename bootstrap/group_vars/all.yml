@@ -5,7 +5,7 @@
 # --- Identity
 fleet_name: ""                    # Permanent word name and hostname, such as atlas. Required
 fleet_base_domain: ""             # Such as example.dev. Empty leaves the FQDN out of /etc/hosts
-fleet_timezone: "America/Chicago"
+fleet_timezone: "America/Chicago"  # How Fleet shows times and runs schedules. The clock of every machine is UTC
 fleet_roles: []                   # Role codes of this machine, such as [app]. Only app and prx open 80 and 443
 fleet_location: ""                # Location code, such as nyc. Saved for Fleet. No role reads it
 fleet_hosting: "provider"         # provider or home
@@ -42,9 +42,12 @@ fleet_dokploy_public_key: ""
 
 # --- Central machine only
 fleet_owner_login: ""             # Tailscale login allowed to use Fleet. Empty: whoever signed the machine in
+fleet_tailscale_client_id: ""     # OAuth client with which Fleet makes keys for new machines
+fleet_tailscale_client_secret: ""
 fleet_repository: ""              # GitHub repository of Fleet's releases, such as example/fleet. install.sh sets it
 fleet_version: ""                 # Release to install. Empty means the one in bootstrap/VERSION
 fleet_build: false                # Build the app on the machine instead. install.sh --build sets it
+fleet_allow_downgrade: false      # Accept a version older than the installed one. install.sh --allow-downgrade sets it
 # For testing releases that are not on GitHub. Empty follows from fleet_repository
 fleet_releases_address: ""        # Folder with v1.2.3/fleet-release.json
 fleet_release_list_address: ""    # Answers like GitHub's list of releases

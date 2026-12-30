@@ -1,0 +1,52 @@
+import { z } from 'zod';
+
+const longestKey = 200;
+const keySchema = (start: string) =>
+  z
+    .string()
+    .trim()
+    .max(longestKey)
+    .regex(new RegExp(`^${start}_[A-Za-z0-9_]+$`), `Starts with ${start}_ and has only letters, digits and _`);
+
+/** Both parts of an API key of Porkbun, as its website shows them. */
+export const porkbunKeysSchema = z.strictObject({ apiKey: keySchema('pk1'), secretKey: keySchema('sk1') });
+export type PorkbunKeys = z.infer<typeof porkbunKeysSchema>;
+
+/** What the last test found out while Porkbun could be reached. */
+export const porkbunCheckSchema = z.object({
+  checkedAt: z.iso.datetime(),
+  /** The address from which Porkbun sees Fleet. Null when it refused the keys. */
+  seenFrom: z.string().nullable(),
+  /** Sentences for the owner. Empty when Fleet can create the names of machines. */
+  problems: z.array(z.string()),
+});
+export type PorkbunCheck = z.infer<typeof porkbunCheckSchema>;
+
+/** `unreadable` are keys that Fleet's secret key does not open. The keys themselves never leave the server. */
+export type SavedKeysState = 'missing' | 'unreadable' | 'set';
+
+/** An OAuth client of Tailscale, which can make keys for new machines. The form allows only what its website shows. */
+export const tailscaleClientSchema = z.strictObject({
+  clientId: z
+    .string()
+    .trim()
+    .max(longestKey)
+    .regex(/^(?!tskey-)[A-Za-z0-9]+$/, 'Has only letters and digits'),
+  clientSecret: z
+    .string()
+    .trim()
+    .max(longestKey)
+    .regex(/^tskey-client-[A-Za-z0-9-]+$/, 'Starts with tskey-client- and has only letters, digits and -'),
+});
+export type TailscaleClient = z.infer<typeof tailscaleClientSchema>;
+
+export const tailscaleCheckSchema = z.object({
+  /** Tells whether the ID and secret are still the ones that were tested. Neither can be read from it. */
+  client: z.string(),
+  checkedAt: z.iso.datetime(),
+  /** Sentences for the owner. Empty when new machines can join the tailnet. */
+  problems: z.array(z.string()),
+  /** What is not needed yet. */
+  notes: z.array(z.string()),
+});
+export type TailscaleCheck = z.infer<typeof tailscaleCheckSchema>;

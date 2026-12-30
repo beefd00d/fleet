@@ -68,13 +68,20 @@ fleet_dokploy_public_key: ""
 
 # Tailscale login that may use Fleet. Empty allows the account that signs the machine in.
 fleet_owner_login: ""
+# Optional: the OAuth client with which Fleet adds new machines to the tailnet. It can also be entered in Fleet, under
+# Settings > Integrations, and that one is used first. It needs the scope "Auth Keys: Write" and the tag tag:server.
+fleet_tailscale_client_id: ""
+fleet_tailscale_client_secret: ""
 # GitHub repository that Fleet's releases come from. install.sh sets it to the one it was cloned from.
 fleet_repository: "example/fleet"
 # Release to install, such as 1.2.3. Empty installs the one that belongs to this version of bootstrap/. An installed
-# newer one always stays.
+# newer one stays, unless fleet_allow_downgrade is true.
 fleet_version: ""
 # Build Fleet on the machine instead of downloading a release. install.sh --build sets this for one run.
 fleet_build: false
+# Let an older version of Fleet and its setup replace a newer one. Better not saved here, because it would then hold for
+# every run: install.sh --allow-downgrade sets this for one run.
+fleet_allow_downgrade: false
 
 # Only for testing releases that are not on GitHub. With a public key, only that key counts, and the check that
 # GitHub's workflow built the release is off.

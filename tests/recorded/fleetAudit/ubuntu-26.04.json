@@ -1,0 +1,165 @@
+{
+  "schema_version": 1,
+  "script_version": "1.2.0",
+  "generated_at": "2026-12-30T07:09:01Z",
+  "duration_milliseconds": 3035,
+  "sections": {
+    "system": {
+      "hostname": {
+        "status": "known",
+        "value": {
+          "running": "atlas",
+          "configured": "atlas"
+        }
+      },
+      "operating_system": {
+        "status": "known",
+        "value": {
+          "name": "Ubuntu 26.04.1 LTS",
+          "id": "ubuntu",
+          "version_id": "26.04"
+        }
+      },
+      "kernel": {
+        "status": "known",
+        "value": {
+          "release": "7.0.0-56-generic",
+          "architecture": "x86_64"
+        }
+      },
+      "virtualization": {
+        "status": "known",
+        "value": {
+          "type": "kvm",
+          "is_container": false
+        }
+      }
+    },
+    "hardware": {
+      "processor": {
+        "status": "known",
+        "value": {
+          "model": "DO-Regular",
+          "maximum_megahertz": null,
+          "sockets": 1,
+          "cores": 2,
+          "threads": 2
+        }
+      },
+      "memory": {
+        "status": "known",
+        "value": {
+          "total_kilobytes": 4004500,
+          "swap_kilobytes": 0
+        }
+      },
+      "disks": {
+        "status": "known",
+        "value": [
+          {
+            "name": "vda",
+            "size_bytes": 85899345920,
+            "rotational": true,
+            "transport": "virtio",
+            "mount_points": ["/", "/boot", "/boot/efi"],
+            "arrays": []
+          },
+          {
+            "name": "vdb",
+            "size_bytes": 493568,
+            "rotational": true,
+            "transport": "virtio",
+            "mount_points": [],
+            "arrays": []
+          }
+        ]
+      },
+      "filesystems": {
+        "status": "known",
+        "value": [
+          {
+            "type": "ext4",
+            "mount_points": ["/"],
+            "size_bytes": 82085269504
+          },
+          {
+            "type": "ext4",
+            "mount_points": ["/boot"],
+            "size_bytes": 1036431360
+          },
+          {
+            "type": "vfat",
+            "mount_points": ["/boot/efi"],
+            "size_bytes": 109395456
+          }
+        ]
+      }
+    },
+    "network": {
+      "addresses": {
+        "status": "known",
+        "value": [
+          {
+            "interface": "eth0",
+            "family": "ipv4",
+            "address": "10.10.0.5",
+            "prefix_length": 16,
+            "scope": "private"
+          },
+          {
+            "interface": "eth0",
+            "family": "ipv4",
+            "address": "192.0.2.10",
+            "prefix_length": 20,
+            "scope": "public"
+          },
+          {
+            "interface": "eth0",
+            "family": "ipv6",
+            "address": "2001:db8::10",
+            "prefix_length": 64,
+            "scope": "public"
+          },
+          {
+            "interface": "eth1",
+            "family": "ipv4",
+            "address": "10.20.0.2",
+            "prefix_length": 20,
+            "scope": "private"
+          }
+        ]
+      },
+      "outgoing": {
+        "status": "known",
+        "value": {
+          "ipv4": "192.0.2.10",
+          "ipv6": "2001:db8::10"
+        }
+      },
+      "cloud_init": {
+        "status": "known",
+        "value": {
+          "cloud": "configdrive",
+          "addresses": [
+            {
+              "address": "2001:db8::10",
+              "name": "public-ipv6"
+            },
+            {
+              "address": "192.0.2.10",
+              "name": "public-ipv4"
+            },
+            {
+              "address": "10.10.0.5",
+              "name": "anchor-ipv4"
+            },
+            {
+              "address": "10.20.0.2",
+              "name": "private-ipv4"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

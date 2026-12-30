@@ -1,0 +1,96 @@
+{
+ "lscpu": [
+  {
+   "field": "Architecture:",
+   "data": "x86_64"
+  },
+  {
+   "field": "CPU op-mode(s):",
+   "data": "32-bit, 64-bit"
+  },
+  {
+   "field": "Address sizes:",
+   "data": "40 bits physical, 48 bits virtual"
+  },
+  {
+   "field": "Byte Order:",
+   "data": "Little Endian"
+  },
+  {
+   "field": "CPU(s):",
+   "data": "2"
+  },
+  {
+   "field": "On-line CPU(s) list:",
+   "data": "0,1"
+  },
+  {
+   "field": "Vendor ID:",
+   "data": "GenuineIntel"
+  },
+  {
+   "field": "BIOS Vendor ID:",
+   "data": "QEMU"
+  },
+  {
+   "field": "Model name:",
+   "data": "DO-Regular"
+  },
+  {
+   "field": "BIOS Model name:",
+   "data": "pc-i440fx-6.1  CPU @ 2.0GHz"
+  },
+  {
+   "field": "BIOS CPU family:",
+   "data": "1"
+  },
+  {
+   "field": "CPU family:",
+   "data": "6"
+  },
+  {
+   "field": "Model:",
+   "data": "79"
+  },
+  {
+   "field": "Thread(s) per core:",
+   "data": "1"
+  },
+  {
+   "field": "Core(s) per socket:",
+   "data": "2"
+  },
+  {
+   "field": "Socket(s):",
+   "data": "1"
+  },
+  {
+   "field": "Stepping:",
+   "data": "1"
+  },
+  {
+   "field": "Virtualization:",
+   "data": "VT-x"
+  },
+  {
+   "field": "Hypervisor vendor:",
+   "data": "KVM"
+  },
+  {
+   "field": "Virtualization type:",
+   "data": "full"
+  },
+  {
+   "field": "L1d cache:",
+   "data": "64 KiB (2 instances)"
+  },
+  {
+   "field": "L1i cache:",
+   "data": "64 KiB (2 instances)"
+  },
+  {
+   "field": "L2 cache:",
+   "data": "8 MiB (2 instances)"
+  }
+ ]
+}

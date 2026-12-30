@@ -1,28 +1,35 @@
-import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Alert, Button, Card, Space, Steps } from 'antd';
 import { useEffect, useRef, useState } from 'react';
-import { isUnfinished, machineAccessQuery, machineJobsQuery, startHostKeyReading } from '../../functions/jobs';
+import {
+  isUnfinished,
+  jobQuery,
+  machineJobsQuery,
+  startHostKeyReading,
+  startLoginTest,
+} from '../../functions/jobs';
 import type { AddressRow, MachinePage } from '../../server/machines/readMachine';
-import { defaultSshPort, type MachineAccess, type SetupPlan } from '../../shared';
+import type { MachineAccess, SetupPlan } from '../../shared';
 import { useChange } from '../common/useChange';
 import { AddressForm } from '../machines/AddressList';
 import { ConnectionForm, type ConnectionAnswers } from './ConnectionForm';
 import { FingerprintStep } from './FingerprintStep';
+import { JobFailure, JobWait } from './JobProgress';
 import { JoinTailnet } from './JoinTailnet';
 import { ReviewStep } from './ReviewStep';
-import { findWay } from './setupCommands';
+import { useLoginStart } from './useLoginStart';
 
-const steps = [{ title: 'Connection' }, { title: 'Fingerprint' }, { title: 'Review' }];
+const steps = [{ title: 'Connection' }, { title: 'Fingerprint' }, { title: 'Login' }, { title: 'Review' }];
 
 /** Fleet is outside the networks of the other scopes. */
 const reachableScopes: readonly AddressRow['scope'][] = ['public', 'tailnet'];
 
-interface Reading {
-  jobId: string;
-  answers: ConnectionAnswers;
-  knownFingerprint: string | null;
-}
+/** How far the owner has come. Each one has what the ones before it found out. */
+type Progress =
+  | { at: 'connection' }
+  | { at: 'fingerprint'; answers: ConnectionAnswers; jobId: string }
+  | { at: 'login'; answers: ConnectionAnswers; jobId: string; fingerprint: string };
 
 interface SetUpMachineProps {
   machine: MachinePage;
@@ -33,54 +40,63 @@ interface SetUpMachineProps {
 /** From the first connection to the start of the setup. Changes nothing on the machine before the last button. */
 export function SetUpMachine({ machine, access, plan }: SetUpMachineProps) {
   const isHome = machine.hosting === 'home';
-  const [step, setStep] = useState(0);
+  const [progress, setProgress] = useState<Progress>({ at: 'connection' });
   const [isWithoutSsh, setIsWithoutSsh] = useState(isHome);
-  const [reading, setReading] = useState<Reading | null>(null);
-  const [fingerprint, setFingerprint] = useState<string | null>(null);
+  const [joinedAddressId, setJoinedAddressId] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const { data: jobs } = useSuspenseQuery(machineJobsQuery(machine.id));
-  /** By address and port. */
-  const trusted = useRef(new Map<string, string>());
+  const ownJobId = progress.at === 'connection' ? null : progress.jobId;
+  const { data: loginTest } = useQuery({ ...jobQuery(ownJobId ?? ''), enabled: progress.at === 'login' });
+  const isTested = progress.at === 'login' && loginTest?.state === 'succeeded' && !loginTest.isActive;
+  const step = { connection: 0, fingerprint: 1, login: isTested ? 3 : 2 }[progress.at];
   const content = useRef<HTMLDivElement>(null);
-  const shownScreen = useRef(`${step} ${isWithoutSsh}`);
-  const queryClient = useQueryClient();
+  const screen = `${step} ${isWithoutSsh}`;
+  const shownScreen = useRef(screen);
   const change = useChange();
+  const startLogin = useLoginStart();
   const addresses = machine.addresses.filter(
     ({ scope, status }) => status === 'active' && reachableScopes.includes(scope),
   );
   const tailnetAddresses = addresses.filter(({ scope, family }) => scope === 'tailnet' && family === 'ipv4');
-  const otherJob = jobs.find((job) => job.id !== reading?.jobId && isUnfinished(job));
+  const otherJob = jobs.find((job) => job.id !== ownJobId && isUnfinished(job));
 
   // The button that was pressed is gone, and a keyboard or a screen reader would start again at the top of the page.
   useEffect(() => {
-    const screen = `${step} ${isWithoutSsh}`;
     if (screen === shownScreen.current) return;
     shownScreen.current = screen;
     content.current?.focus();
-  }, [step, isWithoutSsh]);
+  }, [screen]);
 
-  const read = async (answers: ConnectionAnswers) => {
+  const readFingerprint = async (answers: ConnectionAnswers) => {
     setIsBusy(true);
-    const result = await change(async () => {
-      const before = await queryClient.query({ ...machineAccessQuery(machine.id), staleTime: 0 });
-      const saved = findWay(before, { host: answers.host, ...answers.connection })?.fingerprint;
-      // Not replaced by a later one before the owner accepts it. The warning would otherwise go away with a second try.
-      if (saved && !trusted.current.has(endpointOf(answers))) trusted.current.set(endpointOf(answers), saved);
-      return startHostKeyReading({ data: { machineId: machine.id, connection: answers.connection } });
-    }, 'Fleet is looking for the machine');
+    const data = { machineId: machine.id, connection: answers.connection };
+    const result = await change(() => startHostKeyReading({ data }), 'Fleet is looking for the machine');
     setIsBusy(false);
-    if (!result) return;
-    setReading({ jobId: result.jobId, answers, knownFingerprint: trusted.current.get(endpointOf(answers)) ?? null });
-    setFingerprint(null);
-    setStep(1);
+    if (result) setProgress({ at: 'fingerprint', answers, jobId: result.jobId });
   };
 
-  const connectWithoutSsh = () => {
-    setIsWithoutSsh(true);
-    setStep(0);
+  const testLogin = async (answers: ConnectionAnswers, fingerprint: string) => {
+    setIsBusy(true);
+    const { connection, login } = answers;
+    const data = { machineId: machine.id, connection, fingerprint, login };
+    const result = await startLogin(startLoginTest, data, 'Fleet is testing the login');
+    setIsBusy(false);
+    if (result) setProgress({ at: 'login', answers, jobId: result.jobId, fingerprint });
   };
 
-  if (access.problem) return <Alert type="warning" showIcon title={access.problem} />;
+  const { publicKeys, fleetAddresses } = access;
+  if (access.problem || !publicKeys) {
+    return <Alert type="warning" showIcon title={access.problem ?? "Fleet's SSH keys are not ready yet"} />;
+  }
+  const failure = {
+    fleetAddresses,
+    isBusy,
+    onBack: () => setProgress({ at: 'connection' }),
+    onNoSsh: () => {
+      setIsWithoutSsh(true);
+      setProgress({ at: 'connection' });
+    },
+  };
   return (
     <Card>
       <Steps current={step} items={steps} size="small" titlePlacement="vertical" responsive={false} className="mb-6" />
@@ -100,79 +116,78 @@ export function SetUpMachine({ machine, access, plan }: SetUpMachineProps) {
         />
       )}
       <div ref={content} tabIndex={-1} role="group" aria-label={steps[step]?.title} className="outline-none">
-      {/* Kept while hidden, so that going back shows what was filled in. */}
-      <div hidden={step !== 0 || isWithoutSsh}>
-        {addresses.length > 0 ? (
-          <ConnectionForm
-            addresses={addresses}
-            access={access}
-            isBusy={isBusy}
-            onDone={read}
-            onNoSsh={connectWithoutSsh}
+        {/* Kept while hidden, so that going back shows what was filled in. */}
+        <div hidden={progress.at !== 'connection' || isWithoutSsh}>
+          {addresses.length > 0 ? (
+            <ConnectionForm
+              // The form reads where it starts only once.
+              key={joinedAddressId}
+              addresses={addresses}
+              chosenAddressId={joinedAddressId}
+              ways={access.ways}
+              publicKeys={publicKeys}
+              isBusy={isBusy}
+              onDone={readFingerprint}
+              onNoSsh={failure.onNoSsh}
+            />
+          ) : (
+            <>
+              <p className="mb-4">Fleet knows no address over which it can reach this machine.</p>
+              <Space wrap>
+                <AddressForm machineId={machine.id} trigger={<Button type="primary">Add an address</Button>} />
+                <Button onClick={failure.onNoSsh}>Connect without SSH</Button>
+              </Space>
+            </>
+          )}
+        </div>
+        {progress.at === 'connection' && isWithoutSsh && (
+          <JoinTailnet
+            machine={machine}
+            publicKeys={publicKeys}
+            addresses={tailnetAddresses}
+            onDone={(addressId) => {
+              setJoinedAddressId(addressId);
+              setIsWithoutSsh(false);
+            }}
+            onBack={isHome ? null : () => setIsWithoutSsh(false)}
           />
-        ) : (
-          <>
-            <p className="mb-4">Fleet knows no address over which it can reach this machine.</p>
-            <Space wrap>
-              <AddressForm machineId={machine.id} trigger={<Button type="primary">Add an address</Button>} />
-              <Button onClick={connectWithoutSsh}>Connect without SSH</Button>
-            </Space>
-          </>
         )}
-      </div>
-      {step === 0 && isWithoutSsh && (
-        <JoinTailnet
-          machine={machine}
-          addresses={tailnetAddresses}
-          isBusy={isBusy}
-          onDone={(address) =>
-            read({
-              host: address.address,
-              connection: { addressId: address.id, port: defaultSshPort, username: 'root' },
-              login: { method: 'fleet_key', sudoPassword: null },
-            })
-          }
-          onBack={isHome ? null : () => setIsWithoutSsh(false)}
-        />
-      )}
-      {reading && step === 1 && (
-        <FingerprintStep
-          key={reading.jobId}
-          machineId={machine.id}
-          jobId={reading.jobId}
-          host={reading.answers.host}
-          port={reading.answers.connection.port}
-          username={reading.answers.connection.username}
-          knownFingerprint={reading.knownFingerprint}
-          isBusy={isBusy}
-          onBack={() => setStep(0)}
-          onRetry={() => void read(reading.answers)}
-          onNoSsh={connectWithoutSsh}
-          onDone={(seen) => {
-            trusted.current.set(endpointOf(reading.answers), seen);
-            setFingerprint(seen);
-            setStep(2);
-          }}
-        />
-      )}
-      {reading && fingerprint && step === 2 && (
-        <ReviewStep
-          machine={machine}
-          plan={plan}
-          answers={reading.answers}
-          loginText={loginText(reading.answers, isWithoutSsh)}
-          fingerprint={fingerprint}
-          onBack={() => setStep(1)}
-        />
-      )}
+        {progress.at === 'fingerprint' && (
+          <FingerprintStep
+            key={progress.jobId}
+            {...failure}
+            machineId={machine.id}
+            jobId={progress.jobId}
+            answers={progress.answers}
+            onRetry={() => void readFingerprint(progress.answers)}
+            onDone={(fingerprint) => void testLogin(progress.answers, fingerprint)}
+          />
+        )}
+        {progress.at === 'login' && !isTested && (loginTest === undefined || loginTest?.isActive) && (
+          <JobWait
+            job={loginTest}
+            text={`Logging in to ${progress.answers.address.address} as ${progress.answers.connection.username} and checking the machine.`}
+          />
+        )}
+        {progress.at === 'login' && !isTested && loginTest !== undefined && !loginTest?.isActive && (
+          <JobFailure
+            {...failure}
+            job={loginTest}
+            address={progress.answers.address}
+            onRetry={() => void testLogin(progress.answers, progress.fingerprint)}
+            onReadFingerprint={() => void readFingerprint(progress.answers)}
+          />
+        )}
+        {progress.at === 'login' && isTested && (
+          <ReviewStep
+            machine={machine}
+            plan={plan}
+            answers={progress.answers}
+            fingerprint={progress.fingerprint}
+            onBack={failure.onBack}
+          />
+        )}
       </div>
     </Card>
   );
-}
-
-const endpointOf = ({ host, connection }: ConnectionAnswers) => `${host} ${connection.port}`;
-
-function loginText({ login }: ConnectionAnswers, isWithoutSsh: boolean): string {
-  if (isWithoutSsh) return 'over Tailscale';
-  return login.method === 'password' ? 'with the password you entered' : "with Fleet's key";
 }

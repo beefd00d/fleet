@@ -149,7 +149,7 @@ test('keeps the addresses in order', async ({ page, startOwnFleet }) => {
     return dialog;
   };
   const item = (text: string) =>
-    page.getByRole('list', { name: 'Addresses' }).getByRole('listitem').filter({ hasText: text });
+    page.getByRole('region', { name: 'Public addresses' }).getByRole('listitem').filter({ hasText: text });
 
   await expect(await add('2001:DB8:0::20')).toBeHidden();
   await expect(item('2001:db8::20').getByText('Primary', { exact: true })).toBeVisible();
@@ -174,6 +174,38 @@ test('keeps the addresses in order', async ({ page, startOwnFleet }) => {
   const dialog = await add('203.0.113.2');
   await expect(page.getByText('203.0.113.2 already belongs to machine-02')).toBeVisible();
   await expect(dialog).toBeVisible();
+});
+
+test('shows what was detected, and where it comes from', async ({ page }) => {
+  await openPage(page, '/');
+  await openMachine(page, 'atlas');
+  await expect(page.getByText('Detected on the machine')).toBeVisible();
+  await expect(page.getByRole('link', { name: '1 disk' })).toBeVisible();
+  await expect(page.getByText('Public IPv4').locator('..')).toContainText('192.0.2.10');
+  await expect(page.getByText('Public IPv6').locator('..')).toContainText('2001:db8::10');
+  await expectNoSidewaysScrolling(page);
+  await takeScreenshot(page, 'machine-detected');
+  await page.getByRole('tab', { name: 'Addresses' }).click();
+  const group = (name: string) => page.getByRole('region', { name }).getByRole('listitem');
+  await expect(page.getByRole('heading', { level: 3 })).toHaveText(['Public', 'Tailscale', 'Private']);
+  await expect(group('Public addresses')).toContainText([/192\.0\.2\.10.*Primary/, /2001:db8::10.*Primary/]);
+  await expect(group('Public addresses').first()).toContainText('Reverse DNS: atlas.example.dev');
+  await expect(group('Public addresses').last()).toContainText('In the range 2001:db8::/64');
+  await expect(group('Public addresses').first()).not.toContainText('looked up');
+  await group('Public addresses')
+    .first()
+    .getByText(/Reverse DNS/)
+    .locator('span')
+    .hover();
+  await expect(page.getByRole('tooltip')).toContainText('Last looked up');
+  await expect(group('Public addresses').last()).toContainText('Reverse DNS: none');
+  const [network, anchor] = [group('Private addresses').first(), group('Private addresses').last()];
+  await expect(network).toContainText("The provider's private network on eth1");
+  await expect(anchor).toContainText("The provider's internal address on eth0");
+  await expect(anchor).not.toContainText('Reverse DNS');
+  await expectNoSidewaysScrolling(page);
+  await expectCardsToHoldTheirContent(page);
+  await takeScreenshot(page, 'machine-detected-addresses');
 });
 
 test('answers a machine that does not exist', async ({ page }) => {

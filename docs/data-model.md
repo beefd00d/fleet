@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.1 |
+| Version | 0.13.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:46 CST |
+| Last modified | 2026-12-30 02:58 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -53,6 +53,8 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `fleet_releases` | Known releases, when they were asked for, and why that failed |
 | `fleet_update` | The last version that was asked for. While `isRunning` is true, no job and no scheduled task starts. For the exception see "Updating Fleet" in `docs/architecture.md` |
 | `setup_skipped_items` | The skipped parts of the first-run setup |
+| `porkbun_check` | What the last test of the keys of Porkbun found. The keys are in a file: see `docs/security.md` |
+| `tailscale_check` | What the last test of the client of Tailscale found, with an HMAC of its ID and secret. A result for another client is ignored |
 
 ### Machines (`machines.ts`)
 
@@ -76,7 +78,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | Table | Holds | Relations |
 |---|---|---|
 | `expected_state`, `check_result` | What should be, and the latest that is, per check. No code uses them yet, so no expected port is recorded anywhere | `machine` |
-| `system_details` | Versions of each section of what a machine reports | `machine` |
+| `system_details` | Versions of each section of what a machine reports. Only `system`, `hardware`, `disks` and `filesystems` are filled | `machine` |
 | `firewall_state`, `update_state` | Latest state, one row per machine | `machine` |
 | `benchmark_run` | Every run, with the machine as it was then | `machine`, null once deleted |
 | `disk_health` | One row per disk and day | `machine` |
@@ -148,7 +150,8 @@ database.** That needs a migration.
   reservation with its name is its own. An identifier reserved with it that it does not get goes into its history.
 - Words in `data/reserved-words.txt`, and the names of roles and of common or used cities, are only left out of the
   suggestions. The owner may type them.
-- Fleet does not yet warn about a name that exists in DNS or on the tailnet, because it reads neither.
+- Fleet does not yet warn about a name that exists in DNS or on the tailnet when it is chosen. One in DNS stops the creation
+  of the machine's records later.
 
 ## Locations
 
@@ -160,6 +163,20 @@ database.** That needs a migration.
 - `in_use` stays on while any identifier has the code, so the code of such a place cannot change.
 - A few cities have another name in the lookup, listed by UN/LOCODE in `placeNames.ts`. After the owner renames a
   city, the lookup no longer finds it, and says that it disagrees when the owner chooses it.
+
+## DNS records
+
+Filled only by `publishMachineNames`: see "Names of machines in DNS" in `docs/architecture.md`.
+
+- `domain`: the base domain gets its row, with `managed` on, at the first use. `nameservers_ok` is asked again
+  before a change until it is true.
+- `dns_record` holds only the records that Fleet created. Others are not stored yet, so `owner` is always `fleet`.
+- `purpose` is `machine_name` for these records. The function touches no others.
+- **The CNAME of the identifier has a `machine_id` too**, and so the mode `primary`, although its content is the machine's name and no
+  address. Look at `type` before working out `content` from an address.
+- A and AAAA of a machine share a `group_id`. The CNAME has none.
+- `external_id` is null, and the `dns_change` is `pending`, from before a request until its answer. The next call settles it.
+- `dns_change.before` and `after` are `{type, name, content}`, or null for a record that is created or deleted.
 
 ## Rules that code must keep
 
@@ -188,6 +205,83 @@ The database does not check these.
 - **Not removed today:** no other table is cleaned by age, also not `event` and `job`. The spec gives `monitor_result` 7 days and
   `monitor_result_hour` 1 year, but no code fills or cleans those tables yet.
 
+## What is detected
+
+`applyDetection` in `src/server/detection/` writes it from the output of `fleet-audit`. The owner never types it.
+
+| Column | From | Notes |
+|---|---|---|
+| `os`, `arch`, `virtualization` | `system` | `kvm` also stands for QEMU, Amazon and Google. A container other than LXC, and other virtual machines, are `other` |
+| `threads`, `cpu_model`, `cpu_ghz` | `hardware.processor` | The highest speed. Null when the machine does not say |
+| `ram_mb` | `hardware.memory` | What the system can use, a little less than was bought |
+| `disks`, `disk_total_gb` | `hardware.disks`, `hardware.filesystems` | In units of 1024³ bytes, as `df -h` shows them, so a disk sold as 2 TB is 1863 GB. Disks below 1 GB are left out |
+| `tailnet_name` | `tailscale.name` | The full name that the machine really has on the tailnet. Before it is known, the central machine has its short name |
+| `specs_source`, `specs_detected_at` | | `none` until something of the first four rows was read |
+
+- **What could not be read keeps its old value.** Null is only written when the machine says that it does not know. An older
+  `fleet-audit` without the section `hardware` still gives addresses: the button in Fleet does not update it.
+- **A change becomes one event** (`machine_detected`, by `fleet`), not the first detection. RAM and disk space keep their old value
+  while they differ by 2% or less, because a new kernel keeps a few megabytes more or less. Addresses and the tailnet name are in it too.
+- The kernel, cores, sockets, swap and everything under "Disks" are only in `system_details`, which gets a new row when one of its values changed. No code
+  removes old rows yet.
+- `machine.updated_at` stays as it was. It decides whether a form that the owner has open can be saved.
+
+### Disks
+
+`machine.disks` is the short form: one entry for each disk, for the events and for a machine with an older `fleet-audit`. The Disks tab
+reads two sections of `system_details`, with their shapes in `src/shared/documents.ts`:
+
+| Section | Holds |
+|---|---|
+| `disks` | Each disk with model, serial number and partitions, and the groups made of them: RAID, ZFS, LVM, and Btrfs over several disks |
+| `filesystems` | Each mounted filesystem with its size, used and free space. A partition finds its own by the place where it is mounted |
+
+- **What is under the key `space` makes no new version.** It changes all the time, so the row with the same rest gets the new numbers.
+- **Events have one line for each disk** that is new, gone, has another size, or joined or left an array. Disks are compared by serial
+  number first, because names such as `sda` can change places at a restart. A disk that only got another name is no change. The first
+  time that disks are known there is no event.
+- **A serial number is never in an event or a log.** It is in `machine.disks`, in the section `disks`, and on the page.
+- `disks` is saved only when `fleet-audit` reports partitions and groups, and `filesystems` only when every one could be measured. When
+  the section is about other disks than `machine.disks`, the page shows the short form.
+- The places where a filesystem is mounted are part of a version. A machine that mounts and removes ZFS datasets all the time, as Docker can,
+  gets a row for each such change that is seen.
+- When a program such as `zpool` cannot be asked for once, the group loses its level until the next time, and that makes a version more.
+
+### Addresses
+
+- **`source` becomes `detected` once an address was seen on the machine,** also when the owner typed it. It could not be
+  removed for good any more. Its label stays, and so does the primary mark.
+- `last_seen_at` is null for an address that was never seen on the machine, such as one that the provider translates. Only an
+  address with a value there can become `missing`.
+- **Primary:** Fleet only chooses when a family and scope has no active primary. It takes the address used for outgoing traffic,
+  and otherwise not the provider's internal one. When the primary one goes missing, another active one gets the mark and keeps
+  it when the first comes back, because nothing records who chose it. An address that the owner adds gets it too.
+- A public address that another machine has is not added. The log of the caller says so. The other machine loses it when it
+  is looked at itself, or when it was not seen with it for more than 2 days. One that the owner typed there and that was never
+  seen has to be removed by hand.
+- `private` from `fleet-audit` is stored as `lan` for a machine whose `hosting` is `home`, and so is a typed one. Both kinds of
+  address use `src/server/machines/addressScope.ts` for that. The ranges are there for typed addresses and in
+  `classify_address` of `fleet-audit` for detected ones, which knows the interface.
+- `prefix` of an IPv6 address gives the range on the page. **It is the range of the network, not what belongs to the machine:**
+  DigitalOcean sets 64 there and gives a machine 16 addresses.
+
+`evidence` says why Fleet thinks that a private address has a certain use. The page shows it as a sentence, made by
+`describeAddressPlace` in `src/shared/addresses.ts`. From strong to weak:
+
+| Value | Means |
+|---|---|
+| `cloud_init_anchor`, `cloud_init_private` | The provider's data calls it that. See "What the provider says about addresses" in `docs/bootstrap.md` |
+| `shared_interface` | A public address is on the same interface |
+| `separate_interface` | A virtual machine, and no public address is on the interface |
+| null | Nothing is known. Always so for other scopes |
+
+Every sentence must stay true when the conclusion is wrong, so it names the interface and never hides an address. The owner's
+label takes its place.
+
+`reverse_names` has the names from reverse DNS. Null means that no lookup was answered yet, and an empty list that there is no
+name. A lookup without an answer changes nothing, so `reverse_looked_up_at` is always the moment of the names that are there.
+Only public addresses are ever looked up.
+
 ## Jobs
 
 `claimJob` takes the oldest queued job of a known type in a single statement, so two callers never get the same one. A
@@ -196,6 +290,29 @@ machine has at most one running job, because two would share its automatic undo 
 When the worker starts, it marks jobs still `running` as failed. This is correct only with **one worker**: a second one
 would fail the jobs of the first.
 
+| Column | Rule |
+|---|---|
+| `job.parameters` | `accessId`, the row of `ssh_access` that the job uses, for a setup or a login test the `fingerprint` that the owner confirmed, for a reading that found another host key `changedHostKey`, and `failureReason` of the last failure. Never a secret |
+| `job.status` | `cancelled` while a step is still `running` means that the worker has not let go yet. The machine stays taken |
+| `job_step.output` | Lines, only ever added to. Running a step again adds a line that says so. Secrets are hidden before it is saved |
+| `job_step.error` | The sentence for the owner, also for a `skipped` step |
+
+**There is no `interrupted` in the database.** It is a failed step whose `error` is `interruptedNote` (`claimJob.ts`), and pages
+show the job that way.
+
+## Logging in
+
+- `ssh_access` has one row for each address, port and user of a machine. `host_key` is the first host key
+  that was read, and later the one that the owner accepted with a setup. **A changed one does not replace it:** the status becomes
+  `host_key_changed`, and the new key waits in `changedHostKey` of the job that read it until a setup accepts it. A job uses
+  `host_key` only while it has the fingerprint in its `parameters`. `unreachable` means that the way worked before, or
+  that the roles have just opened it. Only rows with `fleet_key` that are `working`
+  or `unreachable` are used again. A new setup removes the other rows, because the
+  machine may have been installed again.
+- `fleet_key` has the public parts, one per type without `retired_at`. The worker compares them with the files at each start,
+  and the files win. The private parts are files: see `docs/security.md`.
+- Refused logins are counted from the events of type `login_refused`.
+
 ## Schedules
 
 `src/server/schedules/schedules.ts` reads and writes both tables. How to add a task, and when it runs, is under "A scheduled
@@ -203,7 +320,7 @@ task" in `docs/architecture.md`.
 
 | Column of `schedule` | Means |
 |---|---|
-| `task_key` | `fleet_backup` or `fleet_release_check`. Plain text without a list in the database. The worker ignores a name that it does not know |
+| `task_key` | `fleet_backup`, `fleet_release_check` or `specs_refresh`. Plain text without a list in the database. The worker ignores a name that it does not know |
 | `machine_id` | Null for the tasks of Fleet itself. The worker ignores rows with a machine |
 | `enabled` | False switches the task off |
 | `cron_expression`, `interval_seconds` | Exactly one is filled. The database refuses both or none |
@@ -225,6 +342,9 @@ the code.
 - **Never change a migration that is on the main branch.** Databases that have it will not run it again.
 - **One migration per branch, made last.** If another branch got its migration in first: rebase, take `drizzle/` from the
   main branch in full, run `pnpm db:generate` again. Do not merge `drizzle/meta/` by hand.
+- **Do not add a column and a new check to the same table in one migration.** Drizzle then copies the new column from the old
+  table, where it does not exist, and SQLite takes its quoted name for a text. That is why `machine_address.evidence` has no
+  check in the database.
 - Drizzle silently skips a migration dated before the newest applied one. Fleet stops with an error instead, and a
   test checks the order. Another test fails when the schema has changes without a migration.
 - Foreign keys are off while migrations run, because rebuilding a table would delete the rows that refer to it. They

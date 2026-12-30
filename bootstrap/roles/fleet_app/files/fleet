@@ -683,6 +683,33 @@ def change_version(state, version):
     remove_old_releases(state)
 
 
+def downgrade(state, version, backup):
+    """Installs an older release with the present data, or with a backup. Only root can ask for it, never the app."""
+    current_version = state["current"]["version"]
+    # The app knows only the actions it had in its first version. An older one would not read the report of another.
+    report = Report("go_back", version, current_version)
+    try:
+        # An empty name, such as from a variable that is not set, must not pass for "with the present data".
+        if backup is not None:
+            check_backup_name(backup)
+        release = fetch_release(read_json(SETTINGS_FILE), version, report)
+        switch(
+            state, release, report, "before-go-back", restored_backup=backup,
+            complete=lambda _: {"current": describe_installed(release, version, built=False), "previous": None},
+        )
+    except (Exception, KeyboardInterrupt) as error:
+        refuse(report, error)
+        if isinstance(error, FleetError) and report.values["result"] == "undone":
+            # "fleet restore" would not help: the newer version changes the tables of an old backup at its next start.
+            raise FleetError(
+                f"{report.values['message']} If Fleet {version} cannot read the database of {current_version}, choose a backup "
+                f"that Fleet {version} made: sudo fleet install {version} --allow-downgrade --backup <file>"
+            ) from error
+        raise
+    report.finish("succeeded", f"Fleet {version} is installed.")
+    remove_old_releases(state)
+
+
 def refuse(report, error):
     """Gives a change that ended early a result, unless its undo did."""
     if report.values["result"] is None:
@@ -710,12 +737,20 @@ def handle_request():
         change_version(state, version)
 
 
-def install(version):
-    """For install.sh. Never goes to an older version, so an old clone cannot undo an update made with the button."""
+def install(version, allow_downgrade=False, backup=None):
+    """For install.sh. Goes to an older version only when that was asked for, so it cannot undo an update by accident."""
     state = read_state()
     finish_interrupted_switch(state)
     current = state["current"]
-    if not current:
+    is_older = bool(current) and parse_version(version) < parse_version(current["version"])
+    is_downgrade = is_older and allow_downgrade
+    if backup is not None and is_older and not allow_downgrade:
+        raise FleetError(f"Fleet {version} is older than the installed {current['version']}. To install it anyway, add --allow-downgrade")
+    if backup is not None and not is_older:
+        raise FleetError("--backup is only for a downgrade. To keep the version, use: sudo fleet restore <file>")
+    if is_downgrade:
+        downgrade(state, version, backup)
+    elif not current:
         report = Report("update", version, None)
         try:
             install_first(state, fetch_release(read_json(SETTINGS_FILE), version, report), built=False)
@@ -779,13 +814,17 @@ def apply_settings(state):
     log("Started Fleet with its current settings" if has_changed else "Fleet runs already. Nothing changed")
 
 
-def restore(name):
+def check_backup_name(name):
     if not BACKUP_PATTERN.fullmatch(name):
         raise FleetError(f"Give the name of a file in {BACKUP_FOLDER}, without its folder")
     if name.startswith("damaged-"):
         raise FleetError(f"{name} is a copy of a damaged database, for a rescue by hand")
     if not os.path.lexists(f"{BACKUP_FOLDER}/{name}"):
         raise FleetError(f"There is no {name} in {BACKUP_FOLDER}")
+
+
+def restore(name):
+    check_backup_name(name)
     state = read_state()
     try:
         finish_interrupted_switch(state)
@@ -870,7 +909,10 @@ def main():
     commands.add_parser("backup", help="make a backup now")
     commands.add_parser("restore", help="go back to a backup").add_argument("name", help="file name of the backup")
     # Without a help text these are left out of the list. They are for the Ansible role and the systemd service.
-    commands.add_parser("install").add_argument("version")
+    install_command = commands.add_parser("install")
+    install_command.add_argument("version")
+    install_command.add_argument("--allow-downgrade", action="store_true", help="accept an older version than the installed one")
+    install_command.add_argument("--backup", metavar="FILE", help="with a downgrade: file name of the backup to start with")
     commands.add_parser("install-built").add_argument("release_file")
     commands.add_parser("handle-request")
     options = parser.parse_args()
@@ -893,7 +935,7 @@ def main():
             elif options.command == "install":
                 if not parse_version(options.version):
                     raise FleetError("Give a version such as 1.2.3")
-                install(options.version)
+                install(options.version, options.allow_downgrade, options.backup)
             elif options.command == "install-built":
                 install_built(options.release_file)
             else:

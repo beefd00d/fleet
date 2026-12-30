@@ -6,20 +6,22 @@ import {
   ProFormSelect,
   ProFormText,
 } from '@ant-design/pro-components';
-import { Alert, Button } from 'antd';
+import { Button, Form } from 'antd';
 import type { AddressRow } from '../../server/machines/readMachine';
 import {
   addressScopeLabels,
   connectionSchema,
   defaultSshPort,
+  fleetSshPort,
   loginSchema,
   type Connection,
+  type FleetKeyType,
   type Login,
   type MachineAccess,
 } from '../../shared';
 import { Command } from '../common/Command';
 import { schemaRule } from '../common/schemaRule';
-import { PublicKey } from './PublicKey';
+import { PublicKey, type PublicKeys } from './PublicKey';
 import { copyKeyCommand } from './setupCommands';
 
 /** `copied_key` is Fleet's key too. Only the way in which it gets to the machine is another one. */
@@ -27,18 +29,23 @@ type WayIn = 'password' | 'fleet_key' | 'copied_key';
 
 export interface ConnectionAnswers {
   connection: Connection;
-  /** Stays in the memory of this page until the setup starts. */
+  /** In the memory of this page only. Sent for the test of the login and for the setup. */
   login: Login;
-  host: string;
+  address: AddressRow;
 }
 
 interface FormValues extends Connection {
   way: WayIn;
+  keyType: FleetKeyType;
   password?: string;
   sudoPassword?: string;
 }
 
 const rootUsername = 'root';
+/** Fleet reaches no port 22 over the tailnet. See "Jobs" in `docs/architecture.md`. */
+const usualPortOf = (address: AddressRow | undefined) =>
+  address?.scope === 'tailnet' ? fleetSshPort : defaultSshPort;
+const usualPorts: readonly unknown[] = [defaultSshPort, fleetSshPort];
 const [passwordLoginSchema] = loginSchema.options;
 const passwordRule = schemaRule(
   passwordLoginSchema.shape.password,
@@ -55,7 +62,10 @@ const sudoPasswordRule = {
 
 interface ConnectionFormProps {
   addresses: AddressRow[];
-  access: MachineAccess;
+  /** Chosen on the screen before this one, for a machine that has just joined the tailnet. */
+  chosenAddressId: string | null;
+  ways: MachineAccess['ways'];
+  publicKeys: PublicKeys;
   isBusy: boolean;
   onDone: (answers: ConnectionAnswers) => Promise<void>;
   /** Opens the way in without SSH. */
@@ -63,39 +73,54 @@ interface ConnectionFormProps {
 }
 
 /** Asks how Fleet gets in the first time. Sends nothing by itself. */
-export function ConnectionForm({ addresses, access, isBusy, onDone, onNoSsh }: ConnectionFormProps) {
-  const [known] = access.ways.filter(({ host }) => addresses.some(({ address }) => address === host));
-  const hostOf = (addressId: string) => addresses.find(({ id }) => id === addressId)?.address;
+export function ConnectionForm(props: ConnectionFormProps) {
+  const { addresses, chosenAddressId, ways, publicKeys, isBusy, onDone, onNoSsh } = props;
+  const [form] = Form.useForm<FormValues>();
+  const chosenWay = Form.useWatch('way', form);
+  const findAddress = (addressId: string | undefined) => addresses.find(({ id }) => id === addressId);
+  const known = chosenAddressId
+    ? undefined
+    : ways.find(({ host }) => addresses.some(({ address }) => address === host));
+  const first =
+    findAddress(chosenAddressId ?? undefined) ??
+    addresses.find(({ address }) => address === known?.host) ??
+    addresses[0];
+  const knownMethod = known && triedStatuses.includes(known.status) ? known.method : 'password';
   return (
     <ProForm<FormValues>
+      form={form}
       name="connection"
       initialValues={{
-        way: known && triedStatuses.includes(known.status) ? known.method : 'password',
-        addressId: (addresses.find(({ address }) => address === known?.host) ?? addresses[0])?.id,
-        port: known?.port ?? defaultSshPort,
+        // The screen before this one has the command that adds the key.
+        way: chosenAddressId ? 'fleet_key' : knownMethod,
+        keyType: 'ed25519',
+        addressId: first?.id,
+        port: known?.port ?? usualPortOf(first),
         username: known?.username ?? rootUsername,
+      }}
+      onValuesChange={({ addressId }: Partial<FormValues>) => {
+        if (addressId && usualPorts.includes(form.getFieldValue('port'))) {
+          form.setFieldValue('port', usualPortOf(findAddress(addressId)));
+        }
       }}
       submitter={{
         render: () => (
-          <ProFormDependency name={['way']}>
-            {({ way }: Partial<FormValues>) => (
-              <Button type="primary" htmlType="submit" loading={isBusy} disabled={way !== 'password' && !access.publicKeys}>
-                {way === 'copied_key' ? "I've run it" : 'Continue'}
-              </Button>
-            )}
-          </ProFormDependency>
+          // Not `loading`: Ant Design never removes its icon when that ends within its animation, or while the form is hidden.
+          <Button type="primary" htmlType="submit" disabled={isBusy}>
+            {chosenWay === 'copied_key' ? "I've run it" : 'Continue'}
+          </Button>
         ),
       }}
-      onFinish={async ({ way, password, sudoPassword, ...connection }) => {
-        const host = hostOf(connection.addressId);
-        if (!host) return;
+      onFinish={async ({ way, keyType = 'ed25519', password, sudoPassword, ...connection }) => {
+        const address = findAddress(connection.addressId);
+        if (!address) return;
         // Root needs no sudo. A password typed before the user was changed must not be sent.
         const neededSudoPassword = (connection.username !== rootUsername && sudoPassword) || null;
         const login: Login =
           way === 'password'
             ? { method: 'password', password: password ?? '', sudoPassword: neededSudoPassword }
-            : { method: 'fleet_key', sudoPassword: neededSudoPassword };
-        await onDone({ connection, login, host });
+            : { method: 'fleet_key', keyType, sudoPassword: neededSudoPassword };
+        await onDone({ connection, login, address });
       }}
     >
       <ProFormSelect
@@ -111,7 +136,7 @@ export function ConnectionForm({ addresses, access, isBusy, onDone, onNoSsh }: C
       <ProFormDigit
         name="port"
         label="SSH port"
-        extra="22, unless the provider says something else."
+        extra={`${defaultSshPort}, unless the provider says something else. Over Tailscale ${fleetSshPort}, because Fleet cannot use ${defaultSshPort} there.`}
         fieldProps={{ precision: 0, controls: false }}
         rules={[schemaRule(connectionSchema.shape.port, 'Enter a port from 1 to 65535')]}
       />
@@ -135,23 +160,24 @@ export function ConnectionForm({ addresses, access, isBusy, onDone, onNoSsh }: C
       <ProFormDependency name={['way', 'username', 'addressId', 'port']}>
         {({ way, username, addressId, port }: Partial<FormValues>) => {
           const connection = connectionSchema.safeParse({ addressId, port, username });
-          const host = connection.success ? hostOf(connection.data.addressId) : undefined;
+          const host = connection.success ? findAddress(connection.data.addressId)?.address : undefined;
           return (
             <>
               {way === 'password' && (
                 <ProFormText.Password
                   name="password"
                   label="Password"
-                  extra="Stays in this page until you start the setup. Fleet erases it when the setup ends."
+                  extra="Sent after you have seen the fingerprint, to test the login and for the setup. Fleet erases it after each."
                   fieldProps={{ autoComplete: 'new-password' }}
                   rules={[passwordRule]}
                 />
               )}
-              {way !== 'password' && !access.publicKeys && (
-                <Alert className="mb-6" type="warning" showIcon title="Fleet has not made its key yet. Try again soon." />
+              {way !== 'password' && (
+                <Form.Item name="keyType" noStyle>
+                  <PublicKey keys={publicKeys} />
+                </Form.Item>
               )}
-              {way !== 'password' && access.publicKeys && <PublicKey keys={access.publicKeys} />}
-              {way === 'copied_key' && access.publicKeys && (
+              {way === 'copied_key' && (
                 <>
                   <p className="mb-2">
                     Download the key, then run this once in the folder where you saved it. Fleet never sees your own key.
@@ -170,7 +196,7 @@ export function ConnectionForm({ addresses, access, isBusy, onDone, onNoSsh }: C
                   extra={
                     way === 'password'
                       ? 'Only when it is not the same as the password above.'
-                      : 'Only when sudo asks for one. Fleet erases it when the setup ends.'
+                      : 'Only when sudo asks for one. Fleet erases it after the test and after the setup.'
                   }
                   fieldProps={{ autoComplete: 'new-password' }}
                   rules={[sudoPasswordRule]}

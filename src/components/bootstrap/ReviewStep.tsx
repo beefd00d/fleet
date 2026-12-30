@@ -1,49 +1,39 @@
-import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { useSuspenseQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { Alert, App, Button, Descriptions, Space, Tag } from 'antd';
+import { Alert, Button, Descriptions, Space, Tag } from 'antd';
 import { useState } from 'react';
 import { rolesQuery } from '../../functions/catalog';
-import { machineAccessQuery, startSetup } from '../../functions/jobs';
+import { startSetup } from '../../functions/jobs';
 import type { MachinePage } from '../../server/machines/readMachine';
-import { refusedLoginMinutes, refusedLoginsBeforeWarning, type SetupPlan } from '../../shared';
-import { useChange } from '../common/useChange';
+import type { SetupPlan } from '../../shared';
 import type { ConnectionAnswers } from './ConnectionForm';
+import { useLoginStart } from './useLoginStart';
 
-const usualRefusalsBeforeBan = 5;
+const serverWarning =
+  'The setup changes the firewall, SSH, the packages and Docker, and restarts the machine. Whatever runs there now can stop working.';
 
 interface ReviewStepProps {
   machine: MachinePage;
   plan: SetupPlan;
   answers: ConnectionAnswers;
-  loginText: string;
   fingerprint: string;
   onBack: () => void;
 }
 
-/** Everything that will happen, before anything does. Only the button here sends a login to Fleet. */
-export function ReviewStep({ machine, plan, answers, loginText, fingerprint, onBack }: ReviewStepProps) {
+/** Everything that will happen, before anything on the machine changes. */
+export function ReviewStep({ machine, plan, answers, fingerprint, onBack }: ReviewStepProps) {
   const [isStarting, setIsStarting] = useState(false);
   const { data: roles } = useSuspenseQuery(rolesQuery());
-  const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const change = useChange();
-  const confirmTryAnyway = useConfirmTryAnyway();
-  const { connection, login, host } = answers;
+  const startLogin = useLoginStart();
+  const { connection, login, address } = answers;
+  const loginText = login.method === 'password' ? 'with the password you entered' : "with Fleet's key";
 
   const start = async () => {
     setIsStarting(true);
     try {
-      // Asked now, because another page or job may have been refused in the meantime.
-      const access = await queryClient
-        .query({ ...machineAccessQuery(machine.id), staleTime: 0 })
-        .catch(() => null);
-      const refusedLogins = access?.refusedLogins ?? 0;
-      const isWarned = refusedLogins >= refusedLoginsBeforeWarning;
-      if (isWarned && !(await confirmTryAnyway(refusedLogins))) return;
-      const result = await change(
-        () => startSetup({ data: { machineId: machine.id, connection, fingerprint, login, tryAnyway: isWarned } }),
-        'The setup has started',
-      );
+      const data = { machineId: machine.id, connection, fingerprint, login };
+      const result = await startLogin(startSetup, data, 'The setup is in the queue');
       if (result) await navigate({ to: '/jobs/$jobId', params: { jobId: result.jobId } });
     } finally {
       setIsStarting(false);
@@ -52,6 +42,12 @@ export function ReviewStep({ machine, plan, answers, loginText, fingerprint, onB
 
   return (
     <>
+      <Alert
+        className="mb-6"
+        type="success"
+        showIcon
+        title="The login works, and Fleet can set up this machine"
+      />
       <Descriptions
         size="small"
         column={1}
@@ -61,7 +57,7 @@ export function ReviewStep({ machine, plan, answers, loginText, fingerprint, onB
           { key: 'machine', label: 'Machine', children: `${machine.name ?? ''} (${machine.identifier ?? '-'})` },
           { key: 'role', label: 'Role', children: roles.find(({ id }) => id === machine.primaryRoleId)?.name ?? '-' },
           { key: 'location', label: 'Location', children: machine.city ?? '-' },
-          { key: 'address', label: 'Connects to', children: `${host}, port ${connection.port}` },
+          { key: 'address', label: 'Connects to', children: `${address.address}, port ${connection.port}` },
           { key: 'login', label: 'Logs in as', children: `${connection.username}, ${loginText}` },
           {
             key: 'fingerprint',
@@ -75,7 +71,7 @@ export function ReviewStep({ machine, plan, answers, loginText, fingerprint, onB
         type="warning"
         showIcon
         title="Only for a new machine, or one that was wiped"
-        description="The setup changes the firewall, SSH, the packages and Docker, and restarts the machine. Whatever runs there now can stop working."
+        description={plan.warning ?? serverWarning}
       />
       <h3 className="mt-0 mb-2 text-base font-semibold">What Fleet will do</h3>
       <ol className="m-0 mb-6 flex list-none flex-col gap-3 p-0" aria-label="Steps">
@@ -102,28 +98,12 @@ export function ReviewStep({ machine, plan, answers, loginText, fingerprint, onB
       </p>
       <Space wrap>
         <Button disabled={isStarting} onClick={onBack}>
-          Back
+          Change the connection
         </Button>
-        <Button type="primary" loading={isStarting} onClick={() => void start()}>
+        <Button type="primary" disabled={isStarting} onClick={() => void start()}>
           Set up {machine.name}
         </Button>
       </Space>
     </>
   );
-}
-
-/** Too many refused logins can get Fleet's address banned, and the machine then looks dead. */
-function useConfirmTryAnyway() {
-  const { modal } = App.useApp();
-  return (refusedLogins: number): Promise<boolean> =>
-    new Promise((resolve) => {
-      modal.confirm({
-        title: `The machine refused ${refusedLogins} logins in the last ${refusedLoginMinutes} minutes`,
-        content: `Another refused login could get Fleet's address banned. Many servers ban after ${usualRefusalsBeforeBan}. Check the user and the password or key first.`,
-        okText: 'Try anyway',
-        cancelText: 'Cancel',
-        onOk: () => resolve(true),
-        onCancel: () => resolve(false),
-      });
-    });
 }
