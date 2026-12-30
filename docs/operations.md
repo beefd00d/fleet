@@ -439,7 +439,7 @@ sudo fleet-restore-ssh
 ```
 
 It needs no network and no free disk space. SSH answers on the public address again, on 22 and 5822, with your key. The firewall is as it was
-before the first lockdown, so UFW rules added since then are gone. When it says that the saved settings are damaged, SSH is open and everything else is as it was. Repair Tailscale, run `install.sh` again for that machine, because newer rules of Fleet
+before the first lockdown, so UFW rules added since then are gone. When it says that the saved settings are damaged, SSH is open and everything else is as it was. When it says "remove it" and shows a rule, SSH is open until the next restart only: remove that rule, and the machine finishes by itself. Repair Tailscale, run `install.sh` again for that machine, because newer rules of Fleet
 are gone too, and then run `--lockdown` again.
 Fleet notices it by itself within a day, over IPv4. **Check it now** and then **Close public SSH** closes it again.
 

@@ -73,14 +73,20 @@ table=filter
 # The older variant gives up when another program has its lock, and then does nothing.
 [ ! -e /run/fake/locked-iptables ] || [ -n "${XTABLES_LOCKFILE:-}" ] || exit 4
 if [ "$1" = -t ]; then table=$2; shift 2; fi
-action=$1 rules=/run/fake/iptables/${0##*/}-$table-$2
-shift 2
+action=$1 chain=${2:-} rules=/run/fake/iptables/${0##*/}-$table-${2:-}
+shift; [ $# -eq 0 ] || shift
 case $action in
   -I) echo "-A ${rules##*-} $*" | cat - "$rules" 2>/dev/null > "$rules.new"; mv "$rules.new" "$rules" ;;
   -C) grep -qxFe "-A ${rules##*-} $*" "$rules" 2>/dev/null ;;
   -D) number=$(grep -nxFe "-A ${rules##*-} $*" "$rules" 2>/dev/null | head -n 1 | cut -d: -f1)
     [ -n "$number" ] && sed -i "${number}d" "$rules" ;;
-  -S) cat "$rules" 2>/dev/null ;;
+  -S) if [ -n "$chain" ]; then cat "$rules" 2>/dev/null; exit; fi
+    if [ "$table" != filter ]; then echo "-P PREROUTING ACCEPT"; cat "${rules}PREROUTING" 2>/dev/null; exit 0; fi
+    if [ -e /run/fake/loaded ]; then echo "-P INPUT DROP"; else echo "-P INPUT ACCEPT"; fi
+    cat "${rules}INPUT" 2>/dev/null
+    family=ufw; [ "${0##*/}" = iptables ] || family=ufw6
+    echo "-A INPUT -j $family-before-input"
+    cat /run/fake/loaded-before /run/fake/loaded 2>/dev/null | sed "s/ufw-/$family-/g" ;;
   *) exit 1 ;;
 esac
 FAKE
@@ -92,8 +98,9 @@ cat > /usr/local/sbin/ufw-init <<'FAKE'
 echo "ufw-init $*" >> /run/fake/log
 [ ! -e /run/fake/hung-ufw ] || exec sleep 1000
 [ ! -e /run/fake/broken-ufw ] || exit 1
-rm -f /run/fake/iptables/*-filter-INPUT /run/fake/loaded
-[ "$1" != start ] || ! grep -qx ENABLED=yes /etc/ufw/ufw.conf || cp /etc/ufw/user.rules /run/fake/loaded
+[ -e /run/fake/keep-direct-rules ] || rm -f /run/fake/iptables/*-filter-INPUT
+rm -f /run/fake/loaded /run/fake/loaded-before
+[ "$1" != start ] || ! grep -qx ENABLED=yes /etc/ufw/ufw.conf || { cp /etc/ufw/user.rules /run/fake/loaded; cp /etc/ufw/before.rules /run/fake/loaded-before; }
 FAKE
 
 cat > /usr/local/sbin/sync <<'FAKE'
@@ -110,8 +117,14 @@ cat > /usr/local/sbin/ufw <<'FAKE'
 #!/bin/bash
 echo "ufw $*" >> /run/fake/log
 [ ! -e /run/fake/hung-ufw ] || exec sleep 1000
-{ cat /etc/ufw/user.rules; echo "$2"; } > /run/fake/rules
-cat /run/fake/rules > /etc/ufw/user.rules && cp /etc/ufw/user.rules /run/fake/loaded
+rule="-A ufw-user-input -p tcp -m tcp --dport ${2%/tcp} -j ACCEPT"
+case $1 in
+  allow) { cat /etc/ufw/user.rules; echo "$rule"; } ;;
+  prepend) rule="-A ufw-user-input -p tcp -m tcp --dport ${3%/tcp} -j ACCEPT"; { echo "$rule"; cat /etc/ufw/user.rules; } ;;
+  delete) grep -vxFe "-A ufw-user-input -p tcp -m tcp --dport ${3%/tcp} -j ACCEPT" /etc/ufw/user.rules ;;
+esac > /run/fake/rules
+for file in user user6; do sed "s/ufw6*-/$([ $file = user ] && echo ufw || echo ufw6)-/" /run/fake/rules > /etc/ufw/$file.rules || exit 1; done
+cp /etc/ufw/user.rules /run/fake/loaded
 FAKE
 # The two clocks of the machine and the name of its start, in files of their own.
 cat > /usr/local/sbin/date <<'FAKE'
@@ -132,8 +145,12 @@ echo 'Include /etc/ssh/sshd_config.d/*.conf' > /etc/ssh/sshd_config
 printf 'Port 22\nPort 5822\n' > /etc/ssh/sshd_config.d/00-fleet.conf
 echo 'ListenStream=22' > /etc/systemd/system/ssh.socket.d/listen.conf
 echo ENABLED=yes > /etc/ufw/ufw.conf
-printf '22/tcp\n5822/tcp\n' > /etc/ufw/user.rules
+for port in 22 5822; do echo "-A ufw-user-input -p tcp -m tcp --dport $port -j ACCEPT"; done > /etc/ufw/user.rules
+sed 's/ufw-/ufw6-/' /etc/ufw/user.rules > /etc/ufw/user6.rules
+echo "-A ufw6-before-input -j ufw6-user-input" > /etc/ufw/before6.rules
+touch /etc/ufw/after6.rules
 for name in before.rules after.rules; do echo ':DOCKER-USER - [0:0]' > "/etc/ufw/$name"; done
+echo "-A ufw-before-input -j ufw-user-input" >> /etc/ufw/before.rules
 echo IPV6=yes > /etc/default/ufw
 printf 'MINUTES=5\nSSH_PORTS=22,5822\n' > /etc/default/fleet-rollback
 systemctl enable ssh.service
@@ -221,8 +238,11 @@ is_let_in() {
       grep -qx "$1/tcp" /etc/pve/firewall/cluster.fw
     return
   fi
-  [ -e /run/fake/loaded ] || return 0
-  grep -qx "$1/tcp" /run/fake/loaded || is_opened "$1"
+  ! is_opened "$1" || return 0
+  # The first rule for the port decides.
+  local rule
+  rule=$(cat /run/fake/iptables/iptables-filter-INPUT /run/fake/loaded-before /run/fake/loaded 2>/dev/null | grep -E -m 1 -- "--dports? ([0-9]+,)*$1[, ]")
+  if [ -n "$rule" ]; then [[ $rule == *"-j ACCEPT" ]]; else [ ! -e /run/fake/loaded ]; fi
 }
 is_opened() {
   local program
