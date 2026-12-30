@@ -1,3 +1,11 @@
 # {{ ansible_managed }}
 preserve_hostname: true
 manage_etc_hosts: false
+{% if base_cloud_init_modules %}
+# What the provider sends wins over the line above. So this is the list of /etc/cloud/cloud.cfg without the module that
+# writes /etc/hosts.
+cloud_init_modules:
+{% for module in base_cloud_init_modules | map('to_json') if 'update_etc_hosts' not in module | replace('-', '_') %}
+  - {{ module }}
+{% endfor %}
+{% endif %}
