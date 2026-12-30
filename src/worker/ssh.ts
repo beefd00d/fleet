@@ -181,6 +181,8 @@ export async function runOnMachine(
 export const commandEnvironment = ({ directory }: Pick<JobContext, 'directory'>): Record<string, string> => ({
   PATH: process.env.PATH ?? '',
   HOME: directory,
+  // Ansible leaves folders behind when it is stopped.
+  TMPDIR: directory,
   LC_ALL: 'C.UTF-8',
 });
 
