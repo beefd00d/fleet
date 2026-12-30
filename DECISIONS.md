@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.31.0 |
+| Version | 0.32.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:50 CST |
+| Last modified | 2026-12-30 03:13 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -138,4 +138,10 @@ Choices made where the spec left room, with the reason. Newest last.
 | 126 | Disks have a tab of their own on the machine page: one entry per disk with its partitions, and one per RAID array, ZFS pool, Btrfs filesystem over several disks and LVM volume group. Owner, 2026-12-30. The details are kept in the existing `system_details` sections, with no migration. The state of an array is only stated; health, SMART and alerts stay in Phase 3a | A mirror must not look like two unrelated disks |
 | 127 | Events about disks have one line per disk and never a serial number. Disks are matched by serial number first | Device names such as `sda` can swap at a restart, and a serial number identifies hardware |
 | 128 | The state of an integration is a tag in the title bar of its card, with the time of the last test. No banner says that it works. Owner, 2026-12-30 | The banner repeated the tag |
-
+| 129 | The Tailscale client is entered in Settings > Integrations and kept in a sealed file. An entered client wins over the installer's. Missing "Devices: Read" is only a note. Owner, 2026-12-30 | The owner should not need the installer's settings file for it |
+| 130 | A join key is made in `web`, shown once, and never stored or logged | It is a secret with a short life |
+| 131 | Fleet never logs in on port 22 over the tailnet. It refuses at once and names 5822 | The central machine blocks that port for containers on purpose, and the try would hang |
+| 132 | The Serve ports are shared settings in `group_vars/all.yml`, and one list of taken ports holds for every machine: 22, 80, 443, 2377, 3000, 7946, 8700 and the Serve ports | The installer and the port check need them too, and one list is simpler than one per kind of machine |
+| 133 | A changed Serve port closes the old one. `--fleet-ssh-port` does not change a machine that is set up: it warns and names the file. `--lockdown <name>` prefers a public address when the machine is also remembered by a tailnet one | Settings on the machine are the truth, and the look from outside must not be skipped |
+| 134 | The first login user is turned off with lock, expiry and the shell `nologin` together | Without the shell, Tailscale SSH still gave a shell (proven on a droplet) |
+| 135 | The owner's Proxmox server was set up by hand with the node roles of `p2-proxmox` at `77034d0`, before the app can do it, and serves as a host for test machines. Owner, 2026-12-30. It is to be reinstalled when the build is done | The owner wanted its capacity used at once |
