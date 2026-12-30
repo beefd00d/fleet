@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.28.0 |
+| Version | 0.29.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:09 CST |
+| Last modified | 2026-12-30 02:11 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -133,3 +133,4 @@ Choices made where the spec left room, with the reason. Newest last.
 | 121 | The job page asks for new output every second instead of a stream from the server. Differs from the spec | Simpler, and it survives a proxy and a reconnect |
 | 122 | Up to three jobs run at once, one per machine. Replaces 66. After two refused logins in 30 minutes the owner must choose "Try anyway" | Several machines can be set up together. A third refused login can get Fleet banned by the machine |
 | 123 | The setup screen is the wizard at the machine's setup page (connection, fingerprint, review). The drawer the job engine first had is removed | One way to start a setup |
+| 124 | Setting up a Proxmox node is the priority of Phase 2, and it also switches the node to the no-subscription repository (no upgrade, no reboot), installs the owner's and Fleet's SSH keys, turns off password logins after a key login is proven, and closes the management ports to the internet with Proxmox's own firewall, with the automatic undo. Owner, 2026-12-30. Wider than the spec's "must not alter the Proxmox firewall" with its one exception | The owner wants to add his own Proxmox server with Fleet. Port 22, root login by key and everything cluster SSH needs stay as they are |
