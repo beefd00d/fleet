@@ -636,7 +636,7 @@ class Room(unittest.TestCase):
             fleet, SHARED_FOLDER=folder.name, UPDATER_FOLDER=folder.name, IMAGE_FOLDER=folder.name, DATABASE_FILES=(f"{folder.name}/database",),
             RESERVE_FILE=f"{folder.name}/reserve", RELEASED_FILE=f"{folder.name}/released",
             REPORT_FILE=f"{folder.name}/report", UNSAVED_REPORT_FILE=f"{folder.name}/unsaved",
-            RESERVE_BYTES=8192, RESERVE_STEP_BYTES=4096, count_image_bytes=lambda: 500 * fleet.MEGABYTE,
+            RESERVE_BYTES=8192, RELEASE_BYTES=4096, RESERVE_STEP_BYTES=4096, count_image_bytes=lambda: 500 * fleet.MEGABYTE,
         )
         patches.start()
         self.addCleanup(patches.stop)
@@ -668,7 +668,10 @@ class Room(unittest.TestCase):
         self.assertTrue(os.path.exists(fleet.RESERVE_FILE))
         with mock.patch.object(fleet.os, "posix_fallocate", side_effect=disk_full()):
             fleet.release_reserve()
-        self.assertFalse(os.path.exists(fleet.RESERVE_FILE))
+            self.assertEqual(os.stat(fleet.RESERVE_FILE).st_size, 4096)
+            fleet.release_reserve()
+            self.assertEqual(os.stat(fleet.RESERVE_FILE).st_size, 0)
+            fleet.release_reserve()
         self.assertFalse(fleet.keep_reserve(), "taken back while the other containers still start")
         os.utime(fleet.RELEASED_FILE, (0, 0))
         self.assertTrue(fleet.keep_reserve())

@@ -71,7 +71,9 @@ LEFTOVER_ATTEMPTS = 30
 GO_BACK_DAYS = 7
 MEGABYTE = 1_000_000
 # What Docker needs to stop and start the containers of the machine, many times over.
-RESERVE_BYTES = 64 * MEGABYTE
+RELEASE_BYTES = 64 * MEGABYTE
+# Enough for several starts, because the other containers of the machine use up what is given away.
+RESERVE_BYTES = 4 * RELEASE_BYTES
 RESERVE_STEP_BYTES = 4 * MEGABYTE
 # The reserve grows only when it leaves the app this much. Otherwise it would take what the owner just freed. With much
 # more, it could not take back what it gave away at a start, and Docker would have nothing at the next one.
@@ -260,7 +262,7 @@ def check_room(database_copies, with_images=False):
 
 
 def release_reserve():
-    """Gives Docker and this program the space that was kept for them, when there is no other.
+    """Gives Docker and this program a part of the space that was kept for them, when there is no other.
 
     Without any space, Docker forgets its containers when it starts, and cannot start one.
     """
@@ -268,12 +270,12 @@ def release_reserve():
     probe = f"{RESERVE_FILE}.probe"
     try:
         with open(probe, "wb") as file:
-            os.posix_fallocate(file.fileno(), 0, RESERVE_BYTES)
+            os.posix_fallocate(file.fileno(), 0, RELEASE_BYTES)
     except OSError as error:
         if not is_disk_full(error):
             raise
         with contextlib.suppress(FileNotFoundError):
-            os.unlink(RESERVE_FILE)
+            os.truncate(RESERVE_FILE, max(0, os.stat(RESERVE_FILE).st_size - RELEASE_BYTES))
             write_file(RELEASED_FILE, "", 0o600)
             log("The disk is full. Used the space that was kept for Docker")
     finally:

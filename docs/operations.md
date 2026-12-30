@@ -175,6 +175,8 @@ find what is large: `sudo du -xh --max-depth=2 / | sort -h | tail`. Often it is 
 
 What does not work:
 
+- **Many restarts of the machine on a full disk.** Each can use up 64 of the 256 MB that are kept for it. After about four,
+  Docker does not start until there is space.
 - **A program that writes without a pause** takes the space that Fleet needs to start its containers. If that happens in the
   middle of an update, or before the machine starts, Fleet can stay stopped until there is space. The updater tries again
   every 30 seconds.

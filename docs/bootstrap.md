@@ -588,7 +588,7 @@ installation and an update with the button use the same code and the same checks
 | `/opt/fleet/settings.env` | Owner login, timezone, address of the list of releases, and what the first-run setup starts with | The role |
 | `/opt/fleet/compose.yaml`, `.env`, `releases/` | What runs now, from the signed release | The updater |
 | `/var/lib/fleet/updater/state.json` | Installed version, the one from before, and a change that is not finished | The updater |
-| `/var/lib/fleet/updater/reserve` | 64 MB that are kept for a full disk | The updater |
+| `/var/lib/fleet/updater/reserve` | 256 MB that are kept for a full disk | The updater |
 
 Folders in `/var/lib/fleet/app`, which only root can open, and what the containers see:
 
@@ -622,7 +622,8 @@ What the owner sees is in `docs/operations.md`. This is why the updater does wha
 - **Room is checked before Fleet is stopped** (`check_room`): 200 MB, three times the database, and for a download the
   size of the installed images. The numbers are constants at the top of `files/fleet`.
 - **Docker needs space to start and stop a container.** Without any, it forgets its containers when it starts, and none
-  runs. So the updater keeps a file of 64 MB, and deletes it when the disk is full: before Docker starts, and before an undo.
+  runs. So the updater keeps a file of 256 MB, and when the disk is full takes 64 MB from it: before Docker starts, and before an undo.
+  Other containers can use that up within seconds, so the rest is for the next starts.
   It makes the file again as far as that leaves 20 MB for the app.
 - **Only root can use what the file frees,** when root filled the disk. Fleet's own user cannot, so the app does not count on it.
 - **Docker's list of containers can be wrong after a full disk.** It could not save that a container stopped, still lists it
