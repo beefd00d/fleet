@@ -96,7 +96,13 @@
 
     - name: Stop
       ansible.builtin.fail:
-        msg: "{{ ansible_failed_result.msg | default('The SSH settings are not valid') }}"
+        msg: >-
+          {{ sshd_failures | map(attribute='stderr', default='') | select | first
+          | default(sshd_failures | map(attribute='msg', default='') | select | first)
+          | default('The SSH settings are not valid') }}
+      vars:
+        # The result of a loop says only that one or more items failed. The cause is in the item.
+        sshd_failures: "{{ ansible_failed_result.results | default([ansible_failed_result]) | select('failed') | list }}"
 
 # The file is unchanged but not loaded when an earlier run was killed between writing and loading it.
 - name: See which ports SSH listens on before the change
