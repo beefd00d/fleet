@@ -112,8 +112,6 @@ test('edits a choice, a switch and lists', async ({ page, startOwnFleet }) => {
   await page.getByTitle('Dedicated server').click();
   await expect(kind.getByRole('combobox')).toHaveAttribute('aria-expanded', 'false');
   await page.keyboard.press('Enter');
-  await expect(questionOn(page).getByText('VPS → Dedicated server')).toBeVisible();
-  await questionOn(page).getByRole('button', { name: 'Save' }).click();
   await expect(kind).toBeHidden();
   await expect(detail(page, 'Kind')).toContainText('Dedicated server');
 
@@ -194,21 +192,12 @@ test('confirms a change of the costs, and one that changes a second field', asyn
   const price = await edit(page, 'Price per term');
   await price.getByLabel('Price per term').fill('$1,200');
   await page.keyboard.press('Enter');
-  await expect(questionOn(page).getByText('$24.00 → $1,200.00')).toBeVisible();
-  await takeScreenshot(page, 'machine-confirm');
-  await questionOn(page).getByRole('button', { name: 'Cancel' }).click();
-  await expect(questionOn(page)).toBeHidden();
-  await expect(price).toBeVisible();
-  await price.getByRole('button', { name: 'Save' }).click();
-  await questionOn(page).getByRole('button', { name: 'Save' }).click();
   await expect(price).toBeHidden();
   await expect(detail(page, 'Per month')).toContainText('$100.00');
 
   const renewal = await edit(page, 'Renewal date');
   await renewal.getByLabel('Renewal date').fill('2027-03-01');
   await page.keyboard.press('Enter');
-  await expect(questionOn(page).getByText('empty → 2027-03-01')).toBeVisible();
-  await questionOn(page).getByRole('button', { name: 'Save' }).click();
   await expect(detail(page, 'Renewal date')).toContainText('2027-03-01');
 
   const resetDay = await edit(page, 'Traffic starts again on day');
@@ -230,6 +219,11 @@ test('confirms a change of the costs, and one that changes a second field', asyn
   await page.keyboard.press('Space');
   await page.keyboard.press('Enter');
   await expect(questionOn(page).getByRole('definition')).toHaveText(['no → yes', '20 TB a month → empty']);
+  await takeScreenshot(page, 'machine-confirm');
+  await questionOn(page).getByRole('button', { name: 'Cancel' }).click();
+  await expect(questionOn(page)).toBeHidden();
+  await expect(unmetered).toBeVisible();
+  await unmetered.getByRole('button', { name: 'Save' }).click();
   await questionOn(page).getByRole('button', { name: 'Save' }).click();
   await expect(unmetered).toBeHidden();
   await expect(detail(page, 'Traffic allowance')).toContainText('No limit');
@@ -253,8 +247,6 @@ test('empties fields', async ({ page, startOwnFleet }) => {
   const term = await edit(page, 'Term');
   await term.getByLabel('Term').fill('');
   await page.keyboard.press('Enter');
-  await expect(questionOn(page).getByText('12 months → empty')).toBeVisible();
-  await questionOn(page).getByRole('button', { name: 'Save' }).click();
   await expect(term).toBeHidden();
   await expect(detail(page, 'Term')).toContainText('Unknown');
 });

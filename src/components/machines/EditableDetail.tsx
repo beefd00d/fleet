@@ -17,7 +17,6 @@ import { useChange, useConfirmChanges } from '../common/useChange';
 import { DetailInput } from './DetailInput';
 
 /** What Fleet does with a machine depends on its kind, and the totals of all costs on the others. */
-const confirmedFields: readonly DetailField[] = ['kind', 'priceCents', 'termMonths', 'renewalDate'];
 
 interface EditableDetailProps {
   machine: MachinePage;
@@ -102,7 +101,8 @@ function DetailEditor({ machine, field, onClose }: DetailEditorProps) {
       close();
       return;
     }
-    const needsConfirmation = confirmedFields.includes(field) || differences.length > 1;
+    // A question only when the save also changes a field that the owner did not touch.
+    const needsConfirmation = differences.length > 1;
     if (needsConfirmation && !(await confirmChanges('Save this change?', differences))) return;
     const data = { machineId: machine.id, seenUpdatedAt: current.seenUpdatedAt, changes };
     if (await change(() => saveMachine({ data }), 'Saved', showRefusal)) close();

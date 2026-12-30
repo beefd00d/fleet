@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.17.0 |
+| Version | 0.17.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:14 CST |
+| Last modified | 2026-12-30 03:35 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -376,7 +376,7 @@ identifier. Empty fields are shown as `-` or `Unknown`, because without a place 
 |---|---|
 | Keys | Enter saves and Escape cancels. An open list takes them first: Enter picks the highlighted entry, and Escape closes the list. In a long text Enter starts a new line and Ctrl+Enter saves. Then the pencil has the focus again |
 | A value that is refused | The message of the schema, or of the server, is at the field. What was typed stays |
-| Confirmed first | `kind`, `priceCents`, `termMonths` and `renewalDate` (`confirmedFields`), and every change that also changes a second field. Today that is `trafficUnmetered`, which empties the allowance |
+| Confirmed first | Only a change that also changes a second field, which the owner did not touch. Today that is `trafficUnmetered`, which empties the allowance. A single field saves at once |
 | Changed elsewhere | The server refuses. The field shows the value that is there now, keeps what was typed, and a second save replaces it. When only another field was changed, it says that. When the page was refreshed in the meantime and this field is still the same, it is no conflict |
 | Several at once | Each field is on its own. Saving one leaves what was typed in the others |
 
@@ -446,7 +446,7 @@ error goes to the log and the browser gets a general message, so return what the
 3. Add its name and format to `descriptions`. Their order is the order in the question and in the event.
 4. Add it to `readDetails`. `updateMachine`, `saveMachine`, the sign-in and the event need no change.
 5. Add an input to `DetailInput.tsx`. `pnpm typecheck` fails without it. A value that the input holds in another way is
-   converted there, as the price is. If it needs a question first, add it to `confirmedFields` in `EditableDetail.tsx`.
+   converted there, as the price is.
 6. Show it in `MachineOverview.tsx` with `editable(machine, '<field>', <value as shown>)`, also when it is empty.
    **Nothing fails without it,** but the owner then cannot reach the field. `AddMachine` asks only
    for what a new machine needs and has a schema of its own. For the dashboard, add it to the `select` in
