@@ -111,7 +111,7 @@ export const machine = sqliteTable(
     ),
     check(
       'machine_assigned_complete',
-      sql`${table.lifecycle} = 'unassigned' or (${table.name} is not null and ${table.primaryRoleId} is not null and ${table.locationId} is not null)`,
+      sql`${table.lifecycle} = 'unassigned' or (${table.name} is not null and ${table.locationId} is not null and (${table.primaryRoleId} is not null or ${table.kind} = 'network_device'))`,
     ),
     check('machine_central_not_retired', sql`not (${table.isCentral} = 1 and ${table.lifecycle} = 'retired')`),
     check('machine_home_gateway_at_home', sql`${table.isHomeGateway} = 0 or ${table.hosting} = 'home'`),

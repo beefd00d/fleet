@@ -1,7 +1,11 @@
 import { createServerFn } from '@tanstack/react-start';
 import { getDatabase } from '../server/database';
 import { locationDatabaseFileIn } from '../server/integrations/dbIpCityLite';
-import { listLocations as readLocations, saveLocation as storeLocation } from '../server/locations/locations';
+import {
+  findHomeLocation,
+  listLocations as readLocations,
+  saveLocation as storeLocation,
+} from '../server/locations/locations';
 import { suggestLocation } from '../server/locations/suggestLocation';
 import { getWebSettings } from '../server/settings';
 import {
@@ -25,6 +29,11 @@ export const suggestLocationForAddress = createServerFn({ method: 'GET' })
 export const listLocations = createServerFn({ method: 'GET' })
   .validator(noInputSchema)
   .handler(() => locationSchema.array().parse(readLocations(getDatabase())));
+
+/** The place of the machine at home that was added last, or null. */
+export const fetchHomeLocation = createServerFn({ method: 'GET' })
+  .validator(noInputSchema)
+  .handler(() => locationSchema.nullable().parse(findHomeLocation(getDatabase())));
 
 export const saveLocation = createServerFn({ method: 'POST' })
   .validator(saveLocationSchema)

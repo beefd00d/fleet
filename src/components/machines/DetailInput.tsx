@@ -6,7 +6,7 @@ import type { MachinePage } from '../../server/machines/readMachine';
 import {
   centralRoleCode,
   isHostRole,
-  kindsToAdd,
+  listKinds,
   trafficCountingLabels,
   trafficCountingMethods,
   type DetailField,
@@ -21,15 +21,17 @@ const listPlacement = 'topLeft';
 
 interface DetailInputProps {
   field: DetailField;
-  machine: MachinePage;
+  /** What the choices depend on. A machine that is being added has none yet. */
+  machine?: Pick<MachinePage, 'primaryRoleId' | 'hosting' | 'isCentral' | 'details'>;
   /** The details with what the owner has entered so far. */
-  draft: MachineDetails;
+  draft: Partial<MachineDetails>;
   /** Everything that saving this field changes, and not only what is different since the last call. */
   onChange: (changes: Partial<MachineDetails>) => void;
   /** While it is saved. A text that is typed then would be lost. */
   isReadOnly: boolean;
   inputProps: {
-    autoFocus: boolean;
+    id?: string;
+    autoFocus?: boolean;
     status?: 'error';
     'aria-label': string;
     'aria-invalid'?: boolean;
@@ -54,7 +56,9 @@ export function DetailInput({ field, machine, draft, onChange, isReadOnly, input
           {...inputProps}
           readOnly={isReadOnly}
           value={draft[field] ?? ''}
-          placeholder={linePlaceholders[field]}
+          placeholder={
+            field === 'productName' && draft.kind === 'network_device' ? 'Its brand and model' : linePlaceholders[field]
+          }
           onChange={({ target }) => onChange({ [field]: target.value })}
         />
       );
@@ -91,7 +95,7 @@ export function DetailInput({ field, machine, draft, onChange, isReadOnly, input
           defaultOpen
           value={draft.kind}
           // With the one that it has, which may be a kind that is not offered.
-          kinds={[...new Set([...kindsToAdd, machine.details.kind])]}
+          kinds={machine && [...new Set([...listKinds(machine), machine.details.kind])]}
           onChange={(kind) => onChange({ kind })}
         />
       );
@@ -118,7 +122,7 @@ export function DetailInput({ field, machine, draft, onChange, isReadOnly, input
           value={draft.additionalRoleCodes}
           placeholder="Only if it has more than one role"
           options={roles
-            .filter(({ id, code }) => id !== machine.primaryRoleId && code !== centralRoleCode && !isHostRole(code))
+            .filter(({ id, code }) => id !== machine?.primaryRoleId && code !== centralRoleCode && !isHostRole(code))
             .map(({ code, name, summary }) => ({ value: code, label: summary ? `${name}: ${summary}` : name }))}
           onChange={(additionalRoleCodes) => {
             onChange({ additionalRoleCodes });
@@ -168,6 +172,20 @@ export function DetailInput({ field, machine, draft, onChange, isReadOnly, input
           <Switch {...switchProps} checked={draft.alwaysOn} onChange={(alwaysOn) => onChange({ alwaysOn })} />
         </div>
       );
+    case 'isHomeGateway':
+      return (
+        <div>
+          <Switch
+            {...switchProps}
+            checked={draft.isHomeGateway}
+            onChange={(isHomeGateway) => onChange({ isHomeGateway })}
+          />
+          <div className="mt-1 text-text-secondary">
+            The machine at home through which Fleet will reach the others there. It is only noted for now: Fleet does
+            not use it yet.
+          </div>
+        </div>
+      );
     case 'acceptsNewServices':
       return (
         <div>
@@ -197,7 +215,7 @@ export function DetailInput({ field, machine, draft, onChange, isReadOnly, input
       return (
         <NumberInput
           inputProps={{ ...inputProps, readOnly: isReadOnly, prefix: '$' }}
-          value={draft.priceCents === null ? null : draft.priceCents / centsPerDollar}
+          value={typeof draft.priceCents === 'number' ? draft.priceCents / centsPerDollar : null}
           // As it is copied from an invoice.
           ignoredCharacters={/[$,]/g}
           onChange={(price) => onChange({ priceCents: price === null ? null : Math.round(price * centsPerDollar) })}
@@ -210,7 +228,7 @@ export function DetailInput({ field, machine, draft, onChange, isReadOnly, input
       return (
         <NumberInput
           inputProps={{ ...inputProps, readOnly: isReadOnly, ...numberTexts[field] }}
-          value={draft[field]}
+          value={draft[field] ?? null}
           onChange={(value) => onChange({ [field]: value })}
         />
       );

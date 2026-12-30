@@ -33,7 +33,7 @@ export function findNameInUse(database: Reader, name: string): string | null {
  */
 export function releaseReservation(
   transaction: Transaction,
-  { machineId, name, identifier }: { machineId: string; name: string; identifier: string },
+  { machineId, name, identifier }: { machineId: string; name: string; identifier: string | null },
 ) {
   const reservation = transaction.delete(reservedLabel).where(eq(reservedLabel.name, name)).returning().get();
   if (!reservation?.identifier || reservation.identifier === identifier) return;
