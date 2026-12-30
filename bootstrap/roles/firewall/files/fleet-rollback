@@ -754,7 +754,9 @@ run() {
   close_opening
   write_last_run "$from" restored usable "as before"
   forget_armed_state
-  if [ "$from" = "$KEPT" ]; then make_spares "$KEPT" || warn "no room to prepare $KEPT for another time on a full disk"; fi
+  if [ "$from" = "$KEPT" ]; then
+    make_spares "$KEPT" 2>/dev/null || { rm -rf "$(spares_of "$KEPT")"; warn "no room to prepare $KEPT for another time on a full disk"; }
+  fi
   echo "Restored."
 }
 

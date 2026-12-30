@@ -88,7 +88,9 @@ case "$command" in
       *) echo 'sudo=refused'; exit ;;
     esac; fi
     case "$input" in
-      *END_OF_FLEET_AUDIT*) echo 'Welcome to this machine'; cat "$here/audit.json"; exit ;;
+      *END_OF_FLEET_AUDIT*) echo 'Welcome to this machine'; audit=before
+        if [ -e "$here/joined" ]; then audit=joined; fi
+        cat "$here/audit.json" 2> /dev/null || cat "$here/audit-$audit.json"; exit ;;
       *END_OF_PROGRAM*) echo "$input" > "$here/token-program"; cat "$here/token.json"; exit ;;
       *pveversion*) echo 'sudo=works'; cat "$here/node"; exit ;;
       */var/lib/tailscale*) echo "$input" | sed "1d; s#/var/lib/#$here/machine/#; s#/etc/#$here/machine/#g" | /bin/sh; exit ;;
@@ -124,6 +126,16 @@ const closedSsh = {
   ssh: { listening: { status: 'known', value: [{ address: '0.0.0.0', port: 5822 }] } },
   firewall: { ssh_openings: { status: 'known', value: [] } },
 };
+/** What it says when a test does not write another `audit.json`: before the machine joined the tailnet, and since. */
+const auditWith = (addresses: { address: string; scope: string; interface: string }[]) => {
+  const value = addresses.map((address) => ({ ...address, family: 'ipv4', prefix_length: 32 }));
+  return JSON.stringify({
+    schema_version: 1,
+    sections: { ...closedSsh, network: { addresses: { status: 'known', value } } },
+  });
+};
+const ownAddress = { address: '127.0.0.1', scope: 'public', interface: 'eth0' };
+const joinedAddress = { address: '100.64.0.9', scope: 'tailnet', interface: 'tailscale0' };
 
 /** Whether the public ports of the node still answer after its firewall is on. */
 let isStillOpen = false;
@@ -149,7 +161,8 @@ beforeEach(async () => {
     writeFileSync(join(fakes, name), `#!/bin/sh\nhere=$(dirname "$0")\n${script}\n`);
     chmodSync(join(fakes, name), 0o700);
   }
-  writeFileSync(join(fakes, 'audit.json'), JSON.stringify({ schema_version: 1, sections: closedSsh }));
+  writeFileSync(join(fakes, 'audit-before.json'), auditWith([ownAddress]));
+  writeFileSync(join(fakes, 'audit-joined.json'), auditWith([ownAddress, joinedAddress]));
   const directory = createTemporaryDirectory();
   settings = parseWorkerSettings({
     FLEET_DATA_DIRECTORY: directory,
@@ -916,6 +929,7 @@ describe('setting up a machine', () => {
 
     beforeEach(() => {
       database.update(machineAddress).set({ address: '100.64.0.9', scope: 'tailnet' }).run();
+      writeFileSync(join(fakes, 'audit-before.json'), auditWith([joinedAddress]));
       connection = { ...connection, port: 22 };
       answers({ 22: 'accepts' });
       onTestFinished(() => answers({}));
