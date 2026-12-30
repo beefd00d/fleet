@@ -7,6 +7,7 @@ import { suggestLocationForAddress } from '../../functions/locations';
 import type { AddressRow, MachinePage } from '../../server/machines/readMachine';
 import { addressFamilyLabels, addressScopeLabels, addressSchema, addressScopes } from '../../shared';
 import { CopyableAddress } from '../common/CopyableAddress';
+import { TimedValue } from '../common/TimedValue';
 import { useChange } from '../common/useChange';
 
 /** All addresses of a machine, by how they are reached. Lists instead of a table, so that they also fit on a phone. */
@@ -117,15 +118,17 @@ function AddressNotes({ address }: { address: AddressRow }) {
       {address.scope === 'public' && (
         <div className="wrap-anywhere">
           Reverse DNS:{' '}
-          {reverseNames === null
-            ? 'unknown'
-            : `${reverseNames.join(', ') || 'none'} (looked up ${reverseLookedUpAt ?? ''})`}
+          {reverseNames === null ? (
+            'unknown'
+          ) : (
+            <TimedValue timeText={`Last looked up ${reverseLookedUpAt ?? ''}`}>
+              {reverseNames.join(', ') || 'none'}
+            </TimedValue>
+          )}
         </div>
       )}
-      <div>
-        {source === 'entered' ? 'Entered by you' : 'Detected on the machine'}
-        {status === 'missing' && lastSeenAt && `, last seen ${lastSeenAt}`}
-      </div>
+      {source === 'entered' && <div>Entered by you</div>}
+      {status === 'missing' && lastSeenAt && <div>Last seen on the machine {lastSeenAt}</div>}
     </>
   );
 }

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.12.0 |
+| Version | 0.12.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:47 CST |
+| Last modified | 2026-12-30 02:55 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -305,6 +305,8 @@ picture. This keeps both the same:
 ## How to add
 
 **An outside service in Settings > Integrations.** Wrap its form in `integrations/IntegrationCard`. The state (Not set, Not tested, Working, Needs attention, Cannot be opened) and the time of the last test go in the card's title bar, never as a banner in the body. The body holds only what the owner reads or does, and a problem with what to do about it.
+
+**A value with the time it was read.** Wrap the value in `common/TimedValue`: a dotted underline, and the time in a tooltip. Never the time in brackets after the value.
 
 **An address on a page.** Show every IP address with `common/CopyableAddress`, which adds the button to copy it. Never as plain text.
 
