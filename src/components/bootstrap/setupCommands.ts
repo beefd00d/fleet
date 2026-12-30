@@ -49,6 +49,9 @@ export const readFingerprintCommand =
   `${sudo} sh -c 'for F in /etc/ssh/ssh_host_*_key.pub /var/lib/tailscale/ssh/ssh_host_*_key; do ` +
   `[ ! -e $F ] || ssh-keygen -lf $F; done'`;
 
-/** For the machine, when it may have banned Fleet after refused logins. The owner replaces a missing address. */
-export const banCommands = (fleetAddress: string | null) =>
-  `${sudo} fail2ban-client status sshd\n${sudo} fail2ban-client set sshd unbanip ${fleetAddress ?? 'FLEET_ADDRESS'}`;
+/**
+ * For the machine, when it may have banned Fleet after refused logins. The owner replaces a missing address. One command,
+ * because sudo can throw away a second line that was pasted with the first.
+ */
+export const endBanCommand = (fleetAddress: string | null) =>
+  `${sudo} sh -c 'fail2ban-client status sshd && fail2ban-client set sshd unbanip ${fleetAddress ?? 'FLEET_ADDRESS'}'`;

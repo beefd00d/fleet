@@ -28,7 +28,7 @@ export const testedText = ({ tested, tested_versions: versions }: Guide) =>
 /** Every guide in one Markdown file, for reading while Fleet is down. */
 export function joinGuides(): string {
   const parts = guides.map((guide) => {
-    const { title, version, modified, unavailable, text } = guide;
+    const { title, version, modified, unavailable, tested_limits: limits, text } = guide;
     // In one file a link leads to the title of the other guide.
     const linked = text.replaceAll(/\]\(([^)]+)\)/g, (link, address: string) => {
       const target = readGuideLink(address, guide.name);
@@ -39,7 +39,7 @@ export function joinGuides(): string {
     return [
       `<a id="${guide.name}"></a>`,
       `# ${title}`,
-      `Version ${version}, ${modified}. ${testedText(guide)}.`,
+      `Version ${version}, ${modified}. ${testedText(guide)}.${limits ? ` ${limits}` : ''}`,
       ...(unavailable ? [`**Not available:** ${unavailable}`] : []),
       labelled,
     ].join('\n\n');

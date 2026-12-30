@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.34.2 |
+| Version | 0.35.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 13:51 CST |
+| Last modified | 2026-12-30 15:57 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -77,7 +77,10 @@ What an update does to work that is running:
   settings and mounts of `web` in `/opt/fleet/compose.yaml`, so `/data` is the real data folder. It takes the last line of
   the output as the answer, and gives up after 15 minutes.
 
-What `restore` checks, in this order, before it replaces anything:
+Before it stops Fleet, the `fleet` program opens the file itself, read-only, and refuses it without the tables `__drizzle_migrations` and
+`machine` (`FLEET_TABLES`). It does not ask the image for this, because one from before this check would not know the command.
+
+What `restore` checks after that, in this order, before it replaces anything:
 
 1. The name has the form `<reason>-<time>.sqlite`. A path is refused, and so is every `damaged-` copy, because what was only
    in its `-wal` file would be missing.
@@ -470,6 +473,10 @@ up, and always for a draft or a failed setup: the screens then say what is missi
 - Private addresses are not offered, because Fleet is outside those networks. `canConnectTo` in `ConnectionForm.tsx` is the rule.
 - **A wrong address** is corrected in the form: **Use another address** opens the `AddressForm` of the page of the machine, which saves
   it with `addMachineAddress`, and the form then chooses it. While a job waits, **Change the connection** stops the job first.
+  An address that was added after the last try, also on the page of the machine, is the one that the form starts with (`newAddressId`),
+  unless that try ended with a working login. A public one keeps the port and user of that try. One that is no longer on the machine is not offered, and can be entered again.
+- **The form stays on the page while it is hidden,** so that a typed password is still there when the owner takes the offered address. Only
+  joining the tailnet by hand starts a new form.
 - **A public address that does not answer,** or whose job the owner stopped: the page offers the Tailscale address. It is the one
   of `suggestTailnetAddress`, which looks as `findOnTailnet` does but saves nothing before the owner agrees, or else one on the list,
   which can be from before a new installation.
@@ -679,7 +686,9 @@ error goes to the log and the browser gets a general message, so return what the
 and give it a form in `SetupChecklist.tsx`.
 
 **A guide.** Add a file to `guides/` with the lines that `readGuide.ts` expects, and write its parts as `##` headings. Leave `tested` empty until
-somebody has followed it: the page then says so. For something that Fleet leaves out on purpose, `unavailable` says why.
+somebody has followed it: the page then says so. The mark means that a person or an agent followed the steps to the end on real or virtual
+machines with the systems in `tested_versions`. What the test left out or did in another way goes into `tested_limits`, and the page shows it.
+After a change of the steps, follow them again or empty the mark. For something that Fleet leaves out on purpose, `unavailable` says why.
 
 - **A command** is a block whose first line says where to run it, such as ` ```sh On your computer `. The page shows it with a copy button.
 - **A link to another guide** is `locked-out.md#a-proxmox-node`, and `#afterwards` in the same one.
@@ -688,6 +697,9 @@ somebody has followed it: the page then says so. For something that Fleet leaves
 - **Bold text is a button or field of Fleet,** unless it ends in a colon or a period. `tests/unit/guides.test.ts` looks for it in the
   source of the screens. It also checks every link and heading, the options of `install.sh`, the `fleet` commands, the port of each `ssh -p`, and that the commands which a screen
   shows too are the same. When it fails after a change of a screen, change the guide. A label of another website belongs in `labelsElsewhere`.
+- **A block with several commands is one command,** joined with `&&`, when a later one must not be missed. `sudo` can throw away what
+  was typed or pasted while it ran, so the lines after it are never run, and nothing says so (seen with sudo 1.9.15p5 on Ubuntu 24.04, in
+  a terminal without bracketed paste). The test refuses a line after one with `sudo`.
 - **It cannot check the order of steps** or what a button does. For that, somebody has to follow the guide on a machine.
 
 **Keys for an outside service.** Follow `porkbunAccess.ts` in `src/server/integrations/`: test the keys, then save them with

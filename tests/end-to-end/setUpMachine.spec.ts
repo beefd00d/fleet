@@ -90,6 +90,13 @@ async function testLogin(page: Page, { dataDirectory }: RunningFleet, step = don
   await work(dataDirectory, { test_login: step });
 }
 
+async function expectGuideAt(page: Page, heading: string) {
+  await button(page, 'Guide for this setup').click();
+  await expect(page.getByRole('dialog').getByRole('heading', { name: heading, exact: true })).toBeInViewport();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+}
+
 async function expectToFit(page: Page) {
   await expectNoSidewaysScrolling(page);
   await expectCardsToHoldTheirContent(page);
@@ -106,6 +113,7 @@ test('sets up a machine with a password, which is kept nowhere', async ({ page, 
     if (response.url().includes('/_serverFn/')) answers.push(response.text().catch(() => ''));
   });
   await openSetup(page, fleet);
+  await expectGuideAt(page, 'Connect it');
 
   await button(page, 'Continue').click();
   await expect(page.getByText('Enter the password')).toBeVisible();
@@ -120,6 +128,7 @@ test('sets up a machine with a password, which is kept nowhere', async ({ page, 
   await expect(page.getByTestId('fingerprint')).toHaveText(/^SHA256:[A-Za-z0-9+/]{43}$/);
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-fingerprint');
+  await expectGuideAt(page, 'Compare the fingerprint');
   // Nothing before the owner has seen the fingerprint sends it.
   expect(sent).toEqual([]);
   await button(page, 'Continue').click();
@@ -134,6 +143,7 @@ test('sets up a machine with a password, which is kept nowhere', async ({ page, 
   await expect(page.getByText(password)).toHaveCount(0);
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-review');
+  await expectGuideAt(page, 'Start it');
   await button(page, `Set up ${draftName}`).click();
   await expect(page.locator('.ant-page-header-heading')).toContainText('Set up the machine');
   // For the test of the login and for the setup.
@@ -366,9 +376,11 @@ test('corrects a wrong address while Fleet waits for it, and offers the one of t
   test.slow();
   const fleet = await startOwnFleet({ installer: true, prepare });
   await openSetup(page, fleet);
+  await page.getByLabel('SSH port').fill('2222');
+  await page.getByLabel('User', { exact: true }).fill('ubuntu');
   await page.getByLabel('Password', { exact: true }).fill(password);
   await button(page, 'Continue').click();
-  await expect(page.getByText(`Looking for ${draftAddress} on port 22`)).toBeVisible();
+  await expect(page.getByText(`Looking for ${draftAddress} on port 2222`)).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-waiting');
   await button(page, 'Change the connection').click();
@@ -393,6 +405,14 @@ test('corrects a wrong address while Fleet waits for it, and offers the one of t
   await expect(page.getByLabel('Password', { exact: true })).toHaveValue(password);
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-another-address');
+  // Added after the last try, so a page that starts again does not go back to the wrong one, and keeps its port and user.
+  await page.reload();
+  await expect(page.getByText('203.0.113.99 (Public)', { exact: true }).locator('visible=true')).toBeVisible();
+  await expect(page.getByLabel('SSH port')).toHaveValue('2222');
+  await expect(page.getByLabel('User', { exact: true })).toHaveValue('ubuntu');
+  await page.getByLabel('SSH port').fill('22');
+  await page.getByLabel('User', { exact: true }).fill('root');
+  await page.getByLabel('Password', { exact: true }).fill(password);
   await button(page, 'Continue').click();
   await expect(page.getByText('Looking for 203.0.113.99 on port 22')).toBeVisible();
   await button(page, 'Stop').click();
@@ -404,7 +424,8 @@ test('corrects a wrong address while Fleet waits for it, and offers the one of t
   await expect(page.getByRole('radio', { name: /^Through Tailscale SSH/ })).toBeChecked();
   await page.getByRole('combobox', { name: 'Address' }).click();
   await pick(page, `${draftAddress} (Public)`);
-  await page.getByRole('radio', { name: /^With Fleet's key/ }).click();
+  await page.getByRole('radio', { name: 'With a password' }).click();
+  await page.getByLabel('Password', { exact: true }).fill(password);
   await button(page, 'Continue').click();
   await expect(page.getByText(`Looking for ${draftAddress} on port 22`)).toBeVisible();
   await work(fleet.dataDirectory, {
@@ -415,6 +436,9 @@ test('corrects a wrong address while Fleet waits for it, and offers the one of t
   await takeScreenshot(page, 'set-up-tailnet-offer');
   await button(page, 'Use 100.64.0.7').click();
   await expect(page.getByRole('radio', { name: /^Through Tailscale SSH/ })).toBeChecked();
+  await page.getByRole('radio', { name: 'With a password' }).click();
+  await expect(page.getByLabel('Password', { exact: true })).toHaveValue(password);
+  await page.getByRole('radio', { name: /^Through Tailscale SSH/ }).click();
   await readFingerprint(page, fleet);
 });
 

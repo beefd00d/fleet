@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.24.1 |
+| Version | 0.25.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 08:08 CST |
+| Last modified | 2026-12-30 15:06 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -342,7 +342,7 @@ reads two sections of `system_details`, with their shapes in `src/shared/documen
 - **`source` becomes `detected` once an address was seen on the machine,** also when the owner typed it. It could not be
   removed for good any more. Its label stays, and so does the primary mark.
 - `last_seen_at` is null for an address that was never seen on the machine, such as one that the provider translates. Only an
-  address with a value there can become `missing`.
+  address with a value there can become `missing`. The owner can enter a missing one again: the row stays, with its label, and becomes `active` with the source `entered`.
 - **Primary:** Fleet only chooses when a family and scope has no active primary. It takes the address used for outgoing traffic,
   and otherwise not the provider's internal one. When the primary one goes missing, another active one gets the mark and keeps
   it when the first comes back, because nothing records who chose it. An address that the owner adds gets it too.

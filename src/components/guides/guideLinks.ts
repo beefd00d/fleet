@@ -9,6 +9,8 @@ export const guideLinks = {
   porkbunKeys: { guide: 'first-run-setup', heading: 'porkbun' },
   addVps: { guide: 'adding-a-new-vps' },
   connectVps: { guide: 'adding-a-new-vps', heading: 'connect-it' },
+  compareVps: { guide: 'adding-a-new-vps', heading: 'compare-the-fingerprint' },
+  startVps: { guide: 'adding-a-new-vps', heading: 'start-it' },
   vpsProblems: { guide: 'adding-a-new-vps', heading: 'if-something-goes-wrong' },
   addNode: { guide: 'adding-a-proxmox-node' },
   connectNode: { guide: 'adding-a-proxmox-node', heading: 'steps' },
@@ -25,10 +27,27 @@ export const guideLinks = {
   machineSetup: { guide: 'updating-fleet', heading: 'when-the-machines-setup-changes-too' },
 } as const satisfies Record<string, GuidePlace>;
 
-/** For the screens before a setup. Those of a machine at home start with joining the tailnet. */
-export const connectionLinkOf = (hosting: HostingKind, mainRoleCode: string | null | undefined): GuidePlace => {
+/** The screens before a setup, in their order. */
+export const setupScreens = ['connection', 'fingerprint', 'login', 'review'] as const;
+export type SetupScreen = (typeof setupScreens)[number];
+
+const vpsLinks: Readonly<Record<SetupScreen, GuidePlace>> = {
+  connection: guideLinks.connectVps,
+  fingerprint: guideLinks.compareVps,
+  login: guideLinks.compareVps,
+  review: guideLinks.startVps,
+};
+
+interface ShownSetup {
+  hosting: HostingKind;
+  mainRoleCode: string | null | undefined;
+  screen: SetupScreen;
+}
+
+/** The other two guides describe all screens under one heading. Those of a machine at home start with joining the tailnet. */
+export const setupLinkOf = ({ hosting, mainRoleCode, screen }: ShownSetup): GuidePlace => {
   if (hosting === 'home') return guideLinks.withoutSsh;
-  return isProxmoxNode(mainRoleCode) ? guideLinks.connectNode : guideLinks.connectVps;
+  return isProxmoxNode(mainRoleCode) ? guideLinks.connectNode : vpsLinks[screen];
 };
 
 /** What to read when a job has failed. Null where the job itself says all there is. */

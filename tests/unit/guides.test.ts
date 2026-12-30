@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { connectionLinkOf, guideLinks } from '../../src/components/guides/guideLinks';
+import { guideLinks, setupLinkOf, setupScreens, type SetupScreen } from '../../src/components/guides/guideLinks';
 import { findGuide, guides, joinGuides, searchGuides } from '../../src/components/guides/guides';
 import { headingId, readGuideLink, type GuidePlace } from '../../src/components/guides/readGuide';
 import {
@@ -60,7 +60,9 @@ describe('links to guides', () => {
   });
 });
 
-describe.each(guides.map((guide) => [guide.name, guide] as const))('the guide %s', (name, { text }) => {
+describe.each(guides.map((guide) => [guide.name, guide] as const))('the guide %s', (name, guide) => {
+  const { text, tested, tested_versions: versions, tested_limits: limits } = guide;
+
   it('has headings with different addresses, and only of the second level', () => {
     const headings = headingsOf(text);
     expect(new Set(headings).size).toBe(headings.length);
@@ -80,6 +82,27 @@ describe.each(guides.map((guide) => [guide.name, guide] as const))('the guide %s
 
   it('says for each command where to run it', () => {
     for (const [, about = ''] of blocksOf(text)) expect(about).toMatch(/^(sh|json|text) [A-Z]/);
+  });
+
+  it('names the systems when it is marked as tested, and has limits only then', () => {
+    if (tested) expect(tested).toMatch(/^\d{4}-\d\d-\d\d$/);
+    expect(Boolean(versions)).toBe(Boolean(tested));
+    if (limits) expect(tested).not.toBe('');
+  });
+
+  it('has no line after one that calls sudo or ssh, which could swallow it', () => {
+    for (const [, about = '', block = ''] of blocksOf(text)) {
+      if (!about.startsWith('sh ')) continue;
+      // What stands in quotes over several lines is one command.
+      const commands = block
+        .trim()
+        .replaceAll(/'[^']*'/g, "''")
+        .split('\n')
+        .map((line) => line.trim());
+      expect(
+        commands.slice(0, -1).filter((line) => /(^|[\s;|&(])(sudo|ssh|\$\(command -v sudo\)) /.test(line)),
+      ).toEqual([]);
+    }
   });
 
   it('has only options that install.sh knows', () => {
@@ -161,13 +184,20 @@ describe('the list of guides', () => {
     expect(targets.length).toBeGreaterThan(0);
     for (const target of targets) expect(findGuide(target ?? '')).toBeDefined();
     expect(file).not.toMatch(/\]\([a-z-]+\.md/);
+    for (const { tested_limits: limits } of guides) if (limits) expect(file).toContain(`. ${limits}\n`);
     expect(file).toContain("In the provider's console:\n\n```sh\npvesh");
   });
 });
 
-it('opens the guide that matches the first screen of a setup', () => {
-  expect(connectionLinkOf('home', 'app')).toBe(guideLinks.withoutSsh);
-  expect(connectionLinkOf('home', 'pve')).toBe(guideLinks.withoutSsh);
-  expect(connectionLinkOf('provider', 'pve')).toBe(guideLinks.connectNode);
-  expect(connectionLinkOf('provider', 'app')).toBe(guideLinks.connectVps);
+it('opens the guide that matches each screen of a setup', () => {
+  for (const mainRoleCode of ['app', 'pve'])
+    expect(setupLinkOf({ hosting: 'home', mainRoleCode, screen: 'review' })).toBe(guideLinks.withoutSsh);
+  expect(setupLinkOf({ hosting: 'provider', mainRoleCode: 'pve', screen: 'review' })).toBe(guideLinks.connectNode);
+  const headingAt = (screen: SetupScreen) => setupLinkOf({ hosting: 'provider', mainRoleCode: 'app', screen }).heading;
+  expect(setupScreens.map(headingAt)).toEqual([
+    'connect-it',
+    'compare-the-fingerprint',
+    'compare-the-fingerprint',
+    'start-it',
+  ]);
 });

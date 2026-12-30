@@ -18,7 +18,7 @@ export function ConnectionNotice() {
   useEffect(() => {
     if (!wasReloadedForUpdate()) return;
     notification.info({
-      title: 'Fleet was updated',
+      title: 'Fleet runs another version now',
       description: 'This page was loaded again. If you had just pressed a button, look whether it worked.',
     });
   }, [notification]);
@@ -45,7 +45,7 @@ export function ConnectionNotice() {
       }
       notification.info({
         key: updatedKey,
-        title: 'Fleet was updated',
+        title: 'Fleet runs another version now',
         description: isPageHeld()
           ? 'Reload to continue. What you have entered here and not saved is then gone.'
           : 'Reload to continue.',

@@ -24,8 +24,14 @@
 
 - name: Look for cloud-init
   ansible.builtin.stat:
-    path: /etc/cloud/cloud.cfg.d
+    path: /etc/cloud/cloud.cfg
   register: base_cloud_init
+
+- name: Read what cloud-init runs at each start
+  ansible.builtin.slurp:
+    path: /etc/cloud/cloud.cfg
+  register: base_cloud_init_settings
+  when: base_cloud_init.stat.exists
 
 - name: Stop cloud-init from resetting the hostname and /etc/hosts at restart
   ansible.builtin.template:
@@ -34,6 +40,8 @@
     owner: root
     group: root
     mode: "0644"
+  vars:
+    base_cloud_init_modules: "{{ (base_cloud_init_settings.content | b64decode | from_yaml).cloud_init_modules | default([], true) }}"
   when: base_cloud_init.stat.exists
 
 - name: Set the hostname

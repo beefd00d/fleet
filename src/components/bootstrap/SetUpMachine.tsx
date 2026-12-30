@@ -13,6 +13,7 @@ import type { MachinePage } from '../../server/machines/readMachine';
 import type { MachineAccess, SetupPlan } from '../../shared';
 import { useChange } from '../common/useChange';
 import { useHeldPage } from '../connection/heldPage';
+import { setupScreens, type SetupScreen } from '../guides/guideLinks';
 import { AddressForm } from '../machines/AddressList';
 import { canConnectTo, ConnectionForm, type ConnectionAnswers } from './ConnectionForm';
 import { FingerprintStep } from './FingerprintStep';
@@ -21,7 +22,13 @@ import { JoinTailnet } from './JoinTailnet';
 import { ReviewStep } from './ReviewStep';
 import { useLoginStart } from './useLoginStart';
 
-const steps = [{ title: 'Connection' }, { title: 'Fingerprint' }, { title: 'Login' }, { title: 'Review' }];
+const titles: Readonly<Record<SetupScreen, string>> = {
+  connection: 'Connection',
+  fingerprint: 'Fingerprint',
+  login: 'Login',
+  review: 'Review',
+};
+const steps = setupScreens.map((screen) => ({ title: titles[screen] }));
 
 /** How far the owner has come. Each one has what the ones before it found out. */
 type Progress =
@@ -33,21 +40,26 @@ interface SetUpMachineProps {
   machine: MachinePage;
   access: MachineAccess;
   plan: SetupPlan;
+  /** Says which screen is shown now. */
+  onScreen: (screen: SetupScreen) => void;
 }
 
 /** From the first connection to the start of the setup. Changes nothing on the machine before the last button. */
-export function SetUpMachine({ machine, access, plan }: SetUpMachineProps) {
+export function SetUpMachine({ machine, access, plan, onScreen }: SetUpMachineProps) {
   const isHome = machine.hosting === 'home';
   const [progress, setProgress] = useState<Progress>({ at: 'connection' });
   const [isWithoutSsh, setIsWithoutSsh] = useState(isHome);
   const [joined, setJoined] = useState<{ addressId: string; count: number } | null>(null);
+  /** For the form that is open already. It keeps what was typed. */
+  const [nextAddressId, setNextAddressId] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const { data: jobs } = useSuspenseQuery(machineJobsQuery(machine.id));
   const ownJobId = progress.at === 'connection' ? null : progress.jobId;
   const { data: ownJob, isError: hasNoAnswer } = useQuery({ ...jobQuery(ownJobId ?? ''), enabled: ownJobId !== null });
   const isWaiting = ownJob === undefined || (ownJob?.isActive ?? false);
   const isTested = progress.at === 'login' && !isWaiting && ownJob?.state === 'succeeded';
-  const step = { connection: 0, fingerprint: 1, login: isTested ? 3 : 2 }[progress.at];
+  const setupScreen = isTested ? 'review' : progress.at;
+  const step = setupScreens.indexOf(setupScreen);
   const content = useRef<HTMLDivElement>(null);
   const screen = `${step} ${isWithoutSsh} ${ownJobId !== null && isWaiting}`;
   const shownScreen = useRef(screen);
@@ -56,6 +68,7 @@ export function SetUpMachine({ machine, access, plan }: SetUpMachineProps) {
   const startLogin = useLoginStart();
   const addresses = machine.addresses.filter((address) => address.status === 'active' && canConnectTo(address));
   const tailnetAddresses = addresses.filter(({ scope }) => scope === 'tailnet');
+  const newAddressId = addresses.find(({ id }) => id === access.newAddressId)?.id ?? null;
   const otherJob = jobs.find((job) => job.id !== ownJobId && isUnfinished(job));
 
   // The button that was pressed is gone, and a keyboard or a screen reader would start again at the top of the page.
@@ -64,6 +77,8 @@ export function SetUpMachine({ machine, access, plan }: SetUpMachineProps) {
     shownScreen.current = screen;
     content.current?.focus();
   }, [screen]);
+
+  useEffect(() => onScreen(setupScreen), [setupScreen, onScreen]);
 
   const readFingerprint = async (answers: ConnectionAnswers) => {
     setIsBusy(true);
@@ -96,7 +111,10 @@ export function SetUpMachine({ machine, access, plan }: SetUpMachineProps) {
     machineId: machine.id,
     tailnetAddresses,
     fleetAddresses,
-    onUseAddress: goOnWith,
+    onUseAddress: (addressId: string) => {
+      setNextAddressId(addressId);
+      setProgress({ at: 'connection' });
+    },
     isBusy,
     onBack: () => setProgress({ at: 'connection' }),
     onNoSsh: () => {
@@ -132,7 +150,9 @@ export function SetUpMachine({ machine, access, plan }: SetUpMachineProps) {
               machineId={machine.id}
               canUseTailscale={access.canUseTailscaleSsh}
               addresses={addresses}
-              chosenAddressId={joined?.addressId ?? null}
+              chosenAddressId={joined?.addressId ?? newAddressId}
+              nextAddressId={nextAddressId}
+              onNextAddress={setNextAddressId}
               ways={access.ways}
               publicKeys={publicKeys}
               isBusy={isBusy}

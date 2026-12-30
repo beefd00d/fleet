@@ -1,9 +1,10 @@
 import { PageContainer } from '@ant-design/pro-components';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link, notFound } from '@tanstack/react-router';
+import { useState } from 'react';
 import { SetUpMachine } from '../components/bootstrap/SetUpMachine';
 import { GuideLink } from '../components/guides/GuideLink';
-import { connectionLinkOf } from '../components/guides/guideLinks';
+import { setupLinkOf, type SetupScreen } from '../components/guides/guideLinks';
 import { machineTitle } from '../components/machines/machineText';
 import { rolesQuery } from '../functions/catalog';
 import { machineAccessQuery, machineJobsQuery, setupPlanQuery } from '../functions/jobs';
@@ -27,6 +28,7 @@ export const Route = createFileRoute('/machines/$machineId_/setup')({
 
 function SetUp() {
   const { machineId } = Route.useParams();
+  const [screen, setScreen] = useState<SetupScreen>('connection');
   const { data: machine } = useSuspenseQuery(machineQuery(machineId));
   const { data: access } = useSuspenseQuery(machineAccessQuery(machineId));
   const { data: plan } = useSuspenseQuery(setupPlanQuery(machineId));
@@ -42,11 +44,13 @@ function SetUp() {
           <Link to="/machines/$machineId" params={{ machineId }}>
             Back to the machine
           </Link>
-          <GuideLink to={connectionLinkOf(machine.hosting, mainRole?.code)}>Guide for this setup</GuideLink>
+          <GuideLink to={setupLinkOf({ hosting: machine.hosting, mainRoleCode: mainRole?.code, screen })}>
+            Guide for this setup
+          </GuideLink>
         </div>
       }
     >
-      <SetUpMachine machine={machine} access={access} plan={plan} />
+      <SetUpMachine machine={machine} access={access} plan={plan} onScreen={setScreen} />
     </PageContainer>
   );
 }

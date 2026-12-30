@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.43.0 |
+| Version | 0.44.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 15:00 CST |
+| Last modified | 2026-12-30 15:57 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -417,11 +417,17 @@ Hostname, `/etc/hosts`, full upgrade, standard packages, security updates and ti
 set to UTC (`Etc/UTC`), so that logs of different machines line up. `fleet_timezone` does not change the machine: it is how
 Fleet shows times and when its schedules run. When it is not a timezone, the role stops before it changes anything.
 
-- `manage_etc_hosts: false` is set next to `preserve_hostname`, because some images rewrite `/etc/hosts` at every boot.
-  It cannot win against the provider: cloud-init puts vendor data above every file in `cloud.cfg.d`. One tested provider
-  sends `manage_etc_hosts: true`, but runs it once per machine, so a restart changed nothing.
-  A virtual machine that Proxmox made with cloud-init gets the same as user data, and there it runs at every start. The next run of
-  the role then changes that line again. Until then only the full name of the machine is missing in it.
+- **`99-fleet.cfg` keeps cloud-init away from the hostname and `/etc/hosts`.** `preserve_hostname: true` is enough for the first.
+  `manage_etc_hosts: false` is not enough for the second: cloud-init reads user data first, then vendor data, then `cloud.cfg.d`,
+  then `cloud.cfg`, and the first value that it finds stays (`ConfigMerger` in its `helpers.py`). Proxmox sends `manage_etc_hosts: true` in the
+  user data, and the module `update_etc_hosts` runs at every start. So the file also has the list `cloud_init_modules` of
+  `cloud.cfg` without that module. A list is replaced as a whole, not joined, and Proxmox sends none.
+  - The list differs between Debian and Ubuntu, so the role reads it from `cloud.cfg` at each run. A module that a newer cloud-init
+    adds runs only after the next run of the role.
+  - DigitalOcean's vendor data (in its metadata documentation) has `manage_etc_hosts: true` too, and `[update_etc_hosts,
+    once-per-instance]` in `cloud_config_modules`. That list wins over Fleet's, but the module has run there before Fleet comes.
+  - Not used: a changed `/etc/cloud/templates/hosts.debian.tmpl`, which an update of the package can replace, and
+    `cloud-init.disabled`, because the network of a virtual machine and `fleet-audit` need cloud-init.
 - It restarts when `/run/reboot-required` exists, or when this run's upgrade brought a newer kernel. The kernel is
   compared only after an upgrade. Always comparing could restart a machine with an unusual kernel forever.
 - `52fleet-unattended-upgrades` clears the distribution's own list first, because apt adds lists together.
@@ -771,6 +777,8 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
   machine that has its answers: it replaces an empty `fleet_owner_login` and says so. When another one is saved, the run stops
   before it changes anything and names both, and with `--lockdown` the option is refused. A setup that already runs goes on without it, with a warning.
   The other options for answers are used on a new machine only.
+- **While a setup runs, the same command only follows it.** `warn_about_unused_options` then names every option that has no effect: those
+  that a next run takes, such as `--tailscale-auth-key`, and the answers that are saved already with another value.
 - **`FLEET_SECRET_KEY` is made once** and read back from `settings.env` on every later run. It locks Fleet's SSH keys. Without
   the old file a new one is made, and the old keys cannot be opened any more.
 - `fleet_admin_ssh_keys`, `fleet_tailscale_client_id` and `fleet_tailscale_client_secret` are passed on, for setting up
@@ -1085,6 +1093,8 @@ The key of the run must be in `fleet_admin_ssh_keys` or `fleet_setup_ssh_keys`, 
   for a machine without SSH puts both ports into the second one, so until `proxmox_ssh` replaces it the ports are named twice. SSH logs an error for that and opens each once.
 - **5822 is for Fleet after the setup,** as on every machine. Until `proxmox_ssh` has run, it accepts
   whatever 22 accepts.
+- **When another file wins,** `proxmox_ssh` undoes its change and names a missing `Include` line, or else lists each line that sets the same option, in the order in which sshd reads the
+  files (`find-other-settings.yml`). `sshd -T` shows only the result, not where it comes from.
 - **No `Match LocalPort` in these files.** With one, a plain `sshd -T` fails, and `fleet-audit` and the roles use it.
 - `/root/.ssh/authorized_keys` is a link into `/etc/pve`. Ansible's module would put a file in its place, so lines are only added.
 

@@ -154,7 +154,7 @@ test('does what a button says when the other build can, and then loads the page 
   await expect(page.getByText(/^manual-.*\.sqlite$/)).toHaveCount(1);
 });
 
-test('keeps what was typed when Fleet was updated, and says what to do', async ({ page, fleet }) => {
+test('keeps what was typed when Fleet runs another version, and says what to do', async ({ page, fleet }) => {
   await openPage(page, fleet.address);
   await page.locator('.ant-table').getByText('machine-01').click();
   await page.getByRole('button', { name: 'Edit Notes' }).click();
@@ -162,7 +162,9 @@ test('keeps what was typed when Fleet was updated, and says what to do', async (
   await fleet.update();
   const count = countLoads(page);
   await page.getByRole('form', { name: 'Edit Notes' }).getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Fleet was updated. Reload this page, and look whether this was done')).toBeVisible();
+  await expect(
+    page.getByText('Fleet runs another version now. Reload this page, and look whether this was done'),
+  ).toBeVisible();
   await expect(page.getByText('Reload to continue.')).toBeVisible();
   await page.waitForTimeout(settleMilliseconds);
   expect(count.loads).toBe(0);
