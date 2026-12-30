@@ -213,6 +213,46 @@ test('does not load the page again before a change has its answer', async ({ pag
   await expect.poll(() => count.loads).toBe(1);
 });
 
+test('finishes a change that waits for Fleet before the error page loads again', async ({ page, fleet }) => {
+  // The dashboard has the data of the page Updates already, so only its code is missing.
+  await openPage(page, fleet.address);
+  await menu(page, 'Settings').click();
+  await menu(page, 'Backups').click();
+  await expect(page.getByRole('button', { name: 'Back up now' })).toBeVisible();
+  await fleet.stop();
+  await page.getByRole('button', { name: 'Back up now' }).click();
+  await expect(awayNotice(page)).toBeVisible();
+  await menu(page, 'Updates').click();
+  await expect(page.getByText('This page is waiting for Fleet')).toBeVisible();
+  const count = countLoads(page);
+  await fleet.start();
+  await expect(page.getByText('The backup is made')).toBeVisible();
+  expect(count.loads).toBe(0);
+  await expect(page.getByText("Fleet's version")).toBeVisible();
+  expect(count.loads).toBe(1);
+});
+
+test('keeps what was typed after leaving a page that waits for Fleet', async ({ page, fleet }) => {
+  await openPage(page, fleet.address);
+  await page.locator('.ant-table').getByText('machine-01').click();
+  await expect(page.getByRole('button', { name: 'Edit Notes' })).toBeVisible();
+  await menu(page, 'Settings').click();
+  await expect(menu(page, 'Updates')).toBeVisible();
+  await fleet.stop();
+  await menu(page, 'Updates').click();
+  await expect(page.getByText('This page is waiting for Fleet')).toBeVisible();
+  await menu(page, 'Dashboard').click();
+  await page.locator('.ant-table').getByText('machine-01').click();
+  await page.getByRole('button', { name: 'Edit Notes' }).click();
+  await page.getByRole('textbox', { name: 'Notes' }).fill('A long text');
+  const count = countLoads(page);
+  await fleet.start();
+  await expect(awayNotice(page)).toBeHidden();
+  await page.waitForTimeout(settleMilliseconds);
+  expect(count.loads).toBe(0);
+  await expect(page.getByRole('textbox', { name: 'Notes' })).toHaveValue('A long text');
+});
+
 test('makes a change once, after the restart', async ({ page, fleet }) => {
   await openPage(page, `${fleet.address}/settings/backups`);
   await fleet.stop();

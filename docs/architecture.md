@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.22.0 |
+| Version | 0.22.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:24 CST |
+| Last modified | 2026-12-30 05:59 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -509,14 +509,14 @@ The code for this is in `src/components/connection/`. Three things failed before
   a new name for all of them would then come with each build.
 - **It does not do that while something would be lost:** text in a field, a change that is still running, or a component that called `useHeldPage`. Then it shows a
   notice with a button. **Call `useHeldPage` in a new form that keeps choices or earlier steps in its state,** because only typed text is noticed by itself.
-- **Once for each build**, and once a minute for a missing file (`reloadOnce`, in `sessionStorage`). When the page is still from another build after that, there is only the notice.
+- **Once for each build**, and for the error page once after each time that Fleet was away, otherwise at most once a minute (`reloadUnless`, in `sessionStorage`). When the page is still from another build after that, there is only the notice.
 - **All server functions are sent through `fetchFromFleet`** (`serverFns.fetch` in `start.ts`). A `GET` waits until `/healthz` answers and is then
   repeated. Before a `POST` it asks `/healthz`, so a change that is made during a restart waits too. A `POST` whose answer was lost is **never sent again**,
   because it may have worked: the owner is told to look.
 - **An answer with status 502, 503 or 504 and without the header** is not from Fleet. `/healthz` itself says 503 when the database is broken.
 - **A missing file** is renamed in `renameMissingFile`. TanStack Router otherwise loads the page again at once, which ends on
   an empty page while Fleet is away.
-- **The error page** says that the reason is in the log only for what `errorMiddleware` wrote there. Failures in the browser are shown with their
+- **The error page** loads itself again when Fleet is back, under the same rule, and not when the owner has gone to another page. It says that the reason is in the log only for what `errorMiddleware` wrote there. Failures in the browser are shown with their
   text and are not sent to the server.
 - `useUpdateProgress` asks `/update-progress` by itself and does not use any of this.
 

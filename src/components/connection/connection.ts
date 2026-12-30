@@ -1,14 +1,14 @@
 import { useSyncExternalStore } from 'react';
 import { buildHeader, buildMetaName, diskFullProblem, serverProblem } from '../../shared';
-import { holdPage } from './heldPage';
+import { holdPage, isPageHeld } from './heldPage';
 
 const healthAddress = '/healthz';
 const pollMilliseconds = 1000;
 const answerLimitMilliseconds = 5000;
 const mostAttempts = 3;
 const lastReloadKey = 'fleet-last-reload';
-/** The same file can be missing again at a later restart. */
-const fileReloadPauseMilliseconds = 60_000;
+/** For a page that fails while Fleet is there. */
+const failureReloadPauseMilliseconds = 60_000;
 /** Until the page has done something with the answer to a change. */
 const answerUseMilliseconds = 1000;
 
@@ -72,10 +72,16 @@ async function isFleetThere(): Promise<boolean> {
   }
 }
 
+const pause = () => new Promise((resolve) => setTimeout(resolve, pollMilliseconds));
+
+/** Since this page was loaded. */
+let hasBeenAway = false;
+
 async function askUntilFleetAnswers() {
   while (!(await isFleetThere())) {
+    hasBeenAway = true;
     changeConnection({ isAway: true });
-    await new Promise((resolve) => setTimeout(resolve, pollMilliseconds));
+    await pause();
   }
   changeConnection({ isAway: false });
 }
@@ -127,17 +133,17 @@ async function send(...[input, options, canRepeat]: [...Parameters<typeof fetch>
   }
 }
 
-/** The build that loaded the page again, or the file that was missing, and when. */
+/** The build or the failure that loaded the page again, and when. */
 function readLastReload(): { reason: string; at: number } | null {
   const saved = sessionStorage.getItem(lastReloadKey);
   return saved === null ? null : (JSON.parse(saved) as { reason: string; at: number });
 }
 
-/** Loads the page again, but only once for the same reason, so that it never goes round in circles. */
-function reloadOnce(reason: string, forgetAfterMilliseconds = Infinity): boolean {
+/** Loads the page again, unless the last time makes it likely that it would go round in circles. */
+function reloadUnless(isRepeated: (last: { reason: string; at: number }) => boolean, reason: string): boolean {
   try {
     const last = readLastReload();
-    if (last?.reason === reason && Date.now() - last.at < forgetAfterMilliseconds) return false;
+    if (last && isRepeated(last)) return false;
     sessionStorage.setItem(lastReloadKey, JSON.stringify({ reason, at: Date.now() }));
   } catch {
     // Without a memory it could not know that it did this already.
@@ -147,7 +153,8 @@ function reloadOnce(reason: string, forgetAfterMilliseconds = Infinity): boolean
   return true;
 }
 
-export const reloadForUpdate = (otherBuild: string) => reloadOnce(otherBuild);
+/** Only once for each build. */
+export const reloadForUpdate = (otherBuild: string) => reloadUnless(({ reason }) => reason === otherBuild, otherBuild);
 
 /** Says once whether this page was loaded again because Fleet was updated. */
 export function wasReloadedForUpdate(): boolean {
@@ -178,10 +185,20 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 
 export const isMissingFile = (error: unknown) => messageOf(error).startsWith(missingFileText);
 
-/** For the error page, which asks for nothing by itself. After an update `ConnectionNotice` loads it again. */
-export async function reloadWhenFleetAnswers(error: unknown) {
-  await waitForFleet();
-  if (connection.otherBuild === null) reloadOnce(messageOf(error), fileReloadPauseMilliseconds);
+/**
+ * For the error page, which asks for nothing by itself. After an update `ConnectionNotice` loads it again. Returns a
+ * function that stops it, for an owner who has gone to another page.
+ */
+export function reloadWhenFleetAnswers(error: unknown) {
+  const stopping = new AbortController();
+  const reload = async () => {
+    await waitForFleet();
+    while (!stopping.signal.aborted && isPageHeld()) await pause();
+    if (stopping.signal.aborted || connection.otherBuild !== null) return;
+    reloadUnless(({ at }) => !hasBeenAway && Date.now() - at < failureReloadPauseMilliseconds, messageOf(error));
+  };
+  void reload();
+  return () => stopping.abort();
 }
 
 /** Why something did not work, for the owner. The same text on the server and in the browser. */

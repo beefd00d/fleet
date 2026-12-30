@@ -1,13 +1,14 @@
 import { Link, type ErrorComponentProps } from '@tanstack/react-router';
 import { Button, Result } from 'antd';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { describeFailure, isMissingFile, reloadWhenFleetAnswers, useConnection } from './connection/connection';
 
 export function ErrorPage({ error }: ErrorComponentProps) {
   const { isAway, otherBuild } = useConnection();
-  useEffect(() => {
-    if (isAway || isMissingFile(error)) void reloadWhenFleetAnswers(error);
-  }, [isAway, error]);
+  const [wasAway, setWasAway] = useState(isAway);
+  if (isAway && !wasAway) setWasAway(true);
+  const isWorthReloading = wasAway || isMissingFile(error);
+  useEffect(() => (isWorthReloading ? reloadWhenFleetAnswers(error) : undefined), [isWorthReloading, error]);
   if (isAway) {
     return <Result status="info" title="This page is waiting for Fleet" subTitle="It loads again by itself." />;
   }
