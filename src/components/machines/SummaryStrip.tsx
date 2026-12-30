@@ -26,12 +26,12 @@ export function SummaryStrip({ machines }: { machines: MachineSummary[] }) {
     // cards a title wraps, and its number is no longer in line with the others.
     <div className="@container mb-4">
       <ul
-        className="m-0 grid list-none grid-cols-2 gap-3 p-0 @min-[540px]:grid-cols-4 @min-[1092px]:grid-cols-8"
+        className="m-0 grid list-none grid-cols-2 gap-2 p-0 @min-[480px]:grid-cols-4 @min-[960px]:grid-cols-8"
         aria-label="Summary"
       >
         {numbers.map(({ title, value, note }) => (
           <li key={title}>
-            <Card size="small" className="h-full text-center">
+            <Card size="small" className="h-full text-center" classNames={{ body: 'px-2' }}>
               <Statistic title={title} value={value} styles={{ content: { fontSize: 20 } }} />
               {note && <div className="text-xs text-text-secondary">{note}</div>}
             </Card>
