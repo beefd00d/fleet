@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.3.0 |
+| Version | 0.4.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:45 CST |
+| Last modified | 2026-12-29 19:59 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -56,7 +56,7 @@ Vite copies every variable that starts with `VITE_` into browser code: never giv
 |---|---|---|
 | `/` | `index.tsx` | `machines/SummaryStrip`, `machines/MachineTable` with `MachineCards` and `MachineFilters` |
 | `/machines/new` | `machines.new.tsx` | `machines/AddMachine`: machine, location, name. Saves nothing before the last step |
-| `/machines/<id>` | `machines.$machineId.tsx` | `machines/MachinePage`: order card while it waits for an address, then the tabs |
+| `/machines/<id>` | `machines.$machineId.tsx` | `machines/MachinePage`: order card while it waits for an address, then the tabs. See "The page of a machine" |
 | `/setup` | `setup.tsx` | `setup/SetupChecklist`, with one form for each part |
 
 - **Search and filters are in the address of the dashboard**, so they survive going back and can be a bookmark.
@@ -72,19 +72,77 @@ Vite copies every variable that starts with `VITE_` into browser code: never giv
   `FLEET_CENTRAL_`, and `latest.json` of fleet-audit in `FLEET_AUDIT_DIRECTORY`. All are optional. Without them the owner
   types the name and adds addresses later.
 
+## Reading and changing a machine
+
+| What | Where |
+|---|---|
+| The fields that the owner edits: schema and limits | `machineDetailsSchema` in `src/shared/machines.ts` |
+| Their names and how a value is written | `descriptions` in `src/shared/machineChanges.ts`. `detailLabel` gives the name |
+| Read them | `readDetails` in `src/server/machines/readMachine.ts`. `readMachine` there adds what only the page shows |
+| Save them | `saveMachine` in `src/functions/machines.ts`, then `updateMachine` in `src/server/machines/changeMachine.ts` |
+| Change role, location and identifier | `saveAssignment`, then `assignMachine`, in the same two files |
+| Read the dashboard | `fetchMachines`, then `listMachines` in `src/server/machines/listMachines.ts` |
+| Read and write events | `src/server/events/events.ts` |
+
+- **`updateMachine` writes every field each time,** in one transaction with the event. A field whose name in the schema
+  is the name of a column in `machine` is saved without more code. One that lives elsewhere, such as `providerName`,
+  `tags` and `additionalRoleCodes`, is taken out of `columns` there first.
+- **An event stores text, not fields.** `event.message` has one line per changed field, `Label: old → new`, and
+  `event.actor` has the login. Each value is cut after 120 characters, so the event is no copy of a long text. The
+  question before saving shows it whole.
+
+### The page of a machine
+
+`MachinePage.tsx` has the title, the status, two buttons (`AssignMachine`, `EditMachine`), and these tabs:
+
+| Tab | Component | Parts |
+|---|---|---|
+| Overview | `MachineOverview` in `MachineOverview.tsx` | Inventory, login command, Hardware, Notes, Machines inside |
+| Costs and traffic | `MachineCosts` in the same file | Costs, Network |
+| Addresses | `AddressList.tsx` | |
+| Events | `EventList` in `MachinePage.tsx` | The latest 100 |
+
+All fields are edited in one drawer, `EditMachine.tsx`, in the groups details, Provider and costs, and Network. Fields
+that are often empty are shown only when they have a value, others as `-` or `Unknown`.
+
+### The dashboard
+
+The table and the cards for phones show the same rows of `listMachines`, and both are always in the page. CSS shows one
+of them (`MachineTable.tsx`, from Tailwind's `md` up). A card has the name, identifier, status with its reasons,
+purpose, roles, provider, location, RAM and disk, in that order (`MachineCards.tsx`). It cuts no text, so a long one
+makes the card tall. Columns in `hiddenAtFirst` are off until the owner turns them on. The search looks at name,
+identifier, purpose and `alsoSearched` (`machineFilters.ts`).
+
 ## How to add
 
 **A page.** Create `src/routes/<path>.tsx` with `createFileRoute`, load its data in `loader` as `src/routes/index.tsx`
-does, and add it to the navigation in `AppShell.tsx`. Put what it shows in `src/components/<subject>/`. `pnpm dev` and `pnpm build` write the route tree. Commit it. It is
-signed in by itself.
+does, and add it to the navigation in `AppShell.tsx`. Put what it shows in `src/components/<subject>/`. `pnpm dev` and
+`pnpm build` write the route tree. Commit it. It is signed in by itself.
 
 **A server function.** Put the query in `src/server/<subject>/` and a `createServerFn` in `src/functions/<subject>.ts`.
 Always call `.validator()` with a Zod schema, or `noInputSchema` when there is no input: a test fails without it. Use
 `GET` to read and `POST` to change. Return only the columns the page needs, because all of it goes to the browser. A thrown
 error goes to the log and the browser gets a general message, so return what the owner must read as a value.
 
-**A field that the owner edits.** Add it to `machineDetailsSchema` and to `descriptions` in `src/shared/machineChanges.ts`,
-which names it in the form, the question and the event. Then add it to `readDetails` and `EditMachine.tsx`.
+**A field that the owner edits.** For a text on a machine:
+
+1. Add the column to `machine` in `src/server/database/schema/machines.ts`, without `notNull()`, because null means
+   unknown. The migration is made when the schema is final, before the database tests, which need it: see "A table or
+   column".
+2. Add the field with the same name to `machineDetailsSchema`. `optionalText(<limit>)` trims, limits the length, turns
+   empty text into null and keeps line breaks. Give the limit a name next to `longestLine`. This is the only place that
+   checks it, for the form and the server.
+3. Add its name and format to `descriptions`. Their order is the order in the question and in the event.
+4. Add it to `readDetails`. `updateMachine`, `saveMachine`, the sign-in and the event need no change.
+5. Add an input to `EditMachine.tsx`, with the name of the field and `detailLabel`: `ProFormText` for one line,
+   `ProFormTextArea` for more, as `placementNotes` has. **Nothing fails without it:** the field then just keeps its old
+   value. A value that the form holds in another way is converted in `save` there, as the price is.
+6. Show it in `MachineOverview.tsx`. One that is often empty goes in like `placementNotes` there. `AddMachine` asks only
+   for what a new machine needs and has a schema of its own. For the dashboard, add it to the `select` in
+   `listMachines`, then to `MachineCards.tsx` for phones and to `columns` in `MachineTable.tsx` for computers. To search
+   it without showing it, add it to `alsoSearched`.
+7. Extend the tests, listed under "Tests of the machine screens" in `docs/testing.md`. `pnpm typecheck` finds steps 3
+   and 4 and the sample in `tests/unit/sharedText.test.ts`.
 
 **A part of the first-run setup.** Add it to `setupItems` in `src/shared/setup.ts`, say in `readSetup.ts` when it is done,
 and give it a form in `SetupChecklist.tsx`.
@@ -96,7 +154,8 @@ followed it: the page then says so.
 input with Zod by hand. The test for server functions does not see it.
 
 **A table or column.** Change `src/server/database/schema/`, run `pnpm db:generate --name <what_changed>`, read the SQL,
-and update `docs/data-model.md`. See "Migrations" there before two branches do this at once.
+and commit all of `drizzle/`. What belongs in `docs/data-model.md` is said there, under "What this file holds". See
+"Migrations" there before two branches do this at once.
 
 **A job type.** Add a handler to `src/worker/jobHandlers.ts`. A type without a handler stays queued.
 
