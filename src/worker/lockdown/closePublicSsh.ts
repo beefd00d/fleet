@@ -1,9 +1,8 @@
 import { setTimeout as wait } from 'node:timers/promises';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { Transaction } from '../../server/database/connection';
-import { jobStep, machine, machineAddress } from '../../server/database/schema';
+import { machine, machineAddress } from '../../server/database/schema';
 import { recordEvent } from '../../server/events/events';
-import { interruptedNote } from '../../server/jobs/claimJob';
 import { jobParametersSchema } from '../../server/jobs/jobParameters';
 import { isDiskFull } from '../../server/disk';
 import { describeError } from '../../server/log';
@@ -14,12 +13,12 @@ import { findLockdownProblem, findTailnetAccess } from '../../server/ssh/publicS
 import { defaultSshPort, fleetSshPort, jobDiskFullProblem } from '../../shared';
 import { runPlaybook } from '../ansible';
 import { StepFailure, succeeded, type JobContext, type Step } from '../jobContext';
-import { cancelledNote } from '../runJob';
 import { readFromMachine, type WayIn } from '../setUpMachine/login';
 import { proveTailnetLogin } from '../setUpMachine/tailnet';
 import { readVariables } from '../setUpMachine/variables';
 import { saveFinding } from '../saveFinding';
 import { probePort, writeSshFiles, type PortAnswer } from '../ssh';
+import { explainCutOff } from './explainCutOff';
 import { readUndoState, readUndoStateFromAnywhere, type UndoState } from './undoState';
 
 const confirmCommand = 'sudo -n /usr/local/sbin/fleet-rollback confirm lockdown';
@@ -94,7 +93,7 @@ async function closePublicSsh(context: JobContext, access: Access, { mayRestart 
       fleet_lockdown_reboot: mayRestart,
       fleet_rollback_minutes: undoMinutes,
     };
-    await runPlaybook(context, { ...wayIn, tags: ['lockdown'], variables });
+    await runPlaybook(context, { ...wayIn, tags: ['lockdown'], variables, isLoginProvenNext: true });
     log('Now the login that decides, over a new connection');
     await proveTailnetLogin(context, wayIn, host);
     const state = await readUndoState(context, wayIn);
@@ -105,6 +104,8 @@ async function closePublicSsh(context: JobContext, access: Access, { mayRestart 
     await expectSilence(context, publicPorts, answersBefore);
     if (state.isArmed) {
       log(sendingNote);
+      // If Fleet stops from here on, only this line tells that the change can be kept.
+      context.saveOutput();
       hasSentConfirmation = true;
       lockdown = await confirm(context, wayIn, before);
     } else {
@@ -330,18 +331,5 @@ const cutOffText =
   `latest ${longestUndoMinutes} minutes after its last change or restart. Run the job again to finish. Fleet then waits for ` +
   'the undo first\n';
 
-/** Tells the owner what a machine does whose lockdown lost its worker or was cancelled. For the end of a job. */
-export function explainCutOffLockdown(transaction: Transaction, jobId: string) {
-  transaction
-    .update(jobStep)
-    .set({ output: sql`${jobStep.output} || ${cutOffText}` })
-    .where(
-      and(
-        eq(jobStep.jobId, jobId),
-        eq(jobStep.key, 'lockdown'),
-        eq(jobStep.status, 'failed'),
-        inArray(jobStep.error, [interruptedNote, cancelledNote]),
-      ),
-    )
-    .run();
-}
+export const explainCutOffLockdown = (transaction: Transaction, jobId: string) =>
+  explainCutOff(transaction, { jobId, key: 'lockdown', text: cutOffText });

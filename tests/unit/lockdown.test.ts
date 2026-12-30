@@ -153,6 +153,20 @@ const publicSsh = () => readPublicSsh(database, machineId, settings);
 const changeMachine = (values: Partial<typeof machine.$inferInsert>) =>
   database.update(machine).set(values).where(eq(machine.id, machineId)).run();
 
+function killWorker(jobId: string) {
+  claimJob(database, Object.keys(jobDefinitions));
+  database.update(jobStep).set({ status: 'running' }).where(eq(jobStep.jobId, jobId)).run();
+  endInterruptedJobs(database, (transaction, ended) => jobDefinitions[ended.type as JobType].end?.(transaction, ended));
+}
+/** Refuses every change of rows in this table while `isFull`. */
+function fillDisk(table: 'job_step' | 'ssh_access', isFull: () => boolean) {
+  database.$client.function('check_space', () => {
+    if (isFull()) throw Object.assign(new Error('database or disk is full'), { code: 'SQLITE_FULL' });
+    return null;
+  });
+  database.$client.exec(`create trigger full_disk before update on ${table} begin select check_space(); end`);
+}
+
 describe('closing public SSH', () => {
   it('proves two logins, changes, proves another one, and only then confirms', async () => {
     const id = await lockDown();
@@ -300,6 +314,23 @@ describe('closing public SSH', () => {
     expect(publicSsh()?.state).toBe('closed');
   });
 
+  it('confirms nothing when the line about the confirmation cannot be saved', async () => {
+    fillDisk('job_step', () => has('changed') && !has('last-run'));
+    const { state, note } = stepOf(await lockDown());
+    expect(state).toBe('failed');
+    expect(note).toContain(jobDiskFullProblem);
+    expect(note).toContain('put its firewall and SSH settings back');
+    expect(read('ssh.log')).not.toContain('confirm lockdown');
+  });
+
+  it('does not wait for space while the undo runs', async () => {
+    fillDisk('ssh_access', () => has('changed') && !has('last-run'));
+    const { state, note } = stepOf(await lockDown());
+    expect(state).toBe('failed');
+    expect(note).toContain(jobDiskFullProblem);
+    expect(read('ssh.log')).not.toContain('confirm lockdown');
+  });
+
   it('changes nothing on the machine when the disk is full before', async () => {
     vi.spyOn(database, 'delete').mockImplementation(() => {
       throw Object.assign(new Error('database or disk is full'), { code: 'SQLITE_FULL' });
@@ -385,11 +416,7 @@ describe('closing public SSH', () => {
 
   it('explains it also when the worker was killed', () => {
     const id = start();
-    claimJob(database, Object.keys(jobDefinitions));
-    database.update(jobStep).set({ status: 'running' }).where(eq(jobStep.jobId, id)).run();
-    endInterruptedJobs(database, (transaction, ended) =>
-      jobDefinitions[ended.type as JobType].end?.(transaction, ended),
-    );
+    killWorker(id);
     expect(stepOf(id)).toMatchObject({ note: interruptedNote, output: expect.stringContaining('opens it again') });
   });
 
@@ -484,6 +511,23 @@ describe('turning off the first login', () => {
     // Only the script that turns the user off was sent, not the one that stops the undo.
     expect(read('ssh.log').match(/sh -s/g)).toHaveLength(1);
     expect(publicSsh()?.firstLogins).toEqual(['ubuntu']);
+  });
+
+  it('says that the user comes back when the disk is full after the change', async () => {
+    set('result', 'armed');
+    fillDisk('ssh_access', () => has('script'));
+    const { state, note } = await run();
+    expect(state).toBe('failed');
+    expect(note).toContain(jobDiskFullProblem);
+    expect(note).toContain('turns ubuntu on again within 5 minutes');
+    expect(read('ssh.log').match(/sh -s/g)).toHaveLength(1);
+  });
+
+  it('explains what the machine does when the worker was killed', () => {
+    const result = turnOff();
+    if (!result.ok) throw new Error(result.problem);
+    killWorker(result.jobId);
+    expect(stepOf(result.jobId).output).toContain('turns it on again by itself');
   });
 
   it('keeps the user in the list when the machine has turned it on again', async () => {

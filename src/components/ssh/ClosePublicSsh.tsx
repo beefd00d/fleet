@@ -1,6 +1,6 @@
 import { useNavigate } from '@tanstack/react-router';
 import { Button, Checkbox, Descriptions, Space } from 'antd';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { startLockdown } from '../../functions/publicSsh';
 import type { MachinePage } from '../../server/machines/readMachine';
 import { useChange } from '../common/useChange';
@@ -13,15 +13,24 @@ interface ClosePublicSshProperties {
 /** Closes public SSH after the owner has read what that means. */
 export function ClosePublicSsh({ machine, adminUser, isClosed }: ClosePublicSshProperties & { isClosed: boolean }) {
   const [isOpen, setIsOpen] = useState(false);
+  const shownOpen = useRef(isOpen);
+  const openButton = useRef<HTMLButtonElement>(null);
+  const review = useRef<HTMLElement>(null);
+  // The button that was pressed is gone, and the keyboard would start again at the top of the page.
+  useEffect(() => {
+    if (shownOpen.current === isOpen) return;
+    shownOpen.current = isOpen;
+    (isOpen ? review : openButton).current?.focus();
+  }, [isOpen]);
   if (!isOpen) {
     return (
-      <Button type={isClosed ? 'default' : 'primary'} onClick={() => setIsOpen(true)}>
+      <Button ref={openButton} type={isClosed ? 'default' : 'primary'} onClick={() => setIsOpen(true)}>
         {isClosed ? 'Check it now' : 'Close public SSH'}
       </Button>
     );
   }
   return (
-    <section aria-label="Before it is closed" className="max-w-3xl">
+    <section ref={review} tabIndex={-1} aria-label="Before it is closed" className="max-w-3xl outline-none">
       {isClosed && (
         <p className="mt-0 mb-4">
           It was closed the last time. If it still is, nothing is changed and nothing restarts.

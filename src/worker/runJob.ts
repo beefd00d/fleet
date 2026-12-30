@@ -12,7 +12,7 @@ import { hideSecrets } from '../server/secrets/hideSecrets';
 import { eraseQueuedLogin } from '../server/secrets/queuedLogins';
 import type { WorkerSettings } from '../server/settings';
 import { jobDiskFullProblem, type FailureReason } from '../shared';
-import { StepFailure, type JobContext, type Step } from './jobContext';
+import { StepFailure, type JobContext, type Step, type StepOutput } from './jobContext';
 import type { JobDefinition } from './jobDefinitions';
 import { saveUntilItWorks } from './saveUntilItWorks';
 import { StepLog } from './stepLog';
@@ -46,7 +46,7 @@ export async function runJob(job: Job, { database, settings, definitions, stoppi
   const definition = definitions[job.type];
   try {
     directory = mkdtempSync(join(tmpdir(), 'fleet-job-'));
-    const context: Omit<JobContext, 'log'> = {
+    const context: Omit<JobContext, StepOutput> = {
       database,
       settings,
       job,
@@ -96,7 +96,7 @@ export async function runJob(job: Job, { database, settings, definitions, stoppi
 async function runStep(
   row: StepRow,
   step: Step | undefined,
-  context: Omit<JobContext, 'log'>,
+  context: Omit<JobContext, StepOutput>,
   { secrets, stopping, cancelled }: { secrets: ReadonlySet<string>; stopping: AbortSignal; cancelled: AbortSignal },
 ): Promise<boolean> {
   const { database, job } = context;
@@ -112,7 +112,7 @@ async function runStep(
     // A line between the output of the last try and this one.
     if (row.output) log.write(`--- Run again on ${new Date().toISOString()}`);
     if (!step) throw new Error(`There is no step ${row.key}`);
-    const outcome = await step({ ...context, log: log.write });
+    const outcome = await step({ ...context, log: log.write, saveOutput: () => log.save() });
     result =
       outcome.status === 'skipped' ? { status: 'skipped', error: outcome.note } : { status: 'succeeded', error: null };
     if (outcome.status === 'skipped') log.write(`Skipped: ${outcome.note}`);

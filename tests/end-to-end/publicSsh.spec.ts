@@ -50,6 +50,11 @@ test('says what closing public SSH means, and starts it', async ({ page, startOw
   await takeScreenshot(page, 'public-ssh-open');
   await section.getByRole('button', { name: 'Close public SSH' }).click();
   const review = section.getByRole('region', { name: 'Before it is closed' });
+  await expect(review).toBeFocused();
+  await review.getByRole('button', { name: 'Back' }).click();
+  const open = section.getByRole('button', { name: 'Close public SSH' });
+  await expect(open).toBeFocused();
+  await open.click();
   await expect(review).toContainText('ports 22 and 5822 of 192.0.2.20');
   await expect(review.getByRole('region', { name: 'How to get back in' })).toContainText('sudo fleet-restore-ssh');
   await expect(review.getByLabel('Restart the machine once')).not.toBeChecked();

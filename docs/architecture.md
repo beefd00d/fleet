@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.20.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 04:26 CST |
+| Last modified | 2026-12-30 04:40 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -139,6 +139,7 @@ No test runs two versions together. Check a change to one of these by hand in bo
   `sshd` has then closed root and passwords, so a step that failed there would leave Fleet with only a login that is refused.
   What the machine says after a lockdown, and a first login that was turned off, are saved the same way. Just before a
   lockdown changes anything a full disk makes the step fail instead, because the logins that it has proven would be old.
+  While an undo waits on the machine nothing waits for space either: the job fails and the machine goes back.
 - **A restore without room for a second file** writes over the database in place, after the backup was checked. The space
   of the database is the only space that Fleet's user is sure to have.
 
@@ -342,10 +343,11 @@ The step `lockdown` of a setup and the job `lock_down_machine` run the same func
 2. Two separate new logins over the tailnet, as the admin user on 5822, with sudo. If one fails, nothing is changed.
 3. The role arms the undo on the machine, makes the change, tests it from the inside, and restarts if that is allowed.
 4. A new login over the tailnet. Then Fleet asks 22 and 5822 on each public address. Only silence counts as closed.
-5. `fleet-rollback confirm lockdown`, and a last look at whether the machine remembers it.
+5. The output says that the confirmation follows, and is saved. Only then `fleet-rollback confirm lockdown` is sent. A last
+   look shows whether the machine remembers it.
 
 - **Nothing is confirmed when any of this fails,** when the job is cancelled or when the worker dies. After a failure Fleet
-  waits for the undo and writes when it ran. After a cancel or a dead worker it cannot, so `explainCutOffLockdown` adds to the
+  waits for the undo and writes when it ran. After a cancel or a dead worker it cannot, so `explainCutOff` adds to the
   output what the machine will do.
 - **An IPv6 address that the central machine has no route to** is not asked from outside. The output says so. The machine has
   tested it from the inside.
@@ -566,8 +568,8 @@ input with Zod by hand. The test for server functions does not see it.
 and commit all of `drizzle/`. What belongs in `docs/data-model.md` is said there, under "What this file holds". See
 "Migrations" there before two branches do this at once.
 
-**A step of a job.** Replace its `isSkipped(...)` in `src/worker/setUpMachine/index.ts` with a function that gets the
-`JobContext`. For a new one, add its key to `jobStepKeys` and a title to `jobStepTitles` in `src/shared/jobs.ts` too. Then:
+**A step of a job.** Replace its `isNotBuilt` in `src/worker/setUpMachine/index.ts` with a function that gets the
+`JobContext`, and remove its reason from `skipRules` in `src/server/jobs/setupPlan.ts`. For a new one, add its key to `jobStepKeys` and a title to `jobStepTitles` in `src/shared/jobs.ts` too. Then:
 
 1. It must be safe to run twice, and change nothing the second time.
 2. Give every secret to `protectSecret` before the first line of `log`.

@@ -14,9 +14,14 @@ export interface JobContext {
   directory: string;
   /** Adds a line to the output of the step. Known secrets are hidden. */
   log: (text: string) => void;
+  /** Saves the output now, for a line that must not be lost when the worker stops. Throws when it cannot. */
+  saveOutput: () => void;
   /** Call it before a secret is used, so that it never reaches the output. */
   protectSecret: (secret: string) => void;
 }
+
+/** What a job has only while a step runs. */
+export type StepOutput = 'log' | 'saveOutput';
 
 /** One step. Must be safe to run again, and end soon after the signal. Throws a `StepFailure` when it failed. */
 export type Step = (context: JobContext) => Promise<StepResult>;

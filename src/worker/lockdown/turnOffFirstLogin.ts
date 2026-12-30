@@ -1,11 +1,15 @@
 import { and, eq } from 'drizzle-orm';
 import { sshAccess } from '../../server/database/schema';
+import type { Transaction } from '../../server/database/connection';
+import { isDiskFull } from '../../server/disk';
 import { recordEvent } from '../../server/events/events';
 import { jobParametersSchema } from '../../server/jobs/jobParameters';
+import { describeError } from '../../server/log';
 import { findFirstLoginProblem } from '../../server/ssh/publicSsh';
-import { turnOffOptions, turnOnCommand } from '../../shared';
+import { jobDiskFullProblem, turnOffOptions, turnOnCommand } from '../../shared';
 import { saveFinding } from '../saveFinding';
 import { StepFailure, succeeded, type JobContext, type Step } from '../jobContext';
+import { explainCutOff } from './explainCutOff';
 import { openWayIn, proveAdminLogin, readFromMachine, type WayIn } from '../setUpMachine/login';
 
 const undoMinutes = 5;
@@ -75,6 +79,14 @@ sync
 echo result=off
 `;
 
+const cutOffText =
+  'Fleet stopped in the middle. If the user was turned off, either the machine turns it on again by itself, at the latest ' +
+  `${undoMinutes} minutes after the change or a restart, or it stays off for good, because the login of Fleet worked. ` +
+  'Run the job again to finish\n';
+
+export const explainCutOffTurnOff = (transaction: Transaction, jobId: string) =>
+  explainCutOff(transaction, { jobId, key: 'turn_off_first_login', text: cutOffText });
+
 async function runAbout(context: JobContext, wayIn: WayIn, username: string, script: string) {
   const { output, problems } = await readFromMachine(context, wayIn, asRootAbout, `${username}\n${script}`);
   return { result: /^result=(\w+)$/m.exec(output)?.[1], problems };
@@ -131,10 +143,10 @@ async function keepTurnedOff(
   try {
     await proveAdminLogin(context, wayIn, wayIn.access);
   } catch (error) {
-    if (!(error instanceof StepFailure)) throw error;
-    if (!isUndoArmed) throw error;
+    const isFull = isDiskFull(error);
+    if (!isUndoArmed || !(isFull || error instanceof StepFailure)) throw error;
     throw new StepFailure(
-      `${error.message}. So the machine turns ${username} on again within ${undoMinutes} minutes, or that long after a restart`,
+      `${isFull ? jobDiskFullProblem : `${describeError(error)}.`} Fleet has confirmed nothing, so the machine turns ${username} on again within ${undoMinutes} minutes, or that long after a restart`,
     );
   }
   const { result, problems } = await runAbout(context, wayIn, username, keepOff);

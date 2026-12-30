@@ -1,9 +1,9 @@
 import type { Transaction } from '../server/database/connection';
 import type { Job } from '../server/jobs/claimJob';
 import type { JobStepKey, JobType } from '../shared';
-import type { JobContext, Step } from './jobContext';
+import type { JobContext, Step, StepOutput } from './jobContext';
 import { explainCutOffLockdown, lockDownMachine } from './lockdown/closePublicSsh';
-import { turnOffFirstLogin } from './lockdown/turnOffFirstLogin';
+import { explainCutOffTurnOff, turnOffFirstLogin } from './lockdown/turnOffFirstLogin';
 import { readHostKey } from './readHostKey';
 import { setUpMachine } from './setUpMachine';
 import { testLogin } from './testLogin';
@@ -11,7 +11,7 @@ import { testLogin } from './testLogin';
 export interface JobDefinition {
   steps: Readonly<Partial<Record<string, Step>>>;
   /** Before the first step, each time the job starts. */
-  begin?: (context: Omit<JobContext, 'log'>) => void;
+  begin?: (context: Omit<JobContext, StepOutput>) => void;
   /** In the same change that saves how the job ended, also when the worker had stopped in the middle of it. */
   end?: (transaction: Transaction, job: Job) => void;
 }
@@ -27,5 +27,8 @@ export const jobDefinitions: { readonly [Type in JobType]: CompleteDefinition<Ty
     steps: { lockdown: lockDownMachine },
     end: (transaction, { id }) => explainCutOffLockdown(transaction, id),
   },
-  turn_off_first_login: { steps: { turn_off_first_login: turnOffFirstLogin } },
+  turn_off_first_login: {
+    steps: { turn_off_first_login: turnOffFirstLogin },
+    end: (transaction, { id }) => explainCutOffTurnOff(transaction, id),
+  },
 };
