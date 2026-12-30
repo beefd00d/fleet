@@ -1,0 +1,43 @@
+---
+title: Adding a new Proxmox node
+version: 1.0.0
+created: 2026-12-30 03:35 CST
+modified: 2026-12-30 03:35 CST
+tested: 2026-12-30
+tested_versions: Proxmox VE 9.3.1, Tailscale 1.106.6
+---
+
+**Your part:** install Proxmox, then connect it. Fleet does the rest, in about 5 minutes. It does not update Proxmox, restart the node or touch a guest.
+
+**Before you start**
+
+- In **Settings > Integrations**, enter the Tailscale client. Without it, Fleet closes nothing, and passwords stay on.
+- Know how to open the provider's console. Together with Tailscale it is your way in afterwards.
+
+**Steps**
+
+1. **You:** install Proxmox VE 9 with the provider's template or its installer, and choose a password for `root`.
+2. **You:** choose **Add a machine** and enter the public IP address. Under **What is it?** choose **Proxmox node**, and under **What is it for?** the same. Confirm the location and choose a name. The name is for Fleet and your tailnet. The node keeps the name that it has in Proxmox.
+3. **You:** on the page of the machine, press **Set up**, then **Read the fingerprint**. Leave the port at 22 and the user at `root`. Choose **With a password**, enter the password and start the setup.
+4. **Fleet:** checks that this is Proxmox VE 9, then:
+   - sets the clock of the node to UTC. Guests keep their own clocks
+   - switches to the no-subscription package source, unless you have a subscription
+   - creates your user, and adds your SSH keys for it and for `root`
+   - joins your tailnet, and logs in over it to prove that it works
+   - refuses passwords over SSH. `root` still gets in with a key
+   - closes the panel, SSH, the consoles and rpcbind to the internet with Proxmox's own firewall
+   - creates an account that can only look, for monitoring later
+   - reads the hardware, the storage and the guests
+5. **You:** open the panel at the new address on the page of the machine, such as `https://atlas.example-tailnet.ts.net:8006`. The old address does not answer any more. The browser warns about the certificate, as before.
+6. **You:** in the panel, turn on two-factor sign-in for `root`, install the updates when it suits you, and set up backups. Fleet does not do these yet.
+
+**If something goes wrong**
+
+- The two steps that close something undo themselves when Fleet cannot log in any more. Wait 5 minutes, then use **Run again** on the page of the job.
+- **Firewall skipped:** Fleet leaves it alone on a node of a cluster, on a node at home, and when somebody has set it up already. The note says what to close yourself.
+- **Locked out later:** log in as `root` in the provider's console and run `pvesh set /cluster/firewall/options --enable 0`. The panel and SSH then answer on the public address again.
+
+**Good to know**
+
+- Guests are listed on the page of the node. Fleet only shows them.
+- To make a cluster, do it before the setup or over the tailnet, because the nodes no longer reach each other's panel over the internet.
