@@ -353,7 +353,8 @@ describe('setting up a machine', () => {
     writeFileSync(join(fakes, 'slow-sudo -n true'), '');
     const stopping = new AbortController();
     const running = runNext(stopping.signal);
-    await vi.waitFor(() => expect(readFileSync(join(fakes, 'ssh.log'), 'utf8')).toContain('sudo -n true'), 5000);
+    // At the end of a line, because the script of the first login has the same words in the middle.
+    await vi.waitFor(() => expect(readFileSync(join(fakes, 'ssh.log'), 'utf8')).toMatch(/ sudo -n true$/m), 5000);
     stopping.abort();
     await running;
     expect(read(started.jobId)).toMatchObject({ state: 'interrupted', needsLogin: false });
@@ -749,8 +750,8 @@ describe('setting up a machine', () => {
     const tailscaleLogin: Login = { method: 'tailscale_ssh', sudoPassword: null };
     const refusal = 'tailscale: tailnet policy does not permit you to SSH to this node';
     const answerWith = (script: string) => writeFileSync(join(fakes, 'ssh'), `#!/bin/sh\n${script}\n`);
-    const answers = (ports: Record<number, 'accepts' | 'refuses'>) => {
-      tailnetPorts = ports;
+    const answers = (answerOfPorts: Record<number, 'accepts' | 'refuses'>) => {
+      tailnetPorts = answerOfPorts;
     };
     const ways = () =>
       Object.fromEntries(
