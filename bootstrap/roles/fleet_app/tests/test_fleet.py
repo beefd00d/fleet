@@ -1038,7 +1038,7 @@ class Containers(unittest.TestCase):
 
     def test_a_fleet_that_runs_and_does_not_work_is_an_error(self):
         for answers, containers, said in (
-            (False, BOTH_RUN, "Fleet does not answer. why"), (True, {**BOTH_RUN, "fleet-worker-1": "restarting"}, "worker does not keep running"),
+            (False, BOTH_RUN, "Fleet was not healthy after 60 seconds. why"), (True, {**BOTH_RUN, "fleet-worker-1": "restarting"}, "Fleet was not healthy"),
         ):
             self.use(containers)
             self.write_state(is_cut_off=False)
@@ -1119,6 +1119,45 @@ class Containers(unittest.TestCase):
         self.use({"fleet-web-1": "running", "fleet-worker-1": "restarting"})
         self.assertEqual(fleet.list_unusable_containers(), [])
         self.assertEqual(fleet.inspect_containers()["worker"], {"restarts": 0, "started": True, "running": False})
+
+    def test_removes_a_container_that_docker_cannot_describe(self):
+        self.use(BOTH_RUN)
+        docker = self.fake.docker
+
+        def damaged(*arguments, **options):
+            result = docker(*arguments, **options)
+            if arguments[0] == "ps":
+                self.fake.commands.append(("listed",))
+                if not any(command[0] == "rm" for command in self.fake.commands):
+                    result.stdout += "\n" + "f" * 64
+            return result
+
+        self.fake.containers["f" * 64] = "dead"
+        self.fake.unlisted = {"f" * 64}
+        describe = self.fake.describe
+        with mock.patch.object(fleet, "docker", damaged), mock.patch.object(self.fake, "describe", lambda name: (
+            {**describe("fleet-web-1"), "Id": "other", "Config": {"Labels": None}} if name == "f" * 64 else describe(name)
+        )):
+            fleet.start_containers()
+        self.assertEqual([command[-1] for command in self.fake.commands if command[0] == "rm"], ["f" * 64])
+
+    def test_the_first_try_notes_what_ran_also_when_fleet_was_slow(self):
+        self.use(BOTH_RUN, cannot_remove={"fleet-web-1"})
+        self.write_state(is_cut_off=True)
+        fleet.write_file(fleet.COMPOSE_FILE, "of the new version", 0o644)
+        with mock.patch.object(fleet, "wait_for_answer", lambda: False):
+            self.assertRaises(fleet.UnfinishedUndoError, fleet.handle_request)
+        self.assertRaises(fleet.UnfinishedUndoError, fleet.handle_request)
+        self.assertEqual(fleet.read_state()["switching"]["runningFiles"][fleet.COMPOSE_FILE][0], "of the new version")
+
+    def test_another_backup_does_not_replace_newer_data_without_a_copy(self):
+        self.use(BOTH_RUN, cannot_start={"fleet-worker-1"})
+        self.write_state(is_cut_off=True)
+        self.assertRaises(fleet.UnfinishedUndoError, fleet.handle_request)
+        self.steps.clear()
+        with mock.patch.object(fleet, "wait_for_answer", lambda: False):
+            self.assertRaises(fleet.UnfinishedUndoError, fleet.restore, self.backup)
+        self.assertEqual(self.steps, ["backup", "restore"])
 
     def test_gives_up_on_a_container_that_cannot_be_removed(self):
         self.use({"fleet-web-1": "dead"}, cannot_remove={"fleet-web-1"})

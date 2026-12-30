@@ -727,8 +727,8 @@ What the owner sees is in `docs/operations.md`. This is why the updater does wha
   When both run and Fleet is not healthy, `switching` is cleared: another try would do the same, and it would block every other change.
 - **An undo that failed is tried 3 times** (`UNDO_ATTEMPTS`, counted as `failures` in `state.json`), then at each start of the machine or
   of the service. A full disk is waited for without an end. An updater that is killed starts again each time, and this is not counted.
-- **`runningFiles` in `state.json`** are the settings files of the version that worked after the cut. If its data cannot be saved, they are
-  put back and it goes on. They are noted before the undo writes the old ones, because a second try could not read them any more.
+- **`runningFiles` in `state.json`** are the settings files that were there after the cut. If its data cannot be saved, they are
+  put back and Fleet goes on, when it was seen working. They are noted before the undo writes the old ones, because a second try could not read them any more.
 - **The service also starts a Fleet that is stopped without a change to undo,** such as after `install.sh` was killed while it used other
   settings. It cannot tell this from a Fleet that somebody stopped on purpose.
 

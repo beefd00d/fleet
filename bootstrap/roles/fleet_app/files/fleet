@@ -72,6 +72,9 @@ WATCH_SECONDS = 120
 # For one answer that is late at the very end, when Fleet was healthy before.
 GRACE_SECONDS = 15
 START_SECONDS = 30
+# For containers that Docker starts with the machine. Not longer, because a full disk can start the service every 30 seconds,
+# and other commands wait for the lock.
+BOOT_SECONDS = 60
 RESTARTS_THAT_MEAN_FAILURE = 3
 LEFTOVER_ATTEMPTS = 30
 # How often the service tries an undo that failed for another reason than a full disk. After that somebody has to look.
@@ -599,6 +602,11 @@ def list_fleet_containers():
                 "id": details["Id"], "name": details["Name"].removeprefix("/"), "service": labels.get("com.docker.compose.service"),
                 "state": details["State"]["Status"], "restarts": details["RestartCount"], "isListed": details["Id"] in listed,
             }
+    # Damaged so much that Docker cannot describe it, or gone since it was listed.
+    for identifier in set(listed) - set(containers):
+        containers[identifier] = {
+            "id": identifier, "name": identifier[:12], "service": None, "state": "unknown", "restarts": 0, "isListed": True,
+        }
     return list(containers.values())
 
 
@@ -900,10 +908,9 @@ def wait_for_answer():
 def note_that_fleet_was_used(state):
     """From here on, what is in Fleet is never replaced without a copy, and an earlier copy is not enough."""
     switching = state["switching"]
-    if switching.get("wasUsed") and not switching.get("isDataSaved") and "runningFiles" in switching:
+    if switching.get("wasUsed") and not switching.get("isDataSaved"):
         return
-    # What answers now was started with these. The undo replaces them, and another try of it could not read them any more.
-    switching.update(wasUsed=True, isDataSaved=False, runningFiles=read_running_files())
+    switching.update(wasUsed=True, isDataSaved=False)
     try:
         write_state(state)
     except OSError as error:
@@ -976,6 +983,10 @@ def finish_interrupted_switch(state):
             try:
                 with counting_failures(state):
                     remove_leftover_commands()
+                    if "runningFiles" not in switching:
+                        # Before they are replaced for the first time, because another try could not read them any more.
+                        switching["runningFiles"] = read_running_files()
+                        write_state(state)
                     # The files can be half those of the new version, which Docker refuses to work with.
                     use_release(load_release(switching["from"]))
                     stop_containers()
@@ -1114,11 +1125,8 @@ def start_what_is_stopped(state):
         return
     if not is_started_completely():
         apply_settings(state)
-    # Not watched for longer: a full disk can start this every 30 seconds, and other commands wait for the lock.
-    elif not wait_for_answer():
-        raise FleetError(f"Fleet does not answer. {describe_failure('web')}")
-    elif not inspect_containers()["worker"]["running"]:
-        raise FleetError(f"worker does not keep running. {describe_failure('worker')}")
+    else:
+        watch(BOOT_SECONDS, until_healthy=True)
 
 
 def install(version, allow_downgrade=False, backup=None, keep_newer=False):
@@ -1232,7 +1240,10 @@ def restore(name):
             raise
         # The backup of that change is missing or damaged. Without this, no command could ever repair Fleet again.
         log(f"The change that was cut off cannot be undone with its own backup {state['switching']['backup']}: {error}")
-        state["switching"].update(backup=name, chosenByOwner=True, isDataBack=False, loss="", failures=0)
+        if state["switching"].get("isDataBack"):
+            # The version from before may have been used since then, with its own files and new data.
+            state["switching"].pop("runningFiles", None)
+        state["switching"].update(backup=name, chosenByOwner=True, isDataBack=False, isDataSaved=False, loss="", failures=0)
         # A power failure from here on must not bring back the backup that the owner gave up.
         write_state(state)
         finish_interrupted_switch(state)
