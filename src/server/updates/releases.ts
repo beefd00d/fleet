@@ -20,7 +20,7 @@ const githubReleasesSchema = z.array(
   }),
 );
 
-/** The line that `scripts/release-notes.mjs` demands in the notes of every release. */
+/** The line that `scripts/release.mjs` demands in the notes of every release. */
 const changedSetupLine = /^Machine setup: changed\r?$/m;
 
 /** The published releases, newest first. A tag that is not a version, such as one for a test, is left out. */
