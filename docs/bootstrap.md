@@ -951,7 +951,8 @@ The key of the run must be in `fleet_admin_ssh_keys` or `fleet_setup_ssh_keys`, 
 ### SSH on a node
 
 - **Port 22 and root with a key stay.** Nodes of a cluster log in to each other that way (`PVE::SSHInfo`). `/etc/ssh/sshd_config`
-  and the files in `/etc/pve` are not changed. Fleet's settings are in `00-fleet-port.conf` and `00-fleet.conf` in `/etc/ssh/sshd_config.d/`.
+  and the files in `/etc/pve` are not changed. Fleet's settings are in `00-fleet-port.conf` and `00-fleet.conf` in `/etc/ssh/sshd_config.d/`. The command that the app shows
+  for a machine without SSH puts both ports into the second one, so until `proxmox_ssh` replaces it the ports are named twice. SSH logs an error for that and opens each once.
 - **5822 is for Fleet,** which reaches no port 22 over the tailnet: see "The SSH ports". Until `proxmox_ssh` has run, it accepts
   whatever 22 accepts.
 - **No `Match LocalPort` in these files.** With one, a plain `sshd -T` fails, and `fleet-audit` and the roles use it.
