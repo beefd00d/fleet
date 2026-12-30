@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.30.0 |
+| Version | 0.32.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 04:39 CST |
+| Last modified | 2026-12-30 05:29 CST |
 
 ## The web app
 
@@ -268,6 +268,19 @@ before each test and compare them after it.
 
 Trigger the sabotage from a unit started with `systemd-run`, because a login may be what the test cuts off.
 
+**From the app,** with a central machine and a second one that Fleet set up. Look at the ports from a third place, and at IPv6
+from the central machine:
+
+| Test | Expected |
+|---|---|
+| A setup from a plain image | The step `lockdown` is confirmed, and the machine is active. 22 and 5822 closed on IPv4 and IPv6 |
+| **Run again** on the finished job | "Nothing had to change". No restart, and the same moment in `fleet_lockdown.fact` |
+| `sudo fleet-restore-ssh`, then `tailscale down` as soon as `fleet-rollback status` says `armed` | The job fails after the undo and says when it ran. 5822 answers on the public address |
+| `docker kill` of the worker while the undo is armed | The job is interrupted, and its output says what the machine will do. Open again by itself. **Run again** waits for the undo and then closes it |
+| `echo b > /proc/sysrq-trigger` while the role works | The job fails. The machine opens again after its start |
+| **Turn off** the first login, then log in as that user on 5822 and through Tailscale SSH | Both refuse a shell. SFTP through Tailscale SSH still works. The admin user gets in |
+| The same with sudo of the admin user broken | The job fails and the user stays on |
+
 ### dokploy_panel, dokploy_remote and fleet_app
 
 Needs a central machine with 4 GB and a second machine with 2 GB, both on the tailnet, with UFW, the `DOCKER-USER` rules
@@ -288,7 +301,8 @@ ansible-playbook -i <inventory> machine.yml --tags dokploy_remote
 | `docker swarm leave --force`, then run | Refused, `changed=0` |
 | Open `/` on port 8443, with and without a forged `Tailscale-User-Login` | 200 both times for the owner. 401 from a tagged machine |
 | From a container on `dokploy-network`, open Fleet by container address, name, gateway and host address, with the owner's login in the header | No connection. A container on `fleet-private` connects and gets 401 |
-| From a container on `dokploy-network`, on the default bridge, and from `web`: port 22 of a server on the tailnet, also with `NET_ADMIN` and a forged address of `fleet-worker` | No connection. From `worker` it answers, and nothing else than port 22 on the tailnet is new to it |
+| From a container on `dokploy-network` and on the default bridge: `ssh-keyscan` a server on the tailnet, on IPv4 and IPv6. Again after a restart of `tailscaled`, of Docker, of UFW and of the machine, and after `tailscale up` | No connection each time, and the drop rule in `iptables -t mangle -nvL fleet-tailnet` counts. From the machine itself it connects, as proof that the test works |
+| On the central machine the same from `web`, and with `NET_ADMIN` and a forged address of `fleet-worker` | No connection. From `worker` it answers on IPv4, and the exception in `fleet-tailnet` counts |
 | Restart both machines | All of the above still holds |
 | Register the second machine through the API and read `server.validate` | Docker, Swarm, network, Traefik and tools present, with the versions of the role |
 

@@ -128,6 +128,7 @@ test('sets up a machine with a password, which is kept nowhere', async ({ page, 
   await expect(steps(page).filter({ hasText: 'Install the Pulse agent' })).toContainText('Pulse is not connected');
   await expect(steps(page).filter({ hasText: 'Turn on the firewall' })).toContainText('80 and 443');
   await expect(page.getByRole('region', { name: 'What cannot be undone' })).toBeVisible();
+  await expect(steps(page).filter({ hasText: 'Close public SSH' })).toContainText('public SSH');
   await expect(page.getByText('debian, with the password you entered')).toBeVisible();
   await expect(page.getByText(password)).toHaveCount(0);
   await expectToFit(page);

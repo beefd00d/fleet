@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.19.0 |
+| Version | 0.21.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:48 CST |
+| Last modified | 2026-12-30 05:12 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -18,7 +18,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 9 | The apt signing keys of Tailscale and Docker are downloaded over HTTPS without a pinned checksum | Trust rests on HTTPS to the vendor | None |
 | 10 | A machine damaged by a power cut during an early version of the `sshd` role could not be repaired by the installer | Fixed for new runs. Repair of an already damaged machine is not tested | Reinstall the machine |
 | 11 | A local user on the central machine, or a container with `--network host`, can use the machine's Tailscale SSH rights | Root on every server the policy lets `tag:fleet` reach. Containers on Docker networks are blocked | Keep only the admin user on the central machine. Accepted by the owner: `DECISIONS.md` 50 |
-| 12 | The user of the first login, when it is not root and not the admin user, stays usable until the owner turns it off. The installer names it and prints the command: `sudo usermod --lock --expiredate 1 --shell /usr/sbin/nologin <user>`. Without the shell part, Tailscale SSH on port 22 still gave a shell | After the command, SFTP and port forwarding through Tailscale SSH still work for people whom the Tailscale policy lets log in as that user, also to Fleet's own port on the central machine | Delete the user to end that |
+| 12 | The user of the first login, when it is not root and not the admin user, stays usable until the owner turns it off. The machine's page in the app has a button that does it, and the installer names the user and prints the command: `sudo usermod --lock --expiredate 1 --shell /usr/sbin/nologin <user>`. Without the shell part, Tailscale SSH on port 22 still gave a shell | After the command, SFTP and port forwarding through Tailscale SSH still work for people whom the Tailscale policy lets log in as that user, also to Fleet's own port on the central machine | Delete the user to end that |
 | 13 | `install.sh` does not stop on SIGTERM until its `ssh` process ends, which took over a minute | Slow to stop | Stop the `ssh` process too |
 | 14 | "Dokploy was not started" also appears when the panel already runs and the firewall check fails | Misleading text. The panel may be public in that state | Run the `firewall` role, then the setup again |
 | 15 | `fleet-audit` lists a Docker network with a custom bridge name under `other_firewalls` | False alarm | Ignore it |
@@ -90,3 +90,10 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 91 | Full disk, not proven on a machine: a job running while the disk really fills (above all during "Create your user"), making Fleet's SSH keys after a first start on a full disk, the pages for jobs, disks and integrations after a restart with a full disk, and the button's refusal at 0 bytes. The last merge of the installer and the last full-disk fix had no further review. Dokploy's containers did not always come back after a restart with a full disk | None yet |
 | 92 | Wizard: nothing of it was tried against a real machine. First to prove: the command that opens port 5822 on a machine joined by hand (a mistake could stop SSH), then the join command, adding Fleet's key, `findOnTailnet` in the browser and the unban command. After a reload the form preselects "password" even when Fleet's key worked. `SETUP_GUIDES.md` still has `--ssh` in its join commands, which the screen no longer uses. A machine at home cannot be added yet | None yet |
 | 93 | Browser tests are unstable under load: "stays usable with 50 machines" goes over its 5 s limit in about 1 of 8 runs, and "edits a choice, a switch and lists" failed 1 time in 20 at a load of 36 | Run again, or with `--workers=5` |
+| 94 | Release 0.1.0: on a tailnet without a global nameserver, a new central machine with systemd-resolved fails to install at "Check that names resolve inside the container", unless its provider is one that Tailscale knows (DigitalOcean, Hetzner, AWS, Google Cloud, Azure). Fixed after 0.1.0. A machine updated with the button gets the second resolver only when `install.sh` runs again | Set a global nameserver in Tailscale's DNS settings, or use the next release |
+| 95 | The workflow run on `master` failed once because the runner's ShellCheck was older than the one used locally. ShellCheck is pinned now. `gh run watch --exit-status` reported success for that failed run, so the conclusion must be read with `gh run view` | Read the conclusion, not the exit code |
+| 96 | Security, also in release 0.1.0: after `tailscaled` restarts (also by an upgrade of its package), Tailscale's chain is above `DOCKER-USER`, and every container on the central machine reaches port 22 of machines on the tailnet again. Seen on a test machine; not yet checked after a restart of the machine. A fix that does not depend on the order of the chains is being built | None proven yet. Until the fix, treat every container on the central machine as able to reach SSH on the tailnet |
+| 97 | `fleet install <older version>` without `--allow-downgrade` exits 0 with "Fleet runs already. Nothing changed" instead of saying that it refused the older version | None needed: nothing is changed |
+| 98 | After `fleet-restore-ssh` on a machine, its page keeps saying that SSH is closed until **Check it now** is pressed | Press **Check it now** |
+| 99 | Lockdown from the app: the last fixes after review had unit tests and a run on two droplets, but no isolated review. The browser tests never passed in one full run on the loaded workstation; each failure passed alone | None |
+| 100 | `tests/integration/development.test.ts` can leave its development server running when the test run is cut off, and the next run then fails with "Found another Vite dev process" | Stop the leftover `scripts/dev.ts` process |

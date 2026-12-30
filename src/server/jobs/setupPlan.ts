@@ -29,10 +29,11 @@ const skipRules: Partial<Record<SetupStepKey, SkipRule>> = {
   pulse: () => 'Pulse is not connected to Fleet yet',
   logs: () => 'There are no log servers yet',
   dokploy: () => 'Dokploy is not connected to Fleet yet',
-  lockdown: (database, _, machineId) =>
+  lockdown: (database, settings, machineId) =>
     findMachine(database, machineId)?.hosting === 'home'
-      ? 'Off for a machine at home. The router already blocks the internet, and SSH at home is a way back in'
-      : 'Fleet cannot close public SSH from here yet. Use install.sh --lockdown',
+      ? 'Off for a machine at home. The router already blocks the internet, and SSH at home is a way back in. You can close it later on the page of the machine'
+      : findTailnetSkip(database, settings, machineId) &&
+        'Tailscale is not set up, so public SSH stays open. It is the only way in',
 };
 
 /** Why a step is skipped, or null. The plan that the owner reads and the job both ask this. */
@@ -99,7 +100,9 @@ export function readSetupPlan(database: Reader, machineId: string, settings: Pla
     logs: 'Installs the agent that sends the log of the machine to the log servers.',
     dokploy: 'Registers the machine in Dokploy and prepares it for apps.',
     facts: 'Installs fleet-audit and saves the hardware, the system and the addresses in the inventory.',
-    lockdown: 'Closes SSH to the internet. From then on you log in over Tailscale.',
+    lockdown:
+      `Closes SSH to the internet${target.lifecycle === 'active' ? '' : ' and restarts the machine once'}. ` +
+      'Opens it again by itself if Fleet cannot log in over Tailscale. From then on you log in over Tailscale.',
     finalize: 'Marks the machine as active.',
   };
 

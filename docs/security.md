@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.18.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 04:39 CST |
+| Last modified | 2026-12-30 05:29 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -155,13 +155,18 @@ second, private IPv4 address on the public interface, and other customers may sh
 - **The machine also tests itself, over IPv4 and IPv6,** before it waits for the login. The workstation often has no IPv6,
   and a rule written into `before6.rules` by hand is not in UFW's own list. Not seen by this test: a rule for one
   interface or one source address in those files.
+- **Fleet proves it the same way as the installer.** Its worker logs in to `fleet_ssh_port` over the tailnet, twice before the
+  change and once after it, and also asks the public ports. The confirmation is a command that only follows after all of that,
+  so a worker that dies confirms nothing.
+- **Fleet does not close its own machine.** A job would be cut off by the restart, and a login from the machine to itself
+  proves nothing about others. The owner's workstation does it.
 - Anyone with root can remove the mark that keeps it closed. That is not a new risk, because root can also change UFW.
 
 ## Published container ports
 
 Docker sends traffic for a published port through `FORWARD`, past UFW's `INPUT` rules, so UFW alone leaves it public: with
 all incoming traffic denied, a container published with `-p 8088:80` answered from the internet over IPv4. Fleet's rules
-are in `DOCKER-USER`, which Docker checks first and never empties. They are kept in UFW's `after.rules` and
+are in `DOCKER-USER`, which Docker checks before its own and never empties. They are kept in UFW's `after.rules` and
 `after6.rules` ([template](../bootstrap/roles/firewall/templates/docker-rules.j2)).
 
 - **They load before Docker is installed.** An unused chain does no harm, and no panel is public even for a moment. This
@@ -185,7 +190,7 @@ are in `DOCKER-USER`, which Docker checks first and never empties. They are kept
   another container's published port through the host's address.
 - **`ufw disable` also opens a locked down machine.** `fleet_ssh_port` answers from the internet at once. Nothing warns.
 - `ufw disable` leaves the IPv4 Docker rules in place until the next restart. Container ports on IPv6 and Swarm's 2377
-  are public at once, and after the restart every published port is.
+  are public at once, and after the restart every published port is, and containers reach Tailscale SSH.
 - **A reload must not open the machine.** `ufw reload` removes every rule and loads them again, and for 0.6 to 1.1
   seconds every port answered from the internet, container ports too. A connection made then stayed open afterwards. A
   single probe after the reload does not see this: probe every 25 ms while it runs. The role installs
@@ -228,8 +233,17 @@ What the screens at `/machines/<id>/setup` do. How a login is kept while it is q
 
 Tailscale SSH on port 22 trusts the machine's tag, not the program that connects. On the central machine, which the
 policy lets log in to every server, an unprivileged container was root on a server with `ssh root@<server>` and no
-key. The first `DOCKER-USER` rule drops traffic from containers to port 22 that leaves through `tailscale0`.
+key. The rule in the chain `fleet-tailnet` drops traffic from containers to port 22 that leaves through `tailscale0`, on IPv4
+and IPv6.
 
+- **The rule is in the `mangle` table, not in `DOCKER-USER`.** Each time `tailscaled` starts, also after an upgrade of its package,
+  it puts its chain `ts-forward` first in `FORWARD`. That chain accepts everything that leaves through `tailscale0`, so a rule
+  in `DOCKER-USER` was never reached, and any container could log in to the servers. Every forwarded packet passes `mangle` before
+  the filter table, and a packet dropped there is gone, whatever the order of the chains is. Neither Docker nor Tailscale
+  writes to `FORWARD` in that table.
+- **Test it with a connection from a container,** after a restart of `tailscaled`. That the rule is there proves nothing.
+- **No other rule depends on that order.** `ts-forward` and `ts-input` accept only what comes in on `tailscale0`, which Fleet allows
+  anyway, what leaves through it, and Tailscale's own UDP port. Traffic from the internet still reaches Fleet's rules.
 - **This does not stop a local user of the central machine**, or a container with `--network host`. Only the admin
   user should have an account there.
 - `fleet_ssh_port` on servers is not blocked for containers. It needs a key.
@@ -270,6 +284,19 @@ With its key, Fleet can become root on every machine that it set up. **Whoever h
   `/data/queued-logins`. The worker hands it to `sshpass` through a pipe, adds Fleet's key to the machine and then erases it.
   A sudo password stays until the job ends. Both are gone after a cancel, and a new start of the worker removes what was left.
 - One attempt with one method, never several keys. See "Setting up a machine" in `docs/architecture.md`.
+
+**The user of the first login stays after a setup,** when it is not root and not the admin user, such as `ubuntu`. It has Fleet's
+key, the key of the provider and often sudo. Turning off an account without being asked could lock the owner out, so the page of
+the machine shows the command and a button.
+
+- The button locks the password, lets the account expire and takes away its shell. The normal SSH server and sudo refuse it
+  because of the expiry. Tailscale SSH does not look at that, only the missing shell stops it. The files stay. Programs that
+  already run as the user go on.
+- **SFTP and port forwarding through Tailscale SSH stay possible** for people whom the Tailscale policy lets log in as this user.
+  Only deleting the user ends that.
+- Fleet proves its own login before and after. In between, a timer on the machine turns the user on again.
+- **Never root or the admin user,** also not under another name with the same number. SSH refuses root after the setup, and
+  its password is a last way in at the console of the provider.
 
 ### The Tailscale client
 
