@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, ne, or, sql } from 'drizzle-orm';
 import {
   defaultSshPort,
   findSetupExclusion,
@@ -8,6 +8,7 @@ import {
   setupJobTypes,
   type AddressFamily,
   type MachineAccess,
+  type PreviousFingerprint,
   type SshAccessStatus,
   type SshMethod,
 } from '../../shared';
@@ -126,7 +127,7 @@ export function readMachineAccess(
         username,
         method,
         fingerprint: shownKey && fingerprintOf(shownKey),
-        previous: status === 'host_key_changed' ? describePreviousKey(database, access, shownKey) : null,
+        previous: status === 'host_key_changed' ? describePrevious(database, access, shownKey) : null,
         hasWorked: shownKey !== null && hasLoggedInWith(database, machineId, shownKey),
         status,
       };
@@ -172,12 +173,9 @@ const findFleetAddress = (database: Reader, family: AddressFamily): string | nul
     )
     .get()?.address ?? null;
 
-function describePreviousKey(database: Reader, access: Access, shownKey: string | null) {
-  const known = findKnownHostKey(database, access);
-  if (!known || known.hostKey === shownKey) return null;
-  const { host, port } = known;
-  const isElsewhere = host !== access.host || port !== access.port;
-  return { fingerprint: fingerprintOf(known.hostKey), elsewhere: isElsewhere ? { host, port } : null };
+function describePrevious(database: Reader, access: Access, shownKey: string | null): PreviousFingerprint | null {
+  const known = findKnownFingerprint(database, access);
+  return known && shownKey && known.fingerprint !== fingerprintOf(shownKey) ? known : null;
 }
 
 /**
@@ -212,28 +210,51 @@ export const findAccess = (database: Reader, { machineId, host, port, username }
     (access) => access.host === host && access.port === port && access.username === username,
   );
 
+/** The jobs of a machine that logged in, with the `fingerprint` that the machine had to show for it. */
+const isLoginThatWorked = (database: Reader, machineId: string) =>
+  and(
+    eq(job.machineId, machineId),
+    sql`json_extract(${job.parameters}, '$.fingerprint') is not null`,
+    or(
+      sql`json_extract(${job.parameters}, '$.hasLoggedIn')`,
+      // Jobs of older versions have only this. Each of them logged in during its first step.
+      inArray(
+        job.id,
+        database
+          .select({ id: jobStep.jobId })
+          .from(jobStep)
+          .where(and(eq(jobStep.order, 0), eq(jobStep.status, 'succeeded'))),
+      ),
+    ),
+  );
+
 /**
  * Whether a login to this machine has worked with this host key. The jobs are asked too, because the status of a way
  * no longer says so after a test, or once the way was closed or answered with another key.
  */
 function hasLoggedInWith(database: Reader, machineId: string, hostKey: string): boolean {
   if (listAccess(database, machineId).some((access) => access.hostKey === hostKey && isUsable(access))) return true;
+  const isThisKey = eq(sql`json_extract(${job.parameters}, '$.fingerprint')`, fingerprintOf(hostKey));
   const login = database
     .select({ id: job.id })
     .from(job)
-    .innerJoin(jobStep, eq(jobStep.jobId, job.id))
-    .where(
-      and(
-        eq(job.machineId, machineId),
-        // Only jobs that log in have one, and they do it in their first step.
-        eq(sql`json_extract(${job.parameters}, '$.fingerprint')`, fingerprintOf(hostKey)),
-        eq(jobStep.order, 0),
-        eq(jobStep.status, 'succeeded'),
-      ),
-    )
+    .where(and(isLoginThatWorked(database, machineId), isThisKey))
     .limit(1)
     .get();
   return login !== undefined;
+}
+
+function findLastLogin(database: Reader, machineId: string) {
+  const last = database
+    .select({ parameters: job.parameters })
+    .from(job)
+    .where(isLoginThatWorked(database, machineId))
+    .orderBy(desc(job.createdAt))
+    .limit(1)
+    .get();
+  const { fingerprint, accessId } = jobParametersSchema.safeParse(last?.parameters).data ?? {};
+  // A new setup removes the other ways, but not what is known from them.
+  return fingerprint ? { fingerprint, access: accessId ? readAccess(database, accessId) : undefined } : undefined;
 }
 
 /** False for a key that an older version of Fleet copied from another address before any login. */
@@ -258,35 +279,44 @@ const wasReadThere = (database: Reader, { id, machineId, hostKey }: KnownAccess)
 type KnownAccess = Access & { hostKey: string };
 
 /**
- * The way with the host key that an answer at this address and port is compared with. All addresses of a machine lead to
- * the same SSH server, so a key with which a login has worked counts for each of them. A key that was only read says
- * nothing about another address, because it can belong to a stranger whose address was typed by mistake.
+ * What an answer at this address and port is compared with. All addresses of a machine lead to the same SSH server, so a
+ * key with which a login has worked counts for each of them. A key that was only read says nothing about another
+ * address, because it can belong to a stranger whose address was typed by mistake.
  */
-function findKnownHostKey(database: Reader, { machineId, host, port, username }: Way): KnownAccess | undefined {
-  const isHere = (access: Access) => access.host === host && access.port === port;
-  const rank = (access: Access) => (isHere(access) ? (access.username === username ? 2 : 1) : 0);
-  const known = listAccess(database, machineId)
-    .filter((access): access is KnownAccess => access.hostKey !== null)
-    .sort((first, second) => rank(second) - rank(first));
-  return (
-    known.find(({ hostKey }) => hasLoggedInWith(database, machineId, hostKey)) ??
-    known.find((access) => isHere(access) && wasReadThere(database, access))
-  );
+function findKnownFingerprint(database: Reader, way: Way): PreviousFingerprint | undefined {
+  const isHere = ({ host, port }: Pick<Way, 'host' | 'port'>) => host === way.host && port === way.port;
+  const known = listAccess(database, way.machineId).filter((access): access is KnownAccess => access.hostKey !== null);
+  const here = known
+    .filter(isHere)
+    .sort((first, second) => Number(second.username === way.username) - Number(first.username === way.username));
+  const describe = (fingerprint: string, access: Access | undefined): PreviousFingerprint => {
+    if (!access) return { fingerprint, elsewhere: 'forgotten' };
+    return { fingerprint, elsewhere: isHere(access) ? null : { host: access.host, port: access.port } };
+  };
+
+  const provenHere = here.find(({ hostKey }) => hasLoggedInWith(database, way.machineId, hostKey));
+  if (provenHere) return describe(fingerprintOf(provenHere.hostKey), provenHere);
+  const lastLogin = findLastLogin(database, way.machineId);
+  if (lastLogin) return describe(lastLogin.fingerprint, lastLogin.access);
+  const other = known.find(isUsable) ?? here.find((access) => wasReadThere(database, access));
+  return other && describe(fingerprintOf(other.hostKey), other);
 }
 
 /**
  * Saves the host key that a machine showed when it was asked without a login. One that is not the known one is only
- * noted in the job, so that the change is not forgotten. Returns the known one then, else null.
+ * noted in the job, so that the change is not forgotten. Returns the fingerprint of the known one then, else null.
  */
 export function saveReadHostKey(
   transaction: Transaction,
   { jobId, access, hostKey }: { jobId: string; access: Access; hostKey: string },
 ): string | null {
-  const known = findKnownHostKey(transaction, access);
-  if (known && known.hostKey !== hostKey) {
-    saveJobParameters(transaction, jobId, { changedHostKey: hostKey });
+  const known = findKnownFingerprint(transaction, access);
+  const hasChanged = known !== undefined && known.fingerprint !== fingerprintOf(hostKey);
+  // A reading that runs again starts with what the one before it found.
+  saveJobParameters(transaction, jobId, { changedHostKey: hasChanged ? hostKey : undefined });
+  if (hasChanged) {
     setAccessStatus(transaction, access.id, 'host_key_changed');
-    return known.hostKey;
+    return known.fingerprint;
   }
   saveAccess(transaction, access, { method: access.method, status: access.status, hostKey });
   return null;

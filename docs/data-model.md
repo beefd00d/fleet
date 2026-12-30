@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.26.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 17:28 CST |
+| Last modified | 2026-12-30 17:40 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -383,7 +383,7 @@ would fail the jobs of the first.
 
 | Column | Rule |
 |---|---|
-| `job.parameters` | `accessId`, the row of `ssh_access` that the job uses (absent for `update_names`, which logs in nowhere), for a setup or a login test the `fingerprint` that the owner confirmed, for a reading that found another host key `changedHostKey`, and `failureReason` of the last failure. For closing public SSH `mayRestart`, and at home the `homeNetwork` that the owner confirmed. Never a secret |
+| `job.parameters` | `accessId`, the row of `ssh_access` that the job uses (absent for `update_names`, which logs in nowhere), for a setup or a login test the `fingerprint` that the owner confirmed and `hasLoggedIn` once a login worked, for a reading that found another host key `changedHostKey`, and `failureReason` of the last failure. For closing public SSH `mayRestart`, and at home the `homeNetwork` that the owner confirmed. Never a secret |
 | `job.status` | `cancelled` while a step is still `running` means that the worker has not let go yet. The machine stays taken |
 | `job_step.output` | Lines, only ever added to. Running a step again adds a line that says so. Secrets are hidden before it is saved |
 | `job_step.error` | The sentence for the owner, also for a `skipped` step |
@@ -397,8 +397,8 @@ show the job that way.
   that was read **there**, null until then, and later the one that the owner accepted with a login test or a setup. **A changed one does not replace it:** the status becomes
   `host_key_changed`, and the new key waits in `changedHostKey` of the job that read it until one of these accepts it.
   **`host_key` alone does not say that a login has worked.** That is known from a row with this key that Fleet can use, or from a job of the machine with
-  this `fingerprint` whose first step succeeded (`hasLoggedInWith`). So a job that logs in must do it in its first step, and
-  deleting old jobs would lose the alarm for new addresses. Older versions copied the key of another address into new rows;
+  this `fingerprint` and `hasLoggedIn` in its `parameters` (`hasLoggedInWith`). `runOnMachine` sets it right after the first login. Jobs of older versions
+  have no `hasLoggedIn`; there a first step that succeeded says the same. So deleting old jobs would lose the alarm for new addresses. Older versions copied the key of another address into new rows;
   such a copy is ignored, because no `read_host_key` job of that row found it. A job uses
   `host_key` only while it has the fingerprint in its `parameters`. `unreachable` means that the way worked before, or
   that the roles are about to open it. Only rows with `fleet_key` that are `working`

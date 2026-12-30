@@ -290,8 +290,8 @@ export interface JobLog {
 
 export interface PreviousFingerprint {
   fingerprint: string;
-  /** Where the machine has it, when that is another address or port than the one that answers with a new one. */
-  elsewhere: { host: string; port: number } | null;
+  /** Where it is known from, when that is not the address and port that now answer. Forgotten after a new setup. */
+  elsewhere: { host: string; port: number } | 'forgotten' | null;
 }
 
 /** What the form for the first connection starts from. */

@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.36.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 17:28 CST |
+| Last modified | 2026-12-30 17:40 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -461,7 +461,7 @@ up, and always for a draft or a failed setup: the screens then say what is missi
   `useLoginStart`, which asks first after two refused logins. Until then a password is in the memory of the page. Leaving
   the page loses it, and coming back starts at the first step with the last address, port and user.
 - **A changed fingerprint** is known from `previous` in `MachineAccess.ways`, with `elsewhere` when the known one is from another
-  address or port. `hasWorked` tells a first contact from a fingerprint with which a login has worked. `previous` stays set until the owner sends a
+  address or port, or from a login that a new setup has removed (`forgotten`). `hasWorked` tells a first contact from a fingerprint with which a login has worked. `previous` stays set until the owner sends a
   login with the new one, so reading again or loading the page again does not hide the warning.
 - **What to do after a failure** is in `JobProgress.tsx`, by `failureReason`. No answer or a refused connection after refused logins
   can be a ban, and the commands that end it have the address in `fleetAddresses`. Over the tailnet the owner fills it in,

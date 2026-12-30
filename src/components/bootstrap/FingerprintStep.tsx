@@ -96,7 +96,7 @@ function Comparison({ host, fingerprint, previous, hasWorked, isBusy, onBack, on
           description={
             <>
               {previous.elsewhere
-                ? `Fleet knows this machine from ${previous.elsewhere.host}, port ${previous.elsewhere.port}, and all its addresses should show the same fingerprint. Another one is normal after the machine was reinstalled. If it was not, this address may belong to another machine.`
+                ? `Fleet knows this machine from ${previous.elsewhere === 'forgotten' ? 'an earlier login' : `${previous.elsewhere.host}, port ${previous.elsewhere.port}`}, and all its addresses should show the same fingerprint. Another one is normal after the machine was reinstalled. If it was not, this address may belong to another machine.`
                 : 'That is normal after the machine was reinstalled. If it was not, another machine may be answering.'}{' '}
               Do not continue before you know why. {previous.elsewhere ? 'The known one is' : 'It was'}{' '}
               <span className="font-mono break-all">{previous.fingerprint}</span>

@@ -40,6 +40,6 @@ export const readHostKey: Step = async (context) => {
   const before = database.transaction((transaction) =>
     saveReadHostKey(transaction, { jobId: job.id, access, hostKey }),
   );
-  if (before) log(`It was ${fingerprintOf(before)} before. Fleet does not log in until you accept the new one`);
+  if (before) log(`The known one is ${before}. Fleet does not log in until you accept the new one`);
   return succeeded;
 };

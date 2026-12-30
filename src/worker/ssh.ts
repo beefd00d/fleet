@@ -11,7 +11,7 @@ import {
   setAccessStatus,
   type Access,
 } from '../server/ssh/access';
-import { jobParametersSchema } from '../server/jobs/jobParameters';
+import { jobParametersSchema, saveJobParameters } from '../server/jobs/jobParameters';
 import { fingerprintOf } from '../server/ssh/fingerprint';
 import { openFleetKeys } from '../server/ssh/fleetKeys';
 import { centralTag, fleetSshPort, serverTag, type FleetKeyType } from '../shared';
@@ -247,6 +247,8 @@ export async function runOnMachine(
     const isRefused = result.code === sshpassWrongPassword || /Permission denied/i.test(result.problems);
     throw await explainLoginFailure(context, access, { problems: result.problems, loginWith, isRefused });
   }
+  // Now, because what follows the login can fail, and the fingerprint is proven all the same.
+  await saveFinding(context, (transaction) => saveJobParameters(transaction, context.job.id, { hasLoggedIn: true }));
   return result;
 }
 

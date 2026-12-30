@@ -830,6 +830,90 @@ describe('setting up a machine', () => {
       expect(await readAt(target)).toMatchObject(alarm);
     });
 
+    it('knows the key of a login that worked when the check of the machine after it failed', async () => {
+      writeFileSync(join(fakes, 'occupied'), '');
+      expect(await logInAt(connection)).toBe('failed');
+      expect(await readAt(connection)).toMatchObject({ previous: null, hasWorked: true });
+      expect(await readAt(connectionTo(strangerAddress))).toMatchObject({
+        previous: { fingerprint: fingerprintOf(ownKey) },
+      });
+    });
+
+    it('keeps comparing with the proven key after the login with an accepted one was refused', async () => {
+      await logInAt(connection);
+      answers['127.0.0.1'] = newKey;
+      expect(await logInAt(connection, 'wrong')).toBe('failed');
+      const previous = { fingerprint: fingerprintOf(ownKey), elsewhere: null };
+      expect(await readAt(connection)).toMatchObject({ previous });
+      expect(await readAt(connectionTo(strangerAddress))).toMatchObject({
+        previous: { ...previous, elsewhere: { host: '127.0.0.1', port: connection.port } },
+      });
+      answers['127.0.0.1'] = ownKey;
+      expect(await readAt(connection)).toMatchObject({ previous: null, fingerprint: fingerprintOf(ownKey) });
+    });
+
+    it('keeps the proof when a setup fails and its next run is refused', async () => {
+      writeFileSync(join(fakes, 'fail-base'), '');
+      const { fingerprint } = await readAt(connection);
+      const input = { machineId, connection, fingerprint: fingerprint ?? '', login: passwordLogin, tryAnyway: true };
+      const setup = startSetup(database, input, options());
+      if (!setup.ok) throw new Error(setup.problem);
+      await runNext();
+      const login = { ...passwordLogin, password: 'wrong' };
+      expect(runJobAgain(database, { jobId: setup.jobId, login, tryAnyway: true }, options())).toMatchObject({
+        ok: true,
+      });
+      await runNext();
+      expect(stateOf(setup.jobId).preflight?.state).toBe('failed');
+      expect(await readAt(connectionTo(strangerAddress))).toMatchObject({
+        previous: { fingerprint: fingerprintOf(ownKey) },
+      });
+    });
+
+    it('still knows the key when a new setup has removed the way that proved it', async () => {
+      await logInAt(connection);
+      const target = connectionTo(strangerAddress);
+      const { fingerprint } = await readAt(target);
+      const login = { ...passwordLogin, password: 'wrong' };
+      const input = { machineId, connection: target, fingerprint: fingerprint ?? '', login, tryAnyway: true };
+      expect(startSetup(database, input, options())).toMatchObject({ ok: true });
+      await runNext();
+      expect(await readAt(target)).toMatchObject({
+        previous: { fingerprint: fingerprintOf(ownKey), elsewhere: 'forgotten' },
+      });
+    });
+
+    it('compares a new address with the last login after a new installation', async () => {
+      await logInAt(connection);
+      const second = connectionTo(strangerAddress);
+      answers = { '127.0.0.1': newKey, [strangerAddress]: newKey, [otherAddress]: newKey };
+      expect(await logInAt(second)).toBe('succeeded');
+      expect(await readAt(connection)).toMatchObject({ previous: { fingerprint: fingerprintOf(ownKey) } });
+      expect(await readAt(connectionTo(otherAddress))).toMatchObject({ previous: null, hasWorked: true });
+    });
+
+    it('knows the key of a way that works, without a job that proves it', async () => {
+      const way = { machineId, host: '127.0.0.1', port: fleetSshPort, username: adminUser };
+      saveAccess(database, way, { method: 'fleet_key', status: 'working', hostKey: ownKey });
+      expect(await readAt(connectionTo(otherAddress))).toMatchObject({ previous: null, hasWorked: true });
+      expect(await readAt(connectionTo(strangerAddress))).toMatchObject({
+        previous: { fingerprint: fingerprintOf(ownKey), elsewhere: { host: '127.0.0.1', port: fleetSshPort } },
+      });
+    });
+
+    it('forgets the other key when a reading runs again and the known one is back', async () => {
+      await logInAt(connection);
+      answers['127.0.0.1'] = newKey;
+      await readAt(connection);
+      const reading = database.select().from(job).where(eq(job.type, 'read_host_key')).all().at(-1);
+      writeFileSync(join(fakes, 'ssh-keyscan'), `#!/bin/sh\necho "127.0.0.1 ${ownKey}"\n`);
+      runJobAgain(database, { jobId: reading?.id ?? '', login: null, tryAnyway: false }, options());
+      await runNext();
+      expect(readMachineAccess(database, machineId, settings)?.ways).toMatchObject([
+        { fingerprint: fingerprintOf(ownKey), previous: null },
+      ]);
+    });
+
     it('raises no alarm for what an older version copied from a mistyped address', async () => {
       const mistyped = connectionTo(strangerAddress);
       await readAt(mistyped);
