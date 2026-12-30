@@ -7,7 +7,7 @@ proxmox_ssh_right_settings:
 proxmox_ssh_is_right: >-
   {{ proxmox_ssh_settings.results | map(attribute='stdout_lines')
      | reject('superset', proxmox_ssh_right_settings) | list | length == 0 }}
-proxmox_ssh_is_armed: "{{ (proxmox_ssh_undo.stdout | default('{}', true) | from_json).armed | default(false) }}"
+proxmox_ssh_is_armed: "{{ (proxmox_ssh_undo.stdout | default('{}', true) | from_json).armed_by | default('') == 'proxmox_ssh' }}"
 proxmox_ssh_wrong_options: >-
   {{ proxmox_ssh_settings.results | map(attribute='stdout_lines')
      | map('intersect', proxmox_ssh_right_settings) | map('symmetric_difference', proxmox_ssh_right_settings)

@@ -20,7 +20,7 @@
     creates: /var/lib/fleet/firewall-before-fleet
 
 - name: Arm the automatic undo
-  ansible.builtin.command: fleet-rollback arm {{ fleet_rollback_minutes }}
+  ansible.builtin.command: fleet-rollback arm {{ fleet_rollback_minutes }} {{ 'lockdown' if fleet_firewall_leave_undo_armed | bool else 'firewall' }}
   changed_when: true
   # The caller armed it with a wait of its own.
   when: not (fleet_firewall_leave_undo_armed | bool and (firewall_undo.stdout | from_json).armed)

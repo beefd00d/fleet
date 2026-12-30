@@ -97,6 +97,9 @@ async function tryPort(host: string, port: number, signal: AbortSignal): Promise
 /** `no_route` when this machine cannot even try, such as an IPv6 address without IPv6 here. Only a timeout is silence. */
 export type PortAnswer = 'open' | 'refused' | 'silent' | 'no_route';
 
+/** A refusal shows as well that the connections of Fleet get there. */
+export const hasAnswered = (answer: PortAnswer) => answer === 'open' || answer === 'refused';
+
 /** Asks a port once, without a login. */
 export function probePort(host: string, port: number, signal: AbortSignal): Promise<PortAnswer> {
   signal.throwIfAborted();
@@ -112,6 +115,29 @@ export function probePort(host: string, port: number, signal: AbortSignal): Prom
       if (code === 'ECONNREFUSED') finish('refused');
       else finish(code === 'ETIMEDOUT' ? 'silent' : 'no_route');
     });
+  });
+}
+
+/** What every SSH server says first, without being asked. */
+const sshBanner = 'SSH-';
+
+/** Whether an SSH server answers on a port where another program may be the one that is meant to. */
+export function probeSshBanner(host: string, port: number, signal: AbortSignal): Promise<boolean> {
+  signal.throwIfAborted();
+  return new Promise((resolve) => {
+    const socket = connect({ host, port, timeout: portAnswerMilliseconds });
+    let received = '';
+    const finish = (isSsh: boolean) => {
+      socket.destroy();
+      resolve(isSsh);
+    };
+    socket.on('data', (part) => {
+      received += part.toString('latin1');
+      if (received.length >= sshBanner.length) finish(received.startsWith(sshBanner));
+    });
+    socket.once('timeout', () => finish(false));
+    socket.once('error', () => finish(false));
+    socket.once('close', () => finish(false));
   });
 }
 

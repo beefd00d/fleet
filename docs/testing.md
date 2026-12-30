@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.48.0 |
+| Version | 0.50.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 15:57 CST |
+| Last modified | 2026-12-30 16:41 CST |
 
 ## The web app
 
@@ -157,7 +157,7 @@ What else runs without a server, all of it also in `.github/workflows/ci.yml`:
 |---|---|
 | `python3 -m unittest discover bootstrap/roles/audit/tests` | The program `fleet-audit` |
 | `python3 -m unittest discover bootstrap/roles/proxmox_firewall/tests` | The firewall rules of a Proxmox node, for made-up nodes. Ansible works out the real variables, so `ansible-playbook` must be in the `PATH`. Whether Proxmox accepts the rules shows only on a node |
-| `python3 -m unittest discover bootstrap/roles/firewall/tests` | The undo tool, in a namespace with its own `/etc` and `/var/lib` of a fixed size, and stand-ins for systemd, UFW, the clocks and Proxmox: a full disk, a damaged state, the deadline, the tries. It shows nothing about the real firewall. Needs `unshare` for a normal user, or root |
+| `python3 -m unittest discover bootstrap/roles/firewall/tests` | The undo tool, in a namespace with its own `/etc` and `/var/lib` of a fixed size, and stand-ins for systemd, UFW, the clocks and Proxmox: a full disk, a damaged state, the deadline, the tries, a run that is stuck, programs and locks that hang, SSH settings that do not start, and which role may confirm. It shows nothing about the real firewall. Needs `unshare` for a normal user, or root |
 | `python3 -m unittest discover bootstrap/roles/fleet_app/tests` | The `fleet` program, and three parts of the installer: the check for an older clone, the ports, and the options for one run. Needs only Python and bash |
 | `scripts/test-bootstrap.sh debian:13` | The roles `base`, `user`, `sshd` and `audit` in a container, and that a repeated run changes nothing. See "Releases, updates and backups" |
 
@@ -279,10 +279,16 @@ before each test and compare them after it.
 | `fleet_sshd_mode: off`, then a restart | `ssh.service` inactive and masked, `ssh.socket` inactive and disabled, also after a second restart. Tailscale SSH works. The undo brings SSH back |
 | Cut the power (`echo b > /proc/sysrq-trigger`) as soon as `install.sh` prints "Confirmed" | Still locked down after the start, no undo armed |
 | A rule for 5822 in `/etc/ufw/before6.rules` before `--lockdown`, also with `-i` and the public interface | Fails, names the rule, and is undone at once |
+| The same rule in `before6.rules` or `before.rules` without a reload | Fails, and names the rule, the file and that the next start loads it. Without the check, a restart opens the port |
+| A unit that runs `sshd -D -f /etc/ssh/second.conf` with `Port 2322`, enabled and not started | Fails, and names the unit and the port |
+| A socket on 443 that starts `systemd-socket-proxyd 127.0.0.1:5822`, with 443 open in UFW | Fails and names 443. The page says "open, on port 443" |
+| Debian: `ssh.service` off and `ssh.socket` on, then `--lockdown` and a restart | Confirmed. The socket listens on 5822 alone, also after the restart. `fleet-restore-ssh` brings 22 back |
 | Fill `/` to 0 bytes before `--lockdown` | Refused, nothing changed |
 | Fill `/` to 0 bytes with `tailscaled` stopped: after the undo is armed, while it runs, and before a restart | SSH answers on the public address by the deadline, and `last_run` says `restored` |
 | `fleet-restore-ssh` with 0 bytes free | Public SSH is back |
 | Change one byte below `/var/lib/fleet/rollback/saved/files`, then wait | SSH answers, nothing is deleted, `last_run` says `damaged` |
+| The same with `ufw insert 1 deny proto tcp to any port 22,5822` | SSH answers for good, and Fleet's rules come first |
+| The same with a `DROP` for these ports in `before.rules`, or `iptables -I INPUT ... -j REJECT` | SSH answers through the rules in memory, still armed, the rule is named. Done by itself once the rule is gone |
 | `systemctl daemon-reload` every 10 seconds during the wait | Undone by the same deadline |
 | Set the clock 2 hours ahead, and back | Undone at once, and by the same deadline |
 | `ListenStream=443` in `/etc/systemd/system/ssh.socket.d/`, and `Port 443` in `sshd_config.d`, before `--lockdown` | Turned off and named, on every system |
@@ -416,6 +422,7 @@ Add a second bridge with NAT and a container behind it, **with "Firewall" ticked
   in between. A rule that drops `tailscale0` does nothing by itself, because Tailscale accepts its traffic first. Run `tailscale set --netfilter-mode=off` for the test.
 - **Do them also on a node that has the firewall files already,** for example after `pvesh set /cluster/firewall/options --enable 0`. A fresh node has none, and
   the undo then only deletes. That hid a fault once.
+- **One role during the change of another:** `fleet-rollback arm 6 proxmox_firewall`, change `cluster.fw`, then run the role `proxmox_ssh`. `status` keeps its `saved_at` and `armed_by`.
 - Look from outside over IPv4 and IPv6, and from the container to the internet, before and after.
 - Compare `pveversion`, `uptime -s`, and the checksums of `/etc/ssh/sshd_config`, `/etc/hosts` and `/etc/hostname`.
 - **First show that a new port answers:** start a TCP and a UDP listener on ports that no rule names, and ask them from another machine on the public bridge
@@ -445,6 +452,8 @@ A useful test covers all of this:
 - Probe IPv4 and IPv6 from outside, and the tailnet address, with `fleet_roles` as `[]` and as `[app]`. Repeat after
   `ufw reload`, after `systemctl restart docker` and after a restart of the machine.
 - For the undo: arm it, delete the SSH rules, stop `tailscaled` and wait. Repeat with a restart in between.
+- **With a run that is stuck:** the same, then `fleet-rollback extend 2 &`, and `kill -STOP` it as soon as `flock -n /run/fleet-rollback.lock true` fails.
+  SSH answers by the deadline. Also with a program that keeps `/run/ufw.lock` (`lockf`), and on a Proxmox node `/run/xtables.lock` (`flock`).
 - Without a second machine that has IPv6, a network namespace joined to the machine by a `veth` pair can stand in for
   an outside IPv6 client. It passes the same rules, but does not test the provider's network.
 - Run the role in both ways: from another machine, and on the machine itself with `-c local`. They confirm differently.

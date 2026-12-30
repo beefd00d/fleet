@@ -4,9 +4,25 @@ sshd_ports: "{{ [fleet_ssh_port | int] if fleet_is_locked_down | bool else [22, 
 # Off only counts after lockdown, because until then SSH is the way in.
 # YAML reads an off without quotes as false.
 sshd_turned_off: "{{ fleet_is_locked_down | bool and fleet_sshd_mode in ['off', false] }}"
+# systemd also listens for other programs, such as rpcbind and Cockpit. Behind the sockets that are not ssh.socket the greeting
+# decides. A program that only hands connections on to an SSH server is found by fleet-audit.
 sshd_listening_command: |
   set -o pipefail
-  ss -Hltnp | awk '$4 !~ /^(127\.|\[::1\])/ && /"sshd"|"dropbear"|"tinysshd"|"systemd",pid=1,/ {sub(/.*:/, "", $4); print $4}' | sort -un
+  listening=$(ss -Hltnp | awk '$4 !~ /^(127\.|\[::1\])/') || exit
+  own=$(systemctl show --property=Listen --value ssh.socket 2> /dev/null)
+  {
+    awk '/"sshd"|"dropbear"|"tinysshd"/ {print $4}' <<< "$listening"
+    awk '/"systemd",pid=1,/ {print $4}' <<< "$listening" | while read -r address; do
+      port=${address##*:} host=${address%:*}
+      host=${host#[} host=${host%]} host=${host%%%*}
+      case $host in '*' | 0.0.0.0) host=127.0.0.1 ;; ::) host=::1 ;; esac
+      if grep -q ":$port (Stream)" <<< "$own" ||
+        [ "$(timeout 7 bash -c 'exec 3<> "/dev/tcp/$0/$1" && head -c 4 <&3' "$host" "$port" 2> /dev/null)" = SSH- ]; then
+        echo "$address"
+      fi
+    done
+  } | sed 's/.*://' | sort -un
 # The other settings files with a Port line. ssh_config.d belongs to the ssh client, where Port means something else.
 sshd_other_port_files: "{{ sshd_other_ports.files | selectattr('path', 'match', '/etc/ssh/sshd_config($|\\.d/)') }}"
+sshd_socket_file: /etc/systemd/system/ssh.socket.d/fleet.conf
 sshd_expected_ports: "{{ [] if sshd_turned_off else sshd_ports | sort }}"

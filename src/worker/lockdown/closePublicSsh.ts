@@ -12,12 +12,17 @@ import { listAccess, markUnreachable, type Access } from '../../server/ssh/acces
 import {
   explainOpenings,
   findOpenings,
-  forgetLockdownState,
   hiddenRuleAdvice,
   listPublicAddresses,
+  readLastAnswers,
+  saveAnswers,
   saveLockdownState,
+  saveUnfinishedCheck,
+  type Found,
   type LockdownState,
   type NewLockdownState,
+  type PublicPort,
+  type PublicTcpPort,
 } from '../../server/ssh/lockdownState';
 import { findHomeNetworkProblem, findLockdownProblem, findTailnetAccess } from '../../server/ssh/publicSsh';
 import {
@@ -34,8 +39,9 @@ import { readFromMachine, type WayIn } from '../setUpMachine/login';
 import { proveTailnetLogin } from '../setUpMachine/tailnet';
 import { readVariables } from '../setUpMachine/variables';
 import { saveFinding } from '../saveFinding';
-import { probePort, writeSshFiles, type PortAnswer } from '../ssh';
+import { hasAnswered, probePort, writeSshFiles, type PortAnswer } from '../ssh';
 import { explainCutOff } from './explainCutOff';
+import { findSshBehind } from './lookFromOutside';
 import {
   askFromAnywhere,
   describeEvidence,
@@ -54,6 +60,7 @@ const longestUndoMinutes = 15;
 const watchMilliseconds = (longestUndoMinutes + undoMinutes) * 60_000;
 const lookAgainMilliseconds = 15_000;
 const secondsPerMinute = 60;
+const mostTries = 3;
 const noTailnetLogin = 'Fleet has no login over Tailscale on this machine';
 
 /** The step of a setup. `findStepSkip` leaves it out where public SSH has to stay. */
@@ -75,18 +82,16 @@ export const lockDownMachine: Step = async (context) => {
   const access = findTailnetAccess(database, machineId, settings.FLEET_ADMIN_USER);
   if (problem || !access) throw new StepFailure(problem ?? noTailnetLogin);
   const { mayRestart = false, homeNetwork = null } = jobParametersSchema.parse(job.parameters);
-  forgetLockdownState(database, machineId);
-  if (readTarget(context).hosting === 'home') {
-    context.log('Looking at the machine for its home network, because it can have moved since the last time');
-    const wayIn = { access, files: writeSshFiles(context, access), sudoPassword: null };
-    const { areAddressesRead } = await detectMachine(context, wayIn);
-    // The machine has just said that it is locked down, and the check has not begun yet.
-    forgetLockdownState(database, machineId);
-    if (!areAddressesRead) {
-      throw new StepFailure(
-        'Fleet could not read the addresses of the machine, so it cannot tell its home network. Nothing was changed',
-      );
-    }
+  saveUnfinishedCheck(database, machineId, stoppedCheck);
+  context.log('Looking at the machine for its addresses, because they can have changed since the last time');
+  const wayIn = { access, files: writeSshFiles(context, access), sudoPassword: null };
+  const { areAddressesRead } = await detectMachine(context, wayIn);
+  // The machine has just said that it is locked down, and the check has not begun yet.
+  saveUnfinishedCheck(database, machineId, stoppedCheck);
+  if (!areAddressesRead && readTarget(context).hosting === 'home') {
+    throw new StepFailure(
+      'Fleet could not read the addresses of the machine, so it cannot tell its home network. Nothing was changed',
+    );
   }
   const networkProblem = findHomeNetworkProblem(database, machineId, homeNetwork);
   if (networkProblem) throw new StepFailure(`${networkProblem}. Nothing was changed`);
@@ -105,6 +110,9 @@ function readTarget({ database, job }: JobContext) {
   return target;
 }
 
+/** While a job works, and after one that was cancelled or cut off. */
+const stoppedCheck = 'If no job is at work, its page says why.';
+
 /**
  * Closes SSH to the internet in the order that keeps a way in: two logins over the tailnet, the undo armed on the
  * machine, the change, another login, and only then the confirmation. Whatever fails or stops before that, nothing is
@@ -118,19 +126,26 @@ async function closePublicSsh(
   const { database, log } = context;
   const { machineId, host } = access;
   // Until the machine has answered to all of this, Fleet does not know, also when it was closed before.
-  forgetLockdownState(database, machineId);
+  saveUnfinishedCheck(database, machineId, stoppedCheck);
   const wayIn: WayIn = { access, files: writeSshFiles(context, access), sudoPassword: null };
   const before = await waitForEarlierUndo(context, wayIn);
   log('Two separate new logins over Tailscale have to work before anything is changed');
   await proveTailnetLogin(context, wayIn, host);
   await proveTailnetLogin(context, wayIn, host);
-  const answersBefore = await askPorts(context, listPublicPorts(context));
+  const answersBefore = await askPortsAgain(context, listPublicPorts(context));
+  const notAnswered = answersBefore.filter(({ answer }) => !hasAnswered(answer));
+  saveAnswers(database, machineId, {
+    answered: answersBefore.filter(({ answer }) => hasAnswered(answer)),
+    // On a machine that is locked down already, no answer is what has to be. On another one, Fleet cannot see that port.
+    lost: before.lockdown.isLockedDown ? [] : notAnswered,
+  });
   explainPlan(context, mayRestart);
   // With a full disk this fails, and nothing was changed yet. To wait for space here would make the proofs above old.
-  forgetLockdownState(database, machineId);
+  saveUnfinishedCheck(database, machineId, stoppedCheck);
 
   let lockdown: LockdownMark;
-  let seenAddresses: string[] = [];
+  let silence: Silence = { closedAddresses: [], unprovenAddresses: [] };
+  let found = nothingFound;
   let hasSentConfirmation = false;
   try {
     const variables = {
@@ -147,9 +162,10 @@ async function closePublicSsh(
       throw new StepFailure('The undo was no longer armed before Fleet confirmed the change');
     }
     if (state.isArmed) log(`The undo is armed. Without the confirmation of Fleet it runs ${describeWait(state)}`);
-    await expectNoOpening(context, wayIn);
+    found = await expectNoOpening(context, wayIn);
     // Again, because the machine has just said which addresses it has.
-    seenAddresses = await expectSilence(context, listPublicPorts(context), answersBefore);
+    silence = await expectSilence(context, listPublicPorts(context), answersBefore);
+    await expectNoSshBehind(context, found.publicPorts);
     if (state.isArmed) {
       log('Sending the confirmation');
       hasSentConfirmation = true;
@@ -160,16 +176,15 @@ async function closePublicSsh(
     }
   } catch (error) {
     if (context.signal.aborted) throw error;
-    const outcome = await followUndo(context, wayIn, { before, answersBefore });
+    const failure = endSentence(isDiskFull(error) ? jobDiskFullProblem : describeError(error));
+    const outcome = await followUndo(context, wayIn, { before, answersBefore, failure });
     if (!outcome.confirmed || !hasSentConfirmation) {
-      throw new StepFailure(
-        `${endSentence(isDiskFull(error) ? jobDiskFullProblem : describeError(error))} ${outcome.sentence}`,
-      );
+      throw new StepFailure(`${failure} ${outcome.sentence}`);
     }
     log('The confirmation had reached the machine after all');
     lockdown = outcome.confirmed;
   }
-  await saveClosed(context, { ...lockdown, seenAddresses }, before.lockdown);
+  await saveClosed(context, { ...lockdown, ...found, ...silence }, before.lockdown);
 }
 
 /** An undo that waits belongs to a change that was cut off. It has to run first, because two changes cannot share one. */
@@ -237,7 +252,7 @@ interface UndoOutcome {
 async function followUndo(
   context: JobContext,
   wayIn: WayIn,
-  { before, answersBefore }: { before: UndoState; answersBefore: AskedPort[] },
+  { before, answersBefore, failure }: { before: UndoState; answersBefore: AskedPort[]; failure: string },
 ): Promise<UndoOutcome> {
   const { log } = context;
   const { machineId } = wayIn.access;
@@ -250,11 +265,13 @@ async function followUndo(
     );
   const state = first && !first.isArmed ? first : await waitUntilSettled(context, wayIn);
   if (!state || state.isArmed) {
+    await saveFinding(context, (transaction) => saveUnfinishedCheck(transaction, machineId, failure));
     const isIncomplete = state?.hasUndoFailed && state.lastUndoAt !== before.lastUndoAt;
     return {
       confirmed: null,
       sentence: isIncomplete
-        ? `The undo ran at ${state.lastUndoAt} but could not put everything back. The machine has opened SSH meanwhile and ` +
+        ? `The undo ran at ${state.lastUndoAt} but could not put everything back. ` +
+          `${state.isSshDown ? 'SSH does not answer there either, and the machine' : 'The machine has opened SSH meanwhile and'} ` +
           'tries again by itself. If its disk is full, free some space'
         : 'Fleet could not see whether the machine has undone the change. If you cannot log in either, open the console of ' +
           'the provider and run: sudo fleet-restore-ssh',
@@ -263,6 +280,11 @@ async function followUndo(
   const { lockdown, lastUndoAt } = state;
   const evidence = lockdown.isLockedDown ? await askFromAnywhere(context, wayIn, readSshEvidence) : null;
   const answers = await askPorts(context, listPublicPorts(context, evidence?.sshPorts ?? []));
+  const addresses = listPublicAddresses(context.database, readTarget(context));
+  for (const port of await findSshBehind(addresses, evidence?.publicPorts ?? [], context.signal)) {
+    const isKnown = answers.some(({ host, port: number }) => host === port.host && number === port.port);
+    if (!isKnown) answers.push({ ...port, answer: 'open' });
+  }
   const open = answers.filter(({ answer }) => answer === 'open').map(describePort);
   const openedInstead =
     state.hasUndoFailed && lastUndoAt !== before.lastUndoAt
@@ -273,14 +295,19 @@ async function followUndo(
       lockdown,
       evidence && findOpenings(evidence, readTarget(context).hosting),
       answers,
+      judgeSilence(context, answers),
     );
     await saveFinding(context, (transaction) => {
-      if (seen) saveLockdownState(transaction, machineId, seen);
-      else forgetLockdownState(transaction, machineId);
+      if (seen) saveLockdownState(transaction, machineId, { ...seen, failure });
+      else saveUnfinishedCheck(transaction, machineId, failure);
     });
     if (problem) return { confirmed: null, sentence: openedInstead ? `${openedInstead}. ${problem}` : problem };
     if (lockdown.since === before.lockdown.since) {
-      return { confirmed: null, sentence: 'The machine was locked down before and still is' };
+      return {
+        confirmed: null,
+        sentence:
+          'The machine was locked down before and remembers that, but this check did not get to its end, so Fleet does not know whether SSH is closed',
+      };
     }
     const sentence = `The machine is locked down all the same: it was told so at ${lockdown.since}`;
     return { confirmed: lastUndoAt === before.lastUndoAt ? lockdown : null, sentence };
@@ -292,7 +319,7 @@ async function followUndo(
       return { confirmed: null, sentence: 'The machine is as it was before' };
     }
     // Such as after `fleet-rollback confirm` by hand, which keeps the change without the mark.
-    await saveFinding(context, (transaction) => forgetLockdownState(transaction, machineId));
+    await saveFinding(context, (transaction) => saveUnfinishedCheck(transaction, machineId, failure));
     return {
       confirmed: null,
       sentence:
@@ -306,27 +333,35 @@ async function followUndo(
   return { confirmed: null, sentence: open.length > 0 ? `${undone}, so you can log in as before` : undone };
 }
 
+const nothingFound: Found = {
+  unexpectedPorts: [],
+  openings: [],
+  portsAfterRestart: [],
+  isRestartChecked: false,
+  publicPorts: [],
+};
+
 /**
  * What Fleet may say about a machine that remembers its lockdown, after something failed. That is never "closed", because
  * the job did not get to its end. `seen` is null when Fleet knows nothing.
  */
 function judgeLockedMachine(
   lockdown: LockdownMark,
-  found: Pick<LockdownState, 'unexpectedPorts' | 'openings'> | null,
+  found: Found | null,
   answers: AskedPort[],
+  silence: Silence,
 ): { seen: NewLockdownState | null; problem: string | null } {
   const openPorts = [...new Set(answers.filter(({ answer }) => answer === 'open').map(({ port }) => port))];
-  const { unexpectedPorts, openings } = found ?? { unexpectedPorts: [], openings: [] };
+  const openings = found ?? nothingFound;
   const seen = {
     ...lockdown,
-    seenAddresses: listSilentAddresses(answers),
+    ...silence,
     openPorts,
-    unexpectedPorts,
-    openings,
+    ...openings,
   };
   const remembers = 'The machine remembers that it is locked down, but';
-  const reason = explainOpenings({ unexpectedPorts, openings });
-  const answering = answers.filter(isReachable);
+  const reason = explainOpenings(openings);
+  const answering = answers.filter(({ answer }) => hasAnswered(answer));
   if (answering.length > 0) {
     return {
       seen: openPorts.length > 0 || reason ? seen : null,
@@ -341,14 +376,14 @@ function judgeLockedMachine(
 }
 
 /** The role has looked at this too. Here the answer is as new as the look from outside. */
-async function expectNoOpening(context: JobContext, wayIn: WayIn) {
+async function expectNoOpening(context: JobContext, wayIn: WayIn): Promise<Found> {
   const { database, job } = context;
   const machineId = job.machineId ?? '';
   const audit = await runAudit(context, wayIn);
   const result = applyDetection(database, { machineId, audit });
   if (!result.ok) throw new StepFailure(result.problem);
   // That was the machine alone. The look from outside is still missing.
-  forgetLockdownState(database, machineId);
+  saveUnfinishedCheck(database, machineId, stoppedCheck);
   if (!result.areAddressesRead) {
     throw new StepFailure('The machine does not say which addresses it has, so Fleet cannot look at all of them');
   }
@@ -362,67 +397,114 @@ async function expectNoOpening(context: JobContext, wayIn: WayIn) {
   if (!found) throw new StepFailure('The machine does not say on which ports SSH listens and which rules let it in');
   const reason = explainOpenings(found);
   if (reason) throw new StepFailure(reason);
-  context.log('On the machine itself, SSH listens on no other port, and no rule of the firewall lets a stranger in');
+  context.log(
+    'On the machine itself, SSH listens on no other port and none is set up for the next restart, and no rule of the firewall, loaded or saved, lets a stranger in',
+  );
+  return found;
 }
 
-interface PublicPort {
-  host: string;
-  family: AddressFamily;
-  port: number;
+/** A rule for another service can lead to an SSH server that nothing on the machine shows as one, such as under another name. */
+async function expectNoSshBehind(context: JobContext, publicPorts: PublicTcpPort[]) {
+  const { log, signal } = context;
+  const list = (isFleet: boolean) =>
+    publicPorts
+      .filter((port) => port.isFleet === isFleet)
+      .map(({ port }) => port)
+      .join(', ') || 'none';
+  log(`TCP ports that UFW lets everybody reach, by rules of Fleet: ${list(true)}. By other rules: ${list(false)}`);
+  const answering = await findSshBehind(
+    listPublicAddresses(context.database, readTarget(context)),
+    publicPorts,
+    signal,
+  );
+  if (answering.length > 0) {
+    throw new StepFailure(
+      `The internet reaches an SSH server on ${answering.map(describePort).join(' and ')}. Turn it off on the machine, or remove the rule for it with "sudo ufw delete"`,
+    );
+  }
 }
-type AskedPort = PublicPort & { answer: PortAnswer };
+
+type FamilyPort = PublicPort & { family: AddressFamily };
+type AskedPort = FamilyPort & { answer: PortAnswer };
+type Silence = Pick<LockdownState, 'closedAddresses' | 'unprovenAddresses'>;
 
 /** What a stranger would try. */
-const listPublicPorts = (context: JobContext, sshPorts: number[] = []): PublicPort[] =>
+const listPublicPorts = (context: JobContext, sshPorts: number[] = []): FamilyPort[] =>
   listPublicAddresses(context.database, readTarget(context)).flatMap(({ address: host, family }) =>
     [...new Set([defaultSshPort, fleetSshPort, ...sshPorts])].map((port) => ({ host, family, port })),
   );
 
-const askPorts = ({ signal }: JobContext, ports: PublicPort[]): Promise<AskedPort[]> =>
+const askPorts = ({ signal }: JobContext, ports: FamilyPort[]): Promise<AskedPort[]> =>
   Promise.all(ports.map(async (port) => ({ ...port, answer: await probePort(port.host, port.port, signal) })));
 
-const describePort = ({ host, port }: Pick<PublicPort, 'host' | 'port'>) => `port ${port} of ${host}`;
+/** One lost packet must not count as a port that Fleet cannot see. */
+async function askPortsAgain(context: JobContext, ports: FamilyPort[]): Promise<AskedPort[]> {
+  let asked = await askPorts(context, ports);
+  for (let tries = 1; tries < mostTries && asked.some(({ answer }) => answer === 'silent'); tries += 1) {
+    asked = await Promise.all(
+      asked.map(async (port) =>
+        port.answer === 'silent' ? { ...port, answer: await probePort(port.host, port.port, context.signal) } : port,
+      ),
+    );
+  }
+  return asked;
+}
+
+const describePort = ({ host, port }: PublicPort) => `port ${port} of ${host}`;
 
 /** A refused connection has passed the firewall, so only silence counts as closed. */
-const isReachable = ({ answer }: AskedPort) => answer === 'open' || answer === 'refused';
-
-/** Gives the addresses that Fleet has seen closed. */
-async function expectSilence(context: JobContext, ports: PublicPort[], before: AskedPort[]): Promise<string[]> {
-  const { log } = context;
+async function expectSilence(context: JobContext, ports: FamilyPort[], before: AskedPort[]): Promise<Silence> {
+  const { database, job, log } = context;
+  const readLastAnswer = readLastAnswers(database, job.machineId ?? '');
   if (ports.length === 0) {
     log(
       'Fleet did not look from outside: at home the public IPv4 address is that of the router, and it knows no other one',
     );
   }
   const asked = await askPorts(context, ports);
-  const answering = asked.filter(isReachable);
+  const answering = asked.filter(({ answer }) => hasAnswered(answer));
   if (answering.length > 0) {
     throw new StepFailure(`The internet still reaches ${answering.map(describePort).join(' and ')}`);
   }
   for (const { answer, ...port } of asked) {
-    const couldAnswer = before.some(
-      (earlier) => earlier.host === port.host && earlier.port === port.port && earlier.answer === 'open',
+    const hasAnsweredBefore = before.some(
+      (earlier) => earlier.host === port.host && earlier.port === port.port && hasAnswered(earlier.answer),
     );
+    const lastAnswer = readLastAnswer(port);
     if (answer === 'no_route') {
       log(`Fleet's machine has no way to ask ${describePort(port)}, so nobody has seen from outside that it is closed`);
-    } else log(`From the internet, ${describePort(port)} does not answer${couldAnswer ? ' any more' : ', as before'}`);
+    } else if (hasAnsweredBefore) log(`From the internet, ${describePort(port)} does not answer any more`);
+    else if (lastAnswer) log(`From the internet, ${describePort(port)} does not answer. It last did at ${lastAnswer}`);
+    else {
+      log(
+        `Fleet's connection to ${describePort(port)} gets no answer, and no earlier one is known. So this does not show that it is closed`,
+      );
+    }
   }
-  return listSilentAddresses(asked);
+  return judgeSilence(context, asked);
 }
 
-/** Those of which every port was asked and stayed silent. */
-const listSilentAddresses = (asked: AskedPort[]): string[] =>
-  [...new Set(asked.map(({ host }) => host))].filter((host) =>
-    asked.every((port) => port.host !== host || port.answer === 'silent'),
+/** The addresses of which every port was asked and stayed silent. Only an earlier answer of each port makes that a proof. */
+function judgeSilence({ database, job }: JobContext, asked: AskedPort[]): Silence {
+  const readLastAnswer = readLastAnswers(database, job.machineId ?? '');
+  const ofHost = (host: string) => asked.filter((port) => port.host === host);
+  const silent = [...new Set(asked.map(({ host }) => host))].filter((host) =>
+    ofHost(host).every(({ answer }) => answer === 'silent'),
   );
+  const isProven = (host: string) => ofHost(host).every((port) => readLastAnswer(port) !== null);
+  return {
+    closedAddresses: silent.filter(isProven),
+    unprovenAddresses: silent.filter((host) => !isProven(host)),
+  };
+}
 
-function saveClosed(context: JobContext, lockdown: LockdownMark & { seenAddresses: string[] }, before: LockdownMark) {
-  const { id: machineId, hosting } = readTarget(context);
+function saveClosed(context: JobContext, lockdown: LockdownMark & Found & Silence, before: LockdownMark) {
+  const { id: machineId } = readTarget(context);
   const ports = listPublicPorts(context);
   const unseen = new Set(
-    ports.filter(({ host }) => !lockdown.seenAddresses.includes(host)).map(({ family }) => family),
+    ports.filter(({ host }) => !lockdown.closedAddresses.includes(host)).map(({ family }) => family),
   );
-  const isSeen = unseen.size === 0 && (ports.length > 0 || hosting === 'home');
+  const isSeen = unseen.size === 0 && ports.length > 0;
   const over = unseen.size > 0 ? ` over ${[...unseen].map((family) => addressFamilyLabels[family]).join(' and ')}` : '';
   return saveFinding(context, (transaction) => {
     saveLockdownState(transaction, machineId, { ...lockdown, hasCheckFinished: true });

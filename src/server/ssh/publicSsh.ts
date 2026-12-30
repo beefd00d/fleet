@@ -143,10 +143,15 @@ function describeCentralLockdown({ isLockedDown, since, configuredPorts, ...evid
   const state: LockdownState = {
     isLockedDown,
     since,
-    seenAddresses: [],
+    closedAddresses: [],
+    unprovenAddresses: [],
     openPorts: [],
     unexpectedPorts: [],
     openings: [],
+    portsAfterRestart: [],
+    isRestartChecked: false,
+    publicPorts: [],
+    failure: null,
     hasCheckFinished: true,
   };
   if (!isLockedDown) return state;
@@ -177,17 +182,25 @@ function describeState(
     return { state: 'unknown', openPorts: [], finding };
   }
   if (!lockdown.isLockedDown) return { state: 'open', openPorts: [defaultSshPort, fleetSshPort], finding: null };
-  const { openPorts, seenAddresses, hasCheckFinished } = lockdown;
+  const { openPorts, closedAddresses, unprovenAddresses, hasCheckFinished, failure } = lockdown;
   const problem = explainOpenings(lockdown);
   if (openPorts.length > 0) {
     return {
       state: 'open',
       openPorts,
-      finding: `The machine was locked down, but SSH answers from outside. ${problem ?? openedAgainAdvice}`,
+      // After a check that did not end, Fleet knows whether the machine was ever locked down only when the machine has said so.
+      finding:
+        failure && !lockdown.since
+          ? `SSH answers from outside. ${problem ?? `The last check did not get to its end. ${failure}`}`
+          : `The machine was locked down, but SSH answers from outside. ${problem ?? openedAgainAdvice}`,
     };
   }
   if (problem)
     return { state: 'unknown', openPorts, finding: `The machine is locked down, but that is not enough. ${problem}` };
+  if (failure) {
+    const finding = `The last check did not show that SSH is closed. ${failure}`;
+    return { state: 'unknown', openPorts, finding };
+  }
   const reasons: string[] = [];
   if (!hasCheckFinished) {
     reasons.push(
@@ -195,23 +208,42 @@ function describeState(
     );
   }
   const addresses = listPublicAddresses(database, target);
-  const isSeen = ({ address }: { address: string }) => seenAddresses.includes(address);
-  const unseen = addresses.filter((one) => !isSeen(one));
+  const isSeen = ({ address }: { address: string }) => closedAddresses.includes(address);
+  const unproven = addresses.filter(({ address }) => unprovenAddresses.includes(address));
+  const unseen = addresses.filter((one) => !isSeen(one) && !unproven.includes(one));
   if (isCentral) {
     reasons.push('Fleet cannot look from outside at the machine that it runs on.');
-  } else if (unseen.length > 0) {
+  } else if (unseen.length + unproven.length > 0) {
     const seen = addresses.filter(isSeen);
-    const families = [...new Set(unseen.map(({ family }) => addressFamilyLabels[family]))].join(' and ');
-    reasons.push(
-      (seen.length > 0 ? `From outside, Fleet has seen it closed over ${describeAddresses(seen)}. ` : '') +
-        `Nobody has looked from outside over ${describeAddresses(unseen)}. To be sure, try it from another computer that has ${families}.`,
+    const families = [...new Set([...unseen, ...unproven].map(({ family }) => addressFamilyLabels[family]))].join(
+      ' and ',
     );
-  } else if (addresses.length === 0 && hosting !== 'home') {
-    reasons.push('Fleet knows no public address of this machine, so it has not looked from outside.');
+    if (seen.length > 0) reasons.push(`From outside, Fleet has seen it closed over ${describeAddresses(seen)}.`);
+    if (unseen.length > 0) reasons.push(`Nobody has looked from outside over ${describeAddresses(unseen)}.`);
+    if (unproven.length > 0) {
+      reasons.push(
+        `Fleet's connections to ${describeAddresses(unproven)} get no answer, but there is no earlier answer from every port ` +
+          "of SSH there either. So the silence does not show that SSH is closed: the network of Fleet's machine can be the " +
+          'reason, or SSH was closed there before Fleet first looked.',
+      );
+    }
+    reasons.push(`To be sure, try it from another computer that has ${families}.`);
+  } else if (addresses.length === 0) {
+    reasons.push(
+      hosting === 'home'
+        ? 'Fleet has not looked from outside: at home the public IPv4 address is that of the router, and it knows no other one.'
+        : 'Fleet knows no public address of this machine, so it has not looked from outside.',
+    );
   }
-  if (reasons.length === 0) return { state: 'closed', openPorts, finding: null };
-  reasons.push('On the machine itself, SSH listens on no other port, and no rule of the firewall lets a stranger in.');
-  return { state: 'closed_unseen', openPorts, finding: reasons.join(' ') };
+  const state = reasons.length === 0 ? 'closed' : 'closed_unseen';
+  reasons.push(
+    lockdown.isRestartChecked
+      ? 'When the machine was last checked, SSH listened on no other port, none was set up for the next restart, and no rule ' +
+          'of the firewall, loaded or saved, let a stranger in.'
+      : 'When the machine was last checked, SSH listened on no other port, and no loaded rule of the firewall let a stranger ' +
+          'in. What a restart would load was not checked.',
+  );
+  return { state, openPorts, finding: reasons.join(' ') };
 }
 
 export function readPublicSsh(

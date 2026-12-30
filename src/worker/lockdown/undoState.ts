@@ -18,8 +18,12 @@ const readStateCommand =
 const undoSchema = z.object({
   armed: z.boolean(),
   seconds_left: z.number().nullable(),
-  last_run: z.object({ finished_at: z.string(), result: z.enum(['restored', 'incomplete']) }).nullable(),
+  last_run: z
+    .object({ finished_at: z.string(), result: z.enum(['restored', 'incomplete']), ssh: z.string().optional() })
+    .nullable(),
 });
+/** `ssh` of the last run, when SSH could not be opened either. */
+const sshDown = 'not open';
 const markSchema = z.object({ locked_down: z.boolean(), confirmed_at: z.iso.datetime() });
 
 export type LockdownMark = Pick<LockdownState, 'isLockedDown' | 'since'>;
@@ -30,6 +34,8 @@ export interface UndoState {
   lastUndoAt: string | null;
   /** The last undo could not put everything back. It stays armed then, or SSH was opened instead. */
   hasUndoFailed: boolean;
+  /** After a failed undo, no SSH server answers on the machine. Older versions of the tool do not say it. */
+  isSshDown: boolean;
   /** What `fleet-rollback confirm lockdown` left behind. */
   lockdown: LockdownMark;
 }
@@ -54,6 +60,7 @@ export async function readUndoState(context: JobContext, wayIn: WayIn): Promise<
     secondsLeft: undo.seconds_left,
     lastUndoAt: undo.last_run?.finished_at ?? null,
     hasUndoFailed: undo.last_run?.result === 'incomplete',
+    isSshDown: undo.last_run?.ssh === sshDown,
     lockdown: mark?.locked_down
       ? { isLockedDown: true, since: mark.confirmed_at }
       : { isLockedDown: false, since: null },
@@ -100,4 +107,10 @@ export async function readSshEvidence(context: JobContext, wayIn: WayIn): Promis
 }
 
 export const describeEvidence = (audit: unknown): SshEvidence =>
-  describeAudit(audit)?.ssh ?? { sshPorts: null, openings: null };
+  describeAudit(audit)?.ssh ?? {
+    sshPorts: null,
+    openings: null,
+    portsAtStart: null,
+    publicPorts: [],
+    hasUnread: false,
+  };

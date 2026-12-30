@@ -97,6 +97,7 @@
   ansible.builtin.find:
     paths: [/etc/systemd/system/ssh.socket.d, /etc/systemd/system]
     patterns: ["*.conf", ssh.socket]
+    excludes: ["{{ sshd_socket_file | basename }}"]
     contains: '^\s*ListenStream\s*='
   register: sshd_socket_ports
 

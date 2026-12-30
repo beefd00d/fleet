@@ -92,7 +92,7 @@
          or firewall_tailnet_live.results | map(attribute='stdout_lines') | map('select', 'match', '-A ') | map('list') | list
             != [firewall_tailnet_wanted_ipv4, firewall_tailnet_wanted_ipv6]
          or not firewall_tailnet_first
-         or (firewall_undo.stdout | from_json).armed }}
+         or (firewall_undo.stdout | from_json).armed_by | default('') == 'firewall' }}
   vars:
     # The rules are written in the form in which iptables prints them, so that they can be compared as text.
     firewall_docker_wanted: >-

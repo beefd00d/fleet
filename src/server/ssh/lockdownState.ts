@@ -10,18 +10,32 @@ type Machine = typeof machine.$inferSelect;
 /** The row of `snapshot` that holds what the machine itself says about its lockdown. */
 const snapshotKey = 'lockdown';
 
+const publicTcpPortSchema = z.object({ port: z.number().int(), isFleet: z.boolean() });
+/** A TCP port that a rule of UFW lets everybody reach, and whether that rule is Fleet's. */
+export type PublicTcpPort = z.infer<typeof publicTcpPortSchema>;
+
 const lockdownStateSchema = z.object({
   /** The mark on the machine. Alone it does not make public SSH closed. */
   isLockedDown: z.boolean(),
   since: z.iso.datetime().nullable(),
-  /** The public addresses that were silent when Fleet asked them. An older version of Fleet did not keep this. */
-  seenAddresses: z.array(z.string()).default([]),
+  /** The public addresses that Fleet has seen closed: silent on ports that have answered it before. */
+  closedAddresses: z.array(z.string()).default([]),
+  /** The public addresses that were silent, where a port has never answered Fleet. That can be the network of Fleet's machine. */
+  unprovenAddresses: z.array(z.string()).default([]),
   /** Ports that answered from outside although the machine is locked down. */
   openPorts: z.array(z.number().int()).default([]),
   /** Ports on which SSH listens and that the roles have not opened. */
   unexpectedPorts: z.array(z.number().int()).default([]),
   /** Rules of the firewall that let SSH in from elsewhere than the tailnet. */
   openings: z.array(z.string()).default([]),
+  /** Ports on which SSH does not listen now, but will after a restart. */
+  portsAfterRestart: z.array(z.number().int()).default([]),
+  /** Whether the machine said what a restart would open. An older version did not look at that. */
+  isRestartChecked: z.boolean().default(false),
+  /** The daily look from outside asks them for an SSH server too. */
+  publicPorts: z.array(publicTcpPortSchema).default([]),
+  /** Why the last check failed. Nothing may call the machine closed until one has got to its end. */
+  failure: z.string().nullable().default(null),
   /** A job got to its end and found nothing. Without that, what is known is not the whole answer. */
   hasCheckFinished: z.boolean().default(false),
 });
@@ -33,7 +47,16 @@ export interface SshEvidence {
   /** Where SSH listens, except on the machine itself. */
   sshPorts: number[] | null;
   openings: { family: AddressFamily; rule: string; source: string | null }[] | null;
+  /** Where SSH will listen after a restart. An older `fleet-audit` does not say it, and then it is null. */
+  portsAtStart: number[] | null;
+  publicPorts: PublicTcpPort[];
+  /** The machine tried to say more and could not. An older `fleet-audit` that does not know a check is no reason. */
+  hasUnread: boolean;
 }
+export type Found = Pick<
+  LockdownState,
+  'unexpectedPorts' | 'openings' | 'portsAfterRestart' | 'isRestartChecked' | 'publicPorts'
+>;
 export interface DetectedLockdown extends SshEvidence {
   isLockedDown: boolean;
   since: string | null;
@@ -47,16 +70,19 @@ const isPrivateSource = (source: string | null) =>
 
 /** What on the machine itself speaks against a closed SSH. Null when the machine did not say everything. */
 export function findOpenings(
-  { sshPorts, openings }: SshEvidence,
+  { sshPorts, openings, portsAtStart, publicPorts, hasUnread }: SshEvidence,
   hosting: HostingKind,
   expectedPorts: readonly number[] = [fleetSshPort],
-): Pick<LockdownState, 'unexpectedPorts' | 'openings'> | null {
-  if (!sshPorts || !openings) return null;
+): Found | null {
+  if (!sshPorts || !openings || hasUnread) return null;
   return {
     unexpectedPorts: sshPorts.filter((port) => !expectedPorts.includes(port)),
     openings: openings
       .filter(({ source }) => !(hosting === 'home' && isPrivateSource(source)))
       .map(({ family, rule }) => `${addressFamilyLabels[family]}: ${rule}`),
+    portsAfterRestart: (portsAtStart ?? []).filter((port) => !expectedPorts.includes(port) && !sshPorts.includes(port)),
+    isRestartChecked: Boolean(portsAtStart),
+    publicPorts,
   };
 }
 
@@ -64,7 +90,11 @@ export const hiddenRuleAdvice =
   'A rule that Fleet did not find lets the internet in. "sudo ufw status" and /etc/ufw/before.rules on the machine can show it.';
 
 /** What was found and what to do, as sentences, or null when nothing was. */
-export function explainOpenings({ unexpectedPorts, openings }: Pick<LockdownState, 'unexpectedPorts' | 'openings'>) {
+export function explainOpenings({
+  unexpectedPorts,
+  openings,
+  portsAfterRestart,
+}: Omit<Found, 'isRestartChecked' | 'publicPorts'>) {
   const problems: string[] = [];
   if (unexpectedPorts.length > 0) {
     problems.push(
@@ -72,9 +102,15 @@ export function explainOpenings({ unexpectedPorts, openings }: Pick<LockdownStat
         'Turn it off, then close public SSH again.',
     );
   }
+  if (portsAfterRestart.length > 0) {
+    problems.push(
+      `After the next restart SSH also listens on ${listPorts(portsAfterRestart)}. To see what starts with the machine, run on it: ` +
+        'systemctl list-unit-files --state=enabled. Turn it off with "sudo systemctl disable", then close public SSH again.',
+    );
+  }
   if (openings.length > 0) {
     problems.push(
-      `The firewall lets SSH in with these rules: ${openings.join('; ')}. Remove them where they were made, such as with ` +
+      `The firewall lets SSH in with these rules, now or after its next start: ${openings.join('; ')}. Remove them where they were made, such as with ` +
         '"sudo ufw delete" or in /etc/ufw/before.rules and /etc/ufw/before6.rules, then close public SSH again.',
     );
   }
@@ -122,6 +158,55 @@ export function readLockdownState(database: Reader, machineId: string): (Lockdow
 export const forgetLockdownState = (database: Pick<Database, 'delete'>, machineId: string) =>
   database.delete(snapshot).where(ofMachine(machineId)).run();
 
+/** The row of `snapshot` that says when each port of SSH last answered Fleet from outside. It outlives every state above. */
+const answersKey = 'public_ssh_answers';
+const answersSchema = z.record(z.string(), z.iso.datetime());
+
+export interface PublicPort {
+  host: string;
+  port: number;
+}
+const nameOfPort = ({ host, port }: PublicPort) => `${host} ${port}`;
+
+/** When a port last answered Fleet, also with a refusal, or null when it never has. Only after that does silence say anything. */
+export function readLastAnswers(database: Reader, machineId: string): (port: PublicPort) => string | null {
+  const row = database
+    .select({ payload: snapshot.payload })
+    .from(snapshot)
+    .where(and(eq(snapshot.machineId, machineId), eq(snapshot.integration, answersKey)))
+    .get();
+  const answers = answersSchema.safeParse(row?.payload).data ?? {};
+  return (port) => answers[nameOfPort(port)] ?? null;
+}
+
+/** `lost` are the ports that did not answer although nothing had closed them: Fleet cannot see those any more. */
+export function saveAnswers(
+  database: Reader & Pick<Database, 'insert'>,
+  machineId: string,
+  { answered, lost }: { answered: PublicPort[]; lost: PublicPort[] },
+) {
+  if (answered.length + lost.length === 0) return;
+  const fetchedAt = new Date();
+  const row = database
+    .select({ payload: snapshot.payload })
+    .from(snapshot)
+    .where(and(eq(snapshot.machineId, machineId), eq(snapshot.integration, answersKey)))
+    .get();
+  const answers = new Map(Object.entries(answersSchema.safeParse(row?.payload).data ?? {}));
+  answered.forEach((port) => answers.set(nameOfPort(port), fetchedAt.toISOString()));
+  lost.forEach((port) => answers.delete(nameOfPort(port)));
+  const values = { payload: Object.fromEntries(answers), fetchedAt };
+  database
+    .insert(snapshot)
+    .values({ machineId, integration: answersKey, ...values })
+    .onConflictDoUpdate({ target: [snapshot.machineId, snapshot.integration], set: values })
+    .run();
+}
+
+/** Until a check gets to its end, nothing that the machine says about itself makes it closed again. */
+export const saveUnfinishedCheck = (database: Pick<Database, 'insert'>, machineId: string, failure: string) =>
+  saveLockdownState(database, machineId, { isLockedDown: true, since: null, failure });
+
 /**
  * Saves what the machine says about itself. That never makes it closed, because nobody has looked from outside: a state
  * that was proven before stays as it is with its date, as long as the machine says nothing else.
@@ -138,16 +223,17 @@ export function saveDetectedLockdown(
   }
   const saved = readLockdownState(database, id);
   const known = saved?.isLockedDown && saved.since === since ? saved : null;
+  const failure = saved?.failure ?? null;
   const found = findOpenings(evidence, hosting);
   if (!found) {
     // A port that has answered stays open until somebody looks from outside again.
-    if (!known?.openPorts.length) forgetLockdownState(database, id);
+    if (!known?.openPorts.length && !failure) forgetLockdownState(database, id);
     return;
   }
-  const hasFound = found.unexpectedPorts.length > 0 || found.openings.length > 0;
-  const hadFound = known && (known.unexpectedPorts.length > 0 || known.openings.length > 0);
+  const hasFound = explainOpenings(found) !== null;
+  const hadFound = known && explainOpenings(known) !== null;
   if (known && !hasFound && !hadFound) return;
   const { openPorts = [] } = known ?? {};
   // Whatever lets SSH in now can have come after the last look from outside.
-  saveLockdownState(database, id, { isLockedDown, since, openPorts, ...found }, seenAt);
+  saveLockdownState(database, id, { isLockedDown, since, openPorts, failure, ...found }, seenAt);
 }

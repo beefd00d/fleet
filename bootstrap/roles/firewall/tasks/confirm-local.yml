@@ -18,5 +18,5 @@
   changed_when: false
 
 - name: Keep the changes
-  ansible.builtin.command: fleet-rollback confirm
+  ansible.builtin.command: fleet-rollback confirm firewall
   changed_when: true

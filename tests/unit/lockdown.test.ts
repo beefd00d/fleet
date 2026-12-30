@@ -4,7 +4,16 @@ import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { event, job, jobStep, machine, machineAddress, role, sshAccess } from '../../src/server/database/schema';
+import {
+  event,
+  job,
+  jobStep,
+  machine,
+  machineAddress,
+  role,
+  sshAccess,
+  snapshot,
+} from '../../src/server/database/schema';
 import { cancelJob, runJobAgain, startLockdown, turnOffFirstLogin } from '../../src/server/jobs/changeJobs';
 import { claimJob, endInterruptedJobs, interruptedNote } from '../../src/server/jobs/claimJob';
 import { readJob } from '../../src/server/jobs/readJobs';
@@ -12,7 +21,12 @@ import { parseWorkerSettings, type WorkerSettings } from '../../src/server/setti
 import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
 import { applyDetection } from '../../src/server/detection/applyDetection';
 import { findNetworkForRoles } from '../../src/server/machines/homeNetwork';
-import { forgetLockdownState, saveLockdownState } from '../../src/server/ssh/lockdownState';
+import {
+  forgetLockdownState,
+  readLockdownState,
+  saveDetectedLockdown,
+  saveLockdownState,
+} from '../../src/server/ssh/lockdownState';
 import { readPublicSsh } from '../../src/server/ssh/publicSsh';
 import { jobDiskFullProblem, turnOffCommand, turnOnCommand, type JobType } from '../../src/shared';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
@@ -82,14 +96,41 @@ interface Opening {
   rule: string;
   source: string | null;
 }
+const ufwRule = (values: Record<string, string>) => ({
+  action: 'allow',
+  direction: 'in',
+  protocol: 'tcp',
+  from_address: '0.0.0.0/0',
+  interface_in: null,
+  comment: '',
+  ...values,
+});
 /** What fleet-audit says about SSH and the firewall. Null for a part that it could not read. */
-const sshSections = (ports: number[] | null = [5822], openings: Opening[] | null = []) => ({
+const sshSections = (
+  ports: number[] | null = [5822],
+  openings: Opening[] | null = [],
+  portsAtStart: number[] | null = [5822],
+) => ({
   ssh: {
     listening: ports
       ? known([{ address: '127.0.0.1', port: 6010 }, ...ports.map((port) => ({ address: '0.0.0.0', port }))])
       : unread,
+    ...(portsAtStart && { at_next_start: known([{ unit: 'ssh.service', ports: portsAtStart }]) }),
   },
-  firewall: { ssh_openings: openings ? known(openings) : unread },
+  firewall: {
+    ssh_openings: openings ? known(openings) : unread,
+    ufw_rules: known({
+      rules: [
+        ufwRule({ interface_in: 'tailscale0', to_port: 'any', comment: 'fleet' }),
+        ufwRule({ to_port: '443', comment: 'fleet' }),
+        ufwRule({ to_port: '2322' }),
+        ufwRule({ to_port: '8000:8002,9000' }),
+        ufwRule({ to_port: '53', protocol: 'udp' }),
+        ufwRule({ to_port: '3306', from_address: '192.0.2.77' }),
+        ufwRule({ to_port: '3307', action: 'deny' }),
+      ],
+    }),
+  },
 });
 /** The addresses are the ones that Fleet knows, unless the sections say others. */
 const auditOf = (sections: Record<string, unknown>) => ({
@@ -110,10 +151,13 @@ const listKnownAddresses = () =>
       prefix_length: family === 'ipv4' ? 24 : 64,
     }));
 
-const { answers } = vi.hoisted(() => ({ answers: { probe: (_host: string, _port: number): PortAnswer => 'silent' } }));
+const { answers } = vi.hoisted(() => ({
+  answers: { probe: (_host: string, _port: number): PortAnswer => 'silent', sshBehind: [] as number[] },
+}));
 vi.mock(import('../../src/worker/ssh'), async (importOriginal) => ({
   ...(await importOriginal()),
   probePort: (host: string, port: number) => Promise.resolve(answers.probe(host, port)),
+  probeSshBanner: (_host: string, port: number) => Promise.resolve(answers.sshBehind.includes(port)),
 }));
 // The waits are minutes long.
 vi.mock('node:timers/promises', () => ({ setTimeout: () => new Promise((resolve) => setImmediate(resolve)) }));
@@ -138,6 +182,7 @@ beforeEach(async () => {
   onTestFinished(() => void vi.unstubAllEnvs());
   // Over the tailnet it always answers. From the internet only while it is open.
   answers.probe = (host) => (host === tailnetAddress || (!has('armed') && !has('mark')) ? 'open' : 'silent');
+  answers.sshBehind = [];
 
   const directory = createTemporaryDirectory();
   settings = parseWorkerSettings({
@@ -257,7 +302,7 @@ describe('closing public SSH', () => {
     const seen: string[] = [];
     answers.probe = (host) => {
       seen.push(host);
-      return host === tailnetAddress || seen.length < 8 ? 'silent' : 'open';
+      return host === tailnetAddress || seen.length < 12 ? 'silent' : 'open';
     };
     const id = await lockDown();
     const { state, note, output } = stepOf(id);
@@ -352,16 +397,8 @@ describe('closing public SSH', () => {
     };
 
     it.each([
-      [
-        'the usual port, all silent',
-        [5822],
-        [],
-        () => 'silent',
-        'closed_unseen',
-        [],
-        'locked down before and still is',
-      ],
-      ['SSH turned off, all silent', [], [], () => 'silent', 'closed_unseen', [], 'locked down before and still is'],
+      ['the usual port, all silent', [5822], [], () => 'silent', 'unknown', [], 'this check did not get to its end'],
+      ['SSH turned off, all silent', [], [], () => 'silent', 'unknown', [], 'this check did not get to its end'],
       [
         'the usual port, but it answers',
         [5822],
@@ -377,9 +414,9 @@ describe('closing public SSH', () => {
         [5822],
         [],
         () => 'no_route',
-        'closed_unseen',
+        'unknown',
         [],
-        'locked down before and still is',
+        'this check did not get to its end',
       ],
       [
         'another port that answers',
@@ -419,8 +456,36 @@ describe('closing public SSH', () => {
       async (_name, sshPorts, openings, probe, state, openPorts, note) => {
         expect(await checkAgain(sshSections(sshPorts, openings), probe)).toContain(note);
         expect(publicSsh()).toMatchObject({ state, openPorts });
+        expect(publicSsh()?.finding ?? '').not.toContain('listened on no other port');
       },
     );
+
+    it('asks the ports for other services too, and keeps what the check said', async () => {
+      answers.sshBehind = [443];
+      await checkAgain(sshSections([5822]), () => 'silent');
+      expect(publicSsh()).toMatchObject({ state: 'open', openPorts: [443] });
+      answers.sshBehind = [];
+      const note = await checkAgain(sshSections([5822]), () => 'silent');
+      expect(publicSsh()?.state).toBe('unknown');
+      const reason = note?.split('. ')[0] ?? 'no reason';
+      expect(publicSsh()?.finding).toContain(reason);
+      saveDetectedLockdown(
+        database,
+        { id: machineId, hosting: 'provider' },
+        {
+          isLockedDown: true,
+          configuredPorts: [5822],
+          sshPorts: [5822],
+          openings: [],
+          portsAtStart: [5822],
+          publicPorts: [],
+          hasUnread: false,
+          since: readLockdownState(database, machineId)?.since ?? null,
+        },
+        new Date(),
+      );
+      expect(publicSsh()?.state).toBe('unknown');
+    });
 
     it('asks every port that the machine names, over IPv4 and IPv6', async () => {
       addPublicAddress(publicIpv6, 'ipv6');
@@ -492,12 +557,105 @@ describe('closing public SSH', () => {
         expect(step.state).toBe(jobState);
         expect(publicSsh()?.state).toBe(state);
         if (finding) expect(publicSsh()?.finding).toContain(finding);
+        else if (state === 'closed') expect(publicSsh()?.finding).toMatch(/^When the machine was last checked/);
         else expect(publicSsh()?.finding).toBeNull();
         const [closed] = database.select().from(event).where(eq(event.type, 'public_ssh_closed')).all();
         if (state === 'closed') expect(closed?.message).toBe('SSH is closed to the internet');
         if (state === 'closed_unseen') expect(closed?.message).toContain('could not see that from outside over IPv');
       },
     );
+
+    const unproven = `connections to IPv6 (${publicIpv6}) get no answer`;
+    const probeWithIpv6 = (ipv6: (isClosed: boolean) => PortAnswer) => {
+      answers.probe = (host) => {
+        const isClosed = has('armed') || has('mark');
+        if (host === publicIpv6) return ipv6(isClosed);
+        return host === tailnetAddress || !isClosed ? 'open' : 'silent';
+      };
+    };
+
+    it('does not take silence for closed on an address that was silent before too', async () => {
+      addPublicAddress(publicIpv6, 'ipv6');
+      probeWithIpv6(() => 'silent');
+      const { state, output } = stepOf(await lockDown());
+      expect(state).toBe('succeeded');
+      expect(output).toContain(`port 22 of ${publicIpv6} gets no answer, and no earlier one is known`);
+      expect(output).toContain(`port 22 of ${publicAddress} does not answer any more`);
+      const unseen = { state: 'closed_unseen', finding: expect.stringContaining(unproven) as string };
+      expect(publicSsh()).toMatchObject(unseen);
+      expect(publicSsh()?.finding).toContain(`seen it closed over IPv4 (${publicAddress})`);
+      const [closed] = database.select().from(event).where(eq(event.type, 'public_ssh_closed')).all();
+      expect(closed?.message).toContain('could not see that from outside over IPv6');
+      // Neither a day nor another check makes the same silence a proof.
+      await lookAtLockedMachines(database, new AbortController().signal);
+      await lockDown();
+      expect(publicSsh()).toMatchObject(unseen);
+    });
+
+    it('asks more than once before it takes a port for one that it cannot see', async () => {
+      const { probe } = answers;
+      let lost = 2;
+      answers.probe = (host, port) =>
+        host === publicAddress && port === 22 && lost-- > 0 ? 'silent' : probe(host, port);
+      await lockDown();
+      expect(publicSsh()?.state).toBe('closed');
+    });
+
+    it('asks a new address of the machine while it is still open', async () => {
+      const other = { address: publicIpv6, family: 'ipv6', interface: 'eth0', scope: 'public', prefix_length: 64 };
+      const id = start();
+      const network = { addresses: known([...listKnownAddresses(), other]) };
+      set('audit.json', JSON.stringify(auditOf({ ...sshSections(), network })));
+      await runNext();
+      expect(stepOf(id).output).toContain(`port 22 of ${publicIpv6} does not answer any more`);
+      expect(publicSsh()?.state).toBe('closed');
+    });
+
+    it('is not closed any more when a refusal shows once a day that the firewall lets in', async () => {
+      await lockDown();
+      answers.probe = () => 'refused';
+      await lookAtLockedMachines(database, new AbortController().signal);
+      expect(publicSsh()).toMatchObject({
+        state: 'unknown',
+        finding: expect.stringContaining(
+          `port 22 of ${publicAddress} and port 5822 of ${publicAddress} are refused`,
+        ) as string,
+      });
+    });
+
+    it('takes a refusal before the lockdown for an answer', async () => {
+      addPublicAddress(publicIpv6, 'ipv6');
+      probeWithIpv6((isClosed) => (isClosed ? 'silent' : 'refused'));
+      await lockDown();
+      expect(publicSsh()?.state).toBe('closed');
+    });
+
+    it('needs an earlier answer of each port, because a provider can drop one of them', async () => {
+      const { probe } = answers;
+      answers.probe = (host, port) => (host !== tailnetAddress && port === 22 ? 'silent' : probe(host, port));
+      await lockDown();
+      expect(publicSsh()?.state).toBe('closed_unseen');
+    });
+
+    it('stays closed when the machine is checked again, and not after an open machine was silent', async () => {
+      await lockDown();
+      const { output } = stepOf(await lockDown());
+      expect(output).toMatch(/port 22 of 192\.0\.2\.10 does not answer\. It last did at 20/);
+      expect(publicSsh()?.state).toBe('closed');
+      rmSync(join(fakes, 'mark'));
+      answers.probe = (host) => (host === tailnetAddress ? 'open' : 'silent');
+      await lockDown();
+      expect(publicSsh()?.state).toBe('closed_unseen');
+    });
+
+    it('does not know about a machine that was closed before Fleet first looked', async () => {
+      set('mark', '{"locked_down": true, "confirmed_at": "2026-12-30T07:10:00Z"}');
+      expect(stepOf(await lockDown()).state).toBe('succeeded');
+      expect(publicSsh()).toMatchObject({
+        state: 'closed_unseen',
+        finding: expect.stringContaining('closed there before Fleet first looked') as string,
+      });
+    });
 
     it('is not closed any more when the machine gets an address in a family that nobody has asked', async () => {
       await lockDown();
@@ -615,6 +773,80 @@ describe('closing public SSH', () => {
     });
   });
 
+  it('does not say that a machine was locked down when its first check never ended', async () => {
+    set('no-sudo');
+    await lockDown();
+    answers.probe = (_host, port) => (port === 5822 ? 'open' : 'silent');
+    await lookAtLockedMachines(database, new AbortController().signal);
+    expect(publicSsh()).toMatchObject({
+      state: 'open',
+      finding: expect.stringContaining('The last check did not get to its end') as string,
+    });
+    expect(publicSsh()?.finding).not.toContain('was locked down');
+  });
+
+  it('names the ports that others may reach, and asks them for an SSH server every day', async () => {
+    const { output } = stepOf(await lockDown());
+    expect(output).toContain('by rules of Fleet: 443. By other rules: 2322, 8000, 8001, 8002, 9000');
+    expect(publicSsh()?.state).toBe('closed');
+    answers.sshBehind = [2322, 3306];
+    await lookAtLockedMachines(database, new AbortController().signal);
+    expect(publicSsh()).toMatchObject({ state: 'open', openPorts: [2322] });
+  });
+
+  it('is not closed while an SSH server answers behind a rule for something else', async () => {
+    await lockDown();
+    answers.sshBehind = [2322];
+    const { state, note } = stepOf(await lockDown());
+    expect(state).toBe('failed');
+    expect(note).toContain('The internet reaches an SSH server on port 2322 of 192.0.2.10');
+    expect(publicSsh()).toMatchObject({ state: 'open', openPorts: [2322] });
+  });
+
+  it('is not closed when the machine could not say what a restart opens, or which ports UFW lets in', async () => {
+    await lockDown();
+    const sections = sshSections();
+    const unreadable = { status: 'unknown', reason: 'timeout' };
+    const failures = [
+      { ...sections, ssh: { ...sections.ssh, at_next_start: unreadable } },
+      { ...sections, firewall: { ...sections.firewall, ufw_rules: unreadable } },
+    ];
+    for (const one of failures) {
+      set('audit.json', JSON.stringify(auditOf(one)));
+      expect(stepOf(await lockDown()).state).toBe('failed');
+      expect(publicSsh()?.state).toBe('unknown');
+    }
+  });
+
+  it('stays unknown after a check that could not begin, whatever the machine says later', async () => {
+    await lockDown();
+    set('cut-tailnet');
+    expect(stepOf(await lockDown()).state).toBe('failed');
+    saveDetectedLockdown(
+      database,
+      { id: machineId, hosting: 'provider' },
+      {
+        isLockedDown: true,
+        since: '2026-12-30T08:09:00Z',
+        configuredPorts: [5822],
+        sshPorts: [5822],
+        openings: [],
+        portsAtStart: [5822],
+        publicPorts: [],
+        hasUnread: false,
+      },
+      new Date(),
+    );
+    expect(publicSsh()?.state).toBe('unknown');
+  });
+
+  it('is not closed when a restart starts another SSH server', async () => {
+    await lockDown();
+    set('audit.json', JSON.stringify(auditOf(sshSections([5822], [], [2322, 5822]))));
+    expect(stepOf(await lockDown()).note).toContain('After the next restart SSH also listens on port 2322');
+    expect(publicSsh()?.state).toBe('unknown');
+  });
+
   it('does not write over what a check has found meanwhile', async () => {
     await lockDown();
     answers.probe = () => {
@@ -680,7 +912,7 @@ describe('closing public SSH', () => {
       changeMachine({ hosting: 'home' });
       const passed = detect([5822], [homeRule]);
       expect(passed?.state).toBe('closed_unseen');
-      expect(passed?.finding).toContain('no rule of the firewall lets a stranger in');
+      expect(passed?.finding).toContain('no rule of the firewall, loaded or saved, let a stranger in');
       expect(detect([5822], [{ ...homeRule, source: '203.0.113.0/24' }])?.state).toBe('unknown');
     });
   });
@@ -724,7 +956,9 @@ describe('closing public SSH', () => {
   });
 
   it('changes nothing on the machine when the disk is full before', async () => {
-    vi.spyOn(database, 'delete').mockImplementation(() => {
+    const insert = database.insert.bind(database);
+    vi.spyOn(database, 'insert').mockImplementation((table) => {
+      if (table !== snapshot) return insert(table);
       throw Object.assign(new Error('database or disk is full'), { code: 'SQLITE_FULL' });
     });
     const id = await lockDown();
@@ -927,7 +1161,11 @@ describe('closing public SSH', () => {
     it('is not closed because the machine alone says so', async () => {
       addHomeAddress('192.168.1.77', true);
       await closeAtHome();
-      expect(publicSsh()?.state).toBe('closed');
+      expect(publicSsh()).toMatchObject({
+        state: 'closed_unseen',
+        finding: expect.stringContaining('the public IPv4 address is that of the router') as string,
+      });
+      expect(publicSsh()?.finding).not.toContain('No check of Fleet has got to its end');
       forgetLockdownState(database, machineId);
       const lockdown = known({ locked_down: true, confirmed_at: '2026-12-30T08:10:00Z' });
       const audit = auditOf({ ...sshSections(), recovery: { lockdown } });

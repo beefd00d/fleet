@@ -10,10 +10,17 @@
     follow: false
   register: sshd_socket_link
 
+- name: Look for the program that makes the ports of the socket from the settings of SSH
+  ansible.builtin.stat:
+    path: /usr/lib/systemd/system-generators/sshd-socket-generator
+  register: sshd_socket_generator
+
 - name: Remember how SSH starts
   ansible.builtin.set_fact:
     sshd_socket_exists: "{{ sshd_socket_unit.stat.exists }}"
     sshd_socket_used: "{{ sshd_socket_link.stat.exists }}"
+    # Ubuntu has that program. On Debian the socket keeps port 22 of the package, unless a file says otherwise.
+    sshd_socket_needs_ports: "{{ sshd_socket_link.stat.exists and not sshd_socket_generator.stat.exists }}"
 
 - name: Read the settings of an earlier run
   ansible.builtin.slurp:
@@ -113,10 +120,35 @@
   changed_when: false
   check_mode: false
 
+- name: Give the socket its ports
+  when: sshd_socket_needs_ports and not sshd_turned_off
+  block:
+    - name: Make the folder for the ports of the socket
+      ansible.builtin.file:
+        path: "{{ sshd_socket_file | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Write the ports of the socket
+      ansible.builtin.copy:
+        content: |
+          [Socket]
+          ListenStream=
+          {% for port in sshd_ports %}
+          ListenStream={{ port }}
+          {% endfor %}
+        dest: "{{ sshd_socket_file }}"
+        owner: root
+        group: root
+        mode: "0644"
+      register: sshd_socket_settings
+
 - name: Load the settings
   when: >-
     not sshd_turned_off
-    and (sshd_settings is changed or sshd_listening_before.stdout_lines | map('int') | list != sshd_ports | sort)
+    and (sshd_settings is changed or sshd_socket_settings is changed or sshd_listening_before.stdout_lines | map('int') | list != sshd_ports | sort)
   block:
     # Ubuntu makes the socket's ports from sshd_config, but only when systemd reloads.
     - name: Restart the socket on the new ports
@@ -124,7 +156,19 @@
         name: ssh.socket
         daemon_reload: true
         state: restarted
-      when: sshd_socket_used
+      when: sshd_socket_used and not sshd_socket_needs_ports
+
+    # Debian's systemd refuses to restart the socket while the service runs, and every login starts the service. Open
+    # sessions survive, and the socket keeps listening until it is restarted.
+    - name: Restart the socket on the new ports where the service has to stop first
+      ansible.builtin.shell: # noqa: command-instead-of-module
+        cmd: systemctl daemon-reload && systemctl stop ssh.service && systemctl restart ssh.socket
+      register: sshd_socket_restart
+      until: sshd_socket_restart is succeeded
+      retries: 5
+      delay: 1
+      changed_when: true
+      when: sshd_socket_needs_ports
 
     # Enabled before it starts: after fleet_sshd_mode was off, enabling a running service on Debian brings back its
     # second name sshd.service, and systemd then takes the running server for a stopped one and can no longer stop it.
