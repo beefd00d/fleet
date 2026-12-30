@@ -69,4 +69,4 @@ sudo chown 1000:1000 /var/lib/fleet/app/data/backups/<file>
 sudo fleet restore <file>
 ```
 
-Enter the client of Tailscale and the keys of Porkbun again, because the backups do not have them. They also do not have Fleet's own SSH keys. Without a copy of `/var/lib/fleet/app/data/keys/` and of the line `FLEET_SECRET_KEY` in `/opt/fleet/settings.env`, Fleet makes new ones and cannot log in to the machines it set up before.
+Enter the client of Tailscale and the keys of Porkbun again, because the backups do not have them. They also do not have Fleet's own SSH keys. Without a copy of the folder `/var/lib/fleet/app/data/keys/` and of the file `/opt/fleet/settings.env`, Fleet makes new ones and cannot log in to the machines it set up before.
