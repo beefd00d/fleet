@@ -1,4 +1,6 @@
 import type { Page } from '@playwright/test';
+import { eq } from 'drizzle-orm';
+import { location, machine, role } from '../../src/server/database/schema';
 import {
   expect,
   expectCardsToHoldTheirContent,
@@ -109,6 +111,13 @@ test('edits a choice, a switch and lists', async ({ page, startOwnFleet }) => {
   await page.keyboard.press('Escape');
   await expect(kind).toBeHidden();
   await edit(page, 'Kind');
+  await expect(page.locator('.ant-select-item-option .ant-select-item-option-content')).toHaveText([
+    'VPS',
+    /^Dedicated server/,
+    'SFTP storage',
+    /^Network device/,
+  ]);
+  await takeScreenshot(page, 'machine-edit-kind');
   await page.getByTitle('Dedicated server').click();
   await expect(kind.getByRole('combobox')).toHaveAttribute('aria-expanded', 'false');
   await page.keyboard.press('Enter');
@@ -155,6 +164,11 @@ test('edits a choice, a switch and lists', async ({ page, startOwnFleet }) => {
   await expect(detail(page, 'Tags')).toContainText('-');
 
   const roles = await edit(page, 'Additional roles');
+  for (const system of ['Proxmox', 'TrueNAS']) {
+    await page.keyboard.type(system);
+    await expect(page.locator('.ant-select-item-option')).toHaveCount(0);
+    await page.keyboard.press('ControlOrMeta+a');
+  }
   await page.keyboard.type('Storage');
   await page.keyboard.press('Enter');
   await expectNoSidewaysScrolling(page);
@@ -361,15 +375,67 @@ test('offers a new identifier with a new role', async ({ page, startOwnFleet }) 
   await expect(page.locator('.ant-page-header-heading')).toContainText('sto01.nyc');
 });
 
+test('makes a Proxmox node by its role, and keeps it one while machines are inside', async ({
+  page,
+  startOwnFleet,
+}) => {
+  const { address } = await startOwnFleet({
+    prepare: (database) => {
+      addManyMachines(database);
+      const proxmoxNodes = database.select().from(role).where(eq(role.code, 'pve')).get();
+      const place = database.select().from(location).where(eq(location.unlocode, 'US NYC')).get();
+      if (!proxmoxNodes || !place) throw new Error('The first roles and places are missing');
+      const { id: parentId } = database
+        .insert(machine)
+        .values({
+          name: 'harbor',
+          kind: 'dedicated',
+          lifecycle: 'active',
+          primaryRoleId: proxmoxNodes.id,
+          locationId: place.id,
+          sequence: 1,
+          identifier: 'pve01.nyc',
+        })
+        .returning()
+        .get();
+      database.insert(machine).values({ name: 'marble', kind: 'vm', parentId }).run();
+    },
+  });
+  await openPage(page, address);
+  await expect(page.getByRole('link', { name: 'marble', exact: true })).toHaveCount(0);
+  await openMachine(page, 'machine-01');
+  const form = page.getByRole('dialog', { name: 'Change role or location' });
+  const assign = async (name: string, newRole: RegExp, identifier: string) => {
+    await page.getByRole('button', { name: 'Change role or location' }).click();
+    await form.getByRole('radio', { name: newRole }).check();
+    await expect(form.getByTestId('identifier')).toHaveText(identifier);
+    await form.getByRole('button', { name: 'Review changes' }).click();
+    await page
+      .getByRole('dialog', { name: `Change ${name}?` })
+      .getByRole('button', { name: 'Save' })
+      .click();
+  };
+  await assign('machine-01', /Proxmox node/, 'pve02.nyc');
+  await expect(page.locator('.ant-page-header-heading')).toContainText('pve02.nyc');
+  await expect(detail(page, 'Kind')).toContainText('VPS');
+
+  await openPage(page, address);
+  await openMachine(page, 'harbor');
+  await expect(page.getByRole('region', { name: 'Machines inside' })).toContainText('marble');
+  await assign('harbor', /Applications/, 'app18.nyc');
+  await expect(page.getByText('There are machines inside this one')).toBeVisible();
+  await expect(page.locator('.ant-page-header-heading')).toContainText('pve01.nyc');
+});
+
 test('gives a kept identifier back with the old role', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({ prepare: addManyMachines });
   await openPage(page, address);
   await openMachine(page, 'machine-01');
   const form = page.getByRole('dialog', { name: 'Change role or location' });
   const question = page.getByRole('dialog', { name: 'Change machine-01?' });
-  const chooseRole = async (role: RegExp) => {
+  const chooseRole = async (newRole: RegExp) => {
     await page.getByRole('button', { name: 'Change role or location' }).click();
-    await form.getByRole('radio', { name: role }).check();
+    await form.getByRole('radio', { name: newRole }).check();
     await expect(form.getByTestId('identifier')).toBeVisible();
   };
   const save = async () => {

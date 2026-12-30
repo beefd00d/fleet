@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.36.0 |
+| Version | 0.37.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:12 CST |
+| Last modified | 2026-12-30 05:33 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -160,3 +160,6 @@ Choices made where the spec left room, with the reason. Newest last.
 | 148 | During lockdown from the app, the setup restarts a machine only if it was not active before | A restart of a machine in use is the owner's choice |
 | 149 | The first-login user is turned off only by a button and a job that never offer root, and the page says "closed" only from what the machine itself reports | Fleet must not claim a state it did not see |
 | 150 | The review of a lockdown opens in place on the machine's page, not in a drawer | Same reason as inline editing |
+| 151 | The rule that keeps containers away from port 22 on the tailnet is in a chain of the mangle table, not in `DOCKER-USER`. After an automatic undo it stays loaded until the next restart | Tailscale puts its accepting chain first in the filter table whenever it starts; every forwarded packet passes the mangle table before that. The older files would open the hole again, and the rule affects only containers |
+| 152 | TrueNAS is the role `nas`. The migration of the kinds never changes a main role or an identifier that a machine already has; it leaves an event on the page instead | A silent rename would change names in DNS |
+| 153 | `v0.1.1` was published on 2026-12-30 with the second resolver for the containers. The firewall fix goes into 0.1.2 with `Machine setup: changed` | With `unchanged`, the button would install it and leave the hole open |

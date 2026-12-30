@@ -48,6 +48,38 @@ test('every role shows its hints where it is chosen', async ({ page }, { project
   }
 });
 
+test('a machine is hardware, and its role makes it a Proxmox node', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet();
+  await openPage(page, `${address}/machines/new`);
+  await takeScreenshot(page, 'add-vps');
+  await page.getByRole('combobox', { name: 'What is it?' }).click();
+  const options = page.locator('.ant-select-item-option');
+  await expect(options).toHaveText([
+    'VPS',
+    'Dedicated serverAny physical machine, rented or at home',
+    'SFTP storage',
+    'Network deviceRouter, firewall, switch or access point',
+  ]);
+  await takeScreenshot(page, 'add-kinds');
+  await options.nth(1).click();
+  await page.getByRole('radio', { name: /Proxmox node/ }).check();
+  await page.getByLabel('IP address', { exact: true }).fill('198.51.100.20');
+  await expectNoSidewaysScrolling(page);
+  await expectCardsToHoldTheirContent(page);
+  await takeScreenshot(page, 'add-proxmox-node');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('combobox', { name: 'Where is it?' }).fill('Lond');
+  await page.getByTitle('London, LND, GB (lon)').last().click();
+  await page.getByRole('button', { name: 'Confirm London' }).click();
+  await page.getByLabel('Choose a name').fill('harbor');
+  await expect(page.getByTestId('identifier')).toHaveText('pve01.lon');
+  await page.getByRole('button', { name: 'Add this machine' }).click();
+  await expect(page.locator('.ant-page-header-heading')).toContainText('pve01.lon');
+  const inventory = page.locator('.machine-details').first();
+  await expect(inventory).toContainText('Dedicated server');
+  await expect(inventory).toContainText('Proxmox node');
+});
+
 test('the buying guide opens over the page', async ({ page }, { project }) => {
   await openPage(page, '/machines/new');
   const button = page.getByRole('button', { name: 'What Proxy needs' });

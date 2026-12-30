@@ -21,6 +21,8 @@ export const previewIdentifierSchema = z.strictObject({
   roles: rolesSchema,
   locationId: idSchema,
   name: typedNameSchema,
+  // The owner says that this is the machine for which the name is reserved.
+  usesReservedName: z.boolean().optional(),
 });
 export type IdentifierRequest = z.infer<typeof previewIdentifierSchema>;
 
@@ -36,6 +38,11 @@ export const checkNameSchema = z.strictObject({ name: typedNameSchema });
 /** Whether a new machine can get the name. `problem` is a sentence for the owner. */
 export const nameCheckSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('available'), problem: z.null() }),
-  z.object({ status: z.enum(['invalid', 'taken', 'reserved']), problem: z.string() }),
+  z.object({ status: z.enum(['invalid', 'taken']), problem: z.string() }),
+  // `identifier` is the one that is reserved together with the name.
+  z.object({ status: z.literal('reserved'), problem: z.string(), identifier: machineIdentifierSchema.nullable() }),
 ]);
 export type NameCheck = z.infer<typeof nameCheckSchema>;
+
+export const describeReservedOrder = (name: string) =>
+  `${name} is on your list of reserved names, so a machine has it already. Choose another name for the one that you order`;
