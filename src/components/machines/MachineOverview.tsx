@@ -4,6 +4,7 @@ import { Link } from '@tanstack/react-router';
 import { Tag, Typography } from 'antd';
 import type { ReactNode } from 'react';
 import { rolesQuery } from '../../functions/catalog';
+import { CopyableAddress } from '../common/CopyableAddress';
 import type { MachinePage } from '../../server/machines/readMachine';
 import {
   addressFamilyLabels,
@@ -112,11 +113,7 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
             : []),
           ...primaryPublicAddresses(machine).map(({ address, family }) => ({
             label: `Public ${addressFamilyLabels[family]}`,
-            children: (
-              <Typography.Text copyable className="font-mono break-all">
-                {address}
-              </Typography.Text>
-            ),
+            children: <CopyableAddress address={address} />,
           })),
           ...(machine.parentId && machine.parentName
             ? [

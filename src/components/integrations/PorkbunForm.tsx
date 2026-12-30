@@ -3,6 +3,7 @@ import { Alert, Button, Form, Input, Popconfirm, Space, Tag, Typography } from '
 import { useState } from 'react';
 import { porkbunQuery, removeKeysOfPorkbun, saveKeysOfPorkbun, testKeysOfPorkbun } from '../../functions/integrations';
 import { porkbunKeysSchema, type PorkbunKeys, type SavedKeysState } from '../../shared';
+import { CopyableAddress } from '../common/CopyableAddress';
 import { useChange } from '../common/useChange';
 
 const keysPage = 'https://porkbun.com/account/api';
@@ -66,8 +67,8 @@ export function PorkbunForm() {
       )}
       {check?.seenFrom && (
         <Typography.Text type="secondary">
-          Porkbun sees Fleet at <code>{check.seenFrom}</code>. Limit the key to this address there, so that nobody else
-          can use it.
+          Porkbun sees Fleet at <CopyableAddress address={check.seenFrom} />. Limit the key to this address there, so
+          that nobody else can use it.
         </Typography.Text>
       )}
       <Form form={form} name="porkbun-keys" layout="vertical" onFinish={(keys) => void save(keys)}>

@@ -89,7 +89,7 @@ test('from an empty database to the first new machine', async ({ page, startOwnF
   await expect(page.locator('.ant-page-header-heading')).toContainText('harbor');
   await expect(page.locator('.ant-page-header-heading')).toContainText('app02.nyc');
   await page.getByRole('tab', { name: 'Addresses' }).click();
-  await expect(page.getByText('198.51.100.20')).toBeVisible();
+  await expect(page.getByRole('tabpanel', { name: 'Addresses' }).getByText('198.51.100.20')).toBeVisible();
 });
 
 test('parts can be skipped and done later', async ({ page, startOwnFleet }) => {

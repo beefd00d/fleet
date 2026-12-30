@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.11.0 |
+| Version | 0.11.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:02 CST |
+| Last modified | 2026-12-30 02:34 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -296,6 +296,8 @@ picture. This keeps both the same:
   tabs that do not fit still change once.
 
 ## How to add
+
+**An address on a page.** Show every IP address with `common/CopyableAddress`, which adds the button to copy it. Never as plain text.
 
 **A page.** Create `src/routes/<path>.tsx` with `createFileRoute`, load its data in `loader` as `src/routes/index.tsx`
 does, and add it to the navigation in `AppShell.tsx`. Put what it shows in `src/components/<subject>/`. `pnpm dev` and
