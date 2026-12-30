@@ -1,10 +1,10 @@
 ---
 title: Adding a new Proxmox node
-version: 1.2.0
+version: 1.3.0
 created: 2026-12-30 03:35 CST
-modified: 2026-12-30 07:22 CST
-tested: 2026-12-30
-tested_versions: Proxmox VE 9.3.1, Tailscale 1.106.6
+modified: 2026-12-30 07:44 CST
+tested:
+tested_versions:
 ---
 
 **Your part:** install Proxmox, then connect it. Fleet does the rest, in about 5 minutes. It does not update Proxmox, restart the node or touch a guest.
