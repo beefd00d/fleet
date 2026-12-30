@@ -66,6 +66,17 @@
   community.general.ufw:
     state: reloaded
 
+# The files in /etc/ufw that load them cannot make the reload fail.
+- name: Read what every forwarded packet passes first
+  ansible.builtin.include_tasks: tailnet-rules.yml
+
+- name: Stop when containers could use the machine's Tailscale SSH rights
+  ansible.builtin.assert:
+    that: firewall_tailnet_first
+    fail_msg: "The rule that keeps containers away from Tailscale SSH was not loaded, so the change is undone soon"
+    quiet: true
+  when: not ansible_check_mode
+
 - name: Start UFW at boot
   ansible.builtin.systemd_service:
     name: ufw.service

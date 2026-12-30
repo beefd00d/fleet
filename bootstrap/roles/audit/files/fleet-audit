@@ -99,7 +99,9 @@ OTHER_FIREWALL_SERVICES = ["firewalld", "nftables", "netfilter-persistent", "sho
 # iptables-nft keeps its rules in tables with these fixed names. Those rules are examined one by one instead.
 KNOWN_NFTABLES_TABLES = re.compile(r"^((ip|ip6) (filter|nat|mangle|raw|security)|(ip|ip6) docker-bridges|inet f2b-table)$")
 BUILT_IN_CHAINS = {"PREROUTING", "INPUT", "FORWARD", "OUTPUT", "POSTROUTING"}
-KNOWN_TARGET = re.compile(r"^(ufw6?-|ts-|DOCKER|f2b-)")
+# Chains whose rules the firewall role writes.
+FLEET_CHAINS = {"DOCKER-USER", "fleet-tailnet"}
+KNOWN_TARGET = re.compile(r"^(ufw6?-|ts-|DOCKER|f2b-|fleet-tailnet$)")
 DOCKER_NETWORK = r"(docker0|docker_gwbridge|br-[0-9a-f]{12})"
 # Rules that Docker and Tailscale write into the built-in chains themselves.
 KNOWN_RULES = {
@@ -1540,25 +1542,29 @@ def read_ufw_rules():
     }
 
 
-def select_docker_rules(rules):
-    return [rule for rule in rules if rule.startswith("-A DOCKER-USER ")]
+def select_docker_rules(rules_by_table):
+    rules = rules_by_table.get("filter", []) + rules_by_table.get("mangle", [])
+    return [rule for rule in rules if rule.split()[1] in FLEET_CHAINS]
 
 
-def describe_docker_rules(file_text, loaded_rules):
-    in_file = select_docker_rules(parse_iptables_save(file_text)[1]["filter"])
-    loaded = select_docker_rules(loaded_rules)
+def describe_docker_rules(file_text, loaded_by_table):
+    in_file = select_docker_rules(parse_iptables_save(file_text)[1])
+    loaded = select_docker_rules(loaded_by_table)
+    first_of_all = [rule for rule in loaded_by_table.get("mangle", []) if rule.startswith("-A FORWARD ")][:1]
     return {
         "in_file": in_file,
         "loaded": loaded,
         # False until Docker runs, because Docker is what sends traffic through this chain.
-        "used_by_docker": "-A FORWARD -j DOCKER-USER" in loaded_rules,
+        "used_by_docker": "-A FORWARD -j DOCKER-USER" in loaded_by_table.get("filter", []),
+        # Else a container can use the Tailscale SSH rights of the machine, whatever the rules say.
+        "tailnet_rules_come_first": first_of_all == ["-A FORWARD -j fleet-tailnet"],
     }
 
 
 def read_docker_rules():
     require_ufw()
     return {
-        family: describe_docker_rules(read_text(f"/etc/ufw/{name}"), read_loaded_rules(family)[1]["filter"])
+        family: describe_docker_rules(read_text(f"/etc/ufw/{name}"), read_loaded_rules(family)[1])
         for family, name in (("ipv4", "after.rules"), ("ipv6", "after6.rules"))
     }
 
@@ -1573,7 +1579,7 @@ def is_known_rule(table, rule):
             comment = next(options)
         elif word in ("-j", "-g"):
             target = next(options)
-    if words[1] == "DOCKER-USER":
+    if words[1] in FLEET_CHAINS:
         return comment == "fleet" or rule == "-A DOCKER-USER -j RETURN"
     if target and KNOWN_TARGET.match(target):
         return True
@@ -1585,7 +1591,7 @@ def select_foreign_rules(rules_by_table):
         {"table": table, "rule": hide_secrets(rule)}
         for table, rules in rules_by_table.items()
         for rule in rules
-        if rule.split()[1] in BUILT_IN_CHAINS | {"DOCKER-USER"} and not is_known_rule(table, rule)
+        if rule.split()[1] in BUILT_IN_CHAINS | FLEET_CHAINS and not is_known_rule(table, rule)
     ]
 
 
