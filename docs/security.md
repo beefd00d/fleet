@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.21.0 |
+| Version | 0.23.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:07 CST |
+| Last modified | 2026-12-30 07:24 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 

@@ -66,7 +66,7 @@ export const jobStepKeys = {
 } as const satisfies Record<JobType, readonly string[]>;
 
 /** The jobs that set up a machine from the first login on. The kind of the machine decides which one. */
-const setupJobTypes = ['set_up_machine', 'set_up_proxmox_node'] as const satisfies JobType[];
+export const setupJobTypes = ['set_up_machine', 'set_up_proxmox_node'] as const satisfies JobType[];
 export type SetupJobType = (typeof setupJobTypes)[number];
 export const isSetupJob = (type: string): type is SetupJobType => (setupJobTypes as readonly string[]).includes(type);
 

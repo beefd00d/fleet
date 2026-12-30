@@ -2,13 +2,13 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import {
   event,
   fleetKey,
-  job as jobTable,
+  job,
   jobStep,
   machine,
   machineAddress,
@@ -25,10 +25,11 @@ import { listGuests } from '../../src/server/machines/proxmoxFacts';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import { readMachineAccess } from '../../src/server/ssh/access';
 import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
-import type { Login } from '../../src/shared';
+import { fleetSshPort, type Login, type SshAccessStatus } from '../../src/shared';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
 import { readProxmoxNodes } from '../../src/worker/readProxmoxNodes';
 import { runJob } from '../../src/worker/runJob';
+import type { PortAnswer } from '../../src/worker/ssh';
 import { exampleKeys, startFakePorkbun } from '../fakePorkbun';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
@@ -85,6 +86,10 @@ case "$command" in
     echo '{"BackendState":"Running","Self":{"DNSName":"atlas.example.ts.net.","TailscaleIPs":["100.64.0.9"]}}'; fi ;;
 esac`,
   'ansible-playbook': `echo "$4" >> "$here/tags"; echo "$5" >> "$here/playbooks"; cat "$2" > "$here/inventory-$4"
+if [ -e "$here/closed-root" ] && grep -qF '"ansible_user": !unsafe "root"' "$2"; then
+  echo '{"_event":"v2_runner_on_unreachable","task":{"name":"Gathering Facts"},"hosts":{"atlas":{"msg":"Permission denied (publickey)."}}}'; exit 4
+fi
+if [ -e "$here/cut-off-$4" ]; then rm "$here/cut-off-$4"; touch "$here/closed-root"; sleep 30; fi
 if [ "$4" = tailscale ]; then touch "$here/joined"; fi
 if [ "$4" = lockdown ]; then touch "$here/armed"; fi
 printf '{"_event":"v2_runner_on_ok","task":{"name":"%s : Say"},"hosts":{"atlas":{"action":"debug","msg":"%s"}}}\\n' "$4" "$(tr -d '\\n"' < "$2")"
@@ -100,10 +105,12 @@ echo '{"_event":"v2_playbook_on_stats","stats":{"atlas":{"ok":1,"changed":0}}}'`
 /** Whether the public ports of the node still answer after its firewall is on. */
 let isStillOpen = false;
 // No test may ask a real port, and this computer can have an SSH server.
-vi.mock(import('../../src/worker/ssh'), async (importOriginal) => ({
-  ...(await importOriginal()),
-  probePort: () => Promise.resolve(isStillOpen ? ('open' as const) : ('silent' as const)),
-}));
+const ports = vi.hoisted(() => ({ probe: vi.fn(), wait: vi.fn() }));
+vi.mock(import('../../src/worker/ssh'), async (importOriginal) => {
+  const original = await importOriginal();
+  ports.wait.mockImplementation(original.waitForPort);
+  return { ...original, probePort: ports.probe, waitForPort: ports.wait };
+});
 
 let database: Database;
 let settings: WorkerSettings;
@@ -112,6 +119,7 @@ let machineId: string;
 let connection: { addressId: string; port: number; username: string };
 
 beforeEach(async () => {
+  ports.probe.mockReset().mockImplementation(() => Promise.resolve(isStillOpen ? 'open' : 'silent'));
   vi.stubEnv('FLEET_OWNER_LOGINS', actor);
   fakes = createTemporaryDirectory();
   for (const [name, script] of Object.entries(programs)) {
@@ -169,9 +177,9 @@ beforeEach(async () => {
 });
 
 const runNext = (stopping = new AbortController().signal) => {
-  const job = claimJob(database, Object.keys(jobDefinitions));
-  if (!job) throw new Error('There is no job');
-  return runJob(job, { database, settings, definitions: jobDefinitions, stopping });
+  const claimedJob = claimJob(database, Object.keys(jobDefinitions));
+  if (!claimedJob) throw new Error('There is no job');
+  return runJob(claimedJob, { database, settings, definitions: jobDefinitions, stopping });
 };
 const options = () => ({ actor, settings });
 
@@ -211,7 +219,7 @@ describe('setting up a machine', () => {
     });
     expect(read(id)).toMatchObject({ state: 'succeeded', needsLogin: false });
     expect(lifecycle()).toBe('active');
-    expect(tagsRun()).toEqual(['base', 'user,sshd', 'tailscale', 'firewall', 'docker', 'audit', 'lockdown']);
+    expect(tagsRun()).toEqual(['base', 'user', 'sshd', 'tailscale', 'firewall', 'docker', 'audit', 'lockdown']);
     // Nothing runs on a new machine yet, so it may restart.
     expect(readFileSync(join(fakes, 'inventory-lockdown'), 'utf8')).toContain('"fleet_lockdown_reboot": true');
     expect(readFileSync(join(fakes, 'added-key'), 'utf8')).toMatch(/^ssh-ed25519 /);
@@ -347,14 +355,143 @@ describe('setting up a machine', () => {
     writeFileSync(join(fakes, 'slow-sudo -n true'), '');
     const stopping = new AbortController();
     const running = runNext(stopping.signal);
-    await vi.waitFor(() => expect(readFileSync(join(fakes, 'ssh.log'), 'utf8')).toContain('sudo -n true'), 5000);
+    // At the end of a line, because the script of the first login has the same words in the middle.
+    await vi.waitFor(() => expect(readFileSync(join(fakes, 'ssh.log'), 'utf8')).toMatch(/ sudo -n true$/m), 5000);
     stopping.abort();
     await running;
     expect(read(started.jobId)).toMatchObject({ state: 'interrupted', needsLogin: false });
     rmSync(join(fakes, 'slow-sudo -n true'));
+    ports.probe.mockResolvedValueOnce('open');
     runJobAgain(database, { jobId: started.jobId, login: null, tryAnyway: false }, options());
     await runNext();
     expect(read(started.jobId)?.state).toBe('succeeded');
+  });
+
+  describe('a setup that ends while the SSH server is being secured', () => {
+    const wayOf = (username: string) =>
+      database
+        .select()
+        .from(sshAccess)
+        .all()
+        .find((way) => way.username === username);
+    const answerOnce = (firstPort: PortAnswer, adminPort: PortAnswer) =>
+      ports.probe.mockResolvedValueOnce(firstPort).mockResolvedValueOnce(adminPort);
+    const continueSetup = async (jobId: string) => {
+      const again = runJobAgain(database, { jobId, login: null, tryAnyway: false }, options());
+      expect(again).toMatchObject({ ok: true });
+      await runNext();
+    };
+
+    it('goes on as the admin user, without a refused login, after root was closed', async () => {
+      const started = await start(passwordLogin);
+      if (!started.ok) throw new Error(started.problem);
+      writeFileSync(join(fakes, 'cut-off-sshd'), '');
+      const stopping = new AbortController();
+      const running = runNext(stopping.signal);
+      await vi.waitFor(() => expect(existsSync(join(fakes, 'closed-root'))).toBe(true), 5000);
+      stopping.abort();
+      await running;
+      expect(read(started.jobId)).toMatchObject({ state: 'interrupted', needsLogin: false });
+      expect(wayOf(adminUser)).toMatchObject({ port: fleetSshPort, status: 'unreachable' });
+
+      answerOnce('open', 'open');
+      await continueSetup(started.jobId);
+      expect(read(started.jobId)).toMatchObject({ state: 'succeeded', refusedLogins: 0 });
+      expect(userOf('sshd')).toBe(adminUser);
+      expect(wayOf('root')?.status).toBe('refused');
+    });
+
+    /** Makes the role stop with this message before it changes anything. Returns what ends that. */
+    function failLoginOfSshd(message: string) {
+      const failure = `{"_event":"v2_runner_on_unreachable","task":{"name":"Log in"},"hosts":{"atlas":{"msg":"${message}"}}}`;
+      const program = join(fakes, 'ansible-playbook');
+      const original = readFileSync(program, 'utf8');
+      writeFileSync(
+        program,
+        original.replace('echo "$4"', `if [ "$4" = sshd ]; then echo '${failure}'; exit 4; fi\necho "$4"`),
+      );
+      return () => writeFileSync(program, original);
+    }
+    const userOf = (tag: string) =>
+      /"ansible_user": !unsafe "([^"]+)"/.exec(readFileSync(join(fakes, `inventory-${tag}`), 'utf8'))?.[1];
+
+    it('goes on as root when root was not closed yet', async () => {
+      writeFileSync(join(fakes, 'fail-sshd'), '');
+      const id = await setUp(passwordLogin);
+      expect(read(id)).toMatchObject({ state: 'failed', needsLogin: false });
+      rmSync(join(fakes, 'fail-sshd'));
+      answerOnce('open', 'refused');
+      await continueSetup(id);
+      expect(userOf('sshd')).toBe('root');
+      expect(read(id)).toMatchObject({ state: 'succeeded', refusedLogins: 0 });
+    });
+
+    it('goes on as root when the connection was lost before root was closed', async () => {
+      const repair = failLoginOfSshd('Connection timed out');
+      const id = await setUp(passwordLogin);
+      expect(wayOf('root')?.status).toBe('unreachable');
+      expect(wayOf(adminUser)?.status).toBe('unreachable');
+      repair();
+      answerOnce('open', 'refused');
+      await continueSetup(id);
+      expect(userOf('user')).toBe('root');
+      expect(userOf('sshd')).toBe('root');
+      expect(read(id)).toMatchObject({ state: 'succeeded', refusedLogins: 0 });
+    });
+
+    it('waits for the port when it is refused and root is closed, and keeps the login', async () => {
+      writeFileSync(join(fakes, 'fail-sshd'), '');
+      const id = await setUp(passwordLogin);
+      rmSync(join(fakes, 'fail-sshd'));
+      database.update(sshAccess).set({ status: 'refused' }).where(eq(sshAccess.username, 'root')).run();
+      ports.probe.mockResolvedValueOnce('refused');
+      ports.wait.mockResolvedValueOnce(undefined);
+      await continueSetup(id);
+      expect(userOf('user')).toBe(adminUser);
+      expect(read(id)).toMatchObject({ state: 'succeeded', refusedLogins: 0 });
+    });
+
+    it.each([
+      ['open', 'silent'],
+      ['refused', 'refused'],
+      ['silent', 'refused'],
+    ] as const)('waits when port 22 is %s and 5822 is %s, because root can be closed', async (firstPort, adminPort) => {
+      writeFileSync(join(fakes, 'fail-sshd'), '');
+      const id = await setUp(passwordLogin);
+      rmSync(join(fakes, 'fail-sshd'));
+      answerOnce(firstPort, adminPort);
+      ports.wait.mockResolvedValueOnce(undefined);
+      await continueSetup(id);
+      expect(ports.wait).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ port: fleetSshPort }));
+      expect(userOf('user')).toBe(adminUser);
+      expect(read(id)).toMatchObject({ state: 'succeeded', refusedLogins: 0 });
+    });
+
+    it('keeps the login as the admin user when root is refused because it is closed', async () => {
+      answerOnce('open', 'open');
+      failLoginOfSshd('Permission denied');
+      const id = await setUp(passwordLogin);
+      expect(wayOf('root')?.status).toBe('refused');
+      expect(wayOf(adminUser)?.status).toBe('unreachable');
+      expect(read(id)).toMatchObject({ state: 'failed', needsLogin: false });
+    });
+
+    it('keeps the login as the admin user when no port answers after a refusal', async () => {
+      answerOnce('refused', 'refused');
+      failLoginOfSshd('Permission denied');
+      const id = await setUp(passwordLogin);
+      expect(wayOf(adminUser)?.status).toBe('unreachable');
+      expect(read(id)).toMatchObject({ state: 'failed', needsLogin: false });
+    });
+
+    it('asks for a login when the machine refuses the admin user and stays as it was', async () => {
+      answerOnce('open', 'refused');
+      failLoginOfSshd('Permission denied');
+      const id = await setUp(passwordLogin);
+      expect(stateOf(id).users?.note).toContain('Permission denied');
+      expect(wayOf(adminUser)?.status).toBe('untested');
+      expect(read(id)).toMatchObject({ state: 'failed', needsLogin: true });
+    });
   });
 
   it('waits for space to save that root is closed and how to log in now', async () => {
@@ -384,12 +521,52 @@ describe('setting up a machine', () => {
     expect(adminWays.find(({ host }) => host === '100.64.0.9')?.status).toBe('working');
   });
 
-  it('starts an active machine from the beginning only when no login works any more', async () => {
-    await setUp(passwordLogin);
+  describe('an active machine', () => {
     const problem = () => readMachineAccess(database, machineId, settings)?.problem;
-    expect(problem()).toContain('set up already');
-    database.update(sshAccess).set({ status: 'unreachable' }).run();
-    expect(problem()).toBeNull();
+    const setStatus = (host: string, status: SshAccessStatus) =>
+      database
+        .update(sshAccess)
+        .set({ status })
+        .where(and(eq(sshAccess.host, host), eq(sshAccess.username, adminUser)))
+        .run();
+
+    it.each(['unreachable', 'host_key_changed'] as const)(
+      'starts from the beginning once its last setup failed and the login over the tailnet is %s',
+      async (status) => {
+        const id = await setUp(passwordLogin);
+        // A machine with public SSH still open, where the other login only looks as if it works.
+        setStatus('127.0.0.1', 'working');
+        setStatus('100.64.0.9', status);
+        expect(problem()).toContain('set up already');
+        database.update(job).set({ status: 'failed' }).where(eq(job.id, id)).run();
+        expect(problem()).toBeNull();
+      },
+    );
+
+    it('does not start from the beginning when only an old address of the tailnet does not answer', async () => {
+      const id = await setUp(passwordLogin);
+      const current = database.select().from(sshAccess).where(eq(sshAccess.host, '100.64.0.9')).get();
+      if (!current) throw new Error('The setup saved no login over the tailnet');
+      database
+        .insert(sshAccess)
+        .values({ ...current, id: 'old-address', host: '100.64.0.8', status: 'unreachable' })
+        .run();
+      database.update(job).set({ status: 'failed' }).where(eq(job.id, id)).run();
+      expect(problem()).toContain('set up already');
+    });
+
+    it('starts from the beginning when no login works any more', async () => {
+      await setUp(passwordLogin);
+      database.update(sshAccess).set({ status: 'unreachable' }).run();
+      expect(problem()).toBeNull();
+    });
+
+    it('does not start from the beginning when only the closed public login does not answer', async () => {
+      const id = await setUp(passwordLogin);
+      setStatus('127.0.0.1', 'unreachable');
+      database.update(job).set({ status: 'failed' }).where(eq(job.id, id)).run();
+      expect(problem()).toContain('set up already');
+    });
   });
 
   it('remembers a changed fingerprint until the owner starts a setup that accepts it', async () => {
@@ -575,8 +752,8 @@ describe('setting up a machine', () => {
     const tailscaleLogin: Login = { method: 'tailscale_ssh', sudoPassword: null };
     const refusal = 'tailscale: tailnet policy does not permit you to SSH to this node';
     const answerWith = (script: string) => writeFileSync(join(fakes, 'ssh'), `#!/bin/sh\n${script}\n`);
-    const answers = (ports: Record<number, 'accepts' | 'refuses'>) => {
-      tailnetPorts = ports;
+    const answers = (answerOfPorts: Record<number, 'accepts' | 'refuses'>) => {
+      tailnetPorts = answerOfPorts;
     };
     const ways = () =>
       Object.fromEntries(
@@ -615,8 +792,26 @@ describe('setting up a machine', () => {
       await setUp(tailscaleLogin);
       const keepsRoot = (tags: string) =>
         /"fleet_sshd_keeps_first_user": (\w+)/.exec(readFileSync(join(fakes, `inventory-${tags}`), 'utf8'))?.[1];
-      expect(keepsRoot('user,sshd')).toBe('true');
+      expect(keepsRoot('user')).toBe('true');
+      expect(keepsRoot('sshd')).toBe('true');
       expect(keepsRoot('firewall')).toBe('false');
+    });
+
+    it('goes on as the admin user after a cut-off, and never calls the login through Tailscale refused', async () => {
+      const statusOfRoot = () => database.select().from(sshAccess).where(eq(sshAccess.username, 'root')).get()?.status;
+      writeFileSync(join(fakes, 'fail-sshd'), '');
+      const id = await setUp(tailscaleLogin);
+      expect(read(id)?.state).toBe('failed');
+      expect(statusOfRoot()).toBe('working');
+      rmSync(join(fakes, 'fail-sshd'));
+      ports.probe.mockResolvedValueOnce('open').mockResolvedValueOnce('open');
+      expect(runJobAgain(database, { jobId: id, login: null, tryAnyway: false }, options())).toMatchObject({
+        ok: true,
+      });
+      await runNext();
+      expect(read(id)).toMatchObject({ state: 'succeeded', refusedLogins: 0 });
+      expect(readFileSync(join(fakes, 'inventory-sshd'), 'utf8')).toContain('"ansible_user": !unsafe "alex"');
+      expect(statusOfRoot()).toBe('untested');
     });
 
     it('keeps the host keys that Tailscale made, and replaces none', async () => {
@@ -702,7 +897,7 @@ describe('setting up a machine', () => {
     it('says that the central machine blocks it when only port 22 is silent', async () => {
       answers({ 5822: 'refuses' });
       startHostKeyReading(database, { machineId, connection }, options());
-      const { id } = database.select().from(jobTable).get() ?? { id: '' };
+      const { id } = database.select().from(job).get() ?? { id: '' };
       await runNext();
       expect(read(id)?.failureReason).toBe('tailscale_ssh_blocked');
       expect(read(id)?.steps[0]?.note).toContain('install.sh for the central machine again');
@@ -711,7 +906,7 @@ describe('setting up a machine', () => {
     it('waits two minutes for a machine that is not on the tailnet', async () => {
       answers({});
       startHostKeyReading(database, { machineId, connection }, options());
-      const { id } = database.select().from(jobTable).get() ?? { id: '' };
+      const { id } = database.select().from(job).get() ?? { id: '' };
       vi.spyOn(Date, 'now').mockReturnValueOnce(0);
       await runNext();
       vi.restoreAllMocks();

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.27.0 |
+| Version | 0.28.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:07 CST |
+| Last modified | 2026-12-30 07:24 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -382,6 +382,8 @@ Fleet shows times and when its schedules run. When it is not a timezone, the rol
 - `manage_etc_hosts: false` is set next to `preserve_hostname`, because some images rewrite `/etc/hosts` at every boot.
   It cannot win against the provider: cloud-init puts vendor data above every file in `cloud.cfg.d`. One tested provider
   sends `manage_etc_hosts: true`, but runs it once per machine, so a restart changed nothing.
+  A virtual machine that Proxmox made with cloud-init gets the same as user data, and there it runs at every start. The next run of
+  the role then changes that line again. Until then only the full name of the machine is missing in it.
 - It restarts when `/run/reboot-required` exists, or when this run's upgrade brought a newer kernel. The kernel is
   compared only after an upgrade. Always comparing could restart a machine with an unusual kernel forever.
 - `52fleet-unattended-upgrades` clears the distribution's own list first, because apt adds lists together.
@@ -667,11 +669,11 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
   another member. See `docs/security.md` for why.
 - **Its DNS is `100.100.100.100` first, then the resolver that the machine uses itself** (`FLEET_MACHINE_RESOLVER` in
   `settings.env`). On a machine with `systemd-resolved`, Tailscale's resolver answers public names only when the tailnet has a
-  global nameserver, and without one it says SERVFAIL. Without `systemd-resolved` it passes them on to the machine's old resolver. On DigitalOcean, Hetzner, AWS, Google Cloud and Azure it hides this by asking the provider's
-  resolver, so tests there cannot find the fault. The order counts: Docker asks one after the other and goes on only after no
-  answer, SERVFAIL or REFUSED. "No such name" from Tailscale is final, so nobody else answers for a tailnet name while Tailscale runs.
-- The role checks from inside the container that a tailnet name and a public name resolve, so MagicDNS must be on. A machine whose
-  only resolver is on itself, such as `127.0.0.1`, needs a global nameserver in the tailnet.
+  global nameserver, and without one it says SERVFAIL. Without `systemd-resolved` it passes them on to the machine's old
+  resolver. On DigitalOcean, Hetzner, AWS, Google Cloud and Azure it hides this by asking the provider's resolver, so tests
+  there cannot find the fault. The order counts: Docker asks one after the other and goes on only after no answer, SERVFAIL or REFUSED. "No such name" from Tailscale is final, so nobody else answers for a tailnet name while Tailscale runs.
+- The role checks from inside the container that a tailnet name and a public name resolve, so MagicDNS must be on. A machine that has
+  no resolver with an IPv4 address outside itself, such as only `127.0.0.1`, needs a global nameserver in the tailnet.
 - **The role installs an older version only with `fleet_allow_downgrade`.** `bootstrap/VERSION` names the release that belongs to
   this clone, and `fleet_version` overrides it. An older clone stops the role at its first tasks: see "An older clone".
   A `fleet_version` older than what runs does not stop it. The role then keeps what runs and only uses changed settings.

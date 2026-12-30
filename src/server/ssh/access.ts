@@ -1,10 +1,11 @@
-import { and, desc, eq, gt, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, ne, sql } from 'drizzle-orm';
 import {
   defaultSshPort,
   findSetupExclusion,
   fleetSshPort,
   isProxmoxNode,
   refusedLoginMinutes,
+  setupJobTypes,
   type AddressFamily,
   type MachineAccess,
   type SshAccessStatus,
@@ -32,6 +33,26 @@ export interface AccessSettings extends SecretSettings {
 
 const lifecyclesToSetUp: readonly string[] = ['draft', 'bootstrapping', 'failed'];
 
+const findLastSetup = (database: Reader, machineId: string) =>
+  database
+    .select({ status: job.status })
+    .from(job)
+    .where(and(eq(job.machineId, machineId), inArray(job.type, setupJobTypes)))
+    .orderBy(desc(job.createdAt))
+    .get();
+
+/**
+ * After a new installation the next setup fails at one login, and the others only look as if they still work. With a
+ * login over the tailnet only that one counts, because the public ones do not answer once public SSH is closed.
+ */
+function isLostToFleet(database: Reader, machineId: string, ways: Access[]) {
+  const isLost = ({ status }: Access) => status === 'unreachable' || status === 'host_key_changed';
+  const tailnetWays = ways.filter(({ host }) => describeAddress(host).scope === 'tailnet');
+  // An address from before the machine joined again stays on the list, so all of them must be lost.
+  const hasLostLogin = tailnetWays.length > 0 ? tailnetWays.every(isLost) : ways.some(isLost);
+  return hasLostLogin && findLastSetup(database, machineId)?.status === 'failed';
+}
+
 /** `findSetupExclusion` for a job that ran before, because the kind or the main role can be another one since then. */
 export function findSystemProblemOf(database: Reader, machineId: string): string | null {
   const found = database
@@ -57,8 +78,8 @@ export function findSetupProblem(database: Reader, machineId: string, settings: 
   const exclusion = findSetupExclusion(target.kind, mainRoleCode);
   if (exclusion) return exclusion;
   const isActive = target.lifecycle === 'active';
-  // One that no login works on any more, such as after a new installation, starts from the beginning.
-  if (isActive && listAccess(database, machineId).some(({ status }) => status === 'working')) {
+  const ways = listAccess(database, machineId);
+  if (isActive && ways.some(({ status }) => status === 'working') && !isLostToFleet(database, machineId, ways)) {
     return 'This machine is set up already. Run its last setup again from Jobs';
   }
   if (!isActive && !lifecyclesToSetUp.includes(target.lifecycle)) return 'This machine is not ready to be set up';
