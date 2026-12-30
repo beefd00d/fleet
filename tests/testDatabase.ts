@@ -35,6 +35,12 @@ export function prepareMachines(database: Database) {
     .values({ name: 'Applications', code: 'app', color: 'blue' })
     .returning()
     .get();
+  const proxmoxNodes = database
+    .insert(role)
+    .values({ name: 'Proxmox node', code: 'pve', color: 'volcano' })
+    .returning()
+    .get();
+  const trueNas = database.insert(role).values({ name: 'TrueNAS', code: 'nas', color: 'geekblue' }).returning().get();
   const newYork = database
     .insert(location)
     .values({ unlocode: 'US NYC', country: 'US', code: 'nyc', city: 'New York', inUse: true })
@@ -46,5 +52,7 @@ export function prepareMachines(database: Database) {
       .values({ kind: 'vps', primaryRoleId: applications.id, locationId: newYork.id, ...values })
       .returning()
       .get();
-  return { applications, newYork, addMachine };
+  const addNode = (values: Partial<NewMachine> = {}) =>
+    addMachine({ kind: 'dedicated', primaryRoleId: proxmoxNodes.id, ...values });
+  return { applications, trueNas, newYork, addMachine, addNode };
 }

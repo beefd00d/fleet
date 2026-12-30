@@ -17,7 +17,7 @@ tested_versions: Proxmox VE 9.3.1, Tailscale 1.106.6
 **Steps**
 
 1. **You:** install Proxmox VE 9 with the provider's template or its installer, and choose a password for `root`.
-2. **You:** choose **Add a machine** and enter the public IP address. Under **What is it?** choose **Proxmox node**, and under **What is it for?** the same. Confirm the location and choose a name. The name is for Fleet and your tailnet. The node keeps the name that it has in Proxmox.
+2. **You:** choose **Add a machine** and enter the public IP address. Under **What is it?** choose **Dedicated server**, or **VPS** for a rented virtual one. Under **What is it for?** choose **Proxmox node**. Confirm the location and choose a name. The name is for Fleet and your tailnet. The node keeps the name that it has in Proxmox.
 3. **You:** on the page of the machine, press **Set up**. Leave the port at 22 and the user at `root`, choose **With a password**, enter it and continue. Compare the fingerprint and continue. Fleet then tests the login and shows everything that it will do. Start it with the button at the end.
 4. **Fleet:** checks that this is Proxmox VE 9, then:
    - switches to the no-subscription package source, unless you have a subscription

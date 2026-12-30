@@ -1,4 +1,4 @@
-import { and, asc, eq, isNotNull, not, sql } from 'drizzle-orm';
+import { asc, eq, isNull, sql } from 'drizzle-orm';
 import type { Database } from '../database/connection';
 import { location, machine, machineAddress, machineRole, machineTag, provider, role, tag } from '../database/schema';
 import { describeStatus } from './health';
@@ -31,8 +31,8 @@ export function listMachines(database: Database) {
     .leftJoin(role, eq(machine.primaryRoleId, role.id))
     .leftJoin(provider, eq(machine.providerId, provider.id))
     .leftJoin(location, eq(machine.locationId, location.id))
-    // A guest that Fleet only found on its node is on the page of the node.
-    .where(not(and(eq(machine.lifecycle, 'unassigned'), isNotNull(machine.parentId)) ?? sql`false`))
+    // What runs inside another machine is only on the page of that one.
+    .where(isNull(machine.parentId))
     .orderBy(sql`${machine.name} is null`, asc(machine.name), asc(machine.createdAt))
     .all();
 

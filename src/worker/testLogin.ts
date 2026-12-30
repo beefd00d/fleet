@@ -1,7 +1,6 @@
-import { eq } from 'drizzle-orm';
-import { machine } from '../server/database/schema';
-import { setupJobTypeOf } from '../server/jobs/setupPlan';
+import { readMainRoleCode } from '../server/machines/mainRole';
 import { isUsable, setAccessStatus } from '../server/ssh/access';
+import { isProxmoxNode } from '../shared';
 import { StepFailure, succeeded, type Step } from './jobContext';
 import { readJobAccess } from './readHostKey';
 import { checkMachine } from './setUpMachine/checkMachine';
@@ -14,12 +13,7 @@ export const testLogin: Step = async (context) => {
   const access = readJobAccess(context);
   const login = readLogin(context);
   if (!login) throw new StepFailure('The login is no longer there. Enter it again');
-  const target = context.database
-    .select({ kind: machine.kind })
-    .from(machine)
-    .where(eq(machine.id, access.machineId))
-    .get();
-  const isNode = target && setupJobTypeOf(target.kind) === 'set_up_proxmox_node';
+  const isNode = isProxmoxNode(readMainRoleCode(context.database, access.machineId));
   const check = isNode ? checkNode : checkMachine;
   const files = writeSshFiles(context, access);
   await waitForPort(context, access);

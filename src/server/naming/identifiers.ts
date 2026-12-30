@@ -9,7 +9,7 @@ import {
 } from '../../shared';
 import type { Database } from '../database/connection';
 import { identifierHistory, location, machine, reservedLabel, role } from '../database/schema';
-import { findLocationProblem } from '../machines/labelRules';
+import { findLocationProblem, findReservation } from '../machines/labelRules';
 import { checkName } from './names';
 
 const refuse = (problem: string): IdentifierPreview => ({ identifier: null, problem });
@@ -20,7 +20,7 @@ const refuse = (problem: string): IdentifierPreview => ({ identifier: null, prob
  */
 export function previewIdentifier(
   database: Database,
-  { roles: [mainRoleId = ''], locationId, name }: IdentifierRequest,
+  { roles: [mainRoleId = ''], locationId, name, usesReservedName = false }: IdentifierRequest,
 ): IdentifierPreview {
   const mainRole = database.select().from(role).where(eq(role.id, mainRoleId)).get();
   const place = database.select().from(location).where(eq(location.id, locationId)).get();
@@ -34,10 +34,12 @@ export function previewIdentifier(
     .from(machine)
     .where(eq(machine.isCentral, true))
     .get();
-  // The central machine is the one that can be on the owner's list already. Registering it releases its reservation.
   const isRegisteringCentral = mainRole.code === centralRoleCode && !central;
   const { status, problem } = checkName(database, name);
-  const isOwnName = existing ? existing.lifecycle !== 'retired' : status === 'reserved' && isRegisteringCentral;
+  // Adding the machine then releases its reservation.
+  const isOwnName = existing
+    ? existing.lifecycle !== 'retired'
+    : status === 'reserved' && (isRegisteringCentral || usesReservedName);
   if (problem !== null && !isOwnName) {
     return refuse(problem);
   }
@@ -73,7 +75,7 @@ export function previewIdentifier(
   ) {
     return { identifier: existing.identifier, problem: null };
   }
-  const reservation = database.select().from(reservedLabel).where(eq(reservedLabel.name, name)).get();
+  const reservation = findReservation(database, name);
   const numbers = Array.from({ length: largestSequence }, (_, index) => index + smallestSequence);
   const free = numbers
     .map((sequence) => ({ sequence, identifier: withSequence(sequence) }))

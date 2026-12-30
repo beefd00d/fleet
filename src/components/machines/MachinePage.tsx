@@ -1,5 +1,5 @@
 import { PageContainer } from '@ant-design/pro-components';
-import { Card, Space, Tabs, Tag, Timeline } from 'antd';
+import { Alert, Card, Space, Tabs, Tag, Timeline } from 'antd';
 import type { MouseEvent } from 'react';
 import type { MachineEvent } from '../../server/events/events';
 import type { MachinePage as MachinePageData } from '../../server/machines/readMachine';
@@ -56,6 +56,7 @@ export function MachinePage({ machine, events, jobs, tab = 'overview', onTab }: 
       }
     >
       {machine.lifecycle === 'awaiting_ip' && <OrderCard machine={machine} />}
+      {machine.roleNote && <Alert className="mb-4" type="warning" showIcon title={machine.roleNote} />}
       <Card size="small">
         <Tabs
           onMouseDown={keepTabsInPlace}

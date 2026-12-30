@@ -1,8 +1,9 @@
 import { and, eq, exists, isNotNull, or } from 'drizzle-orm';
-import type { MachineKind } from '../../shared';
+import { isProxmoxNode, type MachineKind } from '../../shared';
 import type { Transaction } from '../database/connection';
 import { dnsRecord, integrationLink, machine, machineAddress, snapshot } from '../database/schema';
 import { findPublicOwner } from '../machines/addresses';
+import { readMainRoleCode } from '../machines/mainRole';
 import { proxmoxIntegration, type ProxmoxFacts } from '../machines/proxmoxFacts';
 import { hasLost, saveAddresses, saveSpecs } from './applyDetection';
 import type { DetectedAddress, DetectedGuest, DetectedProxmox } from './describeAudit';
@@ -22,7 +23,8 @@ export function saveProxmox(transaction: Transaction, node: Machine, detected: D
   }
   const previous = new Map(before?.guests.map((guest) => [guest.machineId, guest]));
   let guests = before?.guests ?? [];
-  if (detected.guests) {
+  // Only a node can have machines inside. The page says when Proxmox is on a machine with another main role.
+  if (detected.guests && isProxmoxNode(readMainRoleCode(transaction, node.id))) {
     const { found, isComplete } = detected.guests;
     // Empty when the list has gaps, because then none is known to be free.
     const present = isComplete ? new Set(found.map((guest) => externalIdOf(node, guest))) : null;

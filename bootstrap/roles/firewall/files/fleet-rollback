@@ -252,6 +252,17 @@ restore_proxmox_firewall() {
   fi
 }
 
+clear_tailnet_rules() {
+  local program
+  for program in iptables ip6tables; do
+    while "$program" -t mangle -D FORWARD -j fleet-tailnet 2>/dev/null; do :; done
+    if "$program" -t mangle -S fleet-tailnet >/dev/null 2>&1; then
+      attempt "$program" -t mangle -F fleet-tailnet
+      attempt "$program" -t mangle -X fleet-tailnet
+    fi
+  done
+}
+
 restore_firewall() {
   local from=$1 are_proxmox_files_restored=$2
   if is_proxmox; then
@@ -261,7 +272,12 @@ restore_firewall() {
   if grep -qix 'ENABLED=yes' "$from/files/etc/ufw/ufw.conf"; then
     attempt ufw reload
   fi
-  grep -qs '^:DOCKER-USER ' /etc/ufw/after.rules || clear_docker_rules
+  # With files from before the rules for the tailnet, those stay loaded until the next restart. They close nothing but the
+  # way of containers to Tailscale SSH, which the older files leave open.
+  if ! grep -qs '^:DOCKER-USER ' /etc/ufw/after.rules; then
+    clear_docker_rules
+    clear_tailnet_rules
+  fi
 }
 
 restore_ssh() {

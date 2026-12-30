@@ -15,11 +15,13 @@ const publicAddress = '93.184.215.14';
 let database: Database;
 let nodeId: string;
 let addMachine: ReturnType<typeof prepareMachines>['addMachine'];
+let applications: ReturnType<typeof prepareMachines>['applications'];
 beforeEach(async () => {
   vi.stubEnv('FLEET_OWNER_LOGINS', 'owner@example.dev');
   database = await createDatabase();
-  ({ addMachine } = prepareMachines(database));
-  nodeId = addMachine({ name: 'atlas', kind: 'proxmox_node', hosting: 'provider' }).id;
+  const prepared = prepareMachines(database);
+  ({ addMachine, applications } = prepared);
+  nodeId = prepared.addNode({ name: 'atlas', hosting: 'provider' }).id;
 });
 
 const known = (value: unknown) => ({ status: 'known', value });
@@ -232,5 +234,23 @@ describe('the guests of a Proxmox node', () => {
     detect(known([]));
     expect(detect(known([{ ...web, name: 'shop' }])).changes).toEqual(['New on the node: container 101 (shop)']);
     expect(listGuests()).toMatchObject([{ providerLabel: 'shop' }]);
+  });
+});
+
+describe('a machine whose main role does not fit its system', () => {
+  it('gets a note, keeps the rest of the detection, and has no guests before its role is Proxmox node', () => {
+    database.update(machine).set({ primaryRoleId: applications.id }).where(eq(machine.id, nodeId)).run();
+    expect(detect(known([web])).changes).toEqual([]);
+    expect(listGuests()).toEqual([]);
+    expect(readProxmoxFacts(database, nodeId)).toMatchObject({ version: '9.3.1', guests: [] });
+    expect(readMachine(database, nodeId)?.roleNote).toContain('Proxmox runs on this machine');
+  });
+
+  it('gets a note when Proxmox is not there', () => {
+    expect(readMachine(database, nodeId)?.roleNote).toBeNull();
+    database.update(machine).set({ specsSource: 'detected', specsDetectedAt: new Date() }).run();
+    expect(readMachine(database, nodeId)?.roleNote).toContain('has not found Proxmox');
+    detect(known([]));
+    expect(readMachine(database, nodeId)?.roleNote).toBeNull();
   });
 });

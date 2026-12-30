@@ -1,6 +1,12 @@
 import { and, asc, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
-import { describeAddressPlace, diskSectionSchema, filesystemSectionSchema, type MachineDetails } from '../../shared';
+import {
+  describeAddressPlace,
+  diskSectionSchema,
+  filesystemSectionSchema,
+  isProxmoxNode,
+  type MachineDetails,
+} from '../../shared';
 import { readKernel } from '../detection/readKernel';
 import { readSection } from '../detection/readSection';
 import type { Database, Reader } from '../database/connection';
@@ -20,6 +26,7 @@ import { networkOf } from './addressScope';
 import { getWebSettings } from '../settings';
 import { describeStorage } from './describeStorage';
 import { describeStatus } from './health';
+import { readMainRoleCode } from './mainRole';
 import { readProxmoxFacts } from './proxmoxFacts';
 
 /** The fields that the owner edits, as the form shows them. */
@@ -68,6 +75,17 @@ export function readDetails(database: Reader, machineId: string): MachineDetails
     trafficResetDay: values.trafficResetDay,
     trafficCounting: values.trafficCounting,
   };
+}
+
+/** What to look at when the main role and the system disagree. Fleet changes neither by itself. */
+function findRoleNote({ isNode, hasProxmox, wasRead }: { isNode: boolean; hasProxmox: boolean; wasRead: boolean }) {
+  if (hasProxmox && !isNode) {
+    return 'Proxmox runs on this machine, but its main role is another one. Give it the main role Proxmox node to see its virtual machines and containers';
+  }
+  if (isNode && wasRead && !hasProxmox) {
+    return 'The main role of this machine is Proxmox node, but Fleet has not found Proxmox on it';
+  }
+  return null;
 }
 
 /** Everything the page of one machine shows. */
@@ -128,6 +146,7 @@ export function readMachine(database: Database, machineId: string) {
     .all()) {
     addressesOf.set(childId, [...(addressesOf.get(childId) ?? []), address]);
   }
+  const isNode = isProxmoxNode(readMainRoleCode(database, machineId));
   const isGuestOnly = row.lifecycle === 'unassigned' && row.parentId !== null;
   const { FLEET_BASE_DOMAIN: baseDomain, FLEET_ADMIN_USER: adminUser } = getWebSettings();
   return {
@@ -148,6 +167,7 @@ export function readMachine(database: Database, machineId: string) {
       : null,
     kernel: readKernel(database, machineId),
     proxmox,
+    roleNote: findRoleNote({ isNode, hasProxmox: proxmox !== null, wasRead: specsDetectedAt !== null }),
     // Only over the tailnet, because that is the only way in that stays open.
     sshCommand: row.tailnetName && adminUser ? `ssh ${adminUser}@${row.tailnetName}` : null,
     hostname: row.name && baseDomain ? `${row.name}.${baseDomain}` : null,

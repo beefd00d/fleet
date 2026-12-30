@@ -74,4 +74,14 @@ export const firstRoles = [
     hintStartingPoint: 'Dedicated, 64 GB RAM, 2 matching NVMe disks',
     startingRamMb: 64 * mebibytesPerGigabyte,
   },
+  {
+    name: 'TrueNAS',
+    code: 'nas',
+    color: 'geekblue',
+    hintSummary: 'Matching disks, and RAM for the cache',
+    hintMattersMost: 'Number and size of matching disks, RAM, ECC memory, a disk controller without its own RAID',
+    hintMattersLess: 'CPU speed, disk speed',
+    hintStartingPoint: 'Dedicated, 16 GB RAM, 2 or more matching disks, and a small disk for the system',
+    startingRamMb: 16 * mebibytesPerGigabyte,
+  },
 ] as const satisfies (typeof role.$inferInsert)[];

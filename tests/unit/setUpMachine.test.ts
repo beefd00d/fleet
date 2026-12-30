@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { event, fleetKey, jobStep, machine, machineAddress, sshAccess } from '../../src/server/database/schema';
+import { event, fleetKey, jobStep, machine, machineAddress, role, sshAccess } from '../../src/server/database/schema';
 import { savePorkbunKeys } from '../../src/server/integrations/porkbunAccess';
 import { readProxmoxToken } from '../../src/server/integrations/proxmoxAccess';
 import { runJobAgain, startHostKeyReading, startLoginTest, startSetup } from '../../src/server/jobs/changeJobs';
@@ -221,6 +221,22 @@ describe('setting up a machine', () => {
     });
     await runNext();
     expect(read(id)?.state).toBe('succeeded');
+  });
+
+  it.each([
+    ['nas', 'never sets it up'],
+    ['pve', 'this setup does not fit any more'],
+  ])('is not run again when the main role is %s by now', async (code, problem) => {
+    writeFileSync(join(fakes, 'fail-docker'), '');
+    const id = await setUp(passwordLogin);
+    expect(read(id)?.state).toBe('failed');
+    const { id: primaryRoleId } = database.select().from(role).where(eq(role.code, code)).get() ?? {};
+    database.update(machine).set({ primaryRoleId }).where(eq(machine.id, machineId)).run();
+    expect(runJobAgain(database, { jobId: id, login: passwordLogin, tryAnyway: true }, options())).toEqual({
+      ok: false,
+      problem: expect.stringContaining(problem) as string,
+    });
+    expect(read(id)?.state).toBe('failed');
   });
 
   it('goes on after a failed role without a new login', async () => {
@@ -558,7 +574,8 @@ describe('setting up a Proxmox node', () => {
 
   beforeEach(() => {
     isStillOpen = false;
-    database.update(machine).set({ kind: 'proxmox_node' }).run();
+    const { id: primaryRoleId } = database.select().from(role).where(eq(role.code, 'pve')).get() ?? {};
+    database.update(machine).set({ primaryRoleId }).run();
     writeFileSync(
       join(fakes, 'node'),
       'version=pve-manager/9.3.1/4cbab754 (running kernel: 7.0.14-37-pve)\nsettings=mounted\n',

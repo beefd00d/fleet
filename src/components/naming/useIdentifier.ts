@@ -7,15 +7,16 @@ interface Wanted {
   roles: string[];
   locationId: string | null;
   name: string;
+  usesReservedName?: boolean;
 }
 
 /** What a machine with this name, role and location would be called. Everything is null until all three are there. */
-export function useIdentifier({ roles, locationId, name }: Wanted) {
+export function useIdentifier({ roles, locationId, name, usesReservedName = false }: Wanted) {
   const [override, setOverride] = useState<{ suggested: string; identifier: string } | null>(null);
   const isComplete = roles.length > 0 && locationId !== null && machineNameSchema.safeParse(name).success;
   const { data: preview } = useQuery({
-    queryKey: ['identifier', roles, locationId, name],
-    queryFn: () => previewIdentifier({ data: { roles, locationId: locationId ?? '', name } }),
+    queryKey: ['identifier', roles, locationId, name, usesReservedName],
+    queryFn: () => previewIdentifier({ data: { roles, locationId: locationId ?? '', name, usesReservedName } }),
     enabled: isComplete,
   });
   const suggested = preview?.identifier ?? null;
@@ -29,14 +30,25 @@ export function useIdentifier({ roles, locationId, name }: Wanted) {
   };
 }
 
-/** Why the name cannot be used, or null. A machine that exists already may have its own name from the reserved names. */
-export function useNameProblem(name: string, { mayBeReserved = false } = {}): string | null {
+function useNameCheck(name: string) {
   const parsed = machineNameSchema.safeParse(name);
   const { data } = useQuery({
     queryKey: ['name', name],
     queryFn: () => checkName({ data: { name } }),
     enabled: parsed.success,
   });
+  return { parsed, data };
+}
+
+/** The entry of the name on the list of reserved names, or null. */
+export function useReservation(name: string): { identifier: string | null } | null {
+  const { data } = useNameCheck(name);
+  return data?.status === 'reserved' ? data : null;
+}
+
+/** Why the name cannot be used, or null. A machine that exists already may have its own name from the reserved names. */
+export function useNameProblem(name: string, { mayBeReserved = false } = {}): string | null {
+  const { parsed, data } = useNameCheck(name);
   if (name === '' || (mayBeReserved && data?.status === 'reserved')) return null;
   return parsed.success ? (data?.problem ?? null) : (parsed.error.issues[0]?.message ?? null);
 }

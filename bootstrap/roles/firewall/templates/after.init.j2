@@ -7,6 +7,13 @@ remove_guard() {
     "$program" -t mangle -F fleet-reload 2>/dev/null && "$program" -t mangle -X fleet-reload
   done
 }
+# First, because a rule before it could accept the packet. after.rules cannot do this: each reload would add one more.
+send_to_tailnet_rules() {
+  for program in iptables ip6tables; do
+    first=$("$program" -t mangle -S FORWARD | grep -m 1 '^-A')
+    [ "$first" = '-A FORWARD -j fleet-tailnet' ] || "$program" -t mangle -I FORWARD -j fleet-tailnet
+  done
+}
 # "ufw reload" is "ufw disable" and "ufw enable" in one, and looks the same from here. Only the command itself, which is
 # the parent of the script that runs this one, tells whether UFW is meant to stay off. After a reload that was cut off,
 # the guard stays.
@@ -15,7 +22,10 @@ is_turned_off_on_purpose() {
   tr '\0' '\n' < "/proc/$ufw_process/cmdline" | grep -qxE 'disable|reset'
 }
 case "$1" in
-  start) remove_guard ;;
+  start)
+    send_to_tailnet_rules
+    remove_guard
+    ;;
   stop) if is_turned_off_on_purpose; then remove_guard; fi ;;
 esac
 exit 0

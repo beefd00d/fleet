@@ -1,15 +1,16 @@
 import { and, asc, eq } from 'drizzle-orm';
 import {
   fleetSshPort,
+  isProxmoxNode,
   jobStepKeys,
   jobStepTitles,
   type JobStepKey,
-  type MachineKind,
   type SetupJobType,
   type SetupPlan,
 } from '../../shared';
 import type { Reader } from '../database/connection';
 import { machine, machineAddress, machineRole, role } from '../database/schema';
+import { readMainRoleCode } from '../machines/mainRole';
 import { findNamesSkip } from '../dns/machineNames';
 import type { PorkbunSettings } from '../integrations/porkbunAccess';
 import { readTailscaleClient, type TailscaleSettings } from '../integrations/tailscaleAccess';
@@ -17,9 +18,9 @@ import type { WorkerSettings } from '../settings';
 
 type SetupStepKey = JobStepKey<SetupJobType>;
 
-/** Which job sets up this kind of machine. The only place that decides whether one is a Proxmox node. */
-export const setupJobTypeOf = (kind: MachineKind): SetupJobType =>
-  kind === 'proxmox_node' ? 'set_up_proxmox_node' : 'set_up_machine';
+/** Which job sets up a machine with this main role. */
+export const setupJobTypeOf = (mainRoleCode: string | null): SetupJobType =>
+  isProxmoxNode(mainRoleCode) ? 'set_up_proxmox_node' : 'set_up_machine';
 
 export type PlanSettings = PorkbunSettings & TailscaleSettings & Pick<WorkerSettings, 'FLEET_ADMIN_USER'>;
 
@@ -99,7 +100,7 @@ export function readSetupPlan(database: Reader, machineId: string, settings: Pla
     .map(({ address }) => address);
 
   const { hosting, identifier } = target;
-  const type = setupJobTypeOf(target.kind);
+  const type = setupJobTypeOf(readMainRoleCode(database, machineId));
   const isNode = type === 'set_up_proxmox_node';
   const name = target.name ?? 'the machine';
   const isHome = hosting === 'home';

@@ -19,7 +19,7 @@ function addNode(database: Database) {
   const place = database.select().from(location).where(eq(location.code, 'nyc')).get();
   const { id: machineId } = database
     .insert(machine)
-    .values({ name: 'copper', kind: 'proxmox_node', primaryRoleId: primaryRole?.id, locationId: place?.id })
+    .values({ name: 'copper', kind: 'dedicated', primaryRoleId: primaryRole?.id, locationId: place?.id })
     .returning()
     .get();
   const proxmox = {

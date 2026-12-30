@@ -27,7 +27,7 @@ export async function checkNode(context: JobContext, wayIn: WayIn, loginWith = l
 
 function findProblem(version: string | undefined, hasSettings: boolean): string | null {
   if (!version) {
-    return 'This machine does not run Proxmox VE, but the inventory says that it is a Proxmox node. Change its kind, or install Proxmox first';
+    return 'This machine does not run Proxmox VE, but its main role is Proxmox node. Change its role, or install Proxmox first';
   }
   if (version.split('.')[0] !== supportedVersion) {
     return `This is Proxmox VE ${version}, and Fleet can only set up version ${supportedVersion}`;

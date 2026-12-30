@@ -19,9 +19,10 @@ import {
   type SetupStart,
 } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
-import { job, jobStep, machine } from '../database/schema';
+import { job, jobStep } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { describeAddress } from '../machines/addressScope';
+import { readMainRoleCode } from '../machines/mainRole';
 import { eraseQueuedLogin, queueLogin } from '../secrets/queuedLogins';
 import {
   canLogInAlone,
@@ -30,6 +31,7 @@ import {
   findActiveAddress,
   findHostKey,
   findSetupProblem,
+  findSystemProblemOf,
   findWayIn,
   forgetOtherAccess,
   isUsable,
@@ -135,9 +137,7 @@ function findKnownWay(database: Reader, machineId: string, { addressId, port, us
 type LoginJobType = SetupJobType | 'test_login';
 
 export function startSetup(database: Database, start: SetupStart, options: StartOptions): JobStarted {
-  const target = database.select({ kind: machine.kind }).from(machine).where(eq(machine.id, start.machineId)).get();
-  if (!target) return { ok: false, problem: 'This machine no longer exists' };
-  return startWithLogin(database, setupJobTypeOf(target.kind), start, options);
+  return startWithLogin(database, setupJobTypeOf(readMainRoleCode(database, start.machineId)), start, options);
 }
 
 /** Tries the login that a setup would use, and checks the machine. Changes nothing on it. */
@@ -351,7 +351,11 @@ function findRepetitionProblem(
   if (type === 'turn_off_first_login') {
     return findFirstLoginProblem(database, { machineId, username: parameters.firstLogin ?? '' }, settings);
   }
-  return null;
+  const systemProblem = findSystemProblemOf(database, machineId);
+  if (systemProblem) return systemProblem;
+  return isSetupJob(type) && type !== setupJobTypeOf(readMainRoleCode(database, machineId))
+    ? 'The main role of this machine is another one since then, so this setup does not fit any more. Start a new one with "Set up"'
+    : null;
 }
 
 function recordJobEvent(
