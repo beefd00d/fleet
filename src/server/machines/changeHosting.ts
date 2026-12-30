@@ -29,7 +29,7 @@ const startAgain =
 export function findHostingChangeProblem(database: Reader, target: Machine): string | null {
   const { id: machineId, lifecycle, isCentral, tailnetName } = target;
   const place = describeHosting(target).toLowerCase();
-  if (isCentral) return 'Fleet runs on this machine, and its installer was told where it is';
+  if (isCentral) return 'Fleet runs on this machine, and only the settings of its installer decide how it is treated';
   if (target.parentId !== null || kindsWithParent.includes(target.kind)) {
     return 'This is a virtual machine or container, and it is where its host is';
   }

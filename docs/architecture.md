@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.27.0 |
+| Version | 0.28.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:29 CST |
+| Last modified | 2026-12-30 07:37 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -392,8 +392,10 @@ The step `lockdown` of a setup and the job `lock_down_machine` run the same func
   - While it is not known, the job is refused. A setup is refused only when the machine is locked down or Fleet does not know that it is not,
     because the role would take the rule away.
   - The owner confirms the network with `startLockdown`, and `job.parameters` keeps it. The job looks at the machine again
-    before it changes anything, and stops when the network is another one by then.
-  - The rule does not follow when the home network changes later. **Check it now** on the page puts the new one in.
+    before it changes anything, and stops when the network is another one by then, or when it cannot read the addresses.
+  - Unless Fleet knows that the machine is open, the roles get the network of the last lockdown that succeeded and not the one detected since
+    (`findNetworkForRoles`). Otherwise another setup would replace the rule after a change of the primary address.
+  - So the rule does not follow when the home network changes later. **Check it now** on the page puts the new one in, after the owner has confirmed it.
   - Only an IPv4 network counts. SSH over IPv6 from the home network is closed with the rest.
 - **Whether a machine is closed** comes from the machine, never from the result of a job: the mark that the undo tool
   writes, also as `recovery.lockdown` in `fleet-audit`. It is kept in `snapshot`, and removed while a change runs, so the

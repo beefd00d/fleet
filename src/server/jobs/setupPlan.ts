@@ -11,7 +11,7 @@ import {
 } from '../../shared';
 import type { Reader } from '../database/connection';
 import { machine, machineAddress, machineRole, role } from '../database/schema';
-import { findHomeNetwork } from '../machines/homeNetwork';
+import { findNetworkForRoles } from '../machines/homeNetwork';
 import { readMainRoleCode } from '../machines/mainRole';
 import { findNamesSkip } from '../dns/machineNames';
 import type { PorkbunSettings } from '../integrations/porkbunAccess';
@@ -103,7 +103,7 @@ export function readSetupPlan(database: Reader, machineId: string, settings: Pla
   const isNode = type === 'set_up_proxmox_node';
   const name = target.name ?? 'the machine';
   const isHome = hosting === 'home';
-  const homeNetwork = findHomeNetwork(database, machineId)?.network ?? 'that Fleet finds on the machine';
+  const homeNetwork = findNetworkForRoles(database, machineId).network ?? 'that Fleet finds on the machine';
   const hasPublicWeb = !isHome && roleCodes.some((code) => publicWebRoles.includes(code));
 
   const effects: Record<SetupStepKey, string> = {
@@ -119,7 +119,7 @@ export function readSetupPlan(database: Reader, machineId: string, settings: Pla
       ? 'Installs Tailscale and adds the node to your tailnet. Tailscale SSH stays off, because Proxmox needs its own SSH server on port 22.'
       : 'Installs Tailscale, adds the machine to your tailnet and turns on Tailscale SSH.',
     verify_tailnet: `Opens a new connection over Tailscale as ${user} and tries sudo.`,
-    firewall: `Closes every port to the internet except SSH${hasPublicWeb ? ', 80 and 443' : ''}. ${isHome ? `SSH from the home network ${homeNetwork} also stays open if you close public SSH later. ` : ''}Undoes itself if Fleet loses contact.`,
+    firewall: `Closes every port to the internet except SSH${hasPublicWeb ? ', 80 and 443' : ''}. ${isHome ? `SSH from the home network ${homeNetwork} also stays open when public SSH is closed. ` : ''}Undoes itself if Fleet loses contact.`,
     docker: 'Installs Docker from its own package source.',
     pulse: 'Installs the agent that reports load, memory and disks to Pulse.',
     logs: 'Installs the agent that sends the log of the machine to the log servers.',

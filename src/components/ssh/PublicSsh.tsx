@@ -60,6 +60,10 @@ function CentralCommand({ command, problem }: { command: string; problem: string
       <p className="mb-2">
         <CopyableText text={command} />
       </p>
+      <p className="mb-2">
+        If this machine is at home, first set <code>fleet_hosting: home</code> and <code>fleet_home_network</code> in{' '}
+        <code>/etc/fleet/bootstrap.yml</code> on it. Without them, SSH from your home network is closed too.
+      </p>
       <p className="mb-2 text-text-secondary">
         It proves a login over Tailscale before and after, and the machine undoes everything if that fails. The machine
         restarts once, so Fleet is away for about 2 minutes. This page shows the result a few minutes later.

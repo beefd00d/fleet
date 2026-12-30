@@ -32,4 +32,5 @@ export async function detectMachine(context: JobContext, wayIn: WayIn) {
   log('Saved the hardware, the system and the addresses');
   result.changes.forEach(log);
   result.problems.forEach((problem) => log(`Not used: ${problem}`));
+  return { areAddressesRead: result.areAddressesRead };
 }

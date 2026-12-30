@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.21.0 |
+| Version | 0.22.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:29 CST |
+| Last modified | 2026-12-30 07:37 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -350,7 +350,7 @@ reads two sections of `system_details`, with their shapes in `src/shared/documen
 - `private` from `fleet-audit` is stored as `lan` for a machine whose `hosting` is `home`, and so is a typed one. Both kinds of
   address use `src/server/machines/addressScope.ts` for that. The ranges are there for typed addresses and in
   `classify_address` of `fleet-audit` for detected ones, which knows the interface.
-- `prefix` of the `lan` IPv4 address gives the home network, from which SSH stays open. No column holds it: see "Closing public SSH" in `docs/architecture.md`.
+- `prefix` of the `lan` IPv4 address gives the home network, from which SSH stays open. No column holds it, only the `job.parameters` of a lockdown: see "Closing public SSH" in `docs/architecture.md`.
 - `prefix` of an IPv6 address gives the range on the page. **It is the range of the network, not what belongs to the machine:**
   DigitalOcean sets 64 there and gives a machine 16 addresses.
 

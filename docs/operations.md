@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.17.0 |
+| Version | 0.18.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 06:15 CST |
+| Last modified | 2026-12-30 07:37 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -326,7 +326,10 @@ the restart would cut it off, and run the command that the page of the central m
 ./bootstrap/install.sh --lockdown atlas
 ```
 
-It asks nothing, takes about 2 minutes and restarts the machine once. For a machine in use, set
+If the central machine is at home, first set `fleet_hosting: home` and `fleet_home_network`, such as `192.168.1.0/24`, in
+`/etc/fleet/bootstrap.yml` on it. Fleet does not fill them in there, and without them SSH from your home network is closed too.
+
+The command asks nothing, takes about 2 minutes and restarts the machine once. For a machine in use, set
 `fleet_lockdown_reboot: false` in `/etc/fleet/bootstrap.yml` on it first. The page shows the result a few minutes
 after the restart, when `fleet-audit` has run again. Without a restart that can take an hour.
 
@@ -336,6 +339,10 @@ Afterwards:
 |---|---|
 | Tailscale SSH | `ssh alex@atlas` |
 | Normal SSH server, with your key | `ssh -p 5822 alex@atlas` |
+| At home, from the home network, with your key | `ssh -p 5822 alex@192.168.1.10`, with the address of the machine there |
+
+A machine at home that was closed by an older version of Fleet can lack the rule for the home network. Press **Check it now**
+on its page once: Fleet shows the network and adds the rule. Do the same after the home network has changed.
 
 5822 here and below is the default of `fleet_ssh_port`. The Serve ports above can be changed too: see "Another SSH port" and
 "Publishing on the tailnet" in `docs/bootstrap.md`.

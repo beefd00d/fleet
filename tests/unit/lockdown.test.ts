@@ -9,7 +9,8 @@ import { claimJob, endInterruptedJobs, interruptedNote } from '../../src/server/
 import { readJob } from '../../src/server/jobs/readJobs';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
-import { saveLockdownState } from '../../src/server/ssh/lockdownState';
+import { findNetworkForRoles } from '../../src/server/machines/homeNetwork';
+import { forgetLockdownState, saveLockdownState } from '../../src/server/ssh/lockdownState';
 import { readPublicSsh } from '../../src/server/ssh/publicSsh';
 import { jobDiskFullProblem, turnOffCommand, type JobType } from '../../src/shared';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
@@ -547,6 +548,30 @@ describe('closing public SSH', () => {
       expect(runJobAgain(database, { jobId: first?.id ?? '', login: null, tryAnyway: false }, options())).toMatchObject(
         { ok: false, problem: expect.stringContaining('is 192.168.50.0/24 now') as string },
       );
+    });
+
+    it('changes nothing when the machine cannot say its addresses', async () => {
+      addHomeAddress('192.168.1.77', true);
+      set('audit.json', JSON.stringify({ schema_version: 1, sections: { network: {} } }));
+      const { state, note } = await closeAtHome();
+      expect(state).toBe('failed');
+      expect(note).toContain('could not read the addresses');
+      expect(has('tags')).toBe(false);
+    });
+
+    it('keeps the confirmed network for the roles while the machine is closed, whatever is primary by then', async () => {
+      addHomeAddress('192.168.1.77', true);
+      expect((await closeAtHome()).state).toBe('succeeded');
+      database.update(machineAddress).set({ isPrimary: false }).where(eq(machineAddress.address, '192.168.1.77')).run();
+      addHomeAddress('192.168.122.1', true);
+      expect(publicSsh()?.homeNetwork?.network).toBe('192.168.122.0/24');
+      expect(findNetworkForRoles(database, machineId)).toEqual({ network: homeNetwork, isSafe: true });
+      // The same while Fleet does not know whether it is closed.
+      forgetLockdownState(database, machineId);
+      expect(findNetworkForRoles(database, machineId)).toEqual({ network: homeNetwork, isSafe: true });
+      // An open machine loses no way in, so there the newest one counts.
+      saveLockdownState(database, machineId, { isLockedDown: false, since: null });
+      expect(findNetworkForRoles(database, machineId)).toEqual({ network: '192.168.122.0/24', isSafe: true });
     });
   });
 

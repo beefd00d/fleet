@@ -79,7 +79,11 @@ function AddressItem({ address }: { address: AddressRow }) {
         {!address.isPrimary && address.status === 'active' && (
           <Popconfirm
             title={`Make ${address.address} the primary ${kind} address?`}
-            description="The one that is primary now stays on the list."
+            description={
+              address.scope === 'lan' && address.family === 'ipv4'
+                ? 'The one that is primary now stays on the list. Fleet takes the home network of the machine from its primary address. SSH stays open from there when you close public SSH.'
+                : 'The one that is primary now stays on the list.'
+            }
             okText="Make primary"
             onConfirm={() => void change(() => chooseMainAddress({ data: { addressId: address.id } }), 'Saved')}
           >
