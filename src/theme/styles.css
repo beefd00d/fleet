@@ -1,0 +1,50 @@
+@layer theme, base, antd, components, utilities;
+
+@import 'tailwindcss';
+
+/* Tailwind follows antd's theme, which is set in theme.ts. Do not put a color here. */
+@theme inline {
+  --color-*: initial;
+  --color-primary: var(--ant-color-primary);
+  --color-success: var(--ant-color-success);
+  --color-warning: var(--ant-color-warning);
+  --color-error: var(--ant-color-error);
+  --color-info: var(--ant-color-info);
+  --color-text: var(--ant-color-text);
+  --color-text-secondary: var(--ant-color-text-secondary);
+  --color-container: var(--ant-color-bg-container);
+  --color-layout: var(--ant-color-bg-layout);
+  --color-border: var(--ant-color-border);
+  --font-sans: var(--ant-font-family);
+  --font-mono: var(--ant-font-family-code);
+  --spacing: var(--ant-size-unit);
+  --radius-lg: var(--ant-border-radius-lg);
+  /* antd's names for screen widths, so that both switch at the same width. */
+  --breakpoint-*: initial;
+  --breakpoint-sm: 576px;
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 992px;
+  --breakpoint-xl: 1200px;
+}
+
+@layer base {
+  body {
+    background: var(--ant-color-bg-layout);
+    color: var(--ant-color-text);
+    font-family: var(--ant-font-family);
+  }
+}
+
+@layer components {
+  @media (width < 768px) {
+    /* The server does not know that it renders for a phone and sends the menu for a computer. ProLayout replaces it
+       with a menu button once its script runs. Until then it would push the page to the side. */
+    .ant-pro-layout > .ant-layout > div:has(+ .ant-pro-sider),
+    .ant-pro-layout > .ant-layout > .ant-pro-sider {
+      display: none;
+    }
+    .ant-pro-layout .ant-pro-layout-content {
+      padding: 16px;
+    }
+  }
+}

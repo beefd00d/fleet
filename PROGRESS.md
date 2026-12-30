@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.6.0 |
+| Version | 0.7.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 18:13 CST |
+| Last modified | 2026-12-29 18:40 CST |
 
 ## Standing rules for everyone working on this
 
@@ -62,7 +62,7 @@ Open points:
 
 | Part | State |
 |---|---|
-| Project setup, database schema, shared types, sign-in | In progress. Everything else waits for it |
+| Project setup, database schema, shared types, sign-in | Done on the branch `p1-foundation`. Tests pass, both images build and run on a workstation. Not yet tested behind a real Tailscale Serve |
 | Naming, identifiers, reserved labels, locations with IP lookup, seed data | Next |
 | First-run setup, dashboard, detail page, role picker | Next |
 | Releases, images, the update button, backups, `fleet_app` role | Next |

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.2.0 |
+| Version | 0.3.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 12:58 CST |
+| Last modified | 2026-12-29 18:40 CST |
 
 ## What Fleet is
 
@@ -15,10 +15,16 @@ to build. This file and `docs/` describe only what exists now.
 ## What exists now
 
 - `bootstrap/`: Ansible roles and the installer. Under construction in Phase 0. See `PROGRESS.md`.
-- No web app yet.
+- The foundation of the web app: database with every table, sign-in, page layout, and a dashboard that lists machines.
+  Nothing can be added or changed in it yet, and the worker knows no jobs.
+- `docker/`: images for `web` and `worker`. Nothing publishes or installs them.
 
 ## Run, test, release
 
+- Web app: `pnpm install`, then `pnpm dev` with sample data at `http://localhost:8080`. Data is in `.data/`.
+- Before a change is finished: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:e2e`. The browser for the last one
+  comes from `pnpm test:e2e:install`. Always pnpm, never npm.
+- How to add a page, server function, table, job or setting: `docs/architecture.md`.
 - Bootstrap roles: see `docs/bootstrap.md` and `docs/testing.md`.
 - There is no release process yet.
 
@@ -36,6 +42,10 @@ to build. This file and `docs/` describe only what exists now.
 8. Every documentation file starts with a version, a created timestamp and a last modified timestamp.
    Raise the version on each change.
 9. Do not add features beyond the spec. Ideas go in `IDEAS.md`.
+
+10. Every page, server function and route is signed in by `src/start.ts`. Never remove or go around it.
+11. Browser code never imports from `src/server/`, `src/web/` or `src/worker/`.
+12. One database migration per branch, made last. Never change one that is on the main branch. See `docs/data-model.md`.
 
 ## Index of docs/
 

@@ -2,9 +2,43 @@
 
 | | |
 |---|---|
-| Version | 0.8.0 |
+| Version | 0.9.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 16:00 CST |
+| Last modified | 2026-12-29 18:39 CST |
+
+## The web app
+
+`pnpm install`, and once `pnpm test:e2e:install`, which puts a browser into `node_modules`.
+
+| Command | Checks |
+|---|---|
+| `pnpm lint`, `pnpm typecheck` | ESLint, Prettier, TypeScript |
+| `pnpm test` | Everything in `tests/unit` and `tests/integration`. Builds Fleet first |
+| `pnpm exec vitest run --project unit` | Only the unit tests, without a build |
+| `pnpm test:e2e` | Builds Fleet and opens it with sample data in Chromium: computer and phone, light and dark |
+| `pnpm build` | Also searches the browser files for server-only text |
+
+- `tests/integration/everyEntrance.test.ts` finds routes in `src/routeTree.gen.ts` and server functions in the built server,
+  so new ones are covered by themselves. It was checked by removing the sign-in: every request then failed the test.
+- **Do not check only for a word in the HTML.** The data for the browser is in the page too, so the word is there even
+  when the server failed to render. Look for an element, or turn scripts off as the browser test does.
+- `pnpm dev` loads packages differently from the build and can break alone. It has its own test.
+- Tests use a database in a temporary folder with the real migrations: `tests/testDatabase.ts`.
+
+### The images
+
+```
+docker build --file docker/web.Dockerfile --tag fleet:web .
+docker build --file docker/worker.Dockerfile --tag fleet:worker .
+```
+
+There is no script for the rest. Run both on one new volume and one network with `--read-only --tmpfs /tmp --cap-drop ALL`,
+and publish `web` on `127.0.0.1`. Check that:
+
+- `web` becomes healthy and logs one applied migration, and the worker says it is ready.
+- `/` gives 401 without a login, 403 with another one and 200 with the owner's.
+- The owner's login sent from a container on the same network gives 401.
+- `ansible --version` works in the worker, and both stop with exit code 0.
 
 ## Checking bootstrap/ without a server
 

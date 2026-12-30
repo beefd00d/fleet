@@ -1,0 +1,48 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { onTestFinished } from 'vitest';
+import { openDatabase, type Database } from '../src/server/database/connection';
+import { migrateDatabase } from '../src/server/database/migrate';
+import { location, machine, role } from '../src/server/database/schema';
+
+export const migrationsDirectory = 'drizzle';
+
+export function createTemporaryDirectory(): string {
+  const directory = mkdtempSync(join(tmpdir(), 'fleet-unit-'));
+  onTestFinished(() => rmSync(directory, { recursive: true }));
+  return directory;
+}
+
+/** A new, migrated database that is deleted when the test ends. */
+export async function createDatabase(directory = createTemporaryDirectory()): Promise<Database> {
+  const database = openDatabase(join(directory, 'fleet.sqlite'));
+  onTestFinished(() => {
+    database.$client.close();
+  });
+  await migrateDatabase(database, { migrationsDirectory, backupDirectory: join(directory, 'backups') });
+  return database;
+}
+
+type NewMachine = typeof machine.$inferInsert;
+
+/** Adds a role and a location, and returns a way to add machines that have both. */
+export function prepareMachines(database: Database) {
+  const applications = database
+    .insert(role)
+    .values({ name: 'Applications', code: 'app', color: 'blue' })
+    .returning()
+    .get();
+  const newYork = database
+    .insert(location)
+    .values({ unlocode: 'US NYC', country: 'US', code: 'nyc', city: 'New York', inUse: true })
+    .returning()
+    .get();
+  const addMachine = (values: Partial<NewMachine> = {}) =>
+    database
+      .insert(machine)
+      .values({ kind: 'vps', primaryRoleId: applications.id, locationId: newYork.id, ...values })
+      .returning()
+      .get();
+  return { applications, newYork, addMachine };
+}
