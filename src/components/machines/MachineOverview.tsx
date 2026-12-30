@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { rolesQuery } from '../../functions/catalog';
 import type { MachinePage } from '../../server/machines/readMachine';
 import {
+  addressFamilyLabels,
   detailLabel,
   formatDisk,
   formatPrice,
@@ -39,6 +40,10 @@ function Details({ title, items }: { title: string; items: Item[] }) {
     />
   );
 }
+
+/** The address the world reaches the machine at, one per family. The Addresses tab has the rest. */
+const primaryPublicAddresses = ({ addresses }: Pick<MachinePage, 'addresses'>) =>
+  addresses.filter(({ scope, isPrimary, status }) => scope === 'public' && isPrimary && status === 'active');
 
 function DiskList({ disks }: Pick<MachinePage, 'disks'>) {
   if (disks === null) return unknownText;
@@ -105,6 +110,14 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
                 },
               ]
             : []),
+          ...primaryPublicAddresses(machine).map(({ address, family }) => ({
+            label: `Public ${addressFamilyLabels[family]}`,
+            children: (
+              <Typography.Text copyable className="font-mono break-all">
+                {address}
+              </Typography.Text>
+            ),
+          })),
           ...(machine.parentId && machine.parentName
             ? [
                 {
