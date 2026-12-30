@@ -4,8 +4,16 @@ import { Link } from '@tanstack/react-router';
 import { Tag, Typography } from 'antd';
 import type { ReactNode } from 'react';
 import { rolesQuery } from '../../functions/catalog';
+import { CopyableAddress } from '../common/CopyableAddress';
 import type { MachinePage } from '../../server/machines/readMachine';
-import { detailLabel, formatPrice, machineKindLabels, trafficCountingLabels, virtualizationLabels } from '../../shared';
+import {
+  addressFamilyLabels,
+  detailLabel,
+  formatPrice,
+  machineKindLabels,
+  trafficCountingLabels,
+  virtualizationLabels,
+} from '../../shared';
 import { Markdown } from '../common/Markdown';
 import { diskText, machineTitle, memoryText, threadsText, unknownText } from './machineText';
 
@@ -32,6 +40,10 @@ function Details({ title, items }: { title: string; items: Item[] }) {
     />
   );
 }
+
+/** The address the world reaches the machine at, one per family. The Addresses tab has the rest. */
+const primaryPublicAddresses = ({ addresses }: Pick<MachinePage, 'addresses'>) =>
+  addresses.filter(({ scope, isPrimary, status }) => scope === 'public' && isPrimary && status === 'active');
 
 /** How many disks there are. Their own tab has the rest. */
 function DiskCount({ machine: { id, storage } }: { machine: MachinePage }) {
@@ -94,6 +106,10 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
                 },
               ]
             : []),
+          ...primaryPublicAddresses(machine).map(({ address, family }) => ({
+            label: `Public ${addressFamilyLabels[family]}`,
+            children: <CopyableAddress address={address} />,
+          })),
           ...(machine.parentId && machine.parentName
             ? [
                 {

@@ -23,7 +23,6 @@ test('the keys of Porkbun are entered in the setup, tested, replaced and removed
   });
   await openPage(page, `${address}/settings/setup`);
   const card = page.getByTestId('porkbun');
-  await expect(card.getByTestId('porkbun-state')).toHaveText('Not set');
   await card.getByLabel('API key', { exact: true }).fill('something else');
   await card.getByRole('button', { name: 'Test and save' }).click();
   await expect(card.getByText('Starts with pk1_')).toBeVisible();
@@ -31,15 +30,13 @@ test('the keys of Porkbun are entered in the setup, tested, replaced and removed
   await card.getByLabel('Secret key').fill('sk1_wrong');
   await card.getByRole('button', { name: 'Test and save' }).click();
   await expect(page.getByText('Porkbun does not accept this API key and secret')).toBeVisible();
-  await expect(card.getByTestId('porkbun-state')).toHaveText('Not set');
+  await expect(card.getByText('Done')).toHaveCount(0);
   await card.getByLabel('Secret key').fill(exampleKeys.secretKey);
   await card.getByRole('button', { name: 'Test and save' }).click();
-  await expect(card.getByTestId('porkbun-state')).toHaveText('Set');
-  await expect(card.getByText('Fleet can create names in example.dev')).toBeVisible();
   await expect(card.getByText('Done')).toBeVisible();
 
   await openPage(page, `${address}/settings/integrations`);
-  await expect(page.getByTestId('porkbun-state')).toHaveText('Set');
+  await expect(page.getByTestId('porkbun-state')).toHaveText('Working');
   await expect(page.getByText('192.0.2.10')).toBeVisible();
   // Neither in the fields nor anywhere else in the page.
   await expect(page.getByLabel('Secret key')).toHaveValue('');

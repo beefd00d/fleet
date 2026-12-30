@@ -304,6 +304,10 @@ picture. This keeps both the same:
 
 ## How to add
 
+**An outside service in Settings > Integrations.** Wrap its form in `integrations/IntegrationCard`. The state (Not set, Not tested, Working, Needs attention, Cannot be opened) and the time of the last test go in the card's title bar, never as a banner in the body. The body holds only what the owner reads or does, and a problem with what to do about it.
+
+**An address on a page.** Show every IP address with `common/CopyableAddress`, which adds the button to copy it. Never as plain text.
+
 **A page.** Create `src/routes/<path>.tsx` with `createFileRoute`, load its data in `loader` as `src/routes/index.tsx`
 does, and add it to the navigation in `AppShell.tsx`. Put what it shows in `src/components/<subject>/`. `pnpm dev` and
 `pnpm build` write the route tree. Commit it. It is signed in by itself.
