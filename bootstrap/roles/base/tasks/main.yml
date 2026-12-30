@@ -33,9 +33,22 @@
     line: "127.0.1.1 {{ (fleet_base_domain | length > 0) | ternary(fleet_name ~ '.' ~ fleet_base_domain ~ ' ', '') }}{{ fleet_name }}"
     insertbefore: BOF
 
-- name: Set the timezone
+# The clock of every machine is in UTC, so that logs of different machines line up. fleet_timezone is only how Fleet
+# shows times and when its schedules run.
+- name: Set the clock of the machine to UTC
   community.general.timezone:
-    name: "{{ fleet_timezone }}"
+    name: "{{ base_machine_timezone }}"
+
+- name: Look for the timezone that Fleet shows times in
+  ansible.builtin.stat:
+    path: "/usr/share/zoneinfo/{{ fleet_timezone }}"
+  register: base_shown_timezone
+
+- name: Stop when that timezone does not exist
+  ansible.builtin.assert:
+    that: base_shown_timezone.stat.isreg | default(false)
+    fail_msg: "fleet_timezone is {{ fleet_timezone }}, which is not a timezone. Use a name such as America/Chicago."
+    quiet: true
 
 - name: Upgrade all packages
   ansible.builtin.apt:
