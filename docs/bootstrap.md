@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.21.0 |
+| Version | 0.22.0 |
 | Created | 2026-12-29 05:55 CST |
 | Last modified | 2026-12-30 11:39 CST |
 
@@ -213,7 +213,7 @@ which is right for `fleet_repository`: the owner's setting wins over the clone's
 | Source | What | When it is known |
 |---|---|---|
 | Constants at its top | `DEFAULT_FLEET_SSH_PORT` (5822), `DEFAULT_FLEET_PORT` (8443), `DEFAULT_PANEL_PORT` (8444), `USED_PORTS`, `DEFAULT_UNDO_MINUTES` (5). They repeat values of the roles, so change both. A test compares the ports | Always |
-| `saved_answer <name>` | One setting from `/etc/fleet/bootstrap.yml`: `fleet_admin_user`, `fleet_name`, `fleet_version`, `fleet_sshd_mode`, `fleet_rollback_minutes`, `fleet_hosting`, `fleet_home_network`, and in `learn_ports` the SSH port and both Serve ports | Only after a login |
+| `saved_answer <name>` | One setting from `/etc/fleet/bootstrap.yml`: `fleet_admin_user`, `fleet_name`, `fleet_version`, `fleet_sshd_mode`, `fleet_rollback_minutes`, `fleet_hosting`, `fleet_home_network`, `fleet_owner_login`, and in `learn_ports` the SSH port and both Serve ports | Only after a login |
 | `remember` and `remembered` | `admin_user`, `tailnet_address`, `name`, `address` and `ssh_ports`, in a file per machine in `~/.local/state/fleet/` | Before the first connection, on this workstation only |
 
 - `saved_answer` is one line of `sed`, not a YAML parser. It reads `name: value` on one line, and gives nothing for a
@@ -472,8 +472,10 @@ in its defaults.
 - **The key goes in on standard input** (`--auth-key=file:/dev/stdin`), so it is in no process list, file or
   journal entry. The task has `no_log`, and a second task shows Tailscale's own error with any key removed.
   Removing `no_log` would write the key to the journal, because Ansible logs every command's arguments there.
-- **Without a key** the role starts `tailscale up` in the background, prints one line that starts with
-  `Open this link to add the machine to your tailnet:`, and waits `fleet_tailscale_sign_in_minutes` (default 15).
+- **Without a key** the role starts `tailscale up` in the background, prints a line that starts with
+  `Open this link to add the machine to your tailnet:`, and waits `fleet_tailscale_sign_in_minutes` (default 15). It waits in one
+  command that prints nothing, so that the link stays at the end of the output. **Do not use `async` with `poll` there:** Ansible then
+  prints `ASYNC POLL` every few seconds. The keepalive in `ansible.cfg` holds the silent connection when a workstation runs the playbook.
 - **Already joined means no change.** A different hostname, tag or SSH setting on a joined machine is left as it is.
 - **Addresses** are recorded in `/etc/ansible/facts.d/fleet_tailscale.fact` as JSON with `ipv4` and `ipv6`. They
   come from `tailscale ip`, never from looking for a `100.x` address on an interface. Other roles read them as
@@ -693,7 +695,10 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
   `-e fleet_allow_downgrade=true` does. In `/etc/fleet/bootstrap.yml` it would turn the role's check off for good, and a
   `fleet_version` there would undo every update made with the button.
 - **The owner's login** is `fleet_owner_login`, else what an earlier run saved, else the Tailscale user of the machine. A
-  tagged machine has no user, so the role then stops and asks for the setting.
+  tagged machine has no user, so the role then stops and asks for the setting. `install.sh --owner-login` also counts on a
+  machine that has its answers: it replaces an empty `fleet_owner_login` and says so. When another one is saved, the run stops
+  before it changes anything and names both, and with `--lockdown` the option is refused. A setup that already runs goes on without it, with a warning.
+  The other options for answers are used on a new machine only.
 - `fleet_repository` comes from the `origin` of the clone that runs `install.sh`. A value in `/etc/fleet/bootstrap.yml`
   wins.
 - **For tests only:** `fleet_releases_address`, `fleet_release_list_address`, `fleet_image_name` and
