@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.20.0 |
+| Version | 0.21.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:25 CST |
+| Last modified | 2026-12-30 04:28 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -50,7 +50,8 @@ Settings that the installer, Fleet or more than one role use start with `fleet_`
 [`bootstrap/group_vars/all.yml`](../bootstrap/group_vars/all.yml), so a role can read them without `default()`.
 
 - **What belongs to one role stays in that role**, also when its name starts with `fleet_`: `fleet_tailscale_version` and
-  `fleet_tailscale_sign_in_minutes`, `fleet_docker_versions`, and `fleet_firewall_leave_undo_armed`, which only the lockdown role sets.
+  `fleet_tailscale_sign_in_minutes`, `fleet_docker_versions`, `fleet_firewall_leave_undo_armed`, which only the lockdown role sets,
+  and `fleet_firewall_allows_worker_ssh`, which only `central.yml` sets.
 - **Settings for one machine** come from `/etc/fleet/bootstrap.yml` on the machine, or from inventory variables. They
   win over `group_vars/all.yml` and over a role's `defaults/`, but not over a role's `vars/`.
 - **In an inventory, set them on the host,** as `hosts.example.yml` does. In a group they lose to `group_vars/all.yml`
@@ -490,6 +491,17 @@ In that local proof, "open" is tried 5 times, because a busy SSH server drops ne
 only: a refused connection usually has already passed the firewall. So an owner's rule `ufw reject 22/tcp` makes the proof
 fail, although it is safe. Use `ufw deny` instead.
 
+### The exception for Fleet's worker
+
+Containers cannot reach port 22 on the tailnet. On the central machine `fleet_firewall_allows_worker_ssh` puts one rule before
+that, for the bridge `br-fleet-worker` and IPv4 only. `docs/security.md` says what it opens.
+
+- **The name of the bridge is in two places:** `firewall_worker_bridge` in `roles/firewall/vars/main.yml` and
+  `roles/fleet_app/files/compose.yaml`. A test of `fleet_app` compares them.
+- `central.yml` sets it for the whole play, because `lockdown` applies the role `firewall` too, and would take the rule away.
+- **An update with the button does not change the firewall.** After one from a version without the exception, run `install.sh` again.
+  Until then only the login through Tailscale SSH fails, and Fleet says why.
+
 ### Called by the lockdown role
 
 Lockdown sets `fleet_locked_down: true` and `fleet_firewall_leave_undo_armed: true` when including
@@ -641,8 +653,8 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
 | `request` | `/host/request` | `version`, the only request that the machine accepts. Owned by user 1000 |
 | `status` | `/host/status`, read-only | `installed.json` and `update.json`, for the page |
 
-- Fleet listens on `127.0.0.1:8700` only, and its network `fleet-private` must never get another member. See
-  `docs/security.md` for why.
+- Fleet listens on `127.0.0.1:8700` only. Its networks `fleet-private` (`web`) and `fleet-worker` (`worker`) must never get
+  another member. See `docs/security.md` for why.
 - Its DNS is `100.100.100.100`. The role checks from inside the container that a tailnet name and a public name
   resolve, so MagicDNS must be on.
 - **The role installs an older version only with `fleet_allow_downgrade`.** `bootstrap/VERSION` names the release that belongs to

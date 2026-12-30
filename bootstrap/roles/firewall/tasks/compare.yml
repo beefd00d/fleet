@@ -77,10 +77,14 @@
          or firewall_ipv6 is changed
          or firewall_docker_files is changed
          or firewall_reload_guard is changed
-         or firewall_docker_live.results | map(attribute='stdout_lines') | map('select', 'match', '-A ') | map('list')
-            | reject('equalto', firewall_docker_wanted) | length > 0
+         or firewall_docker_live.results | map(attribute='stdout_lines') | map('select', 'match', '-A ') | map('list') | list
+            != [firewall_docker_wanted_ipv4, firewall_docker_wanted_ipv6]
          or (firewall_undo.stdout | from_json).armed }}
   vars:
     # The rules are written in the form in which iptables prints them, so that they can be compared as text.
-    firewall_docker_wanted: >-
-      {{ lookup('ansible.builtin.template', 'docker-rules.j2').splitlines() | select('match', '-A DOCKER-USER ') | list }}
+    firewall_docker_wanted_ipv4: >-
+      {{ lookup('ansible.builtin.template', 'docker-rules.j2', template_vars={'docker_rules_family': 'ipv4'}).splitlines()
+         | select('match', '-A DOCKER-USER ') | list }}
+    firewall_docker_wanted_ipv6: >-
+      {{ lookup('ansible.builtin.template', 'docker-rules.j2', template_vars={'docker_rules_family': 'ipv6'}).splitlines()
+         | select('match', '-A DOCKER-USER ') | list }}
