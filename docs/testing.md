@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.37.2 |
+| Version | 0.38.2 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 09:08 CST |
+| Last modified | 2026-12-30 11:26 CST |
 
 ## The web app
 
@@ -290,6 +290,8 @@ from the central machine:
 | `docker kill` of the worker while the undo is armed | The job is interrupted, and its output says what the machine will do. Open again by itself. **Run again** waits for the undo and then closes it |
 | `echo b > /proc/sysrq-trigger` while the role works | The job fails. The machine opens again after its start |
 | **Turn off** the first login, then log in as that user on 5822 and through Tailscale SSH | Both refuse a shell. SFTP through Tailscale SSH still works. The admin user gets in |
+| The same for a user with lingering, a service and a timer of its own, a crontab, an `at` job, a program started with `nohup`, a service of the machine with `User=`, and a container with the same user number | Only the last two still run, also during an SFTP session through Tailscale SSH, when `systemctl is-active user@<number>` says `failed`. The job names the service. The command that it prints brings the rest back, except the `nohup` program |
+| The same for a second user with the number 0 | Refused, and the user is unchanged |
 | The same with sudo of the admin user broken | The job fails and the user stays on |
 
 ### dokploy_panel, dokploy_remote and fleet_app

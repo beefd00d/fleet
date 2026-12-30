@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.22.2 |
+| Version | 0.23.2 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 10:25 CST |
+| Last modified | 2026-12-30 11:26 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -401,9 +401,14 @@ If a setup started with a user such as `ubuntu`, that user can still log in. Fir
 
 ```
 sudo usermod --lock --expiredate 1 --shell /usr/sbin/nologin ubuntu
+sudo loginctl disable-linger ubuntu; sudo loginctl terminate-user ubuntu
 ```
 
-To turn it on again: `sudo usermod --unlock --expiredate '' --shell /bin/bash ubuntu`. SFTP and port forwarding through
+The second line ends its sessions and its own services, which otherwise go on. The button does more: it also ends what the user
+left running outside of them, and its output names the services of the machine that run as this user and stay.
+
+To turn it on again: `sudo usermod --unlock --expiredate '' --shell /bin/bash ubuntu`. If its own services ran without a login
+before, then also `sudo loginctl enable-linger ubuntu`. The output of the job says so when that was the case. SFTP and port forwarding through
 Tailscale SSH stay possible for people whom your Tailscale policy lets log in as that user. To end that, delete the user.
 
 ## Locked out

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.25.0 |
+| Version | 0.26.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 09:45 CST |
+| Last modified | 2026-12-30 11:26 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -307,8 +307,19 @@ key, the key of the provider and often sudo. Turning off an account without bein
 the machine shows the command and a button.
 
 - The button locks the password, lets the account expire and takes away its shell. The normal SSH server and sudo refuse it
-  because of the expiry. Tailscale SSH does not look at that, only the missing shell stops it. The files stay. Programs that
-  already run as the user go on.
+  because of the expiry. Tailscale SSH does not look at that, only the missing shell stops it. The files stay.
+- Then it ends what the user runs: its sessions, its own services and everything else in the process list. **The expiry is
+  what keeps all of that from coming back:** cron, `at` and the user's own systemd ask PAM first and are refused, also when a
+  SFTP session through Tailscale SSH makes systemd try. So files that somebody puts in `~/.config/systemd` that way do not run.
+- This is the last step, after Fleet's second login, because the timer cannot bring programs back. That the user's services ran
+  without a login ("lingering") is remembered in `/var/lib/fleet/login-undo/<user>.had-lingering`, so that a repeated job still
+  shows the whole command that turns the user on again.
+- **Left alone: programs in containers, and services of the machine with `User=<user>`.** The first user of an image often has the
+  same number, 1000, so ending every process with that number would stop unrelated apps. A service was set up by somebody with
+  root, and systemd would start it again. The job names those services. A program that the user put into a process namespace
+  of its own, outside of its session, is not found either.
+- A connection that forwards ports through Tailscale SSH and is open already stays open, because it belongs to `tailscaled`. One
+  through the normal SSH server is ended.
 - **SFTP and port forwarding through Tailscale SSH stay possible** for people whom the Tailscale policy lets log in as this user.
   Only deleting the user ends that.
 - Fleet proves its own login before and after. In between, a timer on the machine turns the user on again.

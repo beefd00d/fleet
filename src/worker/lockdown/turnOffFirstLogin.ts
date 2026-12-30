@@ -6,7 +6,7 @@ import { recordEvent } from '../../server/events/events';
 import { jobParametersSchema } from '../../server/jobs/jobParameters';
 import { describeError } from '../../server/log';
 import { findFirstLoginProblem } from '../../server/ssh/publicSsh';
-import { jobDiskFullProblem, turnOffOptions, turnOnCommand } from '../../shared';
+import { jobDiskFullProblem, turnLingeringOnCommand, turnOffOptions, turnOnCommand } from '../../shared';
 import { saveFinding } from '../saveFinding';
 import { StepFailure, succeeded, type JobContext, type Step } from '../jobContext';
 import { explainCutOff } from './explainCutOff';
@@ -23,6 +23,7 @@ user=$1
 unit=fleet-login-undo-$user
 units=/etc/systemd/system
 script=/var/lib/fleet/login-undo/$user
+had_lingering=$script.had-lingering
 is_off() {
   expiry=$(getent shadow "$user" | cut -d: -f8)
   shell=$(getent passwd "$user" | cut -d: -f7)
@@ -46,6 +47,7 @@ if is_off; then
   exit 0
 fi
 unlock=--unlock
+rm -f "$had_lingering"
 case "$(getent shadow "$user" | cut -d: -f2)" in '!'*) unlock= ;; esac
 mkdir -p "$(dirname "$script")"
 cat > "$script" << END
@@ -79,6 +81,53 @@ sync
 echo result=off
 `;
 
+const stopTries = 10;
+
+/**
+ * Ends what the user still runs. The expiry keeps cron, `at` and the user's own systemd from starting anything again.
+ *
+ * Programs in a container are left alone, because the first user of an image often has the same number. So are services of the
+ * machine that run as this user: somebody with root set them up, and systemd would start them again.
+ */
+const stopPrograms = `
+set -eu${undoOf}
+number=$(id -u "$user")
+if [ -e "/var/lib/systemd/linger/$user" ]; then
+  mkdir -p "$(dirname "$had_lingering")"
+  touch "$had_lingering"
+  sync
+  loginctl disable-linger "$user"
+fi
+if [ -e "$had_lingering" ]; then echo lingering=yes; fi
+# Some versions fail when the user has no session.
+loginctl terminate-user "$user" 2> /dev/null || true
+tries=0
+while true; do
+  left=
+  services=
+  # 1 stands for none. Anything else must not look like it.
+  processes=$(pgrep --ns 1 --nslist pid -U "$number") || [ $? = 1 ]
+  for process in $processes; do
+    case "$(ps -o stat= -p "$process")" in '' | Z*) continue ;; esac
+    unit=$(ps -o unit= -p "$process" || true)
+    case "$unit" in
+      user@*) ;;
+      *.service)
+        runs_as=$(systemctl show -p User --value "$unit")
+        if [ "$runs_as" = "$user" ] || [ "$runs_as" = "$number" ]; then services="$services $unit"; continue; fi ;;
+    esac
+    left="$left $process"
+    kill -KILL "$process" 2> /dev/null || true
+  done
+  if [ -z "$left" ]; then break; fi
+  if [ "$tries" -ge ${stopTries} ]; then echo "These programs do not stop:$left" >&2; exit 1; fi
+  tries=$((tries + 1))
+  sleep 1
+done
+echo "services=$(printf '%s\\n' $services | sort -u | tr '\\n' ' ')"
+echo result=stopped
+`;
+
 const cutOffText =
   'Fleet stopped in the middle. If the user was turned off, either the machine turns it on again by itself, at the latest ' +
   `${undoMinutes} minutes after the change or a restart, or it stays off for good, because the login of Fleet worked. ` +
@@ -89,7 +138,7 @@ export const explainCutOffTurnOff = (transaction: Transaction, jobId: string) =>
 
 async function runAbout(context: JobContext, wayIn: WayIn, username: string, script: string) {
   const { output, problems } = await readFromMachine(context, wayIn, asRootAbout, `${username}\n${script}`);
-  return { result: /^result=(\w+)$/m.exec(output)?.[1], problems };
+  return { result: /^result=(\w+)$/m.exec(output)?.[1], output, problems };
 }
 
 /** The connection can break after the machine has done what it was told. */
@@ -134,7 +183,10 @@ export const turnOffFirstLogin: Step = async (context) => {
     default:
       throw new StepFailure(`${username} could not be turned off. ${problems}`);
   }
-  if (result !== 'missing') await keepTurnedOff(context, wayIn, { username, isUndoArmed: result === 'armed' });
+  if (result !== 'missing') {
+    await keepTurnedOff(context, wayIn, { username, isUndoArmed: result === 'armed' });
+    await stopWhatStillRuns(context, wayIn, username);
+  }
   await saveFinding(context, (transaction) => {
     transaction
       .delete(sshAccess)
@@ -171,6 +223,27 @@ async function keepTurnedOff(
     throw new StepFailure(`Fleet could not see whether ${username} stays turned off. Run this job again. ${problems}`);
   }
   context.log(
-    `${username} stays turned off: SSH, sudo and the shell refuse it. SFTP and port forwarding through Tailscale SSH still follow your Tailscale policy. To turn it on again: ${turnOnCommand(username)}`,
+    `${username} stays turned off: SSH, sudo and the shell refuse it. SFTP and port forwarding through Tailscale SSH still follow your Tailscale policy`,
   );
+}
+
+/** Comes last, because the undo cannot bring programs back. */
+async function stopWhatStillRuns(context: JobContext, wayIn: WayIn, username: string) {
+  const { result, output, problems } = await runAbout(context, wayIn, username, stopPrograms).catch((error: unknown) =>
+    explainLostAnswer(error, `${username} is turned off, but some of its programs may still run. Run this job again`),
+  );
+  if (result !== 'stopped') {
+    throw new StepFailure(
+      `${username} is turned off, but some of its programs may still run. Run this job again, or restart the machine. ${problems}`,
+    );
+  }
+  context.log(`Nothing that ${username} started runs any more, and its scheduled commands do not start`);
+  const services = /^services=(.*)$/m.exec(output)?.[1]?.trim();
+  if (services) {
+    context.log(
+      `Still running as ${username}, because they are services of the machine and not of the user: ${services}`,
+    );
+  }
+  const lingerCommand = output.includes('lingering=yes') ? ` && ${turnLingeringOnCommand(username)}` : '';
+  context.log(`To turn ${username} on again: ${turnOnCommand(username)}${lingerCommand}`);
 }

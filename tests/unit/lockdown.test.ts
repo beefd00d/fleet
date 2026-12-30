@@ -1,3 +1,4 @@
+import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -12,7 +13,7 @@ import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
 import { findNetworkForRoles } from '../../src/server/machines/homeNetwork';
 import { forgetLockdownState, saveLockdownState } from '../../src/server/ssh/lockdownState';
 import { readPublicSsh } from '../../src/server/ssh/publicSsh';
-import { jobDiskFullProblem, turnOffCommand, type JobType } from '../../src/shared';
+import { jobDiskFullProblem, turnOffCommand, turnOnCommand, type JobType } from '../../src/shared';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
 import { runJob } from '../../src/worker/runJob';
 import type { PortAnswer } from '../../src/worker/ssh';
@@ -56,7 +57,8 @@ case "$command" in
     if grep -q END_OF_FLEET_AUDIT "$here/script"; then cat "$here/audit.json"; exit; fi
     if [ -e "$here/lose-answer" ] && grep -q "$(cat "$here/lose-answer")" "$here/script"; then echo 'Connection reset' >&2; exit 255; fi
     if [ -e "$here/break-sudo" ]; then touch "$here/no-sudo"; fi
-    if grep -q 'result=armed' "$here/script"; then echo "result=$(cat "$here/result")"; else echo "result=$(cat "$here/kept" 2> /dev/null || echo off)"; fi ;;
+    if grep -q terminate-user "$here/script"; then cat "$here/stopped" 2> /dev/null || echo result=stopped
+    elif grep -q 'result=armed' "$here/script"; then echo "result=$(cat "$here/result")"; else echo "result=$(cat "$here/kept" 2> /dev/null || echo off)"; fi ;;
   'sudo -n true') if [ -e "$here/no-sudo" ]; then echo 'a password is required' >&2; exit 1; fi ;;
 esac`,
   'ansible-playbook': `echo "$4" >> "$here/tags"; cat "$2" > "$here/inventory"
@@ -656,10 +658,11 @@ describe('turning off the first login', () => {
       .trim()
       .split('\n')
       .map((line) => (line.includes('sh -s') ? 'change' : 'proof'));
-    expect(kinds).toEqual(['proof', 'change', 'proof', 'change']);
+    expect(kinds).toEqual(['proof', 'change', 'proof', 'change', 'change']);
     // The name comes in as data and is in no command.
     expect(read('ssh.log')).not.toContain('ubuntu');
-    expect(read('script')).toContain('systemctl disable');
+    // Nothing of the user is ended before its own login is proven, because no undo brings that back.
+    expect(read('script')).toContain('terminate-user');
     expect(publicSsh()?.firstLogins).toEqual([]);
     expect(turnOff()).toMatchObject({ ok: false });
   });
@@ -709,6 +712,7 @@ describe('turning off the first login', () => {
   it.each([
     ['result=armed', 'If ubuntu was turned off before that, the machine turns it on again within 5 minutes'],
     ['result=on', 'ubuntu stays turned off, or the machine turns it on again within 5 minutes'],
+    ['result=stopped', 'ubuntu is turned off, but some of its programs may still run'],
   ])('says what the machine can do when the answer with %s is lost', async (answer, consequence) => {
     set('result', 'armed');
     set('lose-answer', answer);
@@ -730,6 +734,59 @@ describe('turning off the first login', () => {
     set('kept', 'on');
     expect((await run()).state).toBe('failed');
     expect(publicSsh()?.firstLogins).toEqual(['ubuntu']);
+  });
+
+  it('names what goes on, and how to turn the user on again as it was', async () => {
+    set('result', 'armed');
+    set('stopped', 'lingering=yes\nservices=shop.service \nresult=stopped\n');
+    const { output } = await run();
+    expect(output).toContain('not of the user: shop.service');
+    expect(output).toContain(`${turnOnCommand('ubuntu')} && sudo loginctl enable-linger ubuntu`);
+  });
+
+  it('fails when a program of the user does not stop', async () => {
+    set('result', 'armed');
+    set('stopped', 'lingering=yes\n');
+    const { state, note } = await run();
+    expect(state).toBe('failed');
+    expect(note).toContain('some of its programs may still run');
+    expect(publicSsh()?.firstLogins).toEqual(['ubuntu']);
+  });
+
+  it('ends every program of the user except the services of the machine, and remembers the lingering', async () => {
+    set('result', 'armed');
+    await run();
+    const programsOfUser = ['user@1000.service', 'session-3.scope', 'shop.service'].map((unit) => {
+      const program = spawn('/bin/sleep', ['60'], { stdio: 'ignore' });
+      onTestFinished(() => void program.kill());
+      return { unit, pid: program.pid ?? 0, program };
+    });
+    const stand = {
+      id: 'echo 1000',
+      loginctl: `echo "$*" >> "$here/loginctl.log"; if [ "$1" = disable-linger ]; then rm "$here/lib/systemd/linger/$2"; fi`,
+      pgrep: `found=1; for process in ${programsOfUser.map(({ pid }) => pid).join(' ')}; do if kill -0 $process 2> /dev/null; then echo $process; found=0; fi; done; exit $found`,
+      ps: `if [ "$2" = stat= ]; then exec /bin/ps -o stat= -p "$4"; fi; case "$* " in ${programsOfUser.map(({ pid, unit }) => `*" ${pid} ") echo ${unit} ;;`).join(' ')} esac`,
+      systemctl: `if [ "$5" = shop.service ]; then echo ubuntu; fi`,
+      sleep: ':',
+    };
+    for (const [name, script] of Object.entries(stand)) {
+      set(name, `#!/bin/sh\nhere=$(dirname "$0")\n${script}\n`);
+      chmodSync(join(fakes, name), 0o700);
+    }
+    mkdirSync(join(fakes, 'lib/systemd/linger'), { recursive: true });
+    set('lib/systemd/linger/ubuntu');
+    // The first line of the input is the name.
+    const script = read('script').slice('ubuntu\n'.length).replaceAll('/var/lib/', `${fakes}/lib/`);
+    const stop = () => execFileSync('sh', ['-s', '--', 'ubuntu'], { input: script, encoding: 'utf8' });
+
+    expect(stop()).toBe('lingering=yes\nservices=shop.service \nresult=stopped\n');
+    expect(read('loginctl.log')).toBe('disable-linger ubuntu\nterminate-user ubuntu\n');
+    // The second time finds the lingering already off, and still knows that it was on.
+    expect(stop()).toBe('lingering=yes\nservices=shop.service \nresult=stopped\n');
+    expect(read('loginctl.log').match(/disable-linger/g)).toHaveLength(1);
+    await vi.waitFor(() =>
+      expect(programsOfUser.map(({ program }) => program.signalCode)).toEqual(['SIGKILL', 'SIGKILL', null]),
+    );
   });
 
   it('refuses a user that is the admin user under another name', async () => {
