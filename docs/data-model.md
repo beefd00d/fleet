@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.13.0 |
+| Version | 0.13.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:58 CST |
+| Last modified | 2026-12-30 03:33 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -150,6 +150,9 @@ database.** That needs a migration.
   reservation with its name is its own. An identifier reserved with it that it does not get goes into its history.
 - Words in `data/reserved-words.txt`, and the names of roles and of common or used cities, are only left out of the
   suggestions. The owner may type them.
+- A provider is free text. While typing, Fleet offers the names that a machine has now (`listSuggestions`), and a name that
+  differs only in capitals becomes the one that exists, so machines can be grouped and filtered by provider. A row of
+  `provider` that no machine uses any more is kept but not offered.
 - Fleet does not yet warn about a name that exists in DNS or on the tailnet when it is chosen. One in DNS stops the creation
   of the machine's records later.
 
