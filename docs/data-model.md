@@ -2,8 +2,125 @@
 
 | | |
 |---|---|
-| Version | 0.1.0 |
+| Version | 0.2.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 05:55 CST |
+| Last modified | 2026-12-29 18:40 CST |
 
-Nothing to describe yet. Only `bootstrap/` exists. See `docs/bootstrap.md`.
+The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
+of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet.
+
+## Conventions
+
+- Every table has `id` (UUID), `created_at` and `updated_at`. Drizzle fills them, so plain SQL has to do it itself.
+- A moment is milliseconds since 1970 in UTC. A day without a time is `YYYY-MM-DD`.
+- Null means unknown. For yes-or-no values too: `disk_health.smart_ok` null is not a failure.
+- Money is in cents (`machine.price_cents`). The spec calls it `price_amount`.
+- No column holds a secret, and neither do `job.parameters`, `setting.value` or any `payload`.
+
+## Tables
+
+### Lists (`catalog.ts`)
+
+| Table | Holds | Relations |
+|---|---|---|
+| `provider` | Companies that rent out machines | |
+| `role` | What a machine is for, with a three-letter code and the hints for choosing | |
+| `location` | Cities with a three-character code | |
+| `reserved_label` | Names and identifiers in use elsewhere, never given to a new machine | |
+| `fleet_key` | Fleet's public SSH keys | |
+| `provider_key` | Which key was uploaded to which provider | `provider`, `fleet_key` |
+| `setting` | The owner's choices in Settings, by key | |
+
+### Machines (`machines.ts`)
+
+| Table | Holds | Relations |
+|---|---|---|
+| `machine` | One row per machine | main `role`, `location`, `provider`, parent `machine` |
+| `identifier_history` | Identifiers that must never be used again | `machine`, null once deleted |
+| `tag`, `machine_tag` | Tags | `machine` |
+| `machine_role` | Additional roles, never the main one | `machine`, `role` |
+| `machine_address` | IP addresses | `machine` |
+| `ssh_access` | How Fleet logs in | `machine`, and the one it goes through |
+| `sftp_endpoint` | Storage reached over SFTP, at most one per machine | `machine` |
+| `integration_link` | A machine's id in another system | `machine` |
+| `snapshot` | Latest answer of an integration, overwritten | `machine` |
+| `discovered_item` | Things an integration found that are not in Fleet | |
+| `traffic_period`, `traffic_counter` | Traffic per billing period, and the last counter read | `machine` |
+| `guide_progress` | Steps of a guide that are done or overridden | `machine` |
+
+### Checks (`checks.ts`)
+
+| Table | Holds | Relations |
+|---|---|---|
+| `expected_state`, `check_result` | What should be, and the latest that is, per check | `machine` |
+| `system_details` | Versions of each section of what a machine reports | `machine` |
+| `firewall_state`, `update_state` | Latest state, one row per machine | `machine` |
+| `benchmark_run` | Every run, with the machine as it was then | `machine`, null once deleted |
+| `disk_health` | One row per disk and day | `machine` |
+
+### Services, monitoring and domains (`services.ts`, `monitoring.ts`, `domains.ts`)
+
+| Table | Holds | Relations |
+|---|---|---|
+| `service` | Cache of what runs on a machine | `machine` |
+| `log_ignore_rule` | Log lines to leave out | `machine`, or all when null |
+| `monitor`, `monitor_location` | What is checked, and from which machines | `machine`, `service` |
+| `monitor_result`, `monitor_result_hour` | Single results, and their sum per hour | `monitor`, `machine` |
+| `incident` | Outages, at most one open per monitor | `monitor` |
+| `domain`, `dns_record`, `dns_change` | Domains, records, and their history for undo | `machine`, `machine_address`, `service` |
+| `certificate`, `certificate_target` | Certificates, and where they are delivered | `machine` |
+
+### Work (`work.ts`)
+
+| Table | Holds | Relations |
+|---|---|---|
+| `job`, `job_step` | Work for the worker, and its progress | `machine`, or null |
+| `event` | What happened, only ever added to | `machine`, null once deleted |
+| `schedule`, `schedule_run` | When tasks run, and the last runs | `machine`. Null in `schedule` is the default for all |
+
+## Rules the database enforces across rows
+
+These are triggers in `src/server/database/triggers.ts`. `web` installs them again at every start. They are **not in the
+migrations**, because Drizzle rebuilds a table to change it and SQLite then drops its triggers silently.
+
+- A parent is a Proxmox node or a TrueNAS system, never the machine itself or one below it.
+- A VM or container has the hosting of its parent. Changing the parent's changes theirs. A new one must be given it.
+- An identifier in `identifier_history` cannot be used again. Changing one, or deleting its machine, adds it there.
+  Deleting a machine that is still `awaiting_ip` gives the identifier back.
+- The central machine cannot be deleted. A constraint also keeps it from being retired.
+- A location's code cannot change once a machine uses it.
+- An event cannot be changed or deleted.
+
+## Rules that code must keep
+
+The database does not check these.
+
+- Set `location.in_use` when a machine first uses a location. Codes are unique only among locations in use, so this can
+  fail, and the owner then has to choose another code.
+- Look in `reserved_label` before giving out a name or an identifier. Nothing else refuses them.
+- When a machine is retired, set its addresses to `missing`. Otherwise its public address blocks the next machine
+  that gets it.
+- Update rows of `service` in place. Deleting and adding them again empties `monitor.service_id` and
+  `dns_record.service_id`.
+- Do not list the main role in `machine_role`.
+- A machine named by a DNS record cannot be deleted. Change or remove the record first.
+- Old rows are not removed yet: `monitor_result` (7 days), `monitor_result_hour` (1 year), `schedule_run` (90 days).
+
+## Jobs
+
+`claimJob` takes the oldest queued job of a known type in a single statement, so two callers never get the same one. A
+machine has at most one running job, because two would share its automatic undo (`DECISIONS.md` 27). An index enforces it.
+
+When the worker starts, it marks jobs still `running` as failed. This is correct only with **one worker**: a second one
+would fail the jobs of the first.
+
+## Migrations
+
+- `pnpm db:generate` writes them, `web` applies them at start, and `pnpm db:migrate` applies them by hand.
+- **Never change a migration that is on the main branch.** Databases that have it will not run it again.
+- **One migration per branch, made last.** If another branch got its migration in first: rebase, take `drizzle/` from the
+  main branch in full, run `pnpm db:generate` again. Do not merge `drizzle/meta/` by hand.
+- Drizzle silently skips a migration dated before the newest applied one. Fleet stops with an error instead, and a
+  test checks the order. Another test fails when the schema has changes without a migration.
+- Foreign keys are off while migrations run, because rebuilding a table would delete the rows that refer to it. They
+  are checked afterwards, and at every start. Fleet does not start when a row refers to nothing.

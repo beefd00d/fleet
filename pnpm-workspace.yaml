@@ -1,0 +1,10 @@
+allowBuilds:
+  esbuild: false
+permissions:
+  '@tanstack/react-router':
+    skills: false
+  '@tanstack/react-start':
+    skills: false
+# antd needs 2.1.x. A second version has its own style context, so the settings of StyleProvider would not reach antd.
+overrides:
+  '@ant-design/cssinjs': 2.1.2

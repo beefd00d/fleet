@@ -1,0 +1,93 @@
+import { join } from 'node:path';
+import { z } from 'zod';
+
+const defaultWebPort = 8080;
+const localAddress = '127.0.0.1';
+
+/** Stands for the router of the container's network, which is where requests to a published port come from. */
+export const gatewayKeyword = 'gateway';
+
+// Tailscale reports this instead of a person for a device with a tag.
+const taggedDevicesLogin = 'tagged-devices';
+
+const loginSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[^\s,]+$/, 'Must be one login, such as alex@example.dev')
+  .refine((login) => login !== taggedDevicesLogin, 'Devices with a tag have no user and can never sign in');
+
+const commaSeparated = <Item extends z.ZodType<string, string>>(item: Item) =>
+  z
+    .string()
+    .transform((value) =>
+      value
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean),
+    )
+    .pipe(z.array(item).min(1));
+
+const sharedSettings = {
+  // Anything else than the two named modes counts as production, so that a missing value is the strict one.
+  NODE_ENV: z.enum(['production', 'development', 'test']).default('production'),
+  FLEET_DATA_DIRECTORY: z.string().min(1).default('.data'),
+  FLEET_MIGRATIONS_DIRECTORY: z.string().min(1).default('drizzle'),
+};
+
+export const workerSettingsSchema = z.object(sharedSettings);
+
+export const webSettingsSchema = z
+  .object({
+    ...sharedSettings,
+    FLEET_HOST: z.union([z.ipv4(), z.ipv6()]).default(localAddress),
+    FLEET_PORT: z.coerce.number().int().min(1).max(65535).default(defaultWebPort),
+    FLEET_OWNER_LOGINS: commaSeparated(loginSchema),
+    FLEET_TRUSTED_PROXIES: commaSeparated(z.union([z.ipv4(), z.ipv6(), z.literal(gatewayKeyword)])).default([
+      localAddress,
+      '::1',
+    ]),
+    FLEET_DEVELOPMENT_LOGIN: loginSchema.optional(),
+  })
+  .superRefine((settings, context) => {
+    if (settings.FLEET_DEVELOPMENT_LOGIN && settings.NODE_ENV === 'production') {
+      context.addIssue({
+        code: 'custom',
+        path: ['FLEET_DEVELOPMENT_LOGIN'],
+        message: 'Signs in everyone, so it is refused unless NODE_ENV is development or test',
+      });
+    }
+  });
+
+export type WorkerSettings = z.infer<typeof workerSettingsSchema>;
+export type WebSettings = z.infer<typeof webSettingsSchema>;
+
+type Environment = Record<string, string | undefined>;
+
+export const parseWorkerSettings = (environment: Environment): WorkerSettings =>
+  parseSettings(workerSettingsSchema, environment);
+
+export const parseWebSettings = (environment: Environment): WebSettings =>
+  parseSettings(webSettingsSchema, environment);
+
+function parseSettings<Schema extends z.ZodType>(schema: Schema, environment: Environment): z.infer<Schema> {
+  // An empty value in a Compose or .env file means that it is not set.
+  const present = Object.fromEntries(Object.entries(environment).filter(([, value]) => value !== ''));
+  const result = schema.safeParse(present);
+  if (!result.success) {
+    // The message names the setting and never repeats its value, because it may be a secret.
+    const problems = result.error.issues.map((issue) => `${issue.path[0]?.toString()}: ${issue.message}`);
+    throw new Error(`Settings are missing or wrong. ${problems.join('. ')}`);
+  }
+  return result.data;
+}
+
+let webSettings: WebSettings | undefined;
+
+/** The settings of the running web process. */
+export function getWebSettings(): WebSettings {
+  return (webSettings ??= parseWebSettings(process.env));
+}
+
+export const databaseFileIn = (dataDirectory: string) => join(dataDirectory, 'fleet.sqlite');
+export const backupDirectoryIn = (dataDirectory: string) => join(dataDirectory, 'backups');

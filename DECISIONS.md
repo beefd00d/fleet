@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.13.0 |
+| Version | 0.14.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 18:13 CST |
+| Last modified | 2026-12-29 18:40 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -62,3 +62,19 @@ Choices made where the spec left room, with the reason. Newest last.
 | 50 | Owner decided: the Tailscale policy keeps letting the central machine log in to servers as root. Access to the central machine is assumed to compromise every server | Fleet's jobs need root on the servers. Whoever is root on the central machine could take Fleet's access anyway. Containers on Docker networks stay blocked from port 22 on the tailnet (46) |
 | 51 | Owner decided: a first login user that is neither root nor the admin user is not turned off by the setup. The installer explains it at the end and prints the command, and the web app will offer a button that does it | Removing another account's access without being asked could lock the owner out |
 | 52 | Owner decided: Phase 1 starts while the last tests of Phase 0 still run. Findings from those tests are merged as they arrive | The remaining Phase 0 work is in `bootstrap/` and does not overlap with the web app. Waiting would stall the build |
+| 53 | The web app is one package at the root, without a workspace. `src/` is divided by where code may run: `server`, `web` and `worker` never in the browser, everything else also there. Inside, one folder per subject | The two processes share most of their code and are released together. One rule per folder can be checked by the build |
+| 54 | No Nitro. `src/web/main.ts` serves TanStack Start's output with `srvx`, which Start itself uses | Nitro 3 has no stable release. Fleet also needs the address of the socket for the sign-in, and control over what happens before the first request |
+| 55 | TypeScript 6.0 instead of 7 | `typescript-eslint` supports nothing newer than 6.0 |
+| 56 | Everything except `better-sqlite3` is bundled and listed in `devDependencies` | The images then hold one package instead of several hundred |
+| 57 | `@ant-design/cssinjs` is forced to the version antd uses. In Vite, `@ant-design/icons` points to its ES modules | A second copy of the first does not see Fleet's style settings. The second loses its exports in `pnpm dev` |
+| 58 | Rules across rows are triggers that `web` installs at every start, not part of a migration | Drizzle rebuilds a table to change it, and SQLite then drops its triggers silently |
+| 59 | Price is stored in cents as `price_cents`. The spec calls it `price_amount` | Sums of decimals are inexact |
+| 60 | Tables that section 4 of the spec does not list: `reserved_label`, `setting`, `guide_progress`, `monitor_result_hour`. Extra columns: the role hints with numbers, `monitor.address_family`, `dns_change.domain_id`, `disk_health.checked_on` | Other sections need them: reserved labels, Settings, guides that remember their steps, results kept by hour for a year, the hints in section 5 |
+| 61 | An identifier is blocked for ever once its machine existed. Deleting a machine that still waits for its address gives it back | The spec forbids using one again. A cancelled order never carried it |
+| 62 | Fleet trusts the login header only on connections from `FLEET_TRUSTED_PROXIES`. In a container that is the network's gateway | Closes the forged login from another container on Fleet's network. Programs on the machine itself can still do it, see `docs/security.md` |
+| 63 | `/healthz` and the browser files need no sign-in | The container's own check has no login. The files are the same for everyone, and the health answer says only whether Fleet works |
+| 64 | The check for requests from other sites covers every change and every server function | Tailscale signs in whatever the owner's browser sends |
+| 65 | Light or dark comes from a cookie, with one extra load when it is wrong | The server must know it to send finished styles. Without the cookie the page would flash |
+| 66 | The worker runs one job at a time, a machine never has two running jobs, and a job that was running when the worker stopped is marked as failed | Two would share the automatic undo (27). Repeating a job that stopped halfway is not safe without knowing what it does |
+| 67 | Debian packages in the worker image come from `snapshot.debian.org` at a fixed moment. Ansible comes from `bootstrap/requirements.txt` | Debian deletes old versions, so a pinned package version stops building. One list of Ansible versions cannot drift apart |
+| 68 | The folder `bootstrap/` is not in the worker image yet | No job runs Ansible yet |

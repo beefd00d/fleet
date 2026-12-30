@@ -1,0 +1,33 @@
+import tailwindcss from '@tailwindcss/vite';
+import { tanstackStart } from '@tanstack/react-start/plugin/vite';
+import react from '@vitejs/plugin-react';
+import { defineConfig } from 'vite';
+
+// Installed in the images. Everything else is bundled, so `package.json` lists it as a development dependency.
+const installedPackages = ['better-sqlite3'];
+
+export default defineConfig({
+  plugins: [
+    tailwindcss(),
+    tanstackStart({
+      importProtection: {
+        // Also stops `pnpm dev`, where the default only warns.
+        behavior: 'error',
+        client: { files: ['**/src/server/**', '**/src/web/**', '**/src/worker/**'] },
+      },
+    }),
+    react(),
+  ],
+  resolve: {
+    // For Node this package offers a wrapper around CommonJS that loses its named exports when Vite prepares it.
+    alias: [{ find: /^@ant-design\/icons$/, replacement: '@ant-design/icons/es' }],
+  },
+  environments: {
+    ssr: {
+      // Also in `pnpm dev`. Left to Node, some packages around Ant Design load as CommonJS and others as ES modules,
+      // and pages then fail to render on the server.
+      resolve: { external: installedPackages, noExternal: true },
+      optimizeDeps: { noDiscovery: false },
+    },
+  },
+});

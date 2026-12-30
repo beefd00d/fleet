@@ -1,0 +1,8 @@
+bootstrap/
+dist/
+drizzle/
+playwright-report/
+test-results/
+src/routeTree.gen.ts
+pnpm-lock.yaml
+*.md
