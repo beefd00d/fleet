@@ -569,10 +569,10 @@ and shared with lockdown, and with the roles `proxmox_ssh` and `proxmox_firewall
 |---|---|---|
 | `arm [minutes]` | Saves the state, checks the copy, and starts the wait. Default: `fleet_rollback_minutes`, kept in `/etc/default/fleet-rollback` | 0, or 1 if nothing could be armed, such as without enough free space. Change nothing then |
 | `extend [minutes]` | Starts the wait of an armed undo again | 0, or 3 if nothing is armed |
-| `confirm` | Cancels the undo and deletes the saved state | 0, or **3 if nothing was armed**: the change may be undone already, so treat it as a failure |
+| `confirm` | Cancels the undo and deletes the saved state | 0, or **3 if nothing was armed, or the undo has begun and is not finished**: the change may be undone already, so treat it as a failure |
 | `confirm lockdown` | The same, and marks the machine as locked down | The same |
 | `run [directory]` | Restores now. Without a directory, from the armed state | 0, 3 if there is no saved state, 1 if a step failed, **4 if the saved state is damaged and SSH was opened instead** |
-| `open` | Opens SSH on the ports in `/etc/default/fleet-rollback` and puts nothing back | 0, or 1 |
+| `open` | Opens SSH on the ports in `/etc/default/fleet-rollback` and puts nothing back | 4, or 1 when SSH is open only until the next restart |
 | `status` | JSON: `armed`, `saved_at`, `seconds_left`, `last_run` | 0 |
 | `due`, `keep <directory>`, `prepare` | For the timer, the lockdown role and the firewall role | |
 
@@ -601,9 +601,11 @@ and shared with lockdown, and with the roles `proxmox_ssh` and `proxmox_firewall
   `fleet-undo` and exist only in memory. They are removed when everything is back. The exception is a state that was saved on a machine that was locked down already: then
   nothing opens.
 - **It is tried until it has succeeded.** After a failure the state stays armed, and the tries come after 15, 30, 60, 120 and 240 seconds and then every 5 minutes. A restart tries again at once.
-- **The saved state is checked before anything is touched,** against `manifest`. When it is damaged, nothing is deleted or put back. The undo opens SSH on 22 and `fleet_ssh_port`,
-  leaves everything else as it is, moves the state to `/var/lib/fleet/rollback/damaged`, and says `"saved_state": "damaged"` in `last_run`. That opens SSH also on a machine
+- **The saved state is checked before anything is touched,** against `manifest`. When it is damaged, nothing is deleted or put back. The undo opens SSH on those of 22 and `fleet_ssh_port` on which it listens,
+  leaves everything else as it is, removes the mark of the lockdown, because the next run of the roles would close SSH again, moves the state to `/var/lib/fleet/rollback/damaged`, and says `"saved_state": "damaged"` in `last_run`. That opens SSH also on a machine
   that was closed before: it is the only way in that is left to offer.
+- **Turning the timer on or off is the one step that arms or confirms.** Files that a power failure leaves behind before or after it mean nothing, and the timer alone opens nothing.
+- An undo that has begun can no longer be confirmed: the rules in memory could be the only way in.
 - A machine that an older version has armed or locked down has a saved state without a manifest. It is restored as before.
 
 **What it restores**
@@ -625,7 +627,8 @@ and shared with lockdown, and with the roles `proxmox_ssh` and `proxmox_firewall
 | Path | Content |
 |---|---|
 | `saved/complete` | Time of saving, UTC. Written last. Without it the state is not valid and nothing is armed |
-| `saved/manifest` | Size and checksum of every file of the state |
+| `saved/manifest` | Type, mode, owner, link target and checksum of everything in the state |
+| `saved/paths` | The files and folders that the state covers |
 | `deadline` | When the undo is due, on both clocks, and which start of the machine that was |
 | `begun` | A link to the state that is being restored. While it exists, the undo is armed and tried again |
 | `saved/files/<original path>` | Copies of `/etc/ufw`, `/etc/default/ufw`, `/etc/ssh/sshd_config`, `/etc/ssh/sshd_config.d`, and `/etc/systemd/system/ssh.service.d` and `ssh.socket.d`. Also the lockdown mark, `/etc/ansible/facts.d/fleet_lockdown.fact`. On a Proxmox node its two firewall files and `pve-firewall.service.d` instead of UFW's. One that did not exist is missing here, and is removed again on undo |
@@ -1136,15 +1139,15 @@ normal run keeps public SSH closed, and a `fleet_locked_down: false` in a settin
 
 - The mark is written by the undo tool, not by a separate step, so there is no moment in which the lockdown is
   confirmed but not marked. If the tool is stopped halfway, the undo is still armed and removes the mark.
-- The mark is part of the saved state. Every undo, and `fleet-restore-ssh`, puts it back as it was.
+- The mark is part of the saved state. Every undo, and `fleet-restore-ssh`, puts it back as it was. When the saved state is damaged, they remove it.
 - It is not written before the login from outside. A normal run in that time would see the mark, find the undo armed,
   and confirm the lockdown by itself.
 
 ### fleet-restore-ssh
 
 Restores the firewall and SSH settings from **before the first lockdown**, kept in `/var/lib/fleet/before-lockdown/`.
-It needs no free space, works without the tailnet, and is tried again by the timer when it could not finish. When the copy is missing or damaged, it opens SSH on 22 and
-`fleet_ssh_port`, changes nothing else, and says so.
+It needs no free space, works without the tailnet, and is tried again by the timer when it could not finish. When the copy is missing or damaged, it opens SSH on those of 22 and
+`fleet_ssh_port` on which it listens, removes the mark, changes nothing else, and says so.
 A later lockdown run replaces the copy only if the machine was open at that time. Otherwise the copy would hold a closed
 state. UFW rules that were added after the lockdown are lost, and a normal run adds Fleet's again.
 

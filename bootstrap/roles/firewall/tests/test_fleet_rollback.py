@@ -231,6 +231,51 @@ class Undo(unittest.TestCase):
         self.assertIn("code 0\nundone: 22 5822", output)
 
 
+    # --- Not in the usual order
+
+    def test_confirmation_is_refused_while_the_undo_is_not_finished(self):
+        self.expect(
+            "arm\nclose_ssh\ntouch /run/fake/broken-ufw\nfire\nshow_ssh meanwhile\n$undo confirm\necho code $?\nshow_ssh after\nshow_armed",
+            "meanwhile: 22 5822", "code 3", "after: 22 5822", '"armed":true',
+        )
+
+    def test_timer_alone_opens_nothing(self):
+        self.expect(
+            "arm\nclose_ssh\n$undo confirm lockdown\nsystemctl enable fleet-rollback.timer\nsystemctl start fleet-rollback.timer\nrestart 60\nask\n"
+            "show_ssh after\nshow_armed\nsystemctl is-active fleet-rollback.timer",
+            "after: none", '"armed":false', "inactive",
+        )
+
+    def test_power_failure_while_arming_leaves_nothing_that_counts(self):
+        self.expect(
+            "arm\nclose_ssh\n$undo confirm lockdown\nmkdir -p /var/lib/fleet/rollback/saved\ntouch /var/lib/fleet/rollback/saved/{complete,manifest}\n"
+            "echo old > /var/lib/fleet/rollback/deadline\nshow_armed\n$undo arm 5\necho code $?\nshow_ssh after\nshow_left after",
+            '"armed":false', "code 0", "after: none", '"seconds_left":300',
+        )
+
+    def test_power_failure_between_confirming_and_cleaning_up_changes_nothing(self):
+        self.expect(
+            "arm\nclose_ssh\nsystemctl disable --now fleet-rollback.timer\nshow_armed\nrestart 60\nshow_ssh after\n$undo arm 5\nfire\nshow_ssh undone",
+            '"armed":false', "after: none", "undone: none",
+        )
+
+    def test_undo_that_has_begun_gets_its_timer_back(self):
+        self.expect(
+            "arm\nclose_ssh\ntouch /run/fake/broken-ufw\nfire\nsystemctl disable --now fleet-rollback.timer\n$undo arm 5\necho code $?\n"
+            "systemctl is-active fleet-rollback.timer\nshow_ssh meanwhile",
+            "code 1", "active", "meanwhile: 22 5822",
+        )
+
+    def test_opening_takes_the_mark_of_the_lockdown_away(self):
+        self.expect(
+            "arm\nclose_ssh\n$undo confirm lockdown\nrm -r $kept\nfleet-restore-ssh\necho code $?\nshow_ssh after\nls /etc/ansible/facts.d | wc -l",
+            "code 0", "after: 5822", "0",
+        )
+
+    def test_good_state_is_used_when_another_copy_is_damaged(self):
+        output = self.expect_same_files("arm\nclose_ssh\necho x >> $own/files/etc/ufw/user.rules\n$undo run $own\necho code $?\nshow_armed")
+        self.assertIn('code 0\n"armed":false', output)
+
     # --- A Proxmox node
 
     def test_proxmox_node_is_put_back(self):

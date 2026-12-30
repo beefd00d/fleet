@@ -52,7 +52,7 @@ cat > /usr/local/sbin/iptables <<'FAKE'
 #!/bin/bash
 echo "${0##*/} $*" >> /run/fake/log
 table=filter
-[ "$1" != -w ] || shift
+[ "$1" != -w ] || shift 2
 if [ "$1" = -t ]; then table=$2; shift 2; fi
 action=$1 rules=/run/fake/iptables/${0##*/}-$table-$2
 shift 2

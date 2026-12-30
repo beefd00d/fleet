@@ -890,7 +890,7 @@ lockdown_unconfirmed() {
   run_started=false
   say ""
   say "This workstation could not log in over Tailscale ($tailnet_address), so nothing was confirmed."
-  say "The machine undoes the change by itself within $undo_minutes minutes after it was made or after its restart, and at the latest $LONGEST_UNDO_MINUTES minutes after it was made. Then log in as before:"
+  say "The machine undoes the change by itself within $undo_minutes minutes after it was made or after its restart. If it does not come back from the restart, that is at the latest $LONGEST_UNDO_MINUTES minutes after it was made, or as soon as it starts. Then log in as before:"
   say "  ssh -p $fleet_ssh_port $admin_user@$target_host"
   if is_port_open "$target_host" "$fleet_ssh_port"; then say "It answers there again now."; fi
   die "lockdown is not confirmed"

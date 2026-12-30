@@ -47,6 +47,8 @@ readonly COPIES=6
 readonly UFW_KILOBYTES=1024
 
 readonly OPENING=fleet-undo
+# How long iptables waits for another program that changes the rules.
+readonly LOCK_SECONDS=20
 readonly DEFAULT_SSH_PORTS=22,5822
 
 readonly PROXMOX_FOLDER=/etc/pve
@@ -208,7 +210,7 @@ save_state() {
   is_proxmox || [ -f /etc/ufw/ufw.conf ] || fail "UFW is not installed, so there is nothing to go back to"
   require_space
   rm -rf "$partial" "$SAVED"
-  if ! { write_state "$partial" && mv "$partial" "$SAVED" && make_spares "$SAVED" && reserve_last_run && sync; }; then
+  if ! { write_state "$partial" && sync && mv "$partial" "$SAVED" && make_spares "$SAVED" && reserve_last_run && sync; }; then
     rm -rf "$partial"
     remove_saved_state
     fail "could not save the firewall and SSH settings, so nothing is armed. Change nothing. Is the disk full?"
@@ -245,9 +247,8 @@ prepare() {
   fi
   require_space
   if [ ! -e "$KEPT/manifest" ]; then
-    { printf '%s\n' "${PATHS[@]}" > "$KEPT/paths.partial" && mv "$KEPT/paths.partial" "$KEPT/paths" &&
-      describe_state "$KEPT" > "$STATE/manifest.partial" && mv "$STATE/manifest.partial" "$KEPT/manifest"; } ||
-      { rm -f "$KEPT/paths" "$KEPT/paths.partial" "$STATE/manifest.partial"; fail "could not prepare $KEPT. Is the disk full?"; }
+    { describe_state "$KEPT" > "$STATE/manifest.partial" && sync && mv "$STATE/manifest.partial" "$KEPT/manifest"; } ||
+      { rm -f "$STATE/manifest.partial"; fail "could not prepare $KEPT. Is the disk full?"; }
   fi
   if ! { make_spares "$KEPT" && sync; }; then fail "could not prepare $KEPT. Is the disk full?"; fi
   echo "Prepared $KEPT"
@@ -255,8 +256,12 @@ prepare() {
 
 # --- Timer
 
-# Armed also counts when the saved state is gone but the timer is not, because then the changes were not confirmed.
-is_armed() { [ -e "$SAVED/complete" ] || [ -L "$BEGUN" ] || systemctl is-enabled --quiet "$TIMER" 2>/dev/null; }
+# Turning the timer on or off is the one step that arms or confirms, so a power failure on the way to it leaves files that
+# mean nothing. The deadline counts without the saved state, because then there are changes that nobody has confirmed.
+is_armed() {
+  [ -L "$BEGUN" ] && return
+  systemctl is-enabled --quiet "$TIMER" 2>/dev/null && { [ -e "$SAVED/complete" ] || [ -e "$DEADLINE" ]; }
+}
 
 default_minutes() {
   local minutes
@@ -305,6 +310,8 @@ UNIT
 }
 
 start_timer() { systemctl daemon-reload && systemctl enable --quiet --now "$TIMER" && systemctl is-active --quiet "$TIMER"; }
+# Also when it cannot be turned on for the next start of the machine, such as on a full disk.
+turn_on_timer() { start_timer || systemctl start "$TIMER" || warn "could not turn on the timer"; }
 stop_timer() { systemctl disable --quiet --now "$TIMER" 2>/dev/null; }
 
 # --- Deadline
@@ -326,7 +333,7 @@ write_deadline() {
 # readings counts, so the undo can come early but never late. Without a deadline that can be read, it is due.
 seconds_left() {
   local wall boot running seconds left other
-  read -r wall boot running seconds < "$DEADLINE" 2>/dev/null || { echo 0; return; }
+  read -r wall boot running seconds 2>/dev/null < "$DEADLINE" || { echo 0; return; }
   [[ $wall =~ ^[0-9]+$ && $running =~ ^[0-9]+$ && $seconds =~ ^[0-9]+$ ]] || { echo 0; return; }
   left=$((wall - $(wall_seconds)))
   if [ "$boot" = "$(boot_id)" ]; then
@@ -343,7 +350,7 @@ due() {
   local count next
   if [ -L "$BEGUN" ]; then
     # A restart of the machine removes the file, and then the next try is now.
-    if read -r count next < "$TRIES" 2>/dev/null && [ "$(running_seconds)" -lt "$next" ]; then return; fi
+    if read -r count next 2>/dev/null < "$TRIES" && [ "$(running_seconds)" -lt "$next" ]; then return; fi
     run
   elif is_armed; then
     [ "$(seconds_left)" -gt "$EARLY_SECONDS" ] || run
@@ -355,7 +362,7 @@ due() {
 # The pauses between the tries grow from the 15 seconds of the timer to 5 minutes.
 note_failed_try() {
   local count=0 pause
-  read -r count _ < "$TRIES" 2>/dev/null
+  read -r count _ 2>/dev/null < "$TRIES"
   pause=$((LOOK_SECONDS << count))
   if [ "$pause" -ge "$LONGEST_PAUSE_SECONDS" ]; then pause=$LONGEST_PAUSE_SECONDS; else count=$((count + 1)); fi
   echo "$count $(($(running_seconds) + pause - 1))" > "$TRIES"
@@ -365,8 +372,10 @@ forget_armed_state() {
   # A power failure drops what is not on disk yet. Before: the settings, which nothing would undo or restore any more.
   # After: the removal, or the undo would be armed again at the next start.
   sync
+  rm -f "$BEGUN"
   stop_timer
-  rm -f "$BEGUN" "$TRIES" "$DEADLINE"
+  sync
+  rm -f "$TRIES" "$DEADLINE"
   remove_saved_state
   sync
 }
@@ -375,7 +384,10 @@ arm() {
   local minutes=${1:-} was_armed=false
   [ -n "$minutes" ] || minutes=$(default_minutes)
   [[ $minutes =~ ^[1-9][0-9]{0,3}$ ]] || fail "minutes must be a whole number from 1 to 9999"
-  [ ! -L "$BEGUN" ] || fail "an undo has begun and is not finished. It goes on by itself. Is the disk full? Nothing was changed"
+  if [ -L "$BEGUN" ]; then
+    turn_on_timer
+    fail "an undo has begun and is not finished. It goes on by itself. Is the disk full? Nothing was changed"
+  fi
   if is_armed; then
     if ! is_usable "$SAVED"; then
       warn "the saved state is damaged, so later changes could not be undone"
@@ -423,11 +435,12 @@ confirm() {
     warn "nothing is armed. The changes may already be undone: see fleet-rollback status"
     exit "$EXIT_NOT_ARMED"
   fi
+  # The rules in memory that let SSH in meanwhile would go away, and could be the only way in.
+  if [ -L "$BEGUN" ]; then
+    warn "too late: the undo has begun and is not finished"
+    exit "$EXIT_NOT_ARMED"
+  fi
   if [ "$change" = lockdown ]; then
-    if [ -L "$BEGUN" ]; then
-      warn "too late: the undo has begun and is not finished"
-      exit "$EXIT_NOT_ARMED"
-    fi
     # Before the undo is cancelled: if this stops in between, the undo removes the mark again.
     mark_locked_down || fail "could not write $LOCKDOWN_FACT, so nothing is confirmed"
   fi
@@ -451,11 +464,11 @@ firewall_programs() {
 }
 
 change_opening() {
-  local program=$1 action=$2 ports
+  local program=$1 action=$2 ports is_done=true
   ports=$(ssh_ports)
   # The guard of a reload that was cut off drops new connections in this table already.
-  "$program" -w -t mangle "$action" PREROUTING -p tcp -m multiport --dports "$ports" -m comment --comment "$OPENING" -j ACCEPT &&
-    "$program" -w "$action" INPUT -p tcp -m multiport --dports "$ports" -m comment --comment "$OPENING" -j ACCEPT
+  "$program" -w "$LOCK_SECONDS" -t mangle "$action" PREROUTING -p tcp -m multiport --dports "$ports" -m comment --comment "$OPENING" -j ACCEPT || is_done=false
+  "$program" -w "$LOCK_SECONDS" "$action" INPUT -p tcp -m multiport --dports "$ports" -m comment --comment "$OPENING" -j ACCEPT && [ "$is_done" = true ]
 }
 
 close_opening() {
@@ -464,9 +477,9 @@ close_opening() {
     for table in mangle filter; do
       if [ "$table" = mangle ]; then chain=PREROUTING; else chain=INPUT; fi
       # By number, because the ports in the settings can be other ones by now.
-      while number=$("$program" -w -t "$table" -S "$chain" 2>/dev/null |
+      while number=$("$program" -w "$LOCK_SECONDS" -t "$table" -S "$chain" 2>/dev/null |
         awk -v mark="--comment $OPENING " '/^-A/ {count++; if (index($0, mark)) last = count} END {if (!last) exit 1; print last}') &&
-        "$program" -w -t "$table" -D "$chain" "$number"; do :; done
+        "$program" -w "$LOCK_SECONDS" -t "$table" -D "$chain" "$number"; do :; done
     done
   done
 }
@@ -677,20 +690,24 @@ restore() {
 begin() {
   ln -sfn "$1" "$BEGUN" || warn "could not write $BEGUN"
   # A machine from before these units stayed does not have them yet.
-  if ! { { install_units || install_units "$MEMORY_UNIT_FOLDER"; } && start_timer; }; then warn "could not turn on the timer"; fi
+  install_units || install_units "$MEMORY_UNIT_FOLDER" || warn "could not write the timer"
+  turn_on_timer
 }
 
 # open_instead <state that cannot be used>: nothing is deleted, because nobody knows what was there before.
 open_instead() {
-  local from=$1
+  local from=$1 stays_open=false
   warn "the saved state in $from is missing or damaged, so nothing is put back. Opening SSH on ports $(ssh_ports) instead"
   open_ssh
-  if [ "$failures" -gt 0 ] || ! keep_ssh_open; then
+  ! keep_ssh_open || stays_open=true
+  if [ "$failures" -gt 0 ] || [ "$stays_open" = false ]; then
     write_last_run "$from" incomplete damaged "open until the next restart"
     note_failed_try
     fail "SSH is open until the next restart of the machine. This is tried again by itself until SSH stays open. Is the disk full?"
   fi
   write_last_run "$from" incomplete damaged "open"
+  # With the mark, the next run of the roles would close SSH again, although nobody has proven another way in.
+  rm -f "$LOCKDOWN_FACT"
   if [ "$from" = "$SAVED" ] && [ -e "$SAVED" ]; then
     rm -rf "$STATE/damaged"
     mv "$SAVED" "$STATE/damaged"
@@ -713,6 +730,12 @@ run() {
   else
     warn "no saved state in $SAVED"
     exit "$EXIT_NOT_ARMED"
+  fi
+  # Not for fleet-restore-ssh when that state is closed too.
+  if [ "$from" != "$SAVED" ] && ! is_usable "$from" && is_armed && is_usable "$SAVED" &&
+    { [ "$from" != "$KEPT" ] || ! is_locked_down_in "$SAVED"; }; then
+    warn "the saved state in $from is missing or damaged. Using the one of the undo that is armed"
+    from=$SAVED
   fi
   begin "$from"
   is_usable "$from" || open_instead "$from"
