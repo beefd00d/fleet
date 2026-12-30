@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.17.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:09 CST |
+| Last modified | 2026-12-30 03:14 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -377,15 +377,16 @@ identifier. Empty fields are shown as `-` or `Unknown`, because without a place 
 | Keys | Enter saves and Escape cancels. An open list takes them first: Enter picks the highlighted entry, and Escape closes the list. In a long text Enter starts a new line and Ctrl+Enter saves. Then the pencil has the focus again |
 | A value that is refused | The message of the schema, or of the server, is at the field. What was typed stays |
 | Confirmed first | `kind`, `priceCents`, `termMonths` and `renewalDate` (`confirmedFields`), and every change that also changes a second field. Today that is `trafficUnmetered`, which empties the allowance |
-| Changed elsewhere | The server refuses. The field shows the value that is there now, keeps what was typed, and a second save replaces it. When the page was refreshed in the meantime and this field is still the same, it is no conflict |
+| Changed elsewhere | The server refuses. The field shows the value that is there now, keeps what was typed, and a second save replaces it. When only another field was changed, it says that. When the page was refreshed in the meantime and this field is still the same, it is no conflict |
 | Several at once | Each field is on its own. Saving one leaves what was typed in the others |
 
-- **The number inputs have no limits of their own.** Ant Design would change 40 to 31 without a word. The schema refuses it with a sentence.
-- **Lists open above the input.** Below, they cover the buttons to save and cancel.
-- The label moves above the input with a rule in `styles.css`, and the table of the details has a width, so that the columns stay
-  where they are when a field opens.
-- **Typed text is lost when the number of columns changes,** as when a phone is turned: `ProDescriptions` then puts
-  the fields into other rows. Notes are outside of it and stay.
+- **Numbers are typed into a text input,** `NumberInput` in `DetailInput.tsx`. Ant Design's `InputNumber` changes 40 to 31, reads `2,5` as
+  25 and drops `5th`, all without a word. A text that is no number becomes NaN, which the schema refuses with a sentence.
+- **Lists open above the input.** Below, they cover the buttons to save and cancel. One with several choices closes after each, because
+  Enter would otherwise take its first entry.
+- **An item of `Details` never moves to another row of the table,** because React would then drop a field that is being edited. So
+  `ProDescriptions` gets one column, `styles.css` puts the rows beside each other, and items that can appear later come after the fields.
+- While a field is edited, a rule in `styles.css` puts its label above it.
 
 ### The dashboard
 
@@ -414,8 +415,8 @@ picture. This keeps both the same:
 - Ant Design adds its four elements with variables a second time when the scripts start, because the server and the browser
   number them differently. Their text is the same, so nothing changes. An element that is **removed** is a sign of a
   difference.
-- On a phone the server cannot be right about everything: the menu button, the columns of the details of a machine and the
-  tabs that do not fit still change once.
+- On a phone the server cannot be right about everything: the menu button and the tabs that do not
+  fit still change once.
 
 ## How to add
 

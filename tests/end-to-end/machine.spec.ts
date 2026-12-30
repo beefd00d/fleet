@@ -132,7 +132,24 @@ test('edits a choice, a switch and lists', async ({ page, startOwnFleet }) => {
   await tags.getByRole('button', { name: 'Save' }).click();
   await expect(tags).toBeHidden();
   await expect(detail(page, 'Tags').locator('.ant-tag')).toHaveText(['family', 'photos']);
+  // Enter adds what was typed, also with the list closed. The next one saves.
   await edit(page, 'Tags');
+  await page.keyboard.type('archive');
+  await expect(tags.getByRole('combobox')).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Enter');
+  await expect(tags.getByRole('combobox')).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.type('old');
+  await page.keyboard.press('Escape');
+  await expect(tags.getByRole('combobox')).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Enter');
+  await expect(tags.getByTitle('old', { exact: true })).toBeVisible();
+  await expect(tags.getByRole('combobox')).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Enter');
+  await expect(tags).toBeHidden();
+  await expect(detail(page, 'Tags').locator('.ant-tag')).toHaveText(['archive', 'family', 'old', 'photos']);
+  await edit(page, 'Tags');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
   await page.keyboard.press('Backspace');
   await page.keyboard.press('Backspace');
   await tags.getByRole('button', { name: 'Save' }).click();
@@ -198,6 +215,10 @@ test('confirms a change of the costs, and one that changes a second field', asyn
   await resetDay.getByLabel('Traffic starts again on day').fill('40');
   await page.keyboard.press('Enter');
   await expect(resetDay.getByRole('alert')).toHaveText('Enter a day from 1 to 31');
+  await resetDay.getByLabel('Traffic starts again on day').fill('5th');
+  await page.keyboard.press('Enter');
+  await expect(resetDay.getByRole('alert')).toHaveText('Enter a day from 1 to 31');
+  await expect(resetDay.getByLabel('Traffic starts again on day')).toHaveValue('5th');
   await page.keyboard.press('Escape');
 
   const allowance = await edit(page, 'Traffic allowance');
@@ -238,6 +259,43 @@ test('empties fields', async ({ page, startOwnFleet }) => {
   await expect(detail(page, 'Term')).toContainText('Unknown');
 });
 
+test('keeps each open field on its own', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet({ prepare: addManyMachines });
+  await openPage(page, address);
+  await openMachine(page, 'machine-01');
+  const purpose = await edit(page, 'Purpose');
+  await purpose.getByLabel('Purpose').fill('Photo library');
+  const notes = await edit(page, 'Notes');
+  await notes.getByLabel('Notes').fill('Half a sen');
+  const viewport = page.viewportSize();
+  if (!viewport) throw new Error('This browser has no fixed size');
+  // As when a phone is turned.
+  await page.setViewportSize({ width: viewport.height, height: viewport.width });
+  await expect(purpose.getByLabel('Purpose')).toHaveValue('Photo library');
+  await page.setViewportSize(viewport);
+  await expect(purpose.getByLabel('Purpose')).toHaveValue('Photo library');
+
+  // The answer comes when the owner is already in the other field.
+  let answer = () => {};
+  const mayAnswer = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/_serverFn/**', async (route) => {
+    if (route.request().method() === 'POST') await mayAnswer;
+    await route.continue();
+  });
+  await purpose.getByRole('button', { name: 'Save' }).click();
+  await notes.getByLabel('Notes').focus();
+  await page.keyboard.press('End');
+  answer();
+  await expect(purpose).toBeHidden();
+  await expect(notes.getByLabel('Notes')).toBeFocused();
+  await page.keyboard.type('tence');
+  await expect(notes.getByLabel('Notes')).toHaveValue('Half a sentence');
+  // The change of the purpose was the owner's own, so it is no conflict.
+  await notes.getByRole('button', { name: 'Save' }).click();
+  await expect(notes).toBeHidden();
+  await expect(page.getByRole('region', { name: 'Notes' })).toContainText('Half a sentence');
+});
+
 test('notices a change from elsewhere', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({ prepare: addManyMachines });
   await openPage(page, address);
@@ -263,6 +321,19 @@ test('notices a change from elsewhere', async ({ page, startOwnFleet }) => {
   await purpose.getByRole('button', { name: 'Save' }).click();
   await expect(purpose).toBeHidden();
   await expect(detail(page, 'Purpose')).toContainText('Mine');
+
+  // Another field was changed, and this page does not know it yet.
+  await other.reload({ waitUntil: 'networkidle' });
+  const alwaysOn = await edit(other, 'Always on');
+  await edit(page, 'Purpose');
+  await purpose.getByLabel('Purpose').fill('Still mine');
+  await alwaysOn.getByRole('switch').click();
+  await alwaysOn.getByRole('button', { name: 'Save' }).click();
+  await expect(alwaysOn).toBeHidden();
+  await purpose.getByRole('button', { name: 'Save' }).click();
+  await expect(purpose.getByRole('alert')).toContainText('The change was in another field');
+  await purpose.getByRole('button', { name: 'Save' }).click();
+  await expect(purpose).toBeHidden();
 
   // Another field that the refreshed page already shows is no conflict, and what was typed stays.
   await edit(page, 'Purpose');

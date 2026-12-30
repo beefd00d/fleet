@@ -37,20 +37,23 @@ const optionalText = (length: number) =>
   z
     .string()
     .trim()
-    .max(length)
+    .max(length, `Use at most ${length} characters`)
     .nullable()
     .transform((text) => text || null);
 
 const wholeNumber = (smallest: number, largest: number, message: string) =>
-  z.number().int(message).min(smallest, message).max(largest, message).nullable();
-const positiveNumber = z.number().positive('Enter a number above 0').nullable();
+  z.number(message).int(message).min(smallest, message).max(largest, message).nullable();
+const positiveNumberText = 'Enter a number above 0';
+const positiveNumber = z.number(positiveNumberText).positive(positiveNumberText).nullable();
 
 /** The fields that the owner enters. Detected ones are not here, because they are read-only. */
 const machineDetailFields = z.strictObject({
   kind: machineKindSchema,
   purpose: optionalText(longestLine),
   additionalRoleCodes: z.array(roleCodeSchema),
-  tags: z.array(z.string().trim().min(1).max(longestTag)).max(mostTags),
+  tags: z
+    .array(z.string().trim().min(1).max(longestTag, `A tag has at most ${longestTag} characters`))
+    .max(mostTags, `Use at most ${mostTags} tags`),
   alwaysOn: z.boolean(),
   acceptsNewServices: z.boolean(),
   placementNotes: optionalText(longestText),

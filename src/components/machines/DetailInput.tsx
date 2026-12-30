@@ -1,5 +1,6 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
-import { AutoComplete, Input, InputNumber, Select, Switch } from 'antd';
+import { AutoComplete, Input, Select, Switch, type InputProps } from 'antd';
+import { useState } from 'react';
 import { rolesQuery, suggestionsQuery } from '../../functions/catalog';
 import type { MachinePage } from '../../server/machines/readMachine';
 import {
@@ -24,6 +25,8 @@ interface DetailInputProps {
   draft: MachineDetails;
   /** Everything that saving this field changes, and not only what is different since the last call. */
   onChange: (changes: Partial<MachineDetails>) => void;
+  /** While it is saved. A text that is typed then would be lost. */
+  isReadOnly: boolean;
   inputProps: {
     autoFocus: boolean;
     status?: 'error';
@@ -34,9 +37,11 @@ interface DetailInputProps {
 }
 
 /** The input for one field that the owner enters. A new field does not compile without one. */
-export function DetailInput({ field, machine, draft, onChange, inputProps }: DetailInputProps) {
+export function DetailInput({ field, machine, draft, onChange, isReadOnly, inputProps }: DetailInputProps) {
   const { data: roles } = useSuspenseQuery(rolesQuery());
   const { data: suggestions } = useSuspenseQuery(suggestionsQuery());
+  // Closed after each pick. In an open list the next Enter would take the first entry instead of saving.
+  const [isListOpen, setIsListOpen] = useState(false);
   const { status: _status, ...switchProps } = inputProps;
 
   switch (field) {
@@ -46,6 +51,7 @@ export function DetailInput({ field, machine, draft, onChange, inputProps }: Det
       return (
         <Input
           {...inputProps}
+          readOnly={isReadOnly}
           value={draft[field] ?? ''}
           placeholder={linePlaceholders[field]}
           onChange={({ target }) => onChange({ [field]: target.value })}
@@ -55,6 +61,7 @@ export function DetailInput({ field, machine, draft, onChange, inputProps }: Det
       return (
         <Input
           {...inputProps}
+          readOnly={isReadOnly}
           inputMode="url"
           value={draft.consoleUrl ?? ''}
           placeholder="https://"
@@ -66,6 +73,7 @@ export function DetailInput({ field, machine, draft, onChange, inputProps }: Det
       return (
         <Input.TextArea
           {...inputProps}
+          readOnly={isReadOnly}
           autoSize={{ minRows: 3, maxRows: 20 }}
           value={draft[field] ?? ''}
           placeholder={
@@ -104,13 +112,18 @@ export function DetailInput({ field, machine, draft, onChange, inputProps }: Det
           {...inputProps}
           placement={listPlacement}
           mode="multiple"
+          open={isListOpen}
+          onOpenChange={setIsListOpen}
           optionFilterProp="label"
           value={draft.additionalRoleCodes}
           placeholder="Only if it has more than one role"
           options={roles
             .filter(({ id, code }) => id !== machine.primaryRoleId && code !== centralRoleCode)
             .map(({ code, name, summary }) => ({ value: code, label: summary ? `${name}: ${summary}` : name }))}
-          onChange={(additionalRoleCodes) => onChange({ additionalRoleCodes })}
+          onChange={(additionalRoleCodes) => {
+            onChange({ additionalRoleCodes });
+            setIsListOpen(false);
+          }}
         />
       );
     case 'tags':
@@ -119,10 +132,16 @@ export function DetailInput({ field, machine, draft, onChange, inputProps }: Det
           {...inputProps}
           placement={listPlacement}
           mode="tags"
+          open={isListOpen}
+          onOpenChange={setIsListOpen}
           value={draft.tags}
           placeholder="Type a tag and press Enter"
           options={suggestions.tags.map((value) => ({ value }))}
-          onChange={(tags) => onChange({ tags })}
+          onChange={(tags) => {
+            onChange({ tags });
+            // Later, because Enter in a closed list adds the tag first and then opens the list.
+            queueMicrotask(() => setIsListOpen(false));
+          }}
         />
       );
     case 'providerName':
@@ -169,27 +188,19 @@ export function DetailInput({ field, machine, draft, onChange, inputProps }: Det
             {...switchProps}
             checked={draft.trafficUnmetered}
             onChange={(trafficUnmetered) =>
-              onChange({
-                trafficUnmetered,
-                ...(trafficUnmetered && machine.details.trafficAllowanceTb !== null && { trafficAllowanceTb: null }),
-              })
+              onChange({ trafficUnmetered, ...(trafficUnmetered && { trafficAllowanceTb: null }) })
             }
           />
         </div>
       );
     case 'priceCents':
       return (
-        <InputNumber<string | number>
-          {...inputProps}
-          className="w-full"
-          inputMode="decimal"
-          prefix="$"
+        <NumberInput
+          inputProps={{ ...inputProps, readOnly: isReadOnly, prefix: '$' }}
           value={draft.priceCents === null ? null : draft.priceCents / centsPerDollar}
-          // A pasted price such as $1,200 is no number otherwise, and would be dropped without a word.
-          parser={(text) => (text ?? '').replace(/[$,\s]/g, '')}
-          onChange={(price) =>
-            onChange({ priceCents: price === null ? null : Math.round(Number(price) * centsPerDollar) })
-          }
+          // As it is copied from an invoice.
+          ignoredCharacters={/[$,]/g}
+          onChange={(price) => onChange({ priceCents: price === null ? null : Math.round(price * centsPerDollar) })}
         />
       );
     case 'termMonths':
@@ -197,13 +208,9 @@ export function DetailInput({ field, machine, draft, onChange, inputProps }: Det
     case 'trafficAllowanceTb':
     case 'trafficResetDay':
       return (
-        // No limits here: the input would change a number that is too large without a word. The schema refuses it.
-        <InputNumber
-          {...inputProps}
-          className="w-full"
-          inputMode="decimal"
+        <NumberInput
+          inputProps={{ ...inputProps, readOnly: isReadOnly, ...numberTexts[field] }}
           value={draft[field]}
-          {...numberTexts[field]}
           onChange={(value) => onChange({ [field]: value })}
         />
       );
@@ -211,12 +218,38 @@ export function DetailInput({ field, machine, draft, onChange, inputProps }: Det
       return (
         <Input
           {...inputProps}
+          readOnly={isReadOnly}
           type="date"
           value={draft.renewalDate ?? ''}
           onChange={({ target }) => onChange({ renewalDate: target.value || null })}
         />
       );
   }
+}
+
+interface NumberInputProps {
+  inputProps: InputProps;
+  value: number | null;
+  ignoredCharacters?: RegExp;
+  /** Gets NaN for a text that is no number, which the schema refuses. */
+  onChange: (value: number | null) => void;
+}
+
+/** antd's InputNumber drops a text that it cannot read, and changes a number that is too large, both without a word. */
+function NumberInput({ inputProps, value, ignoredCharacters = /\s/g, onChange }: NumberInputProps) {
+  const [text, setText] = useState(value === null ? '' : String(value));
+  return (
+    <Input
+      {...inputProps}
+      inputMode="decimal"
+      value={text}
+      onChange={({ target }) => {
+        setText(target.value);
+        const digits = target.value.replace(ignoredCharacters, '').trim();
+        onChange(digits === '' ? null : Number(digits));
+      }}
+    />
+  );
 }
 
 const linePlaceholders = {
