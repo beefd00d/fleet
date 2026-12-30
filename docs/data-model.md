@@ -2,12 +2,13 @@
 
 | | |
 |---|---|
-| Version | 0.2.0 |
+| Version | 0.3.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 18:40 CST |
+| Last modified | 2026-12-29 19:50 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
-of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet.
+of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
+filled: see "First data".
 
 ## Conventions
 
@@ -95,6 +96,42 @@ migrations**, because Drizzle rebuilds a table to change it and SQLite then drop
 
 `openDatabase` turns on `recursive_triggers`. Without it, `insert or replace` gets around these rules. Always open the
 database through it.
+
+## First data
+
+`web` calls `seedDatabase` after the migrations. The first time it adds 6 roles and about 116,000 locations in one
+transaction, and saves `first_data_added_at` in `setting`. With that row present it does nothing, so what the owner
+renamed or removed stays that way. **A later change to the files in `data/` therefore never reaches an existing
+database.** That needs a migration.
+
+- The full list makes the database 23 MB, and each backup too.
+- `data/words.txt` and `data/locations.tsv` come from `pnpm seed:fetch`, which only runs during development. Never edit
+  them by hand. `data/reserved-words.txt` is written by hand.
+- The source of the word list ends with seven words of three letters that are not part of the 1,626. The script drops
+  them, and the hash in the spec only fits without them.
+- The Internet Archive answered the script with 429 on 2026-12-29. `words.txt` was made from a copy downloaded earlier
+  that day, with the same cleaning and the same check of the hash.
+
+## Names and identifiers
+
+- **The lowest free number is suggested**, not the one after the highest. A reserved `app99.nyc` would otherwise block
+  the rest, and the number of a cancelled order is used again (`DECISIONS.md` 61).
+- A number is also taken by a machine that kept its old identifier after a change of role or location: the row still
+  holds its `sequence` for the new pair, and that is unique.
+- A preview keeps nothing free. Two orders can see the same identifier, and saving the second one fails.
+- Reserved names and identifiers are never given out, with one exception. When the central machine is registered, a
+  reservation with its name is its own.
+- Words in `data/reserved-words.txt`, and the names of roles and of common or used cities, are only left out of the
+  suggestions. The owner may type them.
+- Fleet does not yet warn about a name that exists in DNS or on the tailnet, because it reads neither.
+
+## Locations
+
+- `region` is a UN/LOCODE code such as `NY`, but the address lookup has names such as `New York`.
+  `src/server/locations/regions.ts` translates them for Australia, Canada, Germany and the US, where many cities share a
+  name. In other countries the region is not compared, and Fleet asks when several cities fit.
+- Three common cities have another name in the lookup, listed by UN/LOCODE in `matchLocation.ts`. After the owner renames
+  a city, the lookup no longer finds it.
 
 ## Rules that code must keep
 

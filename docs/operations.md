@@ -2,16 +2,17 @@
 
 | | |
 |---|---|
-| Version | 0.4.0 |
+| Version | 0.5.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:34 CST |
+| Last modified | 2026-12-29 19:50 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`. The web app can be built and started, but nothing installs it on a
 machine yet: `fleet_app` still runs a placeholder.
 
 ## The web app's database
 
-Everything is in `FLEET_DATA_DIRECTORY` (`/data` in the images): `fleet.sqlite`, and `backups/`.
+Everything is in `FLEET_DATA_DIRECTORY` (`/data` in the images): `fleet.sqlite`, `backups/`, and
+`dbip-city-lite.mmdb`, which the worker downloads again when it is deleted.
 
 - **Before it changes the tables, `web` copies the database** to `backups/before-migration-<time>.sqlite` and checks the
   copy. If that fails, nothing is migrated and Fleet does not start. A new database is not copied. When the migration
@@ -28,6 +29,7 @@ Everything is in `FLEET_DATA_DIRECTORY` (`/data` in the images): `fleet.sqlite`,
 | `rows that refer to missing rows` | The database is damaged. Go back to a copy |
 | `A server function failed` | Has the reason that the browser does not show |
 | `Refused a request`, `untrusted_proxy` | The request did not come through Tailscale Serve, or `FLEET_TRUSTED_PROXIES` is wrong |
+| `The location database cannot be used` | "Detected from IP" does not work, and locations are chosen by hand. Look for `could not be downloaded` in the log of `worker` |
 | Nothing after the start of `worker` | It waits for `web` to create or migrate the database |
 
 ## Opening Fleet and the Dokploy panel

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.9.1 |
+| Version | 0.9.2 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:34 CST |
+| Last modified | 2026-12-29 19:50 CST |
 
 ## Checking bootstrap/ without a server
 
@@ -35,6 +35,12 @@ Example addresses count as `reserved`, never `public`, so scopes are tested sepa
 ansible-lint bootstrap/roles/tailscale bootstrap/roles/firewall bootstrap/roles/docker
 shellcheck bootstrap/roles/firewall/files/*
 ```
+
+## Location lookups in tests
+
+`tests/locationDatabase.ts` builds a small file in the format of DB-IP, from records in `tests/recorded/`, so that example
+addresses have a place. The real file is never downloaded in a test. After a change to the matching, also try it by hand
+with the real file: the made-up one has only the names that the test expects.
 
 ## Real servers
 

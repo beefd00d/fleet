@@ -33,9 +33,14 @@ const sharedSettings = {
   NODE_ENV: z.enum(['production', 'development', 'test']).default('production'),
   FLEET_DATA_DIRECTORY: z.string().min(1).default('.data'),
   FLEET_MIGRATIONS_DIRECTORY: z.string().min(1).default('drizzle'),
+  FLEET_SEED_DIRECTORY: z.string().min(1).default('data'),
 };
 
-export const workerSettingsSchema = z.object(sharedSettings);
+export const workerSettingsSchema = z.object({
+  ...sharedSettings,
+  // Without it nothing is downloaded, so that tests and `pnpm dev` never ask an outside service by themselves.
+  FLEET_LOCATION_DATABASE_ADDRESS: z.url({ protocol: /^https?$/ }).optional(),
+});
 
 export const webSettingsSchema = z
   .object({

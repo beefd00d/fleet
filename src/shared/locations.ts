@@ -1,0 +1,67 @@
+import { z } from 'zod';
+import { idSchema, locationCodeSchema } from './formats';
+
+const longestPlaceName = 80;
+const longestProductName = 200;
+
+export const countryCodeSchema = z
+  .string()
+  .regex(/^[A-Z]{2}$/, 'Use the two capital letters of the country, such as US');
+
+const cityNameSchema = z.string().trim().min(1, 'Enter the city').max(longestPlaceName);
+const regionSchema = z
+  .string()
+  .trim()
+  .max(longestPlaceName)
+  .nullable()
+  .transform((region) => region || null);
+
+export const locationSchema = z.object({
+  id: idSchema,
+  /** Null for a place that the owner added. */
+  unlocode: z.string().nullable(),
+  country: z.string(),
+  code: locationCodeSchema,
+  city: z.string(),
+  region: z.string().nullable(),
+  common: z.boolean(),
+  inUse: z.boolean(),
+});
+export type Location = z.infer<typeof locationSchema>;
+
+/** Without an id it adds a place. `common` keeps its value when it is left out. */
+export const saveLocationSchema = z.strictObject({
+  id: idSchema.optional(),
+  country: countryCodeSchema,
+  code: locationCodeSchema,
+  city: cityNameSchema,
+  region: regionSchema,
+  common: z.boolean().optional(),
+});
+export type LocationInput = z.infer<typeof saveLocationSchema>;
+
+export const savedLocationSchema = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true), location: locationSchema }),
+  z.object({ ok: z.literal(false), problem: z.string() }),
+]);
+export type SavedLocation = z.infer<typeof savedLocationSchema>;
+
+/** With a product name or a chosen place, the note also says when the lookup disagrees with it. */
+export const suggestLocationSchema = z.strictObject({
+  address: z.union([z.ipv4(), z.ipv6()], { error: 'Enter an IPv4 or IPv6 address' }),
+  productName: z.string().max(longestProductName).optional(),
+  chosenLocationId: idSchema.optional(),
+});
+export type LocationQuestion = z.infer<typeof suggestLocationSchema>;
+
+export const locationSuggestionSchema = z.object({
+  /** What the lookup found, such as `Dallas, Texas, US`. Shown also when Fleet has no such place. */
+  detected: z.string().nullable(),
+  /** The place in Fleet that fits. The owner must confirm it. */
+  location: locationSchema.nullable(),
+  /** The start of a new place when none fits. It has no code, because codes are never made up. */
+  proposal: z.object({ country: z.string(), city: z.string(), region: z.string().nullable() }).nullable(),
+  /** Why there is no suggestion, or what it disagrees with. A sentence for the owner. */
+  note: z.string().nullable(),
+});
+export type LocationSuggestion = z.infer<typeof locationSuggestionSchema>;

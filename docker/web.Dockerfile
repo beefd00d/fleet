@@ -23,6 +23,7 @@ ENV NODE_ENV=production \
 RUN install --directory --owner=node --group=node --mode=0700 /data
 COPY package.json ./
 COPY drizzle ./drizzle
+COPY data ./data
 COPY --from=packages /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 USER node

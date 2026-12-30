@@ -1,0 +1,157 @@
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer, type RequestListener } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { beforeEach, describe, expect, it, onTestFinished } from 'vitest';
+import {
+  downloadLocationDatabase,
+  locationDatabaseFileIn,
+  lookUpAddress,
+} from '../../src/server/integrations/dbIpCityLite';
+import { parseWorkerSettings } from '../../src/server/settings';
+import { fetchMissingLocationDatabase } from '../../src/worker/locationDatabase';
+import { buildLocationDatabase, recordedPlaces } from '../locationDatabase';
+import { createTemporaryDirectory } from '../testDatabase';
+
+const address = '192.0.2.10';
+const content = buildLocationDatabase([
+  [address, recordedPlaces.newYork],
+  ['192.0.2.11', recordedPlaces.toronto],
+  ['192.0.2.12', recordedPlaces.withoutCity],
+  ['192.0.2.13', { country: { iso_code: 'ZZ' } }],
+  ['192.0.2.14', { country: { iso_code: 5 } }],
+]);
+
+let directory: string;
+let databaseFile: string;
+beforeEach(() => {
+  directory = createTemporaryDirectory();
+  databaseFile = locationDatabaseFileIn(directory);
+});
+
+describe('the lookup of an address', () => {
+  it('reads recorded answers', async () => {
+    writeFileSync(databaseFile, content);
+    expect(await lookUpAddress(databaseFile, address)).toEqual({ country: 'US', region: 'New York', city: 'New York' });
+    expect(await lookUpAddress(databaseFile, '192.0.2.11')).toMatchObject({ city: 'Toronto' });
+    expect(await lookUpAddress(databaseFile, '192.0.2.12')).toEqual({ country: 'HM', region: null, city: null });
+  });
+
+  it('finds nothing for an address that is not in it or in no country', async () => {
+    writeFileSync(databaseFile, content);
+    for (const unknown of ['198.51.100.1', '2001:db8::1', '192.0.2.13']) {
+      expect(await lookUpAddress(databaseFile, unknown)).toBeNull();
+    }
+  });
+
+  it('fails for an answer in another form, a damaged file, another database and a missing file', async () => {
+    writeFileSync(databaseFile, content);
+    await expect(lookUpAddress(databaseFile, '192.0.2.14')).rejects.toThrow(/iso_code/);
+    writeFileSync(databaseFile, 'not a database');
+    await expect(lookUpAddress(databaseFile, address)).rejects.toThrow();
+    writeFileSync(databaseFile, buildLocationDatabase([], 'DBIP-ASN-Lite'));
+    await expect(lookUpAddress(databaseFile, address)).rejects.toThrow(/DBIP-ASN-Lite/);
+    await expect(lookUpAddress(join(directory, 'missing'), address)).rejects.toThrow(/ENOENT/);
+  });
+});
+
+describe('the download of the database', () => {
+  async function serve(answer: RequestListener) {
+    const requests: string[] = [];
+    const server = createServer((request, response) => {
+      requests.push(request.url ?? '');
+      answer(request, response);
+    });
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    onTestFinished(() => {
+      server.closeAllConnections();
+      server.close();
+    });
+    const { port } = server.address() as AddressInfo;
+    return { requests, address: `http://127.0.0.1:${port}/city-{month}.mmdb.gz` };
+  }
+  const { signal } = new AbortController();
+  const now = new Date('2027-01-01T00:30:00Z');
+  const oldContent = 'the database of last month';
+
+  const expectOldFile = () => {
+    expect(readFileSync(databaseFile, 'utf8')).toBe(oldContent);
+    expect(existsSync(`${databaseFile}.new`)).toBe(false);
+  };
+
+  it('replaces the old file', async () => {
+    writeFileSync(databaseFile, oldContent);
+    const source = await serve((_, response) => response.end(gzipSync(content)));
+    await downloadLocationDatabase({ address: source.address, databaseFile, signal, now });
+    expect(source.requests).toEqual(['/city-2027-01.mmdb.gz']);
+    expect(await lookUpAddress(databaseFile, address)).toMatchObject({ city: 'New York' });
+    expect(existsSync(`${databaseFile}.new`)).toBe(false);
+  });
+
+  it('takes the month before when the new one is not there yet', async () => {
+    const source = await serve((request, response) => {
+      const isThere = request.url?.includes('2026-12');
+      response.writeHead(isThere ? 200 : 404).end(isThere ? gzipSync(content) : undefined);
+    });
+    await downloadLocationDatabase({ address: source.address, databaseFile, signal, now });
+    expect(source.requests).toEqual(['/city-2027-01.mmdb.gz', '/city-2026-12.mmdb.gz']);
+    expect(existsSync(databaseFile)).toBe(true);
+  });
+
+  it.each<[string, RequestListener]>([
+    ['an error', (_, response) => response.writeHead(503).end()],
+    ['a page instead of the file', (_, response) => response.end('<html></html>')],
+    ['a file that is no database', (_, response) => response.end(gzipSync('text'))],
+    ['a file that is cut off', (_, response) => response.end(gzipSync(content).subarray(0, 200))],
+  ])('keeps the old file after %s', async (_case, answer) => {
+    writeFileSync(databaseFile, oldContent);
+    const source = await serve(answer);
+    await expect(downloadLocationDatabase({ address: source.address, databaseFile, signal, now })).rejects.toThrow();
+    expectOldFile();
+  });
+
+  it('gives up when the answer takes too long, before it begins and in the middle', async () => {
+    writeFileSync(databaseFile, oldContent);
+    const silent = await serve(() => undefined);
+    const stalled = await serve((_, response) => response.write(gzipSync(content).subarray(0, 200)));
+    for (const source of [silent, stalled]) {
+      const download = { address: source.address, databaseFile, signal, now, limitMilliseconds: 200 };
+      await expect(downloadLocationDatabase(download)).rejects.toThrow(/took too long/);
+      expectOldFile();
+    }
+  });
+
+  describe('by the worker', () => {
+    const settingsFor = (source?: string) =>
+      parseWorkerSettings({ FLEET_DATA_DIRECTORY: directory, FLEET_LOCATION_DATABASE_ADDRESS: source });
+
+    it('happens only when the file is missing', async () => {
+      const source = await serve((_, response) => response.end(gzipSync(content)));
+      await fetchMissingLocationDatabase(settingsFor(source.address), signal);
+      await fetchMissingLocationDatabase(settingsFor(source.address), signal);
+      expect(source.requests).toHaveLength(1);
+      expect(existsSync(databaseFile)).toBe(true);
+    });
+
+    it('does not happen without an address', async () => {
+      await fetchMissingLocationDatabase(settingsFor(), signal);
+      expect(existsSync(databaseFile)).toBe(false);
+    });
+
+    it('ends when the worker stops, during a download and while it waits to try again', async () => {
+      const silent = await serve(() => undefined);
+      const failing = await serve((_, response) => response.writeHead(503).end());
+      for (const source of [silent, failing]) {
+        const stopping = new AbortController();
+        const finished = fetchMissingLocationDatabase(settingsFor(source.address), stopping.signal);
+        await expect.poll(() => source.requests.length).toBeGreaterThan(0);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        stopping.abort();
+        await finished;
+      }
+    });
+  });
+});

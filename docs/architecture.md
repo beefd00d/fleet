@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.2.0 |
+| Version | 0.3.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 18:39 CST |
+| Last modified | 2026-12-29 19:50 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -12,8 +12,8 @@
 
 | Process | Does | Start |
 |---|---|---|
-| `web` | Backs up and migrates the database, then serves pages, server functions and `/healthz` | `src/web/main.ts` |
-| `worker` | Takes jobs from the `job` table, one at a time. Knows no job types yet, so it only waits | `src/worker/main.ts` |
+| `web` | Backs up and migrates the database, fills a new one, then serves pages, server functions and `/healthz` | `src/web/main.ts` |
+| `worker` | Takes jobs from the `job` table, one at a time. Knows no job types yet. Downloads the location database when it is missing | `src/worker/main.ts` |
 
 They share the SQLite file in `FLEET_DATA_DIRECTORY` and talk only through it. The worker waits until `web` has
 applied every migration that the worker's own version knows.
@@ -40,6 +40,8 @@ continues from it without asking again.
 | `src/middleware/` | Sign-in and the check for requests from other sites | Yes, without the server part |
 | `src/server/` | Database, settings, sign-in rules, and one folder per subject with the queries | **No.** The build stops |
 | `src/web/`, `src/worker/` | The start of each process | **No** |
+| `src/server/integrations/` | One client for each outside service, with a Zod schema for its answers | **No** |
+| `data/` | What a new database and the suggested names start from: words, reserved words and locations. In the image of `web` | |
 | `drizzle/` | Migrations | |
 | `scripts/` | Development and build tools, not in the images | |
 | `docker/` | One Dockerfile per process | |
