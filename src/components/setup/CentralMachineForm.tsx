@@ -1,0 +1,114 @@
+import { Link } from '@tanstack/react-router';
+import { Alert, Button, Form, Input, Select } from 'antd';
+import { useState } from 'react';
+import { registerThisMachine } from '../../functions/setup';
+import type { Setup } from '../../server/setup/readSetup';
+import { machineKindLabels, type CentralMachine } from '../../shared';
+import { useChange } from '../common/useChange';
+import { LocationSelect } from '../locations/LocationSelect';
+import { IdentifierField } from '../naming/IdentifierField';
+import { useIdentifier, useNameProblem } from '../naming/useIdentifier';
+
+const kinds = ['vps', 'dedicated'] as const satisfies CentralMachine['kind'][];
+
+/** Registers the machine that Fleet runs on. What the installer knows is already filled in. */
+export function CentralMachineForm({ setup: { central, installer, managementRoleId } }: { setup: Setup }) {
+  if (central) {
+    return (
+      <p className="m-0">
+        Registered as{' '}
+        <Link to="/machines/$machineId" params={{ machineId: central.id }}>
+          {central.name}
+        </Link>{' '}
+        ({central.identifier}).
+      </p>
+    );
+  }
+  if (!managementRoleId) {
+    return <Alert type="error" showIcon title="Fleet has no role for this machine, so it cannot be registered" />;
+  }
+  return <RegistrationForm installer={installer} managementRoleId={managementRoleId} />;
+}
+
+interface RegistrationFormProps {
+  installer: Setup['installer'];
+  managementRoleId: string;
+}
+
+function RegistrationForm({ installer, managementRoleId }: RegistrationFormProps) {
+  const [name, setName] = useState(installer.name ?? '');
+  const [kind, setKind] = useState<CentralMachine['kind']>('vps');
+  const [location, setLocation] = useState(installer.location);
+  const [isSaving, setIsSaving] = useState(false);
+  const change = useChange();
+  const typedNameProblem = useNameProblem(name);
+  // The name of the installer is the hostname already, also when it is on the list of reserved names.
+  const problem = installer.name === null ? typedNameProblem : null;
+  const { suggested, identifier, setIdentifier } = useIdentifier({
+    roles: [managementRoleId],
+    locationId: location?.id ?? null,
+    name,
+  });
+
+  const register = async () => {
+    if (!identifier || !location) return;
+    setIsSaving(true);
+    await change(
+      () => registerThisMachine({ data: { name, kind, locationId: location.id, identifier } }),
+      `Registered ${name}`,
+    );
+    setIsSaving(false);
+  };
+
+  return (
+    <Form layout="vertical" onFinish={() => void register()}>
+      <p className="mb-4">Fleet runs on this machine, so it is the first one in the list. Check the details.</p>
+      <Form.Item
+        label="Name"
+        htmlFor="central-name"
+        validateStatus={problem ? 'error' : ''}
+        help={problem}
+        extra={
+          installer.name === null
+            ? 'Use the hostname of this machine.'
+            : 'The hostname that the installer set. It cannot be changed here.'
+        }
+      >
+        <Input
+          id="central-name"
+          autoCapitalize="none"
+          autoComplete="off"
+          value={name}
+          disabled={installer.name !== null}
+          onChange={(event) => setName(event.target.value.trim().toLowerCase())}
+        />
+      </Form.Item>
+      <Form.Item label="What is it?" htmlFor="central-kind">
+        <Select
+          id="central-kind"
+          value={kind}
+          onChange={setKind}
+          options={kinds.map((value) => ({ value, label: machineKindLabels[value] }))}
+        />
+      </Form.Item>
+      <Form.Item label="Where is it?" htmlFor="central-location">
+        <LocationSelect id="central-location" value={location} onChange={setLocation} />
+      </Form.Item>
+      <Form.Item label="Identifier">
+        {suggested && identifier ? (
+          <IdentifierField key={suggested} suggested={suggested} value={identifier} onChange={setIdentifier} />
+        ) : (
+          'Follows from the name and the location'
+        )}
+      </Form.Item>
+      <Form.Item label="Addresses">
+        {installer.addresses.length > 0
+          ? installer.addresses.join(', ')
+          : 'Not known yet. You can add them on the page of the machine.'}
+      </Form.Item>
+      <Button type="primary" htmlType="submit" loading={isSaving} disabled={!identifier || Boolean(problem)}>
+        Register
+      </Button>
+    </Form>
+  );
+}

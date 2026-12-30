@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.2.0 |
+| Version | 0.2.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 18:40 CST |
+| Last modified | 2026-12-29 19:42 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet.
@@ -29,7 +29,7 @@ of JSON columns in `src/shared/documents.ts`. Most tables have no code that fill
 | `reserved_label` | Names and identifiers in use elsewhere, never given to a new machine | |
 | `fleet_key` | Fleet's public SSH keys | |
 | `provider_key` | Which key was uploaded to which provider | `provider`, `fleet_key` |
-| `setting` | The owner's choices in Settings, by key | |
+| `setting` | The owner's choices, by key. So far only `setup_skipped_items`: the skipped parts of the first-run setup | |
 
 ### Machines (`machines.ts`)
 
@@ -100,6 +100,10 @@ database through it.
 
 The database does not check these.
 
+- The number is unique for a role and location too, also when the identifier says something else. Look at `sequence`, and
+  not only at identifiers, when suggesting the next one.
+- Clear `location.in_use` with `releaseUnusedLocation` when a machine leaves. It keeps the code of a place that any
+  identifier was made with.
 - Set `location.in_use` when a machine first uses a location. Codes are unique only among locations in use, so this can
   fail, and the owner then has to choose another code.
 - Look in `reserved_label` before giving out a name or an identifier. Nothing else refuses them.

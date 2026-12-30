@@ -1,10 +1,14 @@
-import { DashboardOutlined } from '@ant-design/icons';
+import { CheckSquareOutlined, DashboardOutlined, PlusCircleOutlined } from '@ant-design/icons';
 import { ProLayout } from '@ant-design/pro-components';
 import { Link, useRouterState } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 
 /** The menu. A page is added here together with its route, never before it exists. */
-const navigation = [{ path: '/', name: 'Dashboard', icon: <DashboardOutlined /> }] as const;
+const navigation = [
+  { path: '/', name: 'Dashboard', icon: <DashboardOutlined /> },
+  { path: '/machines/new', name: 'Add a machine', icon: <PlusCircleOutlined /> },
+  { path: '/setup', name: 'First-run setup', icon: <CheckSquareOutlined /> },
+] as const;
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });

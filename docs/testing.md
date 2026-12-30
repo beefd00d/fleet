@@ -2,9 +2,90 @@
 
 | | |
 |---|---|
-| Version | 0.9.1 |
+| Version | 0.10.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:34 CST |
+| Last modified | 2026-12-29 19:45 CST |
+
+## The web app
+
+`pnpm install`, and once `pnpm test:e2e:install`, which puts a browser into `node_modules`.
+
+| Command | Checks |
+|---|---|
+| `pnpm lint`, `pnpm typecheck` | oxlint (type-aware, rules in `.oxlintrc.json`), Prettier, TypeScript 7 |
+| `pnpm test` | Everything in `tests/unit` and `tests/integration`. Builds Fleet first |
+| `pnpm exec vitest run --project unit` | Only the unit tests, without a build |
+| `pnpm test:e2e` | Builds Fleet and opens it with sample data in Chromium: computer and phone, light and dark |
+| `pnpm build` | Also searches the browser files for server-only text |
+
+- `tests/integration/everyEntrance.test.ts` finds routes in `src/routeTree.gen.ts` and server functions in the built server,
+  so new ones are covered by themselves. It was checked by removing the sign-in: every request then failed the test.
+- **Do not check only for a word in the HTML.** The data for the browser is in the page too, so the word is there even
+  when the server failed to render. Look for an element, or turn scripts off as the browser test does.
+- `pnpm dev` loads packages differently from the build and can break alone. It has its own test.
+- Browser tests import `test` from `tests/end-to-end/helpers.ts`. It fails a test when the browser logs an error.
+  `startOwnFleet` gives a test an empty Fleet of its own, with roles and a few places, and with `installer: true` also
+  what the installer passes on.
+- Open pages there with `openPage`. It waits for the scripts of the page. A click before that is lost.
+- `ERR_NETWORK_CHANGED` in a browser test means that a network interface of this computer changed, such as when Docker
+  makes a network. Run the test again.
+- `SCREENSHOT_DIRECTORY=<folder> pnpm test:e2e` saves a picture of every screen, in both sizes and color schemes. Look at
+  them after a change of layout.
+- `FLEET_TEST_PORT=4273 pnpm test:e2e` uses another port than 4173, for two checkouts at the same time.
+- The browser tests build with `NODE_ENV=production`. With `test`, Ant Design gives every element the same id.
+- The suggested location in the browser tests comes from the stand-in for lookups. See "Screens" in `docs/architecture.md`.
+- Tests use a database in a temporary folder with the real migrations: `tests/testDatabase.ts`.
+
+### The images
+
+```
+docker build --file docker/web.Dockerfile --tag fleet:web .
+docker build --file docker/worker.Dockerfile --tag fleet:worker .
+```
+
+There is no script for the rest. Run both on one new volume and one network with `--read-only --tmpfs /tmp --cap-drop ALL`,
+and publish `web` on `127.0.0.1`. Check that:
+
+- `web` becomes healthy and logs one applied migration, and the worker says it is ready.
+- `/` gives 401 without a login, 403 with another one and 200 with the owner's.
+- The owner's login sent from a container on the same network gives 401.
+- `ansible --version` works in the worker, and both stop with exit code 0.
+||||||| 198c2a2
+| Last modified | 2026-12-29 18:59 CST |
+
+## The web app
+
+`pnpm install`, and once `pnpm test:e2e:install`, which puts a browser into `node_modules`.
+
+| Command | Checks |
+|---|---|
+| `pnpm lint`, `pnpm typecheck` | oxlint (type-aware, rules in `.oxlintrc.json`), Prettier, TypeScript 7 |
+| `pnpm test` | Everything in `tests/unit` and `tests/integration`. Builds Fleet first |
+| `pnpm exec vitest run --project unit` | Only the unit tests, without a build |
+| `pnpm test:e2e` | Builds Fleet and opens it with sample data in Chromium: computer and phone, light and dark |
+| `pnpm build` | Also searches the browser files for server-only text |
+
+- `tests/integration/everyEntrance.test.ts` finds routes in `src/routeTree.gen.ts` and server functions in the built server,
+  so new ones are covered by themselves. It was checked by removing the sign-in: every request then failed the test.
+- **Do not check only for a word in the HTML.** The data for the browser is in the page too, so the word is there even
+  when the server failed to render. Look for an element, or turn scripts off as the browser test does.
+- `pnpm dev` loads packages differently from the build and can break alone. It has its own test.
+- Tests use a database in a temporary folder with the real migrations: `tests/testDatabase.ts`.
+
+### The images
+
+```
+docker build --file docker/web.Dockerfile --tag fleet:web .
+docker build --file docker/worker.Dockerfile --tag fleet:worker .
+```
+
+There is no script for the rest. Run both on one new volume and one network with `--read-only --tmpfs /tmp --cap-drop ALL`,
+and publish `web` on `127.0.0.1`. Check that:
+
+- `web` becomes healthy and logs one applied migration, and the worker says it is ready.
+- `/` gives 401 without a login, 403 with another one and 200 with the owner's.
+- The owner's login sent from a container on the same network gives 401.
+- `ansible --version` works in the worker, and both stop with exit code 0.
 
 ## Checking bootstrap/ without a server
 
