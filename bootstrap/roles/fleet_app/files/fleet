@@ -58,6 +58,7 @@ WATCH_SECONDS = 120
 # For one answer that is late at the very end, when Fleet was healthy before.
 GRACE_SECONDS = 15
 RESTARTS_THAT_MEAN_FAILURE = 3
+LEFTOVER_ATTEMPTS = 30
 GO_BACK_DAYS = 7
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT)
 STOPPED = "It was stopped by hand."
@@ -85,6 +86,14 @@ def log(message):
     # A terminal that was closed must not end a change halfway.
     with contextlib.suppress(OSError):
         print(printable(message), flush=True)
+
+
+def save_report(values):
+    # The report is only for the page. A disk without room for it must not stop an undo.
+    try:
+        write_json(REPORT_FILE, values, 0o644)
+    except OSError as error:
+        log(f"The report for the page could not be saved: {error}")
 
 
 # --- Files
@@ -153,12 +162,12 @@ class Report:
     def phase(self, phase):
         self.values["phase"] = phase
         log(f"{self.values['version']}: {phase}")
-        write_json(REPORT_FILE, self.values, 0o644)
+        save_report(self.values)
 
     def finish(self, result, message):
         self.values.update(result=result, message=message, finishedAt=as_text(now()))
         log(f"{self.values['version']}: {result}. {message}")
-        write_json(REPORT_FILE, self.values, 0o644)
+        save_report(self.values)
 
 
 # --- Versions and requests
@@ -427,8 +436,15 @@ def check_that_no_job_runs():
 def remove_leftover_commands():
     """A power failure during a backup or restore leaves its container behind."""
     filters = ("label=com.docker.compose.project=fleet", "label=com.docker.compose.oneoff=True")
-    for identifier in docker("ps", "--all", "--quiet", "--filter", filters[0], "--filter", filters[1]).stdout.split():
-        docker("rm", "--force", identifier)
+    for _ in range(LEFTOVER_ATTEMPTS):
+        identifiers = docker("ps", "--all", "--quiet", "--filter", filters[0], "--filter", filters[1]).stdout.split()
+        if not identifiers:
+            return
+        for identifier in identifiers:
+            # Fails for one that Docker is removing already, so the list is asked again.
+            docker("rm", "--force", identifier, check=False)
+        time.sleep(1)
+    raise FleetError("A backup or restore that was cut off cannot be stopped")
 
 
 # --- Health
@@ -501,10 +517,11 @@ def watch(seconds, until_healthy):
 
 @contextlib.contextmanager
 def uninterruptible():
-    """Stopping here would leave Fleet stopped, or undo a version that works."""
-    handlers = {number: signal.signal(number, signal.SIG_IGN) for number in STOP_SIGNALS}
+    """Stopping here would leave Fleet stopped, or undo a version that works. Gives the signals that came meanwhile."""
+    received = []
+    handlers = {number: signal.signal(number, lambda *_: received.append(True)) for number in STOP_SIGNALS}
     try:
-        yield
+        yield received
     finally:
         for number, handler in handlers.items():
             signal.signal(number, handler)
@@ -527,7 +544,7 @@ def switch(state, release, report, reason, complete, restored_backup=None, until
         # A damaged database is a reason to restore another one, but not to update.
         backup, can_be_restored = back_up_even_if_damaged(reason) if restores_only else (back_up(reason), True)
         # On disk before anything changes, because the undo after a power failure starts from it.
-        state["switching"]["backup"] = backup if can_be_restored else None
+        state["switching"].update({"backup": backup} if can_be_restored else {"damaged": backup})
         write_state(state)
         report.phase("starting")
         use_release(release)
@@ -542,12 +559,15 @@ def switch(state, release, report, reason, complete, restored_backup=None, until
             write_state(finished)
             state.update(finished)
     except (Exception, KeyboardInterrupt) as error:
-        undo(state, report, str(error) or STOPPED)
-        raise
+        # Nothing to undo when the signal came just after the change was completed.
+        if state["switching"]:
+            undo(state, report, str(error) or STOPPED)
+            raise
 
 
 def undo(state, report, reason):
-    with uninterruptible():
+    """Returns the signals that came meanwhile."""
+    with uninterruptible() as received:
         switching, version = state["switching"], state["current"]["version"]
         reason = reason.rstrip(". ") + "."
         report.phase("undoing")
@@ -566,7 +586,12 @@ def undo(state, report, reason):
         except Exception as error:
             report.finish("failed", f"{reason} Putting back Fleet {version} failed too: {error}")
             raise
-        report.finish("undone", f"{reason} Fleet {version} runs again, with its data from before.")
+        data = (
+            f"The database from before was damaged, so it was not put back. Its copy is {switching['damaged']}. Look at the data."
+            if switching.get("damaged") else "It has its data from before."
+        )
+        report.finish("undone", f"{reason} Fleet {version} runs again. {data}")
+    return received
 
 
 def finish_interrupted_switch(state):
@@ -576,7 +601,7 @@ def finish_interrupted_switch(state):
         reason = "The change was cut off before it was checked."
         if switching["backup"] and not os.path.lexists(f"{BACKUP_FOLDER}/{switching['backup']}"):
             raise FleetError(f"A change was cut off, and its backup {switching['backup']} is gone. Fleet was left as it is")
-        with uninterruptible():
+        with uninterruptible() as received:
             remove_leftover_commands()
             # The files can be half those of the new version, which Docker refuses to work with.
             use_release(load_release(switching["from"]))
@@ -587,7 +612,10 @@ def finish_interrupted_switch(state):
                     back_up_even_if_damaged("before-undo")
                 except FleetError as error:
                     reason += f" What was saved in Fleet since then could not be kept: {error}."
-            undo(state, Report("update", switching["to"], state["current"]["version"]), reason)
+            received += undo(state, Report("update", switching["to"], state["current"]["version"]), reason)
+        if received:
+            # Fleet is in order again, and what was asked for next must not start.
+            raise KeyboardInterrupt
         return
     values = read_json(REPORT_FILE)
     if values and values["result"] is None:
@@ -715,10 +743,17 @@ def install_built(path):
     log(f"Installed Fleet {release['version']}, built on this machine")
 
 
+def read_if_present(path):
+    try:
+        return read_text(path)
+    except FileNotFoundError:
+        return None
+
+
 def apply_settings(state):
     """Uses changed settings of the machine, and starts what is stopped."""
     release = load_release(state["current"]["name"])
-    if read_text(COMPOSE_FILE) != release["compose"] or read_text(ENVIRONMENT_FILE) != describe_environment(release):
+    if read_if_present(COMPOSE_FILE) != release["compose"] or read_if_present(ENVIRONMENT_FILE) != describe_environment(release):
         check_that_no_job_runs()
         use_release(release)
     has_changed = start_containers()
@@ -773,7 +808,8 @@ def show_status():
             problems.append(f"{service} is not running. {describe_failure(service)}")
     if not answers():
         problems.append("Fleet does not answer")
-    backups = [name for name in os.listdir(BACKUP_FOLDER) if BACKUP_PATTERN.fullmatch(name)] if os.path.isdir(BACKUP_FOLDER) else []
+    names = os.listdir(BACKUP_FOLDER) if os.path.isdir(BACKUP_FOLDER) else []
+    backups = [name for name in names if BACKUP_PATTERN.fullmatch(name) and not name.startswith("damaged-")]
     newest = max(backups, key=lambda name: os.lstat(f"{BACKUP_FOLDER}/{name}").st_mtime, default="none yet")
     log(f"Last backup:  {newest}")
     report = read_json(REPORT_FILE)

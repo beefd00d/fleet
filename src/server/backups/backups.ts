@@ -83,7 +83,10 @@ export function copyDamagedDatabase(dataDirectory: string): string {
   if (existsSync(`${databaseFile}-wal`)) {
     copyFileSync(`${databaseFile}-wal`, join(directory, `${name}-wal`));
     chmodSync(join(directory, `${name}-wal`), privateFileMode);
+    saveToDisk(join(directory, `${name}-wal`));
   }
+  saveToDisk(join(directory, name));
+  saveToDisk(directory);
   return name;
 }
 

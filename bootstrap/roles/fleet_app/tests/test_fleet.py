@@ -304,6 +304,52 @@ class Interrupted(unittest.TestCase):
         self.assertEqual(self.report()["result"], "undone")
         self.assertIsNone(fleet.read_state()["switching"])
 
+    def test_does_not_claim_that_a_damaged_database_was_put_back(self):
+        self.fails = {"backup"}
+        first = iter([KeyboardInterrupt()])
+
+        def stopped_once(*_, **__):
+            for error in first:
+                raise error
+
+        with mock.patch.object(fleet, "watch", stopped_once), self.assertRaises(KeyboardInterrupt):
+            self.switch("restore")
+        self.assertEqual(self.report()["result"], "undone")
+        self.assertIn("damaged, so it was not put back. Its copy is manual-", self.report()["message"])
+
+    def test_a_signal_during_an_old_undo_stops_what_was_asked_next(self):
+        def interrupted_watch(*_, **__):
+            signal.raise_signal(signal.SIGINT)
+
+        with mock.patch.object(fleet, "watch", interrupted_watch), self.assertRaises(KeyboardInterrupt):
+            fleet.finish_interrupted_switch(self.state)
+        self.assertEqual(self.report()["result"], "undone")
+
+    def test_a_signal_after_the_change_is_complete_undoes_nothing(self):
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, fleet.stop_in_order))
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+
+        @contextlib.contextmanager
+        def signal_afterwards():
+            yield []
+            raise KeyboardInterrupt
+
+        with mock.patch.object(fleet, "uninterruptible", signal_afterwards):
+            self.switch()
+        self.assertEqual([call for call in self.calls if call[0] == "watch"], [("watch",)])
+
+    def test_a_full_disk_does_not_stop_an_undo(self):
+        write = fleet.write_json
+
+        def no_room_for_reports(path, *rest):
+            if path == fleet.REPORT_FILE:
+                raise OSError("No space left on device")
+            write(path, *rest)
+
+        with mock.patch.object(fleet, "write_json", no_room_for_reports):
+            fleet.finish_interrupted_switch(self.state)
+        self.assertIn(("restore", "before-update-x.sqlite"), self.calls)
+
     def test_a_damaged_database_can_be_replaced_but_not_updated(self):
         self.fails = {"backup"}
         self.switch("restore")
@@ -323,6 +369,22 @@ class Interrupted(unittest.TestCase):
     def test_a_request_before_the_first_installation(self):
         with self.assertRaisesRegex(fleet.FleetError, "not installed"):
             fleet.change_version({"current": None, "previous": None, "switching": None}, "1.0.0")
+
+
+class Leftovers(unittest.TestCase):
+    def test_waits_for_a_container_that_docker_is_removing(self):
+        lists = iter(["abc\n", "abc\n", ""])
+        commands = []
+
+        def docker(*arguments, check=True):
+            commands.append(arguments[0])
+            if arguments[0] == "rm" and check:
+                raise fleet.FleetError("removal is already in progress")
+            return mock.Mock(stdout=next(lists) if arguments[0] == "ps" else "")
+
+        with mock.patch.object(fleet, "docker", docker), mock.patch.object(fleet.time, "sleep"):
+            fleet.remove_leftover_commands()
+        self.assertEqual(commands, ["ps", "rm", "ps", "rm", "ps"])
 
 
 class Busy(unittest.TestCase):
