@@ -89,13 +89,19 @@
          or firewall_reload_guard is changed
          or firewall_docker_live.results | map(attribute='stdout_lines') | map('select', 'match', '-A ') | map('list')
             | reject('equalto', firewall_docker_wanted) | length > 0
-         or firewall_tailnet_live.results | map(attribute='stdout_lines') | map('select', 'match', '-A ') | map('list')
-            | reject('equalto', firewall_tailnet_wanted) | length > 0
+         or firewall_tailnet_live.results | map(attribute='stdout_lines') | map('select', 'match', '-A ') | map('list') | list
+            != [firewall_tailnet_wanted_ipv4, firewall_tailnet_wanted_ipv6]
          or not firewall_tailnet_first
          or (firewall_undo.stdout | from_json).armed }}
   vars:
     # The rules are written in the form in which iptables prints them, so that they can be compared as text.
     firewall_docker_wanted: >-
-      {{ lookup('ansible.builtin.template', 'docker-rules.j2').splitlines() | select('match', '-A DOCKER-USER ') | list }}
-    firewall_tailnet_wanted: >-
-      {{ lookup('ansible.builtin.template', 'docker-rules.j2').splitlines() | select('match', '-A fleet-tailnet ') | list }}
+      {{ firewall_rules_ipv4 | select('match', '-A DOCKER-USER ') | list }}
+    firewall_tailnet_wanted_ipv4: >-
+      {{ firewall_rules_ipv4 | select('match', '-A fleet-tailnet ') | list }}
+    firewall_tailnet_wanted_ipv6: >-
+      {{ firewall_rules_ipv6 | select('match', '-A fleet-tailnet ') | list }}
+    firewall_rules_ipv4: >-
+      {{ lookup('ansible.builtin.template', 'docker-rules.j2', template_vars={'docker_rules_family': 'ipv4'}).splitlines() }}
+    firewall_rules_ipv6: >-
+      {{ lookup('ansible.builtin.template', 'docker-rules.j2', template_vars={'docker_rules_family': 'ipv6'}).splitlines() }}

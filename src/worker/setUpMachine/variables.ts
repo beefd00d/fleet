@@ -1,12 +1,13 @@
 import { asc, eq } from 'drizzle-orm';
 import { location, machine, machineRole, role } from '../../server/database/schema';
-import { serverTag } from '../../server/integrations/tailscale';
+import { isTailscaleSsh, type Access } from '../../server/ssh/access';
 import { readFleetPublicKeys } from '../../server/ssh/fleetKeys';
+import { serverTag } from '../../shared';
 import type { Variables } from '../ansible';
 import { StepFailure, type JobContext } from '../jobContext';
 
 /** What the roles are told about the machine. Without secrets. */
-export function readVariables({ database, settings, job }: JobContext): Variables {
+export function readVariables({ database, settings, job }: JobContext, access: Access): Variables {
   const target = database
     .select({ id: machine.id, name: machine.name, hosting: machine.hosting, role: role.code, location: location.code })
     .from(machine)
@@ -34,5 +35,6 @@ export function readVariables({ database, settings, job }: JobContext): Variable
     fleet_admin_ssh_keys: settings.FLEET_ADMIN_SSH_KEYS,
     fleet_setup_ssh_keys: [fleetKey],
     fleet_tailscale_tags: [serverTag],
+    fleet_sshd_keeps_first_user: isTailscaleSsh(database, access),
   };
 }

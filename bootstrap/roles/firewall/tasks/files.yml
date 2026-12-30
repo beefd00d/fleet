@@ -8,10 +8,12 @@
 
 - name: Keep the Docker rules in UFW's own files
   ansible.builtin.blockinfile:
-    path: "/etc/ufw/{{ item }}"
+    path: "/etc/ufw/{{ item.file }}"
     marker: "# {mark} fleet"
-    block: "{{ lookup('ansible.builtin.template', 'docker-rules.j2') }}"
-  loop: [after.rules, after6.rules]
+    block: "{{ lookup('ansible.builtin.template', 'docker-rules.j2', template_vars={'docker_rules_family': item.family}) }}"
+  loop:
+    - { file: after.rules, family: ipv4 }
+    - { file: after6.rules, family: ipv6 }
   register: firewall_docker_files
 
 - name: Keep the machine closed while UFW loads its rules

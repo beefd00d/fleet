@@ -109,7 +109,7 @@ export function readSetupPlan(database: Reader, machineId: string, settings: Pla
   const effects: Record<SetupStepKey, string> = {
     preflight: isNode
       ? 'Logs in, checks that this is Proxmox VE 9, and reads the hardware, the addresses, the storage and the guests. Adds only its own SSH key.'
-      : 'Logs in, checks that nothing runs there and that the system is supported, and reads the hardware and the addresses. Adds only its own SSH key.',
+      : 'Logs in, checks that nothing runs there and that the system is supported, and reads the hardware and the addresses. Adds only its own SSH key. Through Tailscale SSH it adds none, and only saves the host keys of a machine without an SSH server.',
     dns:
       `Points ${name}.${baseDomain} at ${publicAddresses.join(' and ') || 'the public address that Fleet finds on the machine, if it has one'}` +
       `${identifier ? `, and ${identifier}.${baseDomain} at that name` : ''}. A name that exists with another value is not overwritten.`,

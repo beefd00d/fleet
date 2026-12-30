@@ -1,10 +1,20 @@
+import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { event, fleetKey, jobStep, machine, machineAddress, role, sshAccess } from '../../src/server/database/schema';
+import {
+  event,
+  fleetKey,
+  job as jobTable,
+  jobStep,
+  machine,
+  machineAddress,
+  role,
+  sshAccess,
+} from '../../src/server/database/schema';
 import { savePorkbunKeys } from '../../src/server/integrations/porkbunAccess';
 import { readProxmoxToken } from '../../src/server/integrations/proxmoxAccess';
 import { runJobAgain, startHostKeyReading, startLoginTest, startSetup } from '../../src/server/jobs/changeJobs';
@@ -19,6 +29,24 @@ import { jobDefinitions } from '../../src/worker/jobDefinitions';
 import { runJob } from '../../src/worker/runJob';
 import { exampleKeys, startFakePorkbun } from '../fakePorkbun';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
+
+/** What answers on the tailnet address, by port. Every other port of it is silent. */
+let tailnetPorts: Record<number, 'accepts' | 'refuses'> = {};
+vi.mock('node:net', async (importOriginal) => {
+  const net = await importOriginal<typeof import('node:net')>();
+  const connect = (target: { host: string; port: number }) => {
+    if (target.host !== '100.64.0.9') return net.connect(target);
+    const socket = new net.Socket();
+    const answer = tailnetPorts[target.port];
+    queueMicrotask(() => {
+      if (answer === 'accepts') socket.emit('connect');
+      else if (answer === 'refuses') socket.emit('error', Object.assign(new Error(), { code: 'ECONNREFUSED' }));
+      else socket.emit('timeout');
+    });
+    return socket;
+  };
+  return { ...net, connect };
+});
 
 const actor = 'owner@example.dev';
 const adminUser = 'alex';
@@ -43,6 +71,7 @@ case "$command" in
       *END_OF_FLEET_AUDIT*) echo 'Welcome to this machine'; cat "$here/audit.json"; exit ;;
       *END_OF_PROGRAM*) echo "$input" > "$here/token-program"; cat "$here/token.json"; exit ;;
       *pveversion*) echo 'sudo=works'; cat "$here/node"; exit ;;
+      */var/lib/tailscale*) echo "$input" | sed "1d; s#/var/lib/#$here/machine/#; s#/etc/#$here/machine/#g" | /bin/sh; exit ;;
     esac
     printf 'sudo=works\\nsystem=debian-13\\nprocessor=x86_64\\nsystemd=runs\\nmemory=3900\\ndisk=70\\n'
     if [ -e "$here/occupied" ]; then echo "used=port 80 is in use"; fi ;;
@@ -540,12 +569,169 @@ describe('setting up a machine', () => {
     });
   });
 
-  it('refuses port 22 over the tailnet, which the central machine blocks for Fleet', () => {
-    database.update(machineAddress).set({ address: '100.64.0.9', scope: 'tailnet' }).run();
-    const startOn = (port: number) =>
-      startHostKeyReading(database, { machineId, connection: { ...connection, port } }, options());
-    expect(startOn(22)).toMatchObject({ ok: false, problem: expect.stringContaining('5822') as string });
-    expect(startOn(5822)).toMatchObject({ ok: true });
+  describe('through Tailscale SSH', () => {
+    const tailscaleLogin: Login = { method: 'tailscale_ssh', sudoPassword: null };
+    const refusal = 'tailscale: tailnet policy does not permit you to SSH to this node';
+    const answerWith = (script: string) => writeFileSync(join(fakes, 'ssh'), `#!/bin/sh\n${script}\n`);
+    const answers = (ports: Record<number, 'accepts' | 'refuses'>) => {
+      tailnetPorts = ports;
+    };
+    const ways = () =>
+      Object.fromEntries(
+        database
+          .select()
+          .from(sshAccess)
+          .all()
+          .map(({ username, port, status }) => [`${username}:${port}`, status]),
+      );
+
+    beforeEach(() => {
+      database.update(machineAddress).set({ address: '100.64.0.9', scope: 'tailnet' }).run();
+      connection = { ...connection, port: 22 };
+      answers({ 22: 'accepts' });
+      onTestFinished(() => answers({}));
+    });
+
+    it("logs in as root without a key, and uses Fleet's key on its own port afterwards", async () => {
+      const id = await setUp(tailscaleLogin);
+      expect(read(id)).toMatchObject({ state: 'succeeded', needsLogin: false });
+      expect(existsSync(join(fakes, 'added-key'))).toBe(false);
+      const [first = ''] = readFileSync(join(fakes, 'ssh.log'), 'utf8').split('\n');
+      expect(first).toContain('PreferredAuthentications=none');
+      expect(first).toContain('StrictHostKeyChecking=yes');
+      expect(ways()).toEqual({ 'root:22': 'untested', 'alex:5822': 'working' });
+      expect(readFileSync(join(fakes, 'inventory-base'), 'utf8')).toContain('"ansible_user": !unsafe "root"');
+      expect(readFileSync(join(fakes, 'inventory-docker'), 'utf8')).toContain('"ansible_user": !unsafe "alex"');
+      expect(
+        readMachineAccess(database, machineId, settings)
+          ?.ways.map(({ method }) => method)
+          .sort(),
+      ).toEqual(['fleet_key', 'tailscale_ssh']);
+    });
+
+    it('stays root for the roles until the admin user is proven, because the rule names only root', async () => {
+      await setUp(tailscaleLogin);
+      const keepsRoot = (tags: string) =>
+        /"fleet_sshd_keeps_first_user": (\w+)/.exec(readFileSync(join(fakes, `inventory-${tags}`), 'utf8'))?.[1];
+      expect(keepsRoot('user,sshd')).toBe('true');
+      expect(keepsRoot('firewall')).toBe('false');
+    });
+
+    it('keeps the host keys that Tailscale made, and replaces none', async () => {
+      const [made, used] = [join(fakes, 'machine/tailscale/ssh'), join(fakes, 'machine/ssh')];
+      mkdirSync(made, { recursive: true });
+      mkdirSync(used, { recursive: true });
+      for (const type of ['ed25519', 'ecdsa']) {
+        execFileSync('ssh-keygen', ['-q', '-t', type, '-N', '', '-f', join(made, `ssh_host_${type}_key`)]);
+      }
+      writeFileSync(join(used, 'ssh_host_ecdsa_key'), 'its own');
+      await setUp(tailscaleLogin);
+      const readKey = (folder: string, name: string) => readFileSync(join(folder, name), 'utf8');
+      expect(readKey(used, 'ssh_host_ed25519_key')).toBe(readKey(made, 'ssh_host_ed25519_key'));
+      expect(readKey(used, 'ssh_host_ed25519_key.pub')).toMatch(/^ssh-ed25519 /);
+      expect(readKey(used, 'ssh_host_ecdsa_key')).toBe('its own');
+    });
+
+    it('stops when a host key cannot be kept', async () => {
+      mkdirSync(join(fakes, 'machine/tailscale/ssh'), { recursive: true });
+      writeFileSync(join(fakes, 'machine/tailscale/ssh/ssh_host_ed25519_key'), 'not a key');
+      const id = await setUp(tailscaleLogin);
+      expect(stateOf(id).preflight?.note).toContain('could not be kept');
+      expect(existsSync(join(fakes, 'machine/ssh/ssh_host_ed25519_key'))).toBe(false);
+    });
+
+    it('is the only way for root on that port', async () => {
+      const result = await start(passwordLogin);
+      expect(result).toMatchObject({ ok: false, problem: expect.stringContaining('only for Tailscale SSH') as string });
+    });
+
+    it('names the rule when the policy refuses, and goes on without a login once it is there', async () => {
+      answerWith(`echo '${refusal}' >&2; exit 255`);
+      const id = await setUp(tailscaleLogin);
+      expect(read(id)).toMatchObject({ failureReason: 'tailscale_ssh_refused', needsLogin: false, refusedLogins: 0 });
+      expect(stateOf(id).preflight?.note).toContain('tag:fleet to tag:server with the user root');
+      expect(runJobAgain(database, { jobId: id, login: passwordLogin, tryAnyway: false }, options())).toMatchObject({
+        ok: false,
+        problem: expect.stringContaining('only for Tailscale SSH') as string,
+      });
+      writeFileSync(join(fakes, 'ssh'), `#!/bin/sh\nhere=$(dirname "$0")\n${programs.ssh}\n`);
+      expect(runJobAgain(database, { jobId: id, login: null, tryAnyway: false }, options())).toMatchObject({
+        ok: true,
+      });
+      await runNext();
+      expect(read(id)?.state).toBe('succeeded');
+    });
+
+    it('never offers a key there, also after a login that worked', async () => {
+      writeFileSync(join(fakes, 'fail-base'), '');
+      const id = await setUp(tailscaleLogin);
+      expect(ways()).toMatchObject({ 'root:22': 'working' });
+      const fingerprint = await readFingerprint();
+      answerWith("echo 'Permission denied (publickey,password).' >&2; exit 255");
+      const test = startLoginTest(
+        database,
+        { machineId, connection, fingerprint, login: tailscaleLogin, tryAnyway: false },
+        options(),
+      );
+      await runNext();
+      expect(test.ok && read(test.jobId)?.failureReason).toBe('tailscale_ssh_off');
+      expect(ways()).toMatchObject({ 'root:22': 'refused' });
+      expect(read(id)?.refusedLogins).toBe(0);
+    });
+
+    it('says that the rule must not ask for a check', async () => {
+      answerWith("echo '# Tailscale SSH requires an additional check.' >&2; exit 255");
+      const id = await setUp(tailscaleLogin);
+      expect(read(id)?.failureReason).toBe('tailscale_ssh_refused');
+      expect(stateOf(id).preflight?.note).toContain('approve each login');
+    });
+
+    it('says that Tailscale SSH is off when nothing or the normal SSH server answers', async () => {
+      answerWith("echo 'Permission denied (publickey,password).' >&2; exit 255");
+      expect(read(await setUp(tailscaleLogin))?.failureReason).toBe('tailscale_ssh_off');
+      const id = await setUp(tailscaleLogin);
+      answers({ 22: 'refuses' });
+      runJobAgain(database, { jobId: id, login: null, tryAnyway: false }, options());
+      await runNext();
+      expect(read(id)?.failureReason).toBe('tailscale_ssh_off');
+      expect(stateOf(id).preflight?.note).toContain('sudo tailscale set --ssh');
+    });
+
+    it('says that the central machine blocks it when only port 22 is silent', async () => {
+      answers({ 5822: 'refuses' });
+      startHostKeyReading(database, { machineId, connection }, options());
+      const { id } = database.select().from(jobTable).get() ?? { id: '' };
+      await runNext();
+      expect(read(id)?.failureReason).toBe('tailscale_ssh_blocked');
+      expect(read(id)?.steps[0]?.note).toContain('install.sh for the central machine again');
+    });
+
+    it('waits two minutes for a machine that is not on the tailnet', async () => {
+      answers({});
+      startHostKeyReading(database, { machineId, connection }, options());
+      const { id } = database.select().from(jobTable).get() ?? { id: '' };
+      vi.spyOn(Date, 'now').mockReturnValueOnce(0);
+      await runNext();
+      vi.restoreAllMocks();
+      expect(read(id)?.failureReason).toBe('not_on_tailnet');
+    });
+
+    it('is only for root on port 22, and never for a Proxmox node', async () => {
+      connection = { ...connection, username: 'ubuntu' };
+      const result = await start(tailscaleLogin);
+      expect(result).toMatchObject({
+        ok: false,
+        problem: expect.stringContaining('only as root on port 22') as string,
+      });
+      connection = { ...connection, username: 'root' };
+      await readFingerprint();
+      const methodOfRoot = () =>
+        readMachineAccess(database, machineId, settings)?.ways.find(({ username }) => username === 'root')?.method;
+      expect(methodOfRoot()).toBe('tailscale_ssh');
+      const { id: primaryRoleId } = database.select().from(role).where(eq(role.code, 'pve')).get() ?? {};
+      database.update(machine).set({ primaryRoleId }).run();
+      expect(methodOfRoot()).toBe('fleet_key');
+    });
   });
 
   it('refuses another fingerprint than the one the owner saw', async () => {

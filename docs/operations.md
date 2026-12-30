@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.17.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:55 CST |
+| Last modified | 2026-12-30 06:15 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -177,6 +177,8 @@ Fleet also needs these settings on the central machine:
 Run `install.sh` again after a change. **A Fleet from before this feature also needs that once,** because the button does not
 write new settings.
 
+- **A machine without working SSH** joins with one command from its console. For that, your Tailscale policy needs an SSH rule
+  once: Settings > Setup shows it, and "The rule for Tailscale SSH" in `docs/integrations.md` explains it.
 - **Two ports must be reachable** from the central machine until the machine is on the tailnet: the one of the first login, and
   5822, where SSH listens after the step "Create your user". Open both in a firewall of the provider. If that step
   fails because of it, open 5822 and use **Run again**.
