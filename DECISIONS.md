@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.47.0 |
+| Version | 0.48.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 10:50 CST |
+| Last modified | 2026-12-30 13:08 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -208,3 +208,4 @@ Choices made where the spec left room, with the reason. Newest last.
 | 196 | Saving the console password is optional; the installer says how to set another | `sudo passwd` works at any time over SSH |
 | 197 | The installer stops for a running job only when it would start a different Fleet; the block on a running job is the button's | The spec asks for it only on the button; the guide was wrong |
 | 198 | No guide is marked tested after the test and its fixes | The fixes changed steps that nobody has followed again, and some steps need the owner's accounts |
+| 199 | The firewall of a Proxmox node drops everything that comes in on the public interface unless it is allowed, instead of dropping a list of ports (owner, 2026-12-30). In work | A service started later on another port was public |
