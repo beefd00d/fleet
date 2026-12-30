@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.33.0 |
+| Version | 0.34.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 09:28 CST |
+| Last modified | 2026-12-30 09:33 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -113,4 +113,6 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 130 | The updater since 0.1.3, limits: a Fleet that somebody stopped by hand starts again at the next boot or run of the updater. Starting a stopped Fleet with no change pending gets one try. If only `web` failed to start in an undo, the worker can take a job in the 30 seconds before the next try, and that job is cut off. A `web` that needs more than 60 seconds after a boot leaves the service marked as failed although Fleet comes up. Not tested on a machine: a full disk with the new code, the three tries of an undo, cuts during a go back or a first installation, Ubuntu 26.04, the button in a browser. Its last commit was not reviewed again | None needed |
 | 131 | `install.sh`: the wait in `reconnect` ("within 15 minutes") counts only its pauses, as the 3-minute wait did before 0.1.3, so it can take much longer | None |
 | 132 | Running the setup again from a second workstation was shown with the build's key and an accepted host key on guests without a public address. Not shown: a machine closed to the internet reached by its public address from the first workstation, and the published 0.1.3 installed with the plain command | None |
-| 133 | Security, lockdown: with a full disk and Tailscale down during "Close public SSH", the automatic undo did not open SSH again within the 15 minutes the docs promise; after 18 minutes the Debian 13 droplet answered on no way in. Both faults together are needed. Cause not known yet | The provider's console |
+| 133 | Security, lockdown, in every release so far: the automatic undo needs free disk space. With the disk full after the undo was armed and the tailnet cut, 5 of its steps failed, it was not tried again, and the machine answered on no way in, also after space was freed; `fleet-restore-ssh` fails at 0 bytes too. Seen on Ubuntu 24.04 and Debian 13 droplets. Being fixed | The provider's console: free space, then `sudo fleet-restore-ssh` |
+| 134 | Security, lockdown: the app can say "SSH is closed to the internet" while SSH answers on another public port. Seen on Ubuntu 26.04 with a socket drop-in that makes SSH listen on 443 on a machine whose role opens 443: a key login on public 443 worked, the check failed at "See which ports SSH listens on" and still saved "closed". It takes root on the machine to make that file. An extra `Port` line on Debian 13 did the same until the check removed it. Being fixed | After a change by hand to SSH on a machine, look at its listening ports yourself |
+| 135 | Security, lockdown: when the saved state of the undo is missing or damaged while its mark of completeness is there, and the tailnet is cut, the undo deletes the live files and the machine ends with every port refused. It takes root's hand or a damaged disk. Being fixed | The provider's console |
