@@ -1,22 +1,20 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Space, Spin, Typography } from 'antd';
 import { fetchMachineAccess, jobQuery, machineAccessQuery } from '../../functions/jobs';
-import type { MachineAccess } from '../../shared';
 import { Command } from '../common/Command';
 import type { ConnectionAnswers } from './ConnectionForm';
-import { JobFailure, JobWait, type FailureActions } from './JobProgress';
+import { JobFailure, JobWait, type FailureContext } from './JobProgress';
 import { readFingerprintCommand } from './setupCommands';
 
-interface FingerprintStepProps extends FailureActions {
-  machineId: string;
+interface FingerprintStepProps extends FailureContext {
   jobId: string;
   answers: ConnectionAnswers;
-  fleetAddresses: MachineAccess['fleetAddresses'];
   onDone: (fingerprint: string) => void;
 }
 
 /** Follows the job that reads the fingerprint, and lets the owner compare it. No login is sent before that. */
-export function FingerprintStep({ machineId, jobId, answers, onDone, ...failure }: FingerprintStepProps) {
+export function FingerprintStep({ jobId, answers, onDone, ...failure }: FingerprintStepProps) {
+  const { machineId } = failure;
   const { address, connection, login } = answers;
   const queryClient = useQueryClient();
   const { data: job, isError: hasNoAnswer } = useQuery(jobQuery(jobId));
@@ -39,6 +37,7 @@ export function FingerprintStep({ machineId, jobId, answers, onDone, ...failure 
       <JobWait
         job={job}
         hasNoAnswer={hasNoAnswer}
+        onBack={failure.onBack}
         text={`Looking for ${address.address} on port ${connection.port}. A new machine may still be starting, so this can take up to ${login.method === 'tailscale_ssh' ? 2 : 10} minutes.`}
       />
     );

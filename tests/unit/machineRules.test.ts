@@ -341,7 +341,7 @@ describe('a machine that is not a rented server', () => {
     const orderId = add({ ...ordered, identifier: 'nas02.nyc' });
     expect(read(orderId).lifecycle).toBe('awaiting_ip');
     const address = { machineId: orderId, address: '203.0.113.12', label: null };
-    expect(addAddress(database, address, origin)).toEqual({ ok: true });
+    expect(addAddress(database, address, origin)).toMatchObject({ ok: true });
     expect(read(orderId).lifecycle).toBe('active');
   });
 });

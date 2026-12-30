@@ -1,13 +1,15 @@
 ---
 title: A machine whose SSH does not work
-version: 1.1.0
+version: 1.3.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 09:52 CST
+modified: 2026-12-30 13:15 CST
 tested:
 tested_versions:
 ---
 
 **Your part:** open the machine's console, paste one command, press two buttons. Fleet then continues over Tailscale.
+
+If a rented machine is on your tailnet already, you need no console: press **Set up**, then **Use another address**, and enter its Tailscale address. For one at home, press **Set up** and go on with step 5.
 
 Use this when Fleet cannot reach SSH on the public address, and for every machine at home, which Fleet cannot reach from outside. For a Proxmox node read [below](#a-proxmox-node).
 

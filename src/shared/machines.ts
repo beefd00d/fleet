@@ -7,7 +7,7 @@ import {
   machineNameSchema,
   roleCodeSchema,
 } from './formats';
-import { machineKindSchema, trafficCountingMethodSchema } from './values';
+import { machineKindSchema, trafficCountingMethodSchema, type AddressFamily, type AddressScope } from './values';
 
 /** What a change answers. A problem is a sentence for the owner. A thrown error reaches only the log. */
 export type ChangeResult<Value = unknown> = ({ ok: true } & Value) | { ok: false; problem: string };
@@ -117,6 +117,13 @@ export const addAddressSchema = z.strictObject({
   address: addressSchema,
   label: addressLabelSchema,
 });
+/** For a screen that goes on with an address that it has just added. */
+export interface AddedAddress {
+  addressId: string;
+  scope: AddressScope;
+  family: AddressFamily;
+}
+
 export const labelAddressSchema = z.strictObject({ addressId: idSchema, label: addressLabelSchema });
 export const addressIdSchema = z.strictObject({ addressId: idSchema });
 

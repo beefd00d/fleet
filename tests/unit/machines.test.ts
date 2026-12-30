@@ -272,7 +272,9 @@ describe('orders', () => {
     expect(addAddress(database, { machineId: id, address: '10.0.0.5', label: null }, lookup)).toMatchObject({
       ok: false,
     });
-    expect(addAddress(database, { machineId: id, address: '203.0.113.10', label: null }, lookup)).toEqual({ ok: true });
+    expect(addAddress(database, { machineId: id, address: '203.0.113.10', label: null }, lookup)).toMatchObject({
+      ok: true,
+    });
     expect(read(id)).toMatchObject({ lifecycle: 'draft', detectedLocation: 'New York, US' });
     expect(cancelOrder(database, id, actor)).toMatchObject({ ok: false });
   });
@@ -453,8 +455,8 @@ describe('addresses', () => {
   it('have one primary address of each family and scope', () => {
     const id = add();
     const addTo = (address: string) => addAddress(database, { machineId: id, address, label: null }, origin);
-    expect(addTo('203.0.113.20')).toEqual({ ok: true });
-    expect(addTo('2001:db8::20')).toEqual({ ok: true });
+    expect(addTo('203.0.113.20')).toMatchObject({ ok: true });
+    expect(addTo('2001:db8::20')).toMatchObject({ ok: true });
     expect(addTo('2001:DB8:0::20')).toMatchObject({ ok: false });
     const primary = () =>
       addressesOf(id)
@@ -467,6 +469,13 @@ describe('addresses', () => {
     expect(primary()).toEqual(['2001:db8::20', '203.0.113.20']);
     expect(removeAddress(database, second?.id ?? '', actor)).toEqual({ ok: true });
     expect(primary()).toEqual(['2001:db8::20', '203.0.113.10']);
+  });
+
+  it('say what was added, for the screen that goes on with it', () => {
+    const id = add();
+    const added = addAddress(database, { machineId: id, address: '100.64.0.20', label: null }, origin);
+    const addressId = addressesOf(id).find(({ address }) => address === '100.64.0.20')?.id;
+    expect(added).toEqual({ ok: true, addressId, scope: 'tailnet', family: 'ipv4' });
   });
 
   it('that were found on the machine cannot be removed', () => {

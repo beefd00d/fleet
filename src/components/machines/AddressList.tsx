@@ -5,7 +5,7 @@ import type { ReactElement } from 'react';
 import { addMachineAddress, chooseMainAddress, removeMachineAddress, saveAddressLabel } from '../../functions/machines';
 import { suggestLocationForAddress } from '../../functions/locations';
 import type { AddressRow, MachinePage } from '../../server/machines/readMachine';
-import { addressFamilyLabels, addressScopeLabels, addressSchema, addressScopes } from '../../shared';
+import { addressFamilyLabels, addressScopeLabels, addressSchema, addressScopes, type AddedAddress } from '../../shared';
 import { CopyableAddress } from '../common/CopyableAddress';
 import { TimedValue } from '../common/TimedValue';
 import { useChange } from '../common/useChange';
@@ -143,9 +143,10 @@ interface AddressFormProps {
   trigger: ReactElement;
   /** Set for an order, whose place was chosen before it had an address. */
   expectedPlace?: { id: string; city: string };
+  onAdded?: (added: AddedAddress & { address: string }) => void;
 }
 
-export function AddressForm({ machineId, trigger, expectedPlace }: AddressFormProps) {
+export function AddressForm({ machineId, trigger, expectedPlace, onAdded }: AddressFormProps) {
   const change = useChange();
   const queryClient = useQueryClient();
   const { modal } = App.useApp();
@@ -180,7 +181,10 @@ export function AddressForm({ machineId, trigger, expectedPlace }: AddressFormPr
         const data = { machineId, address: address.trim(), label: label ?? null };
         if (!(await confirmSameAddress(data.address, machineId))) return false;
         const result = await change(() => addMachineAddress({ data }), 'Address added');
-        if (result) await compareLocation(data.address);
+        if (result) {
+          onAdded?.({ ...result, address: data.address });
+          await compareLocation(data.address);
+        }
         return Boolean(result);
       }}
     >

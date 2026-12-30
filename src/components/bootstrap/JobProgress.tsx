@@ -1,5 +1,7 @@
+import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Space, Spin } from 'antd';
-import { cancelJob } from '../../functions/jobs';
+import { useState } from 'react';
+import { cancelJob, findOnTailnet, tailnetSuggestionQuery } from '../../functions/jobs';
 import type { FailureReason, JobPage, MachineAccess } from '../../shared';
 import type { AddressRow } from '../../server/machines/readMachine';
 import { Command } from '../common/Command';
@@ -12,11 +14,22 @@ interface JobWaitProps {
   job: JobPage | undefined;
   hasNoAnswer: boolean;
   text: string;
+  /** Back to the form of the connection. The job is stopped first. */
+  onBack: () => void;
 }
 
 /** What a page shows while a job that it waits for has not ended. */
-export function JobWait({ job, hasNoAnswer, text }: JobWaitProps) {
+export function JobWait({ job, hasNoAnswer, text, onBack }: JobWaitProps) {
   const change = useChange();
+  const [isStopping, setIsStopping] = useState(false);
+  const isStopped = job?.state === 'cancelled';
+  const stop = async () => {
+    if (!job) return null;
+    setIsStopping(true);
+    const stopped = await change(() => cancelJob({ data: { jobId: job.id } }), 'Stopped');
+    setIsStopping(false);
+    return stopped;
+  };
   return (
     <>
       {hasNoAnswer && (
@@ -29,12 +42,23 @@ export function JobWait({ job, hasNoAnswer, text }: JobWaitProps) {
           {job?.state === 'queued' && ' Waiting for its turn.'}
         </span>
       </div>
-      <Button
-        disabled={!job?.canCancel}
-        onClick={() => job && void change(() => cancelJob({ data: { jobId: job.id } }), 'Stopped')}
-      >
-        Stop
-      </Button>
+      <Space wrap>
+        <Button disabled={isStopping || !job?.canCancel} onClick={() => void stop()}>
+          Stop
+        </Button>
+        <Button
+          // A stopped job is still shown while the worker ends its step.
+          disabled={isStopping || !(isStopped || job?.canCancel)}
+          onClick={() => {
+            if (isStopped) onBack();
+            else void stop().then((stopped) => {
+              if (stopped) onBack();
+            });
+          }}
+        >
+          Change the connection
+        </Button>
+      </Space>
     </>
   );
 }
@@ -51,8 +75,8 @@ const advice: Partial<Record<FailureReason, string[]>> = {
   password_not_accepted: ['Many systems let root log in only with a key.'],
   key_refused: ['Is it the kind of key that you chose, Ed25519 or RSA?', 'Was it added for this user?'],
 };
-/** The machine may drop everything from Fleet after refused logins, which looks like these. */
-const reasonsThatCanBeABan: readonly (FailureReason | null)[] = ['no_answer', 'connection_refused'];
+/** Also when the machine drops everything from Fleet after refused logins. */
+const reasonsOfSilence: readonly (FailureReason | null)[] = ['no_answer', 'connection_refused'];
 /** The same input would fail again. */
 const reasonsToChangeTheInput: readonly (FailureReason | null)[] = [
   'password_refused',
@@ -89,20 +113,69 @@ export interface FailureActions {
   onNoSsh: () => void;
 }
 
-interface JobFailureProps extends FailureActions {
+/** What a failure needs to know of the machine, for what it offers. */
+export interface FailureContext extends FailureActions {
+  machineId: string;
+  fleetAddresses: MachineAccess['fleetAddresses'];
+  /** The ones that Fleet knows and can reach. */
+  tailnetAddresses: AddressRow[];
+  /** Back to the form, with this address chosen. */
+  onUseAddress: (addressId: string) => void;
+}
+
+interface JobFailureProps extends FailureContext {
   /** Null when the job is gone. */
   job: JobPage | null;
   address: AddressRow;
-  fleetAddresses: MachineAccess['fleetAddresses'];
   onReadFingerprint?: () => void;
 }
 
+interface TailnetOfferProps {
+  machineId: string;
+  known: AddressRow[];
+  onUse: (addressId: string) => void;
+}
+
+/** Another way to a machine whose public address does not answer, when Fleet knows one or the tailnet has it. */
+function TailnetOffer({ machineId, known, onUse }: TailnetOfferProps) {
+  const change = useChange();
+  const [isSaving, setIsSaving] = useState(false);
+  const { data: suggested, isPending } = useQuery(tailnetSuggestionQuery(machineId));
+  // What the tailnet says now comes first: a known address can be from before a new installation, or a typing mistake.
+  const address = suggested ?? known[0]?.address;
+  if (isPending || !address) return null;
+  const use = async () => {
+    const row = known.find((candidate) => candidate.address === address);
+    if (row) return onUse(row.id);
+    setIsSaving(true);
+    const found = await change(() => findOnTailnet({ data: { machineId } }), 'The machine is on your tailnet');
+    setIsSaving(false);
+    if (found) onUse(found.addressId);
+  };
+  return (
+    <Alert
+      className="mb-4"
+      type="info"
+      showIcon
+      title={`This is the public address. The machine also has the Tailscale address ${address}, which may work.`}
+      action={
+        <Button type="primary" disabled={isSaving} onClick={() => void use()}>
+          Use {address}
+        </Button>
+      }
+    />
+  );
+}
+
 /** Why a job of these screens did not succeed, and what the owner can do. */
-export function JobFailure({ job, address, fleetAddresses, isBusy, ...actions }: JobFailureProps) {
-  const { onBack, onRetry, onNoSsh, onReadFingerprint } = actions;
+export function JobFailure({ job, address, isBusy, ...context }: JobFailureProps) {
+  const { machineId, fleetAddresses, tailnetAddresses, onUseAddress } = context;
+  const { onBack, onRetry, onNoSsh, onReadFingerprint } = context;
   const reason = job?.failureReason ?? null;
   const questions = reason && advice[reason];
   const mustChangeInput = reasonsToChangeTheInput.includes(reason);
+  // An owner who saw that nothing answers does not wait until Fleet gives up.
+  const hasNotAnswered = reasonsOfSilence.includes(reason) || job?.state === 'cancelled';
   return (
     <>
       <Alert
@@ -120,7 +193,10 @@ export function JobFailure({ job, address, fleetAddresses, isBusy, ...actions }:
           )
         }
       />
-      {job && reasonsThatCanBeABan.includes(reason) && job.refusedLogins > 0 && (
+      {address.scope === 'public' && hasNotAnswered && (
+        <TailnetOffer machineId={machineId} known={tailnetAddresses} onUse={onUseAddress} />
+      )}
+      {job && reasonsOfSilence.includes(reason) && job.refusedLogins > 0 && (
         <>
           <p className="mb-2">
             The machine refused {job.refusedLogins} {job.refusedLogins === 1 ? 'login' : 'logins'} shortly before. It may have banned Fleet&apos;s address. The

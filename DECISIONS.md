@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.48.0 |
+| Version | 0.49.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 13:08 CST |
+| Last modified | 2026-12-30 13:49 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -209,3 +209,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 197 | The installer stops for a running job only when it would start a different Fleet; the block on a running job is the button's | The spec asks for it only on the button; the guide was wrong |
 | 198 | No guide is marked tested after the test and its fixes | The fixes changed steps that nobody has followed again, and some steps need the owner's accounts |
 | 199 | The firewall of a Proxmox node drops everything that comes in on the public interface unless it is allowed, instead of dropping a list of ports (owner, 2026-12-30). In work | A service started later on another port was public |
+| 200 | Turning off the user of the first login also ends its sessions, lingering and programs, after the proven login and last, because the undo cannot bring programs back. Programs in containers and in services of the machine stay and are named | The first user of an image often has the same number; root set those services up |
+| 201 | `install.sh` repeats a login that the SSH server dropped for 60 seconds of real time and stops at once on a refused key; `reconnect` counts real time | Bots fill `MaxStartups` on a new public address |
+| 202 | The connection form adds an address through the existing address form, and offers the Tailscale address when a public one does not answer; nothing is saved before the owner presses | The owner could not correct a wrong address (2026-12-30) |
+| 203 | `preflight.sh` reads SSH's ports with `sshd -G` | `sshd -T` fails without `/run/sshd`, so the check ended without a word on a stopped server |
