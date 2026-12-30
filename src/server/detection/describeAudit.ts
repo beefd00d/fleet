@@ -147,6 +147,7 @@ const checks = {
   }),
   // Becomes part of a command that the owner copies, so it must be nothing but a hostname.
   'tailscale.name': z.object({ full_name: z.hostname() }),
+  'recovery.lockdown': z.object({ locked_down: z.boolean(), confirmed_at: z.iso.datetime().nullable() }),
 } as const;
 type CheckName = keyof typeof checks;
 
@@ -198,6 +199,8 @@ export interface Detection {
   addresses: { found: DetectedAddress[]; isComplete: boolean; isProviderDataUnread: boolean } | null;
   /** The full name on the tailnet. Null when it is not known. */
   tailnetName: string | null;
+  /** Whether public SSH was closed, and when. Null when it is not known. */
+  lockdown: { isLockedDown: boolean; since: string | null } | null;
   /** The checks that gave no usable answer, for the log. */
   unread: string[];
 }
@@ -241,6 +244,7 @@ export function describeAudit(audit: unknown): Detection | null {
   const filesystems = read('hardware.filesystems');
   const addresses = read('network.addresses');
   const providerData = read('network.cloud_init')?.value;
+  const lockdown = read('recovery.lockdown')?.value;
 
   const virtualizationKind = virtualization && (virtualizationKindOf[virtualization.type] ?? 'other');
   const specs: DetectedSpecs = {
@@ -348,6 +352,7 @@ export function describeAudit(audit: unknown): Detection | null {
         }
       : null,
     tailnetName: read('tailscale.name')?.value.full_name ?? null,
+    lockdown: lockdown ? { isLockedDown: lockdown.locked_down, since: lockdown.confirmed_at } : null,
     unread,
   };
 }

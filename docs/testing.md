@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.30.0 |
+| Version | 0.31.0 |
 | Created | 2026-12-29 05:55 CST |
 | Last modified | 2026-12-30 05:24 CST |
 
@@ -238,6 +238,10 @@ Test on Debian 13, Ubuntu 24.04 and Ubuntu 26.04. They differ in how SSH starts,
 - **The Tailscale address:** the same command with `root@<tailscale-ip>` on a central machine must end with "Done".
 - **Preview:** `ansible-playbook -i hosts.yml machine.yml --check --diff` must reach the end, both on a new machine
   and on a finished one.
+- **Names in the containers:** a central machine at a provider that Tailscale does not recognize, such as on Proxmox, in a tailnet
+  without a global nameserver. Once with `systemd-resolved`, which shows the fault, and once without it. Both must end with "Done", and
+  `getent hosts ghcr.io` must work in the `worker` container. DigitalOcean cannot show this fault: see "Role: fleet_app" in
+  `docs/bootstrap.md`.
 - **bash 3.2:** run `install.sh` with the bash from the `bash:3.2` image, which is what macOS has.
 - **Questions:** wrap the command in `script -qec "..." transcript` and pipe the answers in, because the console
   password is only shown on a terminal.
@@ -269,6 +273,19 @@ before each test and compare them after it.
 | A container on `-p 8080:80` | Closed from outside on IPv4 and IPv6, open on the tailnet |
 
 Trigger the sabotage from a unit started with `systemd-run`, because a login may be what the test cuts off.
+
+**From the app,** with a central machine and a second one that Fleet set up. Look at the ports from a third place, and at IPv6
+from the central machine:
+
+| Test | Expected |
+|---|---|
+| A setup from a plain image | The step `lockdown` is confirmed, and the machine is active. 22 and 5822 closed on IPv4 and IPv6 |
+| **Run again** on the finished job | "Nothing had to change". No restart, and the same moment in `fleet_lockdown.fact` |
+| `sudo fleet-restore-ssh`, then `tailscale down` as soon as `fleet-rollback status` says `armed` | The job fails after the undo and says when it ran. 5822 answers on the public address |
+| `docker kill` of the worker while the undo is armed | The job is interrupted, and its output says what the machine will do. Open again by itself. **Run again** waits for the undo and then closes it |
+| `echo b > /proc/sysrq-trigger` while the role works | The job fails. The machine opens again after its start |
+| **Turn off** the first login, then log in as that user on 5822 and through Tailscale SSH | Both refuse a shell. SFTP through Tailscale SSH still works. The admin user gets in |
+| The same with sudo of the admin user broken | The job fails and the user stays on |
 
 ### dokploy_panel, dokploy_remote and fleet_app
 

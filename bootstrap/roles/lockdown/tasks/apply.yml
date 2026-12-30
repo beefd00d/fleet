@@ -102,8 +102,9 @@
     - name: Say what is left to do
       ansible.builtin.debug:
         msg: >-
-          Public SSH is closed, but not confirmed. It opens again in {{ fleet_rollback_minutes }} minutes, unless someone logs in
-          over the tailnet and runs: sudo fleet-rollback confirm lockdown
+          Public SSH is closed, but not confirmed. It opens again in {{ fleet_rollback_minutes }} minutes. install.sh and Fleet
+          confirm it by themselves after a login over the tailnet. Only if neither runs this role, do it yourself after such a
+          login: sudo fleet-rollback confirm lockdown
 
     # Proves that Tailscale comes back by itself. The undo survives the restart and then begins its wait again.
     - name: Restart the machine
