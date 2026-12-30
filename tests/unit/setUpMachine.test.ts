@@ -467,6 +467,14 @@ describe('setting up a machine', () => {
     });
   });
 
+  it('refuses port 22 over the tailnet, which the central machine blocks for Fleet', () => {
+    database.update(machineAddress).set({ address: '100.64.0.9', scope: 'tailnet' }).run();
+    const startOn = (port: number) =>
+      startHostKeyReading(database, { machineId, connection: { ...connection, port } }, options());
+    expect(startOn(22)).toMatchObject({ ok: false, problem: expect.stringContaining('5822') as string });
+    expect(startOn(5822)).toMatchObject({ ok: true });
+  });
+
   it('refuses another fingerprint than the one the owner saw', async () => {
     startHostKeyReading(database, { machineId, connection }, options());
     await runNext();

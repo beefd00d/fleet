@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.14.0 |
+| Version | 0.15.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:35 CST |
+| Last modified | 2026-12-30 02:48 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -246,6 +246,8 @@ Server functions for the pages, in `src/functions/jobs.ts`:
 - **Tailscale SSH is no way in for Fleet.** It answers on port 22 of the Tailscale address when it is on, and Fleet logs in
   only with a password or its own key at a normal SSH server. A command that joins a machine by hand must not have `--ssh`.
   The setup turns it on later, when Fleet uses port 5822.
+- **Over the tailnet, Fleet reaches no port 22.** The central machine blocks it for containers (`docs/security.md`), so
+  `startHostKeyReading` refuses it at once. A machine that joined by hand needs its SSH server on 5822 too before Fleet can go on.
 - A step ends as `succeeded`, as `skipped` with a note, or throws. Skipped never fails the job. After a failure the later
   steps stay `pending`, and running it again starts with the first step that has not succeeded. Skipped steps are tried
   again too.

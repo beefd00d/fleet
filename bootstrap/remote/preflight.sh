@@ -60,8 +60,8 @@ check_unused() {
     address=$(awk '{print $4}' <<< "$listener")
     port=${address##*:}
     case "$address" in 127.* | '[::1]'* | '[::ffff:127.'* | *%lo:*) continue ;; esac
-    # Debian answers local name lookups (LLMNR) on every address.
-    case "$listener" in *'users:(("systemd-resolve"'*) continue ;; esac
+    # Debian answers local name lookups (LLMNR) on every address, and Tailscale listens for its own devices.
+    case "$listener" in *'users:(("systemd-resolve"'* | *'users:(("tailscaled"'*) continue ;; esac
     case "$ssh_ports" in *" $port "*) continue ;; esac
     problem "something already listens on port $port: $(awk '{print $6}' <<< "$listener")"
   done <<< "$(ss -Hltnp)"
