@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { machine } from '../server/database/schema';
+import { setupJobTypeOf } from '../server/jobs/setupPlan';
 import { isUsable, setAccessStatus } from '../server/ssh/access';
 import { StepFailure, succeeded, type Step } from './jobContext';
 import { readJobAccess } from './readHostKey';
@@ -18,7 +19,8 @@ export const testLogin: Step = async (context) => {
     .from(machine)
     .where(eq(machine.id, access.machineId))
     .get();
-  const check = target?.kind === 'proxmox_node' ? checkNode : checkMachine;
+  const isNode = target && setupJobTypeOf(target.kind) === 'set_up_proxmox_node';
+  const check = isNode ? checkNode : checkMachine;
   const files = writeSshFiles(context, access);
   await waitForPort(context, access);
   try {

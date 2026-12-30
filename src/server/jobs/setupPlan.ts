@@ -17,7 +17,7 @@ import type { WorkerSettings } from '../settings';
 
 type SetupStepKey = JobStepKey<SetupJobType>;
 
-/** Which job sets up this kind of machine. */
+/** Which job sets up this kind of machine. The only place that decides whether one is a Proxmox node. */
 export const setupJobTypeOf = (kind: MachineKind): SetupJobType =>
   kind === 'proxmox_node' ? 'set_up_proxmox_node' : 'set_up_machine';
 
