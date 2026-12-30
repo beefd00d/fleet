@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { AddressFamily } from './values';
 
 // Shapes of the values stored as JSON in the database.
 
@@ -12,6 +13,20 @@ export const diskSchema = z.object({
   serial: z.string().nullable().optional(),
 });
 export type Disk = z.infer<typeof diskSchema>;
+
+/** A disk that a Proxmox node gives to a guest, by its name in the settings of the guest. */
+export interface GuestDisk {
+  name: string;
+  sizeGb: number | null;
+}
+
+/** An address that a guest uses, or that its settings give it. */
+export interface GuestAddress {
+  address: string;
+  family: AddressFamily;
+  /** The network card of the guest, such as `net0`. */
+  networkInterface: string;
+}
 
 const byteCount = z.number().int().nonnegative();
 

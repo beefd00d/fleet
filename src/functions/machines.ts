@@ -22,6 +22,7 @@ import {
   assignMachineSchema,
   labelAddressSchema,
   machineIdSchema,
+  needsPublicAddress,
   noInputSchema,
   updateMachineSchema,
 } from '../shared';
@@ -70,14 +71,17 @@ export const addNewMachine = createServerFn({ method: 'POST' })
   .handler(async ({ data, context }) =>
     addMachine(getDatabase(), data, {
       actor: actorOf(context),
-      detectedLocation: data.address && (await lookUpAddress(data.address)),
+      detectedLocation:
+        'address' in data && data.address && data.hosting !== 'home' ? await lookUpAddress(data.address) : null,
     }),
   );
 
 /** `problem` says why a new machine cannot have this address, or is null. */
 export const checkNewAddress = createServerFn({ method: 'GET' })
   .validator(checkAddressSchema)
-  .handler(({ data }) => ({ problem: findAddressProblem(getDatabase(), data.address, { mustBePublic: true }) }));
+  .handler(({ data: { address, ...machine } }) => ({
+    problem: findAddressProblem(getDatabase(), address, { mustBePublic: needsPublicAddress(machine) }),
+  }));
 
 export const cancelMachineOrder = createServerFn({ method: 'POST' })
   .validator(machineIdSchema)

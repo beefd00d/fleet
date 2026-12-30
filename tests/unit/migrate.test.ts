@@ -6,7 +6,17 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { openDatabase } from '../../src/server/database/connection';
 import { countPendingMigrations, migrateDatabase } from '../../src/server/database/migrate';
-import { event, machine, machineTag, role, setting, tag } from '../../src/server/database/schema';
+import {
+  event,
+  integrationLink,
+  machine,
+  machineAddress,
+  machineTag,
+  role,
+  setting,
+  snapshot,
+  tag,
+} from '../../src/server/database/schema';
 import { removeTriggers } from '../../src/server/database/triggers';
 import { firstRoles } from '../../src/server/seed/roles';
 import { updateMachine } from '../../src/server/machines/changeMachine';
@@ -179,22 +189,20 @@ describe('the migrations in the repository', () => {
   });
 });
 
+/** The migrations up to and including the given one. */
+function copyMigrationsUntil(lastOne: string, directory: string) {
+  const copy = join(directory, 'earlier');
+  cpSync(migrationsDirectory, copy, { recursive: true });
+  const journal = readJournal(copy);
+  const count = journal.entries.findIndex(({ tag: name }) => name === lastOne) + 1;
+  writeFileSync(
+    join(copy, 'meta/_journal.json'),
+    JSON.stringify({ ...journal, entries: journal.entries.slice(0, count) }),
+  );
+  return copy;
+}
+
 describe('the migration that makes Proxmox and TrueNAS roles and no kinds', () => {
-  const lastBefore = '0001_describe_addresses';
-
-  /** The migrations as they were before this one. */
-  function copyEarlierMigrations(directory: string) {
-    const copy = join(directory, 'earlier');
-    cpSync(migrationsDirectory, copy, { recursive: true });
-    const journal = readJournal(copy);
-    const count = journal.entries.findIndex(({ tag: name }) => name === lastBefore) + 1;
-    writeFileSync(
-      join(copy, 'meta/_journal.json'),
-      JSON.stringify({ ...journal, entries: journal.entries.slice(0, count) }),
-    );
-    return copy;
-  }
-
   it('keeps every role and identifier, and lets the machines be changed afterwards', async () => {
     const directory = createTemporaryDirectory();
     const database = openDatabase(join(directory, 'fleet.sqlite'));
@@ -202,7 +210,10 @@ describe('the migration that makes Proxmox and TrueNAS roles and no kinds', () =
       database.$client.close();
     });
     const backupDirectory = join(directory, 'backups');
-    await migrateDatabase(database, { migrationsDirectory: copyEarlierMigrations(directory), backupDirectory });
+    await migrateDatabase(database, {
+      migrationsDirectory: copyMigrationsUntil('0001_describe_addresses', directory),
+      backupDirectory,
+    });
     // The triggers are those of today, and the old kind may have no children by them.
     removeTriggers(database.$client);
     const { addMachine, addNode } = prepareMachines(database);
@@ -220,7 +231,8 @@ describe('the migration that makes Proxmox and TrueNAS roles and no kinds', () =
       update machine set kind = 'proxmox_node' where name is not 'harbor';
       update machine set kind = 'truenas' where name = 'storm' or product_name = 'Storage'`);
     const { id: copperId } = database.select().from(machine).where(eq(machine.name, 'copper')).get() ?? { id: '' };
-    addMachine({ name: 'marble', kind: 'vm', parentId: copperId });
+    const { id: marbleId } = addMachine({ name: 'marble' });
+    database.$client.prepare(`update machine set kind = 'vm', parent_id = ? where id = ?`).run(copperId, marbleId);
 
     await migrateDatabase(database, { migrationsDirectory, backupDirectory });
     const rows = database
@@ -235,7 +247,7 @@ describe('the migration that makes Proxmox and TrueNAS roles and no kinds', () =
       { name: 'atlas', kind: 'dedicated', identifier: 'pve01.nyc', code: 'pve' },
       { name: 'copper', kind: 'dedicated', identifier: 'app01.nyc', code: 'app' },
       { name: 'harbor', kind: 'vps', identifier: 'app02.nyc', code: 'app' },
-      { name: 'marble', kind: 'vm', identifier: null, code: 'app' },
+      { name: 'marble', kind: 'other', identifier: null, code: 'app' },
       { name: 'storm', kind: 'dedicated', identifier: 'app03.nyc', code: 'app' },
     ]);
     const messages = database
@@ -246,6 +258,7 @@ describe('the migration that makes Proxmox and TrueNAS roles and no kinds', () =
       .all();
     expect(messages).toEqual([
       { name: 'copper', message: expect.stringContaining('change its main role to Proxmox node') as string },
+      { name: 'marble', message: expect.stringContaining('was the virtual machine marble on copper') as string },
       { name: 'storm', message: expect.stringContaining('change its main role to TrueNAS') as string },
     ]);
     const wanted = firstRoles.find(({ code }) => code === 'nas');
@@ -253,13 +266,103 @@ describe('the migration that makes Proxmox and TrueNAS roles and no kinds', () =
     expect(() => database.$client.exec(`update machine set kind = 'proxmox_node' where name = 'atlas'`)).toThrow(
       /machine_kind_allowed/,
     );
-    // This one has a machine inside and another role, which no new machine can have.
+    // They had another role, and a machine inside or outside.
     for (const name of ['copper', 'marble']) {
       const { id, updatedAt } = database.select().from(machine).where(eq(machine.name, name)).get() ?? {};
       if (!id || !updatedAt) throw new Error('No machine');
       const input = { machineId: id, seenUpdatedAt: updatedAt.getTime(), changes: { purpose: 'Tests' } };
       expect(updateMachine(database, input, 'owner@example.dev')).toEqual({ ok: true });
     }
+  });
+});
+
+describe('the migration for machines at home and network devices', () => {
+  it('makes what Fleet never sets up active, and lets only a network device be without a role', async () => {
+    const directory = createTemporaryDirectory();
+    const database = openDatabase(join(directory, 'fleet.sqlite'));
+    onTestFinished(() => {
+      database.$client.close();
+    });
+    const backupDirectory = join(directory, 'backups');
+    const earlier = copyMigrationsUntil('0002_kind_is_hardware', directory);
+    await migrateDatabase(database, { migrationsDirectory: earlier, backupDirectory });
+    const { addMachine, trueNas } = prepareMachines(database);
+    addMachine({ name: 'atlas', lifecycle: 'draft' });
+    addMachine({ name: 'copper', lifecycle: 'draft', kind: 'network_device' });
+    addMachine({ name: 'harbor', lifecycle: 'draft', kind: 'sftp' });
+    addMachine({ name: 'marble', lifecycle: 'draft', primaryRoleId: trueNas.id });
+    addMachine({ name: 'pepper', lifecycle: 'failed', primaryRoleId: trueNas.id });
+    addMachine({ name: 'storm', lifecycle: 'awaiting_ip', kind: 'sftp' });
+    const withoutRole = { lifecycle: 'active', primaryRoleId: null } as const;
+    expect(() => addMachine({ ...withoutRole, name: 'anchor', kind: 'network_device' })).toThrow(/assigned_complete/);
+
+    await migrateDatabase(database, { migrationsDirectory, backupDirectory });
+    const rows = database.select({ name: machine.name, lifecycle: machine.lifecycle }).from(machine);
+    expect(rows.orderBy(machine.name).all()).toEqual([
+      { name: 'atlas', lifecycle: 'draft' },
+      { name: 'copper', lifecycle: 'active' },
+      { name: 'harbor', lifecycle: 'active' },
+      { name: 'marble', lifecycle: 'active' },
+      { name: 'pepper', lifecycle: 'active' },
+      { name: 'storm', lifecycle: 'awaiting_ip' },
+    ]);
+    addMachine({ ...withoutRole, name: 'anchor', kind: 'network_device' });
+    expect(() => addMachine({ ...withoutRole, name: 'beacon', kind: 'dedicated' })).toThrow(/assigned_complete/);
+  });
+});
+
+describe('the migration that makes guests of the machines inside a Proxmox node', () => {
+  it('removes those that Fleet had made, and keeps each one that somebody changed', async () => {
+    const directory = createTemporaryDirectory();
+    const database = openDatabase(join(directory, 'fleet.sqlite'));
+    onTestFinished(() => {
+      database.$client.close();
+    });
+    const backupDirectory = join(directory, 'backups');
+    const earlier = copyMigrationsUntil('0003_home_and_devices', directory);
+    await migrateDatabase(database, { migrationsDirectory: earlier, backupDirectory });
+    const { addMachine, addNode } = prepareMachines(database);
+    const { id: nodeId } = addNode({ name: 'atlas', lifecycle: 'active' });
+    const seenAt = new Date();
+    const addGuest = (label: string, kind: string, values: Partial<typeof machine.$inferInsert> = {}) => {
+      const { id } = addMachine({ primaryRoleId: null, locationId: null, providerLabel: label, ...values });
+      database.$client.prepare('update machine set kind = ?, parent_id = ? where id = ?').run(kind, nodeId, id);
+      database
+        .insert(integrationLink)
+        .values({ machineId: id, integration: 'proxmox', externalId: `${nodeId}/${label}`, matchMethod: 'auto' })
+        .run();
+      const address = { address: '10.10.10.10', family: 'ipv4', scope: 'private', source: 'detected' } as const;
+      database
+        .insert(machineAddress)
+        .values({ machineId: id, ...address, firstSeenAt: seenAt })
+        .run();
+      const message = 'Its address moved';
+      database.insert(event).values({ machineId: id, type: 'machine_detected', message, actor: 'fleet' }).run();
+      return id;
+    };
+    addGuest('web', 'lxc');
+    addGuest('database', 'vm');
+    const withNotes = addGuest('shop', 'lxc', { notes: 'Ask before a restart' });
+    const change = { type: 'machine_changed', message: 'Notes', actor: 'owner@example.dev' };
+    database
+      .insert(event)
+      .values({ machineId: withNotes, ...change })
+      .run();
+    const payload = { version: '9.3.1', storage: [], guests: [{ id: 101 }] };
+    database.insert(snapshot).values({ machineId: nodeId, integration: 'proxmox', payload, fetchedAt: seenAt }).run();
+
+    await migrateDatabase(database, { migrationsDirectory, backupDirectory });
+    const rows = database.select().from(machine).orderBy(machine.providerLabel).all();
+    expect(rows).toMatchObject([
+      { name: 'atlas', kind: 'dedicated' },
+      { id: withNotes, kind: 'other', providerLabel: 'shop', notes: 'Ask before a restart' },
+    ]);
+    expect(database.select().from(machineAddress).all()).toMatchObject([{ machineId: withNotes }]);
+    expect(database.select().from(integrationLink).all()).toEqual([]);
+    expect(database.select().from(snapshot).get()?.payload).toEqual({ version: '9.3.1', storage: [] });
+    const events = database.select().from(event).orderBy(event.createdAt).all();
+    expect(events.filter(({ machineId }) => machineId === null)).toHaveLength(2);
+    expect(events.at(-1)?.message).toContain('This was the container shop on atlas');
   });
 });
 

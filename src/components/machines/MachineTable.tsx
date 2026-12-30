@@ -2,11 +2,20 @@ import { ProTable, type ProColumns } from '@ant-design/pro-components';
 import { Link } from '@tanstack/react-router';
 import { Button, Empty, Tag, Tooltip } from 'antd';
 import type { MachineSummary } from '../../server/machines/listMachines';
-import { formatPrice, hostingKindLabels, machineKindLabels } from '../../shared';
+import { describeHosting, formatPrice, isRented, machineKindLabels } from '../../shared';
 import { MachineCards } from './MachineCards';
 import { MachineFilters } from './MachineFilters';
 import { filterMachines, machineFilters, type MachineSearch } from './machineFilters';
-import { diskText, machineTitle, memoryText, threadsText, unknownText } from './machineText';
+import {
+  diskText,
+  machineTitle,
+  memoryText,
+  notApplicableText,
+  providerText,
+  specText,
+  threadsText,
+  unknownText,
+} from './machineText';
 import { StatusText, statusLabels } from './StatusText';
 import { useColumnChoice } from './useColumnChoice';
 import { useSearchText } from './useSearchText';
@@ -79,7 +88,7 @@ const columns: MachineColumn[] = [
     key: 'provider',
     width: 130,
     sorter: byText(({ providerName }) => providerName),
-    render: (_, { providerName }) => providerName ?? unknownText,
+    render: (_, machine) => providerText(machine),
   },
   {
     title: 'Location',
@@ -93,24 +102,24 @@ const columns: MachineColumn[] = [
     key: 'threads',
     width: 120,
     sorter: byNumber(({ threads }) => threads),
-    render: (_, machine) => threadsText(machine),
+    render: (_, machine) => specText(machine, threadsText),
   },
   {
     title: 'RAM',
     key: 'ram',
     width: 80,
     sorter: byNumber(({ ramMb }) => ramMb),
-    render: (_, machine) => memoryText(machine),
+    render: (_, machine) => specText(machine, memoryText),
   },
   {
     title: 'Disk',
     key: 'disk',
     width: 80,
     sorter: byNumber(({ diskTotalGb }) => diskTotalGb),
-    render: (_, machine) => diskText(machine),
+    render: (_, machine) => specText(machine, diskText),
   },
   { title: 'Kind', key: 'kind', width: 130, render: (_, { kind }) => machineKindLabels[kind] },
-  { title: 'Hosting', key: 'hosting', width: 130, render: (_, { hosting }) => hostingKindLabels[hosting] },
+  { title: 'Hosting', key: 'hosting', width: 130, render: (_, machine) => describeHosting(machine) },
   {
     title: 'Tags',
     key: 'tags',
@@ -127,7 +136,10 @@ const columns: MachineColumn[] = [
     key: 'monthly',
     width: 110,
     sorter: byNumber(({ monthlyCents }) => monthlyCents),
-    render: (_, { monthlyCents }) => (monthlyCents === null ? unknownText : formatPrice(monthlyCents)),
+    render: (_, machine) => {
+      if (machine.monthlyCents !== null) return formatPrice(machine.monthlyCents);
+      return isRented(machine) ? unknownText : notApplicableText;
+    },
   },
 ];
 

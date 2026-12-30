@@ -5,13 +5,20 @@ import { refreshReverseNames } from '../server/detection/refreshReverseNames';
 import { hasRoomForWork } from '../server/disk';
 import { lookUpReverseNames } from '../server/integrations/reverseDns';
 import { describeError, writeLog } from '../server/log';
-import { findDueTasks, removeOldRuns, runScheduledTask, type TaskKey } from '../server/schedules/schedules';
+import {
+  findDueTasks,
+  removeOldRuns,
+  runScheduledTask,
+  type DueTask,
+  type TaskKey,
+} from '../server/schedules/schedules';
 import { backupDirectoryIn, databaseFileIn, type WorkerSettings } from '../server/settings';
 import { refreshCentralMachine } from '../server/setup/centralFacts';
 import { checkForReleases } from '../server/updates/releases';
 import { isUpdating } from '../server/updates/updates';
+import { readProxmoxNodes } from './readProxmoxNodes';
 
-type Task = (database: Database, settings: WorkerSettings) => Promise<void>;
+type Task = (database: Database, settings: WorkerSettings, signal: AbortSignal) => Promise<void>;
 
 /** Tests and `pnpm dev` never ask an outside service by themselves. */
 export const mayLookUpNames = (mode: WorkerSettings['NODE_ENV']) => mode === 'production';
@@ -36,10 +43,20 @@ const tasks: Record<TaskKey, Task> = {
     if (mayLookUpNames(NODE_ENV)) await refreshReverseNames(database, lookUpReverseNames);
     refreshCentralMachine(database, FLEET_AUDIT_DIRECTORY);
   },
+  proxmox_refresh: readProxmoxNodes,
 };
 
-export async function runDueTasks(database: Database, settings: WorkerSettings, signal: AbortSignal) {
+/** They wait for other machines, so the loop, which starts the jobs, does not wait for them. */
+const tasksBesideLoop: readonly TaskKey[] = ['proxmox_refresh'];
+
+/** `besideLoop` holds what still runs from an earlier call, by task. */
+export async function runDueTasks(
+  database: Database,
+  settings: WorkerSettings,
+  { signal, besideLoop }: { signal: AbortSignal; besideLoop: Map<TaskKey, Promise<void>> },
+) {
   for (const due of findDueTasks(database)) {
+    if (besideLoop.has(due.taskKey)) continue;
     // Asked for each, because the task before can take long and a backup uses space.
     if (
       signal.aborted ||
@@ -48,11 +65,24 @@ export async function runDueTasks(database: Database, settings: WorkerSettings, 
     ) {
       return;
     }
-    try {
-      await runScheduledTask(database, due, () => tasks[due.taskKey](database, settings), signal);
-      writeLog('info', 'A scheduled task finished', { task: due.taskKey });
-    } catch (error) {
-      writeLog('error', 'A scheduled task failed', { task: due.taskKey, error: describeError(error) });
+    const running = runTask(database, settings, due, signal);
+    if (!tasksBesideLoop.includes(due.taskKey)) {
+      await running;
+      continue;
     }
+    besideLoop.set(
+      due.taskKey,
+      running.finally(() => besideLoop.delete(due.taskKey)),
+    );
+  }
+}
+
+/** Never throws. */
+async function runTask(database: Database, settings: WorkerSettings, due: DueTask, signal: AbortSignal) {
+  try {
+    await runScheduledTask(database, due, () => tasks[due.taskKey](database, settings, signal), signal);
+    writeLog('info', 'A scheduled task finished', { task: due.taskKey });
+  } catch (error) {
+    writeLog('error', 'A scheduled task failed', { task: due.taskKey, error: describeError(error) });
   }
 }

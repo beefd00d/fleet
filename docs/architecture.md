@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.26.0 |
+| Version | 0.27.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 06:47 CST |
+| Last modified | 2026-12-30 07:24 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -175,7 +175,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | Address | Route | Made of | Server functions |
 |---|---|---|---|
 | `/` | `index.tsx` | `machines/SummaryStrip`, `machines/MachineTable` with `MachineCards` and `MachineFilters`, `updates/UpdateNotice` | `machines.ts`, `setup.ts`, `updates.ts` |
-| `/machines/new` | `machines.new.tsx` | `machines/AddMachine`: machine, location, name. Saves nothing before the last step | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
+| `/machines/new` | `machines.new.tsx` | `machines/AddMachine`: machine (`NewMachineForm`), location, name. What the first step asks follows from the place and the kind. Saves nothing before the last step | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
 | `/machines/<id>` | `machines.$machineId.tsx` | `machines/MachinePage`: order card while it waits for an address, then the tabs. See "The page of a machine" | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
 | `/machines/<id>/setup` | `machines.$machineId_.setup.tsx` | `bootstrap/SetUpMachine`: connection, fingerprint, login, review. See "Before a setup starts" | `jobs.ts`, `machines.ts` |
 | `/jobs/<id>` | `jobs.$jobId.tsx` | `jobs/JobPage`: steps, output, cancel, run again | `jobs.ts` |
@@ -430,7 +430,8 @@ up, and always for a draft or a failed setup: the screens then say what is missi
 - **Why Tailscale SSH fails** is in `src/worker/ssh.ts`: `tailscale_ssh_refused` (the page shows the rule for the policy),
   `tailscale_ssh_off`, `tailscale_ssh_blocked` (an install from before the exception in the firewall) and `not_on_tailnet`.
 - Private addresses are not offered, because Fleet is outside those networks.
-- A machine at home cannot be added in Fleet yet: no screen sets `hosting`.
+- Every other machine at home joins in the same way. Fleet does not connect through the home gateway yet.
+- The setup never tells the firewall what the home network is (`fleet_home_network`), so closing public SSH later also closes SSH from there.
 
 ## Reading and changing a machine
 
@@ -474,7 +475,18 @@ task fails. After a start the worker tries again every 5 minutes until there is 
 
 Another machine is read while it is set up: `detectMachine` in `src/worker/setUpMachine/detectMachine.ts` sends the program
 through the SSH connection and runs it as root, so it needs nothing installed but Python. The reverse names of new addresses
-follow within seconds, from the loop of the worker. After the setup nothing reads the machine again yet.
+follow within seconds, from the loop of the worker. After the setup nothing reads the machine again yet, except a Proxmox node.
+
+### Reading Proxmox nodes
+
+The task `proxmox_refresh` runs `readProxmoxNodes` (`src/worker/readProxmoxNodes.ts`) every 5 minutes. The interval is `guestReadSeconds` in
+`schedules.ts`, and the row of `schedule` counts once it exists. It asks each machine with the main role `pve` that is `active`, all at the same time.
+
+- **It runs `fleet-audit --section proxmox` over SSH,** with the best login that Fleet has, as `detectMachine` does. The read-only token could give
+  the same, but then two programs would have to understand the settings of a guest, and Fleet would have to know the certificate of the panel.
+- **A failure changes nothing about the login,** unlike in a job: `runSsh` and not `runOnMachine`. A node that restarts must not
+  look like one that has to be set up again. The run becomes `failed`, and the log of `worker` names the node and the reason.
+- After 15 minutes without a list of guests (`oldestReadMilliseconds`) the tab Guests says since when.
 
 ### The page of a machine
 
@@ -482,11 +494,12 @@ follow within seconds, from the loop of the worker. After the setup nothing read
 
 | Tab | Component | Parts |
 |---|---|---|
-| Overview | `MachineOverview` in `MachineOverview.tsx` | Inventory, login command, Hardware, Notes, Machines inside. A Proxmox node also has the address of its panel on the tailnet and its storage (`ProxmoxNode.tsx`) |
+| Overview | `MachineOverview` in `MachineOverview.tsx` | Inventory, login command, Hardware, Notes. A Proxmox node also has the address of its panel on the tailnet and its storage (`ProxmoxStorage.tsx`) |
 | Costs and traffic | `MachineCosts` in the same file | Costs, Network |
 | Addresses | `AddressList.tsx` | One group for each scope. In it IPv4 first, then the primary one. The order comes from `readMachine` |
 | Jobs | `jobs/JobList.tsx` | All jobs of the machine, newest first |
 | Disks | `DiskList.tsx` | One entry for each disk, then one for each array, pool and volume group, then filesystems that belong to none of them. The words come from `describeStorage` in `src/server/machines/describeStorage.ts` |
+| Guests | `GuestList.tsx` | Only for a Proxmox node. Its virtual machines and containers. A row opens the details in place, and there is no page for a guest |
 | Events | `EventList` in `MachinePage.tsx` | The latest 100 |
 
 **The open tab is in the address** (`?tab=disks`, `machineTabs.ts`), so a link can point to it and a reload stays there. Overview
@@ -516,7 +529,9 @@ identifier. Empty fields are shown as `-` or `Unknown`, because without a place 
 - **An item of `Details` never moves to another row of the table,** because React would then drop a field that is being edited. So
   `ProDescriptions` gets one column, `styles.css` puts the rows beside each other, and items that can appear later come after the fields.
 - While a field is edited, a rule in `styles.css` puts its label above it.
-- **For a machine at home** the provider, console, price, term, renewal date and traffic allowance are hidden while they are empty, with a
+- **Fields that a kind does not have are not on its page,** and neither are tabs and sections without content for it. See "What each kind has,
+  and where" in `docs/data-model.md`.
+- **For a machine at home, and for every network device,** the provider, console, price, term, renewal date and traffic allowance are hidden while they are empty, with a
   button that shows them (`useRentalFields` in `MachineOverview.tsx`). They stay in the table and CSS hides their rows, because of the rule about rows above.
 
 ### The dashboard
@@ -525,7 +540,7 @@ The table and the cards for phones show the same rows of `listMachines`, and bot
 of them (`MachineTable.tsx`, from Tailwind's `md` up). A card has the name, identifier, status with its reasons,
 purpose, roles, provider, location, RAM and disk, in that order (`MachineCards.tsx`). It cuts no text, so a long one
 makes the card tall. Columns in `hiddenAtFirst` are off until the owner turns them on. The search looks at name,
-identifier, purpose and `alsoSearched` (`machineFilters.ts`). Guests that Fleet only found on a node are not on it, but on the page of the node.
+identifier, purpose and `alsoSearched` (`machineFilters.ts`). The guests of a Proxmox node are no machines, and are only on the page of the node.
 
 ### A page that is open while Fleet restarts or is updated
 
@@ -609,8 +624,8 @@ error goes to the log and the browser gets a general message, so return what the
 5. Add an input to `DetailInput.tsx`. `pnpm typecheck` fails without it. A value that the input holds in another way is
    converted there, as the price is.
 6. Show it in `MachineOverview.tsx` with `editable(machine, '<field>', <value as shown>)`, also when it is empty.
-   **Nothing fails without it,** but the owner then cannot reach the field. `AddMachine` asks only
-   for what a new machine needs and has a schema of its own. For the dashboard, add it to the `select` in
+   **Nothing fails without it,** but the owner then cannot reach the field. When only servers have it, add it to `serverFields` in
+   `machineRules.ts`. `NewMachineForm` asks only for what a new machine needs, and `addMachineSchema` has one shape per kind. For the dashboard, add it to the `select` in
    `listMachines`, then to `MachineCards.tsx` for phones and to `columns` in `MachineTable.tsx` for computers. To search
    it without showing it, add it to `alsoSearched`.
 7. Extend the tests, listed under "Tests of the machine screens" in `docs/testing.md`. `pnpm typecheck` finds steps 3
@@ -677,15 +692,17 @@ How it runs:
   rare one would run again at once.
 
 **Keep a task to a few seconds.** Tasks run in the loop of `src/worker/main.ts`, one after the other. Jobs run beside it. While
-a task runs, no job starts, no other task starts, and the result of an update is not noticed. A task gets no signal to stop, and an
+a task runs, no job starts, no other task starts, and the result of an update is not noticed. An
 update cuts it off: see "Updating Fleet".
 
-**Work that takes minutes runs beside the loop,** as the download of the location database does. That is no scheduled task
-and leaves no `schedule_run`. `work` in `src/worker/main.ts` starts `fetchMissingLocationDatabase` (`src/worker/locationDatabase.ts`)
+**A task that waits for other machines runs beside the loop.** Add its name to `tasksBesideLoop` in `scheduledTasks.ts`, as for
+`proxmox_refresh`. It never runs twice at once, however long it takes. Give the `signal`, the third argument of every task, to
+everything that waits: the worker waits for the task when it stops.
+
+**The download of the location database** is no scheduled task and leaves no `schedule_run`. `work` in `src/worker/main.ts` starts `fetchMissingLocationDatabase` (`src/worker/locationDatabase.ts`)
 once, without waiting for it. It calls `downloadLocationDatabase` (`src/server/integrations/dbIpCityLite.ts`), which may take
 10 minutes and ends when its `signal` says that the worker stops. A task that waited for that function would keep
-new jobs from starting for as long. **The scheduler cannot start work beside the loop today:** a task counts as finished when its function
-returns, and it gets no signal. Work that is both long and scheduled needs a change to `scheduledTasks.ts` and `main.ts` first.
+new jobs from starting for as long.
 Never run two downloads at once, because both write `dbip-city-lite.mmdb.new`.
 
 **A command of the `fleet` host program.** The program is one Python file without packages,

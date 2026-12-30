@@ -109,7 +109,8 @@ describe('suggested names', () => {
     expect(suggestNamesSchema.safeParse({ ...request, count: 5 }).success).toBe(true);
     expect(suggestNamesSchema.safeParse({ ...request, count: 0 }).success).toBe(false);
     expect(suggestNamesSchema.safeParse({ ...request, count: 10_000 }).success).toBe(false);
-    expect(suggestNamesSchema.safeParse({ ...request, roles: [], count: 5 }).success).toBe(false);
+    // A network device has no role.
+    expect(suggestNamesSchema.safeParse({ ...request, roles: [], count: 5 }).success).toBe(true);
   });
 });
 

@@ -1,32 +1,9 @@
-import { hostRoleCodes } from '../../shared';
 import type { Connection } from './migrate';
 
 // Rules that look at more than one row, which a table constraint cannot do. They are installed at every start
 // instead of in a migration, because Drizzle Kit rebuilds a table to change it and SQLite then drops its triggers
 // without a word.
 const triggerPrefix = 'fleet_rule_';
-
-/** Whether a row of `machine` has a main role for which `isHostRole` is true. */
-const isHost = (row: string) => `exists (
-  select 1 from role where id = ${row}.primary_role_id and code in (${hostRoleCodes.map((code) => `'${code}'`).join(', ')}))`;
-
-const parentRoleRule = `
-  select raise(abort, 'The parent must be a Proxmox node or a TrueNAS system')
-    from machine as parent where parent.id = new.parent_id and not ${isHost('parent')};`;
-
-const parentRules = `
-  select raise(abort, 'A machine cannot be its own ancestor')
-    where new.id in (
-      with recursive ancestor(id) as (
-        select new.parent_id
-        union
-        select machine.parent_id from machine join ancestor on machine.id = ancestor.id
-      )
-      select id from ancestor where id is not null
-    );
-  select raise(abort, 'A virtual machine or container is hosted where its parent is')
-    where new.kind in ('vm', 'lxc')
-      and new.hosting <> (select hosting from machine where id = new.parent_id);`;
 
 const identifierRules = `
   select raise(abort, 'This identifier was used before and cannot be given out again')
@@ -47,20 +24,6 @@ const recordOldIdentifier = `
     values (${randomId}, ${now}, ${now}, old.id, old.identifier, ${now});`;
 
 const triggers: Record<string, string> = {
-  machine_parent_on_insert: `after insert on machine begin ${parentRoleRule} ${parentRules} end`,
-  machine_new_parent_on_update: `after update of parent_id on machine
-    when new.parent_id is not old.parent_id begin ${parentRoleRule} end`,
-  // Only when it was one. The migration that removed the kinds for Proxmox and TrueNAS left the role as it was, so a machine with
-  // another role can have children, and its other fields must still be saved.
-  machine_children_on_update: `before update of primary_role_id on machine
-    when exists (select 1 from machine where parent_id = old.id) begin
-    select raise(abort, 'A machine with children must stay a Proxmox node or a TrueNAS system')
-      where ${isHost('old')} and not ${isHost('new')};
-  end`,
-  machine_parent_on_update: `after update of parent_id, kind, hosting on machine begin ${parentRules}
-    update machine set hosting = new.hosting
-      where parent_id = new.id and kind in ('vm', 'lxc') and hosting <> new.hosting;
-  end`,
   machine_identifier_on_insert: `before insert on machine begin ${identifierRules} end`,
   machine_identifier_on_update: `before update of identifier on machine
     when new.identifier is not old.identifier begin ${identifierRules} end`,

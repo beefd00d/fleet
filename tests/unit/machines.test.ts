@@ -14,7 +14,6 @@ import { listSuggestions } from '../../src/server/catalog/listSuggestions';
 import { addMachine, cancelOrder } from '../../src/server/machines/addMachine';
 import { addAddress, makeAddressPrimary, removeAddress } from '../../src/server/machines/addresses';
 import { assignMachine, updateMachine } from '../../src/server/machines/changeMachine';
-import { listMachines } from '../../src/server/machines/listMachines';
 import { readDetails } from '../../src/server/machines/readMachine';
 import { previewIdentifier } from '../../src/server/naming/identifiers';
 import { seedDatabase } from '../../src/server/seed/seedDatabase';
@@ -25,9 +24,8 @@ import {
   machineKindLabels,
   registerCentralMachineSchema,
   updateMachineSchema,
-  type MachineDetails,
   type MachineUpdate,
-  type NewMachine,
+  type NewServer,
 } from '../../src/shared';
 import { createDatabase, exampleSeedDirectory } from '../testDatabase';
 
@@ -37,7 +35,9 @@ let database: Database;
 
 const roleId = (code: string) => database.select().from(role).where(eq(role.code, code)).get()?.id ?? '';
 const placeId = (city: string) => database.select().from(location).where(eq(location.city, city)).get()?.id ?? '';
-const order = (values: Partial<NewMachine> = {}): NewMachine => ({
+const order = (values: Partial<NewServer> = {}): NewServer => ({
+  hosting: 'provider',
+  alwaysOn: true,
   address: '203.0.113.10',
   kind: 'vps',
   primaryRoleId: roleId('app'),
@@ -47,10 +47,10 @@ const order = (values: Partial<NewMachine> = {}): NewMachine => ({
   ...values,
 });
 
-const node = (values: Partial<NewMachine> = {}) =>
+const node = (values: Partial<NewServer> = {}) =>
   order({ kind: 'dedicated', primaryRoleId: roleId('pve'), identifier: 'pve01.nyc', ...values });
 
-function add(values: Partial<NewMachine> = {}) {
+function add(values: Partial<NewServer> = {}) {
   const result = addMachine(database, order(values), origin);
   if (!result.ok) throw new Error(result.problem);
   return result.machineId;
@@ -80,7 +80,7 @@ describe('addMachine', () => {
   it('refuses names, identifiers and addresses that are taken, and changes nothing', () => {
     add();
     saveReservedNames(database, { text: 'marble app05.nyc', seen: '' }, actor);
-    const refused: Partial<NewMachine>[] = [
+    const refused: Partial<NewServer>[] = [
       { name: 'copper' },
       { name: 'marble' },
       { identifier: 'app01.nyc' },
@@ -188,7 +188,7 @@ describe('addMachine', () => {
 });
 
 describe('a machine with a name on the list of reserved names', () => {
-  const reserved = (values: Partial<NewMachine> = {}) => order({ name: 'marble', usesReservedName: true, ...values });
+  const reserved = (values: Partial<NewServer> = {}) => order({ name: 'marble', usesReservedName: true, ...values });
   const reserve = (text: string) => expect(saveReservedNames(database, { text, seen: '' }, actor).ok).toBe(true);
   const list = () => listReservedNames(database).map(({ name }) => name);
   const history = () => database.select().from(identifierHistory).all();
@@ -346,18 +346,6 @@ describe('changes', () => {
     expect(save({ trafficAllowanceTb: 20 })).toEqual({ ok: false, problem });
   });
 
-  it('keep the kind of a machine that is inside another', () => {
-    const { id: childId } = database
-      .insert(machine)
-      .values({ name: 'harbor', kind: 'vm', parentId: add(node()) })
-      .returning()
-      .get();
-    const saveKind = (id: string, kind: MachineDetails['kind']) =>
-      updateMachine(database, { ...seen(id), changes: { kind } }, actor);
-    expect(saveKind(childId, 'vps')).toMatchObject({ ok: false });
-    expect(saveKind(add({ name: 'marble', address: '203.0.113.11' }), 'lxc')).toMatchObject({ ok: false });
-  });
-
   it('store providers, tags and additional roles once', () => {
     for (const [name, number, providerName] of [
       ['copper', 1, 'Example Hosting'],
@@ -404,7 +392,6 @@ describe('a Proxmox node or TrueNAS system', () => {
     );
   const save = (id: string, changes: MachineUpdate['changes']) =>
     updateMachine(database, { ...seen(id), changes }, actor);
-  const childrenProblem = 'There are machines inside this one, so its main role can only be Proxmox node or TrueNAS';
 
   it('is a machine of any kind with the main role pve or nas', () => {
     expect(read(add(node()))).toMatchObject({ kind: 'dedicated', identifier: 'pve01.nyc' });
@@ -431,16 +418,6 @@ describe('a Proxmox node or TrueNAS system', () => {
     expect(registerCentralMachineSchema.safeParse({ ...central, kind: 'proxmox_node' }).success).toBe(false);
   });
 
-  it('keeps what is inside it out of the list of machines', () => {
-    const id = add(node());
-    const guests = [
-      { name: 'harbor', kind: 'vm', parentId: id },
-      { kind: 'lxc', parentId: id },
-    ] as const;
-    guests.forEach((guest) => database.insert(machine).values(guest).run());
-    expect(listMachines(database).map(({ name }) => name)).toEqual(['copper']);
-  });
-
   it('is made and unmade by changing the main role, which leaves the kind alone', () => {
     const id = add();
     expect(assign(id, 'pve', 'pve01.nyc')).toEqual({ ok: true });
@@ -448,18 +425,6 @@ describe('a Proxmox node or TrueNAS system', () => {
     expect(save(id, { kind: 'dedicated' })).toEqual({ ok: true });
     expect(assign(id, 'app', 'app02.nyc')).toEqual({ ok: true });
     expect(read(id)).toMatchObject({ kind: 'dedicated', primaryRoleId: roleId('app'), identifier: 'app02.nyc' });
-  });
-
-  it('stays one while there are machines inside, wherever it is and whatever its kind', () => {
-    const id = add(node());
-    database.insert(machine).values({ name: 'harbor', kind: 'vm', parentId: id }).run();
-    expect(assign(id, 'app', 'app01.nyc')).toEqual({ ok: false, problem: childrenProblem });
-    expect(read(id)).toMatchObject({ primaryRoleId: roleId('pve'), identifier: 'pve01.nyc' });
-    expect(save(id, { kind: 'vps' })).toEqual({ ok: true });
-    expect(assign(id, 'nas', 'nas01.nyc')).toEqual({ ok: true });
-    expect(assign(id, 'pve', 'pve02.nyc')).toEqual({ ok: true });
-    const move = { ...seen(id), primaryRoleId: roleId('pve'), locationId: placeId('London') };
-    expect(assignMachine(database, { ...move, newIdentifier: 'pve01.lon' }, actor)).toEqual({ ok: true });
   });
 
   it('never has them as an additional role, and one that was saved so can still be edited', () => {

@@ -21,11 +21,13 @@ import { runJobAgain, startHostKeyReading, startLoginTest, startSetup } from '..
 import { claimJob } from '../../src/server/jobs/claimJob';
 import { readJob, readJobLog } from '../../src/server/jobs/readJobs';
 import { readSetupPlan } from '../../src/server/jobs/setupPlan';
+import { listGuests } from '../../src/server/machines/proxmoxFacts';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import { readMachineAccess } from '../../src/server/ssh/access';
 import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
 import { fleetSshPort, type Login, type SshAccessStatus } from '../../src/shared';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
+import { readProxmoxNodes } from '../../src/worker/readProxmoxNodes';
 import { runJob } from '../../src/worker/runJob';
 import type { PortAnswer } from '../../src/worker/ssh';
 import { exampleKeys, startFakePorkbun } from '../fakePorkbun';
@@ -995,6 +997,56 @@ describe('setting up a Proxmox node', () => {
     expect(stored).not.toContain(secret);
     const sealed = join(settings.FLEET_DATA_DIRECTORY, 'integrations', `proxmox-${machineId}`);
     expect(readFileSync(sealed, 'utf8')).not.toContain(secret);
+  });
+
+  describe('that is set up', () => {
+    const guests = (names: string[]) => ({
+      status: 'known',
+      value: names.map((name, index) => ({
+        id: 101 + index,
+        kind: 'lxc',
+        name,
+        state: 'running',
+        is_template: false,
+        cores: 1,
+        memory_bytes: 1024 ** 3,
+        disks: [],
+        networks: [],
+      })),
+    });
+    const answerWith = (names: string[]) => {
+      const node = { status: 'known', value: { name: 'atlas', version: '9.3.1', in_cluster: false } };
+      const proxmox = { node, storage: { status: 'known', value: [] }, guests: guests(names) };
+      writeFileSync(join(fakes, 'audit.json'), JSON.stringify({ schema_version: 1, sections: { proxmox } }));
+    };
+    const readNodes = () => readProxmoxNodes(database, settings, new AbortController().signal);
+    const guestNames = () => listGuests(database, machineId).map(({ name }) => name);
+    const ways = () => database.select().from(sshAccess).all();
+
+    it('is read again without a job, over the tailnet, and a failure changes nothing about its login', async () => {
+      answerWith([]);
+      await setUp(passwordLogin);
+      rmSync(join(fakes, 'ssh.log'));
+      answerWith(['web']);
+      await readNodes();
+      expect(guestNames()).toEqual(['web']);
+      expect(readFileSync(join(fakes, 'ssh.log'), 'utf8')).toMatch(/-p 5822 -l alex -- 100\.64\.0\.9 /);
+
+      const before = ways();
+      writeFileSync(join(fakes, 'closed-100.64.0.9'), '');
+      await expect(readNodes()).rejects.toThrow('atlas: Permission denied (publickey).');
+      expect(ways()).toEqual(before);
+      expect(database.select().from(event).where(eq(event.type, 'login_refused')).all()).toEqual([]);
+      expect(guestNames()).toEqual(['web']);
+    });
+
+    it('is not read before its setup is finished', async () => {
+      answerWith(['web']);
+      await readNodes();
+      expect(existsSync(join(fakes, 'ssh.log'))).toBe(false);
+      database.update(machine).set({ lifecycle: 'active' }).run();
+      await expect(readNodes()).rejects.toThrow('Fleet has no login that works there');
+    });
   });
 
   it('leaves every way in open without a tailnet', async () => {

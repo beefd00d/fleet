@@ -1,8 +1,8 @@
 ---
 title: Adding a new Proxmox node
-version: 1.1.0
+version: 1.2.0
 created: 2026-12-30 03:35 CST
-modified: 2026-12-30 04:27 CST
+modified: 2026-12-30 06:13 CST
 tested: 2026-12-30
 tested_versions: Proxmox VE 9.3.1, Tailscale 1.106.6
 ---
@@ -44,6 +44,7 @@ This is so when Fleet's roles were run on the node by hand. The node must be on 
 
 **Good to know**
 
-- Guests are listed on the page of the node. Fleet only shows them.
+- Virtual machines and containers are under **Guests** on the page of the node. Fleet looks every 5 minutes. You enter nothing, and one that is deleted leaves the list after a week.
+- The addresses of a virtual machine that gets them by DHCP need the QEMU guest agent: install `qemu-guest-agent` in it, and turn on **QEMU Guest Agent** in its options in Proxmox.
 - In a cluster, the nodes share the SSH keys of `root`. Setting up one node lets you and Fleet into all of them.
 - To make a cluster, do it before the setup or over the tailnet, because the nodes no longer reach each other's panel over the internet.

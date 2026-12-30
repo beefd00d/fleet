@@ -3,9 +3,14 @@ import { z } from 'zod';
 // Every list of allowed values in the database. The schema builds its constraints from these lists, so adding a
 // value here needs a migration.
 
-export const machineKinds = ['vps', 'dedicated', 'network_device', 'sftp', 'vm', 'lxc', 'other'] as const;
+export const machineKinds = ['vps', 'dedicated', 'network_device', 'sftp', 'other'] as const;
 export const machineKindSchema = z.enum(machineKinds);
 export type MachineKind = z.infer<typeof machineKindSchema>;
+
+// What runs inside a Proxmox node: virtual machines and LXC containers.
+export const guestKinds = ['vm', 'lxc'] as const;
+export const guestKindSchema = z.enum(guestKinds);
+export type GuestKind = z.infer<typeof guestKindSchema>;
 
 export const hostingKinds = ['provider', 'home'] as const;
 export const hostingKindSchema = z.enum(hostingKinds);

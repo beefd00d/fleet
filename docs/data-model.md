@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.19.0 |
+| Version | 0.21.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 06:47 CST |
+| Last modified | 2026-12-30 07:24 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -60,14 +60,15 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 
 | Table | Holds | Relations |
 |---|---|---|
-| `machine` | One row per machine | main `role`, `location`, `provider`, parent `machine` |
+| `machine` | One row per machine | main `role`, `location`, `provider` |
 | `identifier_history` | Identifiers that must never be used again | `machine`, null once deleted |
 | `tag`, `machine_tag` | Tags | `machine` |
 | `machine_role` | Additional roles, never the main one | `machine`, `role` |
 | `machine_address` | IP addresses | `machine` |
 | `ssh_access` | How Fleet logs in | `machine`, and the one it goes through |
 | `sftp_endpoint` | Storage reached over SFTP, at most one per machine | `machine` |
-| `integration_link` | A machine's id in another system | `machine` |
+| `guest` | A virtual machine or container of a Proxmox node. See "Proxmox nodes and their guests" | the node, a `machine` |
+| `integration_link` | A machine's id in another system. Nothing uses it yet | `machine` |
 | `snapshot` | Latest answer of an integration, overwritten. `lockdown` is what the machine says about its public SSH | `machine` |
 | `discovered_item` | Things an integration found that are not in Fleet | |
 | `traffic_period`, `traffic_counter` | Traffic per billing period, and the last counter read | `machine` |
@@ -108,9 +109,6 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 These are triggers in `src/server/database/triggers.ts`. `web` installs them again at every start. They are **not in the
 migrations**, because Drizzle rebuilds a table to change it and SQLite then drops its triggers silently.
 
-- A new parent is a Proxmox node or a TrueNAS system by its main role, never the machine itself or one below it. While machines
-  are inside, the main role of the parent cannot become another one.
-- A VM or container has the hosting of its parent. Changing the parent's changes theirs. A new one must be given it.
 - A new identifier matches the role, number and location. After a change of role or location the old one may stay,
   because the owner is only offered a new one.
 - An identifier in `identifier_history` cannot be used again or removed. Changing one, or deleting its machine, adds it
@@ -144,18 +142,50 @@ it. A Proxmox node is a dedicated server (or a VPS) with the main role `pve`, an
 lists both as kinds, which made the owner answer the same question twice (`DECISIONS.md` 142).
 
 - **Ask `isProxmoxNode`, `isTrueNas` or `isHostRole` in `src/shared/machines.ts`, with the code of the main role.** Nothing else may
-  decide it. The triggers use `hostRoleCodes` from the same place. The codes `pve` and `nas` must therefore not be changed.
+  decide it. The codes `pve` and `nas` must therefore not be changed.
 - Both are the whole system of a machine, so `updateMachine` refuses them as additional roles. A machine that had one before this rule
   keeps it until its additional roles are changed.
 - To make a machine a Proxmox node, or to stop it being one, its main role is changed. Its identifier follows unless the owner
   keeps the old one, so a node can still be called `app01.nyc`.
 - "What is it?" offers `kindsToAdd`: VPS, dedicated server, SFTP storage and network device. `other` is valid and shown, and not offered.
-- **`vm` and `lxc` are never entered by hand.** No screen offers them or puts a machine inside another. `listMachines` leaves out every
-  machine with a parent, and so do the counts and filters of the dashboard. It is on the page of its parent.
+  What each kind has is under "What each kind has, and where".
+- **What runs inside a Proxmox node is no machine.** It has no name from Fleet, no identifier, no provider and no costs, and nobody enters it. It
+  is a row of `guest`. There is no kind for it, and no machine has a parent. The spec has both (`DECISIONS.md` 143 and 158).
 - The migration `0002_kind_is_hardware` turned the old kinds into `dedicated` and added the role `nas`. A machine with one of these kinds
   and another main role kept that role and its identifier, so for Fleet it is an ordinary server that can be set up. An event on its
-  page says what it was and which main role to choose. It can have machines inside although its role says otherwise, so the
-  triggers only refuse a change away from such a role.
+  page says what it was and which main role to choose.
+- The migration `0004_guests` removed the machines that Fleet had made for guests. One that somebody had changed, or that had a name, a job, a
+  login or a DNS record, is kept with the kind `other`, and an event on its page says what it was.
+
+## What each kind has, and where
+
+`src/shared/machineRules.ts` is the only place that decides this. The add screen, the page of a machine, the dashboard and the
+server ask it. `hosting` is chosen when a machine is added, and nothing changes it afterwards.
+
+| | Rented server | Server at home | SFTP storage | Network device |
+|---|---|---|---|---|
+| Kinds | `vps`, `dedicated` | `dedicated` | `sftp` | `network_device` |
+| Address when added | Public, or none for an order | Any, or none | Never asked | Any, required |
+| Main role | Asked | Asked | `sto`, not asked | None |
+| Identifier | Yes | Yes | Yes | None |
+| `lifecycle` when added | `draft`, or `awaiting_ip` for an order | `draft` | `active` | `active` |
+| Fields it does not have (`hasField`) | `isHomeGateway` | | Those of a server, `alwaysOn`, `isHomeGateway` | Those of a server, `isHomeGateway` |
+
+- **What Fleet never sets up is `active` from the start,** because nothing is left to do: SFTP storage, network devices and
+  TrueNAS. `findSetupExclusion` has the reasons, which the setup and the page show. When a new kind or main role makes a machine one of
+  these, or no longer one, `updateMachine` and `assignMachine` change `lifecycle` with it.
+- **Only a network device may be without a main role.** The constraint `machine_assigned_complete` allows it. Without a role it has no
+  identifier, and it cannot become a server. A server that is changed into a device keeps its role and identifier.
+- The code `sto` of the storage role must not be changed. Adding SFTP storage looks for it.
+- `updateMachine` refuses a change to a field that the kind does not have. A value from before a change of kind stays in the table, hidden.
+  Only `always_on` and `accepts_new_services` go back to their defaults, because they would still count.
+- SFTP storage from before this rule can have another main role. It can only be changed to `sto`.
+- **A wrong `hosting` cannot be corrected,** because a machine cannot be deleted yet either.
+- **The home gateway** (`is_home_gateway`) must be a server at home that is always on and has an active address on the tailnet. There is one.
+  It is only a mark for now: Fleet connects through nothing yet.
+- A machine is not found by a private address, so two of them can have the same one.
+- The location of a machine at home is suggested from the last one that was added there (`findHomeLocation`). Its address is never looked up.
+- The migration `home_and_devices` made drafts and failed setups of these kinds, and those with the main role `nas`, active.
 
 ## Names and identifiers
 
@@ -257,23 +287,26 @@ The database does not check these.
 
 ### Proxmox nodes and their guests
 
-`saveProxmox` in `src/server/detection/saveProxmox.ts`, called by `applyDetection`, writes them. Fleet shows guests, and never logs in to one or changes it.
+`saveProxmox` in `src/server/detection/saveProxmox.ts`, called by `applyDetection`, writes them: during the setup of the node, and every
+5 minutes after it (see "Reading Proxmox nodes" in `docs/architecture.md`). Fleet shows guests, and never logs in to one or changes it.
 
 | What | Where |
 |---|---|
-| Version, storage, and state, bridges and number of each guest | One row in `snapshot` with the integration `proxmox`, overwritten each time. The type is `ProxmoxFacts` in `src/server/machines/proxmoxFacts.ts` |
-| Each guest | A `machine` of the kind `vm` or `lxc` with the node as parent, `unassigned`, without a name. Its name in Proxmox is in `provider_label` |
-| Which one it is | `integration_link` with the external id `<id of the node>/<vm or lxc>/<number>` |
+| Version and storage | One row in `snapshot` with the integration `proxmox`, overwritten each time. The type is `ProxmoxFacts` in `src/server/machines/proxmoxFacts.ts` |
+| Each guest | One row in `guest` for each number (VMID) of a node, with its kind, name, state, cores, RAM, disks, bridges and addresses |
 
 - **Only a machine with the main role `pve` gets guests.** On any other one `saveProxmox` keeps the version and the storage, and `readMachine` gives a `roleNote`,
   which the page shows. It gives one also for a machine with that role on which Proxmox was not found. Neither changes the role.
-- **A guest that is gone stays as a machine,** marked on the page of the node, because the owner may have written something on its page. Its addresses become `missing`,
-  so another guest can have them. A new guest with the number of an old one continues the old row, and an event of the node says that it is new.
-- **A machine that the owner had added** with a public address of the guest is linked instead of added twice. The node only shows it then, and changes nothing in it. The link follows its address when the guest gets another number.
-  The other order does not work yet: an address that a guest has cannot be given to a new machine.
-- `provider_label` follows the name in Proxmox until the owner writes something else there.
-- **An address belongs to the guest that uses it.** One that the owner typed on the node and that was never seen there moves to the
-  guest, unless a DNS record uses it. An address that another machine showed in the last 2 days stays there, and the log says so.
+- **A guest that is gone gets the time in `gone_at`,** and its row is removed at a look 7 days later (`goneGuestMilliseconds`). A list with gaps, or no answer,
+  marks nothing.
+- **Proxmox gives the number of a deleted guest to a new one.** Another kind, or another name after the old one was gone, is a new guest with a new row.
+  A guest that is deleted and replaced by one of the same kind between two looks continues the old row under the new name, without its addresses.
+- `guestsReadAt` in the snapshot is the time of the last list of guests. The node can answer while they cannot be read.
+- New and gone guests are in an event of the node. The first guests of a node, a new name and another state are not.
+- **Addresses are only shown.** They are no rows of `machine_address`, so a guest never keeps a machine from having an address, and a
+  VM that the owner rents out or sets up can be added as a machine too. An address stays while its network card is there but could not be read in full:
+  see `complete_families` in `docs/bootstrap.md`. So a VM with DHCP that is switched off shows its last one.
+- `cores` is null for a container without a limit, and `disk_total_gb` when the size of one disk is not known.
 
 ### Disks
 
@@ -371,7 +404,7 @@ task" in `docs/architecture.md`.
 
 | Column of `schedule` | Means |
 |---|---|
-| `task_key` | `fleet_backup`, `fleet_release_check` or `specs_refresh`. Plain text without a list in the database. The worker ignores a name that it does not know |
+| `task_key` | `fleet_backup`, `fleet_release_check`, `specs_refresh` or `proxmox_refresh`. Plain text without a list in the database. The worker ignores a name that it does not know |
 | `machine_id` | Null for the tasks of Fleet itself. The worker ignores rows with a machine |
 | `enabled` | False switches the task off |
 | `cron_expression`, `interval_seconds` | Exactly one is filled. The database refuses both or none |
