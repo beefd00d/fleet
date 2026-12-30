@@ -227,7 +227,7 @@ function saveTailnetName(transaction: Transaction, target: Machine, tailnetName:
 export function saveAddresses(
   transaction: Transaction,
   { id: machineId, name, hosting }: Machine,
-  { found, isComplete, isProviderDataUnread }: NonNullable<Detection['addresses']>,
+  { found, completeFamilies, isProviderDataUnread }: NonNullable<Detection['addresses']>,
   seenAt: Date,
 ) {
   const listRows = (id = machineId) =>
@@ -284,22 +284,20 @@ export function saveAddresses(
     if (row.status === 'missing') changes.push(`${address.address} is on the machine again`);
   }
 
-  if (isComplete) {
-    const present = new Set(found.map(({ address }) => address));
-    for (const { id, address, status, lastSeenAt } of before) {
-      // One that was never seen here cannot be seen from inside, such as one that the provider translates.
-      if (status === 'missing' || lastSeenAt === null || present.has(address)) continue;
-      change(id, { status: 'missing' });
-      changes.push(`${address} is no longer on the machine`);
-    }
+  const present = new Set(found.map(({ address }) => address));
+  for (const { id, address, family, status, lastSeenAt } of before) {
+    // One that was never seen here cannot be seen from inside, such as one that the provider translates.
+    if (status === 'missing' || lastSeenAt === null || present.has(address)) continue;
+    if (!completeFamilies.includes(family)) continue;
+    change(id, { status: 'missing' });
+    changes.push(`${address} is no longer on the machine`);
   }
 
   changes.push(...choosePrimaryAddresses(listRows(), found, change));
   return { changes: wasDetected ? changes : [], problems };
 }
 
-/** Whether a machine was not seen with its address for so long that another one can have it. A typed address stays. */
-/** Whether the machine was not seen with the address for so long that another one can have it. */
+/** Whether the machine was not seen with the address for so long that another one can have it. A typed address stays. */
 export const hasLost = ({ lastSeenAt }: Pick<Address, 'lastSeenAt'>, now: Date) =>
   lastSeenAt !== null && now.getTime() - lastSeenAt.getTime() > longestAbsenceMilliseconds;
 

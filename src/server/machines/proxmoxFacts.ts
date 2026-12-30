@@ -20,6 +20,8 @@ export interface ProxmoxFacts {
     state: string;
     isTemplate: boolean;
     bridges: string[];
+    /** It was on the node once. Kept for its last name. */
+    isGone: boolean;
   }[];
 }
 

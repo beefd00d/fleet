@@ -8,6 +8,7 @@
   vars:
     # Tailscale's own SSH server would take port 22 of the tailnet address away from the one that Proxmox uses.
     fleet_tailscale_ssh: false
+    fleet_tailscale_accept_dns: false
   roles:
     - { role: proxmox_node, tags: [always] }
     - { role: proxmox_repositories, tags: [proxmox_repositories] }

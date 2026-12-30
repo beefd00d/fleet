@@ -241,7 +241,8 @@ The database does not check these.
 
 - **A guest that is gone stays as a machine,** marked on the page of the node, because the owner may have written something on its page. Its addresses become `missing`,
   so another guest can have them. A new guest with the number of an old one continues the old row, and an event of the node says that it is new.
-- **A machine that the owner had added** with a public address of the guest is linked instead of added twice. The node only shows it then, and changes nothing in it.
+- **A machine that the owner had added** with a public address of the guest is linked instead of added twice. The node only shows it then, and changes nothing in it. The link follows its address when the guest gets another number.
+  The other order does not work yet: an address that a guest has cannot be given to a new machine.
 - `provider_label` follows the name in Proxmox until the owner writes something else there.
 - **An address belongs to the guest that uses it.** One that the owner typed on the node and that was never seen there moves to the
   guest, unless a DNS record uses it. An address that another machine showed in the last 2 days stays there, and the log says so.

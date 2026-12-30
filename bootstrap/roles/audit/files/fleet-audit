@@ -2076,7 +2076,7 @@ def describe_guest_networks(settings, running=None):
         # What cloud-init gives a VM is in a line of its own.
         configured = parse_guest_options(settings.get(f"ipconfig{number[1]}", "")) if "hwaddr" not in options else options
         in_use = (running or {}).get((hardware_address or "").lower())
-        texts = [text for text in (configured.get("ip"), configured.get("ip6")) if text and text != "manual"]
+        chosen = {family: configured.get(key) for family, key in (("ipv4", "ip"), ("ipv6", "ip6")) if configured.get(key, "manual") != "manual"}
         networks.append({
             "name": name,
             "bridge": options.get("bridge"),
@@ -2084,9 +2084,12 @@ def describe_guest_networks(settings, running=None):
             "hardware_address": hardware_address.lower() if hardware_address else None,
             "addresses": list_guest_addresses(in_use, "running")
             if in_use is not None
-            else list_guest_addresses(texts, "settings"),
-            # Otherwise the guest got one inside, or asks for one, and the settings do not say which.
-            "has_all_addresses": in_use is not None or bool(texts) and all("/" in text for text in texts),
+            else list_guest_addresses(list(chosen.values()), "settings"),
+            # For any other family the guest got one inside, or asks for one, and the settings do not say which.
+            "complete_families": [
+                family for family in ("ipv4", "ipv6")
+                if in_use is not None or chosen and "/" in chosen.get(family, "/")
+            ],
         })
     return networks
 

@@ -173,8 +173,8 @@ const checks = {
         z.object({
           name: text,
           bridge: text.nullable(),
-          // False when neither the settings nor the running container say all of them.
-          has_all_addresses: z.boolean(),
+          // Of the others, neither the settings nor the running container say all addresses.
+          complete_families: z.array(addressFamilySchema),
           addresses: z.array(
             z.object({
               address: z.union([z.ipv4(), z.ipv6()]),
@@ -236,7 +236,7 @@ export interface DetectedGuest {
   isTemplate: boolean;
   bridges: string[];
   specs: DetectedSpecs;
-  addresses: { found: DetectedAddress[]; isComplete: boolean };
+  addresses: { found: DetectedAddress[]; completeFamilies: AddressFamily[] };
 }
 
 export interface DetectedProxmox {
@@ -255,8 +255,8 @@ export interface Detection {
   /** Everything about the disks. `specs.disks` is the short form, and all that an older fleet-audit gives. */
   disks: DiskSection | null;
   filesystems: FilesystemSection | null;
-  /** Null when they could not be read. With `isComplete` false, an address that is not here may still exist. */
-  addresses: { found: DetectedAddress[]; isComplete: boolean; isProviderDataUnread: boolean } | null;
+  /** Null when they could not be read. Of a family that is not complete, an address that is not here may still exist. */
+  addresses: { found: DetectedAddress[]; completeFamilies: AddressFamily[]; isProviderDataUnread: boolean } | null;
   /** The full name on the tailnet. Null when it is not known. */
   tailnetName: string | null;
   /** Null when the machine is not a Proxmox node. */
@@ -420,7 +420,7 @@ export function describeAudit(audit: unknown): Detection | null {
             providerNames: providerData?.addresses ?? [],
             isVirtual: virtualizationKind !== undefined && virtualizationKind !== 'bare_metal',
           }),
-          isComplete: addresses.isComplete,
+          completeFamilies: addresses.isComplete ? [...addressFamilies] : [],
           isProviderDataUnread: unread.some((line) => line.startsWith('network.cloud_init:')),
         }
       : null,
@@ -518,7 +518,9 @@ function describeGuest({
             : [],
         ),
       ),
-      isComplete: networks.every(({ has_all_addresses: hasAll }) => hasAll),
+      completeFamilies: addressFamilies.filter((family) =>
+        networks.every(({ complete_families: complete }) => complete.includes(family)),
+      ),
     },
   };
 }

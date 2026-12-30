@@ -36,7 +36,7 @@ const web = {
     {
       name: 'net0',
       bridge: 'vmbr1',
-      has_all_addresses: true,
+      complete_families: ['ipv4', 'ipv6'],
       addresses: [{ address: '10.10.10.10', family: 'ipv4', prefix_length: 24, scope: 'private' }],
     },
   ],
@@ -52,7 +52,7 @@ const databaseServer = {
     {
       name: 'net0',
       bridge: 'vmbr0',
-      has_all_addresses: true,
+      complete_families: ['ipv4', 'ipv6'],
       addresses: [{ address: publicAddress, family: 'ipv4', prefix_length: 24, scope: 'public' }],
     },
   ],
@@ -121,7 +121,11 @@ describe('the guests of a Proxmox node', () => {
       'Proxmox VE: 9.3.1 → 9.4.1',
       'No longer on the node: VM 102 (Database.Server)',
     ]);
-    expect(readProxmoxFacts(database, nodeId)?.guests).toHaveLength(1);
+    expect(readProxmoxFacts(database, nodeId)?.guests).toMatchObject([
+      { id: 101, isGone: false },
+      { id: 102, isGone: true },
+    ]);
+    expect(detect(known([web]), { version: '9.4.1' }).changes).toEqual([]);
     expect(listGuests()).toHaveLength(2);
     expect(database.select().from(event).all().at(-1)?.message).toContain('No longer on the node');
   });
@@ -174,6 +178,13 @@ describe('the guests of a Proxmox node', () => {
     expect(readMachine(database, nodeId)?.children).toMatchObject([{ id: added, addresses: [publicAddress] }]);
     detect(known([]));
     expect(addressesOf(added)).toMatchObject([{ status: 'active' }]);
+
+    // Restored from a backup under another number, while an unrelated one gets the old number.
+    const other = { ...databaseServer, name: 'other', networks: [] };
+    detect(known([{ ...databaseServer, id: 105 }]));
+    detect(known([other, { ...databaseServer, id: 105 }]));
+    expect(listGuests()).toMatchObject([{ providerLabel: 'other' }]);
+    expect(readProxmoxFacts(database, nodeId)?.guests.find(({ id }) => id === 105)?.machineId).toBe(added);
   });
 
   it('keep an address that could not be read, and the label of the owner', () => {
@@ -187,16 +198,39 @@ describe('the guests of a Proxmox node', () => {
     const unread = {
       ...web,
       name: 'web2',
-      networks: [{ name: 'net0', bridge: 'vmbr1', has_all_addresses: false, addresses: [] }],
+      networks: [{ name: 'net0', bridge: 'vmbr1', complete_families: [], addresses: [] }],
     };
     detect(known([unread]));
     expect(listGuests()).toMatchObject([{ providerLabel: 'Shop' }]);
     expect(addressesOf(guest?.id ?? '')).toMatchObject([{ status: 'active' }]);
   });
 
+  it('lose an old fixed address while the other family is automatic', () => {
+    const [network] = databaseServer.networks;
+    const withAddress = (address: string) => ({
+      ...databaseServer,
+      networks: [
+        {
+          ...network,
+          complete_families: ['ipv4'],
+          addresses: [{ address, family: 'ipv4', prefix_length: 24, scope: 'public' }],
+        },
+      ],
+    });
+    detect(known([withAddress('93.184.215.14')]));
+    detect(known([withAddress('93.184.215.15')]));
+    expect(addressesOf(listGuests()[0]?.id ?? '')).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ address: '93.184.215.14', status: 'missing', isPrimary: false }),
+        expect.objectContaining({ address: '93.184.215.15', status: 'active', isPrimary: true }),
+      ]),
+    );
+  });
+
   it('are named in an event when their number comes back', () => {
     detect(known([web]));
     detect(known([]));
-    expect(detect(known([web])).changes).toEqual(['New on the node: container 101 (web)']);
+    expect(detect(known([{ ...web, name: 'shop' }])).changes).toEqual(['New on the node: container 101 (shop)']);
+    expect(listGuests()).toMatchObject([{ providerLabel: 'shop' }]);
   });
 });

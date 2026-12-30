@@ -41,7 +41,7 @@ function addNode(database: Database) {
           {
             name: 'net0',
             bridge: 'vmbr1',
-            has_all_addresses: true,
+            complete_families: ['ipv4', 'ipv6'],
             addresses: [{ address: '10.10.10.10', family: 'ipv4', prefix_length: 24, scope: 'private' }],
           },
         ],

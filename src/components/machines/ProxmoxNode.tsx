@@ -43,8 +43,10 @@ export function Guests({ machine: { children, proxmox } }: { machine: MachinePag
               </Link>{' '}
               {child.identifier} {guest && <Tag>{`${guest.kind === 'vm' ? 'VM' : 'LXC'} ${guest.id}`}</Tag>}
               {guest?.isTemplate && <Tag>Template</Tag>}
-              {guest && <Tag color={guest.state === 'running' ? 'green' : 'default'}>{guest.state}</Tag>}
-              {proxmox && !guest && <Tag>No longer on the node</Tag>}
+              {guest && !guest.isGone && (
+                <Tag color={guest.state === 'running' ? 'green' : 'default'}>{guest.state}</Tag>
+              )}
+              {guest?.isGone && <Tag>No longer on the node</Tag>}
               <div className="text-text-secondary">{specs.filter(Boolean).join(' · ')}</div>
             </li>
           );
