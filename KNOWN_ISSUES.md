@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.50.0 |
+| Version | 0.51.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 16:18 CST |
+| Last modified | 2026-12-30 17:36 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -140,3 +140,5 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 159 | Security, lockdown: the check reads only the firewall rules that are loaded. A rule added by root to UFW's file without a reload passes "Check it now" and opens SSH at the next restart; shown on an Ubuntu 24.04 droplet over public IPv6, where the page then said that no rule lets a stranger in. Nothing corrects it for IPv6 until the button is pressed again. The same with a second SSH server that is enabled but not started (shown on public IPv4), and without any restart with a program that passes a public port on to SSH (`systemd-socket-proxyd` on 443): the check fails and names the port, but the page still says closed, because the audit knows SSH servers only by the program's name. All take root on the machine. Being fixed. What held on droplets: the undo with inodes used up and reloads, a hard reset with a full disk, `/` read-only, `/run` and `/tmp` full; the other drift cases were judged correctly | "Check it now" after a restart of a machine that somebody changed by hand |
 | 160 | The published release notes of 0.1.3 and `SETUP_GUIDES.md` still hold blocks of several `sudo` lines, which a paste without bracketed paste can lose silently. The guides, the job page and `docs/operations.md` are corrected, and a test refuses such blocks in guides; it does not read `docs/` | Paste such blocks line by line |
 | 161 | Release 0.1.4 is prepared on a local branch and waits: it ships the undo tool from before the fixes for a stuck run and for a saved state without its list. Found by its port and also on the development branch until merged: the audit calls an undo armed when only leftover files exist; `fleet-restore-ssh` stays old after a normal setup on a closed machine; on Debian the `sshd` role turns off every `ListenStream` line; `install.sh` does not say that SSH was opened because the copy was damaged. Older: on Debian with `ssh.socket` switched on by hand the lockdown fails and restores everything | None |
+| 162 | Security, lockdown: the look from outside counts silence as "seen closed", also when the same port gave no answer while SSH was still open, because Fleet's connections to that address are dropped on the way (made by hand with a route that leads nowhere; a provider that drops outgoing port 22 should do the same, not tested). The page then says plain "closed" without its warning for that address, and a later opening there is not noticed. Shown once over IPv6 on Debian 13. Being fixed | Try the address yourself from another network |
+| 163 | Lockdown, undo: with a damaged saved state and a rule of the owner in UFW that denies 22 and 5822 before Fleet's rules (`ufw insert 1 deny proto tcp to any port 22,5822`), the undo says "SSH is open" and cancels itself while both ports stay silent from the internet. A plain `ufw deny 22/tcp` does not do this. Shown once by hand on Ubuntu 24.04, with the tailnet still up. Being fixed | Remove the deny rule from the provider's console |
