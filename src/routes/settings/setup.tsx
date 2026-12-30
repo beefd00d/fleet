@@ -21,7 +21,7 @@ export const Route = createFileRoute('/settings/setup')({
       content={
         <>
           You can skip any part and finish it later.{' '}
-          <GuideLink to={guideLinks.firstRun}>Read the guide for this</GuideLink>
+          <GuideLink to={guideLinks.firstRun}>Guide for the first-run setup</GuideLink>
         </>
       }
     >

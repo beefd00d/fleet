@@ -12,9 +12,9 @@ interface GuideTextProps {
   renderLink: (place: GuidePlace, text: ReactNode) => ReactNode;
 }
 
-type Element = NonNullable<ExtraProps['node']>;
+type GuideNode = NonNullable<ExtraProps['node']>;
 
-const textOf = (node: Element): string =>
+const textOf = (node: GuideNode): string =>
   node.children
     .map((child) => (child.type === 'text' ? child.value : 'children' in child ? textOf(child) : ''))
     .join('');

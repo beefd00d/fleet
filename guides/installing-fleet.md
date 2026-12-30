@@ -7,7 +7,7 @@ tested:
 tested_versions:
 ---
 
-**Your part:** order a VPS, run one command on your workstation, answer a few questions, open one sign-in link. The installer does the rest in 10 to 25 minutes.
+**Your part:** order a VPS, run one command on your workstation, answer a few questions, open one sign-in link. The installer does the rest in 5 to 20 minutes.
 
 ## Before you start
 
@@ -18,7 +18,7 @@ tested_versions:
    - **SSH key:** your own. Without one, know the password of `root`.
    - **Provider:** another one than most of your machines have, with a web console.
    - **Name:** choose it now and use it as the hostname. It is permanent.
-4. **You:** connect your workstation to Tailscale. It needs `git` and `ssh`, and nothing else.
+4. **You:** connect your workstation to Tailscale. It needs `git`, `ssh` and an SSH key of yours. When you have none, make one with `ssh-keygen -t ed25519`.
 
 Use an empty VPS. The installer stops when something runs there already.
 
@@ -35,11 +35,11 @@ Use an empty VPS. The installer stops when something runs there already.
 
    | Question | Answer |
    |---|---|
+   | Use these keys? | Your public SSH keys. They will let you in later |
    | Name of the machine | The one you chose, such as `atlas` |
    | Location code | The last 3 characters of the city's UN/LOCODE, such as `nyc` |
    | Your username on the machine | The user that you will log in as, such as `alex`. Not `root` |
    | Base domain | The domain for the names of your machines, such as `example.dev` |
-   | Use these keys? | Your public SSH keys. They will let you in later |
 
 4. **You:** open the link after "Open this link to add the machine to your tailnet", and approve the machine. You have 15 minutes.
 5. **Fleet:** sets up the system, your user, the firewall, Docker, Dokploy and Fleet. The installer then checks from your workstation that you can log in over Tailscale.
@@ -56,5 +56,5 @@ Public SSH is still open, for logins with a key only. Close it after it has work
 - **It says that the machine is in use:** reinstall the VPS in the provider's panel. That erases everything on it.
 - **The link was not opened in time:** run the same command again. It shows a new one.
 - **Fleet's address does not open:** wait 2 minutes, because the certificate is made at the first visit. Then check that this device is on your tailnet, and that you use the Tailscale account that approved the machine.
-- **Fleet answers that you may not use it:** only the Tailscale login that approved the machine may. To name another one, run the command again with `--owner-login` and that login.
+- **Fleet answers that you may not use it:** only the Tailscale login that approved the machine may. To name another one, set `fleet_owner_login` to that login in `/etc/fleet/bootstrap.yml` on the machine, then run the same command again.
 - **Anything else:** the last lines say which step failed. Running the command again is safe.

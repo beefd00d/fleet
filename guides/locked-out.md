@@ -13,7 +13,7 @@ tested_versions:
 
 ## Try these in order
 
-1. Did you close public SSH just now? Wait 5 minutes. The machine opens it again by itself, unless somebody proved that they can still get in. When the job or the installer was cut off in the middle, wait 15 minutes. Then log in on the public address:
+1. Did you close public SSH just now? Wait 5 minutes. The machine opens it again by itself, unless somebody proved that they can still get in. When the job or the installer was cut off in the middle, wait 15 minutes. Then log in on the public address. When you closed ports 22 and 5822 in the provider's firewall, open them there first:
    ```sh On your computer
    ssh -p 5822 alex@<ip>
    ```
@@ -38,19 +38,18 @@ tested_versions:
    ```sh In the provider's console
    sudo tailscale up --reset --ssh --hostname=atlas --advertise-tags=tag:server
    ```
-   Leave out `--advertise-tags=tag:server` for the central machine, which belongs to you and has no tag. Then turn off its key expiry again in Tailscale's list of machines. On a Proxmox node, write `--accept-dns=false` in place of `--ssh`.
+   For the central machine, write `tag:fleet` in place of `tag:server`. On a Proxmox node, write `--accept-dns=false` in place of `--ssh`.
 
    When the machine is new for Tailscale, it gets another address, and `-1` behind its name. Delete the old entry in the admin console, and then give the new one its name back there.
 4. **You:** if Tailscale cannot be repaired quickly, open public SSH again. This needs no network:
    ```sh In the provider's console
    sudo fleet-restore-ssh
    ```
-   SSH then answers on the public address, on ports 22 and 5822, with your key. The firewall is as it was before public SSH was closed. Rules that were added since then are gone.
+   SSH then answers on the public address, on ports 22 and 5822, with your key, unless the provider's firewall blocks them. The firewall is as it was before public SSH was closed. Rules that were added since then are gone.
 
 ## No console password
 
-- When the machine has not restarted since its setup, and you can still get in some other way, `sudo cat /run/fleet/console-password` shows the first one.
-- Otherwise start the machine in the provider's rescue system, mount its disk and set a password for your user. At home, use a USB stick with a live system.
+Start the machine in the provider's rescue system, mount its disk and set a password for your user. At home, use a USB stick with a live system.
 
 Set one before you need it, on every machine: `sudo passwd alex`.
 
@@ -84,8 +83,8 @@ sudo journalctl --vacuum-size=200M
 ## Afterwards
 
 1. **You:** repair Tailscale.
-2. **You:** run the setup again, because newer rules of Fleet are gone too. For a machine that Fleet set up, open its last setup under **Jobs** and press **Run again**. If the machine has a new address in Tailscale, this fails after 10 minutes, because Fleet looks for the old one. Then press **Set up** on the page of the machine, and log in as your own user on the public address, on port 5822, with Fleet's key. For the central machine, run this in the folder from which you installed Fleet:
+2. **You:** run the setup again, because newer rules of Fleet are gone too. For a machine that Fleet set up, open its last setup under **Jobs** and press **Run again**. If the machine has a new address in Tailscale, this fails after 10 minutes, because Fleet looks for the old one. Then press **Set up** on the page of the machine, and log in as your own user on the public address, on port 5822, with Fleet's key. When you did not open public SSH again, choose the new Tailscale address there instead: **SSH does not work on this machine**, then **Find it on the tailnet**, and change the user and the port in the form. For the central machine, run this in the folder from which you installed Fleet:
    ```sh On your computer
    ./bootstrap/install.sh root@<ip>
    ```
-3. **You:** close public SSH again. Fleet does not notice by itself that it is open: the page of the machine says "closed" until you press **Check it now**, which also closes it again. The central machine is closed from your workstation: [Closing public SSH](closing-public-ssh.md#the-central-machine).
+3. **You:** close public SSH again. Fleet does not notice by itself that it is open: the page of the machine says "closed". Press **Check it now**, then **Close public SSH**. The setup of a rented machine has done this already when it ends well. The central machine is closed from your workstation: [Closing public SSH](closing-public-ssh.md#the-central-machine).

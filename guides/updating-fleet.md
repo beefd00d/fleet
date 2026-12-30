@@ -7,7 +7,7 @@ tested:
 tested_versions:
 ---
 
-**Your part:** read what changed, and press one button. Fleet is away for about a minute. Your machines and apps are not affected.
+**Your part:** read what changed, and press one button. Fleet is away for less than a minute. Your machines and apps are not affected.
 
 ## Updating
 
@@ -45,15 +45,18 @@ git pull && ./bootstrap/install.sh root@<ip>
 sudo fleet status
 ```
 
-It shows the version, the last backup and what is wrong. To put back a backup, choose one from the list. Everything after it is lost:
+It shows the version, the last backup and what is wrong. To put back a backup, choose one from this list, and give only its file name. Everything after it is lost:
 
 ```sh On the central machine
+sudo ls /var/lib/fleet/app/data/backups
 sudo fleet restore <file>
 ```
 
-To install an older version on purpose, take that version in your clone and allow it. This keeps the database. When the older version cannot read it, the newer one comes back by itself:
+To install an older version on purpose, take that version in your clone and allow it. This keeps the database:
 
 ```sh On your computer
 git checkout v<version>
 ./bootstrap/install.sh --allow-downgrade root@<ip>
 ```
+
+When the older version cannot read the database, the command ends with an error and the newer Fleet comes back. The setup of the machine is then the older one. Repair that by running the installer again from the newer version. In both cases, `git switch master` brings your clone back, and updates work from there.

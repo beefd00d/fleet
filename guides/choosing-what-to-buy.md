@@ -17,6 +17,7 @@ Fleet shows the short version when you pick a role. This is the full one. The si
 | **Logging** (`log`) | Disk space, traffic | CPU | 2 GB RAM, 50 GB SSD |
 | **Management** (`mgt`), the central machine only | Reliability, snapshots, a web console | Speed | 2 to 4 vCPU, 4 GB RAM, 60 GB |
 | **Proxmox** (`pve`) | RAM, cores, two matching NVMe disks, ECC memory, extra IPs | Location | Dedicated, 64 GB RAM |
+| **TrueNAS** (`nas`) | Matching disks, RAM, ECC memory, a disk controller without its own RAID | CPU speed, disk speed | Dedicated, 16 GB RAM, 2 or more matching disks, and a small disk for the system |
 
 ## Notes for each
 
@@ -34,4 +35,4 @@ Fleet shows the short version when you pick a role. This is the full one. The si
 4. **What happens at the traffic limit.** Some providers slow you down, others charge.
 5. **Renewal price.** Many offers cost more after the first term.
 6. **CPU limits.** "Shared" or "fair use" CPU slows down when others are busy.
-7. **A current Ubuntu LTS or Debian release.** It must be in the list of systems.
+7. **The system.** The provider's list must have Debian 13, Ubuntu 24.04 or Ubuntu 26.04, on x86-64. ARM does not work.

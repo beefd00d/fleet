@@ -9,9 +9,17 @@ import {
   joinCommand,
   joinCommandsToType,
   readFingerprintCommand,
+  turnOnTailscaleSshCommand,
 } from '../../src/components/bootstrap/setupCommands';
 import { firstRoles } from '../../src/server/seed/roles';
-import { defaultSshPort, fleetSshPort, proxmoxPanelPort, turnOffCommand, turnOnCommand } from '../../src/shared';
+import {
+  defaultSshPort,
+  fleetSshPort,
+  proxmoxPanelPort,
+  tailscaleSshRule,
+  turnOffCommand,
+  turnOnCommand,
+} from '../../src/shared';
 
 const read = (path: string) => readFileSync(path, 'utf8');
 const readFolder = (folder: string) =>
@@ -105,12 +113,15 @@ describe('commands that Fleet also shows', () => {
   const textOf = (name: string) => findGuide(name)?.text ?? '';
 
   it('are the same in the guides', () => {
+    const joining = { name: 'atlas', hasTailscaleSsh: true };
     const root = { host: '<ip>', port: defaultSshPort, username: 'root' };
     expect(textOf('adding-a-new-vps')).toContain(copyKeyCommand(root, 'ed25519'));
     expect(textOf('adding-a-new-vps')).toContain(readFingerprintCommand);
     expect(textOf('machine-without-ssh')).toContain(readFingerprintCommand);
-    expect(textOf('machine-without-ssh')).toContain(joinCommand('atlas', '<key>'));
-    for (const command of joinCommandsToType('atlas')) expect(textOf('machine-without-ssh')).toContain(command);
+    expect(textOf('machine-without-ssh')).toContain(joinCommand(joining, '<key>'));
+    for (const command of joinCommandsToType(joining)) expect(textOf('machine-without-ssh')).toContain(command);
+    expect(textOf('machine-without-ssh')).toContain(turnOnTailscaleSshCommand);
+    expect(textOf('first-run-setup').replaceAll(/^ {3}/gm, '')).toContain(tailscaleSshRule);
     expect(textOf('closing-public-ssh')).toContain(turnOffCommand('ubuntu'));
     expect(textOf('closing-public-ssh')).toContain(turnOnCommand('ubuntu'));
     expect(textOf('adding-a-proxmox-node')).toContain(`ts.net:${proxmoxPanelPort}`);
@@ -143,5 +154,6 @@ describe('the list of guides', () => {
     expect(targets.length).toBeGreaterThan(0);
     for (const target of targets) expect(findGuide(target ?? '')).toBeDefined();
     expect(file).not.toMatch(/\]\([a-z-]+\.md/);
+    expect(file).toContain("In the provider's console:\n\n```sh\npvesh");
   });
 });

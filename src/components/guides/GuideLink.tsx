@@ -35,11 +35,13 @@ function OpenGuide({ place, onOpen }: { place: GuidePlace; onOpen: (place: Guide
   useEffect(() => {
     // Looked for in here only, because the page below can have a part with the same id.
     const heading = place.heading && content.current?.querySelector(`#${place.heading}`);
+    // The link that was pressed can be gone, and a keyboard or a screen reader would start again at the top of the page.
+    content.current?.focus({ preventScroll: true });
     (heading || content.current)?.scrollIntoView({ block: 'start' });
   }, [place]);
   if (!guide) return null;
   return (
-    <div ref={content}>
+    <div ref={content} tabIndex={-1} className="outline-none">
       <GuideText
         guide={guide}
         renderLink={(target, text) => (

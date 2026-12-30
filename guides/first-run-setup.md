@@ -22,7 +22,6 @@ Dokploy, Pulse, alerts and a place for backups are not part of this yet. Fleet h
 
 ```text In Fleet, under Reserved names
 copper app01.nyc
-marble
 ```
 
 When you add one of these machines to Fleet later, enter its name and tick **Yes, this is copper**.
@@ -31,27 +30,38 @@ When you add one of these machines to Fleet later, enter its name and tick **Yes
 
 With this, Fleet adds new machines to your tailnet. Without it, a setup does not join them, and public SSH stays open.
 
-1. **You:** open [Access controls](https://login.tailscale.com/admin/acls/file) at Tailscale. Add the tag that Fleet gives to every machine. When `tagOwners` is there already, add only the line in the middle:
+1. **You:** open [Access controls](https://login.tailscale.com/admin/acls/file) at Tailscale. Add the tags of Fleet. When `tagOwners` is there already, add only the two lines in the middle:
    ```json In Tailscale's Access controls
    "tagOwners": {
+     "tag:fleet":  ["autogroup:admin"],
      "tag:server": ["autogroup:admin"],
    },
    ```
-2. **You:** on the same page, check two things. The rules must let you and the central machine reach `tag:server`. The policy of a new tailnet lets everything through. And to log in with plain `ssh atlas`, add this to the list `ssh`:
+2. **You:** add this to the list `ssh` there. Fleet needs it for a machine whose own SSH does not work. Keep `accept`: with `check`, Tailscale waits for you in a browser.
+   ```json In Tailscale's Access controls
+   {
+     "action": "accept",
+     "src":    ["tag:fleet"],
+     "dst":    ["tag:server"],
+     "users":  ["root"],
+   },
+   ```
+   To log in yourself with plain `ssh atlas`, add this too. Without it, port 5822 with your key still works.
    ```json In Tailscale's Access controls
    {
      "action": "accept",
      "src":    ["autogroup:admin"],
-     "dst":    ["tag:server"],
+     "dst":    ["tag:server", "tag:fleet"],
      "users":  ["autogroup:nonroot"],
    },
    ```
-   Without it, port 5822 with your key still works.
-3. **You:** create an OAuth client on [Tailscale's page for clients](https://login.tailscale.com/admin/settings/oauth):
+   The other rules must let you and `tag:fleet` reach `tag:server`. The policy of a new tailnet lets everything through.
+3. **You:** in Tailscale's [list of machines](https://login.tailscale.com/admin/machines), open the menu of the central machine, edit its tags and give it `tag:fleet`. Fleet still opens for you, because the installer has saved your login. Turn off its key expiry there if you have not done so.
+4. **You:** create an OAuth client on [Tailscale's page for clients](https://login.tailscale.com/admin/settings/oauth):
    - **Auth Keys: Write**, with the tag `tag:server`
    - **Devices, Core: Read**. Optional now, and needed later for monitoring
-4. **You:** copy the **Client ID** and the **Client secret** into Fleet. Tailscale shows the secret once. Press **Test and save**.
-5. **Fleet:** tests the client with a key that it deletes at once, and says what is missing.
+5. **You:** copy the **Client ID** and the **Client secret** into Fleet. Tailscale shows the secret once. Press **Test and save**, or **Test and replace** when the installer has saved one.
+6. **Fleet:** tests the client with a key that it deletes at once, and says what is missing.
 
 ## Porkbun
 

@@ -69,7 +69,7 @@ export function JoinTailnet({ machine, canUseTailscale, addresses, onDone, onBac
         </p>
       )}
       <div className="mb-4">
-        <GuideLink to={guideLinks.withoutSsh}>Read the guide for this</GuideLink>
+        <GuideLink to={guideLinks.withoutSsh}>Guide for a machine without SSH</GuideLink>
       </div>
       <section aria-label="Join your tailnet" className="mb-6">
         <h3 className="mt-0 mb-2 text-base font-semibold">1. Join your tailnet</h3>

@@ -158,7 +158,7 @@ No test runs two versions together. Check a change to one of these by hand in bo
 | `src/web/`, `src/worker/` | The start of each process | **No** |
 | `src/server/integrations/` | One client for each outside service, with a Zod schema for its answers | **No** |
 | `data/` | What a new database and the suggested names start from: words, reserved words and locations. In the image of `web` | |
-| `guides/` | Guides as Markdown, with lines about version and testing on top. The build puts all of them into the pages, so that an open page can show them while Fleet is away | Yes |
+| `guides/` | Guides as Markdown, with lines about version and testing on top. The build puts all of them into the main script. A page with a `GuideLink` can so open them while Fleet is away, but `/guides` may not | Yes |
 | `drizzle/` | Migrations | |
 | `scripts/` | Development and build tools, not in the images | |
 | `docker/` | One Dockerfile per process | |
@@ -623,7 +623,7 @@ somebody has followed it: the page then says so. For something that Fleet leaves
 - **To open it from a screen,** add the place to `guideLinks.ts` and put a `GuideLink` on the screen. It opens the guide over the page
   at that heading, so nothing that was typed is lost.
 - **Bold text is a button or field of Fleet,** unless it ends in a colon or a period. `tests/unit/guides.test.ts` looks for it in the
-  source of the screens. It also checks every link and heading, the options of `install.sh`, the `fleet` commands and the ports, and that the commands which a screen
+  source of the screens. It also checks every link and heading, the options of `install.sh`, the `fleet` commands, the port of each `ssh -p`, and that the commands which a screen
   shows too are the same. When it fails after a change of a screen, change the guide. A label of another website belongs in `labelsElsewhere`.
 - **It cannot check the order of steps** or what a button does. For that, somebody has to follow the guide on a machine.
 

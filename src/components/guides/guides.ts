@@ -34,12 +34,14 @@ export function joinGuides(): string {
       const target = readGuideLink(address, guide.name);
       return target ? `](#${target.guide})` : link;
     });
+    // Most programs that show Markdown leave out what stands behind the language of a block.
+    const labelled = linked.replaceAll(/^( *)```(\w+) (.+)$/gm, '$1$3:\n\n$1```$2');
     return [
       `<a id="${guide.name}"></a>`,
       `# ${title}`,
       `Version ${version}, ${modified}. ${testedText(guide)}.`,
       ...(unavailable ? [`**Not available:** ${unavailable}`] : []),
-      linked,
+      labelled,
     ].join('\n\n');
   });
   return `${parts.join('\n\n---\n\n')}\n`;

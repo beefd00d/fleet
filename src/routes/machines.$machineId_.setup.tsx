@@ -42,7 +42,7 @@ function SetUp() {
           <Link to="/machines/$machineId" params={{ machineId }}>
             Back to the machine
           </Link>
-          <GuideLink to={connectionLinkOf(mainRole?.code)}>Read the guide for this</GuideLink>
+          <GuideLink to={connectionLinkOf(mainRole?.code)}>Guide for this setup</GuideLink>
         </div>
       }
     >

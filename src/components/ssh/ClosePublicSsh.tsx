@@ -89,7 +89,7 @@ function Review({ machine, adminUser, onBack }: ClosePublicSshProperties & { onB
         ]}
       />
       <p className="mb-4">
-        <GuideLink to={guideLinks.closeSsh}>Read the guide for this</GuideLink>
+        <GuideLink to={guideLinks.closeSsh}>Guide for closing public SSH</GuideLink>
       </p>
       <h4 className="mt-0 mb-2 text-sm font-semibold">What Fleet will do</h4>
       <ol className="m-0 mb-6 flex list-decimal flex-col gap-2 ps-5" aria-label="Steps">

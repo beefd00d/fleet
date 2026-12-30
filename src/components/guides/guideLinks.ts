@@ -4,7 +4,6 @@ import type { GuidePlace } from './readGuide';
 /** Every place in the guides that a screen opens. A test checks that each one exists. */
 export const guideLinks = {
   buying: { guide: 'choosing-what-to-buy' },
-  installing: { guide: 'installing-fleet' },
   firstRun: { guide: 'first-run-setup' },
   tailscaleClient: { guide: 'first-run-setup', heading: 'tailscale' },
   porkbunKeys: { guide: 'first-run-setup', heading: 'porkbun' },
@@ -29,12 +28,12 @@ export const guideLinks = {
 export const connectionLinkOf = (mainRoleCode: string | null | undefined): GuidePlace =>
   isProxmoxNode(mainRoleCode) ? guideLinks.connectNode : guideLinks.connectVps;
 
-/** What to read when a job has failed. Null for a job that starts from a screen with its own advice. */
+/** What to read when a job has failed. Null where the job itself says all there is. */
 export const failedJobLinks: Readonly<Record<JobType, GuidePlace | null>> = {
   read_host_key: null,
   test_login: null,
   set_up_machine: guideLinks.vpsProblems,
   set_up_proxmox_node: guideLinks.nodeProblems,
   lock_down_machine: guideLinks.closeSshProblems,
-  turn_off_first_login: guideLinks.firstLogin,
+  turn_off_first_login: null,
 };

@@ -57,7 +57,7 @@ Fleet erases every password after the test and again after the setup.
 1. **Fleet:** waits up to 10 minutes for the machine to answer, and shows its fingerprint.
 2. **You:** compare it, above all when you entered a password. Log in to the provider's console, or over SSH from your computer, and run this. One of the lines must have the same `SHA256:` text.
    ```sh On the new machine
-   for F in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf $F; done
+   $(command -v sudo) sh -c 'for F in /etc/ssh/ssh_host_*_key.pub /var/lib/tailscale/ssh/ssh_host_*_key; do [ ! -e $F ] || ssh-keygen -lf $F; done'
    ```
 3. **You:** press **Continue**. Fleet logs in once and looks at the machine. That changes nothing.
 

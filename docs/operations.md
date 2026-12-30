@@ -51,7 +51,7 @@ Fleet looks for a new release once a day. **Settings > Updates** shows what chan
 3. stops Fleet, makes a backup, starts the new version and watches it for 2 minutes.
 4. puts back the old version **and the backup** when that fails, and says why on the page.
 
-Fleet is away for a few seconds. The page connects again by itself.
+Fleet is away for less than a minute. The page connects again by itself.
 
 A release marked **Also changes this machine's setup** needs one more step, from your clone of Fleet on the workstation:
 
@@ -370,7 +370,7 @@ sudo fleet-restore-ssh
 It needs no network. SSH answers on the public address again, on 22 and 5822, with your key. The firewall is as it was
 before the first lockdown, so UFW rules added since then are gone. Repair Tailscale, run `install.sh` again for that machine, because newer rules of Fleet
 are gone too, and then run `--lockdown` again.
-Fleet does not notice this by itself: the page says "closed" until you press **Check it now**, which also closes it again.
+Fleet does not notice this by itself: the page says "closed" until you press **Check it now** and then **Close public SSH**, which also closes it again.
 
 **A Proxmox node** has no `fleet-restore-ssh`. In the provider's console, log in as root with its password and run this. It opens the panel and SSH
 to the internet again, and passwords over SSH:
