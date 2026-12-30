@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.2.0 |
+| Version | 0.3.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 18:40 CST |
+| Last modified | 2026-12-29 19:21 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet.
@@ -29,7 +29,14 @@ of JSON columns in `src/shared/documents.ts`. Most tables have no code that fill
 | `reserved_label` | Names and identifiers in use elsewhere, never given to a new machine | |
 | `fleet_key` | Fleet's public SSH keys | |
 | `provider_key` | Which key was uploaded to which provider | `provider`, `fleet_key` |
-| `setting` | The owner's choices in Settings, by key | |
+| `setting` | The owner's choices in Settings, and what Fleet remembers about itself, by key. See below | |
+
+Keys in `setting` that Fleet writes, with their shapes in `src/shared/updates.ts`:
+
+| Key | Holds |
+|---|---|
+| `fleet_releases` | Known releases, when they were asked for, and why that failed |
+| `fleet_update` | The last version that was asked for. While `isRunning` is true, no job and no scheduled task starts |
 
 ### Machines (`machines.ts`)
 
@@ -76,7 +83,7 @@ of JSON columns in `src/shared/documents.ts`. Most tables have no code that fill
 |---|---|---|
 | `job`, `job_step` | Work for the worker, and its progress | `machine`, or null |
 | `event` | What happened, only ever added to | `machine`, null once deleted |
-| `schedule`, `schedule_run` | When tasks run, and the last runs | `machine`. Null in `schedule` is the default for all |
+| `schedule`, `schedule_run` | When tasks run, and the last runs. The worker adds `fleet_backup` and `fleet_release_check` when they are missing. After that the row counts, not the code | `machine`. Null in `schedule` is the default for all |
 
 ## Rules the database enforces across rows
 
@@ -114,7 +121,7 @@ The database does not check these.
 - Store IPv6 addresses in one spelling (RFC 5952), or the same address can be there twice.
 - Do not list the main role in `machine_role`.
 - A machine named by a DNS record cannot be deleted. Change or remove the record first.
-- Old rows are not removed yet: `monitor_result` (7 days), `monitor_result_hour` (1 year), `schedule_run` (90 days).
+- Old rows are not removed yet: `monitor_result` (7 days), `monitor_result_hour` (1 year). `schedule_run` keeps 90 days.
 
 ## Jobs
 

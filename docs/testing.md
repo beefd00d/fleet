@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.9.1 |
+| Version | 0.10.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 18:59 CST |
+| Last modified | 2026-12-29 19:21 CST |
 
 ## The web app
 
@@ -157,11 +157,41 @@ ansible-playbook -i <inventory> machine.yml --tags dokploy_remote
 | `docker service scale dokploy=0`, then run | `changed=0`, a note, same Swarm node and services |
 | `docker service rm dokploy`, then run | Panel is back with its data, same Swarm node |
 | `docker swarm leave --force`, then run | Refused, `changed=0` |
-| Open `/whoami` on port 8443, with and without a forged `Tailscale-User-Login` | The owner's login both times. Empty from a tagged machine |
-| From a container on `dokploy-network`, open the placeholder by container address, name, gateway and host address | Never answers. A container on `fleet-private` does, as proof that the test works |
+| Open `/` on port 8443, with and without a forged `Tailscale-User-Login` | 200 both times for the owner. 401 from a tagged machine |
+| From a container on `dokploy-network`, open Fleet by container address, name, gateway and host address, with the owner's login in the header | No connection. A container on `fleet-private` connects and gets 401 |
 | Restart both machines | All of the above still holds |
 | Register the second machine through the API and read `server.validate` | Docker, Swarm, network, Traefik and tools present, with the versions of the role |
 
+
+### Releases, updates and backups
+
+The unit tests cover the decisions of the updater (`python3 -m unittest discover bootstrap/roles/fleet_app/tests`), and
+`pnpm test:e2e` plays the updater while a browser watches. The rest needs a central machine and a registry.
+
+**A test release differs from a real one in this:** a key pair signs it instead of the workflow's certificate, there is no
+entry in Sigstore's public log, and the files come from a web server instead of GitHub. Set `fleet_releases_address`,
+`fleet_release_list_address`, `fleet_image_name` and `fleet_release_public_key` in `/etc/fleet/bootstrap.yml`. Everything
+else is the same code. Never sign a test with cosign's defaults, because that writes to the public log. Use
+`--signing-config` with an empty configuration.
+
+| Test | Expected |
+|---|---|
+| The button, with the page open | New version, the page connects again, every row is still there |
+| A release whose migration deletes rows and that then does not start | Undone with the reason, all rows are back |
+| Unsigned release, signed with another key, one byte changed, image without a signature, image changed in the registry | Refused, Fleet keeps running |
+| In the request file: a path, `;` and `$()`, 1 MB, nothing, a link, a pipe, a folder | Ignored, the file is gone, nothing of it in the log |
+| Go back | Old version and old rows |
+| Restart the machine by force while the new version is watched | Undone at boot |
+| `fleet restore` | The rows of the backup, and a copy of what was there before |
+| Role again | `changed=0` |
+| `install.sh --build`, twice | Second time `changed=0` |
+
+`scripts/test-bootstrap.sh debian:13` runs the roles that need no tailnet in a container with systemd. The container is
+privileged, so run it on a disposable machine. GitHub Actions runs it for each supported system. To check the workflows:
+
+```
+docker run --rm --volume "$PWD:/repository:ro" --workdir /repository rhysd/actionlint:1.7.12
+```
 
 ### fleet-audit on a VM
 

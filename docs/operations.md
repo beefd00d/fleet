@@ -2,33 +2,122 @@
 
 | | |
 |---|---|
-| Version | 0.4.0 |
+| Version | 0.5.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 18:40 CST |
+| Last modified | 2026-12-29 19:21 CST |
 
-How `bootstrap/` works is in `docs/bootstrap.md`. The web app can be built and started, but nothing installs it on a
-machine yet: `fleet_app` still runs a placeholder.
+How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
-## The web app's database
+## The `fleet` command
 
-Everything is in `FLEET_DATA_DIRECTORY` (`/data` in the images): `fleet.sqlite`, and `backups/`.
+On the central machine, with `sudo`:
 
-- **Before it changes the tables, `web` copies the database** to `backups/before-migration-<time>.sqlite` and checks the
-  copy. If that fails, nothing is migrated and Fleet does not start. A new database is not copied. When the migration
-  fails and nothing was changed, the copy is removed again.
-- These copies are never removed, and they are on the same disk. They help after a bad update, not after a lost disk.
-- **To go back:** stop `web` and `worker`, delete `fleet.sqlite-wal` and `fleet.sqlite-shm`, put the copy in the place of
-  `fleet.sqlite`, and start the version from before. With the two files left there, SQLite would mix them into the copy.
-- Never copy `fleet.sqlite` alone while Fleet runs. The newest changes are in `fleet.sqlite-wal`.
-
-| In the log | Meaning |
+| Command | Does |
 |---|---|
-| `Settings are missing or wrong` | Names the setting, never its value. See `.env.example` |
+| `fleet status` | Version, containers, last backup, last change of the version, and problems. Exit code 1 when there is one |
+| `fleet backup` | Makes a backup now |
+| `fleet restore <file>` | Goes back to a backup |
+
+`journalctl -u fleet-updater` has every update, also refused ones. `docker compose --project-directory /opt/fleet logs`
+has the app's log.
+
+## Updating
+
+Fleet looks for a new release once a day. **Settings > Updates** shows what changed. **Update Fleet** then:
+
+1. stops new jobs and scheduled tasks. The button is not there while a job is running.
+2. downloads the release and checks its signatures. Until here Fleet keeps running, and a refusal changes nothing.
+3. stops Fleet, makes a backup, starts the new version and watches it for 2 minutes.
+4. puts back the old version **and the backup** when that fails, and says why on the page.
+
+Fleet is away for a few seconds. The page connects again by itself.
+
+A release marked **Also changes this machine's setup** needs one more step, from your clone of Fleet on the workstation:
+
+```
+git pull && ./bootstrap/install.sh root@<ip>
+```
+
+**Without the button,** the same command works: it installs the release named in `bootstrap/VERSION` if that is newer. It
+never installs an older one.
+
+## Going back
+
+**Go back** on the same page returns to the version from before, for 7 days after an update. The database goes back too,
+so what was changed in Fleet since the update is lost. A backup of that is made first, as `before-go-back-<time>.sqlite`.
+There is one step back only, and none after `--build`.
+
+## Backups
+
+Everything is in `/var/lib/fleet/app/data` on the machine (`/data` in the containers): `fleet.sqlite`, and `backups/`.
+
+| File name starts with | Made |
+|---|---|
+| `scheduled` | Every night at 02:30, in the timezone of the settings |
+| `manual` | With **Back up now** in Settings > Backups, or `sudo fleet backup` |
+| `before-update`, `before-go-back`, `before-restore` | By the updater, after Fleet has stopped |
+| `before-migration` | By `web`, before it changes the tables of an older database |
+
+- Every copy is made with SQLite's own backup and checked. Never copy `fleet.sqlite` alone while Fleet runs: the newest
+  changes are in `fleet.sqlite-wal`.
+- **Copies older than 14 days are removed after the nightly backup,** and only after it worked. Other files in the folder
+  stay.
+- **They are on the same disk as Fleet.** They help after a mistake or a bad update, not after a lost disk. Point restic
+  at `/var/lib/fleet/app/data/backups`.
+- A backup that was missed while the machine was off is made when Fleet starts.
+
+### Restoring
+
+```
+sudo ls /var/lib/fleet/app/data/backups
+sudo fleet restore scheduled-2026-12-29T08-30-00.000Z.sqlite
+```
+
+Fleet stops, saves the present database, checks the backup and starts with it. If Fleet does not work with it, that is
+undone. A backup from an older version is migrated at the start. One from a newer version does not start, and is undone.
+
+**A copy from elsewhere,** such as from restic: put it into that folder under a name of the form above, owned by user 1000
+(`sudo chown 1000:1000`), then restore it.
+
+**On a new machine:** install Fleet there first, then do the same. This has not been tested as a whole. The spec's
+`install.sh --restore` does not exist yet.
+
+## When something is wrong
+
+| Seen | Meaning |
+|---|---|
+| "The updater on the machine did not react" | `systemctl status fleet-updater.path`. Run `install.sh` again to repair it |
+| "The signature ... was not accepted" | The release was not made by the repository's release workflow, or was changed. **Do not work around it** |
+| "This release needs changes to the machine's setup first" | It has a setting this machine does not know. Run `install.sh` from a new clone |
+| "is for another version, repository or version of the updater" | The updater is too old for it, or the wrong repository. The same |
+| "does not keep running", "was not healthy" | The new version fails. The page has the last error from its log. Fleet runs the old version |
+| "Putting back ... failed too" | Neither version starts. `sudo fleet status`, then the log of `web`. `systemctl restart fleet-updater` tries the undo again |
+| The machine lost power during an update | Nothing to do. The updater undoes it at the next start |
+| `Settings are missing or wrong` in the log | Names the setting, never its value. See `.env.example` |
 | `migrations were skipped` | The new version has a migration dated before one that is applied. A mistake in the release |
-| `rows that refer to missing rows` | The database is damaged. Go back to a copy |
+| `rows that refer to missing rows` | The database is damaged. Restore a backup |
 | `A server function failed` | Has the reason that the browser does not show |
 | `Refused a request`, `untrusted_proxy` | The request did not come through Tailscale Serve, or `FLEET_TRUSTED_PROXIES` is wrong |
 | Nothing after the start of `worker` | It waits for `web` to create or migrate the database |
+
+**Do not edit `/opt/fleet/compose.yaml` or `/opt/fleet/.env`.** Each update replaces both. Settings are in
+`/etc/fleet/bootstrap.yml` and take effect with the next run of `install.sh`.
+
+## Making a release
+
+1. Write `releases/X.Y.Z.md` with the headings `## What changed` and `## To do by hand`, and one line
+   `Machine setup: changed` or `Machine setup: unchanged`. It is `changed` when anything in `bootstrap/` must run again on
+   existing machines. The owner reads this text in Fleet, so write it in plain language.
+2. Set the version in `package.json` and in `bootstrap/VERSION`. A test compares them.
+3. `node scripts/release.mjs check vX.Y.Z`, merge to `master`, then push the tag `vX.Y.Z`.
+
+`.github/workflows/release.yml` tests, builds, signs and publishes it. The release appears last, with its files, so Fleet
+never sees half of one. **Never move a tag or replace a file of a release:** delete it and use the next number.
+
+- A new setting in `compose.yaml` that has no default stops the button on every existing machine, on purpose. Give it a
+  default, or mark the release with `Machine setup: changed` and expect owners to run `install.sh` first.
+- Change `RELEASE_FORMAT` in the `fleet` program and `releaseFormat` in `scripts/release.mjs` together. Older updaters
+  then refuse such a release.
 
 ## Opening Fleet and the Dokploy panel
 
@@ -36,7 +125,7 @@ From a device on the tailnet, with the central machine's own name:
 
 | What | Address |
 |---|---|
-| Fleet (a placeholder for now) | `https://atlas.<tailnet>.ts.net:8443` |
+| Fleet | `https://atlas.<tailnet>.ts.net:8443` |
 | Dokploy panel | `https://atlas.<tailnet>.ts.net:8444` |
 
 With HTTPS off for the tailnet, both are `http://` on the same ports. Turn it on at

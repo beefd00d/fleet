@@ -2,13 +2,29 @@
 
 | | |
 |---|---|
-| Version | 0.3.0 |
+| Version | 0.4.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 07:43 CST |
+| Last modified | 2026-12-29 19:21 CST |
 
 Fleet has no integration code yet. This file records what was proven on disposable Ubuntu 24.04 machines on
-2026-12-29, by hand and then with the roles, for whoever writes the clients. Only Tailscale and Dokploy have been
+2026-12-29, by hand and then with the roles, for whoever writes the clients. Only Tailscale, Dokploy, and what the updater needs from GitHub have been
 tested.
+
+## GitHub releases and signatures
+
+No login. Tested: cosign 3.1.7, REST API version 2022-11-28.
+
+| Purpose | Call |
+|---|---|
+| List releases, once a day and on demand | `GET https://api.github.com/repos/<repository>/releases?per_page=30` |
+| Description of a release and its signature | `https://github.com/<repository>/releases/download/vX.Y.Z/fleet-release.json` and `.sigstore.json` |
+| Check the description | `cosign verify-blob --bundle <file> --certificate-identity <workflow at tag> --certificate-oidc-issuer https://token.actions.githubusercontent.com` |
+| Check an image | `cosign verify` with the same signer and `ghcr.io/<repository>@sha256:...` |
+
+- Without a login GitHub allows 60 calls per hour and address.
+- cosign fetches Sigstore's trusted keys on first use and keeps them in `/var/lib/fleet/updater/sigstore`.
+- The package on GitHub's registry must be public, or the machine cannot pull it.
+- The signature of an image is stored in the registry next to it.
 
 ## Tailscale
 

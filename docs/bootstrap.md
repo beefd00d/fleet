@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.9.3 |
+| Version | 0.10.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 17:39 CST |
+| Last modified | 2026-12-29 19:21 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -169,7 +169,9 @@ dependency of `community.general` is only for inventory plugins, and would be fe
   suggested only for the 100 common cities in `remote/locations.txt`. Otherwise the city is shown and typed in.
 - `remote/names.txt` is the spec's word list without reserved words, city names and the 7 three-letter words that
   its checksum leaves out.
-- `--update` and `--restore` do not exist yet.
+- `--update` does not exist yet. The normal command with a newer clone updates Fleet, see `docs/operations.md`.
+- `--restore` does not exist yet.
+- `sudo fleet setup` does not exist yet. The other three `fleet` commands do.
 
 ### From a workstation with Ansible
 
@@ -301,15 +303,80 @@ It does not register the machine: that needs calls to Dokploy's API, listed in `
 
 ## Role: fleet_app
 
-A placeholder until the app exists. [`compose.yaml`](../bootstrap/roles/fleet_app/templates/compose.yaml.j2) becomes
-`/opt/fleet/compose.yaml`, the only definition of the app on the machine. The page has `/healthz`, and `/whoami`,
-which shows the login that Tailscale reports.
+Runs the real app. The role writes the settings and installs the updater, and the updater installs Fleet, so the first
+installation and an update with the button use the same code and the same checks.
 
-- The container listens on `127.0.0.1:8700` only, and its network `fleet-private` must never get another member. See
+| On the machine | What | Who writes it |
+|---|---|---|
+| `/usr/local/sbin/fleet` | The updater and the `fleet` command. Python without packages | The role |
+| `fleet-updater.path`, `.service` | Start the updater when the app asks for a version, and at boot | The role |
+| `/etc/fleet/updater.json` | Repository, addresses and name of the images | The role |
+| `/opt/fleet/bin/cosign` | Checks signatures. Pinned with a checksum | The role |
+| `/opt/fleet/settings.env` | Owner login, timezone, address of the list of releases | The role |
+| `/opt/fleet/compose.yaml`, `.env`, `releases/` | What runs now, from the signed release | The updater |
+| `/var/lib/fleet/updater/state.json` | Installed version, the one from before, and a change that is not finished | The updater |
+
+Folders in `/var/lib/fleet/app`, which only root can open, and what the containers see:
+
+| Folder | In the containers | Holds |
+|---|---|---|
+| `data` | `/data` | Database and backups. Owned by user 1000 |
+| `request` | `/host/request` | `version`, the only request that the machine accepts. Owned by user 1000 |
+| `status` | `/host/status`, read-only | `installed.json` and `update.json`, for the page |
+| `machine` | `/host/machine`, read-only | `machine.json`, see below |
+
+- Fleet listens on `127.0.0.1:8700` only, and its network `fleet-private` must never get another member. See
   `docs/security.md` for why.
 - Its DNS is `100.100.100.100`. The role checks from inside the container that a tailnet name and a public name
   resolve, so MagicDNS must be on.
-- A label holds a checksum of the page and its settings, so that a change to them replaces the container.
+- **The role never installs an older version.** `bootstrap/VERSION` names the release that belongs to this clone, and
+  `fleet_version` overrides it. With an older clone, the role keeps what is there and only uses changed settings.
+- **The owner's login** is `fleet_owner_login`, else what an earlier run saved, else the Tailscale user of the machine. A
+  tagged machine has no user, so the role then stops and asks for the setting.
+- `fleet_repository` comes from the `origin` of the clone that runs `install.sh`. A value in `/etc/fleet/bootstrap.yml`
+  wins.
+- **For tests only:** `fleet_releases_address`, `fleet_release_list_address`, `fleet_image_name` and
+  `fleet_release_public_key` point to other releases, signed with a key. With a key set, the real signer is not accepted.
+
+### machine.json
+
+What the installer knows about the central machine, for the first-run setup. Written on every run of the role, and
+readable by the app at `$FLEET_HOST_DIRECTORY/machine/machine.json`. Unknown values are empty strings.
+
+```json
+{
+  "format": 1,
+  "name": "atlas",
+  "locationCode": "nyc",
+  "baseDomain": "example.dev",
+  "timezone": "America/Chicago",
+  "adminUser": "alex",
+  "roleCodes": ["mgt"],
+  "hosting": "provider",
+  "sshPort": 5822,
+  "addresses": [{ "address": "192.0.2.10", "family": "ipv4", "scope": "public" }],
+  "tailnetName": "atlas.<tailnet>.ts.net",
+  "fleetAddress": "https://atlas.<tailnet>.ts.net:8443",
+  "dokployAddress": "https://atlas.<tailnet>.ts.net:8444",
+  "system": {
+    "name": "Ubuntu", "version": "24.04", "architecture": "x86_64", "virtualization": "kvm",
+    "processor": "Example CPU", "threads": 2, "memoryMegabytes": 3915, "diskGigabytes": 80
+  }
+}
+```
+
+`scope` is `public`, `private` or `tailnet`. `virtualization` is Ansible's word for it, or `bare_metal`. There is no secret in it.
+
+### install.sh --build
+
+Builds both images on the VPS and installs them without a signature, for testing changes that are not released. It
+copies the **whole last commit** to `/opt/fleet-bootstrap/app-source`. Normal runs never read that folder, so `bootstrap/`
+still uses nothing from outside itself.
+
+- Uncommitted changes are not used.
+- The same source gives the same images, so a second run changes nothing.
+- There is no Go back. A backup is still made first.
+- The next release with a higher number replaces the build. For the same number, run `--build` again.
 
 ### Publishing on the tailnet
 

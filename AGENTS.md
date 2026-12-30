@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.3.0 |
+| Version | 0.4.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 18:40 CST |
+| Last modified | 2026-12-29 19:21 CST |
 
 ## What Fleet is
 
@@ -16,8 +16,9 @@ to build. This file and `docs/` describe only what exists now.
 
 - `bootstrap/`: Ansible roles and the installer. Under construction in Phase 0. See `PROGRESS.md`.
 - The foundation of the web app: database with every table, sign-in, page layout, and a dashboard that lists machines.
-  Nothing can be added or changed in it yet, and the worker knows no jobs.
-- `docker/`: images for `web` and `worker`. Nothing publishes or installs them.
+  It updates itself and makes backups. No machine can be added or changed in it yet, and the worker knows no jobs.
+- `docker/`: images for `web` and `worker`. `.github/workflows/` tests, builds, signs and publishes them, and the
+  `fleet_app` role installs them.
 
 ## Run, test, release
 
@@ -26,7 +27,8 @@ to build. This file and `docs/` describe only what exists now.
   comes from `pnpm test:e2e:install`. Always pnpm, never npm.
 - How to add a page, server function, table, job or setting: `docs/architecture.md`.
 - Bootstrap roles: see `docs/bootstrap.md` and `docs/testing.md`.
-- There is no release process yet.
+- Release: write `releases/X.Y.Z.md`, set the version in `package.json` and `bootstrap/VERSION`, then the lead or owner
+  pushes the tag `vX.Y.Z`. See "Making a release" in `docs/operations.md`.
 
 ## Rules that must never be broken
 

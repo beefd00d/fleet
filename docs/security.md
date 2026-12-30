@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.0 |
+| Version | 0.8.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 18:39 CST |
+| Last modified | 2026-12-29 19:21 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -81,6 +81,32 @@ gateway. The list above still applies to them.
 - **A failed server function sends the browser only a general message.** The reason is in the log.
 - The log has the reason, address and path of a refused request, never the login.
 - The database and its copies can be read only by the user that Fleet runs as.
+
+## The update button
+
+Fleet will have root on every machine, so a bad update would reach all of them. The rule: **someone who took over the app
+can at most install a real, newer release, or go back to the one from before.**
+
+- The app has no Docker socket, no SSH access to its own machine and no root. It can write one file for the machine, in a
+  folder that holds nothing else.
+- **The updater reads at most 33 bytes of it and accepts only `X.Y.Z`.** It removes the file before it does anything. It
+  does not follow a link, wait for a pipe or repeat in its log what it found. The app owns that folder, so everything in it
+  is treated as hostile.
+- **What a release says is signed.** `fleet-release.json` has the version, both images by digest and the whole
+  `compose.yaml`. The certificate must name this repository, `release.yml` and the tag of exactly this version, so a real
+  signature of one release does not fit another, and a signature from another workflow or branch fits none.
+- Each image is signed too, and is pulled by its digest. A tag is never used.
+- **Never older.** Otherwise a release with a known hole could be put back. Going back is limited to the one version from
+  before, for 7 days, and its files are on the machine already.
+- **Backups are made and restored inside a container,** as the app's own user. The app owns that folder too, and root
+  would follow a link that it put there.
+- `status` and `machine` are read-only in the containers, so the app cannot make up a result for the updater.
+- The updater itself is changed only by `install.sh`, from a workstation.
+
+What this does not cover: someone who can push a version tag to the repository can publish a release. Protect `master` and
+the tags `v*`. The signing certificate and the log it is in are public, which shows the repository's name.
+
+With `--build` there is no signature. Root made the images on the same machine.
 
 ## Docker goes around UFW
 
