@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.37.3 |
+| Version | 0.37.4 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 13:51 CST |
+| Last modified | 2026-12-30 14:16 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -457,7 +457,8 @@ Which ports, and who can reach them: "The SSH ports".
   number 0, or with a home folder that others can write to, `/etc/nologin`, a sudoers file without `sudoers.d`, a later
   sudo rule that asks for a password, and `requiretty`.
 - The proof sees no client address, so it cannot notice a `Match Address` block.
-- `Port` lines in `ssh_config.d` belong to the ssh client and are left alone.
+- `Port` lines in other files of `/etc/ssh` are left alone: they belong to the ssh client, or to a second SSH server that would
+  move to port 22 without its line. When such a file is included, the check of the ports stops the role and names the port.
 - **An SSH server that is installed but stopped is started and enabled,** with Fleet's settings from its first moment, such
   as on a machine that Fleet reaches only through Tailscale SSH. The role makes `/run/sshd` before it checks the settings,
   because only the running service makes that folder and `sshd -T` fails without it.
