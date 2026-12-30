@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.15.2 |
+| Version | 0.16.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 23:13 CST |
+| Last modified | 2026-12-30 01:07 CST |
 
 ## The web app
 
@@ -84,6 +84,18 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/version.test.ts` | The same version in `package.json` and `bootstrap/VERSION`, with notes |
 
 No test covers `fleet restore` or an update with real containers. That is done by hand: see "Releases, updates and backups".
+
+### The setup of a machine
+
+| File | Covers |
+|---|---|
+| `tests/unit/setupPlan.test.ts` | What the review says and skips, also at home, and the commands to copy |
+| `tests/unit/jobsStandIn.test.ts` | The stand-in for the job engine, and that it plays nothing in production |
+| `tests/end-to-end/setUpMachine.spec.ts` | All steps in a browser, on `machine-07` of `addManyMachines`, which is a draft. Also that the password is in no answer, log or file |
+
+The stand-in plays failures for certain input, also in `pnpm dev`: nothing answers on port 9, the fingerprint is another one
+each time on port 2200, and the user `refused` is refused. Everything else works. `playedPorts` in
+`src/server/jobs/jobsStandIn.ts` has them. A setup that was started stays queued.
 
 ### The images
 

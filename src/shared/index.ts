@@ -9,3 +9,4 @@ export * from './values';
 export * from './locations';
 export * from './naming';
 export * from './jobs';
+export * from './setupPlan';

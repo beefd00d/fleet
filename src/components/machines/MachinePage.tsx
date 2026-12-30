@@ -1,5 +1,6 @@
 import { PageContainer } from '@ant-design/pro-components';
-import { Card, Space, Tabs, Tag, Timeline } from 'antd';
+import { useNavigate } from '@tanstack/react-router';
+import { Button, Card, Space, Tabs, Tag, Timeline } from 'antd';
 import type { MachineEvent } from '../../server/events/events';
 import type { MachinePage as MachinePageData } from '../../server/machines/readMachine';
 import { AddressList } from './AddressList';
@@ -10,8 +11,11 @@ import { machineTitle } from './machineText';
 import { OrderCard } from './OrderCard';
 import { StatusText } from './StatusText';
 
+const lifecyclesToSetUp: readonly MachinePageData['lifecycle'][] = ['draft', 'failed'];
+
 /** Everything Fleet knows about one machine. */
 export function MachinePage({ machine, events }: { machine: MachinePageData; events: MachineEvent[] }) {
+  const navigate = useNavigate();
   return (
     <PageContainer
       title={machineTitle(machine)}
@@ -19,6 +23,14 @@ export function MachinePage({ machine, events }: { machine: MachinePageData; eve
       tags={machine.isCentral ? <Tag>Central</Tag> : undefined}
       extra={
         <Space wrap>
+          {lifecyclesToSetUp.includes(machine.lifecycle) && (
+            <Button
+              type="primary"
+              onClick={() => void navigate({ to: '/machines/$machineId/setup', params: { machineId: machine.id } })}
+            >
+              Set up
+            </Button>
+          )}
           {machine.primaryRoleId && machine.locationId && (
             <AssignMachine
               machine={{ ...machine, primaryRoleId: machine.primaryRoleId, locationId: machine.locationId }}

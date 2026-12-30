@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.8.0 |
+| Version | 0.9.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:05 CST |
+| Last modified | 2026-12-30 01:07 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -149,6 +149,8 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/` | `index.tsx` | `machines/SummaryStrip`, `machines/MachineTable` with `MachineCards` and `MachineFilters`, `updates/UpdateNotice` | `machines.ts`, `setup.ts`, `updates.ts` |
 | `/machines/new` | `machines.new.tsx` | `machines/AddMachine`: machine, location, name. Saves nothing before the last step | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
 | `/machines/<id>` | `machines.$machineId.tsx` | `machines/MachinePage`: order card while it waits for an address, then the tabs. See "The page of a machine" | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
+| `/machines/<id>/setup` | `machines.$machineId_.setup.tsx` | `bootstrap/SetUpMachine`: connection, fingerprint, review. See "Before a setup starts" | `jobs.ts`, `machines.ts` |
+| `/jobs/<id>` | `jobs.$jobId.tsx` | A stand-in: state and steps of a job, as plain text | `jobs.ts` |
 | `/setup` | `setup.tsx` | `setup/SetupChecklist`, with one form for each part | `setup.ts`, `locations.ts`, `catalog.ts` |
 | `/settings/updates` | `settings/updates.tsx` | `updates/UpdatePage`, which follows an update with `useUpdateProgress` | `updates.ts`, and the route `update-progress.ts` |
 | `/settings/backups` | `settings/backups.tsx` | `backups/BackupPage`: the list, and **Back up now** | `backups.ts` |
@@ -194,6 +196,38 @@ Server functions for the pages, in `src/functions/jobs.ts`:
 - A step ends as `succeeded`, as `skipped` with a note, or throws. Skipped never fails the job. After a failure the later
   steps stay `pending`, and running it again starts with the first step that has not succeeded.
 
+### What plays the jobs today
+
+**There is no job engine yet.** `src/server/jobs/jobsStandIn.ts` plays it in the memory of `web`. It connects to nothing, and
+in production it refuses everything with a sentence, so that nobody takes its answers for real ones. `src/functions/jobs.ts`
+is the only file that uses it.
+
+- It has what the screens call, and not the rest of the table above: no `fetchJobLog` and no `runJobAgain`.
+- It has three things that the contract lacks: `createJoinKey`, the services that are connected (none), and scripted
+  failures. See "The setup of a machine" in `docs/testing.md`.
+
+### Before a setup starts
+
+`/machines/<id>/setup`, opened with **Set up** on the page of a machine that is a draft or whose setup failed.
+
+| Step | Component | What happens |
+|---|---|---|
+| Connection | `ConnectionForm` | Address, port, user, and a password or Fleet's key. Checked with the schemas of the contract |
+| Connection, without SSH | `JoinTailnet` | The command for the provider's console, or for a machine at home. It starts here when `hosting` is `home` |
+| Fingerprint | `FingerprintStep` | Follows the job `read_host_key`, and shows the result or why it failed |
+| Review | `ReviewStep` | Every step, what is skipped and why, and what cannot be undone. Its button calls `startSetup` |
+
+- **The texts of the review come from the server,** from `readSetupPlan` in `src/server/jobs/setupPlan.ts`. A new step of the
+  job needs a text there, and `pnpm typecheck` says so. Its rules for skipping only predict: the job decides.
+- **Only the last button sends a login.** Before it, passwords are in the memory of the page. Leaving the page loses them,
+  and coming back starts at the first step with the last address, port and user.
+- **A fingerprint belongs to an address and port,** not to a user. `findWay` looks for it in `MachineAccess.ways`. The answer
+  from before the job is compared with the one after it, to notice another fingerprint.
+- Private addresses are not offered, because Fleet is outside those networks.
+- After the command, the owner enters the Tailscale address. Fleet does not find it by itself. It then connects to port 22 as
+  `root` with the method `fleet_key`, because the contract has no method for Tailscale SSH.
+- A machine at home cannot be added in Fleet yet: no screen sets `hosting`.
+
 ## Reading and changing a machine
 
 | What | Where |
@@ -215,7 +249,7 @@ Server functions for the pages, in `src/functions/jobs.ts`:
 
 ### The page of a machine
 
-`MachinePage.tsx` has the title, the status, two buttons (`AssignMachine`, `EditMachine`), and these tabs:
+`MachinePage.tsx` has the title, the status, the buttons **Set up**, `AssignMachine` and `EditMachine`, and these tabs:
 
 | Tab | Component | Parts |
 |---|---|---|

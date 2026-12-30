@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.0 |
+| Version | 0.6.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:45 CST |
+| Last modified | 2026-12-30 01:07 CST |
 
 ## What Fleet is
 
@@ -17,7 +17,8 @@ to build. This file and `docs/` describe only what exists now.
 - `bootstrap/`: Ansible roles and `install.sh`. They set up the central machine and other machines, and close public SSH.
   They work. Known faults are in `KNOWN_ISSUES.md`.
 - The web app: database with every table, sign-in, a first-run setup, a dashboard, and machines that can be added and edited.
-  Names, identifiers and suggested locations follow section 5 of the spec. A machine cannot be retired or deleted yet, and
+  Names, identifiers and suggested locations follow section 5 of the spec. The screens before the setup of a machine exist,
+  but a stand-in plays the jobs, and it refuses in production. A machine cannot be retired or deleted yet, and
   the worker knows no jobs.
 - Settings, with two pages: Updates (install a release, go back) and Backups (list, back up now). No page changes a schedule.
 - Two scheduled tasks in the worker: the nightly backup and the daily check for releases.

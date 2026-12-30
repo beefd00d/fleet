@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.9.0 |
+| Version | 0.10.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 20:00 CST |
+| Last modified | 2026-12-30 01:07 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -190,6 +190,21 @@ of `install.sh` and, until it has been checked, of one shell on the machine.
 - Not in arguments, which every local user can see in `ps`, and not in the environment, which child processes inherit.
 - Not in a file on either side, the log or the journal. sudo logs the command it runs, never its input.
 - Whoever controls the first login's account on the machine can take it, as with any password typed into sudo there.
+
+## Passwords and keys in the setup of a machine
+
+What the screens at `/machines/<id>/setup` do. Nothing runs a job yet, so how a login is kept while it is queued is not here.
+
+- **A password is sent once,** with `startSetup`, after the owner has seen the fingerprint and the review. It is a `POST`, so it
+  is in no address. Until then it is only in the memory of the page, not in the browser's storage or the query cache.
+- No answer of a server function has a password. The form comes back empty.
+- **An input that is refused does not reach the log.** Zod names the field and never repeats the value. Keep it so: do not
+  turn on `reportInput`.
+- `everyEntrance` does not see any of this. `setUpMachine.spec.ts` searches the answers, the log and every file of the data
+  folder for the password.
+- **A join key is shown once.** `createJoinKey` answers a `POST`, and the page keeps it outside the query cache. Today it is a
+  made-up one that Tailscale refuses.
+- The commands to copy hold only values whose schema allows no character that a shell reads: name, user, port, address.
 
 ## Containers must not use the machine's Tailscale SSH rights
 
