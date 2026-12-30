@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.17.0 |
+| Version | 0.19.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:21 CST |
+| Last modified | 2026-12-30 02:05 CST |
 
 ## The web app
 
@@ -45,6 +45,7 @@
 | `tests/unit/schema.test.ts`, `migrate.test.ts` | The rules in the database. Fails when the schema has a change without a migration |
 | `tests/end-to-end/machine.spec.ts` | Edits a machine: the form, a refused value, the question, the page and the event after it, emptied fields, a change from elsewhere |
 | `tests/end-to-end/dashboard.spec.ts` | Table and cards, search, filters, columns |
+| `tests/end-to-end/reload.spec.ts` | That nothing moves or changes color during a reload on a computer: it looks at every picture of a slowed browser, and compares a page without scripts to the finished one. Add an element to `watchedByPage` when a page gets a new part. Why it can fail: "The first picture is the last one" in `docs/architecture.md` |
 | `tests/integration/everyEntrance.test.ts` | Sign-in and a validator for every server function, by itself |
 
 **Only for a phone, or different there:** every browser test runs in four projects (`playwright.config.ts`): computer
@@ -105,9 +106,6 @@ and publish `web` on `127.0.0.1`. Check that:
 - `/` gives 401 without a login, 403 with another one and 200 with the owner's.
 - The owner's login sent from a container on the same network gives 401.
 - `ansible --version` works in the worker, `/app/bootstrap` has the roles, `ansible-galaxy collection list` the collections, and both stop with exit code 0.
-
-**Look at a page of the image too.** `pnpm build` in the image has no `.gitignore`, so it can differ from the one in your
-folder. The build stops when a page asks for a style that does not exist.
 
 ## Checking bootstrap/ without a server
 

@@ -4,6 +4,7 @@ import { findForbiddenText } from './findForbiddenText';
 
 const browserFilesDirectory = 'dist/client';
 const serverFilesDirectory = 'dist/server';
+const stylesheetPattern = /\/assets\/[\w.-]+\.css/g;
 
 const findings = findForbiddenText(browserFilesDirectory);
 if (findings.length > 0) {
@@ -13,13 +14,20 @@ if (findings.length > 0) {
   }
   process.exit(1);
 }
-// The browser and the server are built one after the other, and a difference between them gives the files other names.
-const missingStyles = readdirSync(serverFilesDirectory, { recursive: true, encoding: 'utf8' })
-  .filter((file) => file.endsWith('.js'))
-  .flatMap((file) => readFileSync(join(serverFilesDirectory, file), 'utf8').match(/\/assets\/[\w.-]+\.css/g) ?? [])
-  .filter((style) => !existsSync(join(browserFilesDirectory, style)));
-if (missingStyles.length > 0) {
-  console.error(`Pages ask for styles that do not exist: ${missingStyles.join(', ')}`);
+console.log(`No server-only text in ${browserFilesDirectory}`);
+
+// The server and the browser files are built separately. When their inputs differ, such as when a build scans other
+// files, the server names a stylesheet that the browser files do not have, and every page starts without styles.
+const missingStylesheets = new Set<string>();
+for (const file of readdirSync(serverFilesDirectory, { recursive: true, encoding: 'utf8' })) {
+  if (!file.endsWith('.js')) continue;
+  for (const asset of readFileSync(join(serverFilesDirectory, file), 'utf8').match(stylesheetPattern) ?? []) {
+    if (!existsSync(join(browserFilesDirectory, asset))) missingStylesheets.add(asset);
+  }
+}
+if (missingStylesheets.size > 0) {
+  console.error(`The server names stylesheets that ${browserFilesDirectory} does not have:`);
+  for (const asset of missingStylesheets) console.error(`  ${asset}`);
   process.exit(1);
 }
-console.log(`No server-only text in ${browserFilesDirectory}`);
+console.log(`Every stylesheet that the server names is in ${browserFilesDirectory}`);
