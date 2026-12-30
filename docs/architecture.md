@@ -227,7 +227,7 @@ picture. This keeps both the same:
 | A sticky table is two tables, and the header gets the widths of the rows after they are measured | Every column in `MachineTable.tsx` has a `width`, and `scroll.x` is their sum. **A column without one makes the header jump** |
 | The padding around a `PageContainer`, the color of an open group in the menu, and the line under an open tab | Rules in `styles.css`, under "The next rules give the page" |
 | The light edge of a table with hidden columns | Switched off in `styles.css`. In dark colors it was a white glow that appeared on each reload |
-| The height of a text area with `autoSize` | Also give it `rows` |
+| The height of a text area with `autoSize` | Also give it `rows`, with the number of lines that its text has |
 
 - Ant Design adds its four elements with variables a second time when the scripts start, because the server and the browser
   number them differently. Their text is the same, so nothing changes. An element that is **removed** is a sign of a

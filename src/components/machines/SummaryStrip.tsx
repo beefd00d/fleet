@@ -22,15 +22,22 @@ export function SummaryStrip({ machines }: { machines: MachineSummary[] }) {
     },
   ];
   return (
-    <ul className="m-0 mb-4 grid list-none grid-cols-2 gap-3 p-0 sm:grid-cols-4 xl:grid-cols-8" aria-label="Summary">
-      {numbers.map(({ title, value, note }) => (
-        <li key={title}>
-          <Card size="small" className="h-full text-center">
-            <Statistic title={title} value={value} styles={{ content: { fontSize: 20 } }} />
-            {note && <div className="text-xs text-text-secondary">{note}</div>}
-          </Card>
-        </li>
-      ))}
-    </ul>
+    // By the width of the strip and not of the screen, because the menu beside it can be open or closed. In narrower
+    // cards a title wraps, and its number is no longer in line with the others.
+    <div className="@container mb-4">
+      <ul
+        className="m-0 grid list-none grid-cols-2 gap-3 p-0 @min-[540px]:grid-cols-4 @min-[1092px]:grid-cols-8"
+        aria-label="Summary"
+      >
+        {numbers.map(({ title, value, note }) => (
+          <li key={title}>
+            <Card size="small" className="h-full text-center">
+              <Statistic title={title} value={value} styles={{ content: { fontSize: 20 } }} />
+              {note && <div className="text-xs text-text-secondary">{note}</div>}
+            </Card>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

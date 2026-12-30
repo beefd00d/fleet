@@ -12,6 +12,8 @@ import { useColumnChoice } from './useColumnChoice';
 import { useSearchText } from './useSearchText';
 
 const headerHeight = 56;
+/** A long tag wraps. antd keeps it on one line, where it would cover the next column. */
+const tagInColumn = 'max-w-full break-words whitespace-normal';
 
 const byText = (read: (machine: MachineSummary) => string | null) => (first: MachineSummary, second: MachineSummary) =>
   (read(first) ?? '').localeCompare(read(second) ?? '');
@@ -62,12 +64,12 @@ const columns: MachineColumn[] = [
   {
     title: 'Roles',
     key: 'roles',
-    width: 120,
+    width: 155,
     render: (_, { roles }) =>
       roles.length === 0
         ? '-'
         : roles.map(({ name, color }) => (
-            <Tag key={name} color={color}>
+            <Tag key={name} color={color} className={tagInColumn}>
               {name}
             </Tag>
           )),
@@ -109,7 +111,17 @@ const columns: MachineColumn[] = [
   },
   { title: 'Kind', key: 'kind', width: 130, render: (_, { kind }) => machineKindLabels[kind] },
   { title: 'Hosting', key: 'hosting', width: 130, render: (_, { hosting }) => hostingKindLabels[hosting] },
-  { title: 'Tags', key: 'tags', width: 140, render: (_, { tags }) => tags.map((name) => <Tag key={name}>{name}</Tag>) },
+  {
+    title: 'Tags',
+    key: 'tags',
+    width: 140,
+    render: (_, { tags }) =>
+      tags.map((name) => (
+        <Tag key={name} className={tagInColumn}>
+          {name}
+        </Tag>
+      )),
+  },
   {
     title: 'Per month',
     key: 'monthly',
