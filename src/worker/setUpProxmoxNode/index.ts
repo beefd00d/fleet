@@ -73,7 +73,7 @@ async function proveClosed(context: JobContext) {
     .filter(({ family, scope }) => family === 'ipv4' && scope === 'public')
     .map(({ address }) => address);
   for (const address of new Set([...ownAddresses, ...loginAddresses])) {
-    for (const port of [defaultSshPort, proxmoxPanelPort]) {
+    for (const port of [defaultSshPort, fleetSshPort, proxmoxPanelPort]) {
       if (!(await findPortProblem(address, port, signal))) {
         throw new StepFailure(
           `The firewall is on, but port ${port} of ${address} still answers. Look at Firewall in the panel of the node`,

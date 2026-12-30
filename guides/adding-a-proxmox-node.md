@@ -33,7 +33,7 @@ tested_versions: Proxmox VE 9.3.1, Tailscale 1.106.6
 
 **When SSH is closed to the internet already**
 
-This is so when Fleet's roles were run on the node by hand. The node must be on your tailnet, listen on port 5822 and have Fleet's key for your user. On the first screen of the setup, choose **SSH does not work on this machine**, then **Find it on the tailnet**. Enter your user, and choose **With Fleet's key**. The setup then changes only what is still missing.
+This is so when Fleet's roles were run on the node by hand. The node must be on your tailnet, listen on port 5822 and have Fleet's key for your user. On the first screen of the setup, choose **SSH does not work on this machine**, then **Find it on the tailnet**, or enter its Tailscale address there. Enter your user, and choose **With Fleet's key**. The setup then changes only what is still missing.
 
 **If something goes wrong**
 
