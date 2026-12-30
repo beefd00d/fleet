@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.40.0 |
+| Version | 0.41.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 13:02 CST |
+| Last modified | 2026-12-30 13:08 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -127,3 +127,4 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 144 | `install.sh` gives up after one refused login. Seen twice on a droplet address under heavy logins by bots: "none of the chosen SSH keys can log in" | Run it again |
 | 145 | The break-it test of the lockdown did not cover: a machine at home, a full disk with the tailnet still up, a rule for an interface in `before.rules` for IPv4, a cancel at every single step, the page saying "open" while SSH is closed. A `Match` block that allows passwords and root makes the check fail with only "One or more items failed"; public SSH stays closed | None |
 | 146 | The connection form of a setup cannot correct a wrong address: its address field lists only the addresses the machine has, and while Fleet waits for a port that does not answer the only button is Stop. Found by the owner with a machine that answers only on the tailnet. Being fixed | Stop, then "Change the connection", "SSH does not work on this machine", "Find it on the tailnet" |
+| 147 | Security, Proxmox nodes: the firewall that the setup writes keeps the policy "accept" and drops only the ports 22, 5822, 8006, 3128, 111 and the console range on the public interface, so a service started later on another port is public. The public IPv6 address of a real node was not probed from outside. Being changed to default deny | Start no other service on a node, or add a drop rule for it in Proxmox's firewall |
