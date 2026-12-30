@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.32.0 |
+| Version | 0.33.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:13 CST |
+| Last modified | 2026-12-30 03:26 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -145,3 +145,6 @@ Choices made where the spec left room, with the reason. Newest last.
 | 133 | A changed Serve port closes the old one. `--fleet-ssh-port` does not change a machine that is set up: it warns and names the file. `--lockdown <name>` prefers a public address when the machine is also remembered by a tailnet one | Settings on the machine are the truth, and the look from outside must not be skipped |
 | 134 | The first login user is turned off with lock, expiry and the shell `nologin` together | Without the shell, Tailscale SSH still gave a shell (proven on a droplet) |
 | 135 | The owner's Proxmox server was set up by hand with the node roles of `p2-proxmox` at `77034d0`, before the app can do it, and serves as a host for test machines. Owner, 2026-12-30. It is to be reinstalled when the build is done | The owner wanted its capacity used at once |
+| 136 | Details of a machine are edited in place, one field at a time, with a pencil beside the value. The drawer and its review step are gone. Owner, 2026-12-30. Price, term, renewal date and kind ask first and show the old and new value, and so does a save that also changes a second field | One way to edit, next to what is read. Billing and the kind have consequences |
+| 137 | `saveMachine` takes only the changed fields; the server merges them with the saved ones and checks the whole. Numbers are text inputs checked by the schema, not Ant Design's `InputNumber`, and the date uses the browser's own input | `InputNumber` silently changed values that were typed, and a date library is not worth one field |
+| 138 | Test machines are VMs on the owner's Proxmox server where the test allows it; droplets stay for what needs a public address or IPv6. Owner, 2026-12-30 | Droplets are billed by the hour |

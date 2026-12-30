@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.17.0 |
+| Version | 0.18.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:13 CST |
+| Last modified | 2026-12-30 03:26 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -86,3 +86,4 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 85 | A machine joined to the tailnet by hand needs its SSH server on port 5822 too, because the central machine blocks port 22 over the tailnet for containers. Tailscale SSH as Fleet's login is not supported | Fleet refuses at once and names 5822 |
 | 86 | Whoever takes over the `web` container can add devices with `tag:server` to the tailnet until the Tailscale client is revoked. Accepted, see `docs/security.md` | Revoke the client in Tailscale |
 | 87 | Installer: everything after the droplet test was only checked statically (the second merge of `phase-1`, and the removal of `build.yml` at the end of a run). A timezone name that is a link, such as `US/Central`, was fixed by reading only. The entries 39 and 41 are not built | None needed in normal use |
+| 88 | Inline editing: tested only in Chromium with a simulated phone. Not tested: a half-entered date, typing while the same field is saved. Several quick saves stack several "Saved" messages. Cost fields are shown for machines at home too, although the spec hides them by default. The fixes after its review had no second review | None needed |
