@@ -27,10 +27,93 @@ fleet = importlib.util.module_from_spec(importlib.util.spec_from_loader("fleet",
 loader.exec_module(fleet)
 
 IMAGE_NAME = "ghcr.io/example/fleet"
+OLD_WEB = "0123456789ab"
+OLD_WORKER = "ba9876543210"
 
 
 def disk_full():
     return OSError(errno.ENOSPC, "No space left on device")
+
+
+class FakeDocker:
+    """Containers as Docker and Compose leave them: a name and a state for each, in the order in which they were made."""
+
+    def __init__(self, containers, unlisted=(), cannot_start=(), cannot_remove=()):
+        self.containers = dict(containers)
+        self.unlisted, self.cannot_start, self.cannot_remove = set(unlisted), set(cannot_start), set(cannot_remove)
+        self.foreign = set()
+        self.commands = []
+
+    def describe(self, name):
+        return {
+            "Id": f"id-of-{name}", "Name": f"/{name}", "RestartCount": 0, "State": {"Status": self.containers[name]},
+            "Config": {"Labels": {} if name in self.foreign else {
+                "com.docker.compose.project": "fleet", "com.docker.compose.service": name.split("fleet-")[1].split("-")[0],
+            }},
+        }
+
+    def docker(self, *arguments, check=True):
+        self.commands.append(arguments)
+        output, status = "", 0
+        if arguments[0] == "ps":
+            assert "label=com.docker.compose.oneoff=False" in arguments, arguments
+            output = "\n".join(f"id-of-{name}" for name in self.containers if name not in self.unlisted | self.foreign)
+        elif arguments[:2] == ("container", "inspect"):
+            wanted = [name.removeprefix("id-of-") for name in arguments[2:]]
+            output = json.dumps([self.describe(name) for name in wanted if name in self.containers])
+            status = int(any(name not in self.containers for name in wanted))
+        elif arguments[0] == "rm":
+            name = arguments[-1].removeprefix("id-of-")
+            if name in self.cannot_remove:
+                status = 1
+            else:
+                del self.containers[name]
+        elif arguments[0] == "compose" and "up" in arguments:
+            status, output = self.up()
+        elif arguments[0] == "compose" and "stop" in arguments:
+            self.containers.update({name: "exited" for name, state in self.containers.items() if state in fleet.STARTED_STATES})
+        if status and check:
+            raise fleet.FleetError(output or "docker failed")
+        return mock.Mock(returncode=status, stdout=output, stderr=output)
+
+    def up(self):
+        """As seen on Debian 13 with Compose 5: of two containers it removes the newer, and starts neither."""
+        said = []
+        for service in fleet.SERVICES:
+            name = f"fleet-{service}-1"
+            replacements = [other for other in self.containers if other.endswith(f"_{name}")]
+            if self.containers.get(name) == "dead":
+                return 1, "container is marked for removal and cannot be started"
+            if name in self.containers and replacements:
+                for other in replacements:
+                    del self.containers[other]
+                said.append(f"Container {replacements[0]} Removed")
+            elif self.containers.get(name) != "running" and name not in self.cannot_start:
+                for other in replacements:
+                    del self.containers[other]
+                self.containers[name] = "running"
+                said.append(f"Container {name} Started")
+        return 0, "\n".join(said)
+
+
+BOTH_RUN = {"fleet-web-1": "running", "fleet-worker-1": "running"}
+# What the tester saw after a kill or a power failure while Compose replaced the containers, and more of the same kind.
+CUT_OFF_STATES = {
+    "the old web is gone, the new worker has its name": {f"{OLD_WEB}_fleet-web-1": "created", "fleet-worker-1": "created"},
+    "the old web is there": {"fleet-web-1": "exited", f"{OLD_WEB}_fleet-web-1": "created", f"{OLD_WORKER}_fleet-worker-1": "created"},
+    "the old worker is there": {"fleet-web-1": "created", "fleet-worker-1": "exited", f"{OLD_WORKER}_fleet-worker-1": "created"},
+    "both old ones are there": {
+        "fleet-web-1": "exited", "fleet-worker-1": "exited", f"{OLD_WEB}_fleet-web-1": "created", f"{OLD_WORKER}_fleet-worker-1": "created",
+    },
+    "the old worker is dead": {f"{OLD_WORKER}_fleet-worker-1": "created", "fleet-worker-1": "dead", "fleet-web-1": "exited"},
+    "only a dead one": {"fleet-worker-1": "dead", "fleet-web-1": "exited"},
+    "a dead replacement": {**BOTH_RUN, f"{OLD_WEB}_fleet-web-1": "dead"},
+    "a replacement that runs": {f"{OLD_WEB}_fleet-web-1": "running", "fleet-worker-1": "running"},
+    "one was stopped": {"fleet-web-1": "running", "fleet-worker-1": "exited"},
+    "one is paused": {"fleet-web-1": "paused", "fleet-worker-1": "running"},
+    "one is missing": {"fleet-web-1": "running"},
+    "none": {},
+}
 
 
 def days_from_now(days):
@@ -260,7 +343,9 @@ class Interrupted(unittest.TestCase):
             BACKUP_FOLDER=folder.name, check_compose=lambda _: None, check_that_no_job_runs=lambda: None,
             run_database_command=database, watch=watch, compose=lambda *_, **__: None, use_release=lambda _: None,
             load_release=lambda _: None, start_containers=lambda: True, remove_leftover_commands=lambda: None,
+            stop_containers=lambda: None, run=lambda *_, **__: mock.Mock(stdout=self.system_state),
         )
+        self.system_state = "running\n"
         patches.start()
         self.addCleanup(patches.stop)
         with open(f"{folder.name}/before-update-x.sqlite", "w", encoding="ascii"):
@@ -380,6 +465,38 @@ class Interrupted(unittest.TestCase):
         self.assertEqual(self.report()["result"], "undone")
         self.assertIsNone(fleet.read_state()["switching"])
 
+    def test_says_whether_the_owner_or_the_machine_stopped_it(self):
+        def terminated_watch(*_, **__):
+            signal.raise_signal(signal.SIGTERM)
+
+        for system_state, said in (("running\n", "stopped by hand"), ("stopping\n", "shut down or restarted")):
+            self.system_state = system_state
+            for number in fleet.STOP_SIGNALS:
+                self.addCleanup(signal.signal, number, signal.signal(number, fleet.stop_in_order))
+            with self.subTest(system_state), mock.patch.object(fleet, "watch", terminated_watch):
+                self.assertRaisesRegex(KeyboardInterrupt, said, self.switch)
+                self.assertRegex(self.report()["message"], said)
+                self.state["switching"] = {"action": "update", "from": "1.0.0", "to": "1.1.0", "backup": None}
+                self.assertRaisesRegex(KeyboardInterrupt, said, fleet.finish_interrupted_switch, self.state)
+        self.assertEqual(fleet.describe_stop(signal.SIGINT), fleet.STOPPED)
+
+    def test_tries_an_undo_again_that_did_not_start_fleet_but_not_for_ever(self):
+        def cannot_start():
+            raise fleet.FleetError("Docker did not start worker")
+
+        fleet.write_state(self.state)
+        with mock.patch.object(fleet, "start_containers", cannot_start):
+            for attempt in range(1, fleet.UNDO_ATTEMPTS + 2):
+                with self.subTest(attempt=attempt), self.assertRaisesRegex(fleet.FleetError, "Docker did not start worker") as failure:
+                    fleet.finish_interrupted_switch(fleet.read_state())
+                self.assertEqual(isinstance(failure.exception, fleet.UnfinishedUndoError), attempt < fleet.UNDO_ATTEMPTS)
+                self.assertTrue(fleet.read_state()["switching"])
+                self.assertEqual(self.report()["result"], "failed")
+        self.assertEqual([call[0] for call in self.calls], ["backup", "restore"])
+        fleet.finish_interrupted_switch(fleet.read_state())
+        self.assertEqual(self.report()["result"], "undone")
+        self.assertIsNone(fleet.read_state()["switching"])
+
     def test_does_not_claim_that_a_damaged_database_was_put_back(self):
         self.fails = {"backup"}
         first = iter([KeyboardInterrupt()])
@@ -465,16 +582,23 @@ class Interrupted(unittest.TestCase):
 
                 for path in (fleet.COMPOSE_FILE, fleet.ENVIRONMENT_FILE):
                     fleet.write_file(path, "of the new version", 0o600)
-                # Seen working now, or by an earlier try.
-                switching = {**self.state["switching"], **({} if is_running else {"wasUsed": True})}
+                # Seen working now, or by an earlier try, which has replaced the files already.
+                earlier = {"wasUsed": True, "runningFiles": fleet.read_running_files()}
+                switching = {**self.state["switching"], **({} if is_running else earlier)}
+                if not is_running:
+                    fleet.write_file(fleet.COMPOSE_FILE, "of the old version", 0o600)
+                started = []
                 fleet.write_state({**self.state, "switching": switching})
                 with self.subTest(error=error, is_running=is_running), mock.patch.multiple(
                     fleet, wait_for_answer=lambda is_running=is_running: is_running, run_database_command=database,
+                    use_release=lambda _: fleet.write_file(fleet.COMPOSE_FILE, "of the old version", 0o600),
+                    start_containers=lambda started=started: started.append(True),
                 ), self.assertRaises(raised):
                     fleet.finish_interrupted_switch(fleet.read_state())
                 self.assertNotIn("restore", [call[0] for call in self.calls])
                 self.assertTrue(fleet.read_state()["switching"]["wasUsed"])
                 self.assertEqual(fleet.read_running_files()[fleet.COMPOSE_FILE][0], "of the new version")
+                self.assertEqual(started, [True])
 
     def test_a_copy_from_before_fleet_was_used_again_is_not_enough(self):
         self.state["switching"].update(wasUsed=True, isDataSaved=True)
@@ -590,7 +714,7 @@ class Downgrades(unittest.TestCase):
             SETTINGS_FILE=f"{folder.name}/settings", BACKUP_FOLDER=folder.name, check_compose=lambda _: None,
             check_that_no_job_runs=lambda: None, run_database_command=database, watch=watch, compose=lambda *_, **__: None,
             use_release=use_release, load_release=lambda name: {"version": name}, start_containers=lambda: True,
-            remove_leftover_commands=lambda: None, remove_old_releases=lambda _: None,
+            remove_leftover_commands=lambda: None, stop_containers=lambda: None, remove_old_releases=lambda _: None,
             fetch_release=lambda _, version, __: {"version": version}, apply_settings=lambda _: self.calls.append(("settings",)),
         )
         patches.start()
@@ -605,8 +729,14 @@ class Downgrades(unittest.TestCase):
             "switching": None,
         })
 
-    def test_keeps_the_newer_version_unless_asked(self):
-        fleet.install("0.9.0")
+    def test_refuses_an_older_version_unless_asked(self):
+        with self.assertRaisesRegex(fleet.FleetError, "0.9.0 is older than the installed 0.10.0, so it was refused"):
+            fleet.install("0.9.0")
+        self.assertEqual(self.calls, [])
+        self.assertEqual(fleet.read_state()["current"]["version"], "0.10.0")
+
+    def test_the_role_only_uses_the_settings_when_a_newer_version_is_installed(self):
+        fleet.install("0.9.0", keep_newer=True)
         self.assertEqual(self.calls, [("settings",)])
         self.assertEqual(fleet.read_state()["current"]["version"], "0.10.0")
 
@@ -771,7 +901,7 @@ class Room(unittest.TestCase):
         with mock.patch.multiple(fleet, LOCK_FILE=f"{self.folder}/lock", run_command=mock.Mock(side_effect=error)), mock.patch.object(
             fleet.os, "geteuid", lambda: 0,
         ), mock.patch.object(fleet.signal, "signal"), mock.patch.object(fleet, "run") as run, mock.patch.object(
-            fleet.sys, "argv", ["fleet", command],
+            fleet.sys, "argv", ["fleet", command, *(["1.0.0"] if command == "install" else [])],
         ), contextlib.redirect_stderr(errors), self.assertRaises(SystemExit) as ended:
             fleet.main()
         return ended.exception.code, errors.getvalue(), run.called
@@ -782,6 +912,11 @@ class Room(unittest.TestCase):
         self.assertEqual(self.run_main("backup", disk_full()), (1, f"Error: {fleet.DISK_FULL}\n", True))
         self.assertEqual(self.run_main("handle-request", fleet.FleetError("refused")), (1, "Error: refused\n", False))
         self.assertEqual(self.run_main("handle-request", None), (0, "", False))
+
+    def test_an_undo_that_is_not_finished_is_tried_again(self):
+        error = fleet.UnfinishedUndoError("not started")
+        self.assertEqual(self.run_main("handle-request", error), (75, "Error: not started\n", False))
+        self.assertEqual(self.run_main("install", error), (1, "Error: not started\n", True))
 
     def test_other_errors_of_a_file_are_not_hidden(self):
         with mock.patch.multiple(fleet, LOCK_FILE=f"{self.folder}/lock", run_command=mock.Mock(side_effect=PermissionError())):
@@ -803,36 +938,227 @@ class Room(unittest.TestCase):
 
 
 class Containers(unittest.TestCase):
-    def test_makes_a_container_again_that_docker_lost_track_of(self):
-        for is_running, listed, is_lost in (
-            ("false", "running", True), ("false", "", True), ("false", "exited", False), ("true", "running", False), (None, "", False),
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.output = io.StringIO()
+        output = contextlib.redirect_stdout(self.output)
+        output.__enter__()
+        self.addCleanup(output.__exit__, None, None, None)
+        release = {"version": "1.0.0", "compose": "name: fleet\n", "images": {}}
+        self.steps = []
+        patches = mock.patch.multiple(
+            fleet, STATE_FILE=f"{folder.name}/state", REPORT_FILE=f"{folder.name}/report", INSTALLED_FILE=f"{folder.name}/installed",
+            RESERVE_FILE=f"{folder.name}/reserve", RELEASED_FILE=f"{folder.name}/released", UNSAVED_REPORT_FILE=f"{folder.name}/unsaved",
+            COMPOSE_FILE=f"{folder.name}/compose", ENVIRONMENT_FILE=f"{folder.name}/environment", BACKUP_FOLDER=folder.name,
+            take_request=lambda: None, LOCK_FILE=f"{folder.name}/lock", SHARED_FOLDER=folder.name,
+            describe_environment=lambda _: "A=1\n", load_release=lambda _: release, check_room=lambda *_, **__: None,
+            remove_leftover_commands=lambda: None, check_that_no_job_runs=lambda: None, describe_failure=lambda _: "why",
+            answers=lambda: self.fake.containers.get("fleet-web-1") == "running", run_database_command=self.database,
+        )
+        patches.start()
+        self.addCleanup(patches.stop)
+        clock = {"now": 0}
+        for name, replacement in (
+            ("sleep", lambda seconds: clock.update(now=clock["now"] + seconds)), ("monotonic", lambda: clock["now"]),
         ):
-            removed = []
+            patch = mock.patch.object(fleet.time, name, replacement)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.current = {"version": "1.0.0", "name": "1.0.0", "built": False, "installedAt": days_from_now(-9)}
+        self.backup = "before-update-2026-12-29T10-00-00.000Z.sqlite"
+        pathlib.Path(folder.name, self.backup).touch()
 
-            def docker(*arguments, check=True, is_running=is_running, listed=listed, removed=removed):
-                if arguments[0] == "rm":
-                    removed.append(arguments[-1])
-                is_inspect = arguments[:2] == ("container", "inspect")
-                return mock.Mock(returncode=int(is_inspect and is_running is None), stdout=is_running or "" if is_inspect else listed)
+    def database(self, *arguments):
+        self.assertNotIn("running", self.fake.containers.values(), "the database was used while Fleet ran")
+        self.steps.append(arguments[0])
+        return "before-undo-2026-12-29T10-00-00.000Z.sqlite"
 
-            with self.subTest(is_running=is_running, listed=listed), mock.patch.object(
-                fleet, "docker", docker,
-            ), contextlib.redirect_stdout(io.StringIO()):
-                fleet.remove_forgotten_containers()
-            self.assertEqual(removed, ["fleet-web-1", "fleet-worker-1"] if is_lost else [])
+    def use(self, containers, **details):
+        self.fake = FakeDocker(containers, **details)
+        patch = mock.patch.object(fleet, "docker", self.fake.docker)
+        patch.start()
+        self.addCleanup(patch.stop)
 
-    def test_a_backup_at_the_same_time_is_not_taken_for_fleet(self):
-        def docker(*arguments, **_):
-            if arguments[0] == "inspect":
-                self.assertEqual(arguments, ("inspect", "new"))
-                return mock.Mock(stdout=json.dumps([{"State": {"Running": True, "Restarting": False}, "RestartCount": 2}]))
-            self.assertIn("label=com.docker.compose.oneoff=False", arguments)
-            return mock.Mock(stdout="new\nold\n" if "label=com.docker.compose.service=web" in arguments else "")
+    def write_state(self, is_cut_off):
+        switching = {"action": "update", "from": "1.0.0", "to": "1.1.0", "backup": self.backup} if is_cut_off else None
+        fleet.write_state({"current": self.current, "previous": None, "switching": switching})
 
-        with mock.patch.object(fleet, "docker", docker):
-            containers = fleet.inspect_containers()
-        self.assertEqual(containers["web"], {"restarts": 2, "running": True})
-        self.assertEqual(containers["worker"], {"restarts": 0, "running": False})
+    def test_stops_the_new_version_before_the_data_is_put_back(self):
+        self.use(BOTH_RUN)
+        self.write_state(is_cut_off=False)
+        state = fleet.read_state()
+
+        def unhealthy_once(*_, **__):
+            if state["switching"]:
+                raise fleet.FleetError("not healthy")
+
+        with mock.patch.multiple(fleet, watch=unhealthy_once, check_compose=lambda _: None), self.assertRaisesRegex(
+            fleet.FleetError, "not healthy",
+        ):
+            fleet.switch(state, fleet.load_release("1.1.0"), fleet.Report("update", "1.1.0", "1.0.0"), "before-update", lambda _: {})
+        self.assertEqual(self.steps, ["backup", "restore"])
+        self.assertEqual(self.fake.containers, BOTH_RUN)
+
+    def test_a_container_that_cannot_be_removed_is_reported_and_tried_again(self):
+        self.use({"fleet-web-1": "dead"}, cannot_remove={"fleet-web-1"})
+        self.write_state(is_cut_off=True)
+        self.assertRaises(fleet.UnfinishedUndoError, fleet.handle_request)
+        self.assertEqual(fleet.read_json(fleet.REPORT_FILE)["result"], "failed")
+        self.assertEqual(self.steps, [])
+
+    def test_waits_for_space_when_fleet_cannot_be_started_either(self):
+        self.use(BOTH_RUN, cannot_start=set(fleet.SERVICES) | set(BOTH_RUN))
+        self.write_state(is_cut_off=True)
+
+        def no_room(*_):
+            raise fleet.DiskFullError
+
+        with mock.patch.object(fleet, "run_database_command", no_room):
+            self.assertRaisesRegex(fleet.DiskFullError, "A change was cut off", fleet.handle_request)
+        self.assertTrue(fleet.read_state()["switching"])
+
+    def test_forgets_a_loss_when_a_later_try_could_save_the_data(self):
+        self.use(BOTH_RUN)
+        self.write_state(is_cut_off=True)
+        state = fleet.read_state()
+        state["switching"]["loss"] = " It could not be kept."
+        fleet.write_state(state)
+        fleet.handle_request()
+        self.assertNotIn("could not be kept", fleet.read_json(fleet.REPORT_FILE)["message"])
+
+    def test_a_choice_of_the_owner_gets_all_attempts(self):
+        self.use(BOTH_RUN, cannot_start={"fleet-worker-1"})
+        self.write_state(is_cut_off=True)
+        state = fleet.read_state()
+        state["switching"]["failures"] = fleet.UNDO_ATTEMPTS
+        fleet.write_state(state)
+        self.assertRaises(fleet.UnfinishedUndoError, fleet.restore, self.backup)
+        self.assertEqual(fleet.read_state()["switching"]["failures"], 1)
+
+    def test_a_fleet_that_runs_and_does_not_work_is_an_error(self):
+        for answers, containers, said in (
+            (False, BOTH_RUN, "Fleet does not answer. why"), (True, {**BOTH_RUN, "fleet-worker-1": "restarting"}, "worker does not keep running"),
+        ):
+            self.use(containers)
+            self.write_state(is_cut_off=False)
+            with self.subTest(said), mock.patch.object(fleet, "answers", lambda answers=answers: answers):
+                self.assertRaisesRegex(fleet.FleetError, said, fleet.handle_request)
+
+    def test_a_stopped_fleet_starts_also_with_little_space(self):
+        self.use({"fleet-web-1": "exited"})
+        self.write_state(is_cut_off=False)
+        with mock.patch.object(fleet, "check_room", mock.Mock(side_effect=fleet.FleetError("too full"))):
+            fleet.handle_request()
+        self.assertEqual(self.fake.containers, BOTH_RUN)
+
+    def test_a_removed_leftover_counts_as_a_change(self):
+        self.use(CUT_OFF_STATES["a dead replacement"])
+        self.assertTrue(fleet.start_containers())
+        self.assertFalse(fleet.start_containers())
+
+    def test_undoes_a_change_whatever_state_it_left(self):
+        for name, containers in CUT_OFF_STATES.items():
+            with self.subTest(name):
+                self.steps.clear()
+                self.use(containers)
+                self.write_state(is_cut_off=True)
+                fleet.handle_request()
+                self.assertEqual(self.fake.containers, BOTH_RUN)
+                self.assertEqual(self.steps, ["backup", "restore"])
+                self.assertIsNone(fleet.read_state()["switching"])
+                self.assertEqual(fleet.read_json(fleet.REPORT_FILE)["result"], "undone")
+
+    def test_starts_what_is_stopped_also_without_a_change_to_undo(self):
+        for name, containers in CUT_OFF_STATES.items():
+            with self.subTest(name):
+                self.use(containers)
+                self.write_state(is_cut_off=False)
+                fleet.handle_request()
+                self.assertEqual(self.fake.containers, BOTH_RUN)
+        self.assertEqual(self.steps, [])
+
+    def test_leaves_a_fleet_that_works_alone(self):
+        self.use(BOTH_RUN)
+        self.write_state(is_cut_off=False)
+        fleet.handle_request()
+        self.assertEqual({command[0] for command in self.fake.commands}, {"ps", "container"})
+
+    def test_starts_what_is_stopped_after_a_refusal(self):
+        self.use({"fleet-web-1": "running", "fleet-worker-1": "exited"})
+        self.write_state(is_cut_off=False)
+        with mock.patch.object(fleet, "take_request", lambda: "0.9.0"):
+            self.assertRaisesRegex(fleet.FleetError, "is older", fleet.handle_request)
+        self.assertEqual(self.fake.containers, BOTH_RUN)
+
+    def test_an_undo_that_starts_only_one_container_is_not_finished(self):
+        self.use(CUT_OFF_STATES["the old web is there"], cannot_start={"fleet-worker-1"})
+        self.write_state(is_cut_off=True)
+        self.assertRaisesRegex(fleet.UnfinishedUndoError, "Docker did not start worker", fleet.handle_request)
+        self.assertTrue(fleet.read_state()["switching"]["isDataBack"])
+        self.fake.cannot_start.clear()
+        fleet.handle_request()
+        self.assertEqual(self.fake.containers, BOTH_RUN)
+        self.assertEqual(self.steps, ["backup", "restore"])
+
+    def test_removes_a_container_that_docker_lost_track_of(self):
+        for state in ("exited", "running"):
+            with self.subTest(state):
+                self.use({"fleet-web-1": state, "fleet-worker-1": "running"}, unlisted={"fleet-web-1"})
+                self.assertTrue(fleet.start_containers())
+                self.assertEqual([command[-1] for command in self.fake.commands if command[0] == "rm"], ["id-of-fleet-web-1"])
+
+    def test_never_removes_the_container_of_somebody_else(self):
+        self.use({"fleet-web-1": "exited", "fleet-worker-1": "running"})
+        self.fake.foreign = {"fleet-web-1"}
+        self.assertEqual(fleet.list_unusable_containers(), [])
+        fleet.stop_containers()
+        self.assertEqual(self.fake.containers, {"fleet-web-1": "exited"})
+
+    def test_a_container_that_fails_is_left_to_docker(self):
+        self.use({"fleet-web-1": "running", "fleet-worker-1": "restarting"})
+        self.assertEqual(fleet.list_unusable_containers(), [])
+        self.assertEqual(fleet.inspect_containers()["worker"], {"restarts": 0, "started": True, "running": False})
+
+    def test_gives_up_on_a_container_that_cannot_be_removed(self):
+        self.use({"fleet-web-1": "dead"}, cannot_remove={"fleet-web-1"})
+        self.assertRaisesRegex(fleet.FleetError, "cannot remove fleet-web-1", fleet.start_containers)
+
+    def test_the_container_that_runs_counts_while_another_replaces_it(self):
+        self.use({f"{OLD_WEB}_fleet-web-1": "created", **BOTH_RUN})
+        self.assertTrue(fleet.inspect_containers()["web"]["running"])
+
+    def status(self):
+        """Its exit code and the lines that say what is wrong."""
+        self.output.truncate(0)
+        self.output.seek(0)
+        status = 0
+        try:
+            fleet.show_status()
+        except SystemExit as ended:
+            status = ended.code
+        return status, [line for line in self.output.getvalue().splitlines() if line.startswith(("Problem:", "Now:"))]
+
+    def test_status_names_the_repair(self):
+        for name, containers in CUT_OFF_STATES.items():
+            for is_cut_off, meaning in ((True, "A change was cut off"), (False, "not started completely")):
+                with self.subTest(name, is_cut_off=is_cut_off):
+                    self.use(containers)
+                    self.write_state(is_cut_off)
+                    status, problems = self.status()
+                    self.assertEqual(status, 1)
+                    self.assertRegex(problems[-1], f"{meaning}.*: sudo systemctl restart fleet-updater$")
+
+    def test_status_of_a_fleet_that_works(self):
+        self.use(BOTH_RUN)
+        self.write_state(is_cut_off=False)
+        self.assertEqual(self.status(), (0, []))
+
+    def test_status_during_a_change(self):
+        self.use({"fleet-web-1": "exited", "fleet-worker-1": "exited"})
+        self.write_state(is_cut_off=True)
+        with mock.patch.object(fleet, "is_changing", lambda: True):
+            self.assertRegex(self.status()[1][0], "another command is working")
 
 
 class Busy(unittest.TestCase):

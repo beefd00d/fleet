@@ -48,7 +48,7 @@
   vars:
     fleet_app_install_arguments: >-
       {{ 'install-built ' ~ fleet_app_updater_folder ~ '/built-release.json' if fleet_build | bool
-         else 'install ' ~ fleet_app_wanted_version ~ (' --allow-downgrade' if fleet_allow_downgrade | bool else '') }}
+         else 'install ' ~ fleet_app_wanted_version ~ (' --allow-downgrade' if fleet_allow_downgrade | bool else ' --keep-newer') }}
 
 - name: Publish Fleet on the tailnet
   ansible.builtin.import_tasks: publish.yml

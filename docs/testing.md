@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.37.0 |
+| Version | 0.37.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:38 CST |
+| Last modified | 2026-12-30 09:07 CST |
 
 ## The web app
 
@@ -103,7 +103,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/integration/database.test.ts` | The commands of `dist/web/database.js`: output and exit codes |
 | `tests/unit/updates.test.ts` | The list of releases, `startUpdate`, `settleUpdate`, no work during an update |
 | `tests/end-to-end/update.spec.ts` | Both pages of Settings in a browser. "updates, connects again after the restart, and says how it went" **plays the updater**: it writes the status files and restarts Fleet. "makes a backup and shows it" presses **Back up now** |
-| `bootstrap/roles/fleet_app/tests/test_fleet.py` | The decisions of the `fleet` program, with containers and database replaced: requests, which version is allowed, checks of a release, watching, undoing, downgrading |
+| `bootstrap/roles/fleet_app/tests/test_fleet.py` | The decisions of the `fleet` program, with containers and database replaced: requests, which version is allowed, checks of a release, watching, undoing, downgrading. `CUT_OFF_STATES` has the containers that a kill or a power failure leaves, with a pretended Docker that behaves as Compose 5 did |
 | `bootstrap/roles/fleet_app/tests/test_install_version.py` | Which version of a clone `install.sh` accepts. It cuts the functions out of the script by their names |
 | `tests/unit/porkbun.test.ts` | The client against recorded answers: repeating, waiting, refusals, answers in another form |
 | `tests/unit/porkbunAccess.test.ts` | Saving, testing and removing the keys, and that they are nowhere else |
@@ -336,6 +336,9 @@ else is the same code. Never sign a test with cosign's defaults, because that wr
 | In the request file: a path, `;` and `$()`, 1 MB, nothing, a link, a pipe, a folder | Ignored, nothing of it in the log, and the file is gone. A link to nothing starts nothing and stays |
 | Go back | Old version and old rows |
 | Restart the machine by force while the new version is watched | Undone at boot |
+| `systemctl kill --kill-whom=all -s KILL fleet-updater`, and in another run `echo b > /proc/sysrq-trigger`, as soon as `update.json` says `starting` and a container of Fleet is missing or `created`. Many times, because the moment is short | Undone, both containers run, every row is there, `fleet status` ends with 0 |
+| The same with the updater of 0.1.2, and the new one put in its place right before the cut. Only the old one leaves a container named `<hex>_fleet-*` during an update | The same |
+| `docker stop fleet-worker-1`, then `systemctl restart fleet-updater` | `fleet status` names this command before, and ends with 0 after |
 | `echo b > /proc/sysrq-trigger` as soon as `update.json` says `backing_up`, **without `sync` before it**, then the same update again | Installed. The images have their files: `find /app -type f -size 0` in them does not find nearly all of `/app`. With a `sync` in the test, a missing `os.sync()` in the updater is not noticed |
 | The same during `docker pull` | The second try can fail. `docker image prune --all --force` repairs it |
 | `fleet restore` | The rows of the backup, and a copy of what was there before |
