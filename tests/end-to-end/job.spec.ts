@@ -1,13 +1,8 @@
 import { eq } from 'drizzle-orm';
-import { openDatabase, type Database } from '../../src/server/database/connection';
-import { fleetKey, location, machine, machineAddress, role } from '../../src/server/database/schema';
-import { claimJob } from '../../src/server/jobs/claimJob';
-import { databaseFileIn, parseWorkerSettings } from '../../src/server/settings';
-import { readAccess, saveAccess } from '../../src/server/ssh/access';
-import { jobParametersSchema } from '../../src/server/jobs/jobParameters';
+import type { Database } from '../../src/server/database/connection';
+import { location, machine, machineAddress, role } from '../../src/server/database/schema';
 import { jobStepKeys } from '../../src/shared';
-import { skipped, StepFailure, succeeded, type Step } from '../../src/worker/jobContext';
-import { runJob } from '../../src/worker/runJob';
+import { skipped, StepFailure } from '../../src/worker/jobContext';
 import {
   expect,
   expectCardsToHoldTheirContent,
@@ -16,6 +11,7 @@ import {
   takeScreenshot,
   test,
 } from './helpers';
+import { addFleetKeys, done, showHostKey, work } from './playWorker';
 
 const password = 'correct horse';
 
@@ -42,39 +38,9 @@ function addNewMachine(database: Database) {
       lastSeenAt: seenAt,
     })
     .run();
-  database
-    .insert(fleetKey)
-    .values([
-      { type: 'ed25519', fingerprint: 'SHA256:first', publicKey: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFleet fleet' },
-      { type: 'rsa4096', fingerprint: 'SHA256:second', publicKey: 'ssh-rsa AAAAB3NzaC1yc2EFleet fleet' },
-    ])
-    .run();
+  addFleetKeys(database);
 }
 
-/** Stands in for the worker, with steps that reach no machine. */
-async function work(dataDirectory: string, steps: Record<string, Step>) {
-  const database = openDatabase(databaseFileIn(dataDirectory));
-  try {
-    const job = claimJob(database, Object.keys(jobStepKeys));
-    if (!job) throw new Error('There is no job in the queue');
-    await runJob(job, {
-      database,
-      settings: parseWorkerSettings({ FLEET_DATA_DIRECTORY: dataDirectory }),
-      definitions: { [job.type]: { steps } },
-      stopping: new AbortController().signal,
-    });
-  } finally {
-    database.$client.close();
-  }
-}
-
-const readKey: Step = ({ database, job }) => {
-  const access = readAccess(database, jobParametersSchema.parse(job.parameters).accessId);
-  if (!access) throw new Error('There is no way in');
-  saveAccess(database, access, { method: 'fleet_key', status: 'untested', hostKey: 'ssh-ed25519 AAAAexample' });
-  return Promise.resolve(succeeded);
-};
-const done: Step = () => Promise.resolve(succeeded);
 const allDone = Object.fromEntries(jobStepKeys.set_up_machine.map((key) => [key, done]));
 
 test('sets up a machine and follows the job', async ({ page, startOwnFleet, hasTouch }) => {
@@ -82,18 +48,14 @@ test('sets up a machine and follows the job', async ({ page, startOwnFleet, hasT
   await openPage(page, address);
   await page.getByRole('link', { name: 'copper', exact: true }).locator('visible=true').click();
   await page.getByRole('button', { name: 'Set up' }).click();
-  const drawer = page.getByRole('dialog', { name: 'Set up copper' });
-  await drawer.getByRole('button', { name: 'Read the fingerprint' }).click();
-  await expect(drawer.getByText('Waiting for another job to finish')).toBeVisible();
-  await work(dataDirectory, { read_host_key: readKey });
-  await expect(drawer.getByText('SHA256:')).toBeVisible();
-  await expect(drawer.getByText('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFleet fleet')).toBeVisible();
-  await drawer.getByText('With a password', { exact: true }).click();
-  await drawer.getByRole('button', { name: 'start the setup' }).click();
-  await expect(drawer.getByText('Enter the password')).toBeVisible();
-  await drawer.getByLabel('Password', { exact: true }).fill(password);
-  await takeScreenshot(page, 'job-start');
-  await drawer.getByRole('button', { name: 'start the setup' }).click();
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText('Waiting for its turn')).toBeVisible();
+  await work(dataDirectory, { read_host_key: showHostKey() });
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText('Logging in to 192.0.2.20 as root')).toBeVisible();
+  await work(dataDirectory, { test_login: done });
+  await page.getByRole('button', { name: 'Set up copper' }).click();
 
   await expect(page).toHaveURL(/\/jobs\//);
   await expect(page.getByText('Waiting for its turn')).toBeVisible();
@@ -133,7 +95,7 @@ test('sets up a machine and follows the job', async ({ page, startOwnFleet, hasT
   // On a phone this tab is half outside the row, which must not scroll away under the finger.
   const jobsTab = page.getByRole('tab', { name: 'Jobs' });
   await (hasTouch ? jobsTab.tap() : jobsTab.click());
-  await expect(page.getByRole('tabpanel').getByRole('link')).toHaveCount(2);
+  await expect(page.getByRole('tabpanel').getByRole('link')).toHaveCount(3);
 });
 
 test('answers for a job that does not exist', async ({ page, startOwnFleet }) => {

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.26.0 |
+| Version | 0.27.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:20 CST |
+| Last modified | 2026-12-30 03:26 CST |
 
 ## The web app
 
@@ -84,6 +84,8 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/tailnet.test.ts` | The key for joining by hand, finding a machine by its name, Fleet's own address |
 | `tests/unit/ansible.test.ts`, `secrets.test.ts` | The inventory, the lines made from Ansible's events, locked files, what `hideSecrets` finds |
 | `tests/end-to-end/job.spec.ts` | Start a setup, follow it live, run again, cancel. The test plays the worker |
+| `tests/end-to-end/setUpMachine.spec.ts` | The screens before a setup, on `machine-07` of `addManyMachines`: password, key, Tailscale, home, changed fingerprint, refused logins. Also that the password is in no answer, log or file |
+| `tests/unit/setupCommands.test.ts` | The commands that the owner copies. The ones for the key and the port run in a temporary folder. Nothing runs them on a real machine |
 | `tests/unit/jobs.test.ts` | Claiming a job, jobs that were cut off, how a job ends |
 | `tests/unit/schedules.test.ts` | First schedules, switched off, missed runs, failures, runs that were cut off, 90 days. Of `scheduledTasks.ts` only that nothing starts during an update, in `updates.test.ts` |
 | `tests/unit/dbIpCityLite.test.ts` | Lookup and download of the location database, also `fetchMissingLocationDatabase` of the worker |

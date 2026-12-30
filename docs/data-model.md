@@ -306,8 +306,8 @@ show the job that way.
 ## Logging in
 
 - `ssh_access` has one row for each address, port and user of a machine. `host_key` is the first host key
-  that was read, and later the one that the owner accepted with a setup. **A changed one does not replace it:** the status becomes
-  `host_key_changed`, and the new key waits in `changedHostKey` of the job that read it until a setup accepts it. A job uses
+  that was read, and later the one that the owner accepted with a login test or a setup. **A changed one does not replace it:** the status becomes
+  `host_key_changed`, and the new key waits in `changedHostKey` of the job that read it until one of these accepts it. A job uses
   `host_key` only while it has the fingerprint in its `parameters`. `unreachable` means that the way worked before, or
   that the roles have just opened it. Only rows with `fleet_key` that are `working`
   or `unreachable` are used again. A new setup removes the other rows, because the

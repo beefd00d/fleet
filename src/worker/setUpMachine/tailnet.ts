@@ -6,7 +6,7 @@ import { connectToTailscale, TailscaleError } from '../../server/integrations/ta
 import { readTailscaleClient, unreadableClientProblem } from '../../server/integrations/tailscaleAccess';
 import { noTailscaleNote } from '../../server/jobs/setupPlan';
 import { saveTailnetMembership } from '../../server/machines/tailnet';
-import { fleetSshPort } from '../../server/ssh/access';
+import { fleetSshPort } from '../../shared';
 import { runPlaybook } from '../ansible';
 import { skipped, StepFailure, succeeded, type JobContext, type Step } from '../jobContext';
 import { openWayIn, proveAdminLogin, readFromMachine, type WayIn } from './login';
