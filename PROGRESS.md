@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.5.3 |
+| Version | 0.6.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 17:39 CST |
+| Last modified | 2026-12-29 18:13 CST |
 
 ## Standing rules for everyone working on this
 
@@ -58,6 +58,15 @@ Open points:
 - Web app, when machines exist in it: a button that turns off a first login user that is neither root nor the admin user (`DECISIONS.md` 51).
 - The installer's notice about such a user is written but not yet run on a droplet.
 
+## Phase 1: Core inventory (in progress, started by the owner's decision before Phase 0 closed)
+
+| Part | State |
+|---|---|
+| Project setup, database schema, shared types, sign-in | In progress. Everything else waits for it |
+| Naming, identifiers, reserved labels, locations with IP lookup, seed data | Next |
+| First-run setup, dashboard, detail page, role picker | Next |
+| Releases, images, the update button, backups, `fleet_app` role | Next |
+
 ## Next
 
-Phase 1 after every "Done when" item of Phase 0 passes.
+Close Phase 0 when its lockdown test reports: reinstall a machine from nothing with the final commit, and run the documentation test.
