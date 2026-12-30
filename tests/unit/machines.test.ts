@@ -18,7 +18,7 @@ import { listMachines } from '../../src/server/machines/listMachines';
 import { readDetails } from '../../src/server/machines/readMachine';
 import { previewIdentifier } from '../../src/server/naming/identifiers';
 import { seedDatabase } from '../../src/server/seed/seedDatabase';
-import { saveReservedNames } from '../../src/server/setup/reservedNames';
+import { listReservedNames, saveReservedNames } from '../../src/server/setup/reservedNames';
 import {
   addMachineSchema,
   kindsToAdd,
@@ -184,6 +184,80 @@ describe('addMachine', () => {
       ok: false,
       problem: expect.stringContaining('Dallas (US) already uses') as string,
     });
+  });
+});
+
+describe('a machine with a name on the list of reserved names', () => {
+  const reserved = (values: Partial<NewMachine> = {}) => order({ name: 'marble', usesReservedName: true, ...values });
+  const reserve = (text: string) => expect(saveReservedNames(database, { text, seen: '' }, actor).ok).toBe(true);
+  const list = () => listReservedNames(database).map(({ name }) => name);
+  const history = () => database.select().from(identifierHistory).all();
+
+  it('is added only when the owner confirms that it is this one, which releases the name', () => {
+    reserve('marble\nharbor');
+    expect(addMachine(database, reserved({ usesReservedName: false }), origin)).toEqual({
+      ok: false,
+      problem: 'marble is on your list of reserved names',
+    });
+    expect(list()).toEqual(['harbor', 'marble']);
+    expect(addMachine(database, reserved(), origin)).toMatchObject({ ok: true });
+    expect(list()).toEqual(['harbor']);
+    expect(history()).toEqual([]);
+  });
+
+  it('gets the identifier that is reserved with it when that fits', () => {
+    reserve('marble app05.nyc');
+    const wanted = { roles: [roleId('app')], locationId: placeId('New York'), name: 'marble' };
+    expect(previewIdentifier(database, wanted).identifier).toBeNull();
+    const { identifier } = previewIdentifier(database, { ...wanted, usesReservedName: true });
+    expect(identifier).toBe('app05.nyc');
+    expect(addMachine(database, reserved({ identifier: 'app05.nyc' }), origin)).toMatchObject({ ok: true });
+    expect(history()).toEqual([]);
+  });
+
+  it('blocks that identifier for ever when it gets another one', () => {
+    reserve('marble app05.nyc');
+    const wanted = { roles: [roleId('sto')], locationId: placeId('New York'), name: 'marble', usesReservedName: true };
+    expect(previewIdentifier(database, wanted).identifier).toBe('sto01.nyc');
+    const id = add(reserved({ primaryRoleId: roleId('sto'), identifier: 'sto01.nyc' }));
+    expect(history()).toMatchObject([{ machineId: id, identifier: 'app05.nyc' }]);
+    const next = order({ name: 'harbor', address: '203.0.113.11', identifier: 'app05.nyc' });
+    expect(addMachine(database, next, origin)).toMatchObject({ ok: false });
+  });
+
+  it('does not take the identifier that is reserved for another one, and keeps the list when it is refused', () => {
+    reserve('marble\nharbor app05.nyc');
+    expect(addMachine(database, reserved({ identifier: 'app05.nyc' }), origin)).toMatchObject({ ok: false });
+    expect(list()).toEqual(['harbor', 'marble']);
+  });
+
+  it('is not one that is still to be ordered', () => {
+    reserve('marble');
+    for (const usesReservedName of [true, false]) {
+      expect(addMachine(database, reserved({ address: null, usesReservedName }), origin)).toEqual({
+        ok: false,
+        problem: expect.stringContaining('so a machine has it already') as string,
+      });
+    }
+    expect(list()).toEqual(['marble']);
+  });
+
+  it('is refused when another machine has or had the name, whatever the owner confirms', () => {
+    const id = add();
+    const again = order({ usesReservedName: true, identifier: 'app02.nyc', address: '203.0.113.11' });
+    expect(addMachine(database, again, origin)).toEqual({
+      ok: false,
+      problem: 'copper is already the name of a machine',
+    });
+    database.update(machine).set({ lifecycle: 'retired' }).where(eq(machine.id, id)).run();
+    expect(addMachine(database, again, origin)).toMatchObject({
+      ok: false,
+      problem: expect.stringContaining('retired') as string,
+    });
+  });
+
+  it('can have a name that left the list in the meantime', () => {
+    expect(addMachine(database, reserved(), origin)).toMatchObject({ ok: true });
   });
 });
 

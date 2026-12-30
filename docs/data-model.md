@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.14.0 |
+| Version | 0.15.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:10 CST |
+| Last modified | 2026-12-30 05:20 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -165,8 +165,13 @@ lists both as kinds, which made the owner answer the same question twice (`DECIS
   that adds a new machine must also ask `checkName`, which says that the name is taken.
 - The role `mgt` is recognized by its code, so that code must not be changed.
 - A preview keeps nothing free. Two orders can see the same identifier, and saving the second one fails.
-- Reserved names and identifiers are never given out, with one exception. When the central machine is registered, a
-  reservation with its name is its own. An identifier reserved with it that it does not get goes into its history.
+- **The list of reserved names holds the machines that the owner has already.** Its names and identifiers are never suggested, and
+  only the machine that has one gets it: the central machine when it is registered, and one that is added with its address
+  after the owner confirms that it is that machine (`usesReservedName`). An order cannot use such a name, because its machine does not
+  exist yet.
+- `releaseReservation` takes the name off the list in the same transaction. The machine is offered the identifier that is reserved
+  with the name when it fits its role and location. If it gets another one, the reserved one goes into its history, so that it stays
+  blocked.
 - Words in `data/reserved-words.txt`, and the names of roles and of common or used cities, are only left out of the
   suggestions. The owner may type them.
 - A provider is free text. While typing, Fleet offers the names that a machine has now (`listSuggestions`), and a name that

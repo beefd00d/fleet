@@ -127,6 +127,8 @@ export const addMachineSchema = z.strictObject({
   primaryRoleId: idSchema,
   locationId: idSchema,
   name: machineNameSchema,
+  // The owner confirmed that this is the machine for which the name is on the list of reserved names.
+  usesReservedName: z.boolean().optional(),
   identifier: machineIdentifierSchema,
 });
 export type NewMachine = z.infer<typeof addMachineSchema>;

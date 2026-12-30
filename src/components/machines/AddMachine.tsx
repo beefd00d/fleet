@@ -7,19 +7,19 @@ import {
 } from '@ant-design/pro-components';
 import { keepPreviousData, useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { Alert, Button, Card, Descriptions, Form, Space, Steps } from 'antd';
+import { Alert, Button, Card, Checkbox, Descriptions, Form, Space, Steps } from 'antd';
 import { useRef, useState } from 'react';
 import { rolesQuery } from '../../functions/catalog';
 import { addNewMachine, checkNewAddress } from '../../functions/machines';
 import { suggestLocationForAddress } from '../../functions/locations';
-import { addressSchema, kindsToAdd, type NewMachine, type LocationChoice } from '../../shared';
+import { addressSchema, describeReservedOrder, kindsToAdd, type NewMachine, type LocationChoice } from '../../shared';
 import { useChange } from '../common/useChange';
 import { KindSelect } from './KindSelect';
 import { LocationSelect } from '../locations/LocationSelect';
 import { locationText } from '../locations/locationText';
 import { IdentifierField } from '../naming/IdentifierField';
 import { NamePicker } from '../naming/NamePicker';
-import { useIdentifier, useNameProblem } from '../naming/useIdentifier';
+import { useIdentifier, useNameProblem, useReservation } from '../naming/useIdentifier';
 import { RolePicker } from '../roles/RolePicker';
 import { DetectedLocation } from '../locations/DetectedLocation';
 
@@ -212,16 +212,23 @@ function NameStep({ answers, address, location, onBack }: NameStepProps) {
   const { data: roles } = useSuspenseQuery(rolesQuery());
   const navigate = useNavigate();
   const change = useChange();
-  const problem = useNameProblem(name);
+  const reservation = useReservation(name);
+  // The name for which the owner said so, because it does not count for another one.
+  const [confirmedName, setConfirmedName] = useState<string | null>(null);
+  const usesReservedName = reservation !== null && address !== null && confirmedName === name;
+  const nameProblem = useNameProblem(name, { mayBeReserved: true });
+  const problem = nameProblem ?? (reservation && address === null ? describeReservedOrder(name) : null);
+  const needsConfirmation = reservation !== null && !usesReservedName;
   const chosenRoles = [answers.primaryRoleId];
   const { suggested, identifier, identifierProblem, setIdentifier } = useIdentifier({
     roles: chosenRoles,
     locationId: location.id,
     name,
+    usesReservedName,
   });
 
   const save = async () => {
-    if (!identifier) return;
+    if (!identifier || needsConfirmation) return;
     setIsSaving(true);
     const result = await change(
       () =>
@@ -232,6 +239,7 @@ function NameStep({ answers, address, location, onBack }: NameStepProps) {
             primaryRoleId: answers.primaryRoleId,
             locationId: location.id,
             name,
+            usesReservedName,
             identifier,
           },
         }),
@@ -252,6 +260,32 @@ function NameStep({ answers, address, location, onBack }: NameStepProps) {
       >
         <NamePicker id="name" roles={chosenRoles} locationId={location.id} value={name} onChange={setName} />
       </Form.Item>
+      {reservation && address !== null && (
+        <Alert
+          type="info"
+          showIcon
+          className="mb-6"
+          title={`${name} is on your list of reserved names`}
+          description={
+            <>
+              <p>The list is for machines that have their name already. Is this that machine?</p>
+              <Checkbox
+                checked={usesReservedName}
+                onChange={({ target }) => setConfirmedName(target.checked ? name : null)}
+              >
+                Yes, this is {name}
+              </Checkbox>
+              {usesReservedName && identifier && reservation.identifier && (
+                <p className="mt-2 mb-0">
+                  {identifier === reservation.identifier
+                    ? `It gets ${identifier}, which is reserved with the name.`
+                    : `It gets ${identifier}, and not ${reservation.identifier}, which is reserved with the name. That one is then never given to another machine.`}
+                </p>
+              )}
+            </>
+          }
+        />
+      )}
       <Descriptions
         size="small"
         column={1}
@@ -264,10 +298,11 @@ function NameStep({ answers, address, location, onBack }: NameStepProps) {
             label: 'Identifier',
             children:
               // The number of a machine that has this name already would only confuse.
-              suggested && identifier && !problem ? (
+              suggested && identifier && !problem && !needsConfirmation ? (
                 <IdentifierField key={suggested} suggested={suggested} value={identifier} onChange={setIdentifier} />
               ) : (
-                (!problem && identifierProblem) || 'Follows from the role, the location and the next free number'
+                (!problem && !needsConfirmation && identifierProblem) ||
+                'Follows from the role, the location and the next free number'
               ),
           },
           { key: 'role', label: 'Role', children: roles.find(({ id }) => id === answers.primaryRoleId)?.name },
@@ -277,7 +312,12 @@ function NameStep({ answers, address, location, onBack }: NameStepProps) {
       />
       <Space>
         <Button onClick={onBack}>Back</Button>
-        <Button type="primary" htmlType="submit" loading={isSaving} disabled={!identifier || Boolean(problem)}>
+        <Button
+          type="primary"
+          htmlType="submit"
+          loading={isSaving}
+          disabled={!identifier || Boolean(problem) || needsConfirmation}
+        >
           {address === null ? 'Reserve this name' : 'Add this machine'}
         </Button>
       </Space>
