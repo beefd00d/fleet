@@ -30,7 +30,8 @@ import { readJob, readJobLog } from '../../src/server/jobs/readJobs';
 import { readSetupPlan } from '../../src/server/jobs/setupPlan';
 import { listGuests } from '../../src/server/machines/proxmoxFacts';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
-import { readMachineAccess } from '../../src/server/ssh/access';
+import { readMachineAccess, saveAccess, setAccessStatus } from '../../src/server/ssh/access';
+import { fingerprintOf } from '../../src/server/ssh/fingerprint';
 import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
 import { fleetSshPort, type Login, type SshAccessStatus } from '../../src/shared';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
@@ -140,10 +141,11 @@ const joinedAddress = { address: '100.64.0.9', scope: 'tailnet', interface: 'tai
 /** Whether the public ports of the node still answer after its firewall is on. */
 let isStillOpen = false;
 // No test may ask a real port, and this computer can have an SSH server.
-const ports = vi.hoisted(() => ({ probe: vi.fn(), wait: vi.fn() }));
+const ports = vi.hoisted(() => ({ probe: vi.fn(), wait: vi.fn(), realWait: vi.fn() }));
 vi.mock(import('../../src/worker/ssh'), async (importOriginal) => {
   const original = await importOriginal();
-  ports.wait.mockImplementation(original.waitForPort);
+  ports.realWait.mockImplementation(original.waitForPort);
+  ports.wait.mockImplementation(ports.realWait);
   return { ...original, probePort: ports.probe, waitForPort: ports.wait };
 });
 
@@ -653,7 +655,7 @@ describe('setting up a machine', () => {
       await runNext();
       return readWays().find((way) => way.username === username);
     };
-    const changed = { status: 'host_key_changed', previousFingerprint: old };
+    const changed = { status: 'host_key_changed', previous: { fingerprint: old, elsewhere: null } };
     const [first, second] = [await readAgain('root'), await readAgain('root')];
     expect(first).toMatchObject(changed);
     expect(second).toEqual(first);
@@ -667,7 +669,7 @@ describe('setting up a machine', () => {
     const fingerprint = first?.fingerprint ?? '';
     expect(startSetup(database, { ...setup, fingerprint }, options())).toMatchObject({ ok: true });
     await runNext();
-    expect(readWays().map(({ previousFingerprint }) => previousFingerprint)).toEqual([null, null, null]);
+    expect(readWays().map(({ previous }) => previous)).toEqual([null, null, null]);
 
     // The first setup had confirmed the old one.
     writeFileSync(join(fakes, 'ssh.log'), '');
@@ -675,6 +677,182 @@ describe('setting up a machine', () => {
     await runNext();
     expect(stateOf(id).preflight?.note).toContain('You confirmed another fingerprint');
     expect(readFileSync(join(fakes, 'ssh.log'), 'utf8')).toBe('');
+  });
+
+  describe('comparing the fingerprint of an address', () => {
+    const strangerAddress = '203.0.113.5';
+    const otherAddress = '203.0.113.6';
+    const ownKey = 'ssh-ed25519 AAAAown';
+    const strangerKey = 'ssh-ed25519 AAAAstranger';
+    const newKey = 'ssh-ed25519 AAAAnew';
+    let answers: Record<string, string>;
+
+    beforeEach(() => {
+      ports.wait.mockResolvedValue(undefined);
+      onTestFinished(() => void ports.wait.mockReset().mockImplementation(ports.realWait));
+      answers = { '127.0.0.1': ownKey, [strangerAddress]: strangerKey, [otherAddress]: ownKey };
+    });
+
+    const addAddress = (address: string) =>
+      database
+        .insert(machineAddress)
+        .values({
+          machineId,
+          address,
+          family: 'ipv4',
+          scope: 'public',
+          source: 'entered',
+          firstSeenAt: new Date(),
+          lastSeenAt: new Date(),
+        })
+        .returning()
+        .get().id;
+    const connectionTo = (address: string) => ({ addressId: addAddress(address), port: 22, username: 'root' });
+
+    async function readAt(target: typeof connection) {
+      const [host = ''] = database
+        .select()
+        .from(machineAddress)
+        .where(eq(machineAddress.id, target.addressId))
+        .all()
+        .map(({ address }) => address);
+      writeFileSync(join(fakes, 'ssh-keyscan'), `#!/bin/sh\necho "${host} ${answers[host] ?? ''}"\n`);
+      expect(startHostKeyReading(database, { machineId, connection: target }, options())).toMatchObject({ ok: true });
+      await runNext();
+      const way = readMachineAccess(database, machineId, settings)?.ways.find(
+        ({ host: wayHost, port, username }) => wayHost === host && port === target.port && username === target.username,
+      );
+      if (!way) throw new Error('The way is not listed');
+      return way;
+    }
+    async function logInAt(target: typeof connection, given = password) {
+      const { fingerprint } = await readAt(target);
+      const input = { machineId, connection: target, fingerprint: fingerprint ?? '', tryAnyway: true };
+      const login = { ...passwordLogin, password: given };
+      const result = startLoginTest(database, { ...input, login }, options());
+      if (!result.ok) throw new Error(result.problem);
+      await runNext();
+      return read(result.jobId)?.state;
+    }
+
+    const firstUse = { status: 'untested', previous: null, hasWorked: false };
+
+    it('shows a key for the first time without an alarm', async () => {
+      expect(await readAt(connection)).toMatchObject({ ...firstUse, fingerprint: fingerprintOf(ownKey) });
+    });
+
+    it('raises no alarm for the corrected address after a mistyped one', async () => {
+      const mistyped = connectionTo(strangerAddress);
+      expect(await readAt(mistyped)).toMatchObject(firstUse);
+      expect(await readAt(connection)).toMatchObject({ ...firstUse, fingerprint: fingerprintOf(ownKey) });
+    });
+
+    it('raises no alarm for the corrected address when the stranger had refused the login', async () => {
+      const mistyped = connectionTo(strangerAddress);
+      expect(await logInAt(mistyped, 'wrong')).toBe('failed');
+      expect(await readAt(connection)).toMatchObject(firstUse);
+    });
+
+    it('raises an alarm for another key at an address where a login has worked, however often it is read', async () => {
+      expect(await logInAt(connection)).toBe('succeeded');
+      expect(await readAt(connection)).toMatchObject({ previous: null, hasWorked: true });
+      answers['127.0.0.1'] = newKey;
+      const alarm = {
+        status: 'host_key_changed',
+        fingerprint: fingerprintOf(newKey),
+        previous: { fingerprint: fingerprintOf(ownKey), elsewhere: null },
+        hasWorked: false,
+      };
+      expect(await readAt(connection)).toMatchObject(alarm);
+      expect(await readAt(connection)).toMatchObject(alarm);
+      expect(await readAt({ ...connection, username: 'debian' })).toMatchObject(alarm);
+    });
+
+    it('raises an alarm for another key at the same address before any login too', async () => {
+      await readAt(connection);
+      answers['127.0.0.1'] = newKey;
+      const previous = { fingerprint: fingerprintOf(ownKey), elsewhere: null };
+      expect(await readAt(connection)).toMatchObject({ previous });
+      expect(await readAt(connection)).toMatchObject({ previous });
+    });
+
+    it('knows the key of the machine at a new address', async () => {
+      await logInAt(connection);
+      expect(await readAt(connectionTo(otherAddress))).toMatchObject({ previous: null, hasWorked: true });
+    });
+
+    it('raises an alarm for another key at a new address, and says where the known one is from', async () => {
+      await logInAt(connection);
+      const target = connectionTo(strangerAddress);
+      const alarm = {
+        status: 'host_key_changed',
+        fingerprint: fingerprintOf(strangerKey),
+        previous: {
+          fingerprint: fingerprintOf(ownKey),
+          elsewhere: { host: '127.0.0.1', port: connection.port },
+        },
+      };
+      expect(await readAt(target)).toMatchObject(alarm);
+      expect(await readAt(target)).toMatchObject(alarm);
+      // Accepting it is not enough. A login has to work with it.
+      expect(await logInAt(target, 'wrong')).toBe('failed');
+      expect(await readAt(target)).toMatchObject(alarm);
+      expect(await logInAt(target)).toBe('succeeded');
+      expect(await readAt(target)).toMatchObject({ previous: null, hasWorked: true });
+    });
+
+    it('raises an alarm at a mistyped address that was read before the login at the right one', async () => {
+      const mistyped = connectionTo(strangerAddress);
+      await readAt(mistyped);
+      await logInAt(connection);
+      expect(await readAt(mistyped)).toMatchObject({ previous: { fingerprint: fingerprintOf(ownKey) } });
+    });
+
+    it('still knows the key when only the login of the admin user is left', async () => {
+      connection = { ...connection, port: fleetSshPort };
+      const { id } = saveAccess(
+        database,
+        { machineId, host: '127.0.0.1', port: fleetSshPort, username: adminUser },
+        { method: 'fleet_key', status: 'working', hostKey: ownKey },
+      );
+      const parameters = { accessId: id, fingerprint: fingerprintOf(ownKey) };
+      const setup = database
+        .insert(job)
+        .values({ type: 'set_up_machine', machineId, status: 'failed', parameters })
+        .returning()
+        .get();
+      database.insert(jobStep).values({ jobId: setup.id, key: 'preflight', order: 0, status: 'succeeded' }).run();
+      setAccessStatus(database, id, 'host_key_changed');
+      answers['127.0.0.1'] = newKey;
+      const target = { ...connection, username: adminUser };
+      const alarm = { previous: { fingerprint: fingerprintOf(ownKey), elsewhere: null } };
+      expect(await readAt(target)).toMatchObject(alarm);
+      expect(await readAt(target)).toMatchObject(alarm);
+    });
+
+    it('raises no alarm for what an older version copied from a mistyped address', async () => {
+      const mistyped = connectionTo(strangerAddress);
+      await readAt(mistyped);
+      const { id: accessId } = saveAccess(
+        database,
+        { machineId, host: '127.0.0.1', port: connection.port, username: 'root' },
+        { method: 'fleet_key', status: 'host_key_changed', hostKey: strangerKey },
+      );
+      database
+        .insert(job)
+        .values({
+          type: 'read_host_key',
+          machineId,
+          status: 'succeeded',
+          finishedAt: new Date(),
+          parameters: { accessId, changedHostKey: ownKey },
+        })
+        .run();
+      const shown = { fingerprint: fingerprintOf(ownKey), previous: null };
+      expect(readMachineAccess(database, machineId, settings)?.ways).toContainEqual(expect.objectContaining(shown));
+      expect(await readAt(connection)).toMatchObject(shown);
+      expect(await logInAt(connection)).toBe('succeeded');
+    });
   });
 
   it('shows the public key that belongs to the private one after the database was replaced', async () => {

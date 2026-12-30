@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.25.0 |
+| Version | 0.26.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 15:06 CST |
+| Last modified | 2026-12-30 17:28 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -394,8 +394,12 @@ show the job that way.
 ## Logging in
 
 - `ssh_access` has one row for each address, port and user of a machine. `host_key` is the first host key
-  that was read, and later the one that the owner accepted with a login test or a setup. **A changed one does not replace it:** the status becomes
-  `host_key_changed`, and the new key waits in `changedHostKey` of the job that read it until one of these accepts it. A job uses
+  that was read **there**, null until then, and later the one that the owner accepted with a login test or a setup. **A changed one does not replace it:** the status becomes
+  `host_key_changed`, and the new key waits in `changedHostKey` of the job that read it until one of these accepts it.
+  **`host_key` alone does not say that a login has worked.** That is known from a row with this key that Fleet can use, or from a job of the machine with
+  this `fingerprint` whose first step succeeded (`hasLoggedInWith`). So a job that logs in must do it in its first step, and
+  deleting old jobs would lose the alarm for new addresses. Older versions copied the key of another address into new rows;
+  such a copy is ignored, because no `read_host_key` job of that row found it. A job uses
   `host_key` only while it has the fingerprint in its `parameters`. `unreachable` means that the way worked before, or
   that the roles are about to open it. Only rows with `fleet_key` that are `working`
   or `unreachable` are used again. A new setup removes the other rows, because the

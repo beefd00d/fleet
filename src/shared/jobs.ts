@@ -288,6 +288,12 @@ export interface JobLog {
   cursor: string;
 }
 
+export interface PreviousFingerprint {
+  fingerprint: string;
+  /** Where the machine has it, when that is another address or port than the one that answers with a new one. */
+  elsewhere: { host: string; port: number } | null;
+}
+
 /** What the form for the first connection starts from. */
 export interface MachineAccess {
   /** Why this machine cannot be set up, or null. */
@@ -308,8 +314,10 @@ export interface MachineAccess {
     method: Login['method'];
     /** What the machine showed when it was read last. `startSetup` must get this one back. */
     fingerprint: string | null;
-    /** The one from before, while the status is `host_key_changed` and the owner has not accepted the new one. */
-    previousFingerprint: string | null;
+    /** The one that Fleet knows, while the machine shows another that the owner has not accepted. */
+    previous: PreviousFingerprint | null;
+    /** Whether a login to this machine has worked with this fingerprint. */
+    hasWorked: boolean;
     status: SshAccessStatus;
   }[];
 }

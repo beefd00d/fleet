@@ -28,7 +28,6 @@ import {
   countRefusedLogins,
   findAccess,
   findActiveAddress,
-  findHostKey,
   findSetupProblem,
   findSystemProblemOf,
   findWayIn,
@@ -120,8 +119,7 @@ export function startHostKeyReading(
       const { id: accessId } = saveAccess(transaction, way, {
         method: access?.method ?? 'fleet_key',
         status: access?.status ?? 'untested',
-        // Another user on the same SSH server gets the same key.
-        hostKey: access?.hostKey ?? findHostKey(transaction, way),
+        hostKey: access?.hostKey ?? null,
       });
       recordJobEvent(transaction, 'read_host_key', { machineId, actor });
       return { ok: true, jobId: queueJob(transaction, 'read_host_key', machineId, { accessId }) };

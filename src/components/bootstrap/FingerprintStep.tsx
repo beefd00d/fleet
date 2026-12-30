@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Space, Spin, Typography } from 'antd';
+import type { PreviousFingerprint } from '../../shared';
 import { fetchMachineAccess, jobQuery, machineAccessQuery } from '../../functions/jobs';
 import { Command } from '../common/Command';
 import type { ConnectionAnswers } from './ConnectionForm';
@@ -62,7 +63,8 @@ export function FingerprintStep({ jobId, answers, onDone, ...failure }: Fingerpr
     <Comparison
       host={address.address}
       fingerprint={way.fingerprint}
-      previousFingerprint={way.previousFingerprint}
+      previous={way.previous}
+      hasWorked={way.hasWorked}
       isBusy={failure.isBusy}
       onBack={failure.onBack}
       onDone={onDone}
@@ -74,23 +76,30 @@ interface ComparisonProps extends Pick<FingerprintStepProps, 'isBusy' | 'onBack'
   host: string;
   fingerprint: string;
   /** Set until the owner has accepted the new one. */
-  previousFingerprint: string | null;
+  previous: PreviousFingerprint | null;
+  hasWorked: boolean;
 }
 
-function Comparison({ host, fingerprint, previousFingerprint, isBusy, onBack, onDone }: ComparisonProps) {
-  const hasChanged = previousFingerprint !== null;
+function Comparison({ host, fingerprint, previous, hasWorked, isBusy, onBack, onDone }: ComparisonProps) {
   return (
     <>
-      {hasChanged && (
+      {previous && (
         <Alert
           className="mb-4"
           type="error"
           showIcon
-          title="The fingerprint is not the one from before"
+          title={
+            previous.elsewhere
+              ? 'This address answers with another fingerprint than this machine'
+              : 'The fingerprint is not the one from before'
+          }
           description={
             <>
-              That is normal after the machine was reinstalled. If it was not, another machine may be answering. Do not
-              continue before you know why. It was <span className="font-mono break-all">{previousFingerprint}</span>
+              {previous.elsewhere
+                ? `Fleet knows this machine from ${previous.elsewhere.host}, port ${previous.elsewhere.port}, and all its addresses should show the same fingerprint. Another one is normal after the machine was reinstalled. If it was not, this address may belong to another machine.`
+                : 'That is normal after the machine was reinstalled. If it was not, another machine may be answering.'}{' '}
+              Do not continue before you know why. {previous.elsewhere ? 'The known one is' : 'It was'}{' '}
+              <span className="font-mono break-all">{previous.fingerprint}</span>
             </>
           }
         />
@@ -99,8 +108,15 @@ function Comparison({ host, fingerprint, previousFingerprint, isBusy, onBack, on
       <Typography.Paragraph copyable className="font-mono break-all" data-testid="fingerprint">
         {fingerprint}
       </Typography.Paragraph>
+      {!previous && (
+        <p className="mb-2">
+          {hasWorked
+            ? 'Fleet has logged in to this machine with this fingerprint before.'
+            : 'This is a first contact: no login has worked with this fingerprint yet, so Fleet cannot tell whether this is your machine.'}
+        </p>
+      )}
       <p className="mb-2">
-        It shows that Fleet talks to your machine and not to another one. Comparing it matters most with a password,
+        The fingerprint shows that Fleet talks to your machine and not to another one. Comparing it matters most with a password,
         because a password sent to the wrong machine is no longer secret. One line of this command must show the same:
       </p>
       <Command where="On the machine itself, or in the provider's console" text={readFingerprintCommand} />
@@ -111,8 +127,8 @@ function Comparison({ host, fingerprint, previousFingerprint, isBusy, onBack, on
         <Button disabled={isBusy} onClick={onBack}>
           Back
         </Button>
-        <Button type="primary" danger={hasChanged} disabled={isBusy} onClick={() => onDone(fingerprint)}>
-          {hasChanged ? 'I know why it changed' : 'Continue'}
+        <Button type="primary" danger={previous !== null} disabled={isBusy} onClick={() => onDone(fingerprint)}>
+          {previous ? 'I know why it changed' : 'Continue'}
         </Button>
       </Space>
     </>
