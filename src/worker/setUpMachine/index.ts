@@ -6,6 +6,7 @@ import type { JobStepKey } from '../../shared';
 import { runPlaybook } from '../ansible';
 import { skipped, succeeded, type JobContext, type Step } from '../jobContext';
 import type { JobDefinition } from '../jobDefinitions';
+import { explainCutOffLockdown, lockDownNewMachine } from '../lockdown/closePublicSsh';
 import { checkMachine } from './checkMachine';
 import { logInFirst, openWayIn, proveAdminLogin } from './login';
 import { joinTailnet, verifyTailnet } from './tailnet';
@@ -62,7 +63,7 @@ const steps: Record<JobStepKey<'set_up_machine'>, Step> = {
   logs: isSkipped('There are no log servers yet'),
   dokploy: isSkipped('Dokploy is not connected to Fleet yet'),
   facts: runsRoles('audit'),
-  lockdown: isSkipped('Fleet cannot close public SSH from here yet. Use install.sh --lockdown'),
+  lockdown: lockDownNewMachine,
   finalize: ({ database, job }) => {
     database.transaction((transaction) => {
       const [ready] = transaction
@@ -89,8 +90,9 @@ export const setUpMachine: JobDefinition & { steps: typeof steps } = {
       .where(and(eq(machine.id, job.machineId ?? ''), inArray(machine.lifecycle, ['draft', 'failed'])))
       .run();
   },
-  end: (transaction, { machineId, status }) => {
+  end: (transaction, { id, machineId, status }) => {
     if (status === 'succeeded') return;
+    explainCutOffLockdown(transaction, id);
     transaction
       .update(machine)
       .set({ lifecycle: 'failed' })

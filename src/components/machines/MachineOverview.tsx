@@ -14,6 +14,7 @@ import {
   virtualizationLabels,
 } from '../../shared';
 import { Markdown } from '../common/Markdown';
+import { PublicSsh } from '../ssh/PublicSsh';
 import { diskText, machineTitle, memoryText, threadsText, unknownText } from './machineText';
 
 const columns = { xs: 1, sm: 2, lg: 3 };
@@ -127,6 +128,7 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
           </Typography.Text>
         </p>
       )}
+      <PublicSsh machine={machine} />
       {machine.specsSource === 'none' ? (
         <Details title="Hardware" items={[{ label: 'CPU, RAM and disk', children: notDetectedText }]} />
       ) : (

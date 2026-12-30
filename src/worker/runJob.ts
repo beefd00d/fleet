@@ -16,7 +16,7 @@ import { StepLog } from './stepLog';
 
 const cancelCheckMilliseconds = 500;
 const saveAgainMilliseconds = 1000;
-const cancelledNote = 'Cancelled while this step was running';
+export const cancelledNote = 'Cancelled while this step was running';
 
 type StepRow = typeof jobStep.$inferSelect;
 

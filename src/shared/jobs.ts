@@ -4,13 +4,15 @@ import { fleetKeyTypeSchema, type SshAccessStatus, type SshMethod } from './valu
 
 // The contract between the pages, the server functions and the worker. See "Jobs" in `docs/architecture.md`.
 
-export const jobTypes = ['read_host_key', 'set_up_machine'] as const;
+export const jobTypes = ['read_host_key', 'set_up_machine', 'lock_down_machine', 'turn_off_first_login'] as const;
 export const jobTypeSchema = z.enum(jobTypes);
 export type JobType = z.infer<typeof jobTypeSchema>;
 
 export const jobTitles: Readonly<Record<JobType, string>> = {
   read_host_key: 'Read the fingerprint',
   set_up_machine: 'Set up the machine',
+  lock_down_machine: 'Close public SSH',
+  turn_off_first_login: 'Turn off the first login',
 };
 
 /** The steps of each job, in the order in which they run. */
@@ -32,6 +34,8 @@ export const jobStepKeys = {
     'lockdown',
     'finalize',
   ],
+  lock_down_machine: ['lockdown'],
+  turn_off_first_login: ['turn_off_first_login'],
 } as const satisfies Record<JobType, readonly string[]>;
 export type JobStepKey<Type extends JobType = JobType> = (typeof jobStepKeys)[Type][number];
 
@@ -51,6 +55,7 @@ export const jobStepTitles: Readonly<Record<JobStepKey, string>> = {
   facts: 'Read the facts of the machine',
   lockdown: 'Close public SSH',
   finalize: 'Finish',
+  turn_off_first_login: 'Turn off the first login',
 };
 
 /**
@@ -75,14 +80,16 @@ export const defaultSshPort = 22;
 const oneLine = /^[^\r\n\0]*$/;
 const passwordSchema = z.string().min(1).max(longestPassword).regex(oneLine, 'A password is one line');
 
+const linuxUserSchema = z
+  .string()
+  .max(longestUsername)
+  .regex(/^[a-z_][a-z0-9_-]*$/, 'Enter the name of a Linux user');
+
 /** Where Fleet logs in for the first time. The address must be one of the machine's own. */
 export const connectionSchema = z.strictObject({
   addressId: idSchema,
   port: z.number().int().min(1).max(largestPort),
-  username: z
-    .string()
-    .max(longestUsername)
-    .regex(/^[a-z_][a-z0-9_-]*$/, 'Enter the name of a Linux user'),
+  username: linuxUserSchema,
 });
 export type Connection = z.infer<typeof connectionSchema>;
 
@@ -104,6 +111,16 @@ export type Login = z.infer<typeof loginSchema>;
 
 /** As `ssh` shows it, such as `SHA256:` and 43 characters. */
 export const fingerprintSchema = z.string().regex(/^SHA256:[A-Za-z0-9+/]{43}$/);
+
+export const startLockdownSchema = z.strictObject({
+  machineId: idSchema,
+  /** Restarts the machine once, to prove that Tailscale comes back by itself. Only the owner knows what runs there. */
+  mayRestart: z.boolean(),
+});
+export type LockdownStart = z.infer<typeof startLockdownSchema>;
+
+export const turnOffFirstLoginSchema = z.strictObject({ machineId: idSchema, username: linuxUserSchema });
+export type FirstLoginRemoval = z.infer<typeof turnOffFirstLoginSchema>;
 
 /** From this many refused logins in `refusedLoginMinutes`, the owner must confirm the next one. */
 export const refusedLoginsBeforeWarning = 2;
@@ -206,4 +223,19 @@ export interface MachineAccess {
     previousFingerprint: string | null;
     status: SshAccessStatus;
   }[];
+}
+
+/** Whether SSH answers the internet, and who can still log in. For the page of a machine. */
+export interface PublicSsh {
+  state: 'open' | 'closed' | 'unknown';
+  /** When it was closed, ready to show. */
+  closedSince: string | null;
+  /** Why Fleet does not close it from here, or null when it can. */
+  problem: string | null;
+  /** For the machine that Fleet runs on, which only the owner's workstation can close. */
+  command: string | null;
+  /** The user that the setup has made. */
+  adminUser: string | null;
+  /** Users that a setup started with and that still exist, except root and the admin user. */
+  firstLogins: string[];
 }

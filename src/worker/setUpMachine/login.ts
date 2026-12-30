@@ -108,7 +108,16 @@ export async function proveAdminLogin(context: JobContext, from: WayIn, { host, 
   context.log(`Logged in as ${username} on port ${port} of ${host}, and sudo works`);
 }
 
-/** Runs a fixed command that needs no root and gives its output. */
-export async function readFromMachine(context: JobContext, { access, files }: WayIn, command: string) {
-  return runOnMachine(context, access, files, { command, loginWith: loginWithFleetKey });
+/** Runs a fixed command with Fleet's key over a new connection and gives its output. Values go in through `input`. */
+export async function readFromMachine(
+  context: JobContext,
+  { access, files }: Pick<WayIn, 'access' | 'files'>,
+  command: string,
+  input?: string,
+) {
+  return runOnMachine(context, access, files, {
+    command,
+    loginWith: loginWithFleetKey,
+    ...(input !== undefined && { input }),
+  });
 }

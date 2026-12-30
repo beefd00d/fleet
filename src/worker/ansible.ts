@@ -186,5 +186,13 @@ function parseEvent(line: string) {
 function explain(result: TaskResult): string {
   const failedItem = result.results?.map((item) => taskResultSchema.safeParse(item).data).find((item) => item?.failed);
   const { msg, stderr } = failedItem ?? result;
-  return [msg, stderr].filter((text) => typeof text === 'string' && text.trim() !== '').join('. ') || 'no reason given';
+  // The roles give several problems as a list.
+  return (
+    [msg, stderr]
+      .flat()
+      .filter((text) => typeof text === 'string')
+      .map((text) => text.trim().replace(/\.$/, ''))
+      .filter(Boolean)
+      .join('. ') || 'no reason given'
+  );
 }

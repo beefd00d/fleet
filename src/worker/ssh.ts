@@ -41,19 +41,31 @@ export async function waitForPort({ database, log, signal }: JobContext, { id, h
 }
 
 /** Null when it answers. */
-function tryPort(host: string, port: number, signal: AbortSignal): Promise<string | null> {
+async function tryPort(host: string, port: number, signal: AbortSignal): Promise<string | null> {
+  const answer = await probePort(host, port, signal);
+  if (answer === 'open') return null;
+  return answer === 'refused' ? 'refused the connection' : 'does not answer';
+}
+
+/** `no_route` when this machine cannot even try, such as an IPv6 address without IPv6 here. */
+export type PortAnswer = 'open' | 'refused' | 'silent' | 'no_route';
+const noRouteCodes: readonly (string | undefined)[] = ['ENETUNREACH', 'EADDRNOTAVAIL', 'EAFNOSUPPORT'];
+
+/** Asks a port once, without a login. */
+export function probePort(host: string, port: number, signal: AbortSignal): Promise<PortAnswer> {
   signal.throwIfAborted();
   return new Promise((resolve) => {
     const socket = connect({ host, port, timeout: portAnswerMilliseconds });
-    const finish = (problem: string | null) => {
+    const finish = (answer: PortAnswer) => {
       socket.destroy();
-      resolve(problem);
+      resolve(answer);
     };
-    socket.once('connect', () => finish(null));
-    socket.once('timeout', () => finish('does not answer'));
-    socket.once('error', ({ code }: NodeJS.ErrnoException) =>
-      finish(code === 'ECONNREFUSED' ? 'refused the connection' : 'does not answer'),
-    );
+    socket.once('connect', () => finish('open'));
+    socket.once('timeout', () => finish('silent'));
+    socket.once('error', ({ code }: NodeJS.ErrnoException) => {
+      if (code === 'ECONNREFUSED') finish('refused');
+      else finish(noRouteCodes.includes(code) ? 'no_route' : 'silent');
+    });
   });
 }
 
