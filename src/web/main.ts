@@ -2,9 +2,11 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { serve, type ServerMiddleware } from 'srvx';
 import { staticMiddleware } from 'srvx/static';
-import { openDatabase } from '../server/database/connection';
+import { openDatabaseOrCopy } from '../server/database/connection';
 import { migrateDatabase } from '../server/database/migrate';
+import { isDiskFull } from '../server/disk';
 import { describeError, writeLog } from '../server/log';
+import { diskFullProblem } from '../shared';
 import { seedDatabase } from '../server/seed/seedDatabase';
 import { backupDirectoryIn, databaseFileIn, getWebSettings } from '../server/settings';
 import { getTrustedProxies } from '../server/signIn/trustedProxies';
@@ -44,14 +46,20 @@ async function start() {
   // Before the first request, so that a wrong setting stops the start instead of refusing every sign-in.
   getTrustedProxies();
 
-  const database = openDatabase(databaseFileIn(settings.FLEET_DATA_DIRECTORY));
-  const migration = await migrateDatabase(database, {
-    migrationsDirectory: settings.FLEET_MIGRATIONS_DIRECTORY,
-    backupDirectory: backupDirectoryIn(settings.FLEET_DATA_DIRECTORY),
-  });
-  const isSeeded = seedDatabase(database, settings.FLEET_SEED_DIRECTORY);
-  database.$client.close();
-  writeLog('info', 'The database is up to date', { ...migration, isSeeded });
+  const { database, isCopy } = openDatabaseOrCopy(databaseFileIn(settings.FLEET_DATA_DIRECTORY));
+  try {
+    const migration = await migrateDatabase(database, {
+      migrationsDirectory: settings.FLEET_MIGRATIONS_DIRECTORY,
+      backupDirectory: backupDirectoryIn(settings.FLEET_DATA_DIRECTORY),
+    });
+    const isSeeded = seedDatabase(database, settings.FLEET_SEED_DIRECTORY);
+    writeLog('info', 'The database is up to date', { ...migration, isSeeded });
+  } catch (error) {
+    // Only a database that needs no change can be shown from the copy.
+    throw isCopy || isDiskFull(error) ? new Error(diskFullProblem, { cause: error }) : error;
+  } finally {
+    database.$client.close();
+  }
 
   const { default: pages } = (await import(pathToFileURL(resolve(pageServerFile)).href)) as {
     default: { fetch: (request: Request) => Promise<Response> };

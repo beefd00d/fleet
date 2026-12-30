@@ -26,14 +26,14 @@ const tasks: Record<TaskKey, Task> = {
   },
 };
 
-export async function runDueTasks(database: Database, settings: WorkerSettings) {
+export async function runDueTasks(database: Database, settings: WorkerSettings, signal: AbortSignal) {
   for (const due of findDueTasks(database)) {
     // Asked for each, because the task before can take long.
     if (isUpdating(database, settings.FLEET_HOST_DIRECTORY)) {
       return;
     }
     try {
-      await runScheduledTask(database, due, () => tasks[due.taskKey](database, settings));
+      await runScheduledTask(database, due, () => tasks[due.taskKey](database, settings), signal);
       writeLog('info', 'A scheduled task finished', { task: due.taskKey });
     } catch (error) {
       writeLog('error', 'A scheduled task failed', { task: due.taskKey, error: describeError(error) });

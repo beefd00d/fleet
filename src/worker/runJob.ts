@@ -3,6 +3,7 @@ import type { Database } from '../server/database/connection';
 import { job as jobTable } from '../server/database/schema';
 import type { Job } from '../server/jobs/claimJob';
 import { describeError, writeLog } from '../server/log';
+import { saveWhenPossible } from '../server/saveWhenPossible';
 import type { JobHandler } from './jobHandlers';
 
 /** Runs a claimed job and saves how it ended. A failure never stops the worker. */
@@ -23,10 +24,14 @@ export async function runJob(
     status = 'failed';
     writeLog('error', 'A job failed', { jobId: job.id, type: job.type, error: describeError(error) });
   }
-  database
-    .update(jobTable)
-    .set({ status, finishedAt: new Date() })
-    // Not when the job was cancelled in the meantime.
-    .where(and(eq(jobTable.id, job.id), eq(jobTable.status, 'running')))
-    .run();
+  const finishedAt = new Date();
+  const save = () =>
+    database
+      .update(jobTable)
+      .set({ status, finishedAt })
+      // Not when the job was cancelled in the meantime.
+      .where(and(eq(jobTable.id, job.id), eq(jobTable.status, 'running')))
+      .run();
+  // Left as running, the job would block its machine and every update until the worker starts again.
+  await saveWhenPossible(save, signal);
 }
