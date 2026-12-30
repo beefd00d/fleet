@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.17.1 |
+| Version | 0.18.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 04:54 CST |
+| Last modified | 2026-12-30 05:33 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -510,6 +510,8 @@ the lockdown role refuses to run while there is one.
   setting too, and also acts when a guard was left behind.
 - **The comparison of the loaded Docker rules is text against text.** The template is written in the form in which
   `iptables -S` prints a rule. A rule written another way would make every run report a change.
+- **`after.init` also puts the jump to `fleet-tailnet`** first in `FORWARD` of the `mangle` table. The role compares that place too, and
+  fails while the undo is armed when the jump is not there after a reload. `docs/security.md` says why it is not in `DOCKER-USER`.
 
 ## The undo tool
 
@@ -928,7 +930,7 @@ A second lockdown on a locked machine changes nothing, arms nothing and does not
 
 On Ubuntu 24.04, Ubuntu 26.04 and Debian 13: Tailscale 1.106.6, Docker 29.10.2, containerd 2.4.3, Buildx 0.39.1,
 Compose 5.8.1, all with iptables in its `nf_tables` form. On all three, Docker puts `DOCKER-USER` first in `FORWARD`,
-for IPv4 and IPv6, and leaves its content alone when it restarts.
+for IPv4 and IPv6, and leaves its content alone when it restarts. A restart of `tailscaled` puts Tailscale's chain before it.
 
 - Ubuntu starts SSH through `ssh.socket`, and Debian 13 through `ssh.service`. The undo tool restores whichever was on.
 - Debian 13 comes without UFW and `nft`. The role installs UFW.

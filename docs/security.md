@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.10.0 |
+| Version | 0.11.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 00:43 CST |
+| Last modified | 2026-12-30 05:33 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -145,7 +145,7 @@ second, private IPv4 address on the public interface, and other customers may sh
 
 Docker sends traffic for a published port through `FORWARD`, past UFW's `INPUT` rules, so UFW alone leaves it public: with
 all incoming traffic denied, a container published with `-p 8088:80` answered from the internet over IPv4. Fleet's rules
-are in `DOCKER-USER`, which Docker checks first and never empties. They are kept in UFW's `after.rules` and
+are in `DOCKER-USER`, which Docker checks before its own and never empties. They are kept in UFW's `after.rules` and
 `after6.rules` ([template](../bootstrap/roles/firewall/templates/docker-rules.j2)).
 
 - **They load before Docker is installed.** An unused chain does no harm, and no panel is public even for a moment. This
@@ -196,7 +196,17 @@ of `install.sh` and, until it has been checked, of one shell on the machine.
 
 Tailscale SSH on port 22 trusts the machine's tag, not the program that connects. On the central machine, which the
 policy lets log in to every server, an unprivileged container was root on a server with `ssh root@<server>` and no
-key. The first `DOCKER-USER` rule drops traffic from containers to port 22 that leaves through `tailscale0`.
+key. The rule in the chain `fleet-tailnet` drops traffic from containers to port 22 that leaves through `tailscale0`, on IPv4
+and IPv6.
+
+- **The rule is in the `mangle` table, not in `DOCKER-USER`.** Each time `tailscaled` starts, also after an upgrade of its package,
+  it puts its chain `ts-forward` first in `FORWARD`. That chain accepts everything that leaves through `tailscale0`, so a rule
+  in `DOCKER-USER` was never reached, and any container could log in to the servers. Every forwarded packet passes `mangle` before
+  the filter table, and a packet dropped there is gone, whatever the order of the chains is. Neither Docker nor Tailscale
+  writes to `FORWARD` in that table.
+- **Test it with a connection from a container,** after a restart of `tailscaled`. That the rule is there proves nothing.
+- **No other rule depends on that order.** `ts-forward` and `ts-input` accept only what comes in on `tailscale0`, which Fleet allows
+  anyway, what leaves through it, and Tailscale's own UDP port. Traffic from the internet still reaches Fleet's rules.
 
 - **This does not stop a local user of the central machine**, or a container with `--network host`. Only the admin
   user should have an account there.

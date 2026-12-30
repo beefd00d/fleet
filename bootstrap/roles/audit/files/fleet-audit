@@ -80,7 +80,9 @@ OTHER_FIREWALL_SERVICES = ["firewalld", "nftables", "netfilter-persistent", "sho
 # iptables-nft keeps its rules in tables with these fixed names. Those rules are examined one by one instead.
 KNOWN_NFTABLES_TABLES = re.compile(r"^((ip|ip6) (filter|nat|mangle|raw|security)|(ip|ip6) docker-bridges|inet f2b-table)$")
 BUILT_IN_CHAINS = {"PREROUTING", "INPUT", "FORWARD", "OUTPUT", "POSTROUTING"}
-KNOWN_TARGET = re.compile(r"^(ufw6?-|ts-|DOCKER|f2b-)")
+# Chains whose rules the firewall role writes.
+FLEET_CHAINS = {"DOCKER-USER", "fleet-tailnet"}
+KNOWN_TARGET = re.compile(r"^(ufw6?-|ts-|DOCKER|f2b-|fleet-tailnet$)")
 DOCKER_NETWORK = r"(docker0|docker_gwbridge|br-[0-9a-f]{12})"
 # Rules that Docker and Tailscale write into the built-in chains themselves.
 KNOWN_RULES = {
@@ -842,7 +844,7 @@ def is_known_rule(table, rule):
             comment = next(options)
         elif word in ("-j", "-g"):
             target = next(options)
-    if words[1] == "DOCKER-USER":
+    if words[1] in FLEET_CHAINS:
         return comment == "fleet" or rule == "-A DOCKER-USER -j RETURN"
     if target and KNOWN_TARGET.match(target):
         return True
@@ -854,7 +856,7 @@ def select_foreign_rules(rules_by_table):
         {"table": table, "rule": hide_secrets(rule)}
         for table, rules in rules_by_table.items()
         for rule in rules
-        if rule.split()[1] in BUILT_IN_CHAINS | {"DOCKER-USER"} and not is_known_rule(table, rule)
+        if rule.split()[1] in BUILT_IN_CHAINS | FLEET_CHAINS and not is_known_rule(table, rule)
     ]
 
 
