@@ -16,7 +16,7 @@ export function ErrorPage({ error }: ErrorComponentProps) {
   return (
     <Result
       status={isUpdated ? 'info' : 'error'}
-      title={isUpdated ? 'Fleet was updated' : 'This page could not be loaded'}
+      title={isUpdated ? 'Fleet runs another version now' : 'This page could not be loaded'}
       subTitle={isUpdated ? 'This page has to be loaded again.' : describeFailure(error)}
       extra={<Button onClick={() => window.location.reload()}>Load it again</Button>}
     />

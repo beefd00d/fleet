@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { connectionLinkOf, guideLinks } from '../../src/components/guides/guideLinks';
+import { guideLinks, setupLinkOf, setupScreens, type SetupScreen } from '../../src/components/guides/guideLinks';
 import { findGuide, guides, joinGuides, searchGuides } from '../../src/components/guides/guides';
 import { headingId, readGuideLink, type GuidePlace } from '../../src/components/guides/readGuide';
 import {
@@ -165,9 +165,15 @@ describe('the list of guides', () => {
   });
 });
 
-it('opens the guide that matches the first screen of a setup', () => {
-  expect(connectionLinkOf('home', 'app')).toBe(guideLinks.withoutSsh);
-  expect(connectionLinkOf('home', 'pve')).toBe(guideLinks.withoutSsh);
-  expect(connectionLinkOf('provider', 'pve')).toBe(guideLinks.connectNode);
-  expect(connectionLinkOf('provider', 'app')).toBe(guideLinks.connectVps);
+it('opens the guide that matches each screen of a setup', () => {
+  for (const mainRoleCode of ['app', 'pve'])
+    expect(setupLinkOf({ hosting: 'home', mainRoleCode, screen: 'review' })).toBe(guideLinks.withoutSsh);
+  expect(setupLinkOf({ hosting: 'provider', mainRoleCode: 'pve', screen: 'review' })).toBe(guideLinks.connectNode);
+  const headingAt = (screen: SetupScreen) => setupLinkOf({ hosting: 'provider', mainRoleCode: 'app', screen }).heading;
+  expect(setupScreens.map(headingAt)).toEqual([
+    'connect-it',
+    'compare-the-fingerprint',
+    'compare-the-fingerprint',
+    'start-it',
+  ]);
 });

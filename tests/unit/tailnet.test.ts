@@ -4,7 +4,8 @@ import type { Database } from '../../src/server/database/connection';
 import { event, machine, machineAddress } from '../../src/server/database/schema';
 import { createJoinKey, findOnTailnet, suggestTailnetAddress } from '../../src/server/machines/tailnet';
 import { parseWebSettings, parseWorkerSettings, type WebSettings } from '../../src/server/settings';
-import { readMachineAccess } from '../../src/server/ssh/access';
+import { addAddress as enterAddress } from '../../src/server/machines/addresses';
+import { readMachineAccess, saveAccess } from '../../src/server/ssh/access';
 import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
 import { exampleAuthKey, exampleClient, startFakeTailscale, type FakeTailscale } from '../fakeTailscale';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
@@ -166,4 +167,26 @@ it("tells the page Fleet's own public address", () => {
   addAddress(centralId, '192.0.2.1', 'public');
   addAddress(machineId, '192.0.2.10', 'public');
   expect(readMachineAccess(database, machineId, settings)?.fleetAddresses).toEqual({ ipv4: '192.0.2.1', ipv6: null });
+});
+
+it('starts with an address that was added after the last try, unless that one worked', () => {
+  addAddress(machineId, '192.0.2.10', 'public');
+  const newAddress = () => readMachineAccess(database, machineId, settings)?.newAddressId;
+  const wrong = { machineId, host: '192.0.2.10', port: 22, username: 'root' };
+  const enter = (address: string) => {
+    vi.advanceTimersByTime(1000);
+    return enterAddress(database, { machineId, address, label: null }, { actor, detectedLocation: null });
+  };
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => void vi.useRealTimers());
+  expect(enter('192.0.2.11')).toMatchObject({ ok: true });
+  expect(newAddress()).toBeNull();
+  saveAccess(database, wrong, { method: 'fleet_key', status: 'untested', hostKey: null });
+  expect(newAddress()).toBeNull();
+  expect(enter('10.0.0.7')).toMatchObject({ ok: true });
+  expect(newAddress()).toBeNull();
+  const added = enter('192.0.2.12');
+  expect(newAddress()).toBe(added.ok && added.addressId);
+  saveAccess(database, wrong, { method: 'fleet_key', status: 'working', hostKey: null });
+  expect(newAddress()).toBeNull();
 });

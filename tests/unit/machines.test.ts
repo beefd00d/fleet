@@ -478,6 +478,37 @@ describe('addresses', () => {
     expect(added).toEqual({ ok: true, addressId, scope: 'tailnet', family: 'ipv4' });
   });
 
+  it('that are no longer on the machine can be entered again', () => {
+    const id = add();
+    const before = new Date('2026-12-01T10:00:00Z');
+    const seen = { source: 'detected', firstSeenAt: before, lastSeenAt: before, label: 'Mail' } as const;
+    database
+      .update(machineAddress)
+      .set({ ...seen, status: 'missing' })
+      .run();
+    const enter = () => addAddress(database, { machineId: id, address: '203.0.113.10', label: null }, origin);
+    expect(enter()).toMatchObject({ ok: true });
+    const [address, ...others] = addressesOf(id);
+    expect(others).toEqual([]);
+    expect(address).toMatchObject({
+      status: 'active',
+      source: 'entered',
+      isPrimary: true,
+      label: 'Mail',
+      lastSeenAt: null,
+    });
+    expect(address?.firstSeenAt.getTime()).toBeGreaterThan(before.getTime());
+    expect(enter()).toEqual({ ok: false, problem: '203.0.113.10 is already on the list' });
+  });
+
+  it('that another machine has now cannot be entered again', () => {
+    const id = add();
+    database.update(machineAddress).set({ status: 'missing' }).run();
+    add({ name: 'ember', identifier: 'app02.nyc' });
+    const again = addAddress(database, { machineId: id, address: '203.0.113.10', label: null }, origin);
+    expect(again).toEqual({ ok: false, problem: '203.0.113.10 already belongs to ember' });
+  });
+
   it('that were found on the machine cannot be removed', () => {
     const id = add();
     const [address] = addressesOf(id);

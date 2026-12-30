@@ -7,7 +7,7 @@ import {
   ProFormText,
 } from '@ant-design/pro-components';
 import { App, Button, Form } from 'antd';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import type { AddressRow } from '../../server/machines/readMachine';
 import {
   addressScopeLabels,
@@ -67,8 +67,11 @@ interface ConnectionFormProps {
   addresses: AddressRow[];
   /** False for a kind of machine that must not have Tailscale SSH. */
   canUseTailscale: boolean;
-  /** Chosen on the screen before this one, for a machine that has just joined the tailnet. */
+  /** Where the form starts: one that has just joined the tailnet, or that was added after the last try. */
   chosenAddressId: string | null;
+  /** Taken as soon as the list of the machine has it. What was typed stays, as far as it fits. */
+  nextAddressId: string | null;
+  onNextAddress: (addressId: string | null) => void;
   ways: MachineAccess['ways'];
   publicKeys: PublicKeys;
   isBusy: boolean;
@@ -80,10 +83,9 @@ interface ConnectionFormProps {
 /** Asks how Fleet gets in the first time. Sends nothing by itself. */
 export function ConnectionForm(props: ConnectionFormProps) {
   const { machineId, addresses, canUseTailscale, chosenAddressId, ways, publicKeys, isBusy, onDone, onNoSsh } = props;
+  const { nextAddressId, onNextAddress } = props;
   const [form] = Form.useForm<FormValues>();
   const { message } = App.useApp();
-  /** Added on this screen. It is chosen as soon as the list of the machine has it. */
-  const [addedId, setAddedId] = useState<string | null>(null);
   const chosenWay = Form.useWatch('way', form);
   const findAddress = (addressId: string | undefined) => addresses.find(({ id }) => id === addressId);
   const known = chosenAddressId
@@ -124,10 +126,10 @@ export function ConnectionForm(props: ConnectionFormProps) {
     }
   };
   useEffect(() => {
-    if (!addedId || !findAddress(addedId)) return;
-    form.setFieldValue('addressId', addedId);
-    followChange({ addressId: addedId }, form.getFieldsValue());
-    setAddedId(null);
+    if (!nextAddressId || !findAddress(nextAddressId)) return;
+    form.setFieldValue('addressId', nextAddressId);
+    followChange({ addressId: nextAddressId }, form.getFieldsValue());
+    onNextAddress(null);
   });
 
   return (
@@ -178,7 +180,7 @@ export function ConnectionForm(props: ConnectionFormProps) {
           machineId={machineId}
           trigger={<Button>Use another address</Button>}
           onAdded={({ addressId, address, ...added }) => {
-            if (canConnectTo(added)) setAddedId(addressId);
+            if (canConnectTo(added)) onNextAddress(addressId);
             else {
               message.warning(
                 `${address} is on the list of the machine now, but Fleet cannot reach it. Use a public address or the IPv4 address of Tailscale`,

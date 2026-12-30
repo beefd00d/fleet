@@ -470,6 +470,10 @@ up, and always for a draft or a failed setup: the screens then say what is missi
 - Private addresses are not offered, because Fleet is outside those networks. `canConnectTo` in `ConnectionForm.tsx` is the rule.
 - **A wrong address** is corrected in the form: **Use another address** opens the `AddressForm` of the page of the machine, which saves
   it with `addMachineAddress`, and the form then chooses it. While a job waits, **Change the connection** stops the job first.
+  An address that was added after the last try, also on the page of the machine, is the one that the form starts with (`newAddressId`),
+  unless that try ended with a working login. One that is no longer on the machine is not offered, and can be entered again.
+- **The form stays on the page while it is hidden,** so that a typed password is still there when the owner takes the offered address. Only
+  joining the tailnet by hand starts a new form.
 - **A public address that does not answer,** or whose job the owner stopped: the page offers the Tailscale address. It is the one
   of `suggestTailnetAddress`, which looks as `findOnTailnet` does but saves nothing before the owner agrees, or else one on the list,
   which can be from before a new installation.
