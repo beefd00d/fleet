@@ -1086,7 +1086,7 @@ def read_ssh_openings():
 
 def parse_shell_settings(text):
     settings = {}
-    for line in text.replace("\\\n", "").splitlines():
+    for line in re.sub(r"^\s*#.*", "", text, flags=re.MULTILINE).replace("\\\n", "").splitlines():
         words = shlex.split(line, comments=True)
         if len(words) == 1 and "=" in words[0]:
             name, value = words[0].split("=", 1)

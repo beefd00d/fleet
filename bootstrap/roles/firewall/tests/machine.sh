@@ -81,7 +81,7 @@ case $action in
   -D) number=$(grep -nxFe "-A ${rules##*-} $*" "$rules" 2>/dev/null | head -n 1 | cut -d: -f1)
     [ -n "$number" ] && sed -i "${number}d" "$rules" ;;
   -S) if [ -n "$chain" ]; then cat "$rules" 2>/dev/null || [[ $chain == INPUT || $chain == PREROUTING ]]; exit; fi
-    if [ "$table" != filter ]; then echo "-P PREROUTING ACCEPT"; cat "${rules}PREROUTING" 2>/dev/null; exit 0; fi
+    if [ "$table" != filter ]; then printf -- '-P PREROUTING ACCEPT\n-P INPUT ACCEPT\n'; cat "${rules}PREROUTING" 2>/dev/null; exit 0; fi
     if [ -e /run/fake/loaded ]; then echo "-P INPUT DROP"; else echo "-P INPUT ACCEPT"; fi
     printf -- '-P FORWARD DROP\n-P OUTPUT ACCEPT\n'
     cat "${rules}INPUT" 2>/dev/null
