@@ -1,5 +1,5 @@
 import type { Locator } from '@playwright/test';
-import { sampleRoles } from '../../scripts/sampleCatalog';
+import { firstRoles } from '../../src/server/seed/roles';
 import {
   expect,
   expectCardsToHoldTheirContent,
@@ -10,11 +10,11 @@ import {
   test,
 } from './helpers';
 
-const rolesToChoose = sampleRoles.filter(({ code }) => code !== 'mgt');
+const rolesToChoose = firstRoles.filter(({ code }) => code !== 'mgt');
 
-type SampleRole = (typeof sampleRoles)[number];
+type FirstRole = (typeof firstRoles)[number];
 
-async function expectHints(place: Locator, role: SampleRole) {
+async function expectHints(place: Locator, role: FirstRole) {
   for (const hint of [role.hintMattersMost, role.hintMattersLess, role.hintStartingPoint]) {
     await expect(place.getByText(hint, { exact: true })).toBeVisible();
   }

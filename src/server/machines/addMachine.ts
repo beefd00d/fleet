@@ -4,7 +4,7 @@ import type { Database } from '../database/connection';
 import { location, machine, machineAddress, role } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { addAddressTo, findAddressProblem } from './addresses';
-import { findIdentifierProblem, findLocationProblem, findNameProblem, releaseUnusedLocation } from './labelRules';
+import { findIdentifierProblem, findLocationProblem, findNameProblem, releaseUnusedLocations } from './labelRules';
 
 interface Origin {
   actor: string;
@@ -87,10 +87,7 @@ export function cancelOrder(database: Database, machineId: string, actor: string
         return { ok: false, problem: 'Only an order that still waits for its address can be cancelled' };
       }
       transaction.delete(machine).where(eq(machine.id, machineId)).run();
-      const place = order.locationId
-        ? transaction.select().from(location).where(eq(location.id, order.locationId)).get()
-        : undefined;
-      if (place) releaseUnusedLocation(transaction, place);
+      releaseUnusedLocations(transaction, order);
       recordEvent(transaction, {
         machineId: null,
         type: 'order_cancelled',

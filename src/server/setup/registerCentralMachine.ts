@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { centralRoleCode, splitIdentifier, type CentralMachine, type ChangeResult } from '../../shared';
 import type { Database } from '../database/connection';
-import { location, machine, machineAddress, reservedLabel, role } from '../database/schema';
+import { identifierHistory, location, machine, machineAddress, reservedLabel, role } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { findAddressProblem } from '../machines/addresses';
 import { findIdentifierProblem, findLocationProblem, findNameInUse } from '../machines/labelRules';
@@ -78,7 +78,15 @@ export function registerCentralMachine(
         withPrimary.add(group);
       }
       // It was on the list because this machine has it.
-      transaction.delete(reservedLabel).where(eq(reservedLabel.name, name)).run();
+      const reservation = transaction.delete(reservedLabel).where(eq(reservedLabel.name, name)).returning().get();
+      if (reservation?.identifier && reservation.identifier !== input.identifier) {
+        // The machine had this identifier outside Fleet, so it must stay blocked.
+        transaction
+          .insert(identifierHistory)
+          .values({ machineId, identifier: reservation.identifier, changedAt: seenAt })
+          .onConflictDoNothing()
+          .run();
+      }
       recordEvent(transaction, {
         machineId,
         type: 'machine_added',

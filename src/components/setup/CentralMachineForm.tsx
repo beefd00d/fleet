@@ -41,10 +41,10 @@ function RegistrationForm({ installer, managementRoleId }: RegistrationFormProps
   const [location, setLocation] = useState(installer.location);
   const [isSaving, setIsSaving] = useState(false);
   const change = useChange();
-  const typedNameProblem = useNameProblem(name);
+  const typedNameProblem = useNameProblem(name, { mayBeReserved: true });
   // The name of the installer is the hostname already, also when it is on the list of reserved names.
   const problem = installer.name === null ? typedNameProblem : null;
-  const { suggested, identifier, setIdentifier } = useIdentifier({
+  const { suggested, identifier, identifierProblem, setIdentifier } = useIdentifier({
     roles: [managementRoleId],
     locationId: location?.id ?? null,
     name,
@@ -98,7 +98,7 @@ function RegistrationForm({ installer, managementRoleId }: RegistrationFormProps
         {suggested && identifier ? (
           <IdentifierField key={suggested} suggested={suggested} value={identifier} onChange={setIdentifier} />
         ) : (
-          'Follows from the name and the location'
+          (!problem && identifierProblem) || 'Follows from the name and the location'
         )}
       </Form.Item>
       <Form.Item label="Addresses">

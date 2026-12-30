@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.4.1 |
+| Version | 0.5.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:59 CST |
+| Last modified | 2026-12-29 20:11 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -12,8 +12,8 @@
 
 | Process | Does | Start |
 |---|---|---|
-| `web` | Backs up and migrates the database, then serves pages, server functions and `/healthz` | `src/web/main.ts` |
-| `worker` | Takes jobs from the `job` table, one at a time. Knows no job types yet, so it only waits | `src/worker/main.ts` |
+| `web` | Backs up and migrates the database, fills a new one, then serves pages, server functions and `/healthz` | `src/web/main.ts` |
+| `worker` | Takes jobs from the `job` table, one at a time. Knows no job types yet. Downloads the location database when it is missing | `src/worker/main.ts` |
 
 They share the SQLite file in `FLEET_DATA_DIRECTORY` and talk only through it. The worker waits until `web` has
 applied every migration that the worker's own version knows.
@@ -40,6 +40,8 @@ continues from it without asking again.
 | `src/middleware/` | Sign-in and the check for requests from other sites | Yes, without the server part |
 | `src/server/` | Database, settings, sign-in rules, and one folder per subject with the queries | **No.** The build stops |
 | `src/web/`, `src/worker/` | The start of each process | **No** |
+| `src/server/integrations/` | One client for each outside service, with a Zod schema for its answers | **No** |
+| `data/` | What a new database and the suggested names start from: words, reserved words and locations. In the image of `web` | |
 | `guides/` | Guides as Markdown, with lines about version and testing on top. The build puts them into the pages that use them | Yes |
 | `drizzle/` | Migrations | |
 | `scripts/` | Development and build tools, not in the images | |
@@ -66,8 +68,11 @@ Vite copies every variable that starts with `VITE_` into browser code: never giv
   drawer opened and sends that `updatedAt`, and the server refuses when the machine has changed since. The list of
   reserved names works alike.
 - **The server checks everything again**, also the identifier that the owner saw: `src/server/machines/labelRules.ts`.
-- **Names, identifiers and locations** come only through `src/functions/namingContract.ts`. Behind it is a stand-in with a
-  few example words and networks (`src/server/locations/namingStandIn.ts`).
+- **Names, identifiers and locations** come through `src/functions/naming.ts` and `locations.ts`, and
+  the search of all locations through `catalog.ts`. When there is no
+  identifier or location to suggest, their answer has a sentence that says why, and the screens show it.
+- **The lookup of an address only suggests.** The screen asks again with the place that the owner picked, and the server
+  says whether the two disagree. A machine's product name can be compared too, but no screen sends it yet.
 - **The machine that Fleet runs on** is registered from what the installer passes on: settings that start with
   `FLEET_CENTRAL_`, and `latest.json` of fleet-audit in `FLEET_AUDIT_DIRECTORY`. All are optional. Without them the owner
   types the name and adds addresses later.

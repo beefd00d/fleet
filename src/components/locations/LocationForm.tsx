@@ -1,8 +1,8 @@
 import { ModalForm, ProFormText } from '@ant-design/pro-components';
 import type { ReactElement } from 'react';
-import { saveLocation } from '../../functions/namingContract';
-import type { LocationChoice } from '../../server/locations/searchLocations';
+import { saveLocation } from '../../functions/locations';
 import { useChange } from '../common/useChange';
+import type { LocationChoice } from '../../shared';
 
 interface LocationValues {
   city: string;

@@ -110,6 +110,32 @@ test('offers a new identifier with a new role', async ({ page, startOwnFleet }) 
   await expect(page.locator('.ant-page-header-heading')).toContainText('sto01.nyc');
 });
 
+test('gives a kept identifier back with the old role', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet({ prepare: addManyMachines });
+  await openPage(page, address);
+  await openMachine(page, 'machine-01');
+  const form = page.getByRole('dialog', { name: 'Change role or location' });
+  const question = page.getByRole('dialog', { name: 'Change machine-01?' });
+  const chooseRole = async (role: RegExp) => {
+    await page.getByRole('button', { name: 'Change role or location' }).click();
+    await form.getByRole('radio', { name: role }).check();
+    await expect(form.getByTestId('identifier')).toBeVisible();
+  };
+  const save = async () => {
+    await form.getByRole('button', { name: 'Review changes' }).click();
+    await question.getByRole('button', { name: 'Save' }).click();
+    await expect(form).toBeHidden();
+  };
+
+  await chooseRole(/Storage and backups/);
+  await form.getByRole('radio', { name: 'Keep app01.nyc' }).check();
+  await save();
+  await chooseRole(/Applications/);
+  await expect(form.getByTestId('identifier')).toHaveText('app01.nyc');
+  await save();
+  await expect(page.locator('.ant-page-header-heading')).toContainText('app01.nyc');
+});
+
 test('keeps the addresses in order', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({ prepare: addManyMachines });
   await openPage(page, address);

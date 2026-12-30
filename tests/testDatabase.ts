@@ -7,6 +7,8 @@ import { migrateDatabase } from '../src/server/database/migrate';
 import { location, machine, role } from '../src/server/database/schema';
 
 export const migrationsDirectory = 'drizzle';
+/** Six locations, two of them with the same code, because the full list takes half a second for each test. */
+export const exampleSeedDirectory = 'tests/seed';
 
 export function createTemporaryDirectory(): string {
   const directory = mkdtempSync(join(tmpdir(), 'fleet-unit-'));

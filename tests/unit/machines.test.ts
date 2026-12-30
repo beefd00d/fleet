@@ -1,16 +1,16 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { addSampleCatalog } from '../../scripts/sampleCatalog';
 import type { Database } from '../../src/server/database/connection';
 import { event, identifierHistory, location, machine, machineAddress, role } from '../../src/server/database/schema';
-import { previewNextIdentifier } from '../../src/server/locations/namingStandIn';
 import { addMachine, cancelOrder } from '../../src/server/machines/addMachine';
 import { addAddress, makeAddressPrimary, removeAddress } from '../../src/server/machines/addresses';
 import { assignMachine, updateMachine } from '../../src/server/machines/changeMachine';
 import { readDetails } from '../../src/server/machines/readMachine';
+import { previewIdentifier } from '../../src/server/naming/identifiers';
+import { seedDatabase } from '../../src/server/seed/seedDatabase';
 import { saveReservedNames } from '../../src/server/setup/reservedNames';
 import type { NewMachine } from '../../src/shared';
-import { createDatabase } from '../testDatabase';
+import { createDatabase, exampleSeedDirectory } from '../testDatabase';
 
 const actor = 'owner@example.dev';
 const origin = { actor, detectedLocation: null };
@@ -44,7 +44,7 @@ const seen = (id: string) => ({ machineId: id, seenUpdatedAt: read(id).updatedAt
 
 beforeEach(async () => {
   database = await createDatabase();
-  addSampleCatalog(database);
+  seedDatabase(database, exampleSeedDirectory);
 });
 
 describe('addMachine', () => {
@@ -92,6 +92,52 @@ describe('addMachine', () => {
     });
   });
 
+  it('gives a machine its kept identifier back with its old role', () => {
+    const id = add();
+    const place = placeId('New York');
+    const change = { locationId: place, newIdentifier: null };
+    expect(assignMachine(database, { ...seen(id), ...change, primaryRoleId: roleId('sto') }, actor).ok).toBe(true);
+    const { name, identifier } = read(id);
+    const { identifier: suggested } = previewIdentifier(database, {
+      roles: [roleId('app')],
+      locationId: place,
+      name: name ?? '',
+    });
+    expect(suggested).toBe(identifier);
+    const back = { ...seen(id), primaryRoleId: roleId('app'), locationId: place, newIdentifier: suggested };
+    expect(assignMachine(database, back, actor)).toEqual({ ok: true });
+    expect(read(id).identifier).toBe(identifier);
+    expect(database.select().from(identifierHistory).all()).toEqual([]);
+  });
+
+  it('suggests another number when a different machine holds the one it kept', () => {
+    const place = placeId('New York');
+    const move = (id: string, code: string, newIdentifier: string | null) =>
+      assignMachine(database, { ...seen(id), primaryRoleId: roleId(code), locationId: place, newIdentifier }, actor);
+    const first = add();
+    expect(move(first, 'prx', null)).toEqual({ ok: true });
+    const other = { name: 'harbor', address: '203.0.113.11', primaryRoleId: roleId('sto'), identifier: 'sto01.nyc' };
+    const added = addMachine(database, order(other), origin);
+    expect(move(added.ok ? added.machineId : '', 'app', null)).toEqual({ ok: true });
+    const { identifier } = previewIdentifier(database, {
+      roles: [roleId('app')],
+      locationId: place,
+      name: read(first).name ?? '',
+    });
+    expect(identifier).toBe('app02.nyc');
+    expect(move(first, 'app', identifier)).toEqual({ ok: true });
+  });
+
+  it('frees the code in an identifier that an order kept after a move', () => {
+    const id = add({ address: null });
+    const change = { ...seen(id), primaryRoleId: roleId('app'), locationId: placeId('London'), newIdentifier: null };
+    expect(assignMachine(database, change, actor)).toEqual({ ok: true });
+    const isInUse = (city: string) => database.select().from(location).where(eq(location.city, city)).get()?.inUse;
+    expect([isInUse('New York'), isInUse('London')]).toEqual([true, true]);
+    expect(cancelOrder(database, id, actor)).toEqual({ ok: true });
+    expect([isInUse('New York'), isInUse('London')]).toEqual([false, false]);
+  });
+
   it('refuses the number of a machine that kept its identifier', () => {
     const id = add();
     const place = placeId('New York');
@@ -99,8 +145,8 @@ describe('addMachine', () => {
     expect(assignMachine(database, wanted, actor)).toEqual({ ok: true });
     const next = { name: 'harbor', address: null, primaryRoleId: roleId('sto') };
     expect(addMachine(database, order({ ...next, identifier: 'sto01.nyc' }), origin)).toMatchObject({ ok: false });
-    const suggested = previewNextIdentifier(database, roleId('sto'), place);
-    expect(suggested).toBe('sto02.nyc');
+    const suggested = previewIdentifier(database, { roles: [roleId('sto')], locationId: place, name: 'harbor' });
+    expect(suggested.identifier).toBe('sto02.nyc');
     expect(addMachine(database, order({ ...next, identifier: 'sto02.nyc' }), origin)).toMatchObject({ ok: true });
   });
 

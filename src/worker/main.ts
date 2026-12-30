@@ -6,6 +6,7 @@ import { claimJob, failInterruptedJobs } from '../server/jobs/claimJob';
 import { describeError, writeLog } from '../server/log';
 import { databaseFileIn, parseWorkerSettings } from '../server/settings';
 import { jobHandlers } from './jobHandlers';
+import { fetchMissingLocationDatabase } from './locationDatabase';
 import { runJob } from './runJob';
 
 const pollMilliseconds = 1000;
@@ -41,6 +42,9 @@ async function work() {
     }
     const interrupted = failInterruptedJobs(database);
     writeLog('info', 'The worker is ready', { interruptedJobs: interrupted, jobTypes: Object.keys(jobHandlers) });
+
+    // Beside the jobs, because it can take minutes. It ends by itself when the worker stops.
+    void fetchMissingLocationDatabase(settings, stopping.signal);
 
     while (!isStopping()) {
       const job = claimJob(database, Object.keys(jobHandlers));

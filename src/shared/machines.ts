@@ -118,6 +118,17 @@ export const registerCentralMachineSchema = z.strictObject({
 });
 export type CentralMachine = z.infer<typeof registerCentralMachineSchema>;
 
+const digitsInSequence = 2;
+
+interface IdentifierParts {
+  roleCode: string;
+  sequence: number;
+  locationCode: string;
+}
+
+export const buildIdentifier = ({ roleCode, sequence, locationCode }: IdentifierParts) =>
+  `${roleCode}${String(sequence).padStart(digitsInSequence, '0')}.${locationCode}`;
+
 /** The parts of an identifier such as `app01.nyc`. */
 export function splitIdentifier(identifier: string) {
   return {

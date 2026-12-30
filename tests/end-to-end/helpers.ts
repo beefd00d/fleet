@@ -2,10 +2,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test as base, type Page } from '@playwright/test';
-import { addSampleCatalog } from '../../scripts/sampleCatalog';
 import { openDatabase, type Database } from '../../src/server/database/connection';
 import { migrateDatabase } from '../../src/server/database/migrate';
+import { seedDatabase } from '../../src/server/seed/seedDatabase';
 import { backupDirectoryIn, databaseFileIn } from '../../src/server/settings';
+import { writeExampleLookups } from '../locationDatabase';
 import { ownerLogin, startFleet, type RunningFleet } from '../startFleet';
 
 export const isPhone = (projectName: string) => projectName.startsWith('phone');
@@ -45,7 +46,7 @@ export async function expectCardsToHoldTheirContent(page: Page) {
 interface Fixtures {
   /** Fails the test when the browser complains, such as about a page that differs from what the server sent. */
   noProblems: undefined;
-  /** Starts a Fleet of its own for this test, with nothing in it except the roles and places. */
+  /** Starts a Fleet of its own for this test, with only the first roles and locations. */
   startOwnFleet: (options?: { prepare?: (database: Database) => void; installer?: boolean }) => Promise<RunningFleet>;
 }
 
@@ -75,7 +76,8 @@ export const test = base.extend<Fixtures>({
         migrationsDirectory: 'drizzle',
         backupDirectory: backupDirectoryIn(dataDirectory),
       });
-      addSampleCatalog(database);
+      seedDatabase(database, 'data');
+      writeExampleLookups(dataDirectory);
       prepare?.(database);
       database.$client.close();
       const fleet = await startFleet({

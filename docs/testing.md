@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.12.1 |
+| Version | 0.13.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:59 CST |
+| Last modified | 2026-12-29 20:02 CST |
 
 ## The web app
 
@@ -24,7 +24,7 @@
   when the server failed to render. Look for an element, or turn scripts off as the browser test does.
 - `pnpm dev` loads packages differently from the build and can break alone. It has its own test.
 - Browser tests import `test` from `tests/end-to-end/helpers.ts`. It fails a test when the browser logs an error.
-  `startOwnFleet` gives a test an empty Fleet of its own, with roles and a few places, and with `installer: true` also
+  `startOwnFleet` gives a test an empty Fleet of its own, with the first roles and locations, and with `installer: true` also
   what the installer passes on.
 - Open pages there with `openPage`. It waits for the scripts of the page. A click before that is lost.
 - `ERR_NETWORK_CHANGED` in a browser test means that a network interface of this computer changed, such as when Docker
@@ -33,7 +33,7 @@
   them after a change of layout.
 - `FLEET_TEST_PORT=4273 pnpm test:e2e` uses another port than 4173, for two checkouts at the same time.
 - The browser tests build with `NODE_ENV=production`. With `test`, Ant Design gives every element the same id.
-- The suggested location in the browser tests comes from the stand-in for lookups. See "Screens" in `docs/architecture.md`.
+- The suggested location in the browser tests comes from `writeExampleLookups`. See "Location lookups in tests".
 - Tests use a database in a temporary folder with the real migrations: `tests/testDatabase.ts`.
 
 ### Tests of the machine screens
@@ -61,9 +61,10 @@ and phone, each light and dark. A test takes `{ project }` as its second argumen
 
 | File | Used by |
 |---|---|
-| `scripts/sampleCatalog.ts` | Roles and places, for everything below |
+| `data/` | The real first roles and locations, for everything below |
+| `tests/seed/` | Six locations instead of 116,000, for unit tests that need roles and places: `seedDatabase(database, exampleSeedDirectory)` |
 | `scripts/sampleData.ts` | Three machines, for `pnpm dev` and for browser tests that open `/` without an address. Added only to a database without machines: delete `.data/` to get a changed sample |
-| `tests/end-to-end/manyMachines.ts` | Fifty machines, for tests with `startOwnFleet({ prepare: addManyMachines })`. `prepare` gets the migrated `Database` with the sample catalog in it, so a test can also insert its own rows |
+| `tests/end-to-end/manyMachines.ts` | Fifty machines, for tests with `startOwnFleet({ prepare: addManyMachines })`. `prepare` gets the migrated `Database` with the first roles and locations in it, so a test can also insert its own rows |
 
 The four projects share the server with the three machines, so a test that changes something starts its own Fleet.
 
@@ -109,6 +110,12 @@ python3 -m unittest discover bootstrap/roles/audit/tests
 Needs only Python. `samples/` holds output recorded on each supported system, with example addresses. When a system is
 added or its output changes, record it again with the commands that `fleet-audit` runs, and replace every real address.
 Example addresses count as `reserved`, never `public`, so scopes are tested separately.
+
+## Location lookups in tests
+
+`tests/locationDatabase.ts` builds a small file in the format of DB-IP, from records in `tests/recorded/`, so that example
+addresses have a place. The real file is never downloaded in a test. After a change to the matching, also try it by hand
+with the real file: the made-up one has only the names that the test expects.
 
 ## Real servers
 

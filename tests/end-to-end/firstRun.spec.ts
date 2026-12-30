@@ -1,3 +1,4 @@
+import { reservedLabel } from '../../src/server/database/schema';
 import {
   expect,
   expectCardsToHoldTheirContent,
@@ -94,9 +95,23 @@ test('parts can be skipped and done later', async ({ page, startOwnFleet }) => {
   await openPage(page, `${address}/setup`);
   const central = page.getByTestId('central_machine');
   await central.getByLabel('Name', { exact: true }).fill('atlas');
-  await page.getByRole('combobox', { name: 'Where is it?' }).fill('Exampledam');
-  await page.getByTitle('Exampledam, NL (exa)').last().click();
-  await expect(central.getByTestId('identifier')).toHaveText('mgt01.exa');
+  await page.getByRole('combobox', { name: 'Where is it?' }).fill('Utrecht');
+  await page.getByTitle('Utrecht, UT, NL (utc)').last().click();
+  await expect(central.getByTestId('identifier')).toHaveText('mgt01.utc');
   await central.getByRole('button', { name: 'Register' }).click();
-  await expect(central.getByText('Registered as atlas (mgt01.exa)')).toBeVisible();
+  await expect(central.getByText('Registered as atlas (mgt01.utc)')).toBeVisible();
+});
+
+test('the machine that Fleet runs on takes the name that was reserved for it', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet({
+    prepare: (database) => database.insert(reservedLabel).values({ name: 'marble', identifier: 'mgt07.nyc' }).run(),
+  });
+  await openPage(page, `${address}/setup`);
+  const central = page.getByTestId('central_machine');
+  await central.getByLabel('Name', { exact: true }).fill('marble');
+  await page.getByRole('combobox', { name: 'Where is it?' }).fill('New Y');
+  await page.getByTitle('New York, NY, US (nyc)').last().click();
+  await expect(central.getByTestId('identifier')).toHaveText('mgt07.nyc');
+  await central.getByRole('button', { name: 'Register' }).click();
+  await expect(central.getByText('Registered as marble (mgt07.nyc)')).toBeVisible();
 });
