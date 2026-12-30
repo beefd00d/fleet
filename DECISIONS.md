@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.38.0 |
+| Version | 0.39.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 06:02 CST |
+| Last modified | 2026-12-30 06:23 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -168,3 +168,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 156 | The firewall step of a node is skipped with a note at home, in a cluster, when somebody else set up the firewall, or when a guest's own firewall would start working with it. The setup stops when the Tailscale key expires within 90 days or Tailscale does not start at boot | Each would cut off the node or its guests later |
 | 157 | The read-only API token of a node is named `fleet@pve!fleet-<node>` | Nodes of a cluster would replace each other's otherwise |
 | 158 | Guests of a node get a table of their own instead of rows of `machine` | They have no name from Fleet, no identifier, no provider and no costs |
+| 159 | Each build has a random id, sent with every answer. A page that sees another id reloads once, but never while text is typed, a change runs or a form is half done; then it shows a notice with a button | A page left open across an update asked for files and functions that no longer exist |
+| 160 | A change whose answer was lost is never sent again; the owner is told to look whether it was done | Sending it twice could do it twice |
+| 161 | Failures in the browser are not reported to the server | One more entrance for little gain |
+| 162 | The 5-second limit for the dashboard with 50 machines is measured on a warm server, as the fastest of three loads | The first load of a new process measured the start of the test server, not the page |
