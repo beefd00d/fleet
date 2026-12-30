@@ -250,7 +250,7 @@ from the central machine:
 | `sudo fleet-restore-ssh`, then `tailscale down` as soon as `fleet-rollback status` says `armed` | The job fails after the undo and says when it ran. 5822 answers on the public address |
 | `docker kill` of the worker while the undo is armed | The job is interrupted, and its output says what the machine will do. Open again by itself. **Run again** waits for the undo and then closes it |
 | `echo b > /proc/sysrq-trigger` while the role works | The job fails. The machine opens again after its start |
-| **Turn off** the first login, then log in as that user on 5822 and through Tailscale SSH | 5822 refuses. Tailscale SSH opens a session, in which sudo refuses. The admin user gets in |
+| **Turn off** the first login, then log in as that user on 5822 and through Tailscale SSH | Both refuse a shell. SFTP through Tailscale SSH still works. The admin user gets in |
 | The same with sudo of the admin user broken | The job fails and the user stays on |
 
 ### dokploy_panel, dokploy_remote and fleet_app

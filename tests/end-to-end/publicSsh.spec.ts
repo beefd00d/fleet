@@ -65,7 +65,7 @@ test('turns off the first login after a question', async ({ page, startOwnFleet 
   await openPage(page, address);
   await page.getByRole('link', { name: 'copper', exact: true }).locator('visible=true').click();
   const user = page.getByRole('region', { name: 'The user ubuntu' });
-  await expect(user).toContainText('sudo usermod --lock --expiredate 1 ubuntu');
+  await expect(user).toContainText('sudo usermod --lock --expiredate 1 --shell /usr/sbin/nologin ubuntu');
   await expectCardsToHoldTheirContent(page);
   await user.getByRole('button', { name: 'Turn off ubuntu' }).click();
   await page.getByRole('tooltip').getByRole('button', { name: 'Turn off ubuntu' }).click();

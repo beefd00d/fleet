@@ -3,6 +3,7 @@ import { sshAccess } from '../../server/database/schema';
 import { recordEvent } from '../../server/events/events';
 import { jobParametersSchema } from '../../server/jobs/jobParameters';
 import { findFirstLoginProblem } from '../../server/ssh/publicSsh';
+import { turnOnCommand } from '../../shared';
 import { StepFailure, succeeded, type JobContext, type Step } from '../jobContext';
 import { openWayIn, proveAdminLogin, readFromMachine, type WayIn } from '../setUpMachine/login';
 
@@ -17,10 +18,17 @@ user=$1
 unit=fleet-login-undo-$user
 units=/etc/systemd/system
 script=/var/lib/fleet/login-undo/$user
-is_off() { expiry=$(getent shadow "$user" | cut -d: -f8); [ -n "$expiry" ] && [ "$expiry" -le "$(($(date +%s) / 86400))" ]; }
+is_off() {
+  expiry=$(getent shadow "$user" | cut -d: -f8)
+  shell=$(getent passwd "$user" | cut -d: -f7)
+  [ -n "$expiry" ] && [ "$expiry" -le "$(($(date +%s) / 86400))" ] && [ "$shell" = /usr/sbin/nologin ]
+}
 `;
 
-/** With a past date the SSH server refuses the user, also with a key, and so does sudo. Tailscale SSH does not look at it. The password is locked too, as `install.sh` advises. */
+/**
+ * With a past date the SSH server refuses the user, also with a key, and so does sudo. Tailscale SSH looks only at the
+ * shell. The password is locked too. The same as `turnOffCommand`.
+ */
 const turnOff = `
 set -eu${undoOf}
 if ! getent passwd "$user" > /dev/null; then echo result=missing; exit 0; fi
@@ -34,7 +42,7 @@ case "$(getent shadow "$user" | cut -d: -f2)" in '!'*) unlock= ;; esac
 mkdir -p "$(dirname "$script")"
 cat > "$script" << END
 set -e
-usermod $unlock --expiredate '$expiry' $user
+usermod $unlock --expiredate '$expiry' --shell '$shell' $user
 systemctl disable $unit.timer
 rm -f $units/$unit.timer $units/$unit.service $script
 END
@@ -45,7 +53,7 @@ systemctl enable --quiet "$unit.timer"
 systemctl restart "$unit.timer"
 systemctl is-active --quiet "$unit.timer"
 sync
-usermod --lock --expiredate 1 "$user"
+usermod --lock --expiredate 1 --shell /usr/sbin/nologin "$user"
 echo result=armed
 `;
 
@@ -128,6 +136,6 @@ async function keepTurnedOff(
     throw new StepFailure(`Fleet could not see whether ${username} stays turned off. Run this job again. ${problems}`);
   }
   context.log(
-    `${username} stays turned off: SSH and sudo refuse it. Tailscale SSH still follows your Tailscale policy. To turn it on again: sudo usermod --unlock --expiredate '' ${username}`,
+    `${username} stays turned off: SSH, sudo and the shell refuse it. SFTP and port forwarding through Tailscale SSH still follow your Tailscale policy. To turn it on again: ${turnOnCommand(username)}`,
   );
 }

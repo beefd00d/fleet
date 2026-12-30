@@ -4,7 +4,7 @@ import { Button, Popconfirm } from 'antd';
 import { useState } from 'react';
 import { publicSshQuery, turnOffFirstLogin } from '../../functions/publicSsh';
 import type { MachinePage } from '../../server/machines/readMachine';
-import type { PublicSsh as PublicSshState } from '../../shared';
+import { turnOffCommand, turnOnCommand, type PublicSsh as PublicSshState } from '../../shared';
 import { CopyableText } from '../common/CopyableText';
 import { useChange } from '../common/useChange';
 import { ClosePublicSsh } from './ClosePublicSsh';
@@ -85,11 +85,15 @@ function FirstLogin({ machineId, username, adminUser }: FirstLoginProperties) {
         you have logged in as {adminUser} yourself, turn it off here, or with this command on the machine:
       </p>
       <p className="mb-2">
-        <CopyableText text={`sudo usermod --lock --expiredate 1 ${username}`} />
+        <CopyableText text={turnOffCommand(username)} />
+      </p>
+      <p className="mb-2 text-text-secondary">
+        SFTP and port forwarding through Tailscale SSH stay possible for people whom your Tailscale policy lets log in
+        as {username}. Only deleting the user ends that. To turn it on again: <code>{turnOnCommand(username)}</code>
       </p>
       <Popconfirm
         title={`Turn off ${username}?`}
-        description={`Fleet first proves that it can log in as ${adminUser}. The files of ${username} stay, but its scheduled commands stop. Tailscale SSH still follows your Tailscale policy.`}
+        description={`Fleet first proves that it can log in as ${adminUser}. The files of ${username} stay, but its scheduled commands stop.`}
         okText={`Turn off ${username}`}
         cancelText="Keep it"
         onConfirm={() => void turnOff()}

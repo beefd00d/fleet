@@ -262,6 +262,12 @@ export interface MachineAccess {
   }[];
 }
 
+/** The commands for a user that is not needed any more, as `install.sh` shows them. */
+export const turnOffCommand = (username: string) =>
+  `sudo usermod --lock --expiredate 1 --shell /usr/sbin/nologin ${username}`;
+export const turnOnCommand = (username: string) =>
+  `sudo usermod --unlock --expiredate '' --shell /bin/bash ${username}`;
+
 /** Whether SSH answers the internet, and who can still log in. For the page of a machine. */
 export interface PublicSsh {
   state: 'open' | 'closed' | 'unknown';

@@ -288,9 +288,14 @@ Afterwards:
 ## Turning off the first login
 
 If a setup started with a user such as `ubuntu`, that user can still log in. First log in as your own user once. Then press
-**Turn off ubuntu** on the page of the machine, or run `sudo usermod --lock --expiredate 1 ubuntu` on it. Tailscale SSH does not look
-at this: your Tailscale policy decides whether it still opens a session as that user, without sudo. To turn the user on again:
-`sudo usermod --unlock --expiredate '' ubuntu`.
+**Turn off ubuntu** on the page of the machine, or run this on it:
+
+```
+sudo usermod --lock --expiredate 1 --shell /usr/sbin/nologin ubuntu
+```
+
+To turn it on again: `sudo usermod --unlock --expiredate '' --shell /bin/bash ubuntu`. SFTP and port forwarding through
+Tailscale SSH stay possible for people whom your Tailscale policy lets log in as that user. To end that, delete the user.
 
 ## Locked out
 
