@@ -10,6 +10,16 @@ INSERT INTO `role` (`id`, `created_at`, `updated_at`, `name`, `code`, `color`, `
 		AND NOT EXISTS (SELECT 1 FROM `role` WHERE `code` = 'nas' OR `name` = 'TrueNAS');--> statement-breakpoint
 UPDATE `machine` SET `primary_role_id` = (SELECT `id` FROM `role` WHERE `code` = 'pve') WHERE `kind` = 'proxmox_node' AND `primary_role_id` IS NULL;--> statement-breakpoint
 UPDATE `machine` SET `primary_role_id` = (SELECT `id` FROM `role` WHERE `code` = 'nas') WHERE `kind` = 'truenas' AND `primary_role_id` IS NULL;--> statement-breakpoint
+-- The others are ordinary servers for Fleet from now on, so their page says what they were.
+INSERT INTO `event` (`id`, `created_at`, `updated_at`, `machine_id`, `type`, `message`, `actor`)
+	SELECT lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-a' || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6))),
+		cast(unixepoch('subsec') * 1000 as integer), cast(unixepoch('subsec') * 1000 as integer), `machine`.`id`, 'machine_changed',
+		CASE `machine`.`kind`
+			WHEN 'truenas' THEN 'The kind was TrueNAS and is Dedicated server now. If TrueNAS runs on it, change its main role to TrueNAS, because Fleet treats it as an ordinary server until then'
+			ELSE 'The kind was Proxmox node and is Dedicated server now. If Proxmox runs on it, change its main role to Proxmox node, because Fleet treats it as an ordinary server until then'
+		END, 'fleet'
+	FROM `machine` INNER JOIN `role` ON `role`.`id` = `machine`.`primary_role_id`
+	WHERE (`machine`.`kind` = 'proxmox_node' AND `role`.`code` <> 'pve') OR (`machine`.`kind` = 'truenas' AND `role`.`code` <> 'nas');--> statement-breakpoint
 UPDATE `machine` SET `kind` = 'dedicated' WHERE `kind` IN ('proxmox_node', 'truenas');--> statement-breakpoint
 PRAGMA foreign_keys=OFF;--> statement-breakpoint
 CREATE TABLE `__new_machine` (

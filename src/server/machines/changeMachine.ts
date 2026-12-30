@@ -157,7 +157,7 @@ export function assignMachine(database: Database, input: MachineAssignment, acto
       if (newRole.id !== oldRole.id && !isHostRole(newRole.code) && hasChildren(transaction, machineId)) {
         return {
           ok: false,
-          problem: 'There are machines inside this one, so it stays a Proxmox node or TrueNAS system',
+          problem: 'There are machines inside this one, so its main role can only be Proxmox node or TrueNAS',
         };
       }
       const problem =

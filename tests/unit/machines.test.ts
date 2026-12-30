@@ -404,7 +404,7 @@ describe('a Proxmox node or TrueNAS system', () => {
     );
   const save = (id: string, changes: MachineUpdate['changes']) =>
     updateMachine(database, { ...seen(id), changes }, actor);
-  const childrenProblem = 'There are machines inside this one, so it stays a Proxmox node or TrueNAS system';
+  const childrenProblem = 'There are machines inside this one, so its main role can only be Proxmox node or TrueNAS';
 
   it('is a machine of any kind with the main role pve or nas', () => {
     expect(read(add(node()))).toMatchObject({ kind: 'dedicated', identifier: 'pve01.nyc' });

@@ -1,0 +1,133 @@
+import { and, eq } from 'drizzle-orm';
+import { fleetSshPort, isProxmoxNode, isTrueNas, type PublicSsh } from '../../shared';
+import type { Database, Reader } from '../database/connection';
+import { machine, machineAddress, role } from '../database/schema';
+import { formatMoment } from '../formatMoment';
+import { isJobRunning } from '../jobs/runningJobs';
+import { readCentralDetection } from '../setup/centralFacts';
+import { findWayIn, kindsToSetUp, listAccess, rootUser, type Access } from './access';
+import { readLockdownState } from './lockdownState';
+
+interface Settings {
+  FLEET_ADMIN_USER?: string | undefined;
+}
+
+/**
+ * The login over the tailnet that stays when public SSH is closed: as the admin user, on Fleet's port, with its key. Whatever
+ * became of it the last time, because closing SSH proves it anew.
+ */
+export function findTailnetAccess(
+  database: Reader,
+  machineId: string,
+  adminUser: string | undefined,
+): Access | undefined {
+  // A machine that joined again has a new address, and the login on the old one is still in the list.
+  const currentHosts = database
+    .select({ host: machineAddress.address })
+    .from(machineAddress)
+    .where(
+      and(
+        eq(machineAddress.machineId, machineId),
+        eq(machineAddress.scope, 'tailnet'),
+        eq(machineAddress.status, 'active'),
+      ),
+    )
+    .all()
+    .map(({ host }) => host);
+  const ways = listAccess(database, machineId).filter(
+    ({ host, port, username, method }) =>
+      username === adminUser && port === fleetSshPort && method === 'fleet_key' && currentHosts.includes(host),
+  );
+  return ways.find(({ status }) => status === 'working') ?? ways[0];
+}
+
+/** Why Fleet cannot close public SSH on a machine, or null. */
+export function findLockdownProblem(database: Reader, machineId: string, settings: Settings): string | null {
+  const found = database
+    .select({ target: machine, mainRoleCode: role.code })
+    .from(machine)
+    .leftJoin(role, eq(machine.primaryRoleId, role.id))
+    .where(eq(machine.id, machineId))
+    .get();
+  if (!found) return 'This machine no longer exists';
+  const { target, mainRoleCode } = found;
+  if (target.isCentral) {
+    return 'Fleet runs on this machine, and would cut itself off in the middle. Your workstation closes it instead';
+  }
+  if (isProxmoxNode(mainRoleCode)) {
+    return 'The nodes of a Proxmox cluster need SSH between each other, so Fleet does not close it';
+  }
+  if (isTrueNas(mainRoleCode)) return 'Fleet only watches a TrueNAS system, and does not manage SSH on it';
+  if (!kindsToSetUp.includes(target.kind)) return 'Fleet does not manage SSH on this kind of machine';
+  if (target.lifecycle !== 'active') return 'Set the machine up first';
+  if (!findTailnetAccess(database, machineId, settings.FLEET_ADMIN_USER)) {
+    return (
+      'Fleet has never logged in to this machine over Tailscale, so public SSH is the only way in. Run its setup again ' +
+      'from Jobs once Tailscale is connected to Fleet'
+    );
+  }
+  return null;
+}
+
+/** The users that setups started with. Root is not among them: the setup closes it, and its password is a way in at the console. */
+export const listFirstLogins = (database: Reader, machineId: string, adminUser: string | undefined): string[] => [
+  ...new Set(
+    listAccess(database, machineId)
+      .map(({ username }) => username)
+      .filter((username) => username !== rootUser && username !== adminUser),
+  ),
+];
+
+/** Why a user cannot be turned off, or null. The worker proves its own login once more before it changes anything. */
+export function findFirstLoginProblem(
+  database: Reader,
+  { machineId, username }: { machineId: string; username: string },
+  { FLEET_ADMIN_USER: adminUser }: Settings,
+): string | null {
+  const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
+  if (!target) return 'This machine no longer exists';
+  if (target.isCentral)
+    return 'Fleet runs on this machine and does not change it. Use the command that install.sh showed';
+  if (target.lifecycle !== 'active') return 'Set the machine up first';
+  if (!adminUser || username === adminUser || username === rootUser) {
+    return `${username} is not turned off, because you and Fleet need it to get in`;
+  }
+  if (!listFirstLogins(database, machineId, adminUser).includes(username)) {
+    return `${username} is turned off already, or no setup has used it`;
+  }
+  const wayIn = findWayIn(database, machineId, adminUser);
+  if (wayIn?.username !== adminUser || wayIn.port !== fleetSshPort || wayIn.status !== 'working') {
+    return `Fleet cannot log in as ${adminUser} at the moment, so ${username} could be the only way in`;
+  }
+  return null;
+}
+
+export function readPublicSsh(
+  database: Database,
+  machineId: string,
+  settings: Settings & { FLEET_AUDIT_DIRECTORY?: string | undefined },
+): PublicSsh | null {
+  const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
+  if (!target) return null;
+  const { isCentral, name } = target;
+  const isActive = target.lifecycle === 'active';
+  const adminUser = settings.FLEET_ADMIN_USER;
+  // The saved answer about this machine can be a day old, and the file an hour.
+  const central = isCentral ? readCentralDetection(settings.FLEET_AUDIT_DIRECTORY) : null;
+  const lockdown = central?.detection.lockdown
+    ? { ...central.detection.lockdown, seenAt: central.seenAt }
+    : readLockdownState(database, machineId);
+  if (!isActive && !lockdown) return null;
+  return {
+    state: lockdown === null ? 'unknown' : lockdown.isLockedDown ? 'closed' : 'open',
+    closedSince: lockdown?.isLockedDown && lockdown.since ? formatMoment(new Date(lockdown.since)) : null,
+    checkedAt: lockdown ? formatMoment(lockdown.seenAt) : null,
+    problem:
+      isCentral && isJobRunning(database)
+        ? 'A job is running, and the restart would cut it off. Wait until it has ended'
+        : findLockdownProblem(database, machineId, settings),
+    command: isCentral && name ? `./bootstrap/install.sh --lockdown ${name}` : null,
+    adminUser: adminUser ?? null,
+    firstLogins: isActive && !isCentral ? listFirstLogins(database, machineId, adminUser) : [],
+  };
+}

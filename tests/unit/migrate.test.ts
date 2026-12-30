@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { openDatabase } from '../../src/server/database/connection';
 import { countPendingMigrations, migrateDatabase } from '../../src/server/database/migrate';
-import { machine, machineTag, role, setting, tag } from '../../src/server/database/schema';
+import { event, machine, machineTag, role, setting, tag } from '../../src/server/database/schema';
 import { removeTriggers } from '../../src/server/database/triggers';
 import { firstRoles } from '../../src/server/seed/roles';
 import { updateMachine } from '../../src/server/machines/changeMachine';
@@ -237,6 +237,16 @@ describe('the migration that makes Proxmox and TrueNAS roles and no kinds', () =
       { name: 'harbor', kind: 'vps', identifier: 'app02.nyc', code: 'app' },
       { name: 'marble', kind: 'vm', identifier: null, code: 'app' },
       { name: 'storm', kind: 'dedicated', identifier: 'app03.nyc', code: 'app' },
+    ]);
+    const messages = database
+      .select({ name: machine.name, message: event.message })
+      .from(event)
+      .innerJoin(machine, eq(event.machineId, machine.id))
+      .orderBy(machine.name)
+      .all();
+    expect(messages).toEqual([
+      { name: 'copper', message: expect.stringContaining('change its main role to Proxmox node') as string },
+      { name: 'storm', message: expect.stringContaining('change its main role to TrueNAS') as string },
     ]);
     const wanted = firstRoles.find(({ code }) => code === 'nas');
     expect(database.select().from(role).where(eq(role.code, 'nas')).get()).toMatchObject({ ...wanted });

@@ -73,8 +73,11 @@ describe('readSetupPlan', () => {
   it('says where to enter the client of Tailscale, and uses the one of the installer', () => {
     expect(readStep('tailscale')?.skipped).toContain('Settings > Integrations');
     expect(readStep('verify_tailnet')?.skipped).toContain('Tailscale is not set up');
+    expect(readStep('lockdown')?.skipped).toContain('the only way in');
     settings = { ...settings, FLEET_TAILSCALE_CLIENT_ID: 'client', FLEET_TAILSCALE_CLIENT_SECRET: 'secret' };
     expect(readStep('tailscale')?.skipped).toBeNull();
     expect(readStep('verify_tailnet')?.skipped).toBeNull();
+    expect(readStep('lockdown')?.skipped).toBeNull();
+    expect(readSetupPlan(database, machineId, settings)?.permanent.join()).toContain('public SSH is closed');
   });
 });

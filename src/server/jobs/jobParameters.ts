@@ -11,6 +11,10 @@ export const jobParametersSchema = z.object({
   fingerprint: fingerprintSchema.optional(),
   /** What reading a fingerprint found, when the machine had another host key before. */
   changedHostKey: z.string().optional(),
+  /** The owner allowed a restart when public SSH is closed. */
+  mayRestart: z.boolean().optional(),
+  /** The user to turn off. */
+  firstLogin: z.string().optional(),
   /** Of the last failure. */
   failureReason: failureReasonSchema.optional(),
 });

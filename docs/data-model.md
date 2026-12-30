@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.15.0 |
+| Version | 0.16.0 |
 | Created | 2026-12-29 05:55 CST |
 | Last modified | 2026-12-30 05:20 CST |
 
@@ -68,7 +68,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `ssh_access` | How Fleet logs in | `machine`, and the one it goes through |
 | `sftp_endpoint` | Storage reached over SFTP, at most one per machine | `machine` |
 | `integration_link` | A machine's id in another system | `machine` |
-| `snapshot` | Latest answer of an integration, overwritten | `machine` |
+| `snapshot` | Latest answer of an integration, overwritten. `lockdown` is what the machine says about its public SSH | `machine` |
 | `discovered_item` | Things an integration found that are not in Fleet | |
 | `traffic_period`, `traffic_counter` | Traffic per billing period, and the last counter read | `machine` |
 | `guide_progress` | Steps of a guide that are done or overridden | `machine` |
@@ -147,12 +147,14 @@ lists both as kinds, which made the owner answer the same question twice (`DECIS
   decide it. The triggers use `hostRoleCodes` from the same place. The codes `pve` and `nas` must therefore not be changed.
 - Both are the whole system of a machine, so `updateMachine` refuses them as additional roles. A machine that had one before this rule
   keeps it until its additional roles are changed.
-- To make a machine a Proxmox node, or to stop it being one, its main role is changed, which changes its identifier.
+- To make a machine a Proxmox node, or to stop it being one, its main role is changed. Its identifier follows unless the owner
+  keeps the old one, so a node can still be called `app01.nyc`.
 - "What is it?" offers `kindsToAdd`: VPS, dedicated server, SFTP storage and network device. `other` is valid and shown, and not offered.
 - **`vm` and `lxc` are never entered by hand.** No screen offers them or puts a machine inside another. `listMachines` leaves out every
   machine with a parent, and so do the counts and filters of the dashboard. It is on the page of its parent.
 - The migration `0002_kind_is_hardware` turned the old kinds into `dedicated` and added the role `nas`. A machine with one of these kinds
-  and another main role kept that role and its identifier. It can have machines inside although its role says otherwise, so the
+  and another main role kept that role and its identifier, so for Fleet it is an ordinary server that can be set up. An event on its
+  page says what it was and which main role to choose. It can have machines inside although its role says otherwise, so the
   triggers only refuse a change away from such a role.
 
 ## Names and identifiers

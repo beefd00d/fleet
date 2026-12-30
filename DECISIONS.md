@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.35.0 |
+| Version | 0.36.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 04:55 CST |
+| Last modified | 2026-12-30 05:12 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -156,3 +156,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 144 | A name on the list of reserved names can be given to the existing machine that has it, after an explicit confirmation, which releases the reservation. Spec, section 5; the app refused it before | The list is for names the owner already uses |
 | 145 | Fleet may use Tailscale SSH for the first login to a machine that was joined by hand with one command, as the guide says. Owner, 2026-12-30. It needs a firewall exception on the central machine for Fleet's worker only, and an SSH rule in the Tailscale policy that the owner adds | Joining by hand needed three commands otherwise |
 | 146 | `v0.1.0` was published from `master` on 2026-12-30. ShellCheck is pinned as an image in the workflow | The runner's older version failed on findings the current one does not report |
+| 147 | The app never locks down the machine it runs on; that stays with `install.sh` | A fault there would cut off the app that has to undo it |
+| 148 | During lockdown from the app, the setup restarts a machine only if it was not active before | A restart of a machine in use is the owner's choice |
+| 149 | The first-login user is turned off only by a button and a job that never offer root, and the page says "closed" only from what the machine itself reports | Fleet must not claim a state it did not see |
+| 150 | The review of a lockdown opens in place on the machine's page, not in a drawer | Same reason as inline editing |
