@@ -590,10 +590,12 @@ def undo(state, report, reason):
         except Exception as error:
             report.finish("failed", f"{reason} Putting back Fleet {version} failed too: {error}")
             raise
-        data = (
-            f"The database from before was damaged, so it was not put back. Its copy is {switching['damaged']}. Look at the data."
-            if switching.get("damaged") else "It has its data from before."
-        )
+        if switching.get("chosenByOwner"):
+            data = f"The database is the one from {switching['backup']}."
+        elif switching.get("damaged"):
+            data = f"The database from before was damaged, so it was not put back. Its copy is {switching['damaged']}. Look at the data."
+        else:
+            data = "It has its data from before."
         report.finish("undone", f"{reason} Fleet {version} runs again. {data}")
     return received
 
@@ -604,7 +606,10 @@ def finish_interrupted_switch(state):
     if switching:
         reason = "The change was cut off before it was checked."
         if switching["backup"] and not os.path.lexists(f"{BACKUP_FOLDER}/{switching['backup']}"):
-            raise FleetError(f"A change was cut off, and its backup {switching['backup']} is gone. Fleet was left as it is")
+            raise FleetError(
+                f"A change was cut off, and its backup {switching['backup']} is gone. Fleet was left as it is. "
+                "Choose another backup with: sudo fleet restore <file>"
+            )
         with uninterruptible() as received:
             remove_leftover_commands()
             # The files can be half those of the new version, which Docker refuses to work with.
@@ -772,7 +777,16 @@ def restore(name):
     if not os.path.lexists(f"{BACKUP_FOLDER}/{name}"):
         raise FleetError(f"There is no {name} in {BACKUP_FOLDER}")
     state = read_state()
-    finish_interrupted_switch(state)
+    try:
+        finish_interrupted_switch(state)
+    except FleetError as error:
+        if not state["switching"]:
+            raise
+        # The backup of that change is missing or damaged. Without this, no command could ever repair Fleet again.
+        log(f"The change that was cut off cannot be undone with its own backup: {error}")
+        state["switching"].update(backup=name, chosenByOwner=True)
+        finish_interrupted_switch(state)
+        return
     if not state["current"]:
         raise FleetError(NOT_INSTALLED)
     version = state["current"]["version"]

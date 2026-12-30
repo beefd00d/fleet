@@ -284,6 +284,31 @@ class Interrupted(unittest.TestCase):
             fleet.finish_interrupted_switch(self.state)
         self.assertEqual(self.calls, [])
 
+    def restore_after_a_cut_off_change(self):
+        chosen = "manual-2026-12-28T10-00-00.000Z.sqlite"
+        with open(f"{fleet.BACKUP_FOLDER}/{chosen}", "w", encoding="ascii"):
+            pass
+        fleet.write_state(self.state)
+        fleet.restore(chosen)
+        self.assertEqual(self.calls[-2:], [("restore", chosen), ("watch",)])
+        self.assertIsNone(fleet.read_state()["switching"])
+        self.assertEqual(self.report()["result"], "undone")
+        self.assertIn(f"The database is the one from {chosen}", self.report()["message"])
+
+    def test_the_owner_can_choose_another_backup_when_the_one_of_the_change_is_gone(self):
+        self.state["switching"]["backup"] = "before-update-y.sqlite"
+        self.restore_after_a_cut_off_change()
+
+    def test_the_owner_can_choose_another_backup_when_the_one_of_the_change_is_damaged(self):
+        def database(*arguments):
+            self.calls.append(arguments)
+            if arguments == ("restore", "before-update-x.sqlite"):
+                raise fleet.FleetError("The backup is damaged")
+            return "before-undo-2026-12-29T10-00-00.000Z.sqlite"
+
+        with mock.patch.object(fleet, "run_database_command", database):
+            self.restore_after_a_cut_off_change()
+
     def test_says_when_the_present_data_could_not_be_kept(self):
         self.fails = {"backup", "copy-damaged"}
         fleet.finish_interrupted_switch(self.state)
