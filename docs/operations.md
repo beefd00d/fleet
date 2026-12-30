@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.25.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 16:22 CST |
+| Last modified | 2026-12-30 16:41 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 

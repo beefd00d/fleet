@@ -12,10 +12,10 @@ import { listAccess, markUnreachable, type Access } from '../../server/ssh/acces
 import {
   explainOpenings,
   findOpenings,
-  forgetLockdownState,
   hiddenRuleAdvice,
   listPublicAddresses,
   saveLockdownState,
+  saveUnfinishedCheck,
   type Found,
   type NewLockdownState,
   type PublicTcpPort,
@@ -77,13 +77,13 @@ export const lockDownMachine: Step = async (context) => {
   const access = findTailnetAccess(database, machineId, settings.FLEET_ADMIN_USER);
   if (problem || !access) throw new StepFailure(problem ?? noTailnetLogin);
   const { mayRestart = false, homeNetwork = null } = jobParametersSchema.parse(job.parameters);
-  forgetLockdownState(database, machineId);
+  saveUnfinishedCheck(database, machineId, stoppedCheck);
   if (readTarget(context).hosting === 'home') {
     context.log('Looking at the machine for its home network, because it can have moved since the last time');
     const wayIn = { access, files: writeSshFiles(context, access), sudoPassword: null };
     const { areAddressesRead } = await detectMachine(context, wayIn);
     // The machine has just said that it is locked down, and the check has not begun yet.
-    forgetLockdownState(database, machineId);
+    saveUnfinishedCheck(database, machineId, stoppedCheck);
     if (!areAddressesRead) {
       throw new StepFailure(
         'Fleet could not read the addresses of the machine, so it cannot tell its home network. Nothing was changed',
@@ -107,6 +107,9 @@ function readTarget({ database, job }: JobContext) {
   return target;
 }
 
+/** While a job works, and after one that was cancelled or cut off. */
+const stoppedCheck = 'If no job is at work, its page says why.';
+
 /**
  * Closes SSH to the internet in the order that keeps a way in: two logins over the tailnet, the undo armed on the
  * machine, the change, another login, and only then the confirmation. Whatever fails or stops before that, nothing is
@@ -120,7 +123,7 @@ async function closePublicSsh(
   const { database, log } = context;
   const { machineId, host } = access;
   // Until the machine has answered to all of this, Fleet does not know, also when it was closed before.
-  forgetLockdownState(database, machineId);
+  saveUnfinishedCheck(database, machineId, stoppedCheck);
   const wayIn: WayIn = { access, files: writeSshFiles(context, access), sudoPassword: null };
   const before = await waitForEarlierUndo(context, wayIn);
   log('Two separate new logins over Tailscale have to work before anything is changed');
@@ -129,7 +132,7 @@ async function closePublicSsh(
   const answersBefore = await askPorts(context, listPublicPorts(context));
   explainPlan(context, mayRestart);
   // With a full disk this fails, and nothing was changed yet. To wait for space here would make the proofs above old.
-  forgetLockdownState(database, machineId);
+  saveUnfinishedCheck(database, machineId, stoppedCheck);
 
   let lockdown: LockdownMark;
   let seenAddresses: string[] = [];
@@ -253,6 +256,7 @@ async function followUndo(
     );
   const state = first && !first.isArmed ? first : await waitUntilSettled(context, wayIn);
   if (!state || state.isArmed) {
+    await saveFinding(context, (transaction) => saveUnfinishedCheck(transaction, machineId, failure));
     const isIncomplete = state?.hasUndoFailed && state.lastUndoAt !== before.lastUndoAt;
     return {
       confirmed: null,
@@ -285,7 +289,7 @@ async function followUndo(
     );
     await saveFinding(context, (transaction) => {
       if (seen) saveLockdownState(transaction, machineId, { ...seen, failure });
-      else forgetLockdownState(transaction, machineId);
+      else saveUnfinishedCheck(transaction, machineId, failure);
     });
     if (problem) return { confirmed: null, sentence: openedInstead ? `${openedInstead}. ${problem}` : problem };
     if (lockdown.since === before.lockdown.since) {
@@ -305,7 +309,7 @@ async function followUndo(
       return { confirmed: null, sentence: 'The machine is as it was before' };
     }
     // Such as after `fleet-rollback confirm` by hand, which keeps the change without the mark.
-    await saveFinding(context, (transaction) => forgetLockdownState(transaction, machineId));
+    await saveFinding(context, (transaction) => saveUnfinishedCheck(transaction, machineId, failure));
     return {
       confirmed: null,
       sentence:
@@ -368,7 +372,7 @@ async function expectNoOpening(context: JobContext, wayIn: WayIn): Promise<Found
   const result = applyDetection(database, { machineId, audit });
   if (!result.ok) throw new StepFailure(result.problem);
   // That was the machine alone. The look from outside is still missing.
-  forgetLockdownState(database, machineId);
+  saveUnfinishedCheck(database, machineId, stoppedCheck);
   if (!result.areAddressesRead) {
     throw new StepFailure('The machine does not say which addresses it has, so Fleet cannot look at all of them');
   }

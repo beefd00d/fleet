@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.46.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 16:22 CST |
+| Last modified | 2026-12-30 16:41 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -639,7 +639,7 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
 - **A holder that goes on after all** and confirms or extends before it is ended: the next look of the timer takes the opening away again.
 - **`arm`, `extend`, `confirm`, `keep` and `prepare`** wait 20 seconds for the lock, then fail, name the holder and have done nothing. `run`, `open` and
   `fleet-restore-ssh` get past it as the timer does.
-- **Every call of another program has a time limit** of 30 seconds, and `sync` one of 20. The tool never waits for a `sync` of everything, which also waits
+- **Every call of systemctl, ufw, iptables, sshd and pvesh has a time limit** of 30 seconds, and `sync` one of 20. Copying files, also below `/etc/pve`, has none: SSH is open before that, and the next run of the timer ends one that hangs. The tool never waits for a `sync` of everything, which also waits
   for a server that the change has just cut off. It syncs the file systems of `/var/lib/fleet`, `/etc` and, on a Proxmox node, `/var/lib/pve-cluster`.
 - **When such a `sync` does not end in time,** nothing is armed for the first time and nothing is confirmed, because a power failure could lose what is not on the disk.
   An undo opens SSH and is tried again. When only the removal of the saved state cannot be synced, the state stays: a power failure can then bring the undo back, and it has
@@ -1011,8 +1011,8 @@ How to read some of them:
   not start with the machine. The audit puts UFW's own chains and these files together as `ufw-init` does, and names the file with each rule that is not loaded yet. It loads nothing. It does not read what `before.init` and
   `after.init` would do. On a Proxmox node there is nothing to compare: its firewall reads its files every 10 seconds.
 - **`ssh.listening` knows an SSH server by its program, by the unit that systemd starts, or by its greeting.** Every other TCP port that the firewall lets others reach is asked for up to 7 seconds, all at once, so a proxy
-  such as `sslh` or `systemd-socket-proxyd` on port 443 counts too. Not seen: a server that greets only some clients or only after a knock, one that answers over UDP, and a port of a container that Docker forwards past `INPUT`.
-- `ssh.at_next_start` has the units that systemd starts with the machine and that run an SSH server, with their ports: services and sockets, found by the program they start and not by name. The ports of `sshd` come
+  such as `sslh` or `systemd-socket-proxyd` on port 443 counts too. Not seen: a server that greets only some clients or only after a knock, one that answers over UDP, a port of a container that Docker forwards past `INPUT`, and a socket that is bound to one network card (`BindToDevice=`), which only the look from outside finds.
+- `ssh.at_next_start` has the units that systemd starts with the machine and that run an SSH server, with their ports: services and sockets, found by the program they start, also through a shell, and not by name. Not seen: a script below `/etc/init.d` without a unit of its own, and a program that starts the server itself. The ports of `sshd` come
   from `sshd -T` with the options of the unit, so also from settings that the running server has not loaded.
 - `firewall.ssh_openings` lists every loaded rule, of either family, that can let TCP in to a port of SSH from an interface that is not the tailnet's: `family`, `rule`, `source`
   and `ports`. It follows the jumps from `INPUT`, so it sees `before.rules`, `before6.rules` and rules added by hand. A rule with a condition that the program does not know counts as

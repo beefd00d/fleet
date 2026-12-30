@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.34.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 16:22 CST |
+| Last modified | 2026-12-30 16:41 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -190,7 +190,7 @@ second, private IPv4 address on the public interface, and other customers may sh
   proves nothing about others. The owner's workstation does it.
 - Anyone with root can remove the mark that keeps it closed. That is not a new risk, because root can also change UFW.
 - **A check is true for the moment in which it was made.** Root on the machine can open SSH again a minute later, in ways that no check reads, such as a script at the start. Fleet then notices it:
-  - over IPv4 within a day: once a day it asks 22, 5822 and every TCP port that UFW's rules let everybody reach at the last check, without a login. On other ports than those two, only an SSH server's greeting counts;
+  - over IPv4 within a day: once a day it asks 22, 5822 and every TCP port that UFW's rules let everybody reach at the last check (at most 500, those of single rules first), without a login. On other ports than those two, only an SSH server's greeting counts;
   - over IPv6 not before the next "Check it now", because the worker has no IPv6;
   - on a port that was opened after the last check, also not before the next one.
 - **What no check sees:** an SSH server that greets only some clients or only after a knock, one that is reached over UDP, and one in a container.

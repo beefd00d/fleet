@@ -4,7 +4,16 @@ import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { event, job, jobStep, machine, machineAddress, role, sshAccess } from '../../src/server/database/schema';
+import {
+  event,
+  job,
+  jobStep,
+  machine,
+  machineAddress,
+  role,
+  sshAccess,
+  snapshot,
+} from '../../src/server/database/schema';
 import { cancelJob, runJobAgain, startLockdown, turnOffFirstLogin } from '../../src/server/jobs/changeJobs';
 import { claimJob, endInterruptedJobs, interruptedNote } from '../../src/server/jobs/claimJob';
 import { readJob } from '../../src/server/jobs/readJobs';
@@ -470,6 +479,7 @@ describe('closing public SSH', () => {
           openings: [],
           portsAtStart: [5822],
           publicPorts: [],
+          hasUnread: false,
           since: readLockdownState(database, machineId)?.since ?? null,
         },
         new Date(),
@@ -689,6 +699,43 @@ describe('closing public SSH', () => {
     expect(publicSsh()).toMatchObject({ state: 'open', openPorts: [2322] });
   });
 
+  it('is not closed when the machine could not say what a restart opens, or which ports UFW lets in', async () => {
+    await lockDown();
+    const sections = sshSections();
+    const unreadable = { status: 'unknown', reason: 'timeout' };
+    const failures = [
+      { ...sections, ssh: { ...sections.ssh, at_next_start: unreadable } },
+      { ...sections, firewall: { ...sections.firewall, ufw_rules: unreadable } },
+    ];
+    for (const one of failures) {
+      set('audit.json', JSON.stringify(auditOf(one)));
+      expect(stepOf(await lockDown()).state).toBe('failed');
+      expect(publicSsh()?.state).toBe('unknown');
+    }
+  });
+
+  it('stays unknown after a check that could not begin, whatever the machine says later', async () => {
+    await lockDown();
+    set('cut-tailnet');
+    expect(stepOf(await lockDown()).state).toBe('failed');
+    saveDetectedLockdown(
+      database,
+      { id: machineId, hosting: 'provider' },
+      {
+        isLockedDown: true,
+        since: '2026-12-30T08:09:00Z',
+        configuredPorts: [5822],
+        sshPorts: [5822],
+        openings: [],
+        portsAtStart: [5822],
+        publicPorts: [],
+        hasUnread: false,
+      },
+      new Date(),
+    );
+    expect(publicSsh()?.state).toBe('unknown');
+  });
+
   it('is not closed when a restart starts another SSH server', async () => {
     await lockDown();
     set('audit.json', JSON.stringify(auditOf(sshSections([5822], [], [2322, 5822]))));
@@ -805,7 +852,9 @@ describe('closing public SSH', () => {
   });
 
   it('changes nothing on the machine when the disk is full before', async () => {
-    vi.spyOn(database, 'delete').mockImplementation(() => {
+    const insert = database.insert.bind(database);
+    vi.spyOn(database, 'insert').mockImplementation((table) => {
+      if (table !== snapshot) return insert(table);
       throw Object.assign(new Error('database or disk is full'), { code: 'SQLITE_FULL' });
     });
     const id = await lockDown();

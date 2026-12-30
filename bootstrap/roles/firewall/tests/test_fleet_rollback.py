@@ -393,6 +393,43 @@ class Undo(unittest.TestCase):
             "code 1", "meanwhile: 22 5822", '"ssh":"open until the next restart"', "undone: 22 5822", '"armed":false', missing=["-j ACCEPT"],
         )
 
+    def test_opening_stays_between_two_tries_after_another_run_has_opened_beside(self):
+        self.expect(
+            "arm\nclose_ssh\ntouch /run/fake/broken-ufw\nfire\nshow_ssh failed\necho 'fleet-rollback run (process 1)' > /run/fleet-rollback.blocked\nask\nshow_ssh between\n"
+            "rm /run/fake/broken-ufw\nfire\nshow_ssh undone\nshow_armed\ncat /run/fake/iptables/*",
+            "failed: 22 5822", "between: 22 5822", "undone: 22 5822", '"armed":false', missing=["fleet-undo"],
+        )
+
+    def test_confirmation_during_an_opening_beside_leaves_nothing_open(self):
+        self.expect(
+            "arm\nclose_ssh\nprintf '#!/bin/bash\\nsleep 2\\n' > /usr/local/sbin/sync\n"
+            "mv /usr/local/sbin/ip6tables /usr/local/sbin/slow\nsed -i 's/${0##\\*\\/}/ip6tables/g' /usr/local/sbin/slow\n"
+            "printf '#!/bin/bash\\n[[ \" $* \" != *\" -I \"* ]] || sleep 2\\nexec /usr/local/sbin/slow \"$@\"\\n' > /usr/local/sbin/ip6tables\n"
+            "chmod 755 /usr/local/sbin/ip6tables\n$undo confirm lockdown &\nsleep 0.5\npass_time 1000\nask\nwait\nshow_armed\ncat /run/fake/iptables/*\necho end",
+            "Confirmed", '"armed":false', "end", missing=["fleet-undo"],
+        )
+
+    def test_files_that_worked_survive_an_undo_that_was_cut_off(self):
+        self.expect(
+            "echo broken >> /etc/ssh/sshd_config.d/00-fleet.conf\narm\nprintf 'Port 5822\\n#good\\n' > /etc/ssh/sshd_config.d/00-fleet.conf\n"
+            "mkdir -p /etc/fleet-rollback/replaced\nmv /etc/ssh/sshd_config.d /etc/fleet-rollback/replaced/%etc%ssh%sshd_config.d\n"
+            "fire\nfire\nshow_armed\ncat /etc/ssh/sshd_config.d/00-fleet.conf",
+            '"armed":false', "#good",
+        )
+
+    def test_settings_from_before_the_smallest_ones_are_kept(self):
+        self.expect(
+            "echo 'my own settings' >> /etc/ssh/sshd_config\narm\nsystemctl stop ssh.service\nsed -i '2i [ \"$1\" != -t ] || exit 255' /usr/local/sbin/sshd\n"
+            "fire\nfire\ncat /var/lib/fleet/rollback/sshd_config.refused",
+            "my own settings",
+        )
+
+    def test_state_with_another_port_of_ssh_is_restored(self):
+        self.expect(
+            "printf 'Port 2222\\n' > /etc/ssh/sshd_config.d/00-fleet.conf\nbecome_proxmox > /dev/null 2>&1\n$undo arm 5\nclose_proxmox\nfire\necho code $?\nshow_armed\ncat /etc/pve/firewall/cluster.fw",
+            "code 0", '"armed":false', "enable: 1", "22/tcp",
+        )
+
     # --- A rule of somebody else that refuses SSH
 
     DAMAGED = "echo x >> /var/lib/fleet/rollback/saved/files/etc/ssh/sshd_config\n"

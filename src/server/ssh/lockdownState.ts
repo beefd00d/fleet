@@ -48,6 +48,8 @@ export interface SshEvidence {
   /** Where SSH will listen after a restart. An older `fleet-audit` does not say it, and then it is null. */
   portsAtStart: number[] | null;
   publicPorts: PublicTcpPort[];
+  /** The machine tried to say more and could not. An older `fleet-audit` that does not know a check is no reason. */
+  hasUnread: boolean;
 }
 export type Found = Pick<
   LockdownState,
@@ -66,11 +68,11 @@ const isPrivateSource = (source: string | null) =>
 
 /** What on the machine itself speaks against a closed SSH. Null when the machine did not say everything. */
 export function findOpenings(
-  { sshPorts, openings, portsAtStart, publicPorts }: SshEvidence,
+  { sshPorts, openings, portsAtStart, publicPorts, hasUnread }: SshEvidence,
   hosting: HostingKind,
   expectedPorts: readonly number[] = [fleetSshPort],
 ): Found | null {
-  if (!sshPorts || !openings) return null;
+  if (!sshPorts || !openings || hasUnread) return null;
   return {
     unexpectedPorts: sshPorts.filter((port) => !expectedPorts.includes(port)),
     openings: openings
@@ -154,6 +156,10 @@ export function readLockdownState(database: Reader, machineId: string): (Lockdow
 export const forgetLockdownState = (database: Pick<Database, 'delete'>, machineId: string) =>
   database.delete(snapshot).where(ofMachine(machineId)).run();
 
+/** Until a check gets to its end, nothing that the machine says about itself makes it closed again. */
+export const saveUnfinishedCheck = (database: Pick<Database, 'insert'>, machineId: string, failure: string) =>
+  saveLockdownState(database, machineId, { isLockedDown: true, since: null, failure });
+
 /**
  * Saves what the machine says about itself. That never makes it closed, because nobody has looked from outside: a state
  * that was proven before stays as it is with its date, as long as the machine says nothing else.
@@ -170,16 +176,17 @@ export function saveDetectedLockdown(
   }
   const saved = readLockdownState(database, id);
   const known = saved?.isLockedDown && saved.since === since ? saved : null;
+  const failure = saved?.failure ?? null;
   const found = findOpenings(evidence, hosting);
   if (!found) {
     // A port that has answered stays open until somebody looks from outside again.
-    if (!known?.openPorts.length) forgetLockdownState(database, id);
+    if (!known?.openPorts.length && !failure) forgetLockdownState(database, id);
     return;
   }
   const hasFound = explainOpenings(found) !== null;
   const hadFound = known && explainOpenings(known) !== null;
   if (known && !hasFound && !hadFound) return;
-  const { openPorts = [], failure = null } = known ?? {};
+  const { openPorts = [] } = known ?? {};
   // Whatever lets SSH in now can have come after the last look from outside.
   saveLockdownState(database, id, { isLockedDown, since, openPorts, failure, ...found }, seenAt);
 }

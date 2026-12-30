@@ -107,4 +107,10 @@ export async function readSshEvidence(context: JobContext, wayIn: WayIn): Promis
 }
 
 export const describeEvidence = (audit: unknown): SshEvidence =>
-  describeAudit(audit)?.ssh ?? { sshPorts: null, openings: null, portsAtStart: null, publicPorts: [] };
+  describeAudit(audit)?.ssh ?? {
+    sshPorts: null,
+    openings: null,
+    portsAtStart: null,
+    publicPorts: [],
+    hasUnread: false,
+  };

@@ -201,7 +201,7 @@ const checks = {
         to_port: text,
         from_address: text,
         interface_in: text.nullable(),
-        comment: text,
+        comment: cutText,
       }),
     ),
   }),
@@ -334,6 +334,9 @@ export function describeAudit(audit: unknown): Detection | null {
       ? [...new Set(serversAtStart.value.flatMap(({ ports }) => ports))].sort((first, second) => first - second)
       : null,
     publicPorts: listPublicPorts(firewallRules?.value.rules ?? []),
+    hasUnread:
+      serversAtStart?.isComplete === false ||
+      unread.some((check) => /^(ssh\.at_next_start|firewall\.ufw_rules):/.test(check)),
   };
 
   const node = read('proxmox.node')?.value;
@@ -482,12 +485,12 @@ const anyAddresses = ['0.0.0.0/0', '::/0', 'any'];
 const acceptingActions = ['allow', 'limit'];
 /** `comment` of the rules that the firewall role has made. */
 const fleetComment = 'fleet';
-/** Each is asked from outside, so a rule for a long range is cut off here. */
-const mostPublicPorts = 100;
+/** Each is asked from outside, so rules for long ranges are cut off here. */
+const mostPublicPorts = 500;
 
-/** The TCP ports that UFW's own rules let everybody reach. A rule for all ports is among the openings for SSH. */
+/** The TCP ports that UFW's own rules let everybody reach, those of the shortest ranges first. A rule for all ports is among the openings for SSH. */
 function listPublicPorts(rules: FirewallRule[]): PublicTcpPort[] {
-  const isFleetOf = new Map<number, boolean>();
+  const ranges: { first: number; last: number; isFleet: boolean }[] = [];
   for (const rule of rules) {
     const isPublic =
       acceptingActions.includes(rule.action) &&
@@ -498,9 +501,15 @@ function listPublicPorts(rules: FirewallRule[]): PublicTcpPort[] {
     if (!isPublic || !/^[\d,:]+$/.test(rule.to_port)) continue;
     for (const range of rule.to_port.split(',')) {
       const [first = 0, last = first] = range.split(':').map(Number);
-      for (let port = first; port <= last && isFleetOf.size < mostPublicPorts; port += 1) {
-        isFleetOf.set(port, isFleetOf.get(port) === true || rule.comment === fleetComment);
-      }
+      ranges.push({ first, last, isFleet: rule.comment === fleetComment });
+    }
+  }
+  const isFleetOf = new Map<number, boolean>();
+  for (const { first, last, isFleet } of ranges.sort(
+    (one, other) => one.last - one.first - (other.last - other.first),
+  )) {
+    for (let port = first; port <= last && isFleetOf.size < mostPublicPorts; port += 1) {
+      isFleetOf.set(port, isFleetOf.get(port) === true || isFleet);
     }
   }
   return [...isFleetOf].map(([port, isFleet]) => ({ port, isFleet })).sort((one, other) => one.port - other.port);

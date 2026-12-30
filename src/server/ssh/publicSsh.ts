@@ -193,7 +193,7 @@ function describeState(
   if (problem)
     return { state: 'unknown', openPorts, finding: `The machine is locked down, but that is not enough. ${problem}` };
   if (failure) {
-    const finding = `The machine remembers that it is locked down, but the last check failed, so Fleet does not know whether SSH is closed. ${failure}`;
+    const finding = `The last check did not get to its end, so Fleet does not know whether SSH is closed. ${failure}`;
     return { state: 'unknown', openPorts, finding };
   }
   const reasons: string[] = [];
