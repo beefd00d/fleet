@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.7 |
+| Version | 0.9.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 00:39 CST |
+| Last modified | 2026-12-30 00:54 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -20,7 +20,8 @@ On the central machine, with `sudo`:
 
 Every command ends with exit code 0, or 1 with `Error: ...` when it failed. `status` lists `Problem: ...` lines instead, and a
 command that you stop says "It was stopped by hand." Wrong arguments and a missing `sudo` give 2. `install`,
-`install-built` and `handle-request` also exist, for the role and the service only.
+`install-built` and `handle-request` also exist, for the role and the service. The only one you may need yourself is
+`fleet install` with `--backup`: see "Downgrading".
 
 `journalctl -u fleet-updater` has every update, also refused ones. `docker compose --project-directory /opt/fleet logs`
 has the app's log.
@@ -58,14 +59,55 @@ A release marked **Also changes this machine's setup** needs one more step, from
 git pull && ./bootstrap/install.sh root@<ip>
 ```
 
-**Without the button,** the same command works: it installs the release named in `bootstrap/VERSION` if that is newer. It
-never installs an older one.
+**Without the button,** the same command works: it installs the release named in `bootstrap/VERSION` if that is newer. From
+a clone with an older version it stops before it changes anything: see "Downgrading".
 
 ## Going back
 
 **Go back** on the same page returns to the version from before, for 7 days after an update. The database goes back too,
 so what was changed in Fleet since the update is lost. A backup of that is made first, as `before-go-back-<time>.sqlite`.
 There is one step back only, and none after `--build`.
+
+## Downgrading
+
+**Use Go back if you can.** It knows the right backup. This is for when it is not offered, or when the machine's setup must
+go back too.
+
+`install.sh` compares `bootstrap/VERSION` of its clone with two versions on the machine: the one that runs, and the one of the
+last setup. If the clone is older than either, it stops, names both versions, and the machine stays as it was. This also
+goes for `--lockdown`. A newer `fleet_version` in the settings counts as the clone's when it is compared with what runs. After **Go back**, the setup can be newer than what runs, so an old clone is stopped then too. To
+go on:
+
+```
+git checkout vX.Y.Z && ./bootstrap/install.sh --allow-downgrade root@<ip>
+```
+
+1. The roles, the settings and the `fleet` program of the older version replace the newer ones. Packages and Docker are not
+   downgraded, and what only the newer setup added stays.
+2. Fleet stops, a `before-go-back` backup is made, and the older release starts **with the present data**. It is watched for 2
+   minutes.
+3. If it does not work, the newer release and its data are put back, and the run ends with an error. The machine then has the
+   older setup and the newer Fleet. Do one of the two below, or run `install.sh` from the newer clone to repair that.
+
+**An older Fleet refuses a database whose tables a newer one has changed.** The error then says "made by a newer or
+different version of Fleet". It needs a backup that the older version made, such as `before-update` or `before-migration`
+from the day of the update. On the machine:
+
+```
+sudo ls /var/lib/fleet/app/data/backups
+sudo fleet install X.Y.Z --allow-downgrade --backup <file>
+```
+
+- **What was changed in Fleet since that backup is lost.** It is still in the new `before-go-back` backup, which only the newer
+  version can read.
+- **`fleet restore` does not replace this step.** It keeps the version, and the newer Fleet changes the tables of the old backup as
+  soon as it starts.
+- Backups are deleted after 14 days. For an older one, see "A copy from elsewhere".
+- There is no Go back after a downgrade. To return, use the button or `install.sh` from the newer clone.
+- With `--build`, the older source is built and installed in the same way, but `--backup` works only for a release.
+- If the newer release needs a setting that the older setup does not write, putting it back fails and Fleet stays stopped.
+  `install.sh` from the newer clone repairs that, with the data from before.
+- **A clone from before this check existed does not stop.** The check is in the clone, not on the machine.
 
 ## Backups
 
@@ -128,6 +170,7 @@ it from the folder, so keep the original.
 | After a power failure during the download, the same update fails with "docker pull failed: failed to prepare extraction snapshot", or is undone with "its log has no reason" | Docker kept half of the image and does not download it again. `sudo docker image prune --all --force`, then press the button again. It removes every image that no container uses, on the whole machine. Go back then downloads its images again, while Fleet is stopped. **Go back to a version made with `--build` no longer works after it**, because no registry has those images |
 | "its backup ... is gone", or "Putting back ... failed too: ... The backup ... is damaged" | The change that was cut off cannot be undone with its own backup, and every other command stops there. Choose another: `sudo fleet restore <file>`. It puts back the old version with that one. Until a backup works, Fleet can stay stopped, so choose again if that one is damaged too. What was in Fleet is saved first as `before-undo` |
 | The updater was killed during an update, such as when memory ran out | Nothing to do. It starts again after 30 seconds and undoes the update. If it was still downloading, nothing had changed: press the button again. When `install.sh` or `fleet restore` was killed instead, nothing starts by itself: `sudo systemctl restart fleet-updater` undoes what they began |
+| "this clone has Fleet ..., which is older than" | `git pull` in the clone. To install the older version on purpose: "Downgrading" |
 | "A job is running" from `install.sh` or `fleet restore` | Wait for the job. Stopping Fleet would cut it off. If the job hangs: `docker compose --project-directory /opt/fleet stop worker`, then try again |
 | `Settings are missing or wrong` in the log | Names the setting, never its value. See `.env.example` |
 | `migrations were skipped` | The new version has a migration dated before one that is applied. A mistake in the release |
