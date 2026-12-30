@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.34.0 |
+| Version | 0.34.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 17:33 CST |
+| Last modified | 2026-12-30 17:58 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -311,9 +311,18 @@ With its key, Fleet can become root on every machine that it set up. **Whoever h
 
 ### The first login
 
-- **The owner confirms the fingerprint first.** Fleet reads it without a login. A changed fingerprint stays marked, and
-  both are kept, until the owner sends a login with the new one, for a test or a setup. A new address or port of the
-  machine is compared with the key that Fleet knows already. The job keeps that
+- **The owner confirms the fingerprint first.** Fleet reads it without a login, and stops before any login when it is not the
+  one it is compared with (`findKnownFingerprint` in `src/server/ssh/access.ts`):
+  - A key with which a login to the machine has worked counts for **every** address and port of the machine, because they all lead to one
+    SSH server. Another key at a new address is an alarm too, which says where the known one is from. The login counts also when
+    the check of the machine after it fails. At an address without a proven key of its own, the last login that worked decides.
+  - A key that was only read counts for **that address and port** alone. It never raises an alarm for another address: a mistyped address can be
+    a stranger's server, and a false alarm there would teach the owner to click through a real one.
+  - Without either, it is a first contact, and the page says that no login has worked with it yet.
+  - The alarm stays, and both keys are kept, until a login with the new one has worked. The owner can send one after the alarm, for a
+    test or a setup. When it fails, reading again raises the alarm again. A known key with which no login ever worked is replaced
+    as soon as the owner sends a login.
+- **The confirmed fingerprint belongs to the job.** The job keeps that
   fingerprint and accepts no other one, also when it is read again later, for every address of the machine, and stops before it sends anything when another one answers.
 - **A password is never in the database, a log or the arguments of a program.** `web` locks it into a file in
   `/data/queued-logins`. The worker hands it to `sshpass` through a pipe, adds Fleet's key to the machine and then erases it.

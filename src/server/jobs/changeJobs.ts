@@ -28,7 +28,6 @@ import {
   countRefusedLogins,
   findAccess,
   findActiveAddress,
-  findHostKey,
   findSetupProblem,
   findSystemProblemOf,
   findWayIn,
@@ -120,8 +119,7 @@ export function startHostKeyReading(
       const { id: accessId } = saveAccess(transaction, way, {
         method: access?.method ?? 'fleet_key',
         status: access?.status ?? 'untested',
-        // Another user on the same SSH server gets the same key.
-        hostKey: access?.hostKey ?? findHostKey(transaction, way),
+        hostKey: access?.hostKey ?? null,
       });
       recordJobEvent(transaction, 'read_host_key', { machineId, actor });
       return { ok: true, jobId: queueJob(transaction, 'read_host_key', machineId, { accessId }) };
@@ -360,7 +358,9 @@ export function runJobAgain(
     if (loginProblem) return { ok: false, problem: loginProblem };
     recordJobEvent(transaction, type, { machineId, actor });
     if (target.status === 'succeeded') {
-      return { ok: true, jobId: queueJob(transaction, type, machineId, parameters.data) };
+      // The new job has not logged in yet.
+      const { hasLoggedIn: _, ...settingsOfJob } = parameters.data;
+      return { ok: true, jobId: queueJob(transaction, type, machineId, settingsOfJob) };
     }
     const isFirstLogin = Boolean(login) || startsWithLogin(transaction, target, adminUser);
     // Skipped ones too, because what was missing may be there now.

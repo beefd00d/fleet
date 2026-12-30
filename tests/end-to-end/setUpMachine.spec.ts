@@ -33,6 +33,8 @@ const draftName = 'machine-07';
 const draftAddress = '203.0.113.7';
 const password = 'pass word $`"\' example';
 const changedTitle = 'The fingerprint is not the one from before';
+const elsewhereTitle = 'This address answers with another fingerprint than this machine';
+const firstContact = /^This is a first contact/;
 
 // The page asks for the job once a second, and other work on this computer can slow the answer.
 const jobTime = { timeout: 15_000 };
@@ -295,7 +297,12 @@ test('warns about another fingerprint until it is accepted', async ({ page, star
   await page.getByLabel('Password', { exact: true }).fill(password);
   await readFingerprint(page, fleet);
   await expect(page.getByText(changedTitle)).toHaveCount(0);
-  await button(page, 'Back').click();
+  await expect(page.getByText(firstContact)).toBeVisible();
+  await button(page, 'Continue').click();
+  await testLogin(page, fleet);
+  // The page that waits for the job has a button with the same name.
+  await expect(steps(page)).toHaveCount(14, jobTime);
+  await button(page, 'Change the connection').click();
   await readFingerprint(page, fleet, otherHostKey);
   await expect(page.getByText(changedTitle)).toBeVisible();
   await expect(page.getByText('It was SHA256:')).toBeVisible();
@@ -309,18 +316,42 @@ test('warns about another fingerprint until it is accepted', async ({ page, star
   await button(page, 'Back').click();
   await page.getByLabel('SSH port').fill('2222');
   await readFingerprint(page, fleet, otherHostKey);
-  await expect(page.getByText(changedTitle)).toBeVisible();
+  await expect(page.getByText(elsewhereTitle)).toBeVisible();
+  await expect(page.getByText(`Fleet knows this machine from ${draftAddress}, port 22`)).toBeVisible();
+  await expectToFit(page);
   await openPage(page, page.url());
   await expect(page.getByLabel('SSH port')).toHaveValue('2222');
   await page.getByLabel('Password', { exact: true }).fill(password);
   await readFingerprint(page, fleet, otherHostKey);
-  await expect(page.getByText(changedTitle)).toBeVisible();
+  await expect(page.getByText(elsewhereTitle)).toBeVisible();
   await button(page, 'I know why it changed').click();
   await testLogin(page, fleet);
   await expect(steps(page)).toHaveCount(14, jobTime);
   await button(page, 'Change the connection').click();
   await readFingerprint(page, fleet, otherHostKey);
+  await expect(page.getByText('Fleet has logged in to this machine with this fingerprint before')).toBeVisible();
   await expect(page.getByText(changedTitle)).toHaveCount(0);
+  await expect(page.getByText(elsewhereTitle)).toHaveCount(0);
+});
+
+test('raises no alarm after a mistyped address was corrected', async ({ page, startOwnFleet }) => {
+  const fleet = await startOwnFleet({ installer: true, prepare });
+  await openSetup(page, fleet);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await readFingerprint(page, fleet, otherHostKey);
+  await button(page, 'Back').click();
+  await button(page, 'Use another address').click();
+  const dialog = page.getByRole('dialog', { name: 'Add an address' });
+  await dialog.getByLabel('IP address').fill('203.0.113.77');
+  await dialog.getByRole('button', { name: 'Add' }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await readFingerprint(page, fleet);
+  await expect(page.getByText('203.0.113.77 answers with this fingerprint')).toBeVisible();
+  await expect(page.getByText(firstContact)).toBeVisible();
+  await expect(page.getByText(changedTitle)).toHaveCount(0);
+  await expect(page.getByText(elsewhereTitle)).toHaveCount(0);
+  await expect(button(page, 'Continue')).toBeEnabled();
 });
 
 test('asks before a third login after two refused ones', async ({ page, startOwnFleet }) => {

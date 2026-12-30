@@ -1,5 +1,5 @@
-import { jobParametersSchema, saveJobParameters } from '../server/jobs/jobParameters';
-import { readAccess, saveAccess, setAccessStatus } from '../server/ssh/access';
+import { jobParametersSchema } from '../server/jobs/jobParameters';
+import { readAccess, saveReadHostKey } from '../server/ssh/access';
 import { fingerprintOf } from '../server/ssh/fingerprint';
 import { StepFailure, succeeded, type JobContext, type Step } from './jobContext';
 import { runCommand } from './runCommand';
@@ -22,7 +22,7 @@ export function readJobAccess({ database, job }: JobContext) {
 export const readHostKey: Step = async (context) => {
   const { database, job, log, signal } = context;
   const access = readJobAccess(context);
-  const { host, port, hostKey: before } = access;
+  const { host, port } = access;
   await waitForPort(context, access);
   const { output } = await runCommand('ssh-keyscan', ['-T', String(scanSeconds), '-p', String(port), host], {
     environment: commandEnvironment(context),
@@ -37,19 +37,9 @@ export const readHostKey: Step = async (context) => {
   const hostKey = keyTypes.map((type) => found.find((key) => key.startsWith(`${type} `))).find(Boolean);
   if (!hostKey) throw new StepFailure(`Port ${port} of ${host} answers, but not like an SSH server`);
   log(`The fingerprint is ${fingerprintOf(hostKey)}`);
-  if (before && before !== hostKey) {
-    log(`It was ${fingerprintOf(before)} before. Fleet does not log in until you accept the new one`);
-    // The row keeps the old key, so that the change is not forgotten.
-    database.transaction((transaction) => {
-      saveJobParameters(transaction, job.id, { changedHostKey: hostKey });
-      setAccessStatus(transaction, access.id, 'host_key_changed');
-    });
-    return succeeded;
-  }
-  saveAccess(database, access, {
-    method: access.method,
-    status: access.status,
-    hostKey,
-  });
+  const before = database.transaction((transaction) =>
+    saveReadHostKey(transaction, { jobId: job.id, access, hostKey }),
+  );
+  if (before) log(`The known one is ${before}. Fleet does not log in until you accept the new one`);
   return succeeded;
 };

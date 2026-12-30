@@ -10,6 +10,8 @@ export const jobParametersSchema = z.object({
   accessId: idSchema.optional(),
   /** The one that the owner confirmed for this job. Reading a fingerprint has none. */
   fingerprint: fingerprintSchema.optional(),
+  /** A login has worked in this job, and the machine showed `fingerprint`. Stays when the job fails or runs again. */
+  hasLoggedIn: z.boolean().optional(),
   /** What reading a fingerprint found, when the machine had another host key before. */
   changedHostKey: z.string().optional(),
   /** The owner allowed a restart when public SSH is closed. */

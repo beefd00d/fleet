@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, ne, or, sql } from 'drizzle-orm';
 import {
   defaultSshPort,
   findSetupExclusion,
@@ -8,13 +8,14 @@ import {
   setupJobTypes,
   type AddressFamily,
   type MachineAccess,
+  type PreviousFingerprint,
   type SshAccessStatus,
   type SshMethod,
 } from '../../shared';
-import type { Database, Reader } from '../database/connection';
-import { event, job, machine, machineAddress, role, sshAccess } from '../database/schema';
+import type { Database, Reader, Transaction } from '../database/connection';
+import { event, job, jobStep, machine, machineAddress, role, sshAccess } from '../database/schema';
 import { recordEvent } from '../events/events';
-import { jobParametersSchema } from '../jobs/jobParameters';
+import { jobParametersSchema, saveJobParameters } from '../jobs/jobParameters';
 import { describeAddress } from '../machines/addressScope';
 import { readMainRoleCode } from '../machines/mainRole';
 import type { SecretSettings } from '../secrets/queuedLogins';
@@ -117,7 +118,7 @@ export function readMachineAccess(
     canUseTailscaleSsh: canUseTailscaleSsh(database, machineId),
     newAddressId: findNewAddress(database, machineId),
     ways: listAccess(database, machineId).map((access) => {
-      const { host, port, username, hostKey, status } = access;
+      const { host, port, username, status } = access;
       const method = isTailscaleSsh(database, access) ? 'tailscale_ssh' : access.method;
       const shownKey = readShownHostKey(database, access);
       return {
@@ -126,7 +127,8 @@ export function readMachineAccess(
         username,
         method,
         fingerprint: shownKey && fingerprintOf(shownKey),
-        previousFingerprint: hostKey && hostKey !== shownKey ? fingerprintOf(hostKey) : null,
+        previous: status === 'host_key_changed' ? describePrevious(database, access, shownKey) : null,
+        hasWorked: shownKey !== null && hasLoggedInWith(database, machineId, shownKey),
         status,
       };
     }),
@@ -171,8 +173,13 @@ const findFleetAddress = (database: Reader, family: AddressFamily): string | nul
     )
     .get()?.address ?? null;
 
+function describePrevious(database: Reader, access: Access, shownKey: string | null): PreviousFingerprint | null {
+  const known = findKnownFingerprint(database, access);
+  return known && shownKey && known.fingerprint !== fingerprintOf(shownKey) ? known : null;
+}
+
 /**
- * The host key that the machine showed last. The row keeps the old one after a change, until the owner sends a login
+ * The host key that the machine showed last. After a change the row keeps what it had, until the owner sends a login
  * with the new one.
  */
 export function readShownHostKey(database: Reader, { id, machineId, status, hostKey }: Access): string | null {
@@ -203,11 +210,117 @@ export const findAccess = (database: Reader, { machineId, host, port, username }
     (access) => access.host === host && access.port === port && access.username === username,
   );
 
-/** Another address or port usually leads to the same SSH server, so a key that is known from there is compared too. */
-export const findHostKey = (database: Reader, { machineId, host, port }: Way): string | null => {
-  const known = listAccess(database, machineId).filter(({ hostKey }) => hostKey !== null);
-  return (known.find((access) => access.host === host && access.port === port) ?? known[0])?.hostKey ?? null;
-};
+/** The jobs of a machine that logged in, with the `fingerprint` that the machine had to show for it. */
+const isLoginThatWorked = (database: Reader, machineId: string) =>
+  and(
+    eq(job.machineId, machineId),
+    sql`json_extract(${job.parameters}, '$.fingerprint') is not null`,
+    or(
+      sql`json_extract(${job.parameters}, '$.hasLoggedIn')`,
+      // Jobs of older versions have only this. Each of them logged in during its first step.
+      inArray(
+        job.id,
+        database
+          .select({ id: jobStep.jobId })
+          .from(jobStep)
+          .where(and(eq(jobStep.order, 0), eq(jobStep.status, 'succeeded'))),
+      ),
+    ),
+  );
+
+/**
+ * Whether a login to this machine has worked with this host key. The jobs are asked too, because the status of a way
+ * no longer says so after a test, or once the way was closed or answered with another key.
+ */
+function hasLoggedInWith(database: Reader, machineId: string, hostKey: string): boolean {
+  if (listAccess(database, machineId).some((access) => access.hostKey === hostKey && isUsable(access))) return true;
+  const isThisKey = eq(sql`json_extract(${job.parameters}, '$.fingerprint')`, fingerprintOf(hostKey));
+  const login = database
+    .select({ id: job.id })
+    .from(job)
+    .where(and(isLoginThatWorked(database, machineId), isThisKey))
+    .limit(1)
+    .get();
+  return login !== undefined;
+}
+
+function findLastLogin(database: Reader, machineId: string) {
+  const last = database
+    .select({ parameters: job.parameters })
+    .from(job)
+    .where(isLoginThatWorked(database, machineId))
+    .orderBy(desc(job.createdAt))
+    .limit(1)
+    .get();
+  const { fingerprint, accessId } = jobParametersSchema.safeParse(last?.parameters).data ?? {};
+  // A new setup removes the other ways, but not what is known from them.
+  return fingerprint ? { fingerprint, access: accessId ? readAccess(database, accessId) : undefined } : undefined;
+}
+
+/** False for a key that an older version of Fleet copied from another address before any login. */
+const wasReadThere = (database: Reader, { id, machineId, hostKey }: KnownAccess): boolean =>
+  database
+    .select({ parameters: job.parameters })
+    .from(job)
+    .where(
+      and(
+        eq(job.machineId, machineId),
+        eq(job.type, 'read_host_key'),
+        eq(job.status, 'succeeded'),
+        eq(sql`json_extract(${job.parameters}, '$.accessId')`, id),
+      ),
+    )
+    .all()
+    .some(({ parameters }) => {
+      const { changedHostKey } = jobParametersSchema.safeParse(parameters).data ?? {};
+      return changedHostKey === undefined || changedHostKey === hostKey;
+    });
+
+type KnownAccess = Access & { hostKey: string };
+
+/**
+ * What an answer at this address and port is compared with. All addresses of a machine lead to the same SSH server, so a
+ * key with which a login has worked counts for each of them. A key that was only read says nothing about another
+ * address, because it can belong to a stranger whose address was typed by mistake.
+ */
+function findKnownFingerprint(database: Reader, way: Way): PreviousFingerprint | undefined {
+  const isHere = ({ host, port }: Pick<Way, 'host' | 'port'>) => host === way.host && port === way.port;
+  const known = listAccess(database, way.machineId).filter((access): access is KnownAccess => access.hostKey !== null);
+  const here = known
+    .filter(isHere)
+    .sort((first, second) => Number(second.username === way.username) - Number(first.username === way.username));
+  const describe = (fingerprint: string, access: Access | undefined): PreviousFingerprint => {
+    if (!access) return { fingerprint, elsewhere: 'forgotten' };
+    return { fingerprint, elsewhere: isHere(access) ? null : { host: access.host, port: access.port } };
+  };
+
+  const provenHere = here.find(({ hostKey }) => hasLoggedInWith(database, way.machineId, hostKey));
+  if (provenHere) return describe(fingerprintOf(provenHere.hostKey), provenHere);
+  const lastLogin = findLastLogin(database, way.machineId);
+  if (lastLogin) return describe(lastLogin.fingerprint, lastLogin.access);
+  const other = known.find(isUsable) ?? here.find((access) => wasReadThere(database, access));
+  return other && describe(fingerprintOf(other.hostKey), other);
+}
+
+/**
+ * Saves the host key that a machine showed when it was asked without a login. One that is not the known one is only
+ * noted in the job, so that the change is not forgotten. Returns the fingerprint of the known one then, else null.
+ */
+export function saveReadHostKey(
+  transaction: Transaction,
+  { jobId, access, hostKey }: { jobId: string; access: Access; hostKey: string },
+): string | null {
+  const known = findKnownFingerprint(transaction, access);
+  const hasChanged = known !== undefined && known.fingerprint !== fingerprintOf(hostKey);
+  // A reading that runs again starts with what the one before it found.
+  saveJobParameters(transaction, jobId, { changedHostKey: hasChanged ? hostKey : undefined });
+  if (hasChanged) {
+    setAccessStatus(transaction, access.id, 'host_key_changed');
+    return known.fingerprint;
+  }
+  saveAccess(transaction, access, { method: access.method, status: access.status, hostKey });
+  return null;
+}
 
 const canUseTailscaleSsh = (database: Reader, machineId: string) =>
   !isProxmoxNode(readMainRoleCode(database, machineId));

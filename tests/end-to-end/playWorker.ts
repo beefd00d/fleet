@@ -1,9 +1,9 @@
 import { openDatabase, type Database } from '../../src/server/database/connection';
 import { fleetKey } from '../../src/server/database/schema';
 import { claimJob, type Job } from '../../src/server/jobs/claimJob';
-import { jobParametersSchema, saveJobParameters } from '../../src/server/jobs/jobParameters';
+import { jobParametersSchema } from '../../src/server/jobs/jobParameters';
 import { databaseFileIn, parseWorkerSettings } from '../../src/server/settings';
-import { readAccess, recordRefusedLogin, saveAccess, setAccessStatus } from '../../src/server/ssh/access';
+import { readAccess, recordRefusedLogin, saveReadHostKey } from '../../src/server/ssh/access';
 import { jobStepKeys } from '../../src/shared';
 import { StepFailure, succeeded, type Step } from '../../src/worker/jobContext';
 import { runJob } from '../../src/worker/runJob';
@@ -46,17 +46,12 @@ export const done: Step = () => Promise.resolve(succeeded);
 export const exampleHostKey = 'ssh-ed25519 AAAAexample';
 export const otherHostKey = 'ssh-ed25519 AAAAanother';
 
-/** The machine answers with this host key. What is saved is the same as in `src/worker/readHostKey.ts`. */
+/** The machine answers with this host key. */
 export const showHostKey =
   (hostKey = exampleHostKey): Step =>
   ({ database, job }) => {
     const access = findAccess(database, job);
-    if (access.hostKey && access.hostKey !== hostKey) {
-      database.transaction((transaction) => saveJobParameters(transaction, job.id, { changedHostKey: hostKey }));
-      setAccessStatus(database, access.id, 'host_key_changed');
-    } else {
-      saveAccess(database, access, { method: access.method, status: access.status, hostKey });
-    }
+    database.transaction((transaction) => saveReadHostKey(transaction, { jobId: job.id, access, hostKey }));
     return Promise.resolve(succeeded);
   };
 

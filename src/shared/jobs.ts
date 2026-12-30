@@ -288,6 +288,12 @@ export interface JobLog {
   cursor: string;
 }
 
+export interface PreviousFingerprint {
+  fingerprint: string;
+  /** Where it is known from, when that is not the address and port that now answer. Forgotten after a new setup. */
+  elsewhere: { host: string; port: number } | 'forgotten' | null;
+}
+
 /** What the form for the first connection starts from. */
 export interface MachineAccess {
   /** Why this machine cannot be set up, or null. */
@@ -308,8 +314,10 @@ export interface MachineAccess {
     method: Login['method'];
     /** What the machine showed when it was read last. `startSetup` must get this one back. */
     fingerprint: string | null;
-    /** The one from before, while the status is `host_key_changed` and the owner has not accepted the new one. */
-    previousFingerprint: string | null;
+    /** The one that Fleet knows, while the machine shows another with which no login has worked since. */
+    previous: PreviousFingerprint | null;
+    /** Whether a login to this machine has worked with this fingerprint. */
+    hasWorked: boolean;
     status: SshAccessStatus;
   }[];
 }
