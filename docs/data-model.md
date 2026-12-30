@@ -131,7 +131,6 @@ The database does not check these.
 - Do not change the code of a role in use. Identifiers would keep the old one.
 - Store IPv6 addresses in one spelling (RFC 5952), or the same address can be there twice.
 - Do not list the main role in `machine_role`.
-
 - Old rows are not removed yet: `monitor_result` (7 days), `monitor_result_hour` (1 year), `schedule_run` (90 days).
 
 ## Jobs
