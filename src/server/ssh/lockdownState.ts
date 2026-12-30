@@ -10,6 +10,10 @@ type Machine = typeof machine.$inferSelect;
 /** The row of `snapshot` that holds what the machine itself says about its lockdown. */
 const snapshotKey = 'lockdown';
 
+const publicTcpPortSchema = z.object({ port: z.number().int(), isFleet: z.boolean() });
+/** A TCP port that a rule of UFW lets everybody reach, and whether that rule is Fleet's. */
+export type PublicTcpPort = z.infer<typeof publicTcpPortSchema>;
+
 const lockdownStateSchema = z.object({
   /** The mark on the machine. Alone it does not make public SSH closed. */
   isLockedDown: z.boolean(),
@@ -22,6 +26,12 @@ const lockdownStateSchema = z.object({
   unexpectedPorts: z.array(z.number().int()).default([]),
   /** Rules of the firewall that let SSH in from elsewhere than the tailnet. */
   openings: z.array(z.string()).default([]),
+  /** Ports on which SSH does not listen now, but will after a restart. */
+  portsAfterRestart: z.array(z.number().int()).default([]),
+  /** Whether the machine said what a restart would open. An older version did not look at that. */
+  isRestartChecked: z.boolean().default(false),
+  /** The daily look from outside asks them for an SSH server too. */
+  publicPorts: z.array(publicTcpPortSchema).default([]),
   /** A job got to its end and found nothing. Without that, what is known is not the whole answer. */
   hasCheckFinished: z.boolean().default(false),
 });
@@ -33,7 +43,14 @@ export interface SshEvidence {
   /** Where SSH listens, except on the machine itself. */
   sshPorts: number[] | null;
   openings: { family: AddressFamily; rule: string; source: string | null }[] | null;
+  /** Where SSH will listen after a restart. An older `fleet-audit` does not say it, and then it is null. */
+  portsAtStart: number[] | null;
+  publicPorts: PublicTcpPort[];
 }
+export type Found = Pick<
+  LockdownState,
+  'unexpectedPorts' | 'openings' | 'portsAfterRestart' | 'isRestartChecked' | 'publicPorts'
+>;
 export interface DetectedLockdown extends SshEvidence {
   isLockedDown: boolean;
   since: string | null;
@@ -47,16 +64,19 @@ const isPrivateSource = (source: string | null) =>
 
 /** What on the machine itself speaks against a closed SSH. Null when the machine did not say everything. */
 export function findOpenings(
-  { sshPorts, openings }: SshEvidence,
+  { sshPorts, openings, portsAtStart, publicPorts }: SshEvidence,
   hosting: HostingKind,
   expectedPorts: readonly number[] = [fleetSshPort],
-): Pick<LockdownState, 'unexpectedPorts' | 'openings'> | null {
+): Found | null {
   if (!sshPorts || !openings) return null;
   return {
     unexpectedPorts: sshPorts.filter((port) => !expectedPorts.includes(port)),
     openings: openings
       .filter(({ source }) => !(hosting === 'home' && isPrivateSource(source)))
       .map(({ family, rule }) => `${addressFamilyLabels[family]}: ${rule}`),
+    portsAfterRestart: (portsAtStart ?? []).filter((port) => !expectedPorts.includes(port) && !sshPorts.includes(port)),
+    isRestartChecked: Boolean(portsAtStart),
+    publicPorts,
   };
 }
 
@@ -64,7 +84,11 @@ export const hiddenRuleAdvice =
   'A rule that Fleet did not find lets the internet in. "sudo ufw status" and /etc/ufw/before.rules on the machine can show it.';
 
 /** What was found and what to do, as sentences, or null when nothing was. */
-export function explainOpenings({ unexpectedPorts, openings }: Pick<LockdownState, 'unexpectedPorts' | 'openings'>) {
+export function explainOpenings({
+  unexpectedPorts,
+  openings,
+  portsAfterRestart,
+}: Omit<Found, 'isRestartChecked' | 'publicPorts'>) {
   const problems: string[] = [];
   if (unexpectedPorts.length > 0) {
     problems.push(
@@ -72,9 +96,15 @@ export function explainOpenings({ unexpectedPorts, openings }: Pick<LockdownStat
         'Turn it off, then close public SSH again.',
     );
   }
+  if (portsAfterRestart.length > 0) {
+    problems.push(
+      `After the next restart SSH also listens on ${listPorts(portsAfterRestart)}. To see what starts with the machine, run on it: ` +
+        'systemctl list-unit-files --state=enabled. Turn it off with "sudo systemctl disable", then close public SSH again.',
+    );
+  }
   if (openings.length > 0) {
     problems.push(
-      `The firewall lets SSH in with these rules: ${openings.join('; ')}. Remove them where they were made, such as with ` +
+      `The firewall lets SSH in with these rules, now or after its next start: ${openings.join('; ')}. Remove them where they were made, such as with ` +
         '"sudo ufw delete" or in /etc/ufw/before.rules and /etc/ufw/before6.rules, then close public SSH again.',
     );
   }
@@ -144,8 +174,8 @@ export function saveDetectedLockdown(
     if (!known?.openPorts.length) forgetLockdownState(database, id);
     return;
   }
-  const hasFound = found.unexpectedPorts.length > 0 || found.openings.length > 0;
-  const hadFound = known && (known.unexpectedPorts.length > 0 || known.openings.length > 0);
+  const hasFound = explainOpenings(found) !== null;
+  const hadFound = known && explainOpenings(known) !== null;
   if (known && !hasFound && !hadFound) return;
   const { openPorts = [] } = known ?? {};
   // Whatever lets SSH in now can have come after the last look from outside.

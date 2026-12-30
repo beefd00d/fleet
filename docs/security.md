@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.33.0 |
+| Version | 0.34.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 16:15 CST |
+| Last modified | 2026-12-30 16:40 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -177,7 +177,8 @@ second, private IPv4 address on the public interface, and other customers may sh
   machine with a tag has no expiry. For others, turn it off in the Tailscale admin console.
 - **The machine also tests itself, over IPv4 and IPv6,** before it waits for the login. The workstation often has no IPv6,
   and a rule written into `before6.rules` by hand is not in UFW's own list. This test does not come in through the public interface, so
-  the machine also reads its loaded rules: one that lets SSH in from outside the tailnet makes the lockdown fail.
+  the machine also reads its rules, those that are loaded and those that UFW loads at the next start: one that lets SSH in from outside the tailnet makes the lockdown fail. So does
+  another SSH server that starts with the machine, also when it does not run now.
 - **"Closed" needs two witnesses.** The machine has to report that SSH listens only on the expected ports and that no rule lets it in, and every one of those ports has to be silent from outside, at each
   public address that the machine says it has. When Fleet cannot reach IPv6, the page says that nobody looked at it from outside. A failed check never leaves "closed" on the page.
 - **The worker has no IPv6 route,** and does not get one: the exception in the firewall for its container is IPv4 only on purpose, Docker would need IPv6 with address translation, and the central machine
@@ -188,6 +189,11 @@ second, private IPv4 address on the public interface, and other customers may sh
 - **Fleet does not close its own machine.** A job would be cut off by the restart, and a login from the machine to itself
   proves nothing about others. The owner's workstation does it.
 - Anyone with root can remove the mark that keeps it closed. That is not a new risk, because root can also change UFW.
+- **A check is true for the moment in which it was made.** Root on the machine can open SSH again a minute later, in ways that no check reads, such as a script at the start. Fleet then notices it:
+  - over IPv4 within a day: once a day it asks 22, 5822 and every TCP port that UFW's rules let everybody reach at the last check, without a login. On other ports than those two, only an SSH server's greeting counts;
+  - over IPv6 not before the next "Check it now", because the worker has no IPv6;
+  - on a port that was opened after the last check, also not before the next one.
+- **No schedule logs in to a locked machine to repeat the check.** It would find such a change over IPv6 within a day, but Fleet would then log in with sudo everywhere every day, without anybody asking.
 
 ## Published container ports
 

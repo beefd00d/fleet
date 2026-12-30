@@ -63,6 +63,28 @@
       register: lockdown_firewall
       changed_when: false
 
+    # One can be enabled and not running, or have settings that are not loaded yet.
+    - name: Read which SSH servers start with the machine
+      ansible.builtin.script:
+        cmd: "{{ role_path }}/../audit/files/fleet-audit --section ssh"
+      register: lockdown_ssh
+      changed_when: false
+
+    - name: Stop when another SSH server starts with the machine
+      ansible.builtin.assert:
+        that: lockdown_at_start.status == 'known' and lockdown_other_servers | length == 0
+        fail_msg: >-
+          {{ 'It could not be read which SSH servers start with the machine: ' ~ lockdown_at_start.detail | default(lockdown_at_start.reason)
+             if lockdown_at_start.status != 'known'
+             else 'After the next restart SSH would also listen on port '
+                  ~ lockdown_other_servers | map(attribute='ports') | flatten | difference([fleet_ssh_port | int]) | join(', ')
+                  ~ ', started by ' ~ lockdown_other_servers | map(attribute='unit') | join(', ')
+                  ~ '. Turn that off with "sudo systemctl disable" and run this again' }}
+        quiet: true
+      vars:
+        lockdown_at_start: "{{ (lockdown_ssh.stdout | from_json).sections.ssh.at_next_start }}"
+        lockdown_other_servers: "{{ lockdown_at_start.value | rejectattr('ports', 'equalto', [fleet_ssh_port | int]) | list }}"
+
     - name: Stop when a rule lets SSH in that does not come over the tailnet
       ansible.builtin.assert:
         that: lockdown_openings.status == 'known' and lockdown_other_openings | length == 0

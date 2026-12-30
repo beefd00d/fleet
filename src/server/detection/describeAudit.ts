@@ -16,9 +16,10 @@ import {
 } from '../../shared';
 import type { guest, machine } from '../database/schema';
 import { normalizeAddress } from '../machines/addressScope';
-import type { DetectedLockdown, SshEvidence } from '../ssh/lockdownState';
+import type { DetectedLockdown, PublicTcpPort, SshEvidence } from '../ssh/lockdownState';
 
 const knownSchemaVersion = 1;
+const tailnetInterface = 'tailscale0';
 const longestText = 200;
 // What fleet-audit says about something that the machine does not have, which is nothing to report.
 const absentReason = 'not installed';
@@ -189,7 +190,21 @@ const checks = {
   ),
   'recovery.lockdown': z.object({ locked_down: z.boolean(), confirmed_at: z.iso.datetime().nullable() }),
   'ssh.listening': z.array(z.object({ address: text, port: count })),
+  'ssh.at_next_start': z.array(z.object({ unit: text, ports: z.array(count) })),
   'firewall.ssh_openings': z.array(z.object({ family: addressFamilySchema, rule: cutText, source: text.nullable() })),
+  'firewall.ufw_rules': z.object({
+    rules: z.array(
+      z.object({
+        action: text,
+        direction: text,
+        protocol: text,
+        to_port: text,
+        from_address: text,
+        interface_in: text.nullable(),
+        comment: text,
+      }),
+    ),
+  }),
   'ssh.settings': z.object({ port: z.array(count) }),
 } as const;
 type CheckName = keyof typeof checks;
@@ -309,10 +324,16 @@ export function describeAudit(audit: unknown): Detection | null {
   const providerData = read('network.cloud_init')?.value;
   const lockdown = read('recovery.lockdown')?.value;
   const sshSockets = read('ssh.listening');
+  const serversAtStart = read('ssh.at_next_start');
   const openings = read('firewall.ssh_openings');
+  const firewallRules = read('firewall.ufw_rules');
   const ssh: SshEvidence = {
     sshPorts: sshSockets?.isComplete ? listOpenPorts(sshSockets.value) : null,
     openings: openings?.isComplete ? openings.value : null,
+    portsAtStart: serversAtStart?.isComplete
+      ? [...new Set(serversAtStart.value.flatMap(({ ports }) => ports))].sort((first, second) => first - second)
+      : null,
+    publicPorts: listPublicPorts(firewallRules?.value.rules ?? []),
   };
 
   const node = read('proxmox.node')?.value;
@@ -455,6 +476,35 @@ export function describeAudit(audit: unknown): Detection | null {
 const listOpenPorts = (sockets: { address: string; port: number }[]): number[] => [
   ...new Set(sockets.filter(({ address }) => !/^(127\.|::1$)/.test(address)).map(({ port }) => port)),
 ];
+
+type FirewallRule = z.infer<(typeof checks)['firewall.ufw_rules']>['rules'][number];
+const anyAddresses = ['0.0.0.0/0', '::/0', 'any'];
+const acceptingActions = ['allow', 'limit'];
+/** `comment` of the rules that the firewall role has made. */
+const fleetComment = 'fleet';
+/** Each is asked from outside, so a rule for a long range is cut off here. */
+const mostPublicPorts = 100;
+
+/** The TCP ports that UFW's own rules let everybody reach. A rule for all ports is among the openings for SSH. */
+function listPublicPorts(rules: FirewallRule[]): PublicTcpPort[] {
+  const isFleetOf = new Map<number, boolean>();
+  for (const rule of rules) {
+    const isPublic =
+      acceptingActions.includes(rule.action) &&
+      rule.direction === 'in' &&
+      rule.protocol !== 'udp' &&
+      rule.interface_in !== tailnetInterface &&
+      anyAddresses.includes(rule.from_address);
+    if (!isPublic || !/^[\d,:]+$/.test(rule.to_port)) continue;
+    for (const range of rule.to_port.split(',')) {
+      const [first = 0, last = first] = range.split(':').map(Number);
+      for (let port = first; port <= last && isFleetOf.size < mostPublicPorts; port += 1) {
+        isFleetOf.set(port, isFleetOf.get(port) === true || rule.comment === fleetComment);
+      }
+    }
+  }
+  return [...isFleetOf].map(([port, isFleet]) => ({ port, isFleet })).sort((one, other) => one.port - other.port);
+}
 
 const toGigabytes = (bytes: number) => Math.round(bytes / bytesPerGigabyte);
 const toMegabytes = (kilobytes: number) => Math.round(kilobytes / kilobytesPerMegabyte);

@@ -859,6 +859,75 @@ class Firewall(unittest.TestCase):
             "ufw-before-input -p tcp -m tcp --dport 5822 -j DROP",
         ), [])
 
+    # What the packages of UFW bring, as far as it matters here.
+    UFW_FILES = {
+        "/etc/ufw/before6.rules": "*filter\n:ufw6-before-input - [0:0]\n-A ufw6-before-input -i lo -j ACCEPT\n"
+        "-A ufw6-before-input -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT\n-A ufw6-before-input -p icmpv6 --icmpv6-type echo-request -j ACCEPT\nCOMMIT\n",
+        "/etc/ufw/after6.rules": "*filter\n:ufw6-after-input - [0:0]\n-A ufw6-after-input -p udp --dport 137 -j ufw6-skip-to-policy-input\nCOMMIT\n",
+        "/etc/ufw/user6.rules": "*filter\n:ufw6-user-input - [0:0]\n### tuple ### allow any any ::/0 any ::/0 in_tailscale0 comment=666c656574\n"
+        "-A ufw6-user-input -i tailscale0 -j ACCEPT\nCOMMIT\n",
+    }
+    UFW_DEFAULTS = {"IPV6": "yes", "DEFAULT_INPUT_POLICY": "DROP"}
+
+    def find_saved(self, change=None, loaded=(), defaults=None, ports=(5822,)):
+        files = dict(self.UFW_FILES)
+        for path, line in (change or {}).items():
+            files[path] = files[path].replace("COMMIT", f"{line}\nCOMMIT")
+        return audit.find_saved_openings(audit.compose_ufw("ipv6", files, {**self.UFW_DEFAULTS, **(defaults or {})}), loaded, ports)
+
+    def test_rules_that_only_the_next_start_loads_are_openings(self):
+        self.assertEqual(self.find_saved(), [])
+        for path, line, shown in (
+            ("before6", "-A ufw6-before-input -i eth0 -p tcp --dport 5822 -j ACCEPT", None),
+            ("after6", "-A ufw6-after-input -p tcp --dport 5822 -j ACCEPT", None),
+            ("user6", "-A ufw6-user-input -p tcp --dport 5822 -j ACCEPT", None),
+            ("before6", "-A INPUT -p tcp --dport 5822 -j ACCEPT", None),
+            ("before6", "  -I ufw6-before-input 1 -p tcp --dport 5822 -j ACCEPT", "-A ufw6-before-input -p tcp --dport 5822 -j ACCEPT"),
+        ):
+            with self.subTest(line):
+                found = self.find_saved({f"/etc/ufw/{path}.rules": line})
+                self.assertEqual([opening["rule"] for opening in found], [f"{shown or line} (in /etc/ufw/{path}.rules, loaded at the next start)"])
+
+    def test_saved_rule_that_is_loaded_is_named_once(self):
+        line = "-A ufw6-before-input -s 2001:db8::1 -p tcp --dport 5822 -j ACCEPT"
+        loaded = ["-A ufw6-before-input -s 2001:db8::1/128 -p tcp -m tcp --dport 5822 -m comment --comment mine -j ACCEPT"]
+        self.assertEqual(len(self.find_saved({"/etc/ufw/before6.rules": line})), 1)
+        self.assertEqual(self.find_saved({"/etc/ufw/before6.rules": line}, loaded), [])
+
+    def test_saved_default_that_lets_everything_in_is_an_opening(self):
+        found = self.find_saved(defaults={"DEFAULT_INPUT_POLICY": "ACCEPT"})
+        self.assertEqual([opening["rule"] for opening in found], ["-P INPUT ACCEPT (in /etc/default/ufw, loaded at the next start)"])
+        self.assertEqual(self.find_saved({"/etc/ufw/before6.rules": "-A INPUT -j ACCEPT"}, defaults={"IPV6": "no"}), [])
+
+    def find_boot_ports(self, name, text, services=None, addresses=None, variables=None):
+        asked = []
+
+        def read_addresses(options):
+            asked.append(options)
+            return addresses or ["0.0.0.0:22", "[::]:22"]
+
+        ports = audit.find_boot_ports(
+            name, text, lambda names: "".join((services or {}).get(one, "") for one in names), read_addresses, variables or {},
+        )
+        return ports, asked
+
+    def test_ssh_servers_that_start_with_the_machine_are_found(self):
+        second = "[Service]\nExecStart=/usr/sbin/sshd -D -f /etc/ssh/second.conf -oPort=2222 $SSHD_OPTS\n"
+        ports, asked = self.find_boot_ports("second.service", second, addresses=["0.0.0.0:2222"], variables={"SSHD_OPTS": "-p 2223"})
+        self.assertEqual((ports, asked), ({2222}, [["-f", "/etc/ssh/second.conf", "-o", "Port=2222", "-p", "2223"]]))
+        self.assertEqual(self.find_boot_ports("own.service", "ExecStart=/usr/sbin/sshd -D\n", addresses=["127.0.0.1:2222"])[0], set())
+        self.assertEqual(self.find_boot_ports("dropbear.service", "ExecStart=/usr/sbin/dropbear -F -p 2200 -p [::]:2201\n")[0], {2200, 2201})
+        self.assertEqual(self.find_boot_ports("dropbear.service", "ExecStart=/usr/sbin/dropbear -F\n")[0], {22})
+        self.assertEqual(self.find_boot_ports("nginx.service", "ExecStart=/usr/sbin/nginx -g 'daemon off;'\n"), (set(), []))
+
+    def test_sockets_that_start_an_ssh_server_are_found(self):
+        text = "[Socket]\nListenStream=22\nAccept=no\n[Socket]\nListenStream=\nListenStream=0.0.0.0:5822\nListenStream=[::]:5822\n"
+        self.assertEqual(self.find_boot_ports("ssh.socket", text)[0], {5822})
+        self.assertEqual(self.find_boot_ports("ssh.socket", "ListenStream=*:22\nListenStream=vsock::23\nListenStream=/run/ssh\nListenStream=127.0.0.1:24\n")[0], {22})
+        mine = {"mine@.service": "ExecStart=-/usr/sbin/sshd -i\n"}
+        self.assertEqual(self.find_boot_ports("mine.socket", "ListenStream=2322\n", mine)[0], {2322})
+        self.assertEqual(self.find_boot_ports("cockpit.socket", "ListenStream=9090\n", {"cockpit.service": "ExecStart=/usr/lib/cockpit-tls\n"})[0], set())
+
     def test_openings_of_a_real_machine(self):
         for folder in SAMPLES:
             policies, rules = audit.parse_iptables_save((folder / "iptables-save.txt").read_text())
@@ -1059,16 +1128,19 @@ class Recovery(unittest.TestCase):
             {"locked_down": False, "confirmed_at": None, "restore_goes_back_to": None},
         )
 
-    def test_undo_counts_as_armed_only_with_a_complete_saved_state(self):
+    def test_undo_counts_as_armed_only_with_a_complete_saved_state_and_its_timer(self):
+        timer = self.folder / "timer"
         (self.folder / "saved").mkdir()
-        self.assertFalse(audit.read_undo(self.folder)["armed"])
+        self.assertFalse(audit.read_undo(self.folder, timer)["armed"])
         (self.folder / "begun").symlink_to(self.folder / "gone")
-        self.assertTrue(audit.read_undo(self.folder)["armed"])
+        self.assertTrue(audit.read_undo(self.folder, timer)["armed"])
         (self.folder / "begun").unlink()
         (self.folder / "saved/complete").write_text("2026-12-29T10:00:00Z\n")
+        self.assertFalse(audit.read_undo(self.folder, timer)["armed"])
+        timer.symlink_to(self.folder / "gone")
         (self.folder / "last-run.json").write_text('{"result":"restored","failures":0}\n')
         self.assertEqual(
-            audit.read_undo(self.folder),
+            audit.read_undo(self.folder, timer),
             {"armed": True, "saved_at": "2026-12-29T10:00:00Z", "last_run": {"result": "restored", "failures": 0}},
         )
 

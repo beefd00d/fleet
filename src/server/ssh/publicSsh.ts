@@ -147,6 +147,9 @@ function describeCentralLockdown({ isLockedDown, since, configuredPorts, ...evid
     openPorts: [],
     unexpectedPorts: [],
     openings: [],
+    portsAfterRestart: [],
+    isRestartChecked: false,
+    publicPorts: [],
     hasCheckFinished: true,
   };
   if (!isLockedDown) return state;
@@ -209,9 +212,15 @@ function describeState(
   } else if (addresses.length === 0 && hosting !== 'home') {
     reasons.push('Fleet knows no public address of this machine, so it has not looked from outside.');
   }
-  if (reasons.length === 0) return { state: 'closed', openPorts, finding: null };
-  reasons.push('On the machine itself, SSH listens on no other port, and no rule of the firewall lets a stranger in.');
-  return { state: 'closed_unseen', openPorts, finding: reasons.join(' ') };
+  const state = reasons.length === 0 ? 'closed' : 'closed_unseen';
+  reasons.push(
+    lockdown.isRestartChecked
+      ? 'When the machine was last checked, SSH listened on no other port, none was set up for the next restart, and no rule ' +
+          'of the firewall, loaded or saved, let a stranger in.'
+      : 'When the machine was last checked, SSH listened on no other port, and no loaded rule of the firewall let a stranger ' +
+          'in. What a restart would load was not checked.',
+  );
+  return { state, openPorts, finding: reasons.join(' ') };
 }
 
 export function readPublicSsh(

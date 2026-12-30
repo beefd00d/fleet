@@ -82,14 +82,41 @@ interface Opening {
   rule: string;
   source: string | null;
 }
+const ufwRule = (values: Record<string, string>) => ({
+  action: 'allow',
+  direction: 'in',
+  protocol: 'tcp',
+  from_address: '0.0.0.0/0',
+  interface_in: null,
+  comment: '',
+  ...values,
+});
 /** What fleet-audit says about SSH and the firewall. Null for a part that it could not read. */
-const sshSections = (ports: number[] | null = [5822], openings: Opening[] | null = []) => ({
+const sshSections = (
+  ports: number[] | null = [5822],
+  openings: Opening[] | null = [],
+  portsAtStart: number[] | null = [5822],
+) => ({
   ssh: {
     listening: ports
       ? known([{ address: '127.0.0.1', port: 6010 }, ...ports.map((port) => ({ address: '0.0.0.0', port }))])
       : unread,
+    ...(portsAtStart && { at_next_start: known([{ unit: 'ssh.service', ports: portsAtStart }]) }),
   },
-  firewall: { ssh_openings: openings ? known(openings) : unread },
+  firewall: {
+    ssh_openings: openings ? known(openings) : unread,
+    ufw_rules: known({
+      rules: [
+        ufwRule({ interface_in: 'tailscale0', to_port: 'any', comment: 'fleet' }),
+        ufwRule({ to_port: '443', comment: 'fleet' }),
+        ufwRule({ to_port: '2322' }),
+        ufwRule({ to_port: '8000:8002,9000' }),
+        ufwRule({ to_port: '53', protocol: 'udp' }),
+        ufwRule({ to_port: '3306', from_address: '192.0.2.77' }),
+        ufwRule({ to_port: '3307', action: 'deny' }),
+      ],
+    }),
+  },
 });
 /** The addresses are the ones that Fleet knows, unless the sections say others. */
 const auditOf = (sections: Record<string, unknown>) => ({
@@ -110,10 +137,13 @@ const listKnownAddresses = () =>
       prefix_length: family === 'ipv4' ? 24 : 64,
     }));
 
-const { answers } = vi.hoisted(() => ({ answers: { probe: (_host: string, _port: number): PortAnswer => 'silent' } }));
+const { answers } = vi.hoisted(() => ({
+  answers: { probe: (_host: string, _port: number): PortAnswer => 'silent', sshBehind: [] as number[] },
+}));
 vi.mock(import('../../src/worker/ssh'), async (importOriginal) => ({
   ...(await importOriginal()),
   probePort: (host: string, port: number) => Promise.resolve(answers.probe(host, port)),
+  probeSshBanner: (_host: string, port: number) => Promise.resolve(answers.sshBehind.includes(port)),
 }));
 // The waits are minutes long.
 vi.mock('node:timers/promises', () => ({ setTimeout: () => new Promise((resolve) => setImmediate(resolve)) }));
@@ -138,6 +168,7 @@ beforeEach(async () => {
   onTestFinished(() => void vi.unstubAllEnvs());
   // Over the tailnet it always answers. From the internet only while it is open.
   answers.probe = (host) => (host === tailnetAddress || (!has('armed') && !has('mark')) ? 'open' : 'silent');
+  answers.sshBehind = [];
 
   const directory = createTemporaryDirectory();
   settings = parseWorkerSettings({
@@ -492,7 +523,7 @@ describe('closing public SSH', () => {
         expect(step.state).toBe(jobState);
         expect(publicSsh()?.state).toBe(state);
         if (finding) expect(publicSsh()?.finding).toContain(finding);
-        else expect(publicSsh()?.finding).toBeNull();
+        else expect(publicSsh()?.finding).toMatch(/^When the machine was last checked/);
         const [closed] = database.select().from(event).where(eq(event.type, 'public_ssh_closed')).all();
         if (state === 'closed') expect(closed?.message).toBe('SSH is closed to the internet');
         if (state === 'closed_unseen') expect(closed?.message).toContain('could not see that from outside over IPv');
@@ -615,6 +646,31 @@ describe('closing public SSH', () => {
     });
   });
 
+  it('names the ports that others may reach, and asks them for an SSH server every day', async () => {
+    const { output } = stepOf(await lockDown());
+    expect(output).toContain('by rules of Fleet: 443. By other rules: 2322, 8000, 8001, 8002, 9000');
+    expect(publicSsh()?.state).toBe('closed');
+    answers.sshBehind = [2322, 3306];
+    await lookAtLockedMachines(database, new AbortController().signal);
+    expect(publicSsh()).toMatchObject({ state: 'open', openPorts: [2322] });
+  });
+
+  it('is not closed while an SSH server answers behind a rule for something else', async () => {
+    await lockDown();
+    answers.sshBehind = [2322];
+    const { state, note } = stepOf(await lockDown());
+    expect(state).toBe('failed');
+    expect(note).toContain('The internet reaches an SSH server on port 2322 of 192.0.2.10');
+    expect(publicSsh()).toMatchObject({ state: 'open', openPorts: [2322] });
+  });
+
+  it('is not closed when a restart starts another SSH server', async () => {
+    await lockDown();
+    set('audit.json', JSON.stringify(auditOf(sshSections([5822], [], [2322, 5822]))));
+    expect(stepOf(await lockDown()).note).toContain('After the next restart SSH also listens on port 2322');
+    expect(publicSsh()?.state).toBe('unknown');
+  });
+
   it('does not write over what a check has found meanwhile', async () => {
     await lockDown();
     answers.probe = () => {
@@ -680,7 +736,7 @@ describe('closing public SSH', () => {
       changeMachine({ hosting: 'home' });
       const passed = detect([5822], [homeRule]);
       expect(passed?.state).toBe('closed_unseen');
-      expect(passed?.finding).toContain('no rule of the firewall lets a stranger in');
+      expect(passed?.finding).toContain('no rule of the firewall, loaded or saved, let a stranger in');
       expect(detect([5822], [{ ...homeRule, source: '203.0.113.0/24' }])?.state).toBe('unknown');
     });
   });

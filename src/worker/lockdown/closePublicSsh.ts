@@ -16,8 +16,9 @@ import {
   hiddenRuleAdvice,
   listPublicAddresses,
   saveLockdownState,
-  type LockdownState,
+  type Found,
   type NewLockdownState,
+  type PublicTcpPort,
 } from '../../server/ssh/lockdownState';
 import { findHomeNetworkProblem, findLockdownProblem, findTailnetAccess } from '../../server/ssh/publicSsh';
 import {
@@ -36,6 +37,7 @@ import { readVariables } from '../setUpMachine/variables';
 import { saveFinding } from '../saveFinding';
 import { probePort, writeSshFiles, type PortAnswer } from '../ssh';
 import { explainCutOff } from './explainCutOff';
+import { findSshBehind } from './lookFromOutside';
 import {
   askFromAnywhere,
   describeEvidence,
@@ -131,6 +133,7 @@ async function closePublicSsh(
 
   let lockdown: LockdownMark;
   let seenAddresses: string[] = [];
+  let found = nothingFound;
   let hasSentConfirmation = false;
   try {
     const variables = {
@@ -147,9 +150,10 @@ async function closePublicSsh(
       throw new StepFailure('The undo was no longer armed before Fleet confirmed the change');
     }
     if (state.isArmed) log(`The undo is armed. Without the confirmation of Fleet it runs ${describeWait(state)}`);
-    await expectNoOpening(context, wayIn);
+    found = await expectNoOpening(context, wayIn);
     // Again, because the machine has just said which addresses it has.
     seenAddresses = await expectSilence(context, listPublicPorts(context), answersBefore);
+    await expectNoSshBehind(context, found.publicPorts);
     if (state.isArmed) {
       log('Sending the confirmation');
       hasSentConfirmation = true;
@@ -169,7 +173,7 @@ async function closePublicSsh(
     log('The confirmation had reached the machine after all');
     lockdown = outcome.confirmed;
   }
-  await saveClosed(context, { ...lockdown, seenAddresses }, before.lockdown);
+  await saveClosed(context, { ...lockdown, ...found, seenAddresses }, before.lockdown);
 }
 
 /** An undo that waits belongs to a change that was cut off. It has to run first, because two changes cannot share one. */
@@ -264,6 +268,11 @@ async function followUndo(
   const { lockdown, lastUndoAt } = state;
   const evidence = lockdown.isLockedDown ? await askFromAnywhere(context, wayIn, readSshEvidence) : null;
   const answers = await askPorts(context, listPublicPorts(context, evidence?.sshPorts ?? []));
+  const addresses = listPublicAddresses(context.database, readTarget(context));
+  for (const port of await findSshBehind(addresses, evidence?.publicPorts ?? [], context.signal)) {
+    const isKnown = answers.some(({ host, port: number }) => host === port.host && number === port.port);
+    if (!isKnown) answers.push({ ...port, answer: 'open' });
+  }
   const open = answers.filter(({ answer }) => answer === 'open').map(describePort);
   const openedInstead =
     state.hasUndoFailed && lastUndoAt !== before.lastUndoAt
@@ -307,26 +316,33 @@ async function followUndo(
   return { confirmed: null, sentence: open.length > 0 ? `${undone}, so you can log in as before` : undone };
 }
 
+const nothingFound: Found = {
+  unexpectedPorts: [],
+  openings: [],
+  portsAfterRestart: [],
+  isRestartChecked: false,
+  publicPorts: [],
+};
+
 /**
  * What Fleet may say about a machine that remembers its lockdown, after something failed. That is never "closed", because
  * the job did not get to its end. `seen` is null when Fleet knows nothing.
  */
 function judgeLockedMachine(
   lockdown: LockdownMark,
-  found: Pick<LockdownState, 'unexpectedPorts' | 'openings'> | null,
+  found: Found | null,
   answers: AskedPort[],
 ): { seen: NewLockdownState | null; problem: string | null } {
   const openPorts = [...new Set(answers.filter(({ answer }) => answer === 'open').map(({ port }) => port))];
-  const { unexpectedPorts, openings } = found ?? { unexpectedPorts: [], openings: [] };
+  const openings = found ?? nothingFound;
   const seen = {
     ...lockdown,
     seenAddresses: listSilentAddresses(answers),
     openPorts,
-    unexpectedPorts,
-    openings,
+    ...openings,
   };
   const remembers = 'The machine remembers that it is locked down, but';
-  const reason = explainOpenings({ unexpectedPorts, openings });
+  const reason = explainOpenings(openings);
   const answering = answers.filter(isReachable);
   if (answering.length > 0) {
     return {
@@ -342,7 +358,7 @@ function judgeLockedMachine(
 }
 
 /** The role has looked at this too. Here the answer is as new as the look from outside. */
-async function expectNoOpening(context: JobContext, wayIn: WayIn) {
+async function expectNoOpening(context: JobContext, wayIn: WayIn): Promise<Found> {
   const { database, job } = context;
   const machineId = job.machineId ?? '';
   const audit = await runAudit(context, wayIn);
@@ -363,7 +379,31 @@ async function expectNoOpening(context: JobContext, wayIn: WayIn) {
   if (!found) throw new StepFailure('The machine does not say on which ports SSH listens and which rules let it in');
   const reason = explainOpenings(found);
   if (reason) throw new StepFailure(reason);
-  context.log('On the machine itself, SSH listens on no other port, and no rule of the firewall lets a stranger in');
+  context.log(
+    'On the machine itself, SSH listens on no other port and none is set up for the next restart, and no rule of the firewall, loaded or saved, lets a stranger in',
+  );
+  return found;
+}
+
+/** A rule for another service can lead to an SSH server that nothing on the machine shows as one, such as under another name. */
+async function expectNoSshBehind(context: JobContext, publicPorts: PublicTcpPort[]) {
+  const { log, signal } = context;
+  const list = (isFleet: boolean) =>
+    publicPorts
+      .filter((port) => port.isFleet === isFleet)
+      .map(({ port }) => port)
+      .join(', ') || 'none';
+  log(`TCP ports that UFW lets everybody reach, by rules of Fleet: ${list(true)}. By other rules: ${list(false)}`);
+  const answering = await findSshBehind(
+    listPublicAddresses(context.database, readTarget(context)),
+    publicPorts,
+    signal,
+  );
+  if (answering.length > 0) {
+    throw new StepFailure(
+      `The internet reaches an SSH server on ${answering.map(describePort).join(' and ')}. Turn it off on the machine, or remove the rule for it with "sudo ufw delete"`,
+    );
+  }
 }
 
 interface PublicPort {
@@ -417,7 +457,11 @@ const listSilentAddresses = (asked: AskedPort[]): string[] =>
     asked.every((port) => port.host !== host || port.answer === 'silent'),
   );
 
-function saveClosed(context: JobContext, lockdown: LockdownMark & { seenAddresses: string[] }, before: LockdownMark) {
+function saveClosed(
+  context: JobContext,
+  lockdown: LockdownMark & Found & { seenAddresses: string[] },
+  before: LockdownMark,
+) {
   const { id: machineId, hosting } = readTarget(context);
   const ports = listPublicPorts(context);
   const unseen = new Set(

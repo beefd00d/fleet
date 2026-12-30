@@ -1,9 +1,28 @@
 import { eq } from 'drizzle-orm';
 import type { Database } from '../../server/database/connection';
 import { machine } from '../../server/database/schema';
-import { listPublicAddresses, readLockdownState, saveLockdownState } from '../../server/ssh/lockdownState';
+import {
+  listPublicAddresses,
+  readLockdownState,
+  saveLockdownState,
+  type PublicTcpPort,
+} from '../../server/ssh/lockdownState';
 import { defaultSshPort, fleetSshPort } from '../../shared';
-import { probePort } from '../ssh';
+import { probePort, probeSshBanner } from '../ssh';
+
+/** Of the ports that are open for another service, those on which an SSH server answers. */
+export async function findSshBehind(
+  addresses: ReturnType<typeof listPublicAddresses>,
+  ports: PublicTcpPort[],
+  signal: AbortSignal,
+) {
+  const asked = await Promise.all(
+    addresses.flatMap(({ address: host, family }) =>
+      ports.map(async ({ port }) => ({ host, family, port, isSsh: await probeSshBanner(host, port, signal) })),
+    ),
+  );
+  return asked.filter(({ isSsh }) => isSsh).map(({ host, family, port }) => ({ host, family, port }));
+}
 
 /**
  * Asks every machine that is saved as locked down whether SSH answers from outside again, such as after fleet-restore-ssh or
@@ -15,9 +34,10 @@ export async function lookAtLockedMachines(database: Database, signal: AbortSign
     targets.map(async (target) => {
       const before = readLockdownState(database, target.id);
       if (!before?.isLockedDown) return;
-      const openPorts = new Set<number>();
+      const addresses = listPublicAddresses(database, target);
+      const openPorts = new Set((await findSshBehind(addresses, before.publicPorts, signal)).map(({ port }) => port));
       await Promise.all(
-        listPublicAddresses(database, target).flatMap(({ address }) =>
+        addresses.flatMap(({ address }) =>
           [defaultSshPort, fleetSshPort].map(async (port) => {
             if ((await probePort(address, port, signal)) === 'open') openPorts.add(port);
           }),

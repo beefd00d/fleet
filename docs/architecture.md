@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.34.2 |
+| Version | 0.35.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 13:51 CST |
+| Last modified | 2026-12-30 16:35 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -423,10 +423,10 @@ The step `lockdown` of a setup and the job `lock_down_machine` run the same func
     After a lockdown for another network that was cancelled, cut off or failed, a setup is refused until **Check it now** has succeeded.
   - So the rule does not follow when the home network changes later. **Check it now** on the page puts the new one in, after the owner has confirmed it.
   - Only an IPv4 network counts. SSH over IPv6 from the home network is closed with the rest.
-- **The page has four states** (`describeState` in `publicSsh.ts`): `open`, `closed`, `closed_unseen` and `unknown`. "Closed" needs all of: a job that got to its end (`hasCheckFinished`), the mark on the machine, no port of SSH that Fleet does not expect, no rule
+- **The page has four states** (`describeState` in `publicSsh.ts`): `open`, `closed`, `closed_unseen` and `unknown`. "Closed" needs all of: a job that got to its end (`hasCheckFinished`), the mark on the machine, no port of SSH that Fleet does not expect, now or after the next start, no rule, loaded or saved,
   that lets SSH in, and silence from outside at every public address of the machine. `closed_unseen` is the same without the last one, and names the addresses. Only a timeout is silence: another error means that Fleet could not ask. That is also the best state of the
   central machine, which cannot look at itself from outside, and of a machine that an older version has closed, until **Check it now**. A public address that Fleet has under another machine ends the job with its name, because Fleet does not look at it. Without an answer about the ports or the rules it is
-  `unknown`. What was found, and what to do, is in `finding`. A setup that reads the machine again can only make the state worse. The daily task `specs_refresh` asks 22 and 5822 on every
+  `unknown`. What was found, and what to do, is in `finding`. When it is closed, `finding` says what the last check covered, and that a restart was not checked when the audit on the machine is too old for that (`isRestartChecked`). A setup that reads the machine again can only make the state worse. The daily task `specs_refresh` asks 22 and 5822, and for the greeting of an SSH server each TCP port that UFW lets everybody reach (`publicPorts`, from the last check), on every
   public address of the machines that are saved as locked down (`lookFromOutside.ts`), so it notices within a day that `fleet-restore-ssh` or `ufw disable` has opened SSH again. It logs in nowhere, does not see IPv6 without a route, and silence
   changes nothing. A job forgets the state before its first login, so one that fails, is cancelled or cannot log in never leaves "closed".
 - **Whether a machine is closed** comes from the machine, never from the result of a job: the mark that the undo tool

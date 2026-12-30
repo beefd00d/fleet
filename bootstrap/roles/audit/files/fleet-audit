@@ -1307,6 +1307,78 @@ def read_ssh_listening():
     ])
 
 
+def split_unit_lines(text, name):
+    """Values of one setting in the files of a unit. An empty one takes back those before it."""
+    values = []
+    for value in re.findall(rf"^\s*{name}\s*=[ \t]*(.*?)\s*$", text, re.MULTILINE):
+        values = [*values, value] if value else []
+    return values
+
+
+def find_ports(addresses):
+    """Ports of addresses such as 0.0.0.0:22, [::]:22 or 22, without those that only this machine reaches."""
+    ports = set()
+    for address in addresses:
+        host, _, port = address.rpartition(":")
+        # vsock is the way of a hypervisor to its guest and no network.
+        if port.isdigit() and not host.startswith("vsock") and (host in ("", "*") or classify_address(host.strip("[]")) != "loopback"):
+            ports.add(int(port))
+    return ports
+
+
+def find_sshd_options(command, variables):
+    """The options that decide where sshd listens, of a command line in a unit."""
+    words = shlex.split(re.sub(r"\$\{?(\w+)\}?", lambda match: variables.get(match[1], ""), command))
+    options = []
+    for index, word in enumerate(words):
+        if match := re.match(r"-[46DdeqtT]*([fpo])(.*)", word):
+            value = match[2] or (words[index + 1] if index + 1 < len(words) else "")
+            options += [f"-{match[1]}", value]
+    return options
+
+
+def find_boot_ports(name, text, read_service, read_sshd_addresses, variables):
+    """Where an SSH server of this unit will listen. Empty when the unit starts none."""
+    ports = set()
+    if name.endswith(".socket"):
+        base = name.removesuffix(".socket")
+        services = split_unit_lines(text, "Service") or [f"{base}.service", f"{base}@.service"]
+        if name == "ssh.socket" or re.search(SSH_SERVERS, read_service(services)):
+            ports |= find_ports(split_unit_lines(text, "ListenStream"))
+        return ports
+    for command in split_unit_lines(text, "ExecStart"):
+        match = re.match(rf"[-@:+!]*\S*/{SSH_SERVERS}(.*)", command)
+        if not match or "-i" in match[2].split():
+            continue
+        if match[1] == "sshd":
+            ports |= find_ports(read_sshd_addresses(find_sshd_options(match[2], variables)))
+        else:
+            ports |= find_ports(re.findall(r"(?:^|\s)-p\s*(\S+)", match[2])) or {22}
+    return ports
+
+
+def read_sshd_addresses(options):
+    output = run_command(["sshd", "-T", *options])
+    return re.findall(r"^listenaddress (\S+)", output, re.MULTILINE)
+
+
+@functools.cache
+def read_ssh_at_next_start():
+    """SSH servers that systemd will start with the machine, and their ports, from the files as they are now. One can be off
+    today, or run with older settings."""
+    listed = run_command([
+        "systemctl", "list-unit-files", "--type=service,socket", "--state=enabled,enabled-runtime", "--no-legend", "--plain", "--no-pager",
+    ])
+    path = "/etc/default/ssh"
+    variables = {} if is_absent(path) else parse_shell_settings(read_text(path))
+    units = []
+    for name in sorted({line.split()[0] for line in listed.splitlines() if line.strip()}):
+        ports = find_boot_ports(name, read_service_files([name]), read_service_files, read_sshd_addresses, variables)
+        if ports:
+            units.append({"unit": name, "ports": sorted(ports)})
+    return units
+
+
 def parse_ssh_start(output, default_settings):
     """Options on sshd's command line win over every file, and sshd -T does not know them."""
     command = re.search(r"^ExecStart=.*?argv\[\]=(.*?) ;", output, re.MULTILINE)
@@ -1582,13 +1654,77 @@ def find_ssh_openings(policies, rules, ports):
     return list(openings.values())
 
 
+def parse_saved_rules(text):
+    """A file for iptables-restore, which also knows other spellings of -A than iptables-save writes."""
+    text = re.sub(r"^\s*(-A|--append|-I|--insert)\s+(\S+)(\s+\d+(?=\s))?", r"-A \2", text, flags=re.MULTILINE)
+    return parse_iptables_save(text)
+
+
+def compose_ufw(family, files, default_settings):
+    """What UFW loads when the machine starts: its own chains and jumps, and the rules of its files. Gives the policies, the
+    rules, and the file of each rule."""
+    prefix = "ufw" if family == "ipv4" else "ufw6"
+    if family == "ipv6" and default_settings.get("IPV6", "").lower() != "yes":
+        return {"INPUT": "DROP"}, [], {}  # Then UFW lets in nothing over IPv6 except from the machine itself.
+    policies = {"INPUT": "ACCEPT" if default_settings.get("DEFAULT_INPUT_POLICY") == "ACCEPT" else "DROP"}
+    chains = [f"{prefix}-{name}-input" for name in ("before-logging", "before", "after", "after-logging", "reject", "track")]
+    policies |= {chain: "-" for chain in [*chains, f"{prefix}-user-input"]}
+    rules = [*(f"-A INPUT -j {chain}" for chain in chains), f"-A {prefix}-before-input -j {prefix}-user-input"]
+    places = {}
+    for path, text in files.items():
+        file_policies, file_rules = parse_saved_rules(text)
+        policies |= {chain: policy for chain, policy in file_policies.items() if chain not in BUILT_IN_CHAINS}
+        rules += file_rules["filter"]
+        places |= {rule: path for rule in file_rules["filter"]}
+    return policies, rules, places
+
+
+def simplify_rule(rule):
+    """The same for the text in a file and for the way in which iptables prints it."""
+    options = {name: value for name, value in read_rule_options(rule).items() if name not in ("-m", "--comment")}
+    if "-s" in options:
+        options["-s"] = (re.sub(r"/(32|128)$", "", options["-s"][0]), options["-s"][1])
+    return frozenset(options.items())
+
+
+def find_saved_openings(composed, loaded_rules, ports):
+    """Openings that the next start brings, and that are not loaded now."""
+    policies, rules, places = composed
+    known = {simplify_rule(rule) for rule in loaded_rules}
+    new_rules = {rule for rule in rules if simplify_rule(rule) not in known}
+    openings = []
+    for opening in find_ssh_openings(policies, rules, ports):
+        parts = [rule for rule in new_rules if hide_secrets(rule) in opening["rule"]]
+        if not parts and opening["rule"] != "-P INPUT ACCEPT":
+            continue
+        files = " and ".join(sorted({places[rule] for rule in parts if rule in places})) or "/etc/default/ufw"
+        openings.append({**opening, "rule": f"{opening['rule']} (in {files}, loaded at the next start)"})
+    return openings
+
+
+def read_saved_openings(family, loaded_rules, ports):
+    # Proxmox's firewall reads its files every 10 seconds, so what is loaded there is what they say.
+    if is_absent("/etc/ufw/ufw.conf"):
+        return []
+    if not read_ufw_settings()["starts_at_boot"]:
+        rule = "UFW does not start with the machine, so nothing is closed after the next start"
+        return [{"rule": rule, "source": None, "ports": ports}] if ports else []
+    suffix = "" if family == "ipv4" else "6"
+    paths = [f"/etc/ufw/{name}{suffix}.rules" for name in ("before", "after", "user")]
+    files = {path: read_text(path) for path in paths if not is_absent(path)}
+    return find_saved_openings(compose_ufw(family, files, parse_shell_settings(read_text("/etc/default/ufw"))), loaded_rules, ports)
+
+
 def read_ssh_openings():
-    ports = sorted({entry["port"] for entry in read_ssh_listening() if entry["scope"] != "loopback"})
-    return [
-        {"family": family, **opening}
-        for family in ("ipv4", "ipv6")
-        for opening in find_ssh_openings(read_loaded_rules(family)[0], read_loaded_rules(family)[1]["filter"], ports)
-    ]
+    """Of the rules that are loaded, and of those in the files that the next start loads."""
+    ports = {entry["port"] for entry in read_ssh_listening() if entry["scope"] != "loopback"}
+    ports = sorted(ports.union(*(unit["ports"] for unit in read_ssh_at_next_start())))
+    openings = []
+    for family in ("ipv4", "ipv6"):
+        policies, rules = read_loaded_rules(family)
+        found = find_ssh_openings(policies, rules["filter"], ports)
+        openings += [{"family": family, **opening} for opening in [*found, *read_saved_openings(family, rules["filter"], ports)]]
+    return openings
 
 
 def parse_shell_settings(text):
@@ -2055,11 +2191,13 @@ def read_json_file(path):
     return content
 
 
-def read_undo(folder="/var/lib/fleet/rollback"):
+def read_undo(folder="/var/lib/fleet/rollback", timer_link="/etc/systemd/system/timers.target.wants/fleet-rollback.timer"):
+    """The same test as is_armed in fleet-rollback. Files without the timer are what a power failure left behind."""
     saved_at = read_time_of_saved_state(os.path.join(folder, "saved"))
+    has_begun = os.path.islink(os.path.join(folder, "begun"))
+    has_wait = saved_at is not None or os.path.exists(os.path.join(folder, "deadline"))
     return {
-        # The link is there while an undo that has begun is not finished, also one without a saved state of its own.
-        "armed": saved_at is not None or os.path.islink(os.path.join(folder, "begun")),
+        "armed": has_begun or (os.path.islink(timer_link) and has_wait),
         "saved_at": saved_at,
         "last_run": read_json_file(os.path.join(folder, "last-run.json")),
     }
@@ -2355,6 +2493,7 @@ SECTIONS = {
         "start": read_ssh_start,
         "units": read_ssh_units,
         "listening": read_ssh_listening,
+        "at_next_start": read_ssh_at_next_start,
         "authorized_keys": read_authorized_keys,
     },
     "firewall": {

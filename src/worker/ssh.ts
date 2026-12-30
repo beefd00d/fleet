@@ -115,6 +115,29 @@ export function probePort(host: string, port: number, signal: AbortSignal): Prom
   });
 }
 
+/** What every SSH server says first, without being asked. */
+const sshBanner = 'SSH-';
+
+/** Whether an SSH server answers on a port where another program may be the one that is meant to. */
+export function probeSshBanner(host: string, port: number, signal: AbortSignal): Promise<boolean> {
+  signal.throwIfAborted();
+  return new Promise((resolve) => {
+    const socket = connect({ host, port, timeout: portAnswerMilliseconds });
+    let received = '';
+    const finish = (isSsh: boolean) => {
+      socket.destroy();
+      resolve(isSsh);
+    };
+    socket.on('data', (part) => {
+      received += part.toString('latin1');
+      if (received.length >= sshBanner.length) finish(received.startsWith(sshBanner));
+    });
+    socket.once('timeout', () => finish(false));
+    socket.once('error', () => finish(false));
+    socket.once('close', () => finish(false));
+  });
+}
+
 /** Everything that ssh and Ansible need to log in, as files that go away with the job. */
 export interface SshFiles {
   keyFiles: Record<FleetKeyType, string>;
