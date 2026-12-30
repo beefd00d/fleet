@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.6.0 |
+| Version | 0.7.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 20:42 CST |
+| Last modified | 2026-12-29 21:42 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -15,17 +15,36 @@ On the central machine, with `sudo`:
 | Command | Does |
 |---|---|
 | `fleet status` | Version, containers, last backup, last change of the version, and problems. Exit code 1 when there is one |
-| `fleet backup` | Makes a backup now |
-| `fleet restore <file>` | Goes back to a backup |
+| `fleet backup` | Makes a backup now, while Fleet runs. Prints where it is |
+| `fleet restore <file>` | Goes back to a backup. `<file>` is a file name in the folder of backups, never a path |
+
+Every command ends with exit code 0, or 1 with `Error: ...` when it failed. Wrong arguments and a missing `sudo` give 2. `install`,
+`install-built` and `handle-request` also exist, for the role and the service only.
 
 `journalctl -u fleet-updater` has every update, also refused ones. `docker compose --project-directory /opt/fleet logs`
 has the app's log.
+
+### What can run at the same time
+
+All commands except `status` take one lock, `/var/lib/fleet/updater/lock`. So does the update button. A second one waits
+without a message until the first has finished, then runs.
+
+| While this runs | Fleet | Jobs and scheduled tasks | Back up now | `fleet backup`, `fleet restore`, `install.sh` |
+|---|---|---|---|---|
+| `fleet backup` | Runs | Go on | Works | Wait |
+| Update or Go back, during the download | Runs | None starts. A running task goes on. If a job was running before `install.sh` was started, the update is refused after the download | Works | Wait |
+| Update, Go back or restore, after that | Stopped, then watched for 2 minutes | None starts. A task that was running is cut off | Only while Fleet runs. What it saves is lost if the change is undone, but the file stays | Wait |
+
+- **Back up now** and the nightly backup are made by the app and do not take the lock.
+- `fleet restore` is refused while a job runs, and so is an update. A scheduled task does not stop them.
+- If the button is pressed while the lock is held for over a minute, the page says that the updater did not react, and
+  nothing is installed. Press it again later.
 
 ## Updating
 
 Fleet looks for a new release once a day. **Settings > Updates** shows what changed. **Update Fleet** then:
 
-1. stops new jobs and scheduled tasks. The button is not there while a job is running.
+1. stops new jobs and scheduled tasks. The button is off while a job is running.
 2. downloads the release and checks its signatures. Until here Fleet keeps running, and a refusal changes nothing.
 3. stops Fleet, makes a backup, starts the new version and watches it for 2 minutes.
 4. puts back the old version **and the backup** when that fails, and says why on the page.
@@ -50,11 +69,11 @@ There is one step back only, and none after `--build`.
 ## Backups
 
 Everything is in `/var/lib/fleet/app/data` on the machine (`/data` in the containers): `fleet.sqlite`, `backups/`, and
-`dbip-city-lite.mmdb`, which is not in the backups. The worker downloads it again when it is missing.
+`dbip-city-lite.mmdb`, which is not in the backups. The worker downloads it again when it is missing or damaged at its start.
 
 | File name starts with | Made |
 |---|---|
-| `scheduled` | Every night at 02:30, in the timezone of the settings |
+| `scheduled` | Every night at 02:30, in the timezone `fleet_timezone` of `/etc/fleet/bootstrap.yml` |
 | `manual` | With **Back up now** in Settings > Backups, or `sudo fleet backup` |
 | `before-update`, `before-go-back`, `before-restore` | By the updater, after Fleet has stopped |
 | `before-undo` | By the updater, before it undoes a change that was cut off. Has what was saved since then |
@@ -63,8 +82,11 @@ Everything is in `/var/lib/fleet/app/data` on the machine (`/data` in the contai
 
 - Every copy is made with SQLite's own backup and checked. Never copy `fleet.sqlite` alone while Fleet runs: the newest
   changes are in `fleet.sqlite-wal`.
-- **Copies older than 14 days are removed after the nightly backup,** and only after it worked. Other files in the folder
-  stay.
+- **Copies older than 14 days are removed after the nightly backup,** and only after it worked. This covers every kind in
+  the table, and any other file named `<small letters and hyphens>-<time>.sqlite`. The age comes from the time in the name, not
+  from the date of the file. Files with other names stay.
+- **The time in a name is UTC,** so the backup of 02:30 in Chicago has `T08-30` in winter. The Backups page shows
+  `fleet_timezone`.
 - **They are on the same disk as Fleet.** They help after a mistake or a bad update, not after a lost disk. Point restic
   at `/var/lib/fleet/app/data/backups`.
 - A backup that was missed while the machine was off is made when Fleet starts.
@@ -76,11 +98,15 @@ sudo ls /var/lib/fleet/app/data/backups
 sudo fleet restore scheduled-2026-12-29T08-30-00.000Z.sqlite
 ```
 
-Fleet stops, saves the present database, checks the backup and starts with it. If Fleet does not work with it, that is
-undone. A backup from an older version is migrated at the start. One from a newer version does not start, and is undone.
+Give the name only. A path is refused. Fleet stops, saves the present database, checks the backup and starts with it. It is
+watched for 2 minutes. If the backup is damaged or Fleet does not work with it, that is undone. A backup from an older
+version is migrated at the start. One from a newer version is undone when that version had changed the tables, and works
+otherwise. The installed version stays the same. What exactly is checked is under "The database command" in
+`docs/architecture.md`.
 
 **A copy from elsewhere,** such as from restic: put it into that folder under a name of the form above, owned by user 1000
-(`sudo chown 1000:1000`), then restore it.
+(`sudo chown 1000:1000`), then restore it. If the time in its name is more than 14 days ago, the next nightly backup deletes
+it from the folder, so keep the original.
 
 **On a new machine:** install Fleet there first, then do the same. This has not been tested as a whole. The spec's
 `install.sh --restore` does not exist yet.
@@ -123,6 +149,8 @@ never sees half of one. **Never move a tag or replace a file of a release:** del
   default, or mark the release with `Machine setup: changed` and expect owners to run `install.sh` first.
 - Change `RELEASE_FORMAT` in the `fleet` program and `releaseFormat` in `scripts/release.mjs` together. Older updaters
   then refuse such a release.
+- The button does not replace the `fleet` program. A release that changes it needs `Machine setup: changed`. What must fit
+  together until then, and after Go back: "When the updater and the images have different versions" in `docs/architecture.md`.
 
 ## Opening Fleet and the Dokploy panel
 

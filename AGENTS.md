@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.6.0 |
+| Version | 0.7.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 20:42 CST |
+| Last modified | 2026-12-29 21:42 CST |
 
 ## What Fleet is
 
@@ -14,10 +14,15 @@ to build. This file and `docs/` describe only what exists now.
 
 ## What exists now
 
-- `bootstrap/`: Ansible roles and the installer. Under construction in Phase 0. See `PROGRESS.md`.
+- `bootstrap/`: Ansible roles and `install.sh`. They set up the central machine and other machines, and close public SSH.
+  They work. Known faults are in `KNOWN_ISSUES.md`.
 - The web app: database with every table, sign-in, a first-run setup, a dashboard, and machines that can be added and edited.
   Names, identifiers and suggested locations follow section 5 of the spec. A machine cannot be retired or deleted yet, and
-  the worker knows no jobs. Fleet updates itself with a button and makes backups.
+  the worker knows no jobs.
+- Settings, with two pages: Updates (install a release, go back) and Backups (list, back up now). No page changes a schedule.
+- Two scheduled tasks in the worker: the nightly backup and the daily check for releases.
+- The `fleet` command on the central machine: `status`, `backup`, `restore`. The same program is the updater. See
+  `docs/operations.md`.
 - `docker/`: images for `web` and `worker`. `.github/workflows/` tests, builds, signs and publishes them, and the
   `fleet_app` role installs them.
 
@@ -26,11 +31,12 @@ to build. This file and `docs/` describe only what exists now.
 - Web app: `pnpm install`, then `pnpm dev` with sample data at `http://localhost:8080`. Data is in `.data/`.
 - Before a change is finished: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:e2e`. The browser for the last one
   comes from `pnpm test:e2e:install`. Always pnpm, never npm.
-- How to add a page, server function, editable field, table, job or setting: "How to add" in `docs/architecture.md`.
+- How to add a page, server function, editable field, table, job, scheduled task, setting or `fleet` command: "How to add"
+  in `docs/architecture.md`.
 - How to add a setting for the roles or the installer: "Adding a shared setting" in `docs/bootstrap.md`.
 - Bootstrap roles: see `docs/bootstrap.md` and `docs/testing.md`.
 - Release: write `releases/X.Y.Z.md`, set the version in `package.json` and `bootstrap/VERSION`, then the lead or owner
-  pushes the tag `vX.Y.Z`. See "Making a release" in `docs/operations.md`.
+  pushes the tag `vX.Y.Z`. See ["Making a release"](docs/operations.md#making-a-release) in `docs/operations.md`.
 
 ## Rules that must never be broken
 
@@ -52,13 +58,13 @@ to build. This file and `docs/` describe only what exists now.
 
 ## Index of docs/
 
-- `docs/architecture.md`: processes, data flow, where things live in the code, how a machine is read and changed, how to add things
+- `docs/architecture.md`: processes, data flow, screens, the database command, how versions fit together, how to add things
 - `docs/data-model.md`: tables, relations, migrations, rules the schema does not show
 - `docs/bootstrap.md`: order of the roles, shared settings, SSH ports, installer, each Ansible role, how lockdown undoes itself
 - `docs/integrations.md`: per outside service: endpoints, permissions, version tested, surprises
 - `docs/security.md`: who can reach what, sign-in, why each protection exists
 - `docs/testing.md`: how to run each kind of test, including on real servers
-- `docs/operations.md`: backup, restore, update, go back, common failures
+- `docs/operations.md`: the `fleet` command, backup, restore, update, go back, common failures, making a release
 
 Other files: `PROGRESS.md` (state of the build), `DECISIONS.md` (choices and reasons), `TODO.md` (what only
 the owner can do, and decisions waiting for the owner),

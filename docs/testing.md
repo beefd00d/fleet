@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.14.0 |
+| Version | 0.15.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 20:42 CST |
+| Last modified | 2026-12-29 21:42 CST |
 
 ## The web app
 
@@ -68,6 +68,23 @@ and phone, each light and dark. A test takes `{ project }` as its second argumen
 
 The four projects share the server with the three machines, so a test that changes something starts its own Fleet.
 
+### Tests of the worker, Settings, backups and updates
+
+| File | Covers |
+|---|---|
+| `tests/integration/worker.test.ts` | The built worker starts, leaves a job of an unknown type alone and stops cleanly |
+| `tests/unit/jobs.test.ts` | Claiming a job, jobs that were cut off, how a job ends |
+| `tests/unit/schedules.test.ts` | First schedules, switched off, missed runs, failures, runs that were cut off, 90 days. Not the tasks in `scheduledTasks.ts` |
+| `tests/unit/dbIpCityLite.test.ts` | Lookup and download of the location database, also `fetchMissingLocationDatabase` of the worker |
+| `tests/unit/backups.test.ts` | Restoring, refusing a damaged file or another name, the 14 days, the list |
+| `tests/integration/database.test.ts` | The commands of `dist/web/database.js`: output and exit codes |
+| `tests/unit/updates.test.ts` | The list of releases, `startUpdate`, `settleUpdate`, no work during an update |
+| `tests/end-to-end/update.spec.ts` | Both pages of Settings in a browser. "updates, connects again after the restart, and says how it went" **plays the updater**: it writes the status files and restarts Fleet. "makes a backup and shows it" presses **Back up now** |
+| `bootstrap/roles/fleet_app/tests/test_fleet.py` | The decisions of the `fleet` program, with containers and database replaced: requests, which version is allowed, checks of a release, watching, undoing |
+| `tests/unit/version.test.ts` | The same version in `package.json` and `bootstrap/VERSION`, with notes |
+
+No test covers `fleet restore` or an update with real containers. That is done by hand: see "Releases, updates and backups".
+
 ### The images
 
 ```
@@ -94,7 +111,16 @@ ansible-lint --offline --profile production central.yml machine.yml
 shellcheck -x -P .. install.sh remote/*.sh roles/firewall/files/* roles/lockdown/files/*
 ```
 
-These, the tests of `fleet-audit` and real servers are all there is: the roles and `install.sh` have no automated tests.
+What else runs without a server, all of it also in `.github/workflows/ci.yml`:
+
+| Command | Covers |
+|---|---|
+| `python3 -m unittest discover bootstrap/roles/audit/tests` | The program `fleet-audit` |
+| `python3 -m unittest discover bootstrap/roles/fleet_app/tests` | The `fleet` program. Needs only Python |
+| `scripts/test-bootstrap.sh debian:13` | The roles `base`, `user`, `sshd` and `audit` in a container, and that a repeated run changes nothing. See "Releases, updates and backups" |
+
+**No automated test** covers `install.sh` or the other roles: `tailscale`, `firewall`, `docker`, `lockdown`, `dokploy_panel`,
+`dokploy_remote`, and the tasks of `fleet_app`. They are tested on real servers only.
 The two playbooks bring in every role. The scripts of the roles have no file ending, so a search for `*.sh` misses them.
 Not checked: `before.init.j2` and `after.init.j2` of the firewall role, because they are templates.
 
