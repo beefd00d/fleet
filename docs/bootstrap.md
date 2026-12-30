@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.28.1 |
+| Version | 0.29.0 |
 | Created | 2026-12-29 05:55 CST |
 | Last modified | 2026-12-30 07:38 CST |
 
@@ -90,7 +90,7 @@ sshd listens on every address, IPv4 and IPv6, and **UFW alone decides who reache
 | Check of `sshd -T` and of the listening ports | `configure.yml` and `listening.yml` of the `sshd` role | Exactly `sshd_ports`, nothing more |
 | `fail2ban` | `sshd/templates/fail2ban.local.j2` | 22 and `fleet_ssh_port`, also after lockdown |
 | UFW, from the internet | `firewall_rules_public_ssh` in [`firewall/vars/main.yml`](../bootstrap/roles/firewall/vars/main.yml) | 22 and `fleet_ssh_port`. After lockdown none |
-| UFW, from the home network | `firewall_rules_home_ssh` there, with `fleet_hosting: home` and `fleet_home_network` | 22 and `fleet_ssh_port`, also after lockdown. Nothing listens on 22 then |
+| UFW, from the home network | `firewall_rules_home_ssh` there, with `fleet_hosting: home` and `fleet_home_network` | 22 and `fleet_ssh_port`, also after lockdown. Nothing listens on 22 then. A run without `fleet_home_network` removes the rules of an earlier one. Fleet passes what it has detected; without Fleet it is set by hand in `/etc/fleet/bootstrap.yml` |
 | UFW, from the tailnet | `firewall_rules_tailnet` there | Every port. See below |
 | Guard during a reload | `firewall/templates/before.init.j2` | Lets in 22 and `fleet_ssh_port` before lockdown, none after it |
 | Check of the connection of the run | `firewall/tasks/check-connection.yml` | 22 and `fleet_ssh_port`, or any port over the tailnet |

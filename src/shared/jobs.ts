@@ -191,6 +191,8 @@ export const startLockdownSchema = z.strictObject({
   machineId: idSchema,
   /** Restarts the machine once, to prove that Tailscale comes back by itself. Only the owner knows what runs there. */
   mayRestart: z.boolean(),
+  /** From where SSH stays open at home, as the owner saw it. Null for a machine that is not at home. */
+  homeNetwork: z.cidrv4().nullable(),
 });
 export type LockdownStart = z.infer<typeof startLockdownSchema>;
 
@@ -313,6 +315,14 @@ export const turnOffCommand = (username: string) => `sudo usermod ${turnOffOptio
 export const turnOnCommand = (username: string) =>
   `sudo usermod --unlock --expiredate '' --shell /bin/bash ${username}`;
 
+/** Where SSH stays open when it is closed to the internet. */
+export interface HomeNetwork {
+  /** Such as `192.168.1.0/24`. */
+  network: string;
+  /** The address of the machine in it. */
+  address: string;
+}
+
 /** Whether SSH answers the internet, and who can still log in. For the page of a machine. */
 export interface PublicSsh {
   state: 'open' | 'closed' | 'unknown';
@@ -326,6 +336,8 @@ export interface PublicSsh {
   command: string | null;
   /** The user that the setup has made. */
   adminUser: string | null;
+  /** Null for a rented machine, and while Fleet does not know it. */
+  homeNetwork: HomeNetwork | null;
   /** Users that a setup started with and that still exist, except root and the admin user. */
   firstLogins: string[];
 }

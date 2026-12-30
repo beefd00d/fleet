@@ -66,6 +66,58 @@ test('says what closing public SSH means, and starts it', async ({ page, startOw
   await expect(page.locator('.ant-page-header').getByText('Close public SSH')).toBeVisible();
 });
 
+test('keeps SSH open from the home network, and refuses while that is not known', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet({
+    installer: true,
+    prepare: (database) => {
+      addReadyMachine(database);
+      const [target] = database
+        .update(machine)
+        .set({ hosting: 'home', kind: 'dedicated' })
+        .where(eq(machine.name, 'copper'))
+        .returning()
+        .all();
+      database.delete(machineAddress).where(eq(machineAddress.address, '192.0.2.20')).run();
+      const seen = { machineId: target?.id ?? '', firstSeenAt: new Date(), source: 'detected', prefix: 24 } as const;
+      // In two networks, and nothing says which of them is the home network.
+      database
+        .insert(machineAddress)
+        .values([
+          { ...seen, address: '192.168.1.77', family: 'ipv4', scope: 'lan' },
+          { ...seen, address: '192.168.122.1', family: 'ipv4', scope: 'lan' },
+        ])
+        .run();
+    },
+  });
+  await openPage(page, address);
+  await page.getByRole('link', { name: 'copper', exact: true }).locator('visible=true').click();
+  const section = page.getByRole('region', { name: 'Public SSH' });
+  await expect(section).toContainText('Fleet does not know the home network of this machine');
+  await expect(section.getByRole('button', { name: 'Close public SSH' })).toHaveCount(0);
+  await takeScreenshot(page, 'public-ssh-home-unknown');
+
+  await page.getByRole('tab', { name: 'Addresses' }).click();
+  await page
+    .getByRole('listitem')
+    .filter({ hasText: '192.168.1.77' })
+    .getByRole('button', { name: 'Make primary' })
+    .click();
+  await page.getByRole('tooltip').getByRole('button', { name: 'Make primary' }).click();
+  await expect(page.getByRole('listitem').filter({ hasText: '192.168.1.77' }).getByText('Primary')).toBeVisible();
+  await page.getByRole('tab', { name: 'Overview' }).click();
+  await section.getByRole('button', { name: 'Close public SSH' }).click();
+  const review = section.getByRole('region', { name: 'Before it is closed' });
+  await expect(review).toContainText('192.168.1.0/24. SSH on port 5822 stays open from there');
+  await expect(review.getByRole('region', { name: 'How to get back in' })).toContainText(
+    'ssh -p 5822 alex@192.168.1.77',
+  );
+  await expectNoSidewaysScrolling(page);
+  await expectCardsToHoldTheirContent(page);
+  await takeScreenshot(page, 'public-ssh-home-review');
+  await review.getByRole('button', { name: 'Close public SSH' }).click();
+  await expect(page).toHaveURL(/\/jobs\//);
+});
+
 test('turns off the first login after a question', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({ installer: true, prepare: addReadyMachine });
   await openPage(page, address);

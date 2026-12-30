@@ -4,12 +4,14 @@ import {
   isProxmoxNode,
   jobStepKeys,
   jobStepTitles,
+  publicWebRoles,
   type JobStepKey,
   type SetupJobType,
   type SetupPlan,
 } from '../../shared';
 import type { Reader } from '../database/connection';
 import { machine, machineAddress, machineRole, role } from '../database/schema';
+import { findNetworkForRoles } from '../machines/homeNetwork';
 import { readMainRoleCode } from '../machines/mainRole';
 import { findNamesSkip } from '../dns/machineNames';
 import type { PorkbunSettings } from '../integrations/porkbunAccess';
@@ -63,9 +65,6 @@ export const findStepSkip = (key: SetupStepKey, ...input: Parameters<SkipRule>):
 const findMachine = (database: Reader, machineId: string) =>
   database.select().from(machine).where(eq(machine.id, machineId)).get();
 
-// The only roles whose machines may answer the internet on the web ports: `firewall_is_web` in `bootstrap/`.
-const publicWebRoles: readonly string[] = ['app', 'prx'];
-
 /** What the setup will do to a machine, or null when there is no such machine. Changes nothing. */
 export function readSetupPlan(database: Reader, machineId: string, settings: PlanSettings): SetupPlan | null {
   const target = findMachine(database, machineId);
@@ -104,6 +103,7 @@ export function readSetupPlan(database: Reader, machineId: string, settings: Pla
   const isNode = type === 'set_up_proxmox_node';
   const name = target.name ?? 'the machine';
   const isHome = hosting === 'home';
+  const homeNetwork = findNetworkForRoles(database, machineId).network ?? 'that Fleet finds on the machine';
   const hasPublicWeb = !isHome && roleCodes.some((code) => publicWebRoles.includes(code));
 
   const effects: Record<SetupStepKey, string> = {
@@ -119,7 +119,7 @@ export function readSetupPlan(database: Reader, machineId: string, settings: Pla
       ? 'Installs Tailscale and adds the node to your tailnet. Tailscale SSH stays off, because Proxmox needs its own SSH server on port 22.'
       : 'Installs Tailscale, adds the machine to your tailnet and turns on Tailscale SSH.',
     verify_tailnet: `Opens a new connection over Tailscale as ${user} and tries sudo.`,
-    firewall: `Closes every port to the internet except SSH${hasPublicWeb ? ', 80 and 443' : ''}. Undoes itself if Fleet loses contact.`,
+    firewall: `Closes every port to the internet except SSH${hasPublicWeb ? ', 80 and 443' : ''}. ${isHome ? `SSH from the home network ${homeNetwork} also stays open when public SSH is closed. ` : ''}Undoes itself if Fleet loses contact.`,
     docker: 'Installs Docker from its own package source.',
     pulse: 'Installs the agent that reports load, memory and disks to Pulse.',
     logs: 'Installs the agent that sends the log of the machine to the log servers.',

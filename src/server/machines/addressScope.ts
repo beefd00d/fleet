@@ -12,12 +12,12 @@ const tailnet = listOf([
   ['100.64.0.0', 10, 'ipv4'],
   ['fd7a:115c:a1e0::', 48, 'ipv6'],
 ]);
-const privateNetworks = listOf([
+const privateIpv4Ranges: [network: string, prefix: number, family: AddressFamily][] = [
   ['10.0.0.0', 8, 'ipv4'],
   ['172.16.0.0', 12, 'ipv4'],
   ['192.168.0.0', 16, 'ipv4'],
-  ['fc00::', 7, 'ipv6'],
-]);
+];
+const privateNetworks = listOf([...privateIpv4Ranges, ['fc00::', 7, 'ipv6']]);
 // Never the address of one machine: this machine itself, link-local and multicast.
 const unusable = listOf([
   ['0.0.0.0', 8, 'ipv4'],
@@ -55,6 +55,27 @@ export function describeAddress(text: string): DescribedAddress {
 /** The address does not say whose private network it is in. A machine at home is in the owner's. */
 export const scopeAt = (scope: AddressScope, hosting: HostingKind): AddressScope =>
   scope === 'private' && hosting === 'home' ? 'lan' : scope;
+
+const bitsPerByte = 8;
+/** A smaller range has no room for another machine. */
+const longestSharedPrefix = 30;
+
+/**
+ * The network that a private IPv4 address is in, such as `192.168.1.0/24`. Null for one with no other machine in it, and for
+ * one that is wider than its private range, because a rule for it would let the internet in.
+ */
+export function privateIpv4NetworkOf(address: string, prefix: number): string | null {
+  const isWithinPrivateRange = privateIpv4Ranges.some(
+    ([network, rangePrefix, family]) =>
+      prefix >= rangePrefix && listOf([[network, rangePrefix, family]]).check(address),
+  );
+  if (!isWithinPrivateRange || prefix > longestSharedPrefix) return null;
+  const masked = address.split('.').map((byte, index) => {
+    const kept = Math.min(Math.max(prefix - index * bitsPerByte, 0), bitsPerByte);
+    return Number(byte) & (0xff << (bitsPerByte - kept));
+  });
+  return `${masked.join('.')}/${prefix}`;
+}
 
 const ipv6Bits = 128;
 const ipv6Groups = 8;

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.27.0 |
+| Version | 0.30.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:38 CST |
+| Last modified | 2026-12-30 07:47 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -192,7 +192,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 - **Every change answers with a `ChangeResult`.** `common/useChange` runs it, shows the problem or a message, and loads
   the data of the page again. A new message of success takes the place of the last one, so quick changes do not pile up.
 - **A field of a machine is edited where it is shown.** See "Editing a field". Role, location and identifier change together in the drawer
-  of `AssignMachine`, which always asks with old and new values.
+  of `AssignMachine`, which always asks with old and new values. So does `ChangeHosting`, the drawer behind the pencil of "Hosting".
 - **"What is it?" is about the hardware and "What is it for?" about the software.** The first is `machines/KindSelect` wherever a
   kind is chosen, with the hints of `machineKindHints`. What makes a machine a Proxmox node or a TrueNAS system is only its role: see "Kind
   is hardware, role is software" in `docs/data-model.md`. Fleet sets up neither of them: `findSetupProblem` refuses both, and `findSystemProblemOf`
@@ -392,10 +392,22 @@ The step `lockdown` of a setup and the job `lock_down_machine` run the same func
   Fleet fails, the job fails and says that SSH is closed.
 - **Who may be closed:** `findLockdownProblem` in `src/server/ssh/publicSsh.ts`. Not the central machine, not a Proxmox node (its setup closes SSH, and its page has no part about it) or
   a TrueNAS system (by the main role), not another kind that Fleet does not set up, and not a machine that Fleet never reached over the tailnet.
+- **A machine at home keeps SSH on port 5822 for its home network.** `findHomeNetwork` in `src/server/machines/homeNetwork.ts` takes the network from the
+  private IPv4 address that was detected on the machine: the primary one, or the only network there is. Nothing is stored for it. Every run of the roles
+  gets it as `fleet_home_network` (`readVariables`), and the review of a setup and of this job show it. The owner chooses another one with **Make primary**.
+  - While it is not known, the job is refused. A setup is refused only when the machine is locked down or Fleet does not know that it is not,
+    because the role would take the rule away. The setup of a Proxmox node is never refused for it: none of its roles uses the network.
+  - The owner confirms the network with `startLockdown`, and `job.parameters` keeps it. The job looks at the machine again
+    before it changes anything, and stops when the network is another one by then, or when it cannot read the addresses.
+  - Unless Fleet knows that the machine is open, the roles get the network of the last lockdown that succeeded and not the one detected since
+    (`findNetworkForRoles`). Otherwise another setup would replace the rule after a change of the primary address.
+    After a lockdown for another network that was cancelled, cut off or failed, a setup is refused until **Check it now** has succeeded.
+  - So the rule does not follow when the home network changes later. **Check it now** on the page puts the new one in, after the owner has confirmed it.
+  - Only an IPv4 network counts. SSH over IPv6 from the home network is closed with the rest.
 - **Whether a machine is closed** comes from the machine, never from the result of a job: the mark that the undo tool
   writes, also as `recovery.lockdown` in `fleet-audit`. It is kept in `snapshot`, and removed while a change runs, so the
   page says "does not know" after a cut-off one. No schedule reads it again, so the page shows when it was read, and
-  **Check it now** starts the same job, which changes nothing on a closed machine. For the central machine the page reads `latest.json` directly.
+  **Check it now** starts the same job, which changes nothing on a closed machine, except the rule for a home network that has changed. For the central machine the page reads `latest.json` directly.
 
 **`turn_off_first_login`** turns off a user that a setup began with. Fleet proves its login as the admin user, the machine
 arms a timer of 5 minutes that turns the user on again and survives a restart, and only another login of Fleet stops it.
@@ -432,7 +444,6 @@ up, and always for a draft or a failed setup: the screens then say what is missi
   `tailscale_ssh_off`, `tailscale_ssh_blocked` (an install from before the exception in the firewall) and `not_on_tailnet`.
 - Private addresses are not offered, because Fleet is outside those networks.
 - Every other machine at home joins in the same way. Fleet does not connect through the home gateway yet.
-- The setup never tells the firewall what the home network is (`fleet_home_network`), so closing public SSH later also closes SSH from there.
 
 ## Reading and changing a machine
 
@@ -443,6 +454,8 @@ up, and always for a draft or a failed setup: the screens then say what is missi
 | Read them | `readDetails` in `src/server/machines/readMachine.ts`. `readMachine` there adds what only the page shows |
 | Save them | `saveMachine` in `src/functions/machines.ts`, then `updateMachine` in `src/server/machines/changeMachine.ts` |
 | Change role, location and identifier | `saveAssignment`, then `assignMachine`, in the same two files |
+| Correct whether it is rented or at home | `saveHosting`, then `changeHosting` in `src/server/machines/changeHosting.ts`. When it is refused: "What each kind has, and where" in `docs/data-model.md` |
+| Warn about a private address that another machine has | `useConfirmSameAddress`, which asks `fetchSameAddress`, on the screens that take an address |
 | Read the dashboard | `fetchMachines`, then `listMachines` in `src/server/machines/listMachines.ts` |
 | Read and write events | `src/server/events/events.ts` |
 | Save what was detected | `applyDetection` in `src/server/detection/applyDetection.ts`. See "Detecting specs and addresses" |

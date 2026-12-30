@@ -9,6 +9,7 @@ import { addressFamilyLabels, addressScopeLabels, addressSchema, addressScopes }
 import { CopyableAddress } from '../common/CopyableAddress';
 import { TimedValue } from '../common/TimedValue';
 import { useChange } from '../common/useChange';
+import { useConfirmSameAddress } from './useConfirmSameAddress';
 
 /** All addresses of a machine, by how they are reached. Lists instead of a table, so that they also fit on a phone. */
 export function AddressList({ machine }: { machine: MachinePage }) {
@@ -78,7 +79,11 @@ function AddressItem({ address }: { address: AddressRow }) {
         {!address.isPrimary && address.status === 'active' && (
           <Popconfirm
             title={`Make ${address.address} the primary ${kind} address?`}
-            description="The one that is primary now stays on the list."
+            description={
+              address.scope === 'lan' && address.family === 'ipv4'
+                ? 'The one that is primary now stays on the list. Fleet takes the home network of the machine from its primary address. SSH stays open from there when you close public SSH.'
+                : 'The one that is primary now stays on the list.'
+            }
             okText="Make primary"
             onConfirm={() => void change(() => chooseMainAddress({ data: { addressId: address.id } }), 'Saved')}
           >
@@ -144,6 +149,7 @@ export function AddressForm({ machineId, trigger, expectedPlace }: AddressFormPr
   const change = useChange();
   const queryClient = useQueryClient();
   const { modal } = App.useApp();
+  const confirmSameAddress = useConfirmSameAddress();
 
   /** The place that was chosen stays, whatever the lookup says. The owner only learns that they differ. */
   const compareLocation = async (address: string) => {
@@ -172,6 +178,7 @@ export function AddressForm({ machineId, trigger, expectedPlace }: AddressFormPr
       submitter={{ searchConfig: { submitText: 'Add', resetText: 'Cancel' } }}
       onFinish={async ({ address, label }) => {
         const data = { machineId, address: address.trim(), label: label ?? null };
+        if (!(await confirmSameAddress(data.address, machineId))) return false;
         const result = await change(() => addMachineAddress({ data }), 'Address added');
         if (result) await compareLocation(data.address);
         return Boolean(result);

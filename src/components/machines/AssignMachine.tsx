@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
-import { Alert, Button, Drawer, Form, Radio } from 'antd';
+import { Button, Drawer, Form } from 'antd';
 import { useState } from 'react';
 import { rolesQuery } from '../../functions/catalog';
 import { locationsQuery } from '../../functions/locationsQuery';
@@ -10,7 +10,7 @@ import { useChange, useConfirmChanges } from '../common/useChange';
 import { useHeldPage } from '../connection/heldPage';
 import { LocationSelect } from '../locations/LocationSelect';
 import { locationText } from '../locations/locationText';
-import { IdentifierField } from '../naming/IdentifierField';
+import { IdentifierChoice } from '../naming/IdentifierChoice';
 import { useIdentifier } from '../naming/useIdentifier';
 import { RolePicker } from '../roles/RolePicker';
 
@@ -60,11 +60,12 @@ function AssignmentForm({ machine: current, onDone }: { machine: AssignedMachine
   useHeldPage();
   const confirmChanges = useConfirmChanges();
   const isDifferent = roleId !== machine.primaryRoleId || (location !== null && location.id !== machine.locationId);
-  const { suggested, identifier, identifierProblem, setIdentifier } = useIdentifier({
+  const identifierState = useIdentifier({
     roles: roleId === null ? [] : [roleId],
     locationId: location?.id ?? null,
     name: machine.name ?? '',
   });
+  const { identifier } = identifierState;
   const roleName = (id: string | null) => roles.find((role) => role.id === id)?.name ?? '';
 
   const save = async () => {
@@ -100,29 +101,14 @@ function AssignmentForm({ machine: current, onDone }: { machine: AssignedMachine
       <Form.Item label="Where is it?" htmlFor="new-location">
         <LocationSelect id="new-location" value={location} onChange={setLocation} />
       </Form.Item>
-      {isDifferent && (identifier || identifierProblem) && (
-        <Form.Item label="Identifier" extra="The name stays the same.">
-          <Radio.Group
-            name="identifier"
-            className="flex flex-col gap-2"
-            value={takesNewIdentifier}
-            onChange={(event) => setTakesNewIdentifier(event.target.value as boolean)}
-          >
-            <div className="flex flex-wrap items-center">
-              <Radio value disabled={!identifier}>
-                Take the new one:
-              </Radio>
-              {suggested && identifier ? (
-                <IdentifierField key={suggested} suggested={suggested} value={identifier} onChange={setIdentifier} />
-              ) : (
-                'none'
-              )}
-            </div>
-            <Radio value={false}>Keep {machine.identifier}</Radio>
-          </Radio.Group>
-        </Form.Item>
+      {isDifferent && (
+        <IdentifierChoice
+          {...identifierState}
+          current={machine.identifier}
+          takesNew={takesNewIdentifier}
+          onTakesNew={setTakesNewIdentifier}
+        />
       )}
-      {isDifferent && identifierProblem && <Alert className="mb-4" type="warning" showIcon title={identifierProblem} />}
       <Button
         type="primary"
         htmlType="submit"

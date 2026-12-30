@@ -13,6 +13,8 @@ export const jobParametersSchema = z.object({
   changedHostKey: z.string().optional(),
   /** The owner allowed a restart when public SSH is closed. */
   mayRestart: z.boolean().optional(),
+  /** From where the owner agreed that SSH stays open. Null or missing for a machine that is not at home. */
+  homeNetwork: z.cidrv4().nullish(),
   /** The user to turn off. */
   firstLogin: z.string().optional(),
   /** Of the last failure. */

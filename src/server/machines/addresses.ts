@@ -1,4 +1,4 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { findSetupExclusion, type ChangeResult, type HostingKind } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
 import { machine, machineAddress } from '../database/schema';
@@ -38,6 +38,24 @@ export function findAddressProblem(
   const other = findPublicOwner(database, address);
   return other ? `${address} already belongs to ${other.name ?? 'a machine without a name'}` : null;
 }
+
+/** The other machines that have a private address now. That is allowed, because other networks use the same ranges. */
+export const listPrivateOwners = (database: Reader, text: string, machineId: string | null): string[] =>
+  database
+    .select({ name: sql<string | null>`coalesce(${machine.name}, ${machine.providerLabel})` })
+    .from(machineAddress)
+    .innerJoin(machine, eq(machineAddress.machineId, machine.id))
+    .where(
+      and(
+        eq(machineAddress.address, describeAddress(text).address),
+        inArray(machineAddress.scope, ['private', 'lan']),
+        eq(machineAddress.status, 'active'),
+        machineId === null ? undefined : ne(machine.id, machineId),
+      ),
+    )
+    .orderBy(asc(machine.name))
+    .all()
+    .map(({ name }) => name ?? 'a machine without a name');
 
 interface NewAddress {
   machineId: string;

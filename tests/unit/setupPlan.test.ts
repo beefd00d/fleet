@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { machine } from '../../src/server/database/schema';
+import { machine, machineAddress } from '../../src/server/database/schema';
 import { readSetupPlan, type PlanSettings } from '../../src/server/jobs/setupPlan';
 import { parseWorkerSettings } from '../../src/server/settings';
 import { findSetupProblem } from '../../src/server/ssh/access';
@@ -57,6 +57,7 @@ describe('readSetupPlan', () => {
   it('names what the machine gets', () => {
     expect(readStep('users')?.effect).toContain('alex');
     expect(readStep('firewall')?.effect).toContain('80 and 443');
+    expect(readStep('firewall')?.effect).not.toContain('home');
     expect(readStep('dns')?.effect).toContain('app01.nyc.example.dev');
     expect(readStep('dns')?.effect).toContain('the public address that Fleet finds');
   });
@@ -66,6 +67,20 @@ describe('readSetupPlan', () => {
     expect(readStep('dns')?.skipped).toContain('at home');
     expect(readStep('lockdown')?.skipped).toContain('at home');
     expect(readStep('firewall')?.effect).not.toContain('443');
+    expect(readStep('firewall')?.effect).toContain('SSH from the home network that Fleet finds on the machine');
+    database
+      .insert(machineAddress)
+      .values({
+        machineId,
+        address: '192.168.1.77',
+        prefix: 24,
+        family: 'ipv4',
+        scope: 'lan',
+        source: 'detected',
+        firstSeenAt: new Date(),
+      })
+      .run();
+    expect(readStep('firewall')?.effect).toContain('SSH from the home network 192.168.1.0/24 also stays open');
   });
 
   it('says where to enter the client of Tailscale, and uses the one of the installer', () => {

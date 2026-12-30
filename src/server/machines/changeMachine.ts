@@ -8,6 +8,7 @@ import {
   isHostRole,
   isSameDetail,
   isServer,
+  kindsToAdd,
   listChanges,
   machineDetailsSchema,
   machineKindLabels,
@@ -33,11 +34,11 @@ const longestValueInEvent = 120;
 const shorten = (text: string) =>
   text.length > longestValueInEvent ? `${text.slice(0, longestValueInEvent)}...` : text;
 
-const describeChanges = (changes: FieldChange[]) =>
+export const describeChanges = (changes: FieldChange[]) =>
   changes.map(({ label, before, after }) => `${label}: ${shorten(before)} → ${shorten(after)}`).join('\n');
 
 /** Finds the machine, and refuses when it is not as the owner saw it. */
-function findUnchanged(
+export function findUnchanged(
   database: Reader,
   { machineId, seenUpdatedAt }: { machineId: string; seenUpdatedAt: number },
 ): { target: typeof machine.$inferSelect } | { problem: string } {
@@ -115,7 +116,7 @@ export function updateMachine(database: Database, input: MachineUpdate, actor: s
 type Machine = typeof machine.$inferSelect;
 
 /** Why a machine cannot become something else than it was entered as, or null. */
-function findKindChangeProblem(
+export function findKindChangeProblem(
   database: Reader,
   target: Machine,
   mainRoleCode: string | undefined,
@@ -142,6 +143,15 @@ function findKindChangeProblem(
   return kind === 'sftp' && mainRoleCode !== storageRoleCode
     ? 'SFTP storage has the main role for storage and backups. Change the role first'
     : null;
+}
+
+/** The answers to "What is it?" that `updateMachine` accepts for this machine, with the one that it has. */
+export function listPossibleKinds(database: Reader, target: Machine): MachineDetails['kind'][] {
+  const mainRoleCode = readRole(database, target.primaryRoleId)?.code;
+  const possible = kindsToAdd.filter(
+    (kind) => kind === target.kind || findKindChangeProblem(database, target, mainRoleCode, kind) === null,
+  );
+  return [...new Set([...possible, target.kind])];
 }
 
 /** A hidden flag has no owner who could correct it, and would still count, such as for what may run on a machine. */
@@ -233,81 +243,96 @@ function findOrAddTag(transaction: Transaction, name: string): string {
 
 /** Changes the main role or the location, and the identifier only when the owner took the new one. */
 export function assignMachine(database: Database, input: MachineAssignment, actor: string): ChangeResult {
-  const { machineId, primaryRoleId, locationId } = input;
   return database.transaction(
     (transaction) => {
       const found = findUnchanged(transaction, input);
       if ('problem' in found) return { ok: false, problem: `${found.problem}. Load the page again` };
-      const { target } = found;
-      // Back to the role and location that a kept identifier was made for, the suggested one is the machine's own.
-      const newIdentifier = input.newIdentifier === target.identifier ? null : input.newIdentifier;
-      const findLocation = (id: string | null) =>
-        id === null ? undefined : transaction.select().from(location).where(eq(location.id, id)).get();
-      const [oldRole, newRole] = [readRole(transaction, target.primaryRoleId), readRole(transaction, primaryRoleId)];
-      const hasNoRole = target.kind === 'network_device' && target.primaryRoleId === null;
-      const [oldLocation, newLocation] = [findLocation(target.locationId), findLocation(locationId)];
-      if ((primaryRoleId !== null && !newRole) || !newLocation) {
-        return { ok: false, problem: 'This role or location no longer exists. Load the page again' };
-      }
-      if ((!oldRole && !hasNoRole) || !oldLocation) {
-        return { ok: false, problem: 'This machine has no role and location yet' };
-      }
-      // SFTP storage from before its role was fixed can have another one.
-      const isToStorage = target.kind === 'sftp' && newRole?.code === storageRoleCode;
-      if (!isServer(target.kind) && newRole?.id !== oldRole?.id && !isToStorage) {
-        return { ok: false, problem: `The role of ${machineKindLabels[target.kind]} cannot be changed` };
-      }
-      if (target.lifecycle === 'bootstrapping' && findSetupExclusion(target.kind, newRole?.code ?? null)) {
-        return { ok: false, problem: 'Fleet is setting this machine up. Wait until that has ended' };
-      }
-      if (!newRole && !hasNoRole) return { ok: false, problem: 'Choose what the machine is for' };
-      if (!newRole && newIdentifier) return { ok: false, problem: 'A machine without a role has no identifier' };
-      if ((newRole?.code === centralRoleCode) !== target.isCentral) {
-        return { ok: false, problem: 'The management role belongs to the machine that Fleet runs on, and only to it' };
-      }
-      if (newRole?.id === oldRole?.id && newLocation.id === oldLocation.id) {
-        return { ok: false, problem: 'Neither the role nor the location is different' };
-      }
-      const problem =
-        findLocationProblem(transaction, newLocation) ??
-        (newRole &&
-          (newIdentifier === null
-            ? findNumberProblem(transaction, { role: newRole, location: newLocation, sequence: target.sequence })
-            : findIdentifierProblem(transaction, {
-                identifier: newIdentifier,
-                name: target.name,
-                role: newRole,
-                location: newLocation,
-              })));
-      if (problem) return { ok: false, problem };
-
-      transaction.update(location).set({ inUse: true }).where(eq(location.id, newLocation.id)).run();
-      if (newRole) {
-        transaction
-          .delete(machineRole)
-          .where(and(eq(machineRole.machineId, machineId), eq(machineRole.roleId, newRole.id)))
-          .run();
-      }
-      transaction
-        .update(machine)
-        .set({
-          primaryRoleId,
-          locationId,
-          lifecycle: findNextLifecycle(target, oldRole?.code, { kind: target.kind, mainRoleCode: newRole?.code }),
-          ...(newIdentifier && { identifier: newIdentifier, sequence: splitIdentifier(newIdentifier).sequence }),
-        })
-        .where(eq(machine.id, machineId))
-        .run();
-      releaseUnusedLocations(transaction, target);
-      const oldIdentifier = target.identifier ?? 'none';
-      const changes = [
-        { label: 'Role', before: oldRole?.name ?? 'none', after: newRole?.name ?? 'none' },
-        { label: 'Location', before: oldLocation.city, after: newLocation.city },
-        { label: 'Identifier', before: oldIdentifier, after: newIdentifier ?? oldIdentifier },
-      ].filter(({ before, after }) => before !== after);
-      recordEvent(transaction, { machineId, type: 'machine_changed', message: describeChanges(changes), actor });
+      const outcome = applyAssignment(transaction, found.target, input);
+      if ('problem' in outcome) return { ok: false, problem: outcome.problem };
+      const message = describeChanges(outcome.changes);
+      recordEvent(transaction, { machineId: input.machineId, type: 'machine_changed', message, actor });
       return { ok: true };
     },
     { behavior: 'immediate' },
   );
+}
+
+/** The part of `assignMachine` for a transaction that does more. Changes nothing when it gives a problem. */
+export function applyAssignment(
+  transaction: Transaction,
+  target: Machine,
+  {
+    primaryRoleId,
+    locationId,
+    newIdentifier: wantedIdentifier,
+  }: Omit<MachineAssignment, 'machineId' | 'seenUpdatedAt'>,
+): { changes: FieldChange[] } | { problem: string } {
+  const { id: machineId } = target;
+  // Back to the role and location that a kept identifier was made for, the suggested one is the machine's own.
+  const newIdentifier = wantedIdentifier === target.identifier ? null : wantedIdentifier;
+  const findLocation = (id: string | null) =>
+    id === null ? undefined : transaction.select().from(location).where(eq(location.id, id)).get();
+  const [oldRole, newRole] = [readRole(transaction, target.primaryRoleId), readRole(transaction, primaryRoleId)];
+  const hasNoRole = target.kind === 'network_device' && target.primaryRoleId === null;
+  const [oldLocation, newLocation] = [findLocation(target.locationId), findLocation(locationId)];
+  if ((primaryRoleId !== null && !newRole) || !newLocation) {
+    return { problem: 'This role or location no longer exists. Load the page again' };
+  }
+  if ((!oldRole && !hasNoRole) || !oldLocation) {
+    return { problem: 'This machine has no role and location yet' };
+  }
+  // SFTP storage from before its role was fixed can have another one.
+  const isToStorage = target.kind === 'sftp' && newRole?.code === storageRoleCode;
+  if (!isServer(target.kind) && newRole?.id !== oldRole?.id && !isToStorage) {
+    return { problem: `The role of ${machineKindLabels[target.kind]} cannot be changed` };
+  }
+  if (target.lifecycle === 'bootstrapping' && findSetupExclusion(target.kind, newRole?.code ?? null)) {
+    return { problem: 'Fleet is setting this machine up. Wait until that has ended' };
+  }
+  if (!newRole && !hasNoRole) return { problem: 'Choose what the machine is for' };
+  if (!newRole && newIdentifier) return { problem: 'A machine without a role has no identifier' };
+  if ((newRole?.code === centralRoleCode) !== target.isCentral) {
+    return { problem: 'The management role belongs to the machine that Fleet runs on, and only to it' };
+  }
+  if (newRole?.id === oldRole?.id && newLocation.id === oldLocation.id) {
+    return { problem: 'Neither the role nor the location is different' };
+  }
+  const problem =
+    findLocationProblem(transaction, newLocation) ??
+    (newRole &&
+      (newIdentifier === null
+        ? findNumberProblem(transaction, { role: newRole, location: newLocation, sequence: target.sequence })
+        : findIdentifierProblem(transaction, {
+            identifier: newIdentifier,
+            name: target.name,
+            role: newRole,
+            location: newLocation,
+          })));
+  if (problem) return { problem };
+
+  transaction.update(location).set({ inUse: true }).where(eq(location.id, newLocation.id)).run();
+  if (newRole) {
+    transaction
+      .delete(machineRole)
+      .where(and(eq(machineRole.machineId, machineId), eq(machineRole.roleId, newRole.id)))
+      .run();
+  }
+  transaction
+    .update(machine)
+    .set({
+      primaryRoleId,
+      locationId,
+      lifecycle: findNextLifecycle(target, oldRole?.code, { kind: target.kind, mainRoleCode: newRole?.code }),
+      ...(newIdentifier && { identifier: newIdentifier, sequence: splitIdentifier(newIdentifier).sequence }),
+    })
+    .where(eq(machine.id, machineId))
+    .run();
+  releaseUnusedLocations(transaction, target);
+  const oldIdentifier = target.identifier ?? 'none';
+  const changes = [
+    { label: 'Role', before: oldRole?.name ?? 'none', after: newRole?.name ?? 'none' },
+    { label: 'Location', before: oldLocation.city, after: newLocation.city },
+    { label: 'Identifier', before: oldIdentifier, after: newIdentifier ?? oldIdentifier },
+  ].filter(({ before, after }) => before !== after);
+  return { changes };
 }
