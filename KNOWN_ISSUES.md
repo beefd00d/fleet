@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.31.0 |
+| Version | 0.32.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:58 CST |
+| Last modified | 2026-12-30 08:26 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -111,3 +111,5 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 126 | Unstable browser tests, each failed once in a full run and passed alone: "offers a new identifier with a new role" (20 of 20 alone), "the buying guide opens over the page" (20 of 20 alone) | Run again |
 | 127 | A central machine at home: Fleet does not set its hosting or home network. Without `fleet_hosting: home` and `fleet_home_network` in `/etc/fleet/bootstrap.yml`, `install.sh --lockdown` closes SSH from home too | Set both in that file before the lockdown |
 | 128 | Home network: only private IPv4 networks count, so SSH over IPv6 from home closes with the rest. When the home network changes later, the rule does not follow until **Check it now**. Home machines closed by an older version may lack the rule. Shown on VMs with a bridge as the home network, not with a real router, a public address or a source on the internet. The last fix after review was not reviewed again | Press **Check it now** once on each home machine |
+| 129 | DNS preview on the review: tested only against the test double of Porkbun, not the real service (its answers, its speed against the 8-second limit). The list is not exact when the setup later finds a public address that Fleet did not know: the job can then add an A or AAAA record and the alias that were not listed, or stop at a record the review did not check. A record that Fleet did not make is never overwritten. The setup may start although the review shows a record in the way; it then stops at that step. Nameserver warnings appear only when the job runs. The fixes after the review were not reviewed again | Read the DNS step of the job when a new address was found |
+| 130 | Entry 70: the preview of names and the warning for a name that already exists in DNS are done. The 15-minute read of records is still open | None |

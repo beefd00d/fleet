@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.44.0 |
+| Version | 0.45.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:58 CST |
+| Last modified | 2026-12-30 08:26 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -192,3 +192,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 180 | While a machine is not known to be open, the last confirmed home network counts, not the one detected now. After a lockdown for another network that did not succeed, setups wait for **Check it now** | A changed primary address would have replaced the rule and closed SSH from home |
 | 181 | "Rented or at home" can be corrected on the machine's page while nothing was done with the machine: no job, no name in DNS, no tailnet membership, not the central machine, not an order | A home server entered as rented would get public names, lockdown and open web ports |
 | 182 | The same private address on two machines asks first and names the other machine; the same public address stays refused | Private ranges repeat between home networks |
+| 183 | The review and the job plan the names with one function. The job plans again when it runs and does not receive the plan that was shown; if a record that Fleet did not make is in the way by then, it changes nothing and stops | The records can change between the review and the job |
+| 184 | Deviation from the spec: the review does not use Porkbun's `dryRun`. It reads the records and compares | `dryRun` was never tested, and if Porkbun took it for a real change, opening a page would change records |
+| 185 | A new identifier queues the job `update_names` when Fleet already made names for the machine: it creates the new alias first, then removes the old one | DNS stayed as it was until the next setup before |
+| 186 | The nameserver check runs before the plan is made, until it has passed once | It also has to run in jobs that change nothing |
