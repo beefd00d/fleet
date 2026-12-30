@@ -11,6 +11,7 @@ import { tailscaleClientSchema, type TailscaleClient } from '../../shared';
 import { useChange } from '../common/useChange';
 import { IntegrationCard } from './IntegrationCard';
 import { describeStatus, fieldRule } from './savedKeys';
+import { TailscaleRule } from './TailscaleRule';
 
 const clientsPage = 'https://login.tailscale.com/admin/settings/oauth';
 
@@ -112,6 +113,7 @@ export function TailscaleForm() {
           )}
         </Space>
       </Form>
+      <TailscaleRule />
     </div>
   );
 }

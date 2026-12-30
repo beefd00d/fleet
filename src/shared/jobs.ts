@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { idSchema } from './formats';
-import { fleetKeyTypeSchema, type AddressFamily, type SshAccessStatus, type SshMethod } from './values';
+import { fleetKeyTypeSchema, type AddressFamily, type SshAccessStatus } from './values';
 
 // The contract between the pages, the server functions and the worker. See "Jobs" in `docs/architecture.md`.
 
@@ -125,6 +125,13 @@ export const failureReasons = [
   'sudo_missing',
   'sudo_password_needed',
   'sudo_password_refused',
+  /** The policy of the tailnet has no rule that lets the central machine log in as root without asking. */
+  'tailscale_ssh_refused',
+  /** The normal SSH server answers on the tailnet, or nothing does. */
+  'tailscale_ssh_off',
+  /** The firewall of the central machine does not let the worker through. */
+  'tailscale_ssh_blocked',
+  'not_on_tailnet',
   /** The login works, but Fleet cannot set up this system. */
   'machine_not_supported',
 ] as const;
@@ -172,6 +179,8 @@ export const loginSchema = z.discriminatedUnion('method', [
     keyType: fleetKeyTypeSchema,
     sudoPassword: passwordSchema.nullable(),
   }),
+  // As root on port 22 of the tailnet address. The policy of the tailnet decides, so there is nothing to enter.
+  z.strictObject({ method: z.literal('tailscale_ssh'), sudoPassword: z.null() }),
 ]);
 export type Login = z.infer<typeof loginSchema>;
 
@@ -283,11 +292,13 @@ export interface MachineAccess {
   publicKeys: { ed25519: string; rsa4096: string } | null;
   /** From where Fleet logs in over the internet, for the command that ends a ban. Null for a family that is not known. */
   fleetAddresses: Record<AddressFamily, string | null>;
+  /** Not for a Proxmox node, whose own SSH server needs port 22 of the tailnet address. */
+  canUseTailscaleSsh: boolean;
   ways: {
     host: string;
     port: number;
     username: string;
-    method: SshMethod;
+    method: Login['method'];
     /** What the machine showed when it was read last. `startSetup` must get this one back. */
     fingerprint: string | null;
     /** The one from before, while the status is `host_key_changed` and the owner has not accepted the new one. */

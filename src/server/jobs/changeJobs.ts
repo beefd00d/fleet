@@ -1,7 +1,5 @@
 import { and, eq, inArray, notInArray, or } from 'drizzle-orm';
 import {
-  defaultSshPort,
-  fleetSshPort,
   isSetupJob,
   jobStepKeys,
   jobTitles,
@@ -21,7 +19,6 @@ import {
 import type { Database, Reader, Transaction } from '../database/connection';
 import { job, jobStep } from '../database/schema';
 import { recordEvent } from '../events/events';
-import { describeAddress } from '../machines/addressScope';
 import { readMainRoleCode } from '../machines/mainRole';
 import { eraseQueuedLogin, queueLogin } from '../secrets/queuedLogins';
 import {
@@ -34,7 +31,9 @@ import {
   findSystemProblemOf,
   findWayIn,
   forgetOtherAccess,
+  isTailscaleSsh,
   isUsable,
+  readAccess,
   readShownHostKey,
   saveAccess,
   type Access,
@@ -81,11 +80,10 @@ const hasRunningStep = (database: Reader, condition: ReturnType<typeof eq>) =>
       .get(),
   );
 
-// The central machine drops this traffic from every container: "Containers must not use the machine's Tailscale SSH rights"
-// in docs/security.md.
-const blockedPortProblem =
-  `Fleet cannot use port ${defaultSshPort} over Tailscale. Let the SSH server of the machine listen on port ` +
-  `${fleetSshPort} too, and enter that one`;
+const tailscalePortProblem =
+  'For root, port 22 of a Tailscale address is only for Tailscale SSH. Choose that way to log in, or another port';
+const tailscaleSshProblem =
+  'Fleet uses Tailscale SSH only as root on port 22 of the Tailscale IPv4 address, and never on a Proxmox node';
 const busyProblem = 'Another job for this machine is waiting or running';
 
 function findRefusalProblem(database: Reader, machineId: string, tryAnyway: boolean): string | null {
@@ -110,9 +108,6 @@ export function startHostKeyReading(
       if (problem) return { ok: false, problem };
       const known = findKnownWay(transaction, machineId, connection);
       if (!known) return { ok: false, problem: 'This address is no longer on the list' };
-      if (known.way.port === defaultSshPort && describeAddress(known.way.host).scope === 'tailnet') {
-        return { ok: false, problem: blockedPortProblem };
-      }
       const { way, access } = known;
       const { id: accessId } = saveAccess(transaction, way, {
         method: access?.method ?? 'fleet_key',
@@ -149,6 +144,13 @@ interface StartOptions {
   settings: AccessSettings;
 }
 
+/** Why this login does not fit the address, port and user. */
+function findLoginProblem(database: Reader, access: Access, { method }: Login): string | null {
+  const isTailscale = isTailscaleSsh(database, access);
+  if ((method === 'tailscale_ssh') === isTailscale) return null;
+  return isTailscale ? tailscalePortProblem : tailscaleSshProblem;
+}
+
 function startWithLogin(
   database: Database,
   type: LoginJobType,
@@ -166,11 +168,17 @@ function startWithLogin(
     if (!known?.access || !hostKey || fingerprintOf(hostKey) !== fingerprint) {
       return { ok: false, problem: 'The fingerprint is no longer the one that you saw. Read it again' };
     }
+    const loginProblem = findLoginProblem(transaction, known.access, login);
+    if (loginProblem) return { ok: false, problem: loginProblem };
     // A test keeps what is known about a login that worked, so that a wrong password does not lose it.
     const isKept = type === 'test_login' && isUsable(known.access) && known.access.hostKey === hostKey;
     const access = isKept
       ? known.access
-      : saveAccess(transaction, known.way, { method: login.method, status: 'untested', hostKey });
+      : saveAccess(transaction, known.way, {
+          method: login.method === 'password' ? 'password' : 'fleet_key',
+          status: 'untested',
+          hostKey,
+        });
     if (isSetupJob(type)) forgetOtherAccess(transaction, access);
     recordJobEvent(transaction, type, { machineId, actor });
     return { ok: true, jobId: queueJob(transaction, type, machineId, { accessId: access.id, fingerprint }) };
@@ -288,8 +296,19 @@ export function cancelJob(
 }
 
 /** Whether running a job again has to send a login, because no way in works without one. */
-export const needsLogin = (database: Reader, { type, machineId }: Job, adminUser: string | undefined) =>
-  type === 'test_login' || (isSetupJob(type) && machineId !== null && !canLogInAlone(database, machineId, adminUser));
+export const needsLogin = (database: Reader, target: Job, adminUser: string | undefined) =>
+  (target.type === 'test_login' || startsWithLogin(database, target, adminUser)) &&
+  !isAboutTailscaleSsh(database, target);
+
+/** Whether a setup has to log in for the first time again, because no way in is known to work. */
+const startsWithLogin = (database: Reader, { type, machineId }: Job, adminUser: string | undefined) =>
+  isSetupJob(type) && machineId !== null && !canLogInAlone(database, machineId, adminUser);
+
+function isAboutTailscaleSsh(database: Reader, { parameters }: Job): boolean {
+  const accessId = jobParametersSchema.safeParse(parameters).data?.accessId;
+  const access = accessId && readAccess(database, accessId);
+  return Boolean(access && isTailscaleSsh(database, access));
+}
 
 /**
  * Continues with the first step that has not succeeded. A job that had succeeded stays as it is, and a new one with
@@ -306,7 +325,8 @@ export function runJobAgain(
     if (!target?.machineId || !parameters.success) return { ok: false, problem: 'This job cannot be run again' };
     const { machineId } = target;
     if (isWaitingOrRunning(transaction, machineId)) return { ok: false, problem: busyProblem };
-    if (!login && needsLogin(transaction, target, settings.FLEET_ADMIN_USER)) {
+    const { FLEET_ADMIN_USER: adminUser } = settings;
+    if (!login && needsLogin(transaction, target, adminUser)) {
       return { ok: false, problem: 'Fleet cannot log in by itself yet. Enter the login again' };
     }
     const type = target.type as JobType;
@@ -314,10 +334,14 @@ export function runJobAgain(
       findRepetitionProblem(transaction, type, { machineId, parameters: parameters.data, settings }) ??
       (type === 'read_host_key' ? null : findRefusalProblem(transaction, machineId, tryAnyway));
     if (problem) return { ok: false, problem };
+    const access = login && parameters.data.accessId && readAccess(transaction, parameters.data.accessId);
+    const loginProblem = access ? findLoginProblem(transaction, access, login) : null;
+    if (loginProblem) return { ok: false, problem: loginProblem };
     recordJobEvent(transaction, type, { machineId, actor });
     if (target.status === 'succeeded') {
       return { ok: true, jobId: queueJob(transaction, type, machineId, parameters.data) };
     }
+    const isFirstLogin = Boolean(login) || startsWithLogin(transaction, target, adminUser);
     // Skipped ones too, because what was missing may be there now.
     transaction
       .update(jobStep)
@@ -326,7 +350,7 @@ export function runJobAgain(
         and(
           eq(jobStep.jobId, jobId),
           // The first step is the one that uses a login.
-          or(notInArray(jobStep.status, ['succeeded']), login ? eq(jobStep.order, 0) : undefined),
+          or(notInArray(jobStep.status, ['succeeded']), isFirstLogin ? eq(jobStep.order, 0) : undefined),
         ),
       )
       .run();

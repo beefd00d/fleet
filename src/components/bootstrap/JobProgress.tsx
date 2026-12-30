@@ -4,7 +4,8 @@ import type { FailureReason, JobPage, MachineAccess } from '../../shared';
 import type { AddressRow } from '../../server/machines/readMachine';
 import { Command } from '../common/Command';
 import { useChange } from '../common/useChange';
-import { banCommands } from './setupCommands';
+import { TailscaleRule } from '../integrations/TailscaleRule';
+import { banCommands, turnOnTailscaleSshCommand } from './setupCommands';
 
 interface JobWaitProps {
   /** Undefined until the first answer. */
@@ -62,12 +63,15 @@ const reasonsToChangeTheInput: readonly (FailureReason | null)[] = [
   'sudo_password_refused',
 ];
 
-/** The console is only for a machine that Fleet cannot log in to. */
-const reasonsWithWorkingSsh: readonly (FailureReason | null)[] = [
+/** The console is only for a machine that Fleet cannot log in to, and that has not joined the tailnet from there already. */
+const reasonsWithoutConsole: readonly (FailureReason | null)[] = [
   'sudo_missing',
   'sudo_password_needed',
   'sudo_password_refused',
   'machine_not_supported',
+  'tailscale_ssh_refused',
+  'tailscale_ssh_off',
+  'tailscale_ssh_blocked',
 ];
 
 function sentenceOf(job: JobPage | null): string {
@@ -129,6 +133,14 @@ export function JobFailure({ job, address, fleetAddresses, isBusy, ...actions }:
           />
         </>
       )}
+      {reason === 'tailscale_ssh_refused' && (
+        <div className="mb-6">
+          <TailscaleRule />
+        </div>
+      )}
+      {reason === 'tailscale_ssh_off' && (
+        <Command where="On the machine itself, or in the provider's console" text={turnOnTailscaleSshCommand} />
+      )}
       <Space wrap>
         <Button type={mustChangeInput ? 'primary' : 'default'} onClick={onBack}>
           Change the connection
@@ -142,7 +154,7 @@ export function JobFailure({ job, address, fleetAddresses, isBusy, ...actions }:
             Try again
           </Button>
         )}
-        {!reasonsWithWorkingSsh.includes(reason) && <Button onClick={onNoSsh}>Connect without SSH</Button>}
+        {!reasonsWithoutConsole.includes(reason) && <Button onClick={onNoSsh}>Connect without SSH</Button>}
       </Space>
     </>
   );

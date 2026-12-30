@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.18.0 |
+| Version | 0.19.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 06:55 CST |
+| Last modified | 2026-12-30 06:52 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -389,6 +389,8 @@ show the job that way.
   that the roles have just opened it. Only rows with `fleet_key` that are `working`
   or `unreachable` are used again. A new setup removes the other rows, because the
   machine may have been installed again.
+- `method` is `fleet_key` for every way that Fleet can use alone. Root on port 22 of a tailnet IPv4 address is Tailscale SSH, which
+  needs no key: `isTailscaleSsh` in `src/server/ssh/access.ts`.
 - `fleet_key` has the public parts, one per type without `retired_at`. The worker compares them with the files at each start,
   and the files win. The private parts are files: see `docs/security.md`.
 - Refused logins are counted from the events of type `login_refused`.

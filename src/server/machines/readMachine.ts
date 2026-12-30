@@ -99,6 +99,7 @@ export function readMachine(database: Database, machineId: string) {
       id: machine.id,
       name: machine.name,
       identifier: machine.identifier,
+      kind: machine.kind,
       lifecycle: machine.lifecycle,
       isCentral: machine.isCentral,
       hosting: machine.hosting,

@@ -12,7 +12,7 @@
 # From here on Ansible logs in as the admin user. If that fails, the play stops with root still open.
 # The installer does the same check from the workstation, because this connection is local there.
 - name: Switch this run to the admin user
-  when: ansible_connection | default('ssh') != 'local'
+  when: ansible_connection | default('ssh') != 'local' and not fleet_sshd_keeps_first_user | bool
   block:
     - name: Use the admin user from now on
       ansible.builtin.set_fact:

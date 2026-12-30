@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.39.0 |
+| Version | 0.40.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 06:23 CST |
+| Last modified | 2026-12-30 06:46 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -55,7 +55,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 43 | Lockdown refuses when the machine's Tailscale key expires within 90 days, and when any UFW rule that is not Fleet's lets the internet reach SSH. At home, rules for private source addresses are allowed | An expired key cuts off the only way in. Fleet never removes an owner's rule, and with it the machine would not be closed |
 | 44 | A machine keeps the playbook of its first run (`/var/lib/fleet/bootstrap/playbook`) unless `--central` is given | A second run without `--machine-only` started the central playbook |
 | 45 | The firewall role owns `/etc/ufw/before.init` and `after.init`: a guard in the `mangle` table covers the moment in which `ufw reload` has no rules | Measured: every port open for 0.6 to 1.1 seconds, and a connection made then stays |
-| 46 | Containers may not reach port 22 through `tailscale0`. A worker of Fleet in a container gets its own exception in Phase 3 | Tailscale SSH trusts the machine, so a container on the central machine was root on every server |
+| 46 | Containers may not reach port 22 through `tailscale0`. Only Fleet's worker has an exception, see the decision on Tailscale SSH for the first login below | Tailscale SSH trusts the machine, so a container on the central machine was root on every server |
 | 47 | Docker is restarted inside its role when its settings file is newer than its start, not by a handler | The handler restarted Dokploy and Fleet after their checks, and never ran when the run was cut off |
 | 48 | Shared settings in a workstation inventory are attached to each host | `group_vars/all.yml` next to the playbook wins over every group in an inventory file |
 | 49 | A first login whose sudo asks for a password is supported. The installer asks once on the terminal, or reads `--sudo-password-file`. The password travels as the first line of ssh's input, a shell on the machine hands it to `sudo -S -v` and then runs `sudo -n` from the same shell. It is sent once, kept only in the installer's memory, and used only while connected as the first login user | Owner asked for it if simple. Arguments are visible in `ps`. Plain `sudo -S <command>` leaves the line unread when no password is wanted, and it would become the command's input. A second attempt could lock the account |
@@ -140,7 +140,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 128 | The state of an integration is a tag in the title bar of its card, with the time of the last test. No banner says that it works. Owner, 2026-12-30 | The banner repeated the tag |
 | 129 | The Tailscale client is entered in Settings > Integrations and kept in a sealed file. An entered client wins over the installer's. Missing "Devices: Read" is only a note. Owner, 2026-12-30 | The owner should not need the installer's settings file for it |
 | 130 | A join key is made in `web`, shown once, and never stored or logged | It is a secret with a short life |
-| 131 | Fleet never logs in on port 22 over the tailnet. It refuses at once and names 5822 | The central machine blocks that port for containers on purpose, and the try would hang |
+| 131 | Replaced on 2026-12-30: Fleet logs in on port 22 over the tailnet only as root through Tailscale SSH, for the first login. Every other login over the tailnet uses 5822 | The central machine blocks that port for all containers except the worker |
 | 132 | The Serve ports are shared settings in `group_vars/all.yml`, and one list of taken ports holds for every machine: 22, 80, 443, 2377, 3000, 7946, 8700 and the Serve ports | The installer and the port check need them too, and one list is simpler than one per kind of machine |
 | 133 | A changed Serve port closes the old one. `--fleet-ssh-port` does not change a machine that is set up: it warns and names the file. `--lockdown <name>` prefers a public address when the machine is also remembered by a tailnet one | Settings on the machine are the truth, and the look from outside must not be skipped |
 | 134 | The first login user is turned off with lock, expiry and the shell `nologin` together | Without the shell, Tailscale SSH still gave a shell (proven on a droplet) |
@@ -172,3 +172,8 @@ Choices made where the spec left room, with the reason. Newest last.
 | 160 | A change whose answer was lost is never sent again; the owner is told to look whether it was done | Sending it twice could do it twice |
 | 161 | Failures in the browser are not reported to the server | One more entrance for little gain |
 | 162 | The 5-second limit for the dashboard with 50 machines is measured on a warm server, as the fastest of three loads | The first load of a new process measured the start of the test server, not the page |
+| 163 | The worker is alone on a Docker network with the bridge `br-fleet-worker`, and only packets from that bridge to tailnet IPv4 addresses on TCP 22 pass the block. By interface, not by address | A container on another network can forge an address. It widens what the worker can do: whoever controls it is root on every `tag:server` machine, also ones Fleet never set up |
+| 164 | Fleet never changes the Tailscale policy. It shows the SSH rule to add (`tag:fleet` to `tag:server` as root) in Settings > Setup and after a refusal | The policy is the owner's |
+| 165 | Tailscale SSH stays on after the setup, for the owner; Fleet uses its key on 5822 from then on. A Proxmox node never gets this way in | Its join command has no `--ssh` |
+| 166 | A lockdown of the central machine uses `central.yml` | With `machine.yml` it would remove the worker's exception |
+| 167 | `v0.1.2` was published on 2026-12-30 with the firewall fix, before the fix of the updater's undo | The firewall fault was open on every restart |

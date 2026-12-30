@@ -1,5 +1,5 @@
 import { and, eq, inArray, notInArray } from 'drizzle-orm';
-import type { ChangeResult, JoinKey, TailnetMachine } from '../../shared';
+import { serverTag, type ChangeResult, type JoinKey, type TailnetMachine } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
 import { machine, machineAddress } from '../database/schema';
 import { recordEvent } from '../events/events';
@@ -144,7 +144,10 @@ export async function findOnTailnet(
       const added = candidates.filter(({ addresses }) => addresses.some(isFree));
       const [joined, ...others] = added.length > 0 ? added : candidates;
       if (!joined) {
-        return { ok: false, problem: `No machine called ${target.name} is on the tailnet yet. Try again in a moment` };
+        return {
+          ok: false,
+          problem: `The central machine sees no machine called ${target.name} on the tailnet. Try again in a moment. If the machine is in the list of Tailscale, check that it has the tag ${serverTag}`,
+        };
       }
       if (others.length > 0) {
         const names = [joined, ...others].map(({ tailnetName }) => tailnetName).join(' and ');
