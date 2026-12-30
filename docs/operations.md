@@ -234,6 +234,9 @@ It asks nothing, takes about 2 minutes and restarts the machine once. For a mach
 | Tailscale SSH | `ssh alex@atlas` |
 | Normal SSH server, with your key | `ssh -p 5822 alex@atlas` |
 
+5822 here and below is the default of `fleet_ssh_port`. The Serve ports above can be changed too: see "Another SSH port" and
+"Publishing on the tailnet" in `docs/bootstrap.md`.
+
 ## Locked out
 
 **During a lockdown:** wait. The machine opens public SSH again by itself 5 minutes after the change, or after its

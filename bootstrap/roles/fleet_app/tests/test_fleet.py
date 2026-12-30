@@ -530,6 +530,33 @@ class Downgrades(unittest.TestCase):
         self.assertEqual(fleet.read_state()["previous"]["version"], "0.10.0")
 
 
+class Settings(unittest.TestCase):
+    """What the Ansible role learns from the output, when Fleet is installed already."""
+
+    def apply(self, content, containers_changed):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as output, mock.patch.multiple(
+            fleet, COMPOSE_FILE=f"{folder}/compose.yaml", ENVIRONMENT_FILE=f"{folder}/.env", describe_environment=lambda _: "A=1\n",
+            load_release=lambda _: {"compose": "name: fleet\n"}, check_that_no_job_runs=lambda: None, watch=lambda *_, **__: None,
+            start_containers=lambda: containers_changed,
+        ):
+            fleet.write_file(fleet.ENVIRONMENT_FILE, "A=1\n", 0o600)
+            if content is not None:
+                fleet.write_file(fleet.COMPOSE_FILE, content, 0o644)
+            fleet.apply_settings({"current": {"name": "1.0.0"}})
+            self.assertEqual(fleet.read_text(fleet.COMPOSE_FILE), "name: fleet\n")
+        return output.getvalue()
+
+    def test_reports_a_repaired_file(self):
+        for content in (None, "name: other\n"):
+            self.assertRegex(self.apply(content, containers_changed=False), "^Repaired Fleet")
+
+    def test_reports_started_containers(self):
+        self.assertRegex(self.apply(None, containers_changed=True), "^Started Fleet")
+
+    def test_reports_no_change(self):
+        self.assertIn("Nothing changed", self.apply("name: fleet\n", containers_changed=False))
+
+
 class Leftovers(unittest.TestCase):
     def test_waits_for_a_container_that_docker_is_removing(self):
         lists = iter(["abc\n", "abc\n", ""])

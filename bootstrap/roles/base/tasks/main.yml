@@ -1,4 +1,7 @@
 ---
+- name: Check the ports
+  ansible.builtin.import_tasks: check-ports.yml
+
 - name: Check the machine's name
   ansible.builtin.assert:
     that: fleet_name is match('^[a-z][a-z0-9-]{1,62}$')

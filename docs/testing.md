@@ -82,6 +82,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/end-to-end/update.spec.ts` | Both pages of Settings in a browser. "updates, connects again after the restart, and says how it went" **plays the updater**: it writes the status files and restarts Fleet. "makes a backup and shows it" presses **Back up now** |
 | `bootstrap/roles/fleet_app/tests/test_fleet.py` | The decisions of the `fleet` program, with containers and database replaced: requests, which version is allowed, checks of a release, watching, undoing, downgrading |
 | `bootstrap/roles/fleet_app/tests/test_install_version.py` | Which version of a clone `install.sh` accepts. It cuts the functions out of the script by their names |
+| `bootstrap/roles/fleet_app/tests/test_install_ports.py` | How `install.sh` learns and checks the ports, whether an address is on the tailnet, that its defaults are those of the roles, and the files that `start.sh` writes for `--build` and `--allow-downgrade` |
 | `tests/unit/version.test.ts` | The same version in `package.json` and `bootstrap/VERSION`, with notes |
 
 No test covers `fleet restore` or an update with real containers. That is done by hand: see "Releases, updates and backups".
@@ -117,7 +118,7 @@ What else runs without a server, all of it also in `.github/workflows/ci.yml`:
 | Command | Covers |
 |---|---|
 | `python3 -m unittest discover bootstrap/roles/audit/tests` | The program `fleet-audit` |
-| `python3 -m unittest discover bootstrap/roles/fleet_app/tests` | The `fleet` program, and the check in `install.sh` for an older clone. Needs only Python and bash |
+| `python3 -m unittest discover bootstrap/roles/fleet_app/tests` | The `fleet` program, and three parts of the installer: the check for an older clone, the ports, and the options for one run. Needs only Python and bash |
 | `scripts/test-bootstrap.sh debian:13` | The roles `base`, `user`, `sshd` and `audit` in a container, and that a repeated run changes nothing. See "Releases, updates and backups" |
 
 **No automated test** covers the rest of `install.sh` or the other roles: `tailscale`, `firewall`, `docker`, `lockdown`, `dokploy_panel`,
@@ -184,6 +185,15 @@ Test on Debian 13, Ubuntu 24.04 and Ubuntu 26.04. They differ in how SSH starts,
   the journal, `/etc`, `/var`, `/opt`, `/tmp`, the installer's output and its state folder. A wrong password must leave
   no more than one `authentication failure` in the journal and no `/opt/fleet-bootstrap`. Test Ubuntu 26.04 too, because
   it has sudo-rs. Press Ctrl-C at the question with bash 3.2: the terminal must show what is typed again.
+- **Other ports:** a new central machine with `--fleet-ssh-port 5922`. Then change `fleet_ssh_port`, `fleet_app_serve_port` and
+  `fleet_dokploy_panel_serve_port` in `/etc/fleet/bootstrap.yml` and run again. The installer must log in on the new port, and the old
+  ones must be closed from outside and on the tailnet. The run after it: `changed=0`. Do both once more after `--lockdown`.
+- **A port that cannot work:** 22, 70000 and 8443 as `--fleet-ssh-port` and in the file. Both stop before "Copying bootstrap/". A
+  playbook with `-e fleet_ssh_port=22` stops with `changed=0`, with and without `--tags`.
+- **A first login user that stays:** start as a user with sudo who is neither root nor the admin user. The end must name that user.
+  Log in as the admin user, run the command it prints, and see that the first user is refused on every port, gets
+  no shell with Tailscale SSH, and that the next run does not mention it. Keep a session of the admin user open meanwhile.
+- **The Tailscale address:** the same command with `root@<tailscale-ip>` on a central machine must end with "Done".
 - **Preview:** `ansible-playbook -i hosts.yml machine.yml --check --diff` must reach the end, both on a new machine
   and on a finished one.
 - **bash 3.2:** run `install.sh` with the bash from the `bash:3.2` image, which is what macOS has.
@@ -269,6 +279,8 @@ else is the same code. Never sign a test with cosign's defaults, because that wr
 | The same with `--allow-downgrade`, tables unchanged | The older version runs with every row, and there is a `before-go-back` backup. Again without the option: `changed=0` |
 | The same, when the newer version changed the tables | Undone, all rows are back. The command from the error, with a backup from before the update, then installs the older version |
 | `install.sh --build`, twice | Second time `changed=0` |
+| The same with `fleet_build: false` in `/etc/fleet/bootstrap.yml` and a changed commit | The new images run |
+| Delete `/opt/fleet/compose.yaml`, then run | `changed=1`, the file is back, same container start times. Then `changed=0` |
 
 `scripts/test-bootstrap.sh debian:13` runs the roles that need no tailnet in a container with systemd. The container is
 privileged, so run it on a disposable machine. GitHub Actions runs it for each supported system. To check the workflows:

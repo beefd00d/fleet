@@ -17,7 +17,7 @@ fleet_admin_ssh_keys: []          # Public keys for the admin user
 fleet_setup_ssh_keys: []          # Fleet's temporary setup key. Removed after Tailscale is verified
 
 # --- SSH server
-fleet_ssh_port: 5822
+fleet_ssh_port: 5822              # Not 22 and no port of another service. install.sh repeats this default and the Serve ports
 fleet_sshd_mode: "tailnet"        # tailnet or off
 fleet_locked_down: false          # Set by the lockdown role only. Closes public SSH
 # What the roles read. The machine remembers a confirmed lockdown in a local fact, and no setting can open it again.
@@ -41,6 +41,8 @@ fleet_pulse_token_file: ""
 fleet_dokploy_public_key: ""
 
 # --- Central machine only
+fleet_app_serve_port: 8443        # Fleet on the machine's own tailnet name. 443 belongs to Traefik
+fleet_dokploy_panel_serve_port: 8444 # Dokploy's panel there
 fleet_owner_login: ""             # Tailscale login allowed to use Fleet. Empty: whoever signed the machine in
 fleet_repository: ""              # GitHub repository of Fleet's releases, such as example/fleet. install.sh sets it
 fleet_version: ""                 # Release to install. Empty means the one in bootstrap/VERSION
