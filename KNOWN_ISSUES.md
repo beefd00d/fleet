@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.6.0 |
+| Version | 0.7.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:34 CST |
+| Last modified | 2026-12-29 20:01 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -43,3 +43,8 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 34 | Two installers for one machine at the same time collide while copying | One or both fail. The machine ends locked or as before, never in between | One at a time |
 | 35 | When Tailscale is only stopped, an ordinary run shows an empty sign-in link and waits up to 15 minutes | Slow, unclear failure | `sudo tailscale up` on the machine |
 | 36 | On a fresh central machine the tailnet certificate can take about two minutes, so 8443 and 8444 give a TLS error at first | Short wait after the install | Try again |
+| 37 | `install.sh` uses a fixed 5822 and ignores `fleet_ssh_port`. It also repeats 8443 and 8444 | With another port, `--lockdown` refuses (nothing is changed), and the checks from outside look at the wrong ports | Keep 5822, 8443 and 8444 |
+| 38 | When the address given to `install.sh` is the Tailscale one, the final check of the private ports runs against it | On the central machine a good run ends with an error, because the panel and Fleet are meant to answer there | Give the public address |
+| 39 | `fleet_setup_ssh_keys` is described as removed after Tailscale is verified, but no role removes it | A temporary setup key would stay. Nothing uses the setting yet. To be built with the bootstrap jobs in Phase 2 | Remove the key by hand |
+| 40 | `fleet_ssh_port` is not validated. With 22 the `sshd` role stops with a misleading message | Unclear failure, nothing changed | Use another port than 22 |
+| 41 | No role can open a port only after the `firewall` role ran | A tailnet-only port added to the SSH server would be public during the first run until the firewall is up. Matters only for a future setting | None needed now |
