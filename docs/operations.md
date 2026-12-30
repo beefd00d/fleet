@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.14.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 09:06 CST |
+| Last modified | 2026-12-30 09:19 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -67,7 +67,7 @@ depends on the workstation:
 | The one that set the machine up. `<ip>` is the address from then, also when public SSH is closed | `git pull && ./bootstrap/install.sh root@<ip>` |
 | Another one on the tailnet. `<user>` is your user on the machine | `git pull && ./bootstrap/install.sh --admin-user <user> root@<Tailscale address>` |
 
-The other workstation needs an SSH key that the machine accepts, and `--fleet-ssh-port` if the SSH port is not 5822. With the public
+The other workstation needs an SSH key that the machine accepts, asks once whether you trust the machine, and needs `--fleet-ssh-port` if the SSH port is not 5822. With the public
 address of a machine whose public SSH is closed it gives up after 3 to 4 minutes. Why: "Coming back from another workstation" in
 `docs/bootstrap.md`.
 
@@ -238,17 +238,18 @@ back already or will be put back.
 
 **Run the setup again from a newer clone.** That replaces the updater and repairs Fleet. The command is under "Updating".
 
-Or on the machine:
+Or on the machine, with the version that `sudo fleet status` shows, and not while it says that a change is running:
 
 ```
 sudo docker ps --all --quiet --filter label=com.docker.compose.project=fleet | xargs sudo docker rm --force
 sudo systemctl restart fleet-updater
-sudo fleet install <the version that fleet status shows>
+sudo fleet install <version>
 ```
 
 - The first line removes every container of Fleet. They hold no data. The other two undo what is still open and make them again.
-- Often the last line alone is enough. It is not when it says "container is marked for removal and cannot be started" or "RWLayer of
-  container ... is unexpectedly nil": Docker kept a container that nothing can start. A restart of the machine does not remove it.
+- The last line alone can fail with "container is marked for removal and cannot be started" or "RWLayer of
+  container ... is unexpectedly nil": Docker kept a container that nothing can start. With the older updater, a
+  restart of the machine does not repair it.
 - Do not look for that container by its state. It can be `dead`, but also `exited` or `created`, and its name can begin with letters
   and digits, as in `<hex>_fleet-worker-1`.
 
