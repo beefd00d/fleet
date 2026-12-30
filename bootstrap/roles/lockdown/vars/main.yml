@@ -12,6 +12,8 @@ lockdown_own_state: /var/lib/fleet/rollback/lockdown-run
 lockdown_turns_ssh_off: "{{ fleet_sshd_mode in ['off', false] }}"
 
 lockdown_private_address: '(10|192\.168|172\.(1[6-9]|2[0-9]|3[01])|f[cd][0-9a-f]{2})[.:]'
+# Where SSH may stay open to, besides the tailnet: at home the private networks, and else nothing.
+lockdown_open_source: "{{ lockdown_private_address if fleet_hosting == 'home' else '(?!)' }}"
 
 # One line per rule that lets the internet reach SSH and that the firewall role will not remove, because it is not Fleet's.
 # At home a rule for a private network is the owner's way in from there.

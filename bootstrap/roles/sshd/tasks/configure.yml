@@ -90,7 +90,7 @@
             path: "{{ item.path }}"
             regexp: '^# Set in 00-fleet\.conf: '
           when: sshd_earlier_settings.content is not defined
-          loop: "{{ sshd_other_port_files }}"
+          loop: "{{ sshd_other_port_files + sshd_socket_ports.files }}"
           loop_control:
             label: "{{ item.path }}"
 

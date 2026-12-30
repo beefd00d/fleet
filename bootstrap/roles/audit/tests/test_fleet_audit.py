@@ -787,6 +787,64 @@ class Firewall(unittest.TestCase):
             rules[table].append(rule)
         self.assertEqual([(entry["table"], entry["rule"]) for entry in audit.select_foreign_rules(rules)], foreign)
 
+    def find_openings(self, *rules, policy="DROP", ports=(5822,)):
+        chains = "".join(f":{chain} - [0:0]\n" for chain in ("ufw-before-input", "ufw-user-input", "ufw-user-limit-accept", "mine"))
+        text = f"*filter\n:INPUT {policy} [0:0]\n{chains}" + "".join(f"-A {rule}\n" for rule in rules)
+        policies, by_table = audit.parse_iptables_save(text)
+        return audit.find_ssh_openings(policies, by_table["filter"], ports)
+
+    def test_openings_for_ssh_are_found_whoever_wrote_them(self):
+        jumps = ["INPUT -j ufw-before-input", "ufw-before-input -j ufw-user-input"]
+        for rule, source in (
+            ("ufw-before-input -i eth0 -p tcp -m tcp --dport 5822 -j ACCEPT", None),
+            ("INPUT -i eth0 -p tcp -m tcp --dport 5822 -j ACCEPT", None),
+            ("ufw-user-input -s 203.0.113.0/24 -p tcp -m multiport --dports 80,5000:6000 -j ACCEPT", "203.0.113.0/24"),
+            ("ufw-user-input -p tcp -m tcp ! --dport 80 -j ACCEPT", None),
+            ("ufw-user-input ! -i tailscale0 -j ACCEPT", None),
+            ("ufw-user-input ! -s 203.0.113.0/24 -j ACCEPT", None),
+            ("ufw-user-input ! -p udp -j ACCEPT", None),
+            ("ufw-user-input -m comment --comment -i -j ACCEPT", None),
+            ("ufw-user-input -m recent --set --name DEFAULT --rsource -j ACCEPT", None),
+            ("ufw-user-input -p tcp -m conntrack --ctstate NEW,ESTABLISHED -j ACCEPT", None),
+        ):
+            with self.subTest(rule):
+                self.assertEqual(self.find_openings(*jumps, rule), [{"rule": f"-A {rule}", "source": source, "ports": [5822]}])
+
+    def test_openings_name_the_rule_that_leads_to_them(self):
+        limit = ["INPUT -j ufw-user-input", "ufw-user-input -s 203.0.113.4/32 -p tcp -m tcp --dport 22 -j ufw-user-limit-accept",
+                 "ufw-user-limit-accept -j ACCEPT"]
+        self.assertEqual(self.find_openings(*limit), [])
+        self.assertEqual(self.find_openings(*limit, ports=[22, 5822]), [{
+            "rule": f"-A {limit[1]}, then -A {limit[2]}", "source": "203.0.113.4/32", "ports": [22],
+        }])
+        self.assertEqual(self.find_openings("mine -j ACCEPT"), [])
+        self.assertEqual(self.find_openings(policy="ACCEPT", ports=[22, 5822])[0]["ports"], [22, 5822])
+        self.assertEqual(audit.find_ssh_openings({}, [], [22])[0]["rule"], "-P INPUT ACCEPT")
+
+    def test_what_cannot_let_a_stranger_in_is_no_opening(self):
+        self.assertEqual(self.find_openings(
+            "INPUT -j ufw-before-input",
+            "ufw-before-input -i lo -j ACCEPT",
+            "ufw-before-input -i tailscale0 -j ACCEPT",
+            "ufw-before-input -i br-0123456789ab -j ACCEPT",
+            "ufw-before-input -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
+            "ufw-before-input -p udp -m udp --dport 5822 -j ACCEPT",
+            "ufw-before-input -p ipv6-icmp -j ACCEPT",
+            "ufw-before-input ! -p tcp -j ACCEPT",
+            "ufw-before-input -p tcp -m tcp --dport 443 -j ACCEPT",
+            "ufw-before-input -p tcp -m tcp ! --dport 5822 -j ACCEPT",
+            "ufw-before-input -p tcp -m tcp --dport 5822 -j DROP",
+        ), [])
+
+    def test_openings_of_a_real_machine(self):
+        for folder in SAMPLES:
+            policies, rules = audit.parse_iptables_save((folder / "iptables-save.txt").read_text())
+            with self.subTest(folder.name):
+                # The samples leave out the rules of ufw-before-input, of which the last one leads to those of the owner.
+                loaded = [*rules["filter"], "-A ufw-before-input -j ufw-user-input"]
+                found = audit.find_ssh_openings(policies, loaded, [22, 5822, 8080])
+                self.assertEqual([opening["ports"] for opening in found], [[22], [5822]])
+
     def test_rules_for_the_tailnet_must_come_first(self):
         text = "*mangle\n:FORWARD ACCEPT [0:0]\n:fleet-tailnet - [0:0]\n%s-A FORWARD -j fleet-tailnet\n"
         text += "-A fleet-tailnet -o tailscale0 -m comment --comment fleet -j DROP\nCOMMIT\n"
@@ -981,6 +1039,9 @@ class Recovery(unittest.TestCase):
     def test_undo_counts_as_armed_only_with_a_complete_saved_state(self):
         (self.folder / "saved").mkdir()
         self.assertFalse(audit.read_undo(self.folder)["armed"])
+        (self.folder / "begun").symlink_to(self.folder / "gone")
+        self.assertTrue(audit.read_undo(self.folder)["armed"])
+        (self.folder / "begun").unlink()
         (self.folder / "saved/complete").write_text("2026-12-29T10:00:00Z\n")
         (self.folder / "last-run.json").write_text('{"result":"restored","failures":0}\n')
         self.assertEqual(

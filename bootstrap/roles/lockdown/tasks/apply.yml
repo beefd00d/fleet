@@ -22,9 +22,13 @@
     # Off means both, because another service can start a disabled SSH server.
     lockdown_ssh_is_right: "{{ not (lockdown_ssh_starts or lockdown_ssh_runs) if lockdown_turns_ssh_off else lockdown_ssh_starts }}"
     lockdown_ssh_ports: "{{ lockdown_facts.ssh.settings.value.port | default([]) | map('int') | list }}"
+    # A drop-in of ssh.socket or a second SSH server is not in the settings of sshd.
+    lockdown_ssh_listens_on: >-
+      {{ lockdown_facts.ssh.listening.value | rejectattr('address', 'match', '(127\.|::1$)') | map(attribute='port') | unique | list }}
     lockdown_is_done: >-
       {{ lockdown_facts.recovery.lockdown.value.locked_down
          and lockdown_ssh_ports == [fleet_ssh_port | int]
+         and lockdown_ssh_listens_on == ([] if lockdown_turns_ssh_off else [fleet_ssh_port | int])
          and lockdown_ssh_is_right }}
   block:
     - name: Arm the undo
@@ -46,11 +50,32 @@
         fleet_firewall_leave_undo_armed: true # noqa: var-naming[no-role-prefix]
 
     # A rule outside UFW's own list, such as in before6.rules, is not among the ones that check.yml reads.
-    # One for a single interface or source address is still not seen here. Only a look from outside finds that.
     - name: Prove that SSH is closed to a stranger, over IPv4 and IPv6
       ansible.builtin.script:
         cmd: "{{ role_path }}/../firewall/files/probe-ssh-locally closed 22 {{ fleet_ssh_port }}"
       changed_when: false
+
+    # The stranger above comes in through another interface than the internet, so a rule for one interface or one source
+    # address does not let it in.
+    - name: Read which rules let SSH in
+      ansible.builtin.script:
+        cmd: "{{ role_path }}/../audit/files/fleet-audit --section firewall"
+      register: lockdown_firewall
+      changed_when: false
+
+    - name: Stop when a rule lets SSH in that does not come over the tailnet
+      ansible.builtin.assert:
+        that: lockdown_openings.status == 'known' and lockdown_other_openings | length == 0
+        fail_msg: >-
+          {{ 'It could not be read which rules of the firewall let SSH in: ' ~ lockdown_openings.detail | default(lockdown_openings.reason)
+             if lockdown_openings.status != 'known'
+             else 'The firewall still lets SSH in with these rules, which are not from Fleet: '
+                  ~ lockdown_other_openings | map(attribute='rule') | unique | join(' and ')
+                  ~ '. Remove them where they were made, such as in /etc/ufw/before.rules or /etc/ufw/before6.rules, and run this again' }}
+        quiet: true
+      vars:
+        lockdown_openings: "{{ (lockdown_firewall.stdout | from_json).sections.firewall.ssh_openings }}"
+        lockdown_other_openings: "{{ lockdown_openings.value | rejectattr('source', 'match', lockdown_open_source) | list }}"
 
     - name: Read whether the undo is armed
       ansible.builtin.command: fleet-rollback status

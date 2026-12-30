@@ -6,6 +6,7 @@ sshd_ports: "{{ [fleet_ssh_port | int] if fleet_is_locked_down | bool else [22, 
 sshd_turned_off: "{{ fleet_is_locked_down | bool and fleet_sshd_mode in ['off', false] }}"
 sshd_listening_command: |
   set -o pipefail
-  ss -Hltnp | awk '/"sshd"|"systemd",pid=1,/ {sub(/.*:/, "", $4); print $4}' | sort -un
+  ss -Hltnp | awk '$4 !~ /^(127\.|\[::1\])/ && /"sshd"|"systemd",pid=1,/ {sub(/.*:/, "", $4); print $4}' | sort -un
 # The other settings files with a Port line. ssh_config.d belongs to the ssh client, where Port means something else.
 sshd_other_port_files: "{{ sshd_other_ports.files | rejectattr('path', 'search', '/ssh_config\\.d/') }}"
+sshd_expected_ports: "{{ [] if sshd_turned_off else sshd_ports | sort }}"
