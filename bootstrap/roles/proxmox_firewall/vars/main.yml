@@ -25,10 +25,12 @@ proxmox_firewall_internal: >-
   {{ proxmox_firewall_network_interfaces | proxmox_firewall_internal_interfaces(proxmox_firewall_routes)
      | select('match', proxmox_firewall_interface_name) | list
      if proxmox_firewall_internal_interfaces == 'auto' else proxmox_firewall_internal_interfaces }}
-# Neither open nor known as a way to the internet, so the owner has to hear that they are closed.
+# Neither open nor the way to the internet, so the owner has to hear that they are closed. In the answer, only
+# routes of other tables name their table.
 proxmox_firewall_closed_interfaces: >-
   {{ proxmox_firewall_network_interfaces | proxmox_firewall_addressed
-     | difference(proxmox_firewall_internal) | difference(proxmox_firewall_public) | sort }}
+     | difference(proxmox_firewall_internal)
+     | difference(proxmox_firewall_routes | rejectattr('table', 'defined') | proxmox_firewall_devices) | sort }}
 proxmox_firewall_setting_problems: >-
   {{ (fleet_home_network | proxmox_firewall_home_network_problems if proxmox_firewall_is_home else [])
      + (proxmox_firewall_open_ports
@@ -100,9 +102,7 @@ proxmox_firewall_is_new: >-
      and proxmox_firewall_node_rules | length == 0
      and proxmox_firewall_cluster_options | dict2items | rejectattr('key', 'in', ['digest', 'enable', 'policy_in']) | list | length == 0
      and proxmox_firewall_node_options | dict2items | rejectattr('key', 'in', ['digest', 'enable']) | list | length == 0 }}
-proxmox_firewall_has_own_rules: >-
-  {{ proxmox_firewall_node_rules | selectattr('comment', 'defined')
-     | selectattr('comment', 'equalto', proxmox_firewall_mark) | list | length > 0 }}
+proxmox_firewall_has_own_rules: "{{ proxmox_firewall_existing | length > 0 }}"
 proxmox_firewall_owner_rules: >-
   {{ (proxmox_firewall_node_rules + proxmox_firewall_cluster_rules)
      | rejectattr('comment', 'defined') | list

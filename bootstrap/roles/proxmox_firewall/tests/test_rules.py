@@ -99,11 +99,19 @@ NODES = {
         bridge("aware"), interface("aware.10", "10.10.0.1", kind="vlan", parent="aware"),
         bridge("tagged", "10.11.0.1"), interface("aware.20", kind="vlan", parent="aware", master="tagged"),
         interface("vmbr0.30", "10.12.0.1", kind="vlan", parent="vmbr0"),
+        # A guest with a firewall has a bridge of its own between, and SDN connects a bridge to one with a way out in the same way.
+        bridge("guarded", "10.13.0.1"), interface("fwpr105p0", kind="veth", master="guarded", parent="fwln105i0"),
+        interface("fwln105i0", kind="veth", master="fwbr105i0", parent="fwpr105p0"), bridge("fwbr105i0"),
+        interface("tap105i0", kind="tun", master="fwbr105i0"),
+        bridge("zone", "10.14.0.1"), interface("ln_zone", kind="veth", master="zone", parent="pr_zone"),
+        interface("pr_zone", kind="veth", master="vmbr0v10", parent="ln_zone"), bridge("vmbr0v10"),
+        interface("eno1.10", kind="vlan", parent="eno1", master="vmbr0v10"),
+        bridge("office", "10.15.0.1"), interface("tap0", kind="tun", master="office"),
         interface("ovsguests", "10.0.2.1", kind="openvswitch"),
         interface("wg0", "10.0.3.1", kind="wireguard"), bridge("br-0a1b2c3d4e5f", "172.18.0.1", PUBLIC_IPV6),
         bridge("docker0", "172.17.0.1"),
     ], public=("br-0a1b2c3d4e5f", "routed", "second", "vmbr0"),
-        routes=[{"dst": "default", "dev": "vmbr0"}, {"dst": "default", "nexthops": [{"dev": "backup"}, {"dev": "vmbr0"}]}]),
+        routes=[{"dst": "default", "dev": "vmbr0"}, {"dst": "default", "table": "100", "nexthops": [{"dev": "backup"}, {"dev": "vmbr0"}]}]),
     "old_rules": node([*RENTED, *NAT_BRIDGE], cluster=ON, node_options={"nf_conntrack_allow_invalid": 1, "enable": 1},
                       node_rules=in_panel(OLD_RULES)),
     "done": node([*RENTED, *NAT_BRIDGE], cluster={"enable": 1, "policy_in": "DROP"}, **NEXT_RULES),
@@ -124,6 +132,7 @@ NODES = {
                                 node_rules=[*NEXT_RULES["node_rules"], *in_panel([accept(proto="tcp", dport="8006")], mark="mine", start=3)],
                                 cluster_rules=[*in_panel([accept(proto="tcp", dport="443")], mark="mine"),
                                                *in_panel([*ALWAYS, accept(iface="vmbr1")], start=1)]),
+    "only_on_datacenter": node(RENTED, cluster=ON, cluster_rules=in_panel(ALWAYS)),
     "nftables": node(RENTED, cluster=ON, node_options={"enable": 1, "nftables": 1}, node_rules=in_panel(OLD_RULES)),
     "wrong_network": node(RENTED, fleet_hosting="home", fleet_home_network="1.1.1.0/24"),
     "switched_off": node([*RENTED, *NAT_BRIDGE], cluster={"enable": 1, "policy_in": "DROP"},
@@ -191,8 +200,9 @@ class Rules(unittest.TestCase):
 
     def test_only_interfaces_that_guests_alone_are_on_are_internal(self):
         shown = self.nodes["many_interfaces"]
-        self.assertEqual(shown["internal"], ["aware", "aware.10", "docker0", "routed", "tagged"])
-        self.assertEqual(shown["closed_interfaces"], ["backup", "br-0a1b2c3d4e5f", "ovsguests", "storage", "vmbr0.30", "wg0"])
+        self.assertEqual(shown["internal"], ["aware", "aware.10", "docker0", "guarded", "routed", "tagged"])
+        self.assertEqual(shown["closed_interfaces"], [
+            "backup", "br-0a1b2c3d4e5f", "office", "ovsguests", "second", "storage", "vmbr0.30", "wg0", "zone"])
         self.assertEqual(shown["public"], ["routed", "second", "vmbr0"])
 
     def test_the_rules_of_an_earlier_version_are_replaced(self):
@@ -233,6 +243,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(self.nodes["waiting_guest"]["waking_guests"], ["104"])
         self.assertTrue(self.nodes["only_a_default"]["may_change"])
         self.assertFalse(self.nodes["nftables"]["may_change"])
+        self.assertTrue(self.nodes["only_on_datacenter"]["may_change"])
 
     def test_the_owner_chooses_interfaces_and_ports(self):
         self.assert_rules("chosen", [TAILNET, *drop("vmbr0")], [

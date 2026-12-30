@@ -1065,7 +1065,7 @@ The rules are worked out in [`vars/main.yml`](../bootstrap/roles/proxmox_firewal
 - **Internal bridges** are found: those without a default route that only guests are on, and the VLANs of the node on them (`vmbr1.10`). Guests there keep the
   DNS, DHCP or proxy of the node. `proxmox_firewall_internal_interfaces` replaces what was found.
 - **Everything else is closed and named in the output:** a second network card, a VPN, an Open vSwitch bridge, whose ports the system does not show, and a bridge with a
-  network card in it, also with a private address. At a provider such a private network can have other customers in it. The exception is 5: when the
+  network card or the end of a VPN in it, also with a private address or connected through another bridge. At a provider such a private network can have other customers in it. The exception is 5: when the
   node's own name leads to an address there, that network reaches the panel and SSH.
 - **The place of Fleet's rules is checked too.** Proxmox's panel puts a new rule on top. On the node that is above 2, where a wide one would open the panel
   and SSH until the role runs again and moves its rules up. Under Datacenter it is below 2. So the guide sends the owner there.

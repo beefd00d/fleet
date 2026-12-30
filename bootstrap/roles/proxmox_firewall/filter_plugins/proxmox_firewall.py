@@ -5,8 +5,10 @@ import re
 
 # Proxmox makes a bridge for each network card of a guest that has a firewall. The node itself has no address on it.
 GUEST_FIREWALL_BRIDGE = "fwbr"
-# What connects guests to a bridge, the overlay networks between nodes, and the dummy that some bridges need to come up.
-GUEST_PORT_KINDS = {"dummy", "tun", "veth", "vxlan"}
+# The network card of a virtual machine. Another tap can be the end of a VPN.
+GUEST_TAP = re.compile(r"^tap[0-9]+i[0-9]+$")
+# The overlay networks between nodes, and the dummy that some bridges need to come up.
+HARMLESS_PORT_KINDS = {"dummy", "vxlan"}
 KNOWN_INTERFACES = {"lo", "tailscale0"}
 OPEN_PORT = re.compile(r"^([1-9][0-9]{0,4})(?::([1-9][0-9]{0,4}))?/(tcp|udp)$")
 HIGHEST_PORT = 65535
@@ -20,27 +22,42 @@ def find_devices(routes):
     return {hop["dev"] for route in routes for hop in [route, *route.get("nexthops", [])] if "dev" in hop}
 
 
-def leads_only_to_guests(interface, interfaces, with_route):
-    name = interface["ifname"]
-    if name in with_route:
+def leads_only_to_guests(name, interfaces, with_route, visited=frozenset()):
+    """`interfaces` by name. `visited` ends the way back through a pair of connected bridges."""
+    if name in visited:
+        return True
+    if name in with_route or name not in interfaces:
         return False
-    if kind_of(interface) == "bridge":
-        return all(leads_only_to_guests(port, interfaces, with_route) for port in interfaces if port.get("master") == name)
-    if kind_of(interface) == "vlan":
-        return any(leads_only_to_guests(parent, interfaces, with_route) for parent in interfaces if parent["ifname"] == interface.get("link"))
-    return kind_of(interface) in GUEST_PORT_KINDS
+    interface = interfaces[name]
+    kind = kind_of(interface)
+
+    def continues_to(other):
+        return leads_only_to_guests(other, interfaces, with_route, visited | {name})
+
+    if kind == "bridge":
+        return all(continues_to(port) for port, details in interfaces.items() if details.get("master") == name)
+    if kind == "vlan":
+        return continues_to(interface.get("link"))
+    if kind == "veth":
+        # The other end is named only when it is on the node too, and not in a container. It can be in a bridge with a way out.
+        beyond = interfaces.get(interface.get("link"), {}).get("master")
+        return beyond is None or continues_to(beyond)
+    if kind == "tun":
+        return bool(GUEST_TAP.match(name))
+    return kind in HARMLESS_PORT_KINDS
 
 
 def find_internal_interfaces(interfaces, routes):
     """Bridges without a way out, and the VLANs of the node on them. The addresses do not count: some hold public ones that
     are routed to guests. `interfaces` is `ip -json -details address show`, `routes` the default routes of both families."""
     with_route = find_devices(routes)
+    by_name = {interface["ifname"]: interface for interface in interfaces}
     return sorted(
         interface["ifname"]
         for interface in interfaces
         if (kind_of(interface) == "bridge" or kind_of(interface) == "vlan" and "master" not in interface)
         and not interface["ifname"].startswith(GUEST_FIREWALL_BRIDGE)
-        and leads_only_to_guests(interface, interfaces, with_route)
+        and leads_only_to_guests(interface["ifname"], by_name, with_route)
     )
 
 
