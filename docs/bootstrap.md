@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.30.0 |
+| Version | 0.31.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 15:13 CST |
+| Last modified | 2026-12-30 17:46 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -197,6 +197,9 @@ machine before anything is copied to it:
 - `sed` reads both files, so `install.sh` relies on one key per line. `tests/test_install_version.py` in the role covers this.
 
 ### Options for one run
+
+**While a setup runs, the same command only follows it.** `warn_about_unused_options` then names every option that has no effect: those
+that a next run takes, such as `--tailscale-auth-key`, and the answers that are saved already with another value.
 
 `--build` and `--allow-downgrade` set `fleet_build` and `fleet_allow_downgrade` for one run, and must win over a value in
 `/etc/fleet/bootstrap.yml`. `start.sh` therefore writes each to a file of its own in `host_vars/localhost/`, next to the link
@@ -416,9 +419,17 @@ Hostname, `/etc/hosts`, full upgrade, standard packages, security updates and ti
 set to UTC (`Etc/UTC`), so that logs of different machines line up. `fleet_timezone` does not change the machine: it is how
 Fleet shows times and when its schedules run. When it is not a timezone, the role stops before it changes anything.
 
-- `manage_etc_hosts: false` is set next to `preserve_hostname`, because some images rewrite `/etc/hosts` at every boot.
-  It cannot win against the provider: cloud-init puts vendor data above every file in `cloud.cfg.d`. One tested provider
-  sends `manage_etc_hosts: true`, but runs it once per machine, so a restart changed nothing.
+- **`99-fleet.cfg` keeps cloud-init away from the hostname and `/etc/hosts`.** `preserve_hostname: true` is enough for the first.
+  `manage_etc_hosts: false` is not enough for the second: cloud-init reads user data first, then vendor data, then `cloud.cfg.d`,
+  then `cloud.cfg`, and the first value that it finds stays (`ConfigMerger` in its `helpers.py`). Proxmox sends `manage_etc_hosts: true` in the
+  user data, and the module `update_etc_hosts` runs at every start. So the file also has the list `cloud_init_modules` of
+  `cloud.cfg` without that module. A list is replaced as a whole, not joined, and Proxmox sends none.
+  - The list differs between Debian and Ubuntu, so the role reads it from `cloud.cfg` at each run. A module that a newer cloud-init
+    adds runs only after the next run of the role.
+  - DigitalOcean's vendor data (in its metadata documentation) has `manage_etc_hosts: true` too, and `[update_etc_hosts,
+    once-per-instance]` in `cloud_config_modules`. That list wins over Fleet's, but the module has run there before Fleet comes.
+  - Not used: a changed `/etc/cloud/templates/hosts.debian.tmpl`, which an update of the package can replace, and
+    `cloud-init.disabled`, because the network of a virtual machine and `fleet-audit` need cloud-init.
 - It restarts when `/run/reboot-required` exists, or when this run's upgrade brought a newer kernel. The kernel is
   compared only after an upgrade. Always comparing could restart a machine with an unusual kernel forever.
 - `52fleet-unattended-upgrades` clears the distribution's own list first, because apt adds lists together.
@@ -442,8 +453,11 @@ Which ports, and who can reach them: "The SSH ports".
   fails, the play stops with root still open.
 - `Port` lines add up across files, unlike other settings, so the role turns off every other one. A forgotten
   `Port 22` would otherwise survive lockdown. **The same goes for `ListenStream=` lines of `ssh.socket`,** in its own unit file and in `ssh.socket.d`, on every system. The
-  role comments them out with `# Set in 00-fleet.conf: ` and the task "Say which ports were turned off" names them. On Debian
-  only lines with other ports: nothing there makes the socket's ports from `sshd_config`, so without its own lines port 5822 would be gone after the next restart.
+  role comments them out with `# Set in 00-fleet.conf: ` and the task "Say which ports were turned off" names them.
+- **Where the ports of `ssh.socket` come from:** Ubuntu 24.04 and 26.04 have `sshd-socket-generator`, which makes them from `sshd_config` at every start. A line of somebody else would be added to those, or an empty one would
+  remove them, so all are turned off. Debian has no such program, and its socket is off unless somebody turns it on. Then the role gives it the ports in `ssh.socket.d/fleet.conf`, because otherwise the next start would open port 22 alone.
+  Debian's systemd also refuses to restart the socket while `ssh.service` runs, so the role stops the service first. Open sessions stay.
+- **systemd listens for other programs too,** such as rpcbind and Cockpit. A socket that is not `ssh.socket` counts only when an SSH server greets behind it, so a machine with NFS can be locked down.
 - **It never accepts another port.** When SSH still listens on one afterwards, such as from a second sshd or a socket of another name, the role fails and names it.
 - `sshd -T` is checked before the restart, for the admin user and for root, because a `Match User root` can leave root
   open. If another file wins, the running server is not touched, and `00-fleet.conf` goes back to what it was: without
@@ -584,8 +598,7 @@ skips such a node, and lockdown stops on it.
 
 - Arming again while armed keeps the first saved state and starts the wait again **with the new time**.
 - **A role confirms only what it has armed itself.** It gives its name to `arm` and `confirm`, and the undo remembers it. While the change of
-  another role waits, `arm` and `confirm` with a name fail and change nothing. Before, `proxmox_ssh` confirmed a firewall change that
-  `proxmox_firewall` had left half done, and the next undo then went back to that half. A role that has nothing to change leaves the undo of
+  another role waits, `arm` and `confirm` with a name fail and change nothing. Otherwise one role could confirm what another had left half done, and the next undo would go back to that half. A role that has nothing to change leaves the undo of
   another one alone, and goes on with its own. `extend`, and `confirm` without a name, are for a person and for the installer, and count for any.
 - `last_run` stays after an undo, so Fleet can tell that one happened.
 
@@ -616,12 +629,12 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
 - **A holder that goes on after all** and confirms or extends before it is ended: the next look of the timer takes the opening away again.
 - **`arm`, `extend`, `confirm`, `keep` and `prepare`** wait 20 seconds for the lock, then fail, name the holder and have done nothing. `run`, `open` and
   `fleet-restore-ssh` get past it as the timer does.
-- **Every call of systemctl, ufw, iptables, sshd and pvesh has a time limit** of 30 seconds, and `sync` one of 20. Copying files, also below `/etc/pve`, has none: SSH is open before that, and the next run of the timer ends one that hangs. The tool never waits for a `sync` of everything, which also waits
-  for a server that the change has just cut off. It syncs the file systems of `/var/lib/fleet`, `/etc` and, on a Proxmox node, `/var/lib/pve-cluster`.
+- **Every call of systemctl, ufw, iptables and sshd has a time limit** of 30 seconds, and `sync` one of 20. Copying files has none: SSH is open before that, and the next run of the timer ends one that hangs. The tool never waits for a `sync` of everything, which also waits
+  for a server that the change has just cut off. It syncs the file systems of `/var/lib/fleet` and `/etc`.
 - **When such a `sync` does not end in time,** nothing is armed for the first time and nothing is confirmed, because a power failure could lose what is not on the disk.
   An undo opens SSH and is tried again. When only the removal of the saved state cannot be synced, the state stays: a power failure can then bring the undo back, and it has
   all that it needs.
-- **Another program that keeps `/run/xtables.lock`:** only the older variant of iptables has that lock, which Proxmox uses. After 10 seconds the undo uses another lock file and changes the
+- **Another program that keeps `/run/xtables.lock`:** only the older variant of iptables has that lock. After 10 seconds the undo uses another lock file and changes the
   rules anyway. **`/run/ufw.lock`:** the undo does not need the `ufw` command, except when it cannot use the saved state. SSH is then open in memory, and `ufw allow` is tried again
   until the lock is free.
 - **The worst case** is about 15 seconds after the deadline: 5 for the lock of a stuck run and 10 for that of iptables.
@@ -652,7 +665,7 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
   (`iptables -F`), it loads those of UFW again. A rule counts for a new connection from the internet: rules for single sources, for limits, for other network cards than that of the default route, for addresses that the machine
   does not have, and for damaged packets keep nobody out. A condition that the tool does not know counts against the way in, so a rule with one can be named although it does no harm. With `IPV6=no` in UFW only IPv4 is
   looked at. Not judged: tables of nftables that iptables does not show, the tables `raw` and `nat`, and a program behind `-j NFQUEUE`.
-- **A saved state from before 0.2** has no `paths`. What it lacks can be damage, so it only adds and replaces files and never removes one, except the mark of the lockdown. The first run of the firewall or
+- **A saved state from before 0.1.4** has no `paths`. What it lacks can be damage, so it only adds and replaces files and never removes one, except the mark of the lockdown. The first run of the firewall or
   the lockdown role adds a manifest (`prepare`), which protects what is there but does not make true that the rest did not exist. That is the same task that brings this version of the tool, so no
   machine has the new tool and an unprotected state, unless its disk was too full for `prepare`.
 - **An undo that an older version has armed** has no deadline that this tool can read, so it counts as due: it runs at the next look of the timer, early and never late. No role takes it over or confirms it. A setup that has
@@ -679,9 +692,9 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
 | `deadline` | When the undo is due, on both clocks, and which start of the machine that was |
 | `owner` | The role that has armed it. Empty for a person |
 | `begun` | A link to the state that is being restored. While it exists, the undo is armed and tried again |
-| `saved/files/<original path>` | Copies of `/etc/ufw`, `/etc/default/ufw`, `/etc/ssh/sshd_config`, `/etc/ssh/sshd_config.d`, and `/etc/systemd/system/ssh.service.d` and `ssh.socket.d`. Also the lockdown mark, `/etc/ansible/facts.d/fleet_lockdown.fact`. One that did not exist is missing here, and is removed again on undo |
+| `saved/files/<original path>` | Copies of `/etc/ufw`, `/etc/default/ufw`, `/etc/ssh/sshd_config`, `/etc/ssh/sshd_config.d`, and `/etc/systemd/system/ssh.service.d`, `ssh.socket.d` and `ssh.socket`. Also the lockdown mark, `/etc/ansible/facts.d/fleet_lockdown.fact`. One that did not exist is missing here, and is removed again on undo when `paths` names it |
 | `saved/units` | One line each for `ssh.socket`, `ssh.service` and `ufw.service`: name, `is-enabled`, `is-active` |
-| `last-run.json` | Result of the last undo: `result` is `restored` or `incomplete`, and `saved_state` and `ssh` say what was done |
+| `last-run.json` | Result of the last undo: `result` is `restored` or `incomplete`, and `saved_state` and `ssh` say what was done. `ssh` is `as before`, `open`, `open until the next restart` or `not open` |
 
 `confirm` deletes `saved/`. The lockdown role keeps a copy of it for `fleet-restore-ssh`, which is
 `fleet-rollback run <that folder>`.
@@ -958,7 +971,7 @@ How to read some of them:
   another name, and one in a container. Their ports are under `exposure` like those of any program.
 - **`firewall.ssh_openings` also has what the next start would load:** rules in UFW's `before*.rules`, `after*.rules` and `user*.rules`, the default in `/etc/default/ufw`, and a UFW that does
   not start with the machine. The audit puts UFW's own chains and these files together as `ufw-init` does, and names the file with each rule that is not loaded yet. It loads nothing. It does not read what `before.init` and
-  `after.init` would do. On a Proxmox node there is nothing to compare: its firewall reads its files every 10 seconds.
+  `after.init` would do.
 - **`ssh.listening` knows an SSH server by its program, by the unit that systemd starts, or by its greeting.** Every other TCP port that the firewall lets others reach is asked for up to 7 seconds, all at once, so a proxy
   such as `sslh` or `systemd-socket-proxyd` on port 443 counts too. Not seen: a server that greets only some clients or only after a knock, one that answers over UDP, a port of a container that Docker forwards past `INPUT`, and a socket that is bound to one network card (`BindToDevice=`), which only the look from outside finds.
 - `ssh.at_next_start` has the units that systemd starts with the machine and that run an SSH server, with their ports: services and sockets, found by the program they start, also through a shell, and not by name. Not seen: a script below `/etc/init.d` without a unit of its own, and a program that starts the server itself. The ports of `sshd` come

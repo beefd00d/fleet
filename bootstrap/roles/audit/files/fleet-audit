@@ -5,6 +5,7 @@ Installed by Fleet's audit role. The JSON layout and what it cannot see: docs/bo
 """
 
 import argparse
+import concurrent.futures
 import base64
 import binascii
 import datetime
@@ -25,7 +26,7 @@ import time
 import traceback
 
 SCHEMA_VERSION = 1
-SCRIPT_VERSION = "1.2.0"
+SCRIPT_VERSION = "1.3.0"
 
 COMMAND_TIMEOUT_SECONDS = 10
 MAXIMUM_FILE_BYTES = 1024 * 1024
