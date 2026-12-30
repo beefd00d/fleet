@@ -13,9 +13,11 @@ const savedSecretMark = '@SAVED_SECRET@';
  * token whose secret is not saved is replaced.
  */
 const program = `
-import json, ssl, subprocess, urllib.error, urllib.request
+import json, os, ssl, subprocess, urllib.error, urllib.request
 
-USER, TOKEN, ROLE = "fleet@pve", "fleet", "FleetMonitor"
+USER, ROLE = "fleet@pve", "FleetMonitor"
+# Nodes of a cluster share the account, and each has its own secret in Fleet.
+TOKEN = "fleet-" + os.path.basename(os.readlink("/etc/pve/local"))
 TOKEN_ID = USER + "!" + TOKEN
 COMMENT = "Read-only account of Fleet"
 PRIVILEGES = {"Sys.Audit", "VM.GuestAgent.Audit", "Datastore.Audit"}

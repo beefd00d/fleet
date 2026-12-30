@@ -10,10 +10,11 @@
     fleet_tailscale_ssh: false
   roles:
     - { role: proxmox_node, tags: [always] }
-    - { role: proxmox_clock, tags: [proxmox_clock] }
     - { role: proxmox_repositories, tags: [proxmox_repositories] }
+    - { role: proxmox_clock, tags: [proxmox_clock] }
     - { role: proxmox_users, tags: [proxmox_users] }
     - { role: tailscale, tags: [tailscale] }
+    - { role: proxmox_dns, tags: [tailscale, proxmox_dns] }
     - { role: audit, tags: [audit] }
     - { role: proxmox_ssh, tags: [proxmox_ssh, never] }
     - { role: proxmox_firewall, tags: [proxmox_firewall, never] }

@@ -26,6 +26,11 @@ proxmox_firewall_node_rules: "{{ proxmox_firewall_answers.results[3].stdout | fr
 
 proxmox_firewall_is_on: >-
   {{ proxmox_firewall_cluster_options.enable | default(0) | int == 1 and proxmox_firewall_node_options.enable | default(1) | int == 1 }}
+proxmox_firewall_waking_guests: >-
+  {{ [] if proxmox_firewall_is_on
+     else proxmox_firewall_guest_files.stdout_lines | map('basename') | map('splitext') | map('first') | list }}
+proxmox_firewall_may_change: >-
+  {{ (proxmox_firewall_is_new or proxmox_firewall_own_rules | length > 0) and proxmox_firewall_waking_guests | length == 0 }}
 # "digest" is the checksum of the file, also of a missing one.
 proxmox_firewall_is_new: >-
   {{ not proxmox_firewall_is_on

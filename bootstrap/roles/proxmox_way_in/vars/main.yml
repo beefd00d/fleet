@@ -2,5 +2,12 @@
 # The address of the node that this run is connected to.
 proxmox_way_in_address: "{{ proxmox_way_in_connection.stdout.split(' ')[2] | regex_replace('^::ffff:', '') }}"
 
+# The same as `lockdown_minimum_key_days`. A tagged machine has no expiry, and Tailscale then leaves the field out.
+proxmox_way_in_minimum_key_days: 90
+proxmox_way_in_key_expires_at: "{{ (proxmox_way_in_status.stdout | from_json).Self.KeyExpiry | default('', true) }}"
+proxmox_way_in_key_days: >-
+  {{ 99999 if not proxmox_way_in_key_expires_at
+     else ((proxmox_way_in_key_expires_at[:19] | to_datetime('%Y-%m-%dT%H:%M:%S')) - (now(utc=true).replace(tzinfo=none))).days }}
+
 # For a login that proves something: a connection that is shared with earlier tasks was let in before the change.
 proxmox_way_in_new_connection: -o ControlMaster=no -o ControlPath=none

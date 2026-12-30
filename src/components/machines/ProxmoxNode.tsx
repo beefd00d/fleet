@@ -33,7 +33,8 @@ export function Guests({ machine: { children, proxmox } }: { machine: MachinePag
       <ul className={list}>
         {children.map((child) => {
           const guest = guestOf.get(child.id);
-          const threads = child.threads === null ? null : `${threadsText(child)} threads`;
+          const threads =
+            child.threads === null ? null : `${threadsText(child)} ${child.threads === 1 ? 'thread' : 'threads'}`;
           const specs = [threads, `${memoryText(child)} RAM`, `${diskText(child)} disk`, ...child.addresses];
           return (
             <li key={child.id} className="break-words">

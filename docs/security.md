@@ -154,6 +154,7 @@ second, private IPv4 address on the public interface, and other customers may sh
 - **Root can log in with a key,** on 22 and 5822, unlike on other machines. Nodes of a cluster need it. From the internet neither port answers.
 - **The panel still takes the password of root,** over the tailnet only. Turn on two-factor sign-in there.
 - **Without Tailscale nothing is closed,** and passwords stay on: they may be the only way in.
+- **Nodes of a cluster share the keys of root.** Setting up one of them lets you and Fleet into all of them with a key.
 - **The token for monitoring can only read,** and is locked like Porkbun's keys. It never reaches a page, the database or a log.
 
 ## Lockdown

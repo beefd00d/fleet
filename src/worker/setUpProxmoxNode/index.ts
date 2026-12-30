@@ -1,14 +1,14 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNotNull } from 'drizzle-orm';
 import { machineAddress } from '../../server/database/schema';
 import { describeAddress } from '../../server/machines/addressScope';
-import { listAccess, setAccessStatus } from '../../server/ssh/access';
+import { fleetSshPort, listAccess, setAccessStatus } from '../../server/ssh/access';
 import { defaultSshPort, proxmoxPanelPort, type JobStepKey } from '../../shared';
 import { runPlaybook } from '../ansible';
 import { skipped, StepFailure, succeeded, type JobContext, type Step } from '../jobContext';
 import { defineSetup, finishSetup, isNotBuilt, publishNames } from '../setUpMachine';
 import { detectMachine } from '../setUpMachine/detectMachine';
-import { logInFirst, openWayIn } from '../setUpMachine/login';
-import { joinTailnet, verifyTailnet } from '../setUpMachine/tailnet';
+import { logInFirst, openWayIn, proveAdminLogin } from '../setUpMachine/login';
+import { findTailnetHost, joinTailnet, verifyTailnet } from '../setUpMachine/tailnet';
 import { readVariables } from '../setUpMachine/variables';
 import { findPortProblem } from '../ssh';
 import { createApiToken } from './apiToken';
@@ -30,10 +30,13 @@ const isOverTailnet = (host: string) => describeAddress(host).scope === 'tailnet
 /** For what closes a way in: only over the one that stays open. The role checks the same on the node. */
 const overTailnet =
   (step: Step): Step =>
-  (context) =>
-    isOverTailnet(openWayIn(context).access.host)
-      ? step(context)
-      : Promise.resolve(skipped('Fleet has not logged in over Tailscale, so the other ways in stay open'));
+  async (context) => {
+    const host = findTailnetHost(context);
+    if (!host) return skipped('The node is not on the tailnet, so the other ways in stay open');
+    // Again, because after a change that was undone the best way in can be another one.
+    await proveAdminLogin(context, openWayIn(context), { host, port: fleetSshPort });
+    return step(context);
+  };
 
 const closeToInternet: Step = async (context) => {
   const result = await runsRole('proxmox_firewall')(context);
@@ -44,7 +47,7 @@ const closeToInternet: Step = async (context) => {
 /** Looks from here, because the node cannot see itself from the internet. */
 async function proveClosed({ database, job, log, signal }: JobContext) {
   const machineId = job.machineId ?? '';
-  const addresses = database
+  const ownAddresses = database
     .select({ address: machineAddress.address })
     .from(machineAddress)
     .where(
@@ -54,10 +57,18 @@ async function proveClosed({ database, job, log, signal }: JobContext) {
         // Fleet's containers have no IPv6, so no answer there would prove nothing.
         eq(machineAddress.family, 'ipv4'),
         eq(machineAddress.status, 'active'),
+        // One that was never seen on the node can be in use by a guest, which Fleet leaves open.
+        isNotNull(machineAddress.lastSeenAt),
       ),
     )
-    .all();
-  for (const { address } of addresses) {
+    .all()
+    .map(({ address }) => address);
+  // The provider may translate the address of the first login, so that the node does not know it.
+  const loginAddresses = listAccess(database, machineId)
+    .map(({ host }) => describeAddress(host))
+    .filter(({ family, scope }) => family === 'ipv4' && scope === 'public')
+    .map(({ address }) => address);
+  for (const address of new Set([...ownAddresses, ...loginAddresses])) {
     for (const port of [defaultSshPort, proxmoxPanelPort]) {
       if (!(await findPortProblem(address, port, signal))) {
         throw new StepFailure(
@@ -80,8 +91,8 @@ const work: Record<JobStepKey<'set_up_proxmox_node'>, Step> = {
     await detectMachine(context, wayIn);
     return succeeded;
   },
-  proxmox_clock: runsRole('proxmox_clock'),
   proxmox_repositories: runsRole('proxmox_repositories'),
+  proxmox_clock: runsRole('proxmox_clock'),
   proxmox_users: runsRole('proxmox_users'),
   tailscale: joinTailnet(playbook),
   verify_tailnet: verifyTailnet,

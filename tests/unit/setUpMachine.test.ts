@@ -52,6 +52,9 @@ esac`,
   'ansible-playbook': `echo "$4" >> "$here/tags"; echo "$5" >> "$here/playbooks"; cat "$2" > "$here/inventory-$4"
 if [ "$4" = tailscale ]; then touch "$here/joined"; fi
 printf '{"_event":"v2_runner_on_ok","task":{"name":"%s : Say"},"hosts":{"atlas":{"action":"debug","msg":"%s"}}}\\n' "$4" "$(tr -d '\\n"' < "$2")"
+if [ -e "$here/lost-$4" ]; then
+  echo '{"_event":"v2_runner_on_unreachable","task":{"name":"Turn the firewall on"},"hosts":{"atlas":{"msg":"gone"}}}'; exit 4
+fi
 if [ -e "$here/fail-$4" ]; then
   echo '{"_event":"v2_runner_on_failed","task":{"name":"Install"},"hosts":{"atlas":{"msg":"No space left"}}}'; exit 2
 fi
@@ -527,8 +530,8 @@ describe('setting up a Proxmox node', () => {
     expect(read(id)).toMatchObject({ state: 'succeeded', type: 'set_up_proxmox_node', needsLogin: false });
     expect(lifecycle()).toBe('active');
     expect(tagsRun()).toEqual([
-      'proxmox_clock',
       'proxmox_repositories',
+      'proxmox_clock',
       'proxmox_users',
       'tailscale',
       'proxmox_ssh',
@@ -551,9 +554,8 @@ describe('setting up a Proxmox node', () => {
     ]);
     expect(stored).toContain('can read atlas and change nothing');
     expect(stored).not.toContain(secret);
-    expect(readFileSync(join(settings.FLEET_DATA_DIRECTORY, 'integrations', `proxmox-${machineId}`))).not.toContain(
-      secret,
-    );
+    const sealed = join(settings.FLEET_DATA_DIRECTORY, 'integrations', `proxmox-${machineId}`);
+    expect(readFileSync(sealed, 'utf8')).not.toContain(secret);
   });
 
   it('leaves every way in open without a tailnet', async () => {
@@ -562,6 +564,19 @@ describe('setting up a Proxmox node', () => {
     expect(read(id)?.state).toBe('succeeded');
     expect(stateOf(id)).toMatchObject({ proxmox_ssh: { state: 'skipped' }, proxmox_firewall: { state: 'skipped' } });
     expect(tagsRun()).not.toContain('proxmox_firewall');
+  });
+
+  it('goes on over the tailnet after a closing step has lost the connection, and never reports it as skipped', async () => {
+    writeFileSync(join(fakes, 'lost-proxmox_firewall'), '');
+    const id = await setUp(passwordLogin);
+    expect(stateOf(id).proxmox_firewall).toMatchObject({ state: 'failed' });
+    rmSync(join(fakes, 'lost-proxmox_firewall'));
+    runJobAgain(database, { jobId: id, login: null, tryAnyway: false }, options());
+    await runNext();
+    expect(stateOf(id).proxmox_firewall).toMatchObject({ state: 'succeeded' });
+    expect(readFileSync(join(fakes, 'inventory-proxmox_firewall'), 'utf8')).toContain(
+      '"ansible_host": !unsafe "100.64.0.9"',
+    );
   });
 
   it('shows why a role left its work out', async () => {

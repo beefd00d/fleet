@@ -15,8 +15,15 @@
       {{ proxmox_firewall_tcp_ports }} to the internet yourself, under Firewall in the panel.
   when: not (proxmox_firewall_is_new or proxmox_firewall_own_rules | length > 0)
 
+- name: Leave guests online whose own firewall is only waiting for the switch
+  ansible.builtin.debug:
+    msg: >-
+      Skipped: turning on Proxmox's firewall would also turn on the one of guest {{ proxmox_firewall_waking_guests | join(', ') }},
+      and could take it offline. Check its rules or turn its firewall off, under Firewall > Options of the guest, and run this again.
+  when: proxmox_firewall_waking_guests | length > 0
+
 - name: Set up the rules
-  when: proxmox_firewall_is_new or proxmox_firewall_own_rules | length > 0
+  when: proxmox_firewall_may_change
   block:
     - name: Find the interfaces that lead to the internet
       ansible.builtin.script: list-public-interfaces

@@ -1,9 +1,10 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, exists, isNotNull } from 'drizzle-orm';
+import type { MachineKind } from '../../shared';
 import type { Transaction } from '../database/connection';
 import { dnsRecord, integrationLink, machine, machineAddress, snapshot } from '../database/schema';
 import { findPublicOwner } from '../machines/addresses';
 import { proxmoxIntegration, type ProxmoxFacts } from '../machines/proxmoxFacts';
-import { saveAddresses, saveSpecs } from './applyDetection';
+import { hasLost, saveAddresses, saveSpecs } from './applyDetection';
 import type { DetectedAddress, DetectedGuest, DetectedProxmox } from './describeAudit';
 
 type Machine = typeof machine.$inferSelect;
@@ -19,19 +20,28 @@ export function saveProxmox(transaction: Transaction, node: Machine, detected: D
   if (before && before.version !== detected.node.version) {
     changes.push(`Proxmox VE: ${before.version} → ${detected.node.version}`);
   }
+  const previous = new Map(before?.guests.map((guest) => [guest.machineId, guest]));
   let guests = before?.guests ?? [];
   if (detected.guests) {
     const { found, isComplete } = detected.guests;
-    const saved = found.map((guest) => {
-      const outcome = saveGuest(transaction, node, guest, seenAt);
-      problems.push(...outcome.problems);
-      if (outcome.isNew && before) changes.push(`New on the node: ${describeName(guest)}`);
+    const machines = found.map((guest) => findGuest(transaction, node, guest, seenAt));
+    const missing = guests.filter(({ machineId }) => !machines.some(({ id }) => id === machineId));
+    if (isComplete) {
+      changes.push(...missing.map((guest) => `No longer on the node: ${describeName(guest)}`));
+      // First, so that another guest can have an address of theirs.
+      missing.forEach(({ machineId }) => loseAddresses(transaction, machineId));
+    }
+    const saved = found.map((guest, index) => {
+      const target = machines[index];
+      if (!target) throw new Error('A guest has no machine');
+      const old = previous.get(target.id);
+      if (before && !old) changes.push(`New on the node: ${describeName(guest)}`);
+      if (isOnlyShown(target)) {
+        problems.push(...saveGuest(transaction, { node, target, guest, nameBefore: old?.name ?? null }, seenAt));
+      }
       const { id, kind, name, state, isTemplate, bridges } = guest;
-      return { machineId: outcome.machineId, id, kind, name, state, isTemplate, bridges };
+      return { machineId: target.id, id, kind, name, state, isTemplate, bridges };
     });
-    const present = new Set(saved.map(({ machineId }) => machineId));
-    const missing = guests.filter(({ machineId }) => !present.has(machineId));
-    if (isComplete) changes.push(...missing.map((guest) => `No longer on the node: ${describeName(guest)}`));
     guests = isComplete ? saved : [...saved, ...missing];
   }
   const payload: ProxmoxFacts = {
@@ -53,7 +63,11 @@ export function saveProxmox(transaction: Transaction, node: Machine, detected: D
 const describeName = ({ id, kind, name }: Pick<DetectedGuest, 'id' | 'kind' | 'name'>) =>
   `${kind === 'vm' ? 'VM' : 'container'} ${id}${name ? ` (${name})` : ''}`;
 
-function saveGuest(transaction: Transaction, node: Machine, guest: DetectedGuest, seenAt: Date) {
+/** Not one that the owner has added as a machine. That one is asked itself, and the node only names it. */
+const isOnlyShown = ({ lifecycle, parentId }: Machine) => lifecycle === 'unassigned' && parentId !== null;
+
+/** Finds the machine of a guest, or adds one. */
+function findGuest(transaction: Transaction, node: Machine, guest: DetectedGuest, seenAt: Date): Machine {
   // Proxmox gives the number of a deleted guest to a new one. The kind is part of it, because a machine keeps its kind.
   const link = { integration: proxmoxIntegration, externalId: `${node.id}/${guest.kind}/${guest.id}` };
   const known = transaction
@@ -64,6 +78,7 @@ function saveGuest(transaction: Transaction, node: Machine, guest: DetectedGuest
     .get()?.machine;
   const target =
     known ??
+    findAddedMachine(transaction, guest) ??
     transaction
       .insert(machine)
       .values({ kind: guest.kind, parentId: node.id, hosting: node.hosting, lifecycle: 'unassigned' })
@@ -77,19 +92,72 @@ function saveGuest(transaction: Transaction, node: Machine, guest: DetectedGuest
       set: { lastSeenAt: seenAt },
     })
     .run();
-  if (target.providerLabel !== guest.name) {
+  return target;
+}
+
+const guestKinds: readonly MachineKind[] = ['vps', 'vm', 'lxc'];
+
+/** A machine that the owner has added with a public address of the guest, and that is no other guest already. */
+function findAddedMachine(transaction: Transaction, { addresses }: DetectedGuest): Machine | undefined {
+  for (const { address, scope } of addresses.found) {
+    const owner = scope === 'public' ? findPublicOwner(transaction, address) : undefined;
+    const added = transaction
+      .select({ machine, linkId: integrationLink.id })
+      .from(machine)
+      .leftJoin(
+        integrationLink,
+        and(eq(integrationLink.machineId, machine.id), eq(integrationLink.integration, proxmoxIntegration)),
+      )
+      .where(eq(machine.id, owner?.machineId ?? ''))
+      .get();
+    if (added && added.linkId === null && guestKinds.includes(added.machine.kind)) return added.machine;
+  }
+  return undefined;
+}
+
+const loseAddresses = (transaction: Transaction, machineId: string) =>
+  transaction
+    .update(machineAddress)
+    .set({ status: 'missing' })
+    .where(
+      and(
+        eq(machineAddress.machineId, machineId),
+        isNotNull(machineAddress.lastSeenAt),
+        // One that the owner has added answers for its own addresses.
+        exists(
+          transaction
+            .select({ id: machine.id })
+            .from(machine)
+            .where(and(eq(machine.id, machineId), eq(machine.lifecycle, 'unassigned'), isNotNull(machine.parentId))),
+        ),
+      ),
+    )
+    .run();
+
+interface GuestToSave {
+  node: Machine;
+  target: Machine;
+  guest: DetectedGuest;
+  /** Its name in Proxmox the last time. */
+  nameBefore: string | null;
+}
+
+function saveGuest(transaction: Transaction, { node, target, guest, nameBefore }: GuestToSave, seenAt: Date) {
+  // Another text is from the owner, who can edit this field.
+  if (target.providerLabel === nameBefore && target.providerLabel !== guest.name) {
     transaction.update(machine).set({ providerLabel: guest.name }).where(eq(machine.id, target.id)).run();
   }
   saveSpecs(transaction, target, guest.specs, seenAt);
   const problems: string[] = [];
-  const found = guest.addresses.filter((address) => {
-    const problem = claimAddress(transaction, { node, guest: target, address });
+  const { isComplete } = guest.addresses;
+  const found = guest.addresses.found.filter((address) => {
+    const problem = claimAddress(transaction, { node, guest: target, address, seenAt });
     if (problem) problems.push(`${problem}, and is set for ${describeName(guest)} too`);
     return !problem;
   });
   // Its settings name an address also while it is off, so an address that is not here any more was taken away.
-  saveAddresses(transaction, target, { found, isComplete: true, isProviderDataUnread: false }, seenAt);
-  return { machineId: target.id, isNew: !known, problems };
+  saveAddresses(transaction, target, { found, isComplete, isProviderDataUnread: false }, seenAt);
+  return problems;
 }
 
 /**
@@ -98,10 +166,11 @@ function saveGuest(transaction: Transaction, node: Machine, guest: DetectedGuest
  */
 function claimAddress(
   transaction: Transaction,
-  { node, guest, address }: { node: Machine; guest: Machine; address: DetectedAddress },
+  { node, guest, address, seenAt }: { node: Machine; guest: Machine; address: DetectedAddress; seenAt: Date },
 ): string | null {
   const owner = address.scope === 'public' ? findPublicOwner(transaction, address.address) : undefined;
-  if (!owner || owner.machineId === guest.id) return null;
+  // `saveAddresses` takes it from a machine that has not shown it for days.
+  if (!owner || owner.machineId === guest.id || hasLost(owner, seenAt)) return null;
   const problem = `${address.address} belongs to ${owner.name ?? 'another machine'}`;
   const isInDns = transaction
     .select({ id: dnsRecord.id })

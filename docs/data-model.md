@@ -236,10 +236,12 @@ The database does not check these.
 | Each guest | A `machine` of the kind `vm` or `lxc` with the node as parent, `unassigned`, without a name. Its name in Proxmox is in `provider_label` |
 | Which one it is | `integration_link` with the external id `<id of the node>/<vm or lxc>/<number>` |
 
-- **A guest that is gone stays as a machine,** marked on the page of the node, because the owner may have written something on its page. A new guest
-  with the number of an old one continues the old row.
+- **A guest that is gone stays as a machine,** marked on the page of the node, because the owner may have written something on its page. Its addresses become `missing`,
+  so another guest can have them. A new guest with the number of an old one continues the old row, and an event of the node says that it is new.
+- **A machine that the owner had added** with a public address of the guest is linked instead of added twice. The node only shows it then, and changes nothing in it.
+- `provider_label` follows the name in Proxmox until the owner writes something else there.
 - **An address belongs to the guest that uses it.** One that the owner typed on the node and that was never seen there moves to the
-  guest, unless a DNS record uses it. An address of any other machine stays there, and the log says so.
+  guest, unless a DNS record uses it. An address that another machine showed in the last 2 days stays there, and the log says so.
 
 ### Disks
 

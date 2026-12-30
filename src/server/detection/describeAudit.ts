@@ -173,6 +173,8 @@ const checks = {
         z.object({
           name: text,
           bridge: text.nullable(),
+          // False when neither the settings nor the running container say all of them.
+          has_all_addresses: z.boolean(),
           addresses: z.array(
             z.object({
               address: z.union([z.ipv4(), z.ipv6()]),
@@ -234,7 +236,7 @@ export interface DetectedGuest {
   isTemplate: boolean;
   bridges: string[];
   specs: DetectedSpecs;
-  addresses: DetectedAddress[];
+  addresses: { found: DetectedAddress[]; isComplete: boolean };
 }
 
 export interface DetectedProxmox {
@@ -498,23 +500,26 @@ function describeGuest({
         ? null
         : toGigabytes(sizes.reduce<number>((total, size) => total + (size ?? 0), 0)),
     },
-    addresses: networks.flatMap(({ name: networkInterface, addresses }) =>
-      addresses.flatMap(({ address, family, prefix_length: prefix, scope }) =>
-        isReadScope(scope)
-          ? [
-              {
-                address: normalizeAddress(address),
-                family,
-                scope,
-                interface: networkInterface,
-                prefix,
-                isOutgoing: false,
-                evidence: null,
-              },
-            ]
-          : [],
+    addresses: {
+      found: networks.flatMap(({ name: networkInterface, addresses }) =>
+        addresses.flatMap(({ address, family, prefix_length: prefix, scope }) =>
+          isReadScope(scope)
+            ? [
+                {
+                  address: normalizeAddress(address),
+                  family,
+                  scope,
+                  interface: networkInterface,
+                  prefix,
+                  isOutgoing: false,
+                  evidence: null,
+                },
+              ]
+            : [],
+        ),
       ),
-    ),
+      isComplete: networks.every(({ has_all_addresses: hasAll }) => hasAll),
+    },
   };
 }
 

@@ -34,10 +34,12 @@ tested_versions: Proxmox VE 9.3.1, Tailscale 1.106.6
 **If something goes wrong**
 
 - The two steps that close something undo themselves when Fleet cannot log in any more. Wait 5 minutes, then use **Run again** on the page of the job.
-- **Firewall skipped:** Fleet leaves it alone on a node of a cluster, on a node at home, and when somebody has set it up already. The note says what to close yourself.
+- **Firewall skipped:** Fleet leaves it alone on a node of a cluster, on a node at home, when somebody has set it up already, and when a guest has its own firewall switched on. The note says what to do.
+- **The Tailscale key expires:** this can happen when you added the node to your tailnet yourself. Turn off key expiry for it in the Tailscale admin console, then use **Run again**.
 - **Locked out later:** log in as `root` in the provider's console and run `pvesh set /cluster/firewall/options --enable 0`. The panel and SSH then answer on the public address again.
 
 **Good to know**
 
 - Guests are listed on the page of the node. Fleet only shows them.
+- In a cluster, the nodes share the SSH keys of `root`. Setting up one node lets you and Fleet into all of them.
 - To make a cluster, do it before the setup or over the tailnet, because the nodes no longer reach each other's panel over the internet.

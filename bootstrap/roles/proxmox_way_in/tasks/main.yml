@@ -34,6 +34,29 @@
       stays open
     quiet: true
 
+- name: Stop when the login over Tailscale will end by itself
+  ansible.builtin.assert:
+    that: proxmox_way_in_key_days | int >= proxmox_way_in_minimum_key_days
+    fail_msg: >-
+      The Tailscale key of this node expires in {{ proxmox_way_in_key_days }} days. After that nobody could log in.
+      Nothing was changed. Turn off key expiry for it in the Tailscale admin console and run this again
+    quiet: true
+
+- name: Read whether Tailscale starts at boot
+  ansible.builtin.command: systemctl is-enabled tailscaled.service
+  register: proxmox_way_in_boot
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Stop when Tailscale does not start at boot
+  ansible.builtin.assert:
+    that: proxmox_way_in_boot.stdout == 'enabled'
+    fail_msg: >-
+      Tailscale does not start at boot, so nobody could log in after a restart. Nothing was changed. Run
+      "systemctl enable tailscaled" on the node and run this again
+    quiet: true
+
 - name: Read the settings of Tailscale
   ansible.builtin.command: tailscale debug prefs
   register: proxmox_way_in_settings

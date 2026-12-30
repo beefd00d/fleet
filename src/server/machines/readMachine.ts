@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import { describeAddressPlace, diskSectionSchema, filesystemSectionSchema, type MachineDetails } from '../../shared';
 import { readKernel } from '../detection/readKernel';
@@ -112,12 +112,18 @@ export function readMachine(database: Database, machineId: string) {
 
   const { updatedAt, specsDetectedAt, disks, ...values } = row;
   const filesystemSection = readSection(database, machineId, 'filesystems', filesystemSectionSchema);
+  const proxmox = readProxmoxFacts(database, machineId);
+  // A guest that the owner had added as a machine has no parent.
+  const isInside = or(
+    eq(machine.parentId, machineId),
+    inArray(machine.id, proxmox?.guests.map((guest) => guest.machineId) ?? []),
+  );
   const addressesOf = new Map<string, string[]>();
   for (const { childId, address } of database
     .select({ childId: machine.id, address: machineAddress.address })
     .from(machineAddress)
     .innerJoin(machine, eq(machineAddress.machineId, machine.id))
-    .where(and(eq(machine.parentId, machineId), eq(machineAddress.status, 'active')))
+    .where(and(isInside, eq(machineAddress.status, 'active')))
     .orderBy(asc(machineAddress.family), asc(machineAddress.address))
     .all()) {
     addressesOf.set(childId, [...(addressesOf.get(childId) ?? []), address]);
@@ -141,7 +147,7 @@ export function readMachine(database: Database, machineId: string) {
       ? formatMoment(filesystemSection.seenAt)
       : null,
     kernel: readKernel(database, machineId),
-    proxmox: readProxmoxFacts(database, machineId),
+    proxmox,
     // Only over the tailnet, because that is the only way in that stays open.
     sshCommand: row.tailnetName && adminUser ? `ssh ${adminUser}@${row.tailnetName}` : null,
     hostname: row.name && baseDomain ? `${row.name}.${baseDomain}` : null,
@@ -203,7 +209,7 @@ export function readMachine(database: Database, machineId: string) {
         diskTotalGb: machine.diskTotalGb,
       })
       .from(machine)
-      .where(eq(machine.parentId, machineId))
+      .where(isInside)
       .orderBy(asc(machine.name), asc(machine.providerLabel))
       .all()
       .map((child) => ({ ...child, addresses: addressesOf.get(child.id) ?? [] })),

@@ -299,7 +299,8 @@ export function saveAddresses(
 }
 
 /** Whether a machine was not seen with its address for so long that another one can have it. A typed address stays. */
-const hasLost = ({ lastSeenAt }: Pick<Address, 'lastSeenAt'>, now: Date) =>
+/** Whether the machine was not seen with the address for so long that another one can have it. */
+export const hasLost = ({ lastSeenAt }: Pick<Address, 'lastSeenAt'>, now: Date) =>
   lastSeenAt !== null && now.getTime() - lastSeenAt.getTime() > longestAbsenceMilliseconds;
 
 const keepProviderEvidence = (row: Address | undefined) =>

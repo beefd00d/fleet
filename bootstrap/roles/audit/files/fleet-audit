@@ -25,7 +25,7 @@ import time
 import traceback
 
 SCHEMA_VERSION = 1
-SCRIPT_VERSION = "1.3.0"
+SCRIPT_VERSION = "1.4.0"
 
 COMMAND_TIMEOUT_SECONDS = 10
 # Asks every storage and guest, and loads all of Proxmox first, which takes seconds on a slow machine.
@@ -2076,6 +2076,7 @@ def describe_guest_networks(settings, running=None):
         # What cloud-init gives a VM is in a line of its own.
         configured = parse_guest_options(settings.get(f"ipconfig{number[1]}", "")) if "hwaddr" not in options else options
         in_use = (running or {}).get((hardware_address or "").lower())
+        texts = [text for text in (configured.get("ip"), configured.get("ip6")) if text and text != "manual"]
         networks.append({
             "name": name,
             "bridge": options.get("bridge"),
@@ -2083,7 +2084,9 @@ def describe_guest_networks(settings, running=None):
             "hardware_address": hardware_address.lower() if hardware_address else None,
             "addresses": list_guest_addresses(in_use, "running")
             if in_use is not None
-            else list_guest_addresses(filter(None, [configured.get("ip"), configured.get("ip6")]), "settings"),
+            else list_guest_addresses(texts, "settings"),
+            # Otherwise the guest got one inside, or asks for one, and the settings do not say which.
+            "has_all_addresses": in_use is not None or bool(texts) and all("/" in text for text in texts),
         })
     return networks
 

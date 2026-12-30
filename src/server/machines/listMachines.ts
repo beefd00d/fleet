@@ -31,7 +31,7 @@ export function listMachines(database: Database) {
     .leftJoin(role, eq(machine.primaryRoleId, role.id))
     .leftJoin(provider, eq(machine.providerId, provider.id))
     .leftJoin(location, eq(machine.locationId, location.id))
-    // A guest that Fleet only found on its node is on the page of the node, until the owner gives it a name.
+    // A guest that Fleet only found on its node is on the page of the node.
     .where(not(and(eq(machine.lifecycle, 'unassigned'), isNotNull(machine.parentId)) ?? sql`false`))
     .orderBy(sql`${machine.name} is null`, asc(machine.name), asc(machine.createdAt))
     .all();

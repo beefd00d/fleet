@@ -1,0 +1,13 @@
+---
+# Containers without DNS settings of their own get a copy of the node's at every start. Tailscale would put its own address
+# there, which a container without Tailscale cannot reach.
+- name: Read the settings of Tailscale
+  ansible.builtin.command: tailscale debug prefs
+  register: proxmox_dns_settings
+  changed_when: false
+  check_mode: false
+
+- name: Keep the DNS settings of the node
+  ansible.builtin.command: tailscale set --accept-dns=false
+  when: (proxmox_dns_settings.stdout | from_json).CorpDNS
+  changed_when: true

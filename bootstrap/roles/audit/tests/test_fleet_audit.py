@@ -1118,6 +1118,7 @@ rootfs: local:101/vm-101-disk-0.raw,size=1G
             "address": "192.0.2.20", "family": "ipv4", "prefix_length": 24, "scope": "reserved", "source": "settings",
         }])
         self.assertEqual((second["name"], second["addresses"]), ("net10", []))
+        self.assertEqual([first["has_all_addresses"], second["has_all_addresses"]], [False, False])
         self.assertNotIn("hunter2", json.dumps(guest))
         self.assertNotIn("$5$abc", json.dumps(guest))
 
@@ -1134,6 +1135,7 @@ rootfs: local:101/vm-101-disk-0.raw,size=1G
         guest = audit.describe_guest("lxc", listed, audit.parse_guest_settings(self.CONTAINER), running)
         self.assertEqual([entry["address"] for entry in guest["networks"][0]["addresses"]], ["10.10.10.11", "2001:db8::11"])
         self.assertEqual({entry["source"] for entry in guest["networks"][0]["addresses"]}, {"running"})
+        self.assertTrue(guest["networks"][0]["has_all_addresses"])
         self.assertTrue(guest["starts_at_boot"])
         self.assertEqual([disk["storage"] for disk in guest["disks"]], [None, "local"])
 
@@ -1142,6 +1144,7 @@ rootfs: local:101/vm-101-disk-0.raw,size=1G
         guest = audit.describe_guest("lxc", {"vmid": 101, "status": "stopped"}, settings)
         self.assertIsNone(guest["cores"])
         self.assertEqual([entry["address"] for entry in guest["networks"][0]["addresses"]], ["10.10.10.10"])
+        self.assertFalse(guest["networks"][0]["has_all_addresses"])  # Another one comes by DHCP.
 
     def test_a_storage_that_is_not_there_has_no_size(self):
         pools = audit.describe_proxmox_storage([

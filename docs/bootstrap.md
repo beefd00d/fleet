@@ -788,8 +788,8 @@ How to read some of them:
   addresses are taken from the file. See "What the provider says about addresses".
 - `tailscale.name` can differ from the hostname: Tailscale adds `-1` when the name is taken.
 - `scope: any` with address `*` is IPv4 and IPv6 together. `0.0.0.0` and `::` are one family each.
-- `proxmox` is there only on a Proxmox node. It reads files and asks `pvesh`, and nothing in a guest. An address of a guest is known only when its
-  settings name it, so a guest that gets one by DHCP has none.
+- `proxmox` is there only on a Proxmox node. Nothing is asked in a guest. For a container that runs, the addresses are those in use, read with
+  `nsenter` from its network. For all others they are those in its settings, and `has_all_addresses` is false when the guest uses DHCP or has no address there.
 - `lan` from the spec is reported as `private`. Only Fleet knows whether a machine is at home.
 - `100.64.0.0/10` counts as `tailnet` only on `tailscale0`, because providers use that range too.
 - `ufw_loaded` is what the kernel does now, with all of UFW's chains; `ufw_settings` and `ufw_rules` are what UFW would
@@ -892,10 +892,11 @@ Nothing in it upgrades Proxmox, restarts the node, changes its hostname or `/etc
 
 | Order | Role | Does |
 |---|---|---|
-| 1 | `proxmox_clock` | Timezone UTC, the same `base_machine_timezone` as everywhere. Time sync stays with chrony, which Proxmox brings. Never systemd-timesyncd, which would replace it |
-| 2 | `proxmox_repositories` | Turns off the enterprise repositories and turns on `pve-no-subscription`, through Proxmox's own API, and refreshes the lists. The old files are in `/var/lib/fleet/apt-before-fleet`. Does nothing on a node with a subscription |
+| 1 | `proxmox_repositories` | Turns off the enterprise repositories and turns on `pve-no-subscription`, through Proxmox's own API, and refreshes the lists. The old files are in `/var/lib/fleet/apt-before-fleet`. Does nothing on a node with a subscription |
+| 2 | `proxmox_clock` | Timezone UTC, the same `base_machine_timezone` as everywhere. Time sync stays with chrony, which Proxmox brings. Never systemd-timesyncd, which would replace it |
 | 3 | `proxmox_users` | Installs sudo, runs `user`, adds the same keys for root, and opens `fleet_ssh_port` beside port 22 |
 | 4 | `tailscale` | With Tailscale SSH off, because it would take port 22 of the tailnet address away from the server that Proxmox uses |
+| | `proxmox_dns`, also with the tag `tailscale` | Turns off Tailscale's DNS settings on the node. Containers get a copy of the node's at each start, and could not reach the address that Tailscale puts there |
 | 5 | `audit` | `fleet-audit` with the section `proxmox` |
 | 6 | `proxmox_ssh` | Only by name, and only over the tailnet. No passwords over SSH |
 | 7 | `proxmox_firewall` | Only by name, and only over the tailnet. Closes the panel and SSH to the internet |
@@ -930,7 +931,8 @@ lets its own network in, so neighbours at the provider are shut out too.
 - **Turning it on broke guests behind address translation** whose network card has the box "Firewall" ticked. Packets pass connection
   tracking twice then. The addition `pve-firewall.service.d/fleet.conf` has the fix from Proxmox's manual, a tracking zone
   of its own for `fwbr+`. `nf_conntrack_allow_invalid` is on for guests whose answers take another way.
-- **Skipped with a note:** at home, on a node of a cluster, because the switch is one for all nodes, and when somebody else has set up the firewall.
+- **Skipped with a note:** at home; on a node of a cluster, because the switch is one for all nodes; when somebody else has set up the firewall; and when
+  the firewall of a guest is switched on already, because it would start to work with the switch and could cut the guest off.
 - **Joining a cluster afterwards** over the public address does not work, because 22 and 8006 are closed there.
 
 ### How the last two roles undo themselves
@@ -938,6 +940,8 @@ lets its own network in, so neighbours at the provider are shut out too.
 Both use "The undo tool". On a node it also saves `/etc/pve/firewall/cluster.fw`, `/etc/pve/local/host.fw`, the folder with the addition, and
 the `bridge-nf-call` settings that `pve-firewall` changes. It stops `pve-firewall` before it puts the files back, and waits for
 `pve-cluster` at boot, because `/etc/pve` is empty before that.
+
+Before that, `proxmox_way_in` stops both when Tailscale does not start at boot or its key expires within 90 days, as lockdown does.
 
 Each role proves the way in, arms, changes, opens a **new** connection over the tailnet, and confirms. When that login fails, the role undoes the change
 at once. When the run is cut off, the timer does. They refuse to run on the node itself (`ansible_connection: local`), where nobody can prove a login from outside.

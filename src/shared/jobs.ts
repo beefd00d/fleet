@@ -38,8 +38,8 @@ export const jobStepKeys = {
   // Nothing that closes a way in comes before `verify_tailnet`.
   set_up_proxmox_node: [
     'preflight',
-    'proxmox_clock',
     'proxmox_repositories',
+    'proxmox_clock',
     'proxmox_users',
     'tailscale',
     'verify_tailnet',

@@ -200,7 +200,7 @@ Tested: Proxmox VE 9.3.1. No client in the app yet. The setup of a node makes an
 | | |
 |---|---|
 | Account | `fleet@pve`, without a password, with the comment "Read-only account of Fleet". The step stops when the account exists with another comment |
-| Token | `fleet@pve!fleet`, with privilege separation |
+| Token | `fleet@pve!fleet-<node>`, with privilege separation. Nodes of a cluster share the account, and each has its own secret in Fleet |
 | Permissions on `/`, for both | The role `PVEAuditor`, and `FleetMonitor` with `Sys.Audit`, `VM.GuestAgent.Audit` and `Datastore.Audit` |
 
 The permissions are those of Pulse's own setup script, version 6.11.1 of `rcourtman/Pulse`, looked up on 2026-12-30, without what only backups need.

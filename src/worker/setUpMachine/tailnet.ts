@@ -72,9 +72,9 @@ export const joinTailnet =
     return succeeded;
   };
 
-export const verifyTailnet: Step = async (context) => {
-  const { database, job, log, signal } = context;
-  const address = database
+/** The address at which the machine answers on the tailnet, if it has joined. */
+export const findTailnetHost = ({ database, job }: Pick<JobContext, 'database' | 'job'>) =>
+  database
     .select({ host: machineAddress.address })
     .from(machineAddress)
     .where(
@@ -85,15 +85,19 @@ export const verifyTailnet: Step = async (context) => {
         eq(machineAddress.status, 'active'),
       ),
     )
-    .get();
-  if (!address) return skipped('The machine is not on the tailnet, so there is no login to test');
+    .get()?.host;
+
+export const verifyTailnet: Step = async (context) => {
+  const { log, signal } = context;
+  const host = findTailnetHost(context);
+  if (!host) return skipped('The machine is not on the tailnet, so there is no login to test');
   const wayIn = openWayIn(context);
   let problem: unknown;
   // The rest of the tailnet hears about a new machine a moment later. A refused login is never tried again.
   for (const pause of waitsBetweenLogins) {
     await wait(pause, undefined, { signal });
     try {
-      await proveAdminLogin(context, wayIn, { host: address.host, port: fleetSshPort });
+      await proveAdminLogin(context, wayIn, { host, port: fleetSshPort });
       return succeeded;
     } catch (error) {
       if (!(error instanceof StepFailure) || !error.message.includes('could not connect')) throw error;
