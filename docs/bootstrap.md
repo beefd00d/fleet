@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.13.0 |
+| Version | 0.13.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 20:00 CST |
+| Last modified | 2026-12-29 21:45 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -300,7 +300,7 @@ dependency of `community.general` is only for inventory plugins, and would be fe
   its checksum leaves out.
 - `--update` does not exist yet. The normal command with a newer clone updates Fleet, see `docs/operations.md`.
 - `--restore` does not exist yet.
-- `sudo fleet setup` does not exist yet. The other three `fleet` commands do.
+- `sudo fleet setup` does not exist yet. [The `fleet` command](operations.md#the-fleet-command) lists the ones that do.
 
 ### From a workstation with Ansible
 
