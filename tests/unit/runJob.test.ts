@@ -216,6 +216,25 @@ describe('runJob', () => {
     expect(second).not.toHaveBeenCalled();
   });
 
+  it('writes one line about output that cannot be saved while a step goes on', async () => {
+    const log = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    onTestFinished(() => log.mockRestore());
+    const id = queue(['first']);
+    database.$client.exec(
+      "create trigger full_disk before update of output on job_step begin select raise(abort, 'database or disk is full'); end",
+    );
+    await run({
+      first: async (context) => {
+        context.log('one');
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        database.$client.exec('drop trigger full_disk');
+        return succeeded;
+      },
+    });
+    expect(log.mock.calls.filter(([line]) => String(line).includes('output of a step could not'))).toHaveLength(1);
+    expect(readJobLog(database, id, null).lines).toHaveLength(1);
+  });
+
   it('fails in plain words when the disk is full before the first step', async () => {
     const id = queue(['first']);
     const first = vi.fn(() => Promise.resolve(succeeded));

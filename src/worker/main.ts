@@ -170,6 +170,7 @@ async function workUntilStopped(database: Database, settings: WorkerSettings, ru
     }
     // Asked again, because a scheduled task can take long and a backup uses space.
     const mayStartJob =
+      !isStopping() &&
       runningJobs.size < mostJobsAtOnce &&
       !isUpdating(database, settings.FLEET_HOST_DIRECTORY) &&
       hasRoomForWork(databaseFile);

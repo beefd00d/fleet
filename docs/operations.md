@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.14.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:25 CST |
+| Last modified | 2026-12-30 03:39 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -205,7 +205,7 @@ Fleet can be read with no byte free, also after a restart of the machine. Nothin
 | Pages | Work, with a notice at the top. The notice first appears below 3 GB of free space |
 | Saving, Back up now | "The disk of the central machine is full, so nothing was saved" |
 | Jobs and scheduled tasks | None starts while a backup would not fit. The worker continues by itself when there is space |
-| A job that runs | Goes on until it must save something, then fails with "The disk of the central machine is full". The page shows that when there is space. Then use **Run again** |
+| A job that runs | Goes on. A step that must save something fails with "The disk of the central machine is full", and **Run again** continues there. A step that only has its end or a login left to save waits for space. The page shows either only when there is space |
 | Update, Go back, `fleet restore`, `fleet backup` | Refused before Fleet is stopped, with the space that they need |
 | A change during which the disk becomes full | Undone. The page may get the result only when there is space |
 

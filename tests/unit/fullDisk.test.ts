@@ -5,13 +5,15 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { restoreBackup, listBackups, copyDamagedDatabase } from '../../src/server/backups/backups';
 import { openDatabase, openDatabaseOrCopy, type Database } from '../../src/server/database/connection';
 import { backUpDatabase, migrateDatabase } from '../../src/server/database/migrate';
-import { machine } from '../../src/server/database/schema';
+import { machine, schedule, scheduleRun } from '../../src/server/database/schema';
 import { installTriggers } from '../../src/server/database/triggers';
 import { getDatabase, isReadingFromCopy } from '../../src/server/database';
 import { hasRoomForWork, isDiskFull, readDiskState } from '../../src/server/disk';
 import { saveWhenPossible } from '../../src/server/saveWhenPossible';
 import { seedDatabase } from '../../src/server/seed/seedDatabase';
-import { backupDirectoryIn, databaseFileIn } from '../../src/server/settings';
+import { backupDirectoryIn, databaseFileIn, parseWorkerSettings } from '../../src/server/settings';
+import { addMissingSchedules } from '../../src/server/schedules/schedules';
+import { runDueTasks } from '../../src/worker/scheduledTasks';
 import { saveUntilItWorks } from '../../src/worker/saveUntilItWorks';
 import {
   createDatabase,
@@ -249,4 +251,29 @@ it('writes one line about what cannot be saved, however often it is tried', asyn
   stopping.abort();
   expect(await saving).toBeUndefined();
   expect(log.mock.calls.filter(([line]) => String(line).includes('It could not be saved'))).toHaveLength(1);
+});
+
+it('tries once to save the end of a job when the worker is already stopping', async () => {
+  const options = { signal: AbortSignal.abort(), problem: 'It could not be saved' };
+  expect(await saveUntilItWorks(() => 'saved', options)).toBe('saved');
+});
+
+it('starts no other task after one that used the space, or when the worker stops', async () => {
+  const directory = createTemporaryDirectory();
+  const database = await createDatabase(directory);
+  const settings = parseWorkerSettings({ FLEET_DATA_DIRECTORY: directory, NODE_ENV: 'test' });
+  const createdAt = new Date(Date.now() - 1000 * 60 * 60 * 48);
+  addMissingSchedules(database);
+  database.update(schedule).set({ createdAt }).run();
+  const countRuns = () => database.select().from(scheduleRun).all().length;
+  files.freeBytes = 5_000_000_000;
+  await runDueTasks(database, settings, AbortSignal.abort());
+  expect(countRuns()).toBe(0);
+  const backUp = vi.spyOn(DatabaseDriver.prototype, 'backup').mockImplementation(() => {
+    files.freeBytes = 0;
+    return Promise.reject(new Error('The test makes no backup'));
+  });
+  await runDueTasks(database, settings, new AbortController().signal);
+  expect(backUp).toHaveBeenCalledOnce();
+  expect(countRuns()).toBe(1);
 });
