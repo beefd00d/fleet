@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.30.0 |
+| Version | 0.31.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:41 CST |
+| Last modified | 2026-12-30 02:50 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -135,3 +135,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 123 | The setup screen is the wizard at the machine's setup page (connection, fingerprint, review). The drawer the job engine first had is removed | One way to start a setup |
 | 124 | Setting up a Proxmox node is the priority of Phase 2, and it also switches the node to the no-subscription repository (no upgrade, no reboot), installs the owner's and Fleet's SSH keys, turns off password logins after a key login is proven, and closes the management ports to the internet with Proxmox's own firewall, with the automatic undo. Owner, 2026-12-30. Wider than the spec's "must not alter the Proxmox firewall" with its one exception | The owner wants to add his own Proxmox server with Fleet. Port 22, root login by key and everything cluster SSH needs stay as they are |
 | 125 | The clock of every machine Fleet sets up is in UTC, Proxmox nodes included. `fleet_timezone` only decides how Fleet shows times and when its schedules run. Owner, 2026-12-30. Before, the role set the machine to `fleet_timezone` | Logs and timestamps of different machines line up |
+| 126 | Disks have a tab of their own on the machine page: one entry per disk with its partitions, and one per RAID array, ZFS pool, Btrfs filesystem over several disks and LVM volume group. Owner, 2026-12-30. The details are kept in the existing `system_details` sections, with no migration. The state of an array is only stated; health, SMART and alerts stay in Phase 3a | A mirror must not look like two unrelated disks |
+| 127 | Events about disks have one line per disk and never a serial number. Disks are matched by serial number first | Device names such as `sda` can swap at a restart, and a serial number identifies hardware |
+| 128 | The state of an integration is a tag in the title bar of its card, with the time of the last test. No banner says that it works. Owner, 2026-12-30 | The banner repeated the tag |
+
