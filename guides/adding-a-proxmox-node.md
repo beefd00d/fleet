@@ -1,10 +1,11 @@
 ---
 title: Adding a new Proxmox node
-version: 1.3.0
+version: 1.5.0
 created: 2026-12-30 03:35 CST
-modified: 2026-12-30 07:44 CST
-tested:
-tested_versions:
+modified: 2026-12-30 15:23 CST
+tested: 2026-12-30
+tested_versions: Proxmox VE 9
+tested_limits: The nodes were virtual machines with made-up public addresses, and a key took the place of the sign-in link of Tailscale. IPv6 was not tested. The firewall that closes every port of a node came after this test.
 ---
 
 **Your part:** install Proxmox, then connect it. Fleet does the rest, in about 5 minutes. It does not update Proxmox, restart the node or touch a guest.

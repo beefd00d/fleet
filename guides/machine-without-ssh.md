@@ -1,10 +1,11 @@
 ---
 title: A machine whose SSH does not work
-version: 1.3.0
+version: 1.4.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 13:15 CST
-tested:
-tested_versions:
+modified: 2026-12-30 15:23 CST
+tested: 2026-12-30
+tested_versions: Ubuntu 24.04, Debian 13 and Proxmox VE 9
+tested_limits: The machines were virtual ones on a private network, and a key took the place of the sign-in link of Tailscale. IPv6 was not tested.
 ---
 
 **Your part:** open the machine's console, paste one command, press two buttons. Fleet then continues over Tailscale.

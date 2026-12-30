@@ -481,10 +481,10 @@ describe('addresses', () => {
   it('that are no longer on the machine can be entered again', () => {
     const id = add();
     const before = new Date('2026-12-01T10:00:00Z');
-    const seen = { source: 'detected', firstSeenAt: before, lastSeenAt: before, label: 'Mail' } as const;
+    const wasSeen = { source: 'detected', firstSeenAt: before, lastSeenAt: before, label: 'Mail' } as const;
     database
       .update(machineAddress)
-      .set({ ...seen, status: 'missing' })
+      .set({ ...wasSeen, status: 'missing' })
       .run();
     const enter = () => addAddress(database, { machineId: id, address: '203.0.113.10', label: null }, origin);
     expect(enter()).toMatchObject({ ok: true });

@@ -37,6 +37,12 @@ test('the guides can be searched, read and downloaded', async ({ page }) => {
   await takeScreenshot(page, 'guide');
 });
 
+test('a tested guide says with what it was tested, and what was left out', async ({ page }) => {
+  await openPage(page, '/guides/installing-fleet');
+  await expect(page.getByText(/^Tested \d{4}-\d\d-\d\d with .*Ubuntu.*\. .*not tested\.$/)).toBeVisible();
+  await expect(page.getByText('Not tested yet')).toBeHidden();
+});
+
 test('a guide for something that Fleet leaves out says why', async ({ page }) => {
   await openPage(page, '/guides/proxmox-guests');
   await expect(page.getByRole('alert').getByText('Not available')).toBeVisible();

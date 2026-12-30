@@ -7,7 +7,7 @@ import type { AddressRow } from '../../server/machines/readMachine';
 import { Command } from '../common/Command';
 import { useChange } from '../common/useChange';
 import { TailscaleRule } from '../integrations/TailscaleRule';
-import { banCommands, turnOnTailscaleSshCommand } from './setupCommands';
+import { endBanCommand, turnOnTailscaleSshCommand } from './setupCommands';
 
 interface JobWaitProps {
   /** Undefined until the first answer. */
@@ -199,13 +199,13 @@ export function JobFailure({ job, address, isBusy, ...context }: JobFailureProps
       {job && reasonsOfSilence.includes(reason) && job.refusedLogins > 0 && (
         <>
           <p className="mb-2">
-            The machine refused {job.refusedLogins} {job.refusedLogins === 1 ? 'login' : 'logins'} shortly before. It may have banned Fleet&apos;s address. The
-            first command shows that, and the second one ends it:
+            The machine refused {job.refusedLogins} {job.refusedLogins === 1 ? 'login' : 'logins'} shortly before. It may have banned Fleet&apos;s address. This
+            shows the ban and ends it:
           </p>
           <Command
             where="On the machine itself, or in the provider's console"
             // Over the tailnet Fleet comes from another address, which it does not know here.
-            text={banCommands(address.scope === 'public' ? fleetAddresses[address.family] : null)}
+            text={endBanCommand(address.scope === 'public' ? fleetAddresses[address.family] : null)}
           />
         </>
       )}

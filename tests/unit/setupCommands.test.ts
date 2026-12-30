@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  banCommands,
+  endBanCommand,
   copyKeyCommand,
   joinCommand,
   joinCommandsToType,
@@ -33,7 +33,7 @@ describe('the commands to copy', () => {
   });
 
   it('end a ban, with a word to replace where the address is not known', () => {
-    expect(banCommands('192.0.2.1')).toContain('unbanip 192.0.2.1');
-    expect(banCommands(null)).toContain('unbanip FLEET_ADDRESS');
+    expect(endBanCommand('192.0.2.1')).toContain('unbanip 192.0.2.1');
+    expect(endBanCommand(null)).toContain('unbanip FLEET_ADDRESS');
   });
 });

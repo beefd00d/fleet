@@ -60,7 +60,9 @@ describe('links to guides', () => {
   });
 });
 
-describe.each(guides.map((guide) => [guide.name, guide] as const))('the guide %s', (name, { text }) => {
+describe.each(guides.map((guide) => [guide.name, guide] as const))('the guide %s', (name, guide) => {
+  const { text, tested, tested_versions: versions, tested_limits: limits } = guide;
+
   it('has headings with different addresses, and only of the second level', () => {
     const headings = headingsOf(text);
     expect(new Set(headings).size).toBe(headings.length);
@@ -80,6 +82,25 @@ describe.each(guides.map((guide) => [guide.name, guide] as const))('the guide %s
 
   it('says for each command where to run it', () => {
     for (const [, about = ''] of blocksOf(text)) expect(about).toMatch(/^(sh|json|text) [A-Z]/);
+  });
+
+  it('names the systems when it is marked as tested, and has limits only then', () => {
+    if (tested) expect(tested).toMatch(/^\d{4}-\d\d-\d\d$/);
+    expect(Boolean(versions)).toBe(Boolean(tested));
+    if (limits) expect(tested).not.toBe('');
+  });
+
+  it('has no line after one that calls sudo or ssh, which could swallow it', () => {
+    for (const [, about = '', block = ''] of blocksOf(text)) {
+      if (!about.startsWith('sh ')) continue;
+      // What stands in quotes over several lines is one command.
+      const commands = block
+        .trim()
+        .replaceAll(/'[^']*'/g, "''")
+        .split('\n')
+        .map((line) => line.trim());
+      expect(commands.slice(0, -1).filter((line) => /^(sudo|ssh|\$\(command -v sudo\)) /.test(line))).toEqual([]);
+    }
   });
 
   it('has only options that install.sh knows', () => {
@@ -161,6 +182,7 @@ describe('the list of guides', () => {
     expect(targets.length).toBeGreaterThan(0);
     for (const target of targets) expect(findGuide(target ?? '')).toBeDefined();
     expect(file).not.toMatch(/\]\([a-z-]+\.md/);
+    for (const { tested_limits: limits } of guides) if (limits) expect(file).toContain(`. ${limits}\n`);
     expect(file).toContain("In the provider's console:\n\n```sh\npvesh");
   });
 });

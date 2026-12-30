@@ -8,6 +8,8 @@ const guideHeaderSchema = z.object({
   // Empty until somebody followed the guide on a real machine.
   tested: z.string(),
   tested_versions: z.string(),
+  /** What the test left out or did in another way than the guide says. Whole sentences. */
+  tested_limits: z.string().min(1).optional(),
   /** Why the owner cannot do this in Fleet. Only for a guide whose subject Fleet leaves out. */
   unavailable: z.string().min(1).optional(),
 });
