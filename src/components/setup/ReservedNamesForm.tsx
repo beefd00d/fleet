@@ -1,0 +1,48 @@
+import { Button, Form, Input } from 'antd';
+import { useState } from 'react';
+import { replaceReservedNames } from '../../functions/setup';
+import { parseReservedNames } from '../../shared';
+import { useChange } from '../common/useChange';
+
+const linesShown = 5;
+
+/** Names of machines that are not in Fleet. Fleet never gives them to a new one. */
+export function ReservedNamesForm({ saved }: { saved: string }) {
+  const [text, setText] = useState(saved);
+  const [isSaving, setIsSaving] = useState(false);
+  const change = useChange();
+  const { problems } = parseReservedNames(text);
+  const save = async () => {
+    setIsSaving(true);
+    await change(() => replaceReservedNames({ data: { text } }), 'Reserved names saved');
+    setIsSaving(false);
+  };
+  return (
+    <Form layout="vertical" onFinish={() => void save()}>
+      <p className="mb-4">
+        Do you already have machines with names? Type them here, so that Fleet never gives them to a new machine.
+        Nothing is added to Fleet.
+      </p>
+      <Form.Item
+        label="One name on each line"
+        htmlFor="reserved-names"
+        validateStatus={problems.length > 0 ? 'error' : ''}
+        help={problems[0]}
+        extra="Add the identifier after the name if there is one, such as: copper app01.nyc"
+      >
+        <Input.TextArea
+          id="reserved-names"
+          autoSize={{ minRows: linesShown }}
+          autoCapitalize="none"
+          spellCheck={false}
+          className="font-mono"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+        />
+      </Form.Item>
+      <Button type="primary" htmlType="submit" loading={isSaving} disabled={problems.length > 0 || text === saved}>
+        Save names
+      </Button>
+    </Form>
+  );
+}
