@@ -896,7 +896,7 @@ Nothing in it upgrades Proxmox, restarts the node, changes its hostname or `/etc
 | 2 | `proxmox_clock` | Timezone UTC, the same `base_machine_timezone` as everywhere. Time sync stays with chrony, which Proxmox brings. Never systemd-timesyncd, which would replace it |
 | 3 | `proxmox_users` | Installs sudo, runs `user`, adds the same keys for root, and opens `fleet_ssh_port` beside port 22 |
 | 4 | `tailscale` | With Tailscale SSH off, because it would take port 22 of the tailnet address away from the server that Proxmox uses |
-| | `proxmox_dns`, also with the tag `tailscale` | Turns off Tailscale's DNS settings on the node. Containers get a copy of the node's at each start, and could not reach the address that Tailscale puts there |
+| | `proxmox_dns`, also with the tag `tailscale` | Turns off Tailscale's DNS settings on the node. Containers get a copy of the node's at each start. One behind the node's address translation reached the address that Tailscale puts there, but one with a public address has no way to it |
 | 5 | `audit` | `fleet-audit` with the section `proxmox` |
 | 6 | `proxmox_ssh` | Only by name, and only over the tailnet. No passwords over SSH |
 | 7 | `proxmox_firewall` | Only by name, and only over the tailnet. Closes the panel and SSH to the internet |

@@ -1,6 +1,6 @@
 ---
 # Containers without DNS settings of their own get a copy of the node's at every start. Tailscale would put its own address
-# there, which a container without Tailscale cannot reach.
+# there. A container whose traffic does not go through the node, such as one with a public address, cannot reach that.
 - name: Read the settings of Tailscale
   ansible.builtin.command: tailscale debug prefs
   register: proxmox_dns_settings
