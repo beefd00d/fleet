@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.20.0 |
+| Version | 0.21.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:18 CST |
+| Last modified | 2026-12-30 07:29 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -161,7 +161,7 @@ lists both as kinds, which made the owner answer the same question twice (`DECIS
 ## What each kind has, and where
 
 `src/shared/machineRules.ts` is the only place that decides this. The add screen, the page of a machine, the dashboard and the
-server ask it. `hosting` is chosen when a machine is added, and nothing changes it afterwards.
+server ask it. `hosting` is chosen when a machine is added. A wrong one can be corrected before Fleet has done anything with the machine.
 
 | | Rented server | Server at home | SFTP storage | Network device |
 |---|---|---|---|---|
@@ -181,10 +181,18 @@ server ask it. `hosting` is chosen when a machine is added, and nothing changes 
 - `updateMachine` refuses a change to a field that the kind does not have. A value from before a change of kind stays in the table, hidden.
   Only `always_on` and `accepts_new_services` go back to their defaults, because they would still count.
 - SFTP storage from before this rule can have another main role. It can only be changed to `sto`.
-- **A wrong `hosting` cannot be corrected,** because a machine cannot be deleted yet either.
+- **A wrong `hosting` is corrected by `changeHosting`** (`src/server/machines/changeHosting.ts`) while there is no job of any type, no `dns_record`, no address or
+  name on the tailnet, no machine inside it, and it is a draft or never needs a setup. Not for the central machine, an order, or a VM or container.
+  `findHostingChangeProblem` has the reasons, which the page shows with what to do instead. In one transaction with it:
+  - `kind` stays a server or stays what it is (`listKindsAt`). A VPS becomes a dedicated server at home.
+  - The scope of its private addresses changes between `private` and `lan`, `is_home_gateway` is cleared, and at home `detected_location` too.
+  - The location, and the identifier if the owner takes the new one, change as in `assignMachine`.
+  - A rented server needs an active public address first.
+- **The answers to "What is it?" on the page** are `possibleKinds` of `readMachine`. `listPossibleKinds` asks the same function as `updateMachine`,
+  so the page offers nothing that the server refuses.
 - **The home gateway** (`is_home_gateway`) must be a server at home that is always on and has an active address on the tailnet. There is one.
   It is only a mark for now: Fleet connects through nothing yet.
-- A machine is not found by a private address, so two of them can have the same one.
+- A machine is not found by a private address, so two of them can have the same one. The screens ask first and name the other machine (`listPrivateOwners`), because private ranges repeat between networks. The server does not refuse it.
 - The location of a machine at home is suggested from the last one that was added there (`findHomeLocation`). Its address is never looked up.
 - The migration `home_and_devices` made drafts and failed setups of these kinds, and those with the main role `nas`, active.
 

@@ -26,6 +26,8 @@ import {
 import { formatMoment } from '../formatMoment';
 import { networkOf } from './addressScope';
 import { getWebSettings } from '../settings';
+import { findHostingChangeProblem } from './changeHosting';
+import { listPossibleKinds } from './changeMachine';
 import { describeStorage } from './describeStorage';
 import { describeStatus } from './health';
 import { readMainRoleCode } from './mainRole';
@@ -96,6 +98,7 @@ export function readMachine(database: Database, machineId: string) {
   const parent = alias(machine, 'parent');
   const row = database
     .select({
+      target: machine,
       id: machine.id,
       name: machine.name,
       identifier: machine.identifier,
@@ -132,7 +135,7 @@ export function readMachine(database: Database, machineId: string) {
   const details = readDetails(database, machineId);
   if (!row || !details) return null;
 
-  const { updatedAt, specsDetectedAt, disks, ...values } = row;
+  const { target, updatedAt, specsDetectedAt, disks, ...values } = row;
   const filesystemSection = readSection(database, machineId, 'filesystems', filesystemSectionSchema);
   const proxmox = readProxmoxFacts(database, machineId);
   // A guest that the owner had added as a machine has no parent.
@@ -159,6 +162,9 @@ export function readMachine(database: Database, machineId: string) {
     ...describeStatus(row.lifecycle),
     ...(isGuestOnly && { reasons: ['Found on its Proxmox node. Fleet only shows it, and never logs in to it'] }),
     details,
+    possibleKinds: listPossibleKinds(database, target),
+    /** Why "Is it rented or at home?" cannot be corrected, or null. */
+    hostingProblem: findHostingChangeProblem(database, target),
     setupExclusion: findSetupExclusion(details.kind, mainRoleCode),
     seenUpdatedAt: updatedAt.getTime(),
     specsDetectedAt: specsDetectedAt && formatMoment(specsDetectedAt),

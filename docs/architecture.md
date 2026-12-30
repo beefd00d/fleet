@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.26.0 |
+| Version | 0.27.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:18 CST |
+| Last modified | 2026-12-30 07:29 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -191,7 +191,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 - **Every change answers with a `ChangeResult`.** `common/useChange` runs it, shows the problem or a message, and loads
   the data of the page again. A new message of success takes the place of the last one, so quick changes do not pile up.
 - **A field of a machine is edited where it is shown.** See "Editing a field". Role, location and identifier change together in the drawer
-  of `AssignMachine`, which always asks with old and new values.
+  of `AssignMachine`, which always asks with old and new values. So does `ChangeHosting`, the drawer behind the pencil of "Hosting".
 - **"What is it?" is about the hardware and "What is it for?" about the software.** The first is `machines/KindSelect` wherever a
   kind is chosen, with the hints of `machineKindHints`. What makes a machine a Proxmox node or a TrueNAS system is only its role: see "Kind
   is hardware, role is software" in `docs/data-model.md`. Fleet sets up neither of them: `findSetupProblem` refuses both, and `findSystemProblemOf`
@@ -445,6 +445,8 @@ up, and always for a draft or a failed setup: the screens then say what is missi
 | Read them | `readDetails` in `src/server/machines/readMachine.ts`. `readMachine` there adds what only the page shows |
 | Save them | `saveMachine` in `src/functions/machines.ts`, then `updateMachine` in `src/server/machines/changeMachine.ts` |
 | Change role, location and identifier | `saveAssignment`, then `assignMachine`, in the same two files |
+| Correct whether it is rented or at home | `saveHosting`, then `changeHosting` in `src/server/machines/changeHosting.ts`. When it is refused: "What each kind has, and where" in `docs/data-model.md` |
+| Warn about a private address that another machine has | `useConfirmSameAddress`, which asks `fetchSameAddress`, on the screens that take an address |
 | Read the dashboard | `fetchMachines`, then `listMachines` in `src/server/machines/listMachines.ts` |
 | Read and write events | `src/server/events/events.ts` |
 | Save what was detected | `applyDetection` in `src/server/detection/applyDetection.ts`. See "Detecting specs and addresses" |

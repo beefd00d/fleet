@@ -23,6 +23,7 @@ import {
 } from '../../shared';
 import { Markdown } from '../common/Markdown';
 import { PublicSsh } from '../ssh/PublicSsh';
+import { ChangeHosting } from './ChangeHosting';
 import { EditableDetail } from './EditableDetail';
 import { Guests, ProxmoxStorage } from './ProxmoxNode';
 import { diskText, memoryText, threadsText, unknownText } from './machineText';
@@ -144,7 +145,14 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
                 )),
           ),
           { label: 'Location', children: machine.city ? `${machine.city}, ${machine.country ?? ''}` : unknownText },
-          { label: 'Hosting', children: describeHosting({ kind: details.kind, hosting: machine.hosting }) },
+          {
+            label: 'Hosting',
+            children: machine.locationId ? (
+              <ChangeHosting machine={{ ...machine, locationId: machine.locationId }} />
+            ) : (
+              describeHosting({ kind: details.kind, hosting: machine.hosting })
+            ),
+          },
           kindsWithParent.includes(details.kind)
             ? { label: detailLabel('kind'), children: machineKindLabels[details.kind] }
             : editable(machine, 'kind', machineKindLabels[details.kind]),

@@ -4,6 +4,7 @@ import {
   isProxmoxNode,
   jobStepKeys,
   jobStepTitles,
+  publicWebRoles,
   type JobStepKey,
   type SetupJobType,
   type SetupPlan,
@@ -63,9 +64,6 @@ export const findStepSkip = (key: SetupStepKey, ...input: Parameters<SkipRule>):
 
 const findMachine = (database: Reader, machineId: string) =>
   database.select().from(machine).where(eq(machine.id, machineId)).get();
-
-// The only roles whose machines may answer the internet on the web ports: `firewall_is_web` in `bootstrap/`.
-const publicWebRoles: readonly string[] = ['app', 'prx'];
 
 /** What the setup will do to a machine, or null when there is no such machine. Changes nothing. */
 export function readSetupPlan(database: Reader, machineId: string, settings: PlanSettings): SetupPlan | null {
