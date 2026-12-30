@@ -1,4 +1,5 @@
 import type {
+  AddressFamily,
   AddressScope,
   HealthStatus,
   HostingKind,
@@ -43,6 +44,8 @@ export const trafficCountingLabels: Record<TrafficCountingMethod, string> = {
   out_only: 'Only out',
   larger_of_in_or_out: 'The larger of in or out',
 };
+
+export const addressFamilyLabels: Record<AddressFamily, string> = { ipv4: 'IPv4', ipv6: 'IPv6' };
 
 export const addressScopeLabels: Record<AddressScope, string> = {
   public: 'Public',

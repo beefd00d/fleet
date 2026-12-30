@@ -5,10 +5,8 @@ import type { ReactElement } from 'react';
 import { addMachineAddress, chooseMainAddress, removeMachineAddress, saveAddressLabel } from '../../functions/machines';
 import { suggestLocationForAddress } from '../../functions/locations';
 import type { AddressRow, MachinePage } from '../../server/machines/readMachine';
-import { addressScopeLabels, addressSchema } from '../../shared';
+import { addressFamilyLabels, addressScopeLabels, addressSchema } from '../../shared';
 import { useChange } from '../common/useChange';
-
-const familyLabels: Record<AddressRow['family'], string> = { ipv4: 'IPv4', ipv6: 'IPv6' };
 
 /** All addresses of a machine. A list instead of a table, so that it also fits on a phone. */
 export function AddressList({ machine }: { machine: MachinePage }) {
@@ -32,7 +30,7 @@ export function AddressList({ machine }: { machine: MachinePage }) {
 
 function AddressItem({ address }: { address: AddressRow }) {
   const change = useChange();
-  const kind = `${addressScopeLabels[address.scope]} ${familyLabels[address.family]}`;
+  const kind = `${addressScopeLabels[address.scope]} ${addressFamilyLabels[address.family]}`;
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3">
       <div>
