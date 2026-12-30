@@ -9,6 +9,8 @@ import { seedDatabase } from '../../src/server/seed/seedDatabase';
 import { createDatabase } from '../testDatabase';
 
 const seedDirectory = 'data';
+// Seeds every location twice. Several seconds when other work loads the machine.
+const slowSeedTimeoutMilliseconds = 30_000;
 
 const readAll = (database: Database) => ({
   roles: database.select().from(role).orderBy(asc(role.id)).all(),
@@ -31,21 +33,25 @@ describe('the first data', () => {
     expect(find(database, 'US NYC')).toMatchObject({ code: 'nyc', city: 'New York', region: 'NY', common: true });
   });
 
-  it('does not change at the second start, also where the owner changed or removed something', async () => {
-    const database = await createDatabase();
-    seedDatabase(database, seedDirectory);
-    const first = readAll(database);
-    expect(seedDatabase(database, seedDirectory)).toBe(false);
-    expect(readAll(database)).toEqual(first);
+  it(
+    'does not change at the second start, also where the owner changed or removed something',
+    { timeout: slowSeedTimeoutMilliseconds },
+    async () => {
+      const database = await createDatabase();
+      seedDatabase(database, seedDirectory);
+      const first = readAll(database);
+      expect(seedDatabase(database, seedDirectory)).toBe(false);
+      expect(readAll(database)).toEqual(first);
 
-    database.update(location).set({ city: 'Big Apple', common: false }).where(eq(location.unlocode, 'US NYC')).run();
-    database.update(role).set({ name: 'Apps', hintSummary: 'My own words' }).where(eq(role.code, 'app')).run();
-    database.delete(role).where(eq(role.code, 'pve')).run();
-    const changed = readAll(database);
-    expect(seedDatabase(database, seedDirectory)).toBe(false);
-    expect(readAll(database)).toEqual(changed);
-    expect(find(database, 'US NYC')).toMatchObject({ city: 'Big Apple', common: false });
-  });
+      database.update(location).set({ city: 'Big Apple', common: false }).where(eq(location.unlocode, 'US NYC')).run();
+      database.update(role).set({ name: 'Apps', hintSummary: 'My own words' }).where(eq(role.code, 'app')).run();
+      database.delete(role).where(eq(role.code, 'pve')).run();
+      const changed = readAll(database);
+      expect(seedDatabase(database, seedDirectory)).toBe(false);
+      expect(readAll(database)).toEqual(changed);
+      expect(find(database, 'US NYC')).toMatchObject({ city: 'Big Apple', common: false });
+    },
+  );
 
   it('leaves alone what was in the database before the first start with it', async () => {
     const database = await createDatabase();
