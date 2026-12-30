@@ -88,7 +88,7 @@ function AssignmentForm({ machine: current, onDone }: { machine: AssignedMachine
       <Form.Item label="Where is it?" htmlFor="new-location">
         <LocationSelect id="new-location" value={location} onChange={setLocation} />
       </Form.Item>
-      {isDifferent && suggested && identifier && (
+      {isDifferent && (identifier || identifierProblem) && (
         <Form.Item label="Identifier" extra="The name stays the same.">
           <Radio.Group
             name="identifier"
@@ -97,8 +97,14 @@ function AssignmentForm({ machine: current, onDone }: { machine: AssignedMachine
             onChange={(event) => setTakesNewIdentifier(event.target.value as boolean)}
           >
             <div className="flex flex-wrap items-center">
-              <Radio value>Take the new one:</Radio>
-              <IdentifierField key={suggested} suggested={suggested} value={identifier} onChange={setIdentifier} />
+              <Radio value disabled={!identifier}>
+                Take the new one:
+              </Radio>
+              {suggested && identifier ? (
+                <IdentifierField key={suggested} suggested={suggested} value={identifier} onChange={setIdentifier} />
+              ) : (
+                'none'
+              )}
             </div>
             <Radio value={false}>Keep {machine.identifier}</Radio>
           </Radio.Group>

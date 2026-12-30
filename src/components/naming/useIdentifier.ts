@@ -29,14 +29,14 @@ export function useIdentifier({ roles, locationId, name }: Wanted) {
   };
 }
 
-/** Why the name cannot be used, or null. */
-export function useNameProblem(name: string): string | null {
+/** Why the name cannot be used, or null. A machine that exists already may have its own name from the reserved names. */
+export function useNameProblem(name: string, { mayBeReserved = false } = {}): string | null {
   const parsed = machineNameSchema.safeParse(name);
   const { data } = useQuery({
     queryKey: ['name', name],
     queryFn: () => checkName({ data: { name } }),
     enabled: parsed.success,
   });
-  if (name === '') return null;
+  if (name === '' || (mayBeReserved && data?.status === 'reserved')) return null;
   return parsed.success ? (data?.problem ?? null) : (parsed.error.issues[0]?.message ?? null);
 }

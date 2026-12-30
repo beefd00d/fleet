@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.5.0 |
+| Version | 0.5.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 20:02 CST |
+| Last modified | 2026-12-29 20:11 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -68,7 +68,8 @@ Vite copies every variable that starts with `VITE_` into browser code: never giv
   drawer opened and sends that `updatedAt`, and the server refuses when the machine has changed since. The list of
   reserved names works alike.
 - **The server checks everything again**, also the identifier that the owner saw: `src/server/machines/labelRules.ts`.
-- **Names, identifiers and locations** come through `src/functions/naming.ts` and `locations.ts`. When there is no
+- **Names, identifiers and locations** come through `src/functions/naming.ts` and `locations.ts`, and
+  the search of all locations through `catalog.ts`. When there is no
   identifier or location to suggest, their answer has a sentence that says why, and the screens show it.
 - **The lookup of an address only suggests.** The screen asks again with the place that the owner picked, and the server
   says whether the two disagree. A machine's product name can be compared too, but no screen sends it yet.

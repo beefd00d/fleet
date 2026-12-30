@@ -1,7 +1,7 @@
 import { and, asc, eq, ne, or } from 'drizzle-orm';
 import type { LocationChoice, LocationInput, SavedLocation } from '../../shared';
 import type { Database, Reader } from '../database/connection';
-import { location, machine } from '../database/schema';
+import { location } from '../database/schema';
 import { normalizePlaceName } from './placeNames';
 import { locationColumns } from './searchLocations';
 
@@ -31,7 +31,7 @@ export function saveLocation(database: Database, { id = '', ...values }: Locatio
         return refuse('This location no longer exists. Load the page again');
       }
       const isCodeNew = existing?.code !== values.code;
-      if (existing && isCodeNew && isUsedByMachine(transaction, id)) {
+      if (existing?.inUse && isCodeNew) {
         return refuse(`The code of ${existing.city} cannot change, because identifiers contain it`);
       }
       const codeUser = isCodeNew && findCodeUser(transaction, { id, code: values.code });
@@ -57,6 +57,3 @@ export function saveLocation(database: Database, { id = '', ...values }: Locatio
 }
 
 const refuse = (problem: string): SavedLocation => ({ ok: false, problem });
-
-const isUsedByMachine = (database: Reader, locationId: string) =>
-  Boolean(database.select({ id: machine.id }).from(machine).where(eq(machine.locationId, locationId)).get());

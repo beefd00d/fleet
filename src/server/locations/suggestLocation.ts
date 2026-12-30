@@ -9,7 +9,7 @@ import { isSamePlace, matchLocation } from './matchLocation';
 import { normalizePlaceName } from './placeNames';
 import { locationColumns } from './searchLocations';
 
-const nothingFound = { detected: null, location: null, proposal: null, disagreement: null };
+const nothingFound = { detected: null, location: null, disagreement: null };
 
 /** Suggests where a machine is from its address. The owner decides, and a wrong or missing answer stops nothing. */
 export async function suggestLocation(
@@ -37,7 +37,6 @@ export async function suggestLocation(
   return {
     detected,
     location: match,
-    proposal: match || isAmbiguous || city === null ? null : { country, city, region },
     note: match ? null : describeMissingMatch(place, detected, isAmbiguous),
     disagreement: describeDisagreement(place, detected, chosen, findNamedPlaces(database, productName)),
   };
@@ -46,7 +45,11 @@ export async function suggestLocation(
 /** The well-known cities in the name of a product, such as `VPS Dallas 4 GB`. */
 function findNamedPlaces(database: Database, productName = ''): LocationChoice[] {
   const text = ` ${normalizePlaceName(productName)} `;
-  return listLocations(database).filter(({ city }) => text.includes(` ${normalizePlaceName(city)} `));
+  return listLocations(database).filter(({ city }) => {
+    const name = normalizePlaceName(city);
+    // A city without Latin letters has no name to compare.
+    return name !== '' && text.includes(` ${name} `);
+  });
 }
 
 function describeDisagreement(

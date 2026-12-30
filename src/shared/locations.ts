@@ -60,8 +60,6 @@ export const locationSuggestionSchema = z.object({
   detected: z.string().nullable(),
   /** The place in Fleet that fits. The owner must confirm it. */
   location: locationSchema.nullable(),
-  /** The start of a new place when none fits. It has no code, because codes are never made up. */
-  proposal: z.object({ country: z.string(), city: z.string(), region: z.string().nullable() }).nullable(),
   /** Why there is no suggestion. A sentence for the owner. */
   note: z.string().nullable(),
   /** How it differs from the chosen place or the product name. A sentence for the owner, whose choice stays. */

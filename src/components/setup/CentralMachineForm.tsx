@@ -41,7 +41,7 @@ function RegistrationForm({ installer, managementRoleId }: RegistrationFormProps
   const [location, setLocation] = useState(installer.location);
   const [isSaving, setIsSaving] = useState(false);
   const change = useChange();
-  const typedNameProblem = useNameProblem(name);
+  const typedNameProblem = useNameProblem(name, { mayBeReserved: true });
   // The name of the installer is the hostname already, also when it is on the list of reserved names.
   const problem = installer.name === null ? typedNameProblem : null;
   const { suggested, identifier, identifierProblem, setIdentifier } = useIdentifier({

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.4.0 |
+| Version | 0.4.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 20:02 CST |
+| Last modified | 2026-12-29 20:11 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -147,7 +147,10 @@ database.** That needs a migration.
 - `region` is a UN/LOCODE code such as `NY`, but the address lookup has names such as `New York`.
   `src/server/locations/regions.ts` translates them for Australia, Canada, Germany and the US, where many cities share a
   name. In other countries the region is not compared, and Fleet asks when several cities fit.
-- A few cities have another name in the lookup, listed by UN/LOCODE in `matchLocation.ts`. After the owner renames a
+- The search finds a city without its accents, and with `St`, `St.` or `Saint`. The list mostly has English names, so
+  `München` finds nothing: it is there as `Munich`.
+- `in_use` stays on while any identifier has the code, so the code of such a place cannot change.
+- A few cities have another name in the lookup, listed by UN/LOCODE in `placeNames.ts`. After the owner renames a
   city, the lookup no longer finds it, and says that it disagrees when the owner chooses it.
 
 ## Rules that code must keep

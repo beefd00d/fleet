@@ -107,12 +107,14 @@ function findOrAddTag(transaction: Transaction, name: string): string {
 
 /** Changes the main role or the location, and the identifier only when the owner took the new one. */
 export function assignMachine(database: Database, input: MachineAssignment, actor: string): ChangeResult {
-  const { machineId, primaryRoleId, locationId, newIdentifier } = input;
+  const { machineId, primaryRoleId, locationId } = input;
   return database.transaction(
     (transaction) => {
       const found = findUnchanged(transaction, input);
       if ('problem' in found) return { ok: false, problem: found.problem };
       const { target } = found;
+      // Back to the role and location that a kept identifier was made for, the suggested one is the machine's own.
+      const newIdentifier = input.newIdentifier === target.identifier ? null : input.newIdentifier;
       const findRole = (id: string | null) =>
         id === null ? undefined : transaction.select().from(role).where(eq(role.id, id)).get();
       const findLocation = (id: string | null) =>

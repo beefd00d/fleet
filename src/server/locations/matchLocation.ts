@@ -3,18 +3,9 @@ import type { LocationChoice } from '../../shared';
 import type { Database } from '../database/connection';
 import { location } from '../database/schema';
 import type { DetectedPlace } from '../integrations/dbIpCityLite';
-import { normalizePlaceName } from './placeNames';
+import { normalizePlaceName, otherNames } from './placeNames';
 import { findRegionCode } from './regions';
 import { locationColumns } from './searchLocations';
-
-/** What the lookup calls a place that Fleet has under another name, by UN/LOCODE. */
-const namesInLookup: Record<string, string> = {
-  // `Frankfurt (Oder)` without what is in brackets. The region tells it from the other one.
-  'DE FFO': 'Frankfurt',
-  'DE FRA': 'Frankfurt am Main',
-  'IN BLR': 'Bengaluru',
-  'US WAS': 'Washington D.C.',
-};
 
 type Match = { location: LocationChoice; isAmbiguous: false } | { location: null; isAmbiguous: boolean };
 
@@ -40,13 +31,13 @@ export function matchLocation(database: Database, place: DetectedPlace): Match {
 /** Compares country, city and, where both sides have one that Fleet can compare, the region. */
 export function isSamePlace(candidate: LocationChoice, { country, region, city }: DetectedPlace): boolean {
   if (candidate.country !== country || city === null) return false;
-  const names = [candidate.city, namesInLookup[candidate.unlocode ?? ''] ?? candidate.city].map(normalizePlaceName);
+  const names = [candidate.city, otherNames[candidate.unlocode ?? ''] ?? candidate.city].map(normalizePlaceName);
   if (!names.includes(normalizePlaceName(city))) return false;
   const regionCode = region && findRegionCode(country, region);
   return (
     !regionCode ||
     candidate.region === null ||
-    candidate.region === regionCode ||
+    candidate.region.toUpperCase() === regionCode ||
     // A place that the owner added can have the name of the region.
     findRegionCode(country, candidate.region) === regionCode
   );

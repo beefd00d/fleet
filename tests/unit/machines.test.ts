@@ -92,6 +92,24 @@ describe('addMachine', () => {
     });
   });
 
+  it('gives a machine its kept identifier back with its old role', () => {
+    const id = add();
+    const place = placeId('New York');
+    const change = { locationId: place, newIdentifier: null };
+    expect(assignMachine(database, { ...seen(id), ...change, primaryRoleId: roleId('sto') }, actor).ok).toBe(true);
+    const { name, identifier } = read(id);
+    const { identifier: suggested } = previewIdentifier(database, {
+      roles: [roleId('app')],
+      locationId: place,
+      name: name ?? '',
+    });
+    expect(suggested).toBe(identifier);
+    const back = { ...seen(id), primaryRoleId: roleId('app'), locationId: place, newIdentifier: suggested };
+    expect(assignMachine(database, back, actor)).toEqual({ ok: true });
+    expect(read(id).identifier).toBe(identifier);
+    expect(database.select().from(identifierHistory).all()).toEqual([]);
+  });
+
   it('refuses the number of a machine that kept its identifier', () => {
     const id = add();
     const place = placeId('New York');

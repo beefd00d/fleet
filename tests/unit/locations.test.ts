@@ -5,7 +5,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import { location } from '../../src/server/database/schema';
 import { listLocations, saveLocation as storeLocation } from '../../src/server/locations/locations';
+import { searchLocations } from '../../src/server/locations/searchLocations';
 import { suggestLocation as findSuggestion } from '../../src/server/locations/suggestLocation';
+import { assignMachine } from '../../src/server/machines/changeMachine';
 import {
   locationSuggestionSchema,
   savedLocationSchema,
@@ -46,6 +48,32 @@ describe('the list of locations', () => {
   });
 });
 
+describe('the search for a location', () => {
+  it.each([
+    ['Düssel', 'Dusseldorf'],
+    ['São P', 'Sao Paulo'],
+    ['St. Lou', 'Saint Louis'],
+    ['st lou', 'Saint Louis'],
+    ['Saint I', 'St Ives'],
+    ['Bengal', 'Bangalore'],
+    ['Exämp', 'Exämpleville'],
+    ['DUS', 'Dusseldorf'],
+  ])('finds %s', (text, city) => {
+    addLocation({ country: 'DE', code: 'dus', city: 'Dusseldorf' });
+    addLocation({ country: 'BR', code: 'sao', city: 'Sao Paulo' });
+    addLocation({ code: 'stl', city: 'Saint Louis' });
+    addLocation({ country: 'AU', code: 'ive', city: 'St Ives' });
+    addLocation({ unlocode: 'IN BLR', country: 'IN', code: 'blr', city: 'Bangalore' });
+    addLocation({ code: 'exa', city: 'Exämpleville' });
+    expect(searchLocations(database, text).map((place) => place.city)).toEqual([city]);
+  });
+
+  it('takes signs as they are', () => {
+    expect(searchLocations(database, '%')).toEqual([]);
+    expect(searchLocations(database, '東')).toEqual([]);
+  });
+});
+
 describe('saving a location', () => {
   it('adds a place without a UN/LOCODE', () => {
     expect(saveLocation(database, newPlace)).toMatchObject({
@@ -67,6 +95,20 @@ describe('saving a location', () => {
 
   it('refuses another code once a machine uses the place', () => {
     prepared.addMachine();
+    const change = { ...newPlace, id: prepared.newYork.id, code: 'xyz', city: 'New York' };
+    expect(saveLocation(database, change)).toEqual({ ok: false, problem: expect.stringMatching(/cannot change/) });
+  });
+
+  it('refuses another code while a machine that moved away still has it in its identifier', () => {
+    const dallas = addLocation({ inUse: true });
+    const { id, updatedAt } = prepared.addMachine({ name: 'atlas', identifier: 'app01.nyc', sequence: 1 });
+    const move = {
+      machineId: id,
+      seenUpdatedAt: updatedAt.getTime(),
+      primaryRoleId: prepared.applications.id,
+      locationId: dallas.id,
+    };
+    expect(assignMachine(database, { ...move, newIdentifier: null }, 'owner@example.dev')).toEqual({ ok: true });
     const change = { ...newPlace, id: prepared.newYork.id, code: 'xyz', city: 'New York' };
     expect(saveLocation(database, change)).toEqual({ ok: false, problem: expect.stringMatching(/cannot change/) });
   });
@@ -134,7 +176,6 @@ describe('the suggested location', () => {
     expect(await suggest('newYork')).toEqual({
       detected: 'New York, New York, US',
       location: expect.objectContaining({ id: prepared.newYork.id }),
-      proposal: null,
       note: null,
       disagreement: null,
     });
@@ -175,9 +216,8 @@ describe('the suggested location', () => {
   it('takes no place in another region or country', async () => {
     addLocation({ code: 'spr', city: 'Springfield', region: 'IL' });
     addLocation({ country: 'CA', code: 'spx', city: 'Springfield' });
-    const { location: match, proposal } = await madeUp('192.0.2.9', 'US', 'Missouri', 'Springfield');
+    const { location: match } = await madeUp('192.0.2.9', 'US', 'Missouri', 'Springfield');
     expect(match).toBeNull();
-    expect(proposal).toEqual({ country: 'US', city: 'Springfield', region: 'Missouri' });
   });
 
   it('prefers the place in use when several have the same name, and else asks the owner', async () => {
@@ -189,7 +229,6 @@ describe('the suggested location', () => {
     expect(await madeUp('192.0.2.9', 'FR', 'Brittany', 'Exampleville')).toEqual({
       detected: 'Exampleville, Brittany, FR',
       location: null,
-      proposal: null,
       note: expect.stringMatching(/Several places/),
       disagreement: null,
     });
@@ -201,11 +240,10 @@ describe('the suggested location', () => {
     expect((await madeUp('192.0.2.9', 'FR', 'Brittany', 'Exampleville')).location?.id).toBe(common.id);
   });
 
-  it('proposes a new place without a code when Fleet has none that fits', async () => {
+  it('says so when Fleet has no place that fits', async () => {
     expect(await suggest('mountainView')).toEqual({
       detected: 'Mountain View, California, US',
       location: null,
-      proposal: { country: 'US', city: 'Mountain View', region: 'California' },
       note: expect.stringMatching(/not on the list/),
       disagreement: null,
     });
@@ -215,14 +253,13 @@ describe('the suggested location', () => {
     expect(await suggest('withoutCity')).toEqual({
       detected: 'HM',
       location: null,
-      proposal: null,
       note: expect.stringMatching(/only knows the country/),
       disagreement: null,
     });
   });
 
   it('leaves the choice to the owner for an unknown address and without a database', async () => {
-    const nothing = { detected: null, location: null, proposal: null, disagreement: null };
+    const nothing = { detected: null, location: null, disagreement: null };
     const unknown = await suggestLocation(database, databaseFile, { address: '198.51.100.1' });
     expect(unknown).toEqual({ ...nothing, note: expect.stringMatching(/does not know/) });
     const missing = await suggestLocation(database, `${databaseFile}.missing`, { address: addresses.newYork });
@@ -248,6 +285,16 @@ describe('the suggested location', () => {
       expect((await suggest('newYork', { productName: 'KVM new york 4 GB' })).disagreement).toBeNull();
       expect((await suggest('newYork', { productName: 'KVM 4 GB' })).disagreement).toBeNull();
       expect((await suggest('newYork', { productName: 'Dallas or New York' })).disagreement).toBeNull();
+    });
+
+    it('ignores a place whose name has no Latin letters', async () => {
+      addLocation({ country: 'JP', code: 'tyo', city: '東京', common: true });
+      expect((await suggest('newYork')).disagreement).toBeNull();
+    });
+
+    it('takes a region in small letters as the same', async () => {
+      const place = addLocation({ code: 'nyx', city: 'New York', region: 'ny' });
+      expect((await suggest('newYork', { chosenLocationId: place.id })).disagreement).toBeNull();
     });
 
     it('with both, trusts the owner over the product name', async () => {
