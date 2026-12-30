@@ -84,4 +84,4 @@ CREATE INDEX `machine_location_index` ON `machine` (`location_id`);--> statement
 CREATE INDEX `machine_parent_index` ON `machine` (`parent_id`);--> statement-breakpoint
 CREATE INDEX `machine_provider_index` ON `machine` (`provider_id`);--> statement-breakpoint
 -- What Fleet never sets up has nothing left to do. From now on it is active when it is added.
-UPDATE `machine` SET `lifecycle` = 'active' WHERE `lifecycle` = 'draft' AND (`kind` IN ('network_device', 'sftp') OR `primary_role_id` IN (SELECT `id` FROM `role` WHERE `code` = 'nas'));
+UPDATE `machine` SET `lifecycle` = 'active' WHERE `lifecycle` IN ('draft', 'failed') AND (`kind` IN ('network_device', 'sftp') OR `primary_role_id` IN (SELECT `id` FROM `role` WHERE `code` = 'nas'));

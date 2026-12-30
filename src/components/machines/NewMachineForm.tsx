@@ -149,7 +149,7 @@ function HomeServerFields() {
         type="info"
         showIcon
         className="mb-6"
-        title="Fleet runs outside your home and reaches this machine only over Tailscale. The setup shows the command that joins it to your tailnet. It needs no public address."
+        title="Fleet runs outside your home and reaches this machine only over Tailscale. It needs no public address. The setup shows the command that joins it to your tailnet, except for TrueNAS, which Fleet never sets up."
       />
       <AddressField
         placeholder="192.168.1.20"

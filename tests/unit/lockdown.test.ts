@@ -497,6 +497,11 @@ describe('turning off the first login', () => {
     expect(turnOff(username)).toMatchObject({ ok: false });
   });
 
+  it('is refused on a TrueNAS system, also when Fleet had set the machine up before', () => {
+    changeMachine({ primaryRoleId: database.select().from(role).where(eq(role.code, 'nas')).get()?.id });
+    expect(turnOff()).toEqual({ ok: false, problem: expect.stringContaining('only watches a TrueNAS system') });
+  });
+
   it('refuses while Fleet has no working login of its own', () => {
     database.update(sshAccess).set({ status: 'unreachable' }).where(eq(sshAccess.username, adminUser)).run();
     expect(turnOff()).toEqual({ ok: false, problem: expect.stringContaining('could be the only way in') });

@@ -279,6 +279,7 @@ describe('the migration for machines at home and network devices', () => {
     addMachine({ name: 'copper', lifecycle: 'draft', kind: 'network_device' });
     addMachine({ name: 'harbor', lifecycle: 'draft', kind: 'sftp' });
     addMachine({ name: 'marble', lifecycle: 'draft', primaryRoleId: trueNas.id });
+    addMachine({ name: 'pepper', lifecycle: 'failed', primaryRoleId: trueNas.id });
     addMachine({ name: 'storm', lifecycle: 'awaiting_ip', kind: 'sftp' });
     const withoutRole = { lifecycle: 'active', primaryRoleId: null } as const;
     expect(() => addMachine({ ...withoutRole, name: 'anchor', kind: 'network_device' })).toThrow(/assigned_complete/);
@@ -290,6 +291,7 @@ describe('the migration for machines at home and network devices', () => {
       { name: 'copper', lifecycle: 'active' },
       { name: 'harbor', lifecycle: 'active' },
       { name: 'marble', lifecycle: 'active' },
+      { name: 'pepper', lifecycle: 'active' },
       { name: 'storm', lifecycle: 'awaiting_ip' },
     ]);
     addMachine({ ...withoutRole, name: 'anchor', kind: 'network_device' });

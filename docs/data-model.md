@@ -167,7 +167,7 @@ server ask it. `hosting` is chosen when a machine is added, and nothing changes 
 |---|---|---|---|---|
 | Kinds | `vps`, `dedicated` | `dedicated` | `sftp` | `network_device` |
 | Address when added | Public, or none for an order | Any, or none | Never asked | Any, required |
-| Main role | Asked | Asked | Always `sto` | None |
+| Main role | Asked | Asked | `sto`, not asked | None |
 | Identifier | Yes | Yes | Yes | None |
 | `lifecycle` when added | `draft`, or `awaiting_ip` for an order | `draft` | `active` | `active` |
 | Fields it does not have (`hasField`) | `isHomeGateway` | | Those of a server, `alwaysOn`, `isHomeGateway` | Those of a server, `isHomeGateway` |
@@ -179,11 +179,14 @@ server ask it. `hosting` is chosen when a machine is added, and nothing changes 
   identifier, and it cannot become a server. A server that is changed into a device keeps its role and identifier.
 - The code `sto` of the storage role must not be changed. Adding SFTP storage looks for it.
 - `updateMachine` refuses a change to a field that the kind does not have. A value from before a change of kind stays in the table, hidden.
+  Only `always_on` and `accepts_new_services` go back to their defaults, because they would still count.
+- SFTP storage from before this rule can have another main role. It can only be changed to `sto`.
+- **A wrong `hosting` cannot be corrected,** because a machine cannot be deleted yet either.
 - **The home gateway** (`is_home_gateway`) must be a server at home that is always on and has an active address on the tailnet. There is one.
   It is only a mark for now: Fleet connects through nothing yet.
 - A machine is not found by a private address, so two of them can have the same one.
 - The location of a machine at home is suggested from the last one that was added there (`findHomeLocation`). Its address is never looked up.
-- The migration `home_and_devices` made drafts of these kinds, and those with the main role `nas`, active.
+- The migration `home_and_devices` made drafts and failed setups of these kinds, and those with the main role `nas`, active.
 
 ## Names and identifiers
 

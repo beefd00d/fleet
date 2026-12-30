@@ -59,10 +59,10 @@ export function updateMachine(database: Database, input: MachineUpdate, actor: s
       if ('problem' in found) return { ok: false, problem: found.problem };
       const { target } = found;
       // Together with the other fields, because some only fit each other.
-      const { data: details, error } = machineDetailsSchema.safeParse({ ...before, ...input.changes });
+      const { data: wanted, error } = machineDetailsSchema.safeParse({ ...before, ...input.changes });
       if (error) return { ok: false, problem: error.issues[0]?.message ?? 'This value is not right' };
-      const changes = before ? listChanges(before, details) : [];
-      if (changes.length === 0) return { ok: true };
+      if (!before || listChanges(before, wanted).length === 0) return { ok: true };
+      const details = resetHiddenFlags(target, wanted);
 
       if (details.kind !== target.kind && [details.kind, target.kind].some((kind) => kindsWithParent.includes(kind))) {
         return { ok: false, problem: 'A virtual machine or container cannot become something else, or the other way' };
@@ -72,15 +72,11 @@ export function updateMachine(database: Database, input: MachineUpdate, actor: s
         (details.kind === target.kind
           ? null
           : findKindChangeProblem(transaction, target, mainRole?.code, details.kind)) ??
-        (before && findFieldProblem(target, before, details)) ??
+        findFieldProblem(target, before, wanted) ??
         (details.isHomeGateway && !target.isHomeGateway ? findGatewayProblem(transaction, machineId) : null);
       if (problem) return { ok: false, problem };
       // One that was saved before this rule does not keep the other fields from being changed.
-      if (
-        before &&
-        !isSameDetail('additionalRoleCodes', before, details) &&
-        details.additionalRoleCodes.some(isHostRole)
-      ) {
+      if (!isSameDetail('additionalRoleCodes', before, details) && details.additionalRoleCodes.some(isHostRole)) {
         return {
           ok: false,
           problem: 'Proxmox and TrueNAS are the whole system of a machine, so they can only be its main role',
@@ -108,7 +104,12 @@ export function updateMachine(database: Database, input: MachineUpdate, actor: s
           .values({ machineId, tagId: findOrAddTag(transaction, name) })
           .run();
       }
-      recordEvent(transaction, { machineId, type: 'machine_changed', message: describeChanges(changes), actor });
+      recordEvent(transaction, {
+        machineId,
+        type: 'machine_changed',
+        message: describeChanges(listChanges(before, details)),
+        actor,
+      });
       return { ok: true };
     },
     { behavior: 'immediate' },
@@ -147,7 +148,14 @@ function findKindChangeProblem(
     : null;
 }
 
-/** Refuses what means nothing for such a machine. A value from before its kind was changed stays and is not shown. */
+/** A hidden flag has no owner who could correct it, and would still count, such as for what may run on a machine. */
+const resetHiddenFlags = ({ hosting }: Pick<Machine, 'hosting'>, details: MachineDetails): MachineDetails => ({
+  ...details,
+  alwaysOn: details.alwaysOn || !hasField('alwaysOn', { kind: details.kind, hosting }),
+  acceptsNewServices: details.acceptsNewServices && hasField('acceptsNewServices', { kind: details.kind, hosting }),
+});
+
+/** Refuses what means nothing for such a machine. Another value from before its kind was changed stays and is not shown. */
 function findFieldProblem(
   { hosting }: Pick<Machine, 'hosting'>,
   before: MachineDetails,
@@ -175,7 +183,7 @@ function findGatewayProblem(database: Reader, machineId: string): string | null 
       ),
     )
     .get();
-  return isOnTailnet ? null : 'The home gateway must be on your tailnet. Set this machine up first';
+  return isOnTailnet ? null : 'The home gateway must be on your tailnet. Let this machine join it first';
 }
 
 /**
@@ -189,7 +197,7 @@ function findNextLifecycle(
 ): MachineLifecycle {
   const wasExcluded = findSetupExclusion(kind, mainRoleCode ?? null) !== null;
   const isExcluded = findSetupExclusion(next.kind, next.mainRoleCode ?? null) !== null;
-  if (isExcluded && !wasExcluded && (lifecycle === 'draft' || lifecycle === 'failed')) return 'active';
+  if (isExcluded && (lifecycle === 'draft' || lifecycle === 'failed')) return 'active';
   if (wasExcluded && !isExcluded && lifecycle === 'active' && manageLevel !== 'manage') return 'draft';
   return lifecycle;
 }
@@ -230,7 +238,7 @@ function findOrAddTag(transaction: Transaction, name: string): string {
   return (known ?? transaction.insert(tag).values({ name }).returning({ id: tag.id }).get()).id;
 }
 
-/** Changes the main role or the location, which is all that a machine without a role has, and the identifier only when the owner took the new one. */
+/** Changes the main role or the location, and the identifier only when the owner took the new one. */
 export function assignMachine(database: Database, input: MachineAssignment, actor: string): ChangeResult {
   const { machineId, primaryRoleId, locationId } = input;
   return database.transaction(
@@ -251,8 +259,13 @@ export function assignMachine(database: Database, input: MachineAssignment, acto
       if ((!oldRole && !hasNoRole) || !oldLocation) {
         return { ok: false, problem: 'This machine has no role and location yet' };
       }
-      if (!isServer(target.kind) && newRole?.id !== oldRole?.id) {
+      // SFTP storage from before its role was fixed can have another one.
+      const isToStorage = target.kind === 'sftp' && newRole?.code === storageRoleCode;
+      if (!isServer(target.kind) && newRole?.id !== oldRole?.id && !isToStorage) {
         return { ok: false, problem: `The role of ${machineKindLabels[target.kind]} cannot be changed` };
+      }
+      if (target.lifecycle === 'bootstrapping' && findSetupExclusion(target.kind, newRole?.code ?? null)) {
+        return { ok: false, problem: 'Fleet is setting this machine up. Wait until that has ended' };
       }
       if (!newRole && !hasNoRole) return { ok: false, problem: 'Choose what the machine is for' };
       if (!newRole && newIdentifier) return { ok: false, problem: 'A machine without a role has no identifier' };

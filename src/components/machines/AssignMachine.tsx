@@ -5,7 +5,7 @@ import { rolesQuery } from '../../functions/catalog';
 import { locationsQuery } from '../../functions/locationsQuery';
 import { saveAssignment } from '../../functions/machines';
 import type { MachinePage } from '../../server/machines/readMachine';
-import { isServer, type FieldChange } from '../../shared';
+import { isServer, storageRoleCode, type FieldChange } from '../../shared';
 import { useChange, useConfirmChanges } from '../common/useChange';
 import { useHeldPage } from '../connection/heldPage';
 import { LocationSelect } from '../locations/LocationSelect';
@@ -17,12 +17,17 @@ import { RolePicker } from '../roles/RolePicker';
 type AssignedMachine = MachinePage & { locationId: string };
 
 /** The role of the central machine and of SFTP storage is fixed, and a network device has none. */
-const canChangeRole = ({ isCentral, details }: AssignedMachine) => !isCentral && isServer(details.kind);
+function useCanChangeRole({ isCentral, details, primaryRoleId }: AssignedMachine) {
+  const { data: roles } = useSuspenseQuery(rolesQuery());
+  if (details.kind !== 'sftp') return !isCentral && isServer(details.kind);
+  // From before the role was fixed.
+  return roles.find(({ id }) => id === primaryRoleId)?.code !== storageRoleCode;
+}
 
 /** Changes the main role or the location. Both are part of the identifier, so a new one is offered with them. */
 export function AssignMachine({ machine }: { machine: AssignedMachine }) {
   const [isOpen, setIsOpen] = useState(false);
-  const label = canChangeRole(machine) ? 'Change role or location' : 'Change location';
+  const label = useCanChangeRole(machine) ? 'Change role or location' : 'Change location';
   return (
     <>
       <Button onClick={() => setIsOpen(true)}>{label}</Button>
@@ -46,6 +51,7 @@ function AssignmentForm({ machine: current, onDone }: { machine: AssignedMachine
   const { data: roles } = useSuspenseQuery(rolesQuery());
   const { data: places } = useSuspenseQuery(locationsQuery());
   const oldLocation = places.find(({ id }) => id === machine.locationId) ?? null;
+  const canChangeRole = useCanChangeRole(machine);
   const [roleId, setRoleId] = useState(machine.primaryRoleId);
   const [location, setLocation] = useState(oldLocation);
   const hasIdentifier = roleId !== null;
@@ -86,7 +92,7 @@ function AssignmentForm({ machine: current, onDone }: { machine: AssignedMachine
 
   return (
     <Form layout="vertical" onFinish={() => void save()}>
-      {canChangeRole(machine) && (
+      {canChangeRole && (
         <Form.Item label="What is it for?">
           <RolePicker value={roleId ?? undefined} onChange={setRoleId} />
         </Form.Item>

@@ -245,7 +245,7 @@ describe('a machine that is not a rented server', () => {
     const second = add({ ...homeServer(), name: 'storm', identifier: 'app02.nyc' });
     expect(save(first, { isHomeGateway: true })).toEqual({
       ok: false,
-      problem: 'The home gateway must be on your tailnet. Set this machine up first',
+      problem: 'The home gateway must be on your tailnet. Let this machine join it first',
     });
     putOnTailnet(first);
     putOnTailnet(second);
@@ -294,6 +294,37 @@ describe('a machine that is not a rented server', () => {
     ).toMatchObject({ ok: false });
     expect(assignMachine(database, { ...change, primaryRoleId: null }, actor)).toMatchObject({ ok: false });
     expect(assignMachine(database, { ...change, primaryRoleId: roleId('sto') }, actor)).toEqual({ ok: true });
+  });
+
+  it('keeps no hidden flag, and can get the storage role when it was saved with another one', () => {
+    const id = add({ ...homeServer(), alwaysOn: false });
+    database.update(machine).set({ kind: 'sftp', lifecycle: 'active' }).where(eq(machine.id, id)).run();
+    expect(read(id)).toMatchObject({ alwaysOn: false, acceptsNewServices: true });
+    expect(save(id, { purpose: 'Backups' })).toEqual({ ok: true });
+    expect(read(id)).toMatchObject({ alwaysOn: true, acceptsNewServices: false });
+    const assign = (code: string, newIdentifier: string) =>
+      assignMachine(
+        database,
+        { ...seen(id), locationId: placeId('New York'), primaryRoleId: roleId(code), newIdentifier },
+        actor,
+      );
+    expect(assign('prx', 'prx01.nyc')).toMatchObject({ ok: false });
+    expect(assign('sto', 'sto01.nyc')).toEqual({ ok: true });
+  });
+
+  it('becomes TrueNAS after a failed setup, and not during one', () => {
+    const id = add(homeServer());
+    const assign = () =>
+      assignMachine(
+        database,
+        { ...seen(id), locationId: placeId('New York'), primaryRoleId: roleId('nas'), newIdentifier: 'nas01.nyc' },
+        actor,
+      );
+    database.update(machine).set({ lifecycle: 'bootstrapping' }).where(eq(machine.id, id)).run();
+    expect(assign()).toMatchObject({ ok: false });
+    database.update(machine).set({ lifecycle: 'failed' }).where(eq(machine.id, id)).run();
+    expect(assign()).toEqual({ ok: true });
+    expect(read(id).lifecycle).toBe('active');
   });
 
   it('has nothing left to set up as soon as its main role is TrueNAS', () => {

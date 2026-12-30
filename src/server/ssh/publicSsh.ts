@@ -89,7 +89,10 @@ export function findFirstLoginProblem(
   if (!target) return 'This machine no longer exists';
   if (target.isCentral)
     return 'Fleet runs on this machine and does not change it. Use the command that install.sh showed';
-  if (isProxmoxNode(readMainRoleCode(database, machineId))) return 'Fleet does not turn off users of a Proxmox node';
+  const mainRoleCode = readMainRoleCode(database, machineId);
+  if (isProxmoxNode(mainRoleCode)) return 'Fleet does not turn off users of a Proxmox node';
+  const exclusion = findSetupExclusion(target.kind, mainRoleCode);
+  if (exclusion) return exclusion;
   if (target.lifecycle !== 'active') return 'Set the machine up first';
   if (!adminUser || username === adminUser || username === rootUser) {
     return `${username} is not turned off, because you and Fleet need it to get in`;
