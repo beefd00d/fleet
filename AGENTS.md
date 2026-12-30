@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.8.0 |
+| Version | 0.9.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:13 CST |
+| Last modified | 2026-12-30 02:02 CST |
 
 ## What Fleet is
 
@@ -24,6 +24,8 @@ to build. This file and `docs/` describe only what exists now.
   detected: the specs and addresses of the central machine, and the reverse DNS names of all public addresses.
 - The `fleet` command on the central machine: `status`, `backup`, `restore`. The same program is the updater. See
   `docs/operations.md`.
+- Names in DNS: a client for Porkbun, its keys in Settings, and a function that creates the names of a machine. No job
+  calls that function yet.
 - `docker/`: images for `web` and `worker`. `.github/workflows/` tests, builds, signs and publishes them, and the
   `fleet_app` role installs them.
 

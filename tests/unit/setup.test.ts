@@ -61,7 +61,8 @@ describe('readCentralDetection', () => {
 
 describe('the first-run setup', () => {
   let database: Database;
-  const statuses = () => readSetup(database, {}).progress.map(({ status }) => status);
+  const dataSettings = { FLEET_DATA_DIRECTORY: 'does-not-exist' };
+  const statuses = () => readSetup(database, dataSettings).progress.map(({ status }) => status);
 
   beforeEach(async () => {
     database = await createDatabase();
@@ -69,12 +70,12 @@ describe('the first-run setup', () => {
   });
 
   it('knows what is open, skipped and done', () => {
-    expect(statuses()).toEqual(['open', 'open']);
+    expect(statuses()).toEqual(['open', 'open', 'open']);
     skipSetupItem(database, 'reserved_names');
     skipSetupItem(database, 'reserved_names');
-    expect(statuses()).toEqual(['open', 'skipped']);
+    expect(statuses()).toEqual(['open', 'skipped', 'open']);
     expect(saveReservedNames(database, { text: 'marble', seen: '' }, actor)).toEqual({ ok: true, count: 1 });
-    expect(statuses()).toEqual(['open', 'done']);
+    expect(statuses()).toEqual(['open', 'done', 'open']);
   });
 
   it('never drops a reserved name that the owner did not see', () => {
@@ -86,7 +87,8 @@ describe('the first-run setup', () => {
   });
 
   it('suggests the place of the installer only when it is sure', () => {
-    const suggested = (code: string) => readSetup(database, { FLEET_CENTRAL_LOCATION: code }).installer.location?.city;
+    const suggested = (code: string) =>
+      readSetup(database, { ...dataSettings, FLEET_CENTRAL_LOCATION: code }).installer.location?.city;
     expect(suggested('nyc')).toBe('New York');
     expect(suggested('dal')).toBe('Dallas');
     expect(suggested('zzz')).toBeUndefined();
@@ -98,7 +100,7 @@ describe('the first-run setup', () => {
     saveReservedNames(database, { text: 'atlas mgt01.nyc', seen: '' }, actor);
     const newYork = database.select().from(location).where(eq(location.city, 'New York')).get();
     const input = { name: 'other', kind: 'vps', locationId: newYork?.id ?? '', identifier: 'mgt01.nyc' } as const;
-    const settings = { FLEET_CENTRAL_NAME: 'atlas', FLEET_AUDIT_DIRECTORY: writeAudit(Date.now()) };
+    const settings = { ...dataSettings, FLEET_CENTRAL_NAME: 'atlas', FLEET_AUDIT_DIRECTORY: writeAudit(Date.now()) };
     expect(registerCentralMachine(database, input, settings, actor)).toMatchObject({ ok: true });
     expect(readSetup(database, settings)).toMatchObject({
       central: { name: 'atlas', identifier: 'mgt01.nyc' },

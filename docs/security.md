@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.11.0 |
+| Version | 0.12.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:13 CST |
+| Last modified | 2026-12-30 02:02 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -112,6 +112,21 @@ What this does not cover: someone who can push a version tag to the repository c
 the tags `v*`. The signing certificate and the log it is in are public, which shows the repository's name.
 
 With `--build` there is no signature. Root made the images on the same machine.
+
+## Keys of outside services
+
+The keys of Porkbun are entered in the app and saved in `integrations/porkbun` in the data folder.
+
+- **Locked with `FLEET_SECRET_KEY`** (AES-256-GCM), which is outside that folder. So neither the folder nor a copy of it is enough.
+  Backups of Fleet hold only the database, which never has the keys.
+- **The installer does not set `FLEET_SECRET_KEY` on a machine yet**, and passes `FLEET_BASE_DOMAIN` only to `web`. Until it does, the
+  page refuses to save keys there and says why.
+- Someone who took over the app has both and can read them. Limit the key at Porkbun to DNS, to the domains of
+  Fleet and to the address of the machine. The page shows that address.
+- **They go to the server once and never come back.** The page knows only: not set, set, or cannot be opened.
+- They are never logged. An error names the problem and not the request. The form accepts only letters, digits and `_` after the start,
+  because Node repeats a header with a wrong character in its error message.
+- The client follows no redirect, which would take the keys to another address.
 
 ## Who can reach what
 

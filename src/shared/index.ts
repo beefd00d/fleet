@@ -10,3 +10,4 @@ export * from './locations';
 export * from './naming';
 export * from './addresses';
 export * from './specs';
+export * from './integrations';

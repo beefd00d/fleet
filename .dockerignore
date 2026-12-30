@@ -12,3 +12,6 @@
 !tsconfig.json
 !vite.config.ts
 !bootstrap/requirements.txt
+# Tailwind reads it to know what not to scan. Without it the build also scans dist/, and the server then names a
+# stylesheet that the browser files do not have. `pnpm build` checks this.
+!.gitignore

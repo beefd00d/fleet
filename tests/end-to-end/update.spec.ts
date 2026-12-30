@@ -5,6 +5,7 @@ import { expect, test } from '@playwright/test';
 import { openDatabase } from '../../src/server/database/connection';
 import { writeSavedSetting } from '../../src/server/savedSettings';
 import { findFreePort, ownerLogin, startFleet, startProcess } from '../startFleet';
+import { openPage } from './helpers';
 
 const newer = '99.0.0';
 const installed = '0.0.9';
@@ -131,7 +132,7 @@ test('does not call a failed restore a failed update', async ({ page }) => {
 test('makes a backup and shows it', async ({ page }) => {
   const { fleet, worker, remove } = await prepareFleet();
   try {
-    await page.goto(`${fleet.address}/settings/backups`);
+    await openPage(page, `${fleet.address}/settings/backups`);
     await page.getByRole('button', { name: 'Back up now' }).click();
     await expect(page.getByText(/^manual-.*\.sqlite$/)).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
