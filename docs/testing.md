@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.15.0 |
+| Version | 0.15.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:45 CST |
+| Last modified | 2026-12-29 21:47 CST |
 
 ## The web app
 
@@ -74,7 +74,7 @@ The four projects share the server with the three machines, so a test that chang
 |---|---|
 | `tests/integration/worker.test.ts` | The built worker starts, leaves a job of an unknown type alone and stops cleanly |
 | `tests/unit/jobs.test.ts` | Claiming a job, jobs that were cut off, how a job ends |
-| `tests/unit/schedules.test.ts` | First schedules, switched off, missed runs, failures, runs that were cut off, 90 days. Not the tasks in `scheduledTasks.ts` |
+| `tests/unit/schedules.test.ts` | First schedules, switched off, missed runs, failures, runs that were cut off, 90 days. Of `scheduledTasks.ts` only that nothing starts during an update, in `updates.test.ts` |
 | `tests/unit/dbIpCityLite.test.ts` | Lookup and download of the location database, also `fetchMissingLocationDatabase` of the worker |
 | `tests/unit/backups.test.ts` | Restoring, refusing a damaged file or another name, the 14 days, the list |
 | `tests/integration/database.test.ts` | The commands of `dist/web/database.js`: output and exit codes |

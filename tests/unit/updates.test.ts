@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { event, job, machine } from '../../src/server/database/schema';
+import { event, job, machine, schedule, scheduleRun } from '../../src/server/database/schema';
 import type { Database } from '../../src/server/database/connection';
 import { claimJob } from '../../src/server/jobs/claimJob';
 import { checkForReleases, parseGithubReleases, readKnownReleases } from '../../src/server/updates/releases';
@@ -12,6 +12,9 @@ import {
   settleUpdate,
   startUpdate,
 } from '../../src/server/updates/updates';
+import { addMissingSchedules } from '../../src/server/schedules/schedules';
+import { parseWorkerSettings } from '../../src/server/settings';
+import { runDueTasks } from '../../src/worker/scheduledTasks';
 import { compareVersions, versionSchema, type UpdateReport } from '../../src/shared';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
@@ -225,6 +228,25 @@ describe('settleUpdate', () => {
     expect(isUpdating(database, hostDirectory)).toBe(false);
     report({ result: 'succeeded' });
     expect(isUpdating(database, hostDirectory)).toBe(false);
+  });
+
+  it('starts no scheduled task that is due during a change', async () => {
+    const { database, hostDirectory, report } = await prepareFleet();
+    const settings = parseWorkerSettings({
+      FLEET_DATA_DIRECTORY: createTemporaryDirectory(),
+      FLEET_HOST_DIRECTORY: hostDirectory,
+    });
+    addMissingSchedules(database);
+    database
+      .update(schedule)
+      .set({ createdAt: new Date(Date.now() - 3 * 86_400_000) })
+      .run();
+    report({});
+    await runDueTasks(database, settings);
+    expect(database.select().from(scheduleRun).all()).toEqual([]);
+    report({ result: 'succeeded' });
+    await runDueTasks(database, settings);
+    expect(database.select().from(scheduleRun).all()).toHaveLength(2);
   });
 
   it('accepts the newer report of going back, which brings an old request with it', async () => {

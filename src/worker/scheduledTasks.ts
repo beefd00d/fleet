@@ -5,6 +5,7 @@ import { describeError, writeLog } from '../server/log';
 import { findDueTasks, removeOldRuns, runScheduledTask, type TaskKey } from '../server/schedules/schedules';
 import { backupDirectoryIn, type WorkerSettings } from '../server/settings';
 import { checkForReleases } from '../server/updates/releases';
+import { isUpdating } from '../server/updates/updates';
 
 type Task = (database: Database, settings: WorkerSettings) => Promise<void>;
 
@@ -27,6 +28,10 @@ const tasks: Record<TaskKey, Task> = {
 
 export async function runDueTasks(database: Database, settings: WorkerSettings) {
   for (const due of findDueTasks(database)) {
+    // Asked for each, because the task before can take long.
+    if (isUpdating(database, settings.FLEET_HOST_DIRECTORY)) {
+      return;
+    }
     try {
       await runScheduledTask(database, due, () => tasks[due.taskKey](database, settings));
       writeLog('info', 'A scheduled task finished', { task: due.taskKey });

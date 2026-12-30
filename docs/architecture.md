@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.0 |
+| Version | 0.7.5 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:45 CST |
+| Last modified | 2026-12-29 21:53 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -40,8 +40,7 @@ fleet-updater on the machine -> checks, replaces both containers -> status/updat
 worker (old or new) -> settleUpdate: is there a result? -> clears fleet_update, writes an event
 ```
 
-- While `fleet_update` says that an update is running, `claimJob` returns nothing and no scheduled task starts, except one
-  that was already due together with a task that is still running. The same
+- While `fleet_update` says that an update is running, `claimJob` returns nothing and no scheduled task starts. The same
   while the updater's report has no result, for changes started on the machine itself.
 - The page asks `/update-progress` every second, also while Fleet is away. This is a route and not a server function,
   because it is asked by the old page and answered by the new version. **Keep its address and the names of its fields.**
@@ -53,7 +52,7 @@ What an update does to work that is running:
 | Work | What happens |
 |---|---|
 | A job | The button is refused, and so are `fleet restore` and an `install.sh` that would change what runs. The updater asks again after the download |
-| A scheduled task | Nobody waits for it. It goes on during the download. Then the worker is told to stop, and Docker kills it after 10 seconds (its default: `compose.yaml` sets no other). The next worker marks the run as `failed`, and it is not repeated before its next time. After Go back or a restore the older database does not know the later runs, so a task can run again at once |
+| A scheduled task | Nobody waits for it. It goes on during the download, but no other one starts. Then the worker is told to stop, and Docker kills it after 10 seconds (its default: `compose.yaml` sets no other). The next worker marks the run as `failed`, and it is not repeated before its next time. After Go back or a restore the older database does not know the later runs, so a task can run again at once |
 | The download of the location database | It is cancelled, and the next worker starts it again from the beginning |
 
 ### The database command
@@ -70,7 +69,8 @@ What an update does to work that is running:
 - Exit code 0, or 1 with the reason on stderr, also for wrong arguments. `busy` is exit code 0.
 - Use only small letters and hyphens in `<reason>`, at most 40. The command does not check this, but the list of backups,
   the cleanup and the updater ignore or refuse other names.
-- `backup` and `check-idle` create an empty `fleet.sqlite` when there is none.
+- Without a `fleet.sqlite`, `backup` and `check-idle` end with 1 and create nothing. `copy-damaged` then writes an empty
+  file, so that `fleet restore` also works when the database is gone.
 - **The updater starts it in a new container** (`run_database_command` in `bootstrap/roles/fleet_app/files/fleet`):
   `docker compose run --rm --no-deps -T web node dist/web/database.js <arguments>`. This has the image, user (1000),
   settings and mounts of `web` in `/opt/fleet/compose.yaml`, so `/data` is the real data folder. It takes the last line of
@@ -78,15 +78,16 @@ What an update does to work that is running:
 
 What `restore` checks, in this order, before it replaces anything:
 
-1. The name has the form `<reason>-<time>.sqlite`. A path is refused.
-2. The file can be copied and opened, and SQLite's `integrity_check` says `ok`. A `damaged-` copy usually fails here. If it passes, what was only in
-   its `-wal` file is missing, because that file is not used.
+1. The name has the form `<reason>-<time>.sqlite`. A path is refused, and so is every `damaged-` copy, because what was only
+   in its `-wal` file would be missing.
+2. The file can be copied and opened, and SQLite's `integrity_check` says `ok`.
+3. It has the table in which Fleet notes its migrations. SQLite takes an empty file for a good database, and it would become a
+   new, empty Fleet.
 
-It does **not** check that the file is from Fleet or from which version. That shows when `web` starts: an older database is
+It does **not** check from which version the file is. That shows when `web` starts: an older database is
 migrated, and one with a migration that this version does not know stops both processes with "The database was made by a
 newer or different version of Fleet". `fleet restore` watches the start and then undoes the restore. A backup from a
-newer version that added no migration works. **An empty file passes every check and becomes a new, empty Fleet,** and the
-restore counts as a success. The data from before is then in the `before-restore` backup.
+newer version that added no migration works.
 
 The checks and the replacing are one function, `restoreBackup` in `src/server/backups/backups.ts`. Nothing checks a backup
 without restoring it.
@@ -268,7 +269,7 @@ and commit all of `drizzle/`. What belongs in `docs/data-model.md` is said there
    return without an error, as `fleet_release_check` does.
 4. Extend `tests/unit/schedules.test.ts`. It counts the schedules and lists the due tasks, so a new one changes what
    it expects. It works from today's date, so a monthly task is due there on some days and not on others: look only for the
-   names that the test is about. Test the work itself next to its own code. No test calls `runDueTasks`.
+   names that the test is about. Test the work itself next to its own code.
 5. Add it to `AGENTS.md`, to "Work" in `docs/data-model.md`, and to `docs/operations.md` if the owner sees it.
 
 How it runs:
@@ -285,8 +286,8 @@ How it runs:
 - **Failure.** `schedule_run.result` becomes `failed`. The reason is only in the log of `worker`, as `A scheduled task
   failed`. It is not tried again before its next time, and no event is written.
 - **Last run.** `findLastRun` in `schedules.ts`. Only the Backups page uses it, for `fleet_backup`. Other tasks show nowhere.
-- **Not less often than every 90 days.** Older runs are removed, and a task without a run counts from the day its row was
-  added, so it would run again at once.
+- **The last run of a task is never removed,** however old. A task without a run counts from the day its row was added, so a
+  rare one would run again at once.
 
 **Keep a task to a few seconds.** Tasks and jobs share one loop in `src/worker/main.ts`, one after the other. While a task
 runs, no job starts, no other task starts, and the result of an update is not noticed. A task gets no signal to stop, and an

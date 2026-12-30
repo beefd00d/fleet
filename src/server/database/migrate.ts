@@ -1,13 +1,15 @@
-import { chmodSync, mkdirSync, rmSync } from 'node:fs';
+import { chmodSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import DatabaseDriver from 'better-sqlite3';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { saveToDisk } from '../saveToDisk';
 import type { Database } from './connection';
 import { installTriggers, removeTriggers } from './triggers';
 
 export type Connection = Database['$client'];
 
+export const unfinishedBackupEnding = '.unfinished';
 const migrationsTable = '__drizzle_migrations';
 const privateFolderMode = 0o700;
 const privateFileMode = 0o600;
@@ -85,29 +87,43 @@ export function countPendingMigrations(connection: Connection, migrationsDirecto
   return known.length - applied.size;
 }
 
-/** Copies the database while it is in use. A plain copy of the file would miss what is still in the WAL file. */
+/**
+ * Copies the database while it is in use. A plain copy of the file would miss what is still in the WAL file.
+ * The copy gets its name only when it is complete and checked, so that a file with such a name is always a good backup.
+ */
 export async function backUpDatabase(connection: Connection, backupDirectory: string, reason: string) {
   mkdirSync(backupDirectory, { recursive: true, mode: privateFolderMode });
   const moment = new Date().toISOString().replaceAll(':', '-');
   const backupFile = join(backupDirectory, `${reason}-${moment}.sqlite`);
-  await connection.backup(backupFile);
-  chmodSync(backupFile, privateFileMode);
+  const unfinishedFile = `${backupFile}${unfinishedBackupEnding}`;
+  try {
+    await connection.backup(unfinishedFile);
+    chmodSync(unfinishedFile, privateFileMode);
+    checkCopy(unfinishedFile);
+    renameSync(unfinishedFile, backupFile);
+  } catch (error) {
+    rmSync(unfinishedFile, { force: true });
+    throw error;
+  }
+  saveToDisk(backupDirectory);
+  return backupFile;
+}
 
-  const copy = new DatabaseDriver(backupFile);
+function checkCopy(file: string) {
+  const copy = new DatabaseDriver(file);
   try {
     // The copy inherits WAL mode, which would leave two more files beside it when it is opened.
     copy.pragma('journal_mode = DELETE');
     const [result] = copy.pragma('integrity_check') as { integrity_check: string }[];
     if (result?.integrity_check !== 'ok') {
-      throw new Error(`The backup ${backupFile} is damaged: ${result?.integrity_check}`);
+      throw new Error(`The copy of the database is damaged: ${result?.integrity_check}`);
     }
   } finally {
     copy.close();
   }
-  return backupFile;
 }
 
-function hasMigrations(connection: Connection): boolean {
+export function hasMigrations(connection: Connection): boolean {
   return Boolean(
     connection.prepare(`select 1 from sqlite_master where type = 'table' and name = ?`).get(migrationsTable),
   );

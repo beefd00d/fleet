@@ -16,6 +16,3 @@ fleet_app_wanted_version: "{{ fleet_version | default(lookup('ansible.builtin.fi
 fleet_app_releases_address: "{{ fleet_releases_address | default('https://github.com/' ~ fleet_repository ~ '/releases/download', true) }}"
 fleet_app_release_list_address: "{{ fleet_release_list_address | default('https://api.github.com/repos/' ~ fleet_repository ~ '/releases', true) }}"
 fleet_app_image_name: "{{ fleet_image_name | default('ghcr.io/' ~ fleet_repository | lower, true) }}"
-
-# The provider gives some machines a private address as the main one.
-fleet_app_private_address: '^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.|f[cd])'

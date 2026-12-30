@@ -12,6 +12,10 @@ ExecStart=/usr/local/sbin/fleet handle-request
 # Asked to stop, it undoes a change first. Only the program itself is asked, not what it runs.
 KillMode=mixed
 TimeoutStopSec=15min
+# Killed, such as when memory runs out, it would leave a new version running that nobody watches, and undo it only at the
+# next boot, with everything that was saved since then. An ordinary error does not start it again.
+Restart=on-abnormal
+RestartSec=30
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectHome=yes

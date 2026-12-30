@@ -193,8 +193,13 @@ const failureTitles = {
   refused: 'was not installed',
   failed: 'failed, and so did putting back the version from before',
 } as const;
+const restoreFailureTitles = {
+  undone: 'The restored backup did not work and was undone',
+  refused: 'The backup was not restored',
+  failed: 'Restoring the backup failed, and so did putting back the data from before',
+} as const;
 
-function LastResult({ report: { result, version, message, changesMachineSetup } }: { report: UpdateReport }) {
+function LastResult({ report: { action, result, version, message, changesMachineSetup } }: { report: UpdateReport }) {
   if (result === 'succeeded') {
     return <Alert type="success" showIcon title={message} description={changesMachineSetup && <SetupStep />} />;
   }
@@ -203,7 +208,7 @@ function LastResult({ report: { result, version, message, changesMachineSetup } 
       <Alert
         type={result === 'failed' ? 'error' : 'warning'}
         showIcon
-        title={`Fleet ${version} ${failureTitles[result]}`}
+        title={action === 'restore' ? restoreFailureTitles[result] : `Fleet ${version} ${failureTitles[result]}`}
         description={message}
       />
     )

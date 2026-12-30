@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.0 |
+| Version | 0.7.4 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:45 CST |
+| Last modified | 2026-12-29 21:53 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -33,7 +33,7 @@ without a message until the first has finished, then runs.
 | While this runs | Fleet | Jobs and scheduled tasks | Back up now | `fleet backup`, `fleet restore`, `install.sh` |
 |---|---|---|---|---|
 | `fleet backup` | Runs | Go on | Works | Wait |
-| Update or Go back, during the download | Runs | None starts, except a task that was due together with a running one. A running task goes on. If a job was running before `install.sh` was started, the update is refused after the download | Works | Wait |
+| Update or Go back, during the download | Runs | None starts. A running task goes on. If a job was running before `install.sh` was started, the update is refused after the download | Works | Wait |
 | Update, Go back or restore, after that | Stopped, then watched for 2 minutes | None starts. A task that was running is cut off | Only while Fleet runs. What it saves is lost if the change is undone, but the file stays | Wait |
 
 - **Back up now** and the nightly backup are made by the app and do not take the lock.
@@ -78,10 +78,12 @@ Everything is in `/var/lib/fleet/app/data` on the machine (`/data` in the contai
 | `manual` | With **Back up now** in Settings > Backups, or `sudo fleet backup` |
 | `before-update`, `before-go-back`, `before-restore` | By the updater, after Fleet has stopped |
 | `before-undo` | By the updater, before it undoes a change that was cut off. Has what was saved since then |
-| `damaged` | Instead of the one before a restore or undo, when the database cannot be read. For a rescue by hand. Do not restore it: `fleet restore` usually refuses it, and otherwise the newest changes are missing |
+| `damaged` | Instead of the one before a restore or undo, when the database cannot be read. For a rescue by hand. `fleet restore` refuses it, because the newest changes can be missing |
 | `before-migration` | By `web`, before it changes the tables of an older database |
 
-- Every copy is made with SQLite's own backup and checked. Never copy `fleet.sqlite` alone while Fleet runs: the newest
+- **A copy gets its name only when it is complete and checked.** One that was cut off ends in `.unfinished`, is not in the list,
+  and is removed by a nightly backup after a day.
+- Every copy is made with SQLite's own backup. Never copy `fleet.sqlite` alone while Fleet runs: the newest
   changes are in `fleet.sqlite-wal`.
 - **Copies older than 14 days are removed after the nightly backup,** and only after it worked. This covers every kind in
   the table, and any other file named `<small letters and hyphens>-<time>.sqlite`. The age comes from the time in the name, not
@@ -123,6 +125,8 @@ it from the folder, so keep the original.
 | "does not keep running", "was not healthy" | The new version fails. The page has the last error from its log. Fleet runs the old version |
 | "Putting back ... failed too" | Fleet was not healthy in time with the old version either. `sudo fleet status`, then the log of `web`. The old version and its data are back, so restore another backup or install a release with the fix. If putting them back was itself what failed, such as on a full disk, repair that and run `sudo systemctl restart fleet-updater` |
 | The machine lost power during an update | Nothing to do. The updater undoes it at the next start. During the download nothing had changed yet, so the page only says that it was cut off, and you can try again |
+| "its backup ... is gone", or "Putting back ... failed too: ... The backup ... is damaged" | The change that was cut off cannot be undone with its own backup, and every other command stops there. Choose another: `sudo fleet restore <file>`. It puts back the old version with that one. Until a backup works, Fleet can stay stopped, so choose again if that one is damaged too. What was in Fleet is saved first as `before-undo` |
+| The updater was killed during an update, such as when memory ran out | Nothing to do. It starts again after 30 seconds and undoes the update. If it was still downloading, nothing had changed: press the button again. When `install.sh` or `fleet restore` was killed instead, nothing starts by itself: `sudo systemctl restart fleet-updater` undoes what they began |
 | "A job is running" from `install.sh` or `fleet restore` | Wait for the job. Stopping Fleet would cut it off. If the job hangs: `docker compose --project-directory /opt/fleet stop worker`, then try again |
 | `Settings are missing or wrong` in the log | Names the setting, never its value. See `.env.example` |
 | `migrations were skipped` | The new version has a migration dated before one that is applied. A mistake in the release |

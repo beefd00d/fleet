@@ -199,8 +199,8 @@ def take_request(path=REQUEST_FILE):
     try:
         os.unlink(path)
     except IsADirectoryError:
-        # Left there, it would start this service again for ever.
-        shutil.rmtree(path)
+        # Left there, it would start this service again for ever. shutil.rmtree fails at about 1000 folders in each other.
+        run("rm", "--recursive", "--force", path)
     if content is not None and len(content) <= LARGEST_REQUEST_BYTES:
         text = content.decode("ascii", errors="replace").removesuffix("\n")
         if parse_version(text):
@@ -469,11 +469,15 @@ def inspect_containers():
     """Restarts and whether it runs, for each service."""
     containers = {}
     for service in SERVICES:
-        identifier = compose("ps", "--all", "--quiet", service).stdout.strip()
-        if not identifier:
+        # "docker compose ps --all" would also name the container of a backup or restore that runs at the same time.
+        labels = (f"service={service}", "project=fleet", "oneoff=False")
+        filters = [part for label in labels for part in ("--filter", f"label=com.docker.compose.{label}")]
+        identifiers = docker("ps", "--all", "--quiet", *filters).stdout.split()
+        if not identifiers:
             containers[service] = {"restarts": 0, "running": False}
             continue
-        details = json.loads(docker("inspect", identifier).stdout)[0]
+        # The newest is first. There are two for a moment while one replaces the other.
+        details = json.loads(docker("inspect", identifiers[0]).stdout)[0]
         # Docker calls a container that it is about to start again "running" too.
         is_running = details["State"]["Running"] and not details["State"]["Restarting"]
         containers[service] = {"restarts": details["RestartCount"], "running": is_running}
@@ -537,7 +541,9 @@ def switch(state, release, report, reason, complete, restored_backup=None, until
     report.phase("backing_up")
     check_that_no_job_runs()
     restores_only = report.values["action"] == "restore"
-    state["switching"] = {"from": state["current"]["name"], "to": release["version"], "backup": None}
+    state["switching"] = {
+        "action": report.values["action"], "from": state["current"]["name"], "to": release["version"], "backup": None,
+    }
     write_state(state)
     try:
         compose("stop")
@@ -586,10 +592,12 @@ def undo(state, report, reason):
         except Exception as error:
             report.finish("failed", f"{reason} Putting back Fleet {version} failed too: {error}")
             raise
-        data = (
-            f"The database from before was damaged, so it was not put back. Its copy is {switching['damaged']}. Look at the data."
-            if switching.get("damaged") else "It has its data from before."
-        )
+        if switching.get("chosenByOwner"):
+            data = f"The database is the one from {switching['backup']}."
+        elif switching.get("damaged"):
+            data = f"The database from before was damaged, so it was not put back. Its copy is {switching['damaged']}. Look at the data."
+        else:
+            data = "It has its data from before."
         report.finish("undone", f"{reason} Fleet {version} runs again. {data}")
     return received
 
@@ -600,7 +608,10 @@ def finish_interrupted_switch(state):
     if switching:
         reason = "The change was cut off before it was checked."
         if switching["backup"] and not os.path.lexists(f"{BACKUP_FOLDER}/{switching['backup']}"):
-            raise FleetError(f"A change was cut off, and its backup {switching['backup']} is gone. Fleet was left as it is")
+            raise FleetError(
+                f"A change was cut off, and its backup {switching['backup']} is gone. Fleet was left as it is. "
+                "Choose another backup with: sudo fleet restore <file>"
+            )
         with uninterruptible() as received:
             remove_leftover_commands()
             # The files can be half those of the new version, which Docker refuses to work with.
@@ -612,13 +623,16 @@ def finish_interrupted_switch(state):
                     back_up_even_if_damaged("before-undo")
                 except FleetError as error:
                     reason += f" What was saved in Fleet since then could not be kept: {error}."
-            received += undo(state, Report("update", switching["to"], state["current"]["version"]), reason)
+            received += undo(state, Report(switching["action"], switching["to"], state["current"]["version"]), reason)
         if received:
             # Fleet is in order again, and what was asked for next must not start.
             raise KeyboardInterrupt
         return
     values = read_json(REPORT_FILE)
     if values and values["result"] is None:
+        if state["current"]:
+            # Cut off between the two files, the page would still know the version from before.
+            write_state(state)
         # Fleet starts no work until there is a result.
         report = Report(values["action"], values["version"], values["from"])
         report.values = values
@@ -765,10 +779,23 @@ def apply_settings(state):
 def restore(name):
     if not BACKUP_PATTERN.fullmatch(name):
         raise FleetError(f"Give the name of a file in {BACKUP_FOLDER}, without its folder")
+    if name.startswith("damaged-"):
+        raise FleetError(f"{name} is a copy of a damaged database, for a rescue by hand")
     if not os.path.lexists(f"{BACKUP_FOLDER}/{name}"):
         raise FleetError(f"There is no {name} in {BACKUP_FOLDER}")
     state = read_state()
-    finish_interrupted_switch(state)
+    try:
+        finish_interrupted_switch(state)
+    except FleetError as error:
+        if not state["switching"]:
+            raise
+        # The backup of that change is missing or damaged. Without this, no command could ever repair Fleet again.
+        log(f"The change that was cut off cannot be undone with its own backup {state['switching']['backup']}: {error}")
+        state["switching"].update(backup=name, chosenByOwner=True)
+        # A power failure from here on must not bring back the backup that the owner gave up.
+        write_state(state)
+        finish_interrupted_switch(state)
+        return
     if not state["current"]:
         raise FleetError(NOT_INSTALLED)
     version = state["current"]["version"]

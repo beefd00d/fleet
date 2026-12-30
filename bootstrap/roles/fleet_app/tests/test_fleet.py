@@ -81,6 +81,17 @@ class Requests(unittest.TestCase):
         self.assertIsNone(self.take())
         self.assertTrue((outside / "kept").exists())
 
+    def test_removes_folders_that_are_too_deep_for_python(self):
+        self.path.mkdir()
+        descriptor = os.open(self.path, os.O_RDONLY)
+        for _ in range(3000):
+            os.mkdir("deeper", dir_fd=descriptor)
+            deeper = os.open("deeper", os.O_RDONLY, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = deeper
+        os.close(descriptor)
+        self.assertIsNone(self.take())
+
     def test_no_request(self):
         self.assertIsNone(self.take())
         self.assertEqual(self.output.getvalue(), "")
@@ -239,7 +250,7 @@ class Interrupted(unittest.TestCase):
         self.addCleanup(output.__exit__, None, None, None)
         self.state = {
             "current": {"version": "1.0.0", "name": "1.0.0", "built": False, "installedAt": days_from_now(-9)},
-            "previous": None, "switching": {"from": "1.0.0", "to": "1.1.0", "backup": "before-update-x.sqlite"},
+            "previous": None, "switching": {"action": "update", "from": "1.0.0", "to": "1.1.0", "backup": "before-update-x.sqlite"},
         }
 
     def report(self):
@@ -272,6 +283,51 @@ class Interrupted(unittest.TestCase):
         with self.assertRaisesRegex(fleet.FleetError, "is gone"):
             fleet.finish_interrupted_switch(self.state)
         self.assertEqual(self.calls, [])
+
+    def restore_after_a_cut_off_change(self):
+        chosen = "manual-2026-12-28T10-00-00.000Z.sqlite"
+        with open(f"{fleet.BACKUP_FOLDER}/{chosen}", "w", encoding="ascii"):
+            pass
+        fleet.write_state(self.state)
+        fleet.restore(chosen)
+        self.assertEqual(self.calls[-2:], [("restore", chosen), ("watch",)])
+        self.assertIsNone(fleet.read_state()["switching"])
+        self.assertEqual(self.report()["result"], "undone")
+        self.assertIn(f"The database is the one from {chosen}", self.report()["message"])
+
+    def test_refuses_a_copy_of_a_damaged_database_before_fleet_stops(self):
+        with self.assertRaisesRegex(fleet.FleetError, "damaged database"):
+            fleet.restore("damaged-2026-12-29T10-00-00.000Z.sqlite")
+        self.assertEqual(self.calls, [])
+
+    def test_the_owner_can_choose_another_backup_when_the_one_of_the_change_is_gone(self):
+        self.state["switching"]["backup"] = "before-update-y.sqlite"
+        self.restore_after_a_cut_off_change()
+
+    def test_remembers_the_choice_of_the_owner_when_that_is_cut_off_too(self):
+        self.state["switching"]["backup"] = "before-update-y.sqlite"
+        self.fails = {"restore"}
+        with self.assertRaises(fleet.FleetError):
+            self.restore_after_a_cut_off_change()
+        self.assertEqual(fleet.read_state()["switching"]["backup"], "manual-2026-12-28T10-00-00.000Z.sqlite")
+        self.fails = set()
+        fleet.finish_interrupted_switch(fleet.read_state())
+        self.assertIn("The database is the one from manual-2026-12-28", self.report()["message"])
+
+    def test_reports_a_restore_that_was_cut_off_as_a_restore(self):
+        self.state["switching"]["action"] = "restore"
+        fleet.finish_interrupted_switch(self.state)
+        self.assertEqual(self.report()["action"], "restore")
+
+    def test_the_owner_can_choose_another_backup_when_the_one_of_the_change_is_damaged(self):
+        def database(*arguments):
+            self.calls.append(arguments)
+            if arguments == ("restore", "before-update-x.sqlite"):
+                raise fleet.FleetError("The backup is damaged")
+            return "before-undo-2026-12-29T10-00-00.000Z.sqlite"
+
+        with mock.patch.object(fleet, "run_database_command", database):
+            self.restore_after_a_cut_off_change()
 
     def test_says_when_the_present_data_could_not_be_kept(self):
         self.fails = {"backup", "copy-damaged"}
@@ -364,6 +420,7 @@ class Interrupted(unittest.TestCase):
             fleet.Report(action, "1.0.0", "0.9.0").phase("downloading")
             fleet.finish_interrupted_switch(self.state)
             self.assertEqual(self.report()["result"], result)
+            self.assertEqual(fleet.read_json(fleet.INSTALLED_FILE)["installedAt"], self.state["current"]["installedAt"])
         self.assertEqual(self.calls, [])
 
     def test_a_request_before_the_first_installation(self):
@@ -385,6 +442,21 @@ class Leftovers(unittest.TestCase):
         with mock.patch.object(fleet, "docker", docker), mock.patch.object(fleet.time, "sleep"):
             fleet.remove_leftover_commands()
         self.assertEqual(commands, ["ps", "rm", "ps", "rm", "ps"])
+
+
+class Containers(unittest.TestCase):
+    def test_a_backup_at_the_same_time_is_not_taken_for_fleet(self):
+        def docker(*arguments, **_):
+            if arguments[0] == "inspect":
+                self.assertEqual(arguments, ("inspect", "new"))
+                return mock.Mock(stdout=json.dumps([{"State": {"Running": True, "Restarting": False}, "RestartCount": 2}]))
+            self.assertIn("label=com.docker.compose.oneoff=False", arguments)
+            return mock.Mock(stdout="new\nold\n" if "label=com.docker.compose.service=web" in arguments else "")
+
+        with mock.patch.object(fleet, "docker", docker):
+            containers = fleet.inspect_containers()
+        self.assertEqual(containers["web"], {"restarts": 2, "running": True})
+        self.assertEqual(containers["worker"], {"restarts": 0, "running": False})
 
 
 class Busy(unittest.TestCase):

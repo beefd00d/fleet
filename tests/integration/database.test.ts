@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
@@ -41,6 +41,15 @@ it('copies a database that cannot be read, which a restore then refuses', async 
   const name = stdout.trim();
   expect(readFileSync(join(directory, 'backups', name), 'utf8')).toBe('not a database');
   await expect(runCommand(directory, 'restore', name)).rejects.toMatchObject({ code: 1 });
+});
+
+it('does not make up a database that is missing', async () => {
+  const directory = createTemporaryDirectory();
+  await expect(runCommand(directory, 'backup', 'manual')).rejects.toMatchObject({ code: 1 });
+  await expect(runCommand(directory, 'check-idle')).rejects.toMatchObject({ code: 1 });
+  expect(readdirSync(directory)).toEqual([]);
+  const { stdout } = await runCommand(directory, 'copy-damaged');
+  expect(readFileSync(join(directory, 'backups', stdout.trim()), 'utf8')).toBe('');
 });
 
 it('says whether a job is running', async () => {

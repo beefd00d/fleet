@@ -1,4 +1,5 @@
-import { and, desc, eq, inArray, isNull, lt } from 'drizzle-orm';
+import { and, desc, eq, exists, gt, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/sqlite-core';
 import { Cron } from 'croner';
 import type { Database } from '../database/connection';
 import { schedule, scheduleRun } from '../database/schema';
@@ -94,10 +95,22 @@ export function failInterruptedRuns(database: Database) {
     .run();
 }
 
+/** Keeps the last run of each task, however old: without it a task that is rarely due would be due at once. */
 export function removeOldRuns(database: Database, now = Date.now()) {
+  const newerRun = alias(scheduleRun, 'newer_run');
+  const newerRuns = database
+    .select({ id: newerRun.id })
+    .from(newerRun)
+    .where(
+      and(
+        eq(newerRun.taskKey, scheduleRun.taskKey),
+        sql`${newerRun.machineId} is ${scheduleRun.machineId}`,
+        gt(newerRun.startedAt, scheduleRun.startedAt),
+      ),
+    );
   database
     .delete(scheduleRun)
-    .where(lt(scheduleRun.startedAt, new Date(now - runRetentionMilliseconds)))
+    .where(and(lt(scheduleRun.startedAt, new Date(now - runRetentionMilliseconds)), exists(newerRuns)))
     .run();
 }
 

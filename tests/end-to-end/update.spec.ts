@@ -104,6 +104,30 @@ test('updates, connects again after the restart, and says how it went', async ({
   }
 });
 
+test('does not call a failed restore a failed update', async ({ page }) => {
+  const { fleet, worker, writeStatus, remove } = await prepareFleet();
+  try {
+    writeStatus('update.json', {
+      action: 'restore',
+      version: installed,
+      from: installed,
+      phase: 'undoing',
+      result: 'undone',
+      message: 'The backup is damaged.',
+      changesMachineSetup: false,
+      startedAt: new Date().toISOString(),
+      finishedAt: new Date().toISOString(),
+    });
+    await page.goto(`${fleet.address}/settings/updates`);
+    await expect(page.getByText('The restored backup did not work and was undone')).toBeVisible();
+    await expect(page.getByText(`Fleet ${installed} did not work`)).toBeHidden();
+  } finally {
+    await worker.stop();
+    await fleet.stop();
+    remove();
+  }
+});
+
 test('makes a backup and shows it', async ({ page }) => {
   const { fleet, worker, remove } = await prepareFleet();
   try {

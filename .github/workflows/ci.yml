@@ -56,7 +56,7 @@ jobs:
           persist-credentials: false
       - name: Check the scripts
         working-directory: bootstrap
-        run: shellcheck -x -P .. install.sh remote/*.sh roles/firewall/files/*
+        run: shellcheck -x -P .. install.sh remote/*.sh roles/firewall/files/* roles/lockdown/files/*
       - name: Check the workflows
         run: >-
           docker run --rm --volume "$PWD:/repository:ro" --workdir /repository
