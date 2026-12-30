@@ -1,8 +1,8 @@
 ---
 title: Closing public SSH and turning off the first login
-version: 1.3.0
+version: 1.4.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 10:57 CST
+modified: 2026-12-30 13:52 CST
 tested:
 tested_versions:
 ---
@@ -77,13 +77,20 @@ When a setup started with a user such as `ubuntu`, that user can still log in wi
 2. **You:** press **Turn off ubuntu** on the page of the machine, and confirm. For the central machine, run this on it:
    ```sh On the machine
    sudo usermod --lock --expiredate 1 --shell /usr/sbin/nologin ubuntu
+   sudo loginctl disable-linger ubuntu; sudo loginctl terminate-user ubuntu
    ```
-3. **Fleet:** with the button, proves its own login before and after. When that fails, the machine turns the user on again within 5 minutes. The command alone does not do that.
+3. **Fleet:** with the button, proves its own login before and after. When that fails, the machine turns the user on again within 5 minutes. The commands alone do not do that. Then it ends the programs and sessions of the user, as the second command does.
 
 The files of the user stay. To turn it on again:
 
 ```sh On the machine
 sudo usermod --unlock --expiredate '' --shell /bin/bash ubuntu
+```
+
+If the user had services of its own that ran without a login, which the job says when it was so, also run:
+
+```sh On the machine
+sudo loginctl enable-linger ubuntu
 ```
 
 For a user with only a key, this prints "unlocking the user's password would result in a passwordless account". The command works all the same, and the user can log in with its key again.

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.34.1 |
+| Version | 0.37.3 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 13:12 CST |
+| Last modified | 2026-12-30 13:51 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -288,9 +288,17 @@ The run turns off root and passwords, which is often the login the installer cam
    the workstation banned as soon as someone followed the advice to add `--admin-user`. The machine's name is
    remembered too, for `--lockdown <name>`. After a lockdown the installer still tries the public address first, and
    gives up on it after 15 seconds per port.
-5. A machine that does not answer is tried for 3 minutes, because it may be in the middle of its own restart. The time of the
-   logins counts. Counting only the pauses made it over 20 minutes, because each silent port takes 15 seconds.
-   `tests/test_install_wait.py` in the `fleet_app` role covers this.
+5. A machine that does not answer is tried for 3 minutes, because it may be in the middle of its own restart, and for 15 minutes
+   once a run has started. The time of the logins counts. Counting only the pauses made 3 minutes into over 20, because each
+   silent port takes 15 seconds.
+6. A connection that the SSH server **drops before it says who it is** is not a refusal, and is tried again for a minute, in every
+   login. sshd does that with `MaxStartups` when bots have many logins under way: from 10 on by default, at random. Newer ones also do it for up to 10
+   minutes to an address with refused logins (`PerSourcePenalties`). ssh then says
+   `kex_exchange_identification`, but mostly only with `-v`, so every login runs with it. No key was looked at, so `fail2ban` counts nothing. A connection that ends later, without that
+   word, can be a refusal, such as for an account that has expired, so the check of the chosen keys does not repeat it. The other
+   logins do, because a machine that is still starting ends them in the same way (`pam_nologin`).
+
+`tests/test_install_wait.py` in the `fleet_app` role covers 5 and 6.
 
 All ports and the Tailscale address are checked against one host key name (`HostKeyAlias`). Without it, ssh asks
 about an unknown host again for Fleet's SSH port.
@@ -328,6 +336,9 @@ So after a lockdown, a workstation without the file must be given the Tailscale 
   shell on port 22 of the tailnet address, without sudo. On the central machine any local user can sign in to Fleet.
 - **What stays:** files over SFTP and port forwarding through Tailscale SSH, also to Fleet's own port. Both only for people whom the
   SSH rules of the Tailscale policy let log in as that user, whatever keys they have. Deleting the user ends that too.
+- **`loginctl disable-linger` and `terminate-user`** end what runs already: sessions, and services of the user's own systemd,
+  which go on without a login when lingering is on. The expiry keeps them, cron and `at` from starting again. Tested on Ubuntu
+  24.04, Ubuntu 26.04 and Debian 13. A program that was started outside of a session goes on until a restart.
 - To turn it on again needs the earlier shell, so the installer prints it. For an account that never had a password,
   `usermod --unlock` prints a warning and still does the rest.
 
@@ -361,7 +372,8 @@ With `--yes` or without a terminal it needs `--sudo-password-file`.
 
 `preflight.sh` refuses a machine when a program other than the SSH server accepts TCP connections on an address
 that is not loopback, when Docker or Podman containers exist, or when it finds Dokploy, Proxmox, Kubernetes or
-Coolify folders. It is checked only while `/etc/fleet/bootstrap.yml` does not exist. There is no override on
+Coolify folders. The ports of the SSH server and what Tailscale listens on do not count, and the SSH server may be stopped or
+missing. It is checked only while `/etc/fleet/bootstrap.yml` does not exist. There is no override on
 purpose: machines in use are for Phase 6.
 
 ### Secrets

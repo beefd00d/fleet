@@ -11,7 +11,11 @@ import {
 import { listMachineJobs, readJob, readJobLog } from '../server/jobs/readJobs';
 import { readSetupPlan } from '../server/jobs/setupPlan';
 import { lookUpTailnetAddresses } from '../server/integrations/tailnetNames';
-import { createJoinKey as makeJoinKey, findOnTailnet as findJoined } from '../server/machines/tailnet';
+import {
+  createJoinKey as makeJoinKey,
+  findOnTailnet as findJoined,
+  suggestTailnetAddress,
+} from '../server/machines/tailnet';
 import { getWebSettings } from '../server/settings';
 import { actorOf } from '../server/signIn/actorOf';
 import { readMachineAccess } from '../server/ssh/access';
@@ -125,6 +129,19 @@ export const findOnTailnet = createServerFn({ method: 'POST' })
       lookUp: lookUpTailnetAddresses,
     }),
   );
+
+/** For a machine that does not answer on its public address. */
+export const fetchTailnetSuggestion = createServerFn({ method: 'GET' })
+  .validator(machineIdSchema)
+  .handler(({ data }) => suggestTailnetAddress(getDatabase(), { ...data, lookUp: lookUpTailnetAddresses }));
+
+export const tailnetSuggestionQuery = (machineId: string) =>
+  queryOptions({
+    queryKey: [...machinesKey, machineId, 'tailnet-suggestion'],
+    queryFn: () => fetchTailnetSuggestion({ data: { machineId } }),
+    // The machine can join while the page is open.
+    staleTime: 0,
+  });
 
 export const cancelJob = createServerFn({ method: 'POST' })
   .validator(jobIdSchema)

@@ -1,37 +1,126 @@
-"""Test for how long install.sh waits for a machine that does not answer.
+"""Tests for how long install.sh waits for a machine, and which failed logins it tries again.
 
-Only that function runs, with a login that takes as long as a silent address does, on a clock of its own.
+Only the functions for that run, with an ssh that fails as told, on a clock of its own.
 """
 
 import pathlib
+import re
 import subprocess
 import unittest
 
 INSTALLER = pathlib.Path(__file__).parents[3] / "install.sh"
 SCRIPT = INSTALLER.read_text(encoding="utf-8")
-CONNECT = SCRIPT[SCRIPT.index("connect() {"):SCRIPT.index("# After a restart or a dropped connection.")]
+LIMITS = "\n".join(re.findall(r"^readonly (?:SSH_LOST|\w+_SECONDS|RESTART_MINUTES)=\d+$", SCRIPT, re.MULTILINE))
+LOGIN = SCRIPT[SCRIPT.index("# has_passed "):SCRIPT.index("# try_ports ")]
+CONNECT = SCRIPT[SCRIPT.index("connect() {"):SCRIPT.index("# -T, because with a forced terminal")]
+PROVE = SCRIPT[SCRIPT.index("prove_key_login() {"):SCRIPT.index("follow_run() {")]
+
+SILENT = "ssh: connect to host 192.0.2.1 port 22: Connection timed out"
+DROPPED = "kex_exchange_identification: read: Connection reset by peer\nConnection reset by 192.0.2.1 port 22"
+TOLD_WHY = "debug1: kex_exchange_identification: banner line 0: Exceeded MaxStartups\n" \
+    "kex_exchange_identification: Connection closed by remote host\nConnection closed by 192.0.2.1 port 22"
+REFUSED = "root@192.0.2.1: Permission denied (publickey)."
+REFUSED_AFTER_GREETING = f"debug1: kex_exchange_identification: banner line 0: Welcome\n{REFUSED}"
+# What a client is told about an account that has expired
+REFUSED_LATE = "debug1: SSH2_MSG_SERVICE_ACCEPT received\nConnection closed by 192.0.2.1 port 22"
+FINGERPRINT = "SHA256:abc"
 
 
-class Wait(unittest.TestCase):
-    def test_counts_the_time_of_the_logins_too(self):
+class Machine(unittest.TestCase):
+    def run_installer(self, command, answers, seconds_for_a_login=1):
+        """Runs a command of the installer. ssh gives the answers one after another and then keeps to the last. None is a login
+        that works. Returns the exit code, the output, how often ssh ran, and the seconds that passed."""
+        cases = "\n".join(
+            f"{number if number < len(answers) else '*'}) {login} ;;" for number, login in enumerate((
+                f"echo 'debug1: Server accepts key: key {FINGERPRINT} agent' >&2; return 0" if answer is None
+                else f"echo '{answer}' >&2; return 255" for answer in answers), start=1))
         script = f"""set -euo pipefail
-            LOGIN_WORKED=0 LOGIN_REFUSED=1 LOGIN_UNREACHABLE=2 FIRST_ANSWER_SECONDS=180 RECONNECT_PAUSE_SECONDS=5
-            work_dir=$(mktemp -d) target_host=192.0.2.1 initial_port=22 SECONDS=0
+            {LIMITS}
+            work_dir=$(mktemp -d) SECONDS=0 logins=0
             trap 'rm -r "$work_dir"' EXIT
             touch "$work_dir/error"
-            connect_once() {{ SECONDS=$((SECONDS + 30)); return "$LOGIN_UNREACHABLE"; }}
+            ssh_options=(-F /dev/null) control_socket=$work_dir/ssh host_key_name=192.0.2.1 known_hosts_file=/dev/null
+            target_host=192.0.2.1 initial_port=22 login_user=root refused_user=root lockdown=false undo_minutes=5
+            DEFAULT_FLEET_SSH_PORT=5822 admin_user=alex admin_keys=key
+            connection_user=root connection_host=192.0.2.1 connection_port=22
+            ssh() {{
+              logins=$((logins + 1)) SECONDS=$((SECONDS + {seconds_for_a_login}))
+              case "$logins" in {cases} esac
+            }}
+            ssh-keygen() {{ echo '256 {FINGERPRINT} key'; }}
             sleep() {{ SECONDS=$((SECONDS + $1)); }}
             say() {{ echo "$*"; }}
-            die() {{ echo "$SECONDS"; exit 1; }}
+            end() {{ echo "$logins $SECONDS"; exit "$1"; }}
+            die() {{ echo "Error: $*"; end 1; }}
+            close_connection() {{ :; }}
+            remote() {{ cat > /dev/null; }}
+            connect_once() {{ try_login root 192.0.2.1 22 any; }}
+            try_ports() {{ try_login alex "$1" 5822 key; }}
+            try_admin() {{ try_ports 192.0.2.1; }}
+            {LOGIN}
             {CONNECT}
-            connect"""
+            {PROVE}
+            {command}
+            end 0"""
         result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False)
-        self.assertEqual((result.returncode, result.stderr), (1, ""))
-        message, waited = result.stdout.splitlines()
-        self.assertIn("Trying for 3 minutes", message)
-        self.assertGreaterEqual(int(waited), 180)
+        *output, last = result.stdout.splitlines()
+        logins, seconds = map(int, last.split())
+        return result.returncode, "\n".join(output), logins, seconds
+
+
+class Wait(Machine):
+    def test_connect_counts_the_time_of_the_logins_too(self):
+        code, output, _, seconds = self.run_installer("connect", [SILENT], seconds_for_a_login=30)
+        self.assertEqual(code, 1)
+        self.assertIn("Trying for 3 minutes", output)
+        self.assertGreaterEqual(seconds, 180)
         # The last login may begin just before the time is over.
-        self.assertLess(int(waited), 180 + 30 + 5)
+        self.assertLess(seconds, 180 + 30 + 5)
+
+    def test_reconnect_counts_the_time_of_the_logins_too(self):
+        code, output, _, seconds = self.run_installer("reconnect", [SILENT], seconds_for_a_login=15)
+        self.assertEqual(code, 1)
+        self.assertIn("did not come back within 15 minutes", output)
+        self.assertGreaterEqual(seconds, 900)
+        # Each try is two logins, as root and as the admin user.
+        self.assertLess(seconds, 900 + 2 * 15 + 5)
+
+
+class DroppedLogin(Machine):
+    def test_is_tried_again(self):
+        for command in ("connect", "reconnect", "try_login alex 192.0.2.1 5822 key", "prove_key_login"):
+            for answer in (DROPPED, TOLD_WHY):
+                with self.subTest(command=command, answer=answer):
+                    code, output, logins, _ = self.run_installer(command, [answer, answer, None])
+                    self.assertEqual((code, logins), (0, 3), output)
+                    self.assertEqual(output.count("ended before a login"), 1)
+
+    def test_is_given_up_after_a_minute(self):
+        for command in ("try_login alex 192.0.2.1 5822 key || end 1", "prove_key_login"):
+            with self.subTest(command=command):
+                code, output, _, seconds = self.run_installer(command, [DROPPED], seconds_for_a_login=4)
+                self.assertEqual(code, 1)
+                self.assertGreaterEqual(seconds, 60)
+                self.assertLess(seconds, 60 + 4 + 5)
+                self.assertNotIn("none of the chosen SSH keys", output)
+
+    def test_a_refusal_after_it_is_final(self):
+        for command in ("connect", "prove_key_login"):
+            with self.subTest(command=command):
+                code, _, logins, _ = self.run_installer(command, [DROPPED, REFUSED, None])
+                self.assertEqual((code, logins), (1, 2))
+
+
+class RefusedLogin(Machine):
+    def test_is_never_repeated(self):
+        for command, answer in (("connect", REFUSED), ("prove_key_login", REFUSED), ("prove_key_login", REFUSED_LATE),
+                                ("connect", REFUSED_AFTER_GREETING), ("prove_key_login", REFUSED_AFTER_GREETING)):
+            with self.subTest(command=command, answer=answer):
+                code, output, logins, _ = self.run_installer(command, [answer, None])
+                self.assertEqual((code, logins), (1, 1))
+                self.assertNotIn("ended before a login", output)
+        _, output, _, _ = self.run_installer("prove_key_login", [REFUSED])
+        self.assertIn("none of the chosen SSH keys can log in", output)
 
 
 if __name__ == "__main__":

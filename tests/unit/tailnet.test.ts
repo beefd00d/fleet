@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import { event, machine, machineAddress } from '../../src/server/database/schema';
-import { createJoinKey, findOnTailnet } from '../../src/server/machines/tailnet';
+import { createJoinKey, findOnTailnet, suggestTailnetAddress } from '../../src/server/machines/tailnet';
 import { parseWebSettings, parseWorkerSettings, type WebSettings } from '../../src/server/settings';
 import { readMachineAccess } from '../../src/server/ssh/access';
 import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
@@ -110,6 +110,29 @@ describe('finding a machine on the tailnet by its name', () => {
       problem: expect.stringContaining('name of your tailnet') as string,
     });
     expect(activeAddresses()).toEqual([]);
+  });
+});
+
+describe('the address on the tailnet for a machine whose public address does not answer', () => {
+  const suggest = () =>
+    suggestTailnetAddress(database, { machineId, lookUp: (name) => Promise.resolve(names[name] ?? []) });
+
+  it('is the IPv4 one, and nothing is saved', async () => {
+    names['atlas.example.ts.net'] = ['fd7a:115c:a1e0::9', '100.64.0.9'];
+    expect(await suggest()).toBe('100.64.0.9');
+    expect(activeAddresses()).toEqual([]);
+    expect(database.select().from(event).all()).toEqual([]);
+  });
+
+  it('is missing when no machine, another machine or more than one has the name, and when nobody answers', async () => {
+    expect(await suggest()).toBeNull();
+    names = { 'atlas.example.ts.net': ['100.64.0.9'], 'atlas-1.example.ts.net': ['100.64.0.10'] };
+    expect(await suggest()).toBeNull();
+    names = { 'atlas.example.ts.net': ['100.64.0.11'] };
+    addAddress(addMachine({ name: 'ember' }).id, '100.64.0.11');
+    expect(await suggest()).toBeNull();
+    const lookUp = () => Promise.reject(new Error('ETIMEOUT'));
+    expect(await suggestTailnetAddress(database, { machineId, lookUp })).toBeNull();
   });
 });
 
