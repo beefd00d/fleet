@@ -1,9 +1,12 @@
 ---
-- name: Leave a node at home as it is
+# As on other machines at home: without it the way in from the home network would be closed.
+- name: Leave a node at home whose network is not known as it is
   ansible.builtin.debug:
-    msg: "Skipped: the router at home already keeps the internet away from this node."
-  when: fleet_hosting == 'home'
+    msg: >-
+      Skipped: this node is at home, and its home network is not known. Closing the node would cut that network off too. The
+      router already keeps the internet away from it, except over IPv6 when the router lets that in.
+  when: proxmox_firewall_is_home and not fleet_home_network
 
-- name: Close the management ports to the internet
+- name: Close the node to everything that no rule allows
   ansible.builtin.include_tasks: close.yml
-  when: fleet_hosting != 'home'
+  when: not proxmox_firewall_is_home or fleet_home_network | length > 0

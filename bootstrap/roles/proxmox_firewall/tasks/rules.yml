@@ -11,9 +11,17 @@
 - name: Leave a firewall that somebody else has set up as it is
   ansible.builtin.debug:
     msg: >-
-      Skipped: Proxmox's firewall on this node already has settings that are not Fleet's. Close TCP ports
-      {{ proxmox_firewall_tcp_ports }} to the internet yourself, under Firewall in the panel.
-  when: not (proxmox_firewall_is_new or proxmox_firewall_own_rules | length > 0)
+      Skipped: Proxmox's firewall on this node already has settings that are not Fleet's. In the panel, set Input Policy to
+      DROP under Datacenter > Firewall > Options, and close TCP ports {{ proxmox_firewall_tcp_ports }} to the internet, under
+      Firewall of the node. Allow tailscale0 first.
+  when: not (proxmox_firewall_is_new or proxmox_firewall_has_own_rules)
+
+- name: Leave a node with the other version of the firewall as it is
+  ansible.builtin.debug:
+    msg: >-
+      Skipped: this node uses the nftables version of Proxmox's firewall, for which Fleet's rules were not tested. Turn it off
+      under Firewall > Options of the node, and run this again.
+  when: proxmox_firewall_uses_nftables
 
 - name: Leave guests online whose own firewall is only waiting for the switch
   ansible.builtin.debug:
@@ -22,49 +30,8 @@
       and could take it offline. Check its rules or turn its firewall off, under Firewall > Options of the guest, and run this again.
   when: proxmox_firewall_waking_guests | length > 0
 
+# A file of its own and no block. The condition of a block is asked again for each task in it, also while the rules are read a
+# second time, and fails then. The undo is one of these tasks.
 - name: Set up the rules
+  ansible.builtin.include_tasks: apply.yml
   when: proxmox_firewall_may_change
-  block:
-    - name: Find the interfaces that lead to the internet
-      ansible.builtin.script: list-public-interfaces
-      args:
-        executable: python3
-      register: proxmox_firewall_interfaces
-      changed_when: false
-      check_mode: false
-
-    - name: Check the interfaces
-      ansible.builtin.assert:
-        that:
-          - proxmox_firewall_public | length > 0
-          # Proxmox leaves out a rule for a longer name without a word.
-          - proxmox_firewall_public | reject('match', '^[a-zA-Z0-9_.-]{1,15}$') | list | length == 0
-        fail_msg: "The interfaces to the internet were not found, or have a name that Proxmox's firewall cannot use"
-        quiet: true
-
-    - name: Compare the addition to the firewall service
-      ansible.builtin.copy:
-        src: pve-firewall-fleet.conf
-        dest: /etc/systemd/system/pve-firewall.service.d/fleet.conf
-        owner: root
-        group: root
-        mode: "0644"
-      check_mode: true
-      diff: false
-      register: proxmox_firewall_addition
-
-    - name: Read the state of the undo tool
-      ansible.builtin.command: fleet-rollback status
-      register: proxmox_firewall_undo
-      changed_when: false
-      check_mode: false
-      failed_when: false # In a preview of a new node it is not installed yet.
-
-    - name: Change the firewall
-      ansible.builtin.include_tasks: change.yml
-      when: >-
-        not proxmox_firewall_is_on
-        or proxmox_firewall_addition is changed
-        or proxmox_firewall_missing | length > 0
-        or proxmox_firewall_stale | length > 0
-        or (proxmox_firewall_undo.stdout | default('{}', true) | from_json).armed | default(false)

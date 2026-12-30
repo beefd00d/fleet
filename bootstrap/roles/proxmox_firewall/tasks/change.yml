@@ -36,20 +36,36 @@
         state: restarted
       when: proxmox_firewall_addition is changed
 
+    - name: Add the missing rules before the owner's
+      ansible.builtin.command: "{{ proxmox_firewall_create }}"
+      loop: "{{ proxmox_firewall_missing_first | reverse }}" # Proxmox puts each new one on top.
+      loop_control:
+        label: "{{ item | dict2items | map(attribute='value') | join(' ') }}"
+      changed_when: true
+      vars:
+        proxmox_firewall_list: node
+
+    - name: Add the missing rules after the owner's
+      ansible.builtin.include_tasks: append.yml
+      loop: "{{ proxmox_firewall_missing_last }}"
+      loop_control:
+        label: "{{ item | dict2items | map(attribute='value') | join(' ') }}"
+
+    # Only now, so that no port is open for a moment. The new rules have moved the old ones.
+    - name: Read where the rules are now
+      ansible.builtin.include_tasks: read.yml
+
     - name: Remove rules Fleet added and no longer needs
-      ansible.builtin.command: pvesh delete /nodes/{{ proxmox_node_name }}/firewall/rules/{{ item }}
-      loop: "{{ proxmox_firewall_stale | sort(reverse=true) }}" # Each removal moves the later ones up.
+      ansible.builtin.command: pvesh delete {{ proxmox_firewall_lists[item.list] }}/{{ item.pos }}
+      loop: "{{ proxmox_firewall_stale | sort(attribute='pos', reverse=true) }}" # Each removal moves the later ones up.
       changed_when: true
 
-    - name: Add the missing rules
-      ansible.builtin.command: >-
-        pvesh create /nodes/{{ proxmox_node_name }}/firewall/rules --type in --action {{ item.action }} --iface {{ item.iface }}
-        {{ '--proto ' ~ item.proto ~ ' --dport ' ~ item.dport if item.proto else '' }}
-        --enable 1 --comment {{ proxmox_firewall_mark }}
-      loop: "{{ proxmox_firewall_missing | reverse }}" # Proxmox puts each new one on top.
-      loop_control:
-        label: "{{ item.action }} {{ item.iface }} {{ item.proto }} {{ item.dport }}"
-      changed_when: true
+    # After a run that took too long, the files are the old ones again, and nothing would undo what follows.
+    - name: Check that the undo still waits
+      ansible.builtin.command: fleet-rollback status
+      register: proxmox_firewall_undo
+      changed_when: false
+      failed_when: not (proxmox_firewall_undo.stdout | from_json).armed
 
     # The first setting is about forwarded traffic only. Without it Proxmox drops packets of guests that take another way
     # back than they came, which worked before.
@@ -58,25 +74,18 @@
       changed_when: true
       when: not proxmox_firewall_is_on
 
-    # Everything that no rule names stays as it was. Proxmox's own default would close every other port too, and so cut
-    # off guests from what the node does for them, such as DHCP and DNS.
-    - name: Turn the firewall on
-      ansible.builtin.command: >-
-        pvesh set /cluster/firewall/options --enable 1
-        {{ '' if 'policy_in' in proxmox_firewall_cluster_options else '--policy_in ACCEPT' }}
+    - name: Turn the firewall on, and close every port that no rule allows
+      ansible.builtin.command: pvesh set /cluster/firewall/options --enable 1 --policy_in {{ proxmox_firewall_policy }}
       changed_when: true
-      when: not proxmox_firewall_is_on
+      when: not proxmox_firewall_is_on or not proxmox_firewall_has_policy
 
-    # The service looks at its files every 10 seconds. Until then a login would prove nothing.
+    # The service looks at its files every 10 seconds. Until then a login would prove nothing. Its answer compares the rules
+    # in the kernel with the files, for both families.
     - name: Wait until the rules are loaded
-      ansible.builtin.command: "{{ item }} -S PVEFW-HOST-IN"
-      loop: [iptables, ip6tables]
+      ansible.builtin.command: pve-firewall status
       register: proxmox_firewall_loaded
       changed_when: false
-      until: >-
-        proxmox_firewall_loaded.rc == 0
-        and proxmox_firewall_public | reject('in', proxmox_firewall_loaded.stdout | regex_findall('-i (\S+) -p tcp .*-j DROP'))
-            | list | length == 0
+      until: "proxmox_firewall_loaded.stdout_lines | default([]) | last | default('') == 'Status: enabled/running'"
       retries: 30
       delay: 2
 

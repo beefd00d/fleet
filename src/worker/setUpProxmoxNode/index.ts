@@ -1,5 +1,5 @@
 import { and, eq, isNotNull } from 'drizzle-orm';
-import { machineAddress } from '../../server/database/schema';
+import { machine, machineAddress } from '../../server/database/schema';
 import { describeAddress } from '../../server/machines/addressScope';
 import { listAccess, setAccessStatus } from '../../server/ssh/access';
 import { defaultSshPort, fleetSshPort, proxmoxPanelPort, type JobStepKey } from '../../shared';
@@ -69,9 +69,11 @@ async function proveClosed(context: JobContext) {
     .all()
     .map(({ address }) => address);
   // The provider may translate the address of the first login, so that the node does not know it.
+  const isHome = database.select().from(machine).where(eq(machine.id, machineId)).get()?.hosting === 'home';
   const loginAddresses = listAccess(database, machineId)
     .map(({ host }) => describeAddress(host))
-    .filter(({ family, scope }) => family === 'ipv4' && scope === 'public')
+    // At home it is the one of the router, which can pass a port on to another machine.
+    .filter(({ family, scope }) => family === 'ipv4' && scope === 'public' && !isHome)
     .map(({ address }) => address);
   for (const address of new Set([...ownAddresses, ...loginAddresses])) {
     for (const port of [defaultSshPort, fleetSshPort, proxmoxPanelPort]) {
@@ -83,9 +85,10 @@ async function proveClosed(context: JobContext) {
       log(`Port ${port} of ${address} does not answer from here any more`);
     }
   }
+  const staysOpen = (host: string) => isOverTailnet(host) || (isHome && describeAddress(host).scope === 'private');
   await saveFinding(context, (transaction) => {
     for (const { id, host, status } of listAccess(transaction, machineId)) {
-      if (status === 'working' && !isOverTailnet(host)) setAccessStatus(transaction, id, 'unreachable');
+      if (status === 'working' && !staysOpen(host)) setAccessStatus(transaction, id, 'unreachable');
     }
   });
 }

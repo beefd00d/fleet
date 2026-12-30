@@ -1,0 +1,9 @@
+---
+- name: Save the variables of the role
+  ansible.builtin.copy:
+    content: |
+      {% set found = {} %}
+      {% for name in shown %}{% set _ = found.update({name: lookup('ansible.builtin.vars', 'proxmox_firewall_' ~ name)}) %}{% endfor %}
+      {{ found | to_json }}
+    dest: "{{ shown_folder }}/{{ inventory_hostname }}.json"
+    mode: "0600"

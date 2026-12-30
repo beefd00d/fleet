@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.38.0 |
+| Version | 0.43.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 14:55 CST |
+| Last modified | 2026-12-30 15:00 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -1066,7 +1066,7 @@ Nothing in it upgrades Proxmox, restarts the node, changes its hostname or `/etc
 | | `proxmox_dns`, also with the tag `tailscale` | Turns off Tailscale's DNS settings on a node that was on the tailnet already. For a new one `fleet_tailscale_accept_dns` does. Containers get a copy of the node's at each start. One behind the node's address translation reached the address that Tailscale puts there, but one with a public address has no way to it |
 | 5 | `audit` | `fleet-audit` with the section `proxmox` |
 | 6 | `proxmox_ssh` | Only by name, and only over the tailnet. No passwords over SSH |
-| 7 | `proxmox_firewall` | Only by name, and only over the tailnet. Closes the panel and SSH to the internet |
+| 7 | `proxmox_firewall` | Only by name, and only over the tailnet. Closes every port that no rule allows |
 
 From a workstation it takes two runs, because the last two refuse a connection that does not come over the tailnet:
 
@@ -1090,18 +1090,56 @@ The key of the run must be in `fleet_admin_ssh_keys` or `fleet_setup_ssh_keys`, 
 
 ### The firewall of a node
 
-It is Proxmox's own, with rules on the node that have the comment `fleet`. On each interface with a default route or a public address,
-they drop TCP 22, 111, 3128, 5822, 5900 to 5999 and 8006, and UDP 111, over IPv4 and IPv6. They come before the rules with which Proxmox
-lets its own network in, so neighbours at the provider are shut out too.
+It is Proxmox's own, with rules that have the comment `fleet`. **Everything is closed that no rule allows** (`policy_in: DROP`), over IPv4 and IPv6.
+The rules are worked out in [`vars/main.yml`](../bootstrap/roles/proxmox_firewall/vars/main.yml). Proxmox reads them in this order:
 
-- **Everything else stays open** (`policy_in: ACCEPT`). Proxmox's default would close every port, also what guests get from the node,
-  such as DHCP and DNS. The rules of guests, forwarding and NAT are not changed.
+| Order | Rules | Where |
+|---|---|---|
+| 1 | Loopback, answers to connections of the node, and IPv6 neighbour discovery with router advertisements | Built in |
+| 2 | Accept `tailscale0`. Then, not at home, drop TCP 22, 111, 3128, 5822, 5900 to 5999, 8006 and 60000 to 60050, and UDP 111, on each interface with a default route or a public address | Fleet, on top of the list of the node |
+| 3 | The owner's rules of the node, then those of the datacenter | The owner |
+| 4 | Accept ping, answers of a DHCP server, MLD queries, SSH from `fleet_home_network` at home, everything from internal bridges, and `proxmox_firewall_open_ports` | Fleet, at the end of the list of the datacenter |
+| 5 | Accept the panel, consoles, SPICE, SSH on 22 and moving guests from the ipset `management`, which has the network of the node's own address | Built in |
+| 6 | Drop, without the messages about packet sizes and unreachable hosts | Built in, from `policy_in` |
+
+- **The drops in 2 are not left over from before.** On a rented node, the network in 5 is the provider's, so the neighbours would get in. The ports of
+  5 that are not in 2 would be open to them, so compare the two after an update of Proxmox (`enable_host_firewall` in `PVE/Firewall.pm`).
+- **Why 4 is at the end of the datacenter's list and not on the node:** the rules of the node come first. There, "accept `vmbr1`" would win over a rule
+  of the owner that closes something to guests.
+- **Tailscale's UDP port has no rule,** as on other machines. `tailscaled` opens it itself in its chain `ts-input`, which comes before Proxmox's.
+- **Internal bridges** are found: those without a default route that only guests are on, and the VLANs of the node on them (`vmbr1.10`). Guests there keep the
+  DNS, DHCP or proxy of the node. `proxmox_firewall_internal_interfaces` replaces what was found.
+- **Everything else is closed and named in the output:** a second network card, a VPN, an Open vSwitch bridge, whose ports the system does not show, and a bridge with a
+  network card or the end of a VPN in it, also with a private address or connected through another bridge. At a provider such a private network can have other customers in it. The exception is 5: when the
+  node's own name leads to an address there, that network reaches the panel and SSH.
+- **The place of Fleet's rules is checked too.** Proxmox's panel puts a new rule on top. On the node that is above 2, where a wide one would open the panel
+  and SSH until the role runs again and moves its rules up. Under Datacenter it is below 2. So the guide sends the owner there.
+  When anything in one list is missing or moved, all of Fleet's rules of that list are made again, and then the old ones go. A run that was cut off is repaired by this too.
+- **A bridge or VLAN that is made later is closed** until the role runs again or the owner adds a rule. Its guests still reach the internet, but get no DHCP or DNS from the node.
+- **Guests bridged to the public interface** reach the node only as the internet does.
+- **Forwarded traffic is not affected.** The default is for packets to the node itself. What passes through to a guest has other chains, and only a
+  guest with its own firewall is filtered there.
+- **A name with a hyphen cannot be in a rule,** such as Docker's `br-0a1b2c3d4e5f`. Proxmox leaves such a rule in the file out without a word. The role names these bridges in its output.
+- **`proxmox_firewall_open_ports`** is for runs from a workstation, with the setting in the inventory. Fleet does not pass it, so a setup from the app
+  takes these rules away again. There, add the rule under Datacenter > Firewall in the panel. Fleet never removes it.
+- **The decision to change is an include, not a block:** a block asks its condition again for every task in it, which failed while the rules were read a second time, and the
+  undo is one of those tasks. The timer then restored the node.
+- **Rules without the comment `fleet` are the owner's and stay.** What they allow stays open, except for the ports in 2, which exist only when the node is not at home. A `policy_in` that the owner has
+  set becomes `DROP`, and the output says so.
+- **A node with the rules of an earlier version** (`policy_in: ACCEPT`): the undo is armed, the new rules are added, then the old ones are
+  removed, and the default changes last, after a look whether the undo still waits. So nothing that stays allowed is closed in between, and no closed port opens.
+- **At home,** SSH stays open from `fleet_home_network`, as with UFW. The drops in 2 are left out, so 5 lets the network of the node open the panel. The node must be behind a router: with a public IPv4 address of its own, that network is the provider's. Without a
+  known home network the role is skipped with a note.
 - **Turning it on broke guests behind address translation** whose network card has the box "Firewall" ticked. Packets pass connection
   tracking twice then. The addition `pve-firewall.service.d/fleet.conf` has the fix from Proxmox's manual, a tracking zone
   of its own for `fwbr+`. `nf_conntrack_allow_invalid` is on for guests whose answers take another way.
-- **Skipped with a note:** at home; on a node of a cluster, because the switch is one for all nodes; when somebody else has set up the firewall; and when
+- **Skipped with a note, before any change:** on a node of a cluster, because the switch and the default are the same for all nodes, and could cut the owner off from one that Fleet does
+  not know; when somebody else has set up the firewall; when the node uses Proxmox's nftables version, which was not tested; and when
   the firewall of a guest is switched on already, because it would start to work with the switch and could cut the guest off.
-- **Joining a cluster afterwards** over the public address does not work, because 22 and 8006 are closed there.
+- **Making a cluster afterwards** over the public address does not work, because 22 and 8006 are closed there. A node that joins this one gets the datacenter's part:
+  the default and the rules in 4, also "accept `vmbr1`", which can be a network with others in it there. It does not get the rule for `tailscale0`. The drops in 2 stay on the first node, so the others do
+  not reach its SSH, panel and port for moving guests over a public interface. From
+  then on the role skips both nodes, so the owner has to look after these rules.
 
 ### How the last two roles undo themselves
 
