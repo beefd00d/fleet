@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.25.0 |
+| Version | 0.26.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 08:26 CST |
+| Last modified | 2026-12-30 10:50 CST |
 
 ## Standing rules for everyone working on this
 
@@ -86,11 +86,13 @@ Open points:
 | Containers and Tailscale SSH | A tester found that containers on the central machine reach port 22 on the tailnet whenever Tailscale starts. Fixed, merged and released as 0.1.2 |
 | Tailscale SSH for the first login (one join command) | Merged. One command on the machine, then the normal wizard; shown on Ubuntu 24.04 and Debian 13 guests in 4 to 5 minutes. The owner adds one SSH rule to the Tailscale policy; Fleet shows it |
 | Machines at home, network devices, SFTP storage | Merged: each asks only for what it needs; setup and lockdown keep SSH open from the confirmed home network (shown on VMs); "rented or at home" can be corrected on a machine nothing was done with. Nothing connects through the home gateway yet |
-| Guides | Merged: a Guides page with search, a guide per way of adding or recovering a machine, each checked against the code, and links from the screens that open a guide at the right heading. A unit test checks commands, options, ports and link targets. None is marked as tested yet |
+| Guides | Merged: a Guides page with search, a guide per way of adding or recovering a machine, each checked against the code, and links from the screens that open a guide at the right heading. A tester followed all nine on machines; the faults it found are fixed and merged (empty sudo password, a stopped SSH server, the join command on a fresh Proxmox node, restore on a new central machine, `--owner-login`, the installer's output, the Updates page). A second tester follows the changed steps. None is marked as tested |
 | DNS preview on the review screen | Merged: the review of a setup and of a new identifier shows each record as new, staying, changing, removed or in the way, from the same plan the job uses. Tested against the test double of Porkbun only |
+| The updater after a cut | Fixed, merged and released as 0.1.3: 42 of 42 cuts recovered, where 11 of 16 stayed down before |
+| Break-it test of the lockdown | Running on droplets. Five faults so far, all in every release, being fixed on the branch `p2-undo-safety`: the automatic undo needs free disk space; a reload of systemd starts its wait again; it deletes live files without checking its copy; the page can say "closed" while SSH answers on another port; nothing looks at IPv6 from outside. See `KNOWN_ISSUES.md` |
 
 - **Test machines:** VMs on the owner's Proxmox server by `~/fleet-build/scripts/pve.sh` where the test allows it (owner, 2026-12-30). Droplets only for what needs a public address or IPv6.
 
 ## Next
 
-Phase 1 is closed, with the updater's undo after a cut as its one open fault, in work. Phase 2: merge lockdown and Proxmox, prove the remaining setup cases, Tailscale SSH for the first login, then the guides and the phase's "Done when" list with a break-it test of the lockdown.
+Phase 1 is closed and released as 0.1.0 to 0.1.3. Phase 2: merge the fixes of the lockdown's undo and of the "closed" state, test them on droplets with a different agent, release them with the fixes of the guides that touch `bootstrap/` as 0.1.4, then the phase's "Done when" list, the test of the docs by a fresh reader, and the push of `phase-2`.
