@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.14.0 |
+| Version | 0.15.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 14:49 CST |
+| Last modified | 2026-12-30 15:38 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -78,3 +78,6 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 138 | Security, lockdown: nothing looks at IPv6 from outside. The machine reads the loaded rules of both families and tests itself, and the workstation tries only the address that it was given. Real IPv6 was not tested. The number is the one of the development line | A fault that only shows from outside over IPv6 goes unnoticed | Try the machine's IPv6 address from a network that has it |
 | 149 | `install.sh`: a first run through Tailscale SSH is refused, because no chosen key was used. Through a `ProxyCommand` a closed port looks like a dropped login, so the installer waits 60 seconds for each. The number is the one of the development line | Slow, or refused before anything is changed | Use the machine's own SSH server for the first run |
 | 151 | The undo since 0.1.4, limits: an earlier `deny 22` or `deny 5822` rule of the owner in UFW beats the rule that opens SSH when the saved copy is damaged. Going back to an older release's setup while an undo is armed breaks that undo. An undo armed by an older version can come early after the upgrade. The number is the one of the development line | Rare | Let a lockdown end before you run the setup of another version |
+| 157 | Security, lockdown and firewall, in every version so far: a `fleet-rollback` that is stuck while it holds its lock keeps the undo from running for as long as it is stuck. Shown on the development line with a run that root had stopped. The number is the one of the development line | SSH stays shut past the deadline when Tailscale is down too | The provider's console: end the stuck `fleet-rollback`, then `sudo fleet-restore-ssh` |
+| 158 | Security, lockdown: a saved state without its list of contents is hardly checked. That is one from before 0.1.4 on a machine where the setup of 0.1.4 has not run to its end, or one that lost the list. Shown by hand on the development line: when such a state is damaged too, the undo can put a broken file back or delete a live one. The number is the one of the development line | SSH can stay shut, or passwords and root are allowed on port 22 | Run the setup again to its end, which makes the list. Otherwise the provider's console |
+| 159 | Debian with `ssh.socket` switched on by hand, in every version so far: systemd refuses to restart the socket while `ssh.service` runs, and every login starts that service. Shown on Debian 13 | The lockdown fails and puts everything back. A setup that has to change the ports stops | `sudo systemctl disable --now ssh.socket && sudo systemctl enable ssh.service && sudo systemctl restart ssh.service`, then run it again |
