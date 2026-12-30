@@ -1,17 +1,18 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Space, Spin, Typography } from 'antd';
-import { cancelJob, jobQuery, machineAccessQuery } from '../../functions/jobs';
+import { cancelJob, fetchMachineAccess, isUnfinished, jobQuery, machineAccessQuery } from '../../functions/jobs';
 import type { JobPage } from '../../shared';
 import { Command } from '../common/Command';
 import { useChange } from '../common/useChange';
-import { findWay, readFingerprintCommand } from './setupCommands';
+import { banCommands, findWay, readFingerprintCommand } from './setupCommands';
 
 interface FingerprintStepProps {
   machineId: string;
   jobId: string;
   host: string;
   port: number;
-  /** What Fleet knew about this server before it asked again. */
+  username: string;
+  /** The last one that the owner accepted, or the first one that this page saw. */
   knownFingerprint: string | null;
   isBusy: boolean;
   onBack: () => void;
@@ -22,21 +23,28 @@ interface FingerprintStepProps {
 
 /** Follows the job that reads the fingerprint, and lets the owner compare it. No login is sent before that. */
 export function FingerprintStep(props: FingerprintStepProps) {
-  const { machineId, jobId, host, port, onBack } = props;
+  const { machineId, jobId, host, port, username } = props;
   const change = useChange();
-  const { data: job, isError } = useQuery(jobQuery(jobId));
+  const queryClient = useQueryClient();
+  const { data: job } = useQuery(jobQuery(jobId));
   const hasSucceeded = job?.state === 'succeeded';
-  const { data: access } = useQuery({
-    ...machineAccessQuery(machineId),
+  const accessKey = machineAccessQuery(machineId).queryKey;
+  const { data: access, isError } = useQuery({
     // Of its own, so that an answer from before the job is never shown as the result.
-    queryKey: [...machineAccessQuery(machineId).queryKey, jobId],
+    queryKey: [...accessKey, jobId],
+    queryFn: async () => {
+      const answer = await fetchMachineAccess({ data: { machineId } });
+      // The form starts from this one when the owner comes back.
+      queryClient.setQueryData(accessKey, answer);
+      return answer;
+    },
     enabled: hasSucceeded,
   });
 
-  if (job === null || (isError && !job)) {
+  if (job === null) {
     return <Failure {...props} reason="Fleet cannot find this job any more" />;
   }
-  if (!job || job.state === 'queued' || job.state === 'running') {
+  if (!job || isUnfinished(job)) {
     return (
       <>
         <div className="mb-4 flex items-center gap-3" role="status">
@@ -47,20 +55,16 @@ export function FingerprintStep(props: FingerprintStepProps) {
         </div>
         <Button
           disabled={!job?.canCancel}
-          onClick={() =>
-            void change(() => cancelJob({ data: { jobId } }), 'Stopped').then((result) => {
-              if (result) onBack();
-            })
-          }
+          onClick={() => void change(() => cancelJob({ data: { jobId } }), 'Stopped')}
         >
           Stop
         </Button>
       </>
     );
   }
-  if (!hasSucceeded) return <Failure {...props} reason={reasonOf(job)} />;
-  if (!access) return <Spin />;
-  const way = findWay(access, { host, port });
+  if (!hasSucceeded) return <Failure {...props} reason={reasonOf(job)} job={job} />;
+  if (access === undefined && !isError) return <Spin />;
+  const way = findWay(access ?? null, { host, port, username });
   if (!way?.fingerprint) return <Failure {...props} reason="Fleet got no fingerprint from this machine" />;
   const hasChanged =
     way.status === 'host_key_changed' ||
@@ -74,7 +78,13 @@ function reasonOf(job: JobPage): string {
   return job.steps.find(({ note }) => note)?.note ?? 'Fleet could not reach the machine';
 }
 
-function Failure({ reason, isBusy, onBack, onRetry, onNoSsh }: FingerprintStepProps & { reason: string }) {
+interface FailureProps extends FingerprintStepProps {
+  reason: string;
+  job?: JobPage;
+}
+
+function Failure({ reason, job, isBusy, onBack, onRetry, onNoSsh }: FailureProps) {
+  const hasNoAnswer = job?.state === 'failed';
   return (
     <>
       <Alert
@@ -83,16 +93,25 @@ function Failure({ reason, isBusy, onBack, onRetry, onNoSsh }: FingerprintStepPr
         showIcon
         title={reason}
         description={
-          <ul className="m-0 list-disc ps-5">
+          hasNoAnswer && <ul className="m-0 list-disc ps-5">
             <li>Has the provider finished installing the machine?</li>
             <li>Are the address and the SSH port right?</li>
             <li>Does a firewall at the provider allow this port?</li>
           </ul>
         }
       />
+      {hasNoAnswer && job.refusedLogins > 0 && (
+        <>
+          <p className="mb-2">
+            The machine refused {job.refusedLogins} logins shortly before. It may have banned Fleet&apos;s address. The
+            first command shows that, and the second one ends it:
+          </p>
+          <Command where="On the machine itself, or in the provider's console" text={banCommands} />
+        </>
+      )}
       <Space wrap>
         <Button onClick={onBack}>Change the connection</Button>
-        <Button type="primary" loading={isBusy} onClick={onRetry}>
+        <Button type="primary" loading={isBusy || job?.isActive} onClick={onRetry}>
           Try again
         </Button>
         <Button onClick={onNoSsh}>Connect without SSH</Button>

@@ -1,4 +1,4 @@
-import { Alert, Button, Space } from 'antd';
+import { Alert, Button, Radio, Space } from 'antd';
 import { useState } from 'react';
 import { createJoinKey } from '../../functions/jobs';
 import type { AddressRow, MachinePage } from '../../server/machines/readMachine';
@@ -14,8 +14,8 @@ const validityText = (minutes: number) =>
 
 interface JoinTailnetProps {
   machine: MachinePage;
-  /** The Tailscale address of the machine, once Fleet knows it. */
-  address: AddressRow | undefined;
+  /** The Tailscale addresses that Fleet knows. After a reinstall an old one can still be there. */
+  addresses: AddressRow[];
   isBusy: boolean;
   onDone: (address: AddressRow) => Promise<void>;
   /** Null when there is no other way in. */
@@ -23,9 +23,11 @@ interface JoinTailnetProps {
 }
 
 /** The way in without SSH: the owner runs one command on the machine, and Fleet continues over Tailscale. */
-export function JoinTailnet({ machine, address, isBusy, onDone, onBack }: JoinTailnetProps) {
+export function JoinTailnet({ machine, addresses, isBusy, onDone, onBack }: JoinTailnetProps) {
   // Only here, so that it is gone when the owner leaves the page.
   const [joinKey, setJoinKey] = useState<JoinKey | null>(null);
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const address = addresses.find(({ id }) => id === pickedId) ?? (addresses.length === 1 ? addresses[0] : undefined);
   const [isCreating, setIsCreating] = useState(false);
   const change = useChange();
   const isHome = machine.hosting === 'home';
@@ -53,7 +55,7 @@ export function JoinTailnet({ machine, address, isBusy, onDone, onBack }: JoinTa
           </a>
         </p>
       )}
-      {joinKey ? (
+      {joinKey && (
         <>
           <Command where={where} text={joinCommand(name, joinKey.authKey)} />
           <Alert
@@ -63,11 +65,10 @@ export function JoinTailnet({ machine, address, isBusy, onDone, onBack }: JoinTa
             title={`The key in this command works once and expires in ${validityText(joinKey.validMinutes)}. Fleet does not show it again.`}
           />
         </>
-      ) : (
-        <Button className="mb-4" type={address ? 'default' : 'primary'} loading={isCreating} onClick={() => void create()}>
-          Make the command
-        </Button>
       )}
+      <Button className="mb-4" type={joinKey ? 'default' : 'primary'} loading={isCreating} onClick={() => void create()}>
+        {joinKey ? 'Make another command' : 'Make the command'}
+      </Button>
       <details className="mb-4">
         <summary className="cursor-pointer">The console cannot paste, or the command fails</summary>
         <div className="pt-3">
@@ -81,17 +82,23 @@ export function JoinTailnet({ machine, address, isBusy, onDone, onBack }: JoinTa
           <Command where={where} text={'ip addr\nping -c 3 1.1.1.1'} />
         </div>
       </details>
-      {address ? (
-        <Alert className="mb-4" type="success" showIcon title={`${name} is on Tailscale as ${address.address}`} />
-      ) : (
-        <div className="mb-4">
-          <p className="mb-2">
-            When the command has finished, enter the Tailscale address of the machine. This shows it:
-          </p>
-          <Command where={where} text="tailscale ip -4" />
-          <AddressForm machineId={machine.id} trigger={<Button>Enter the Tailscale address</Button>} />
-        </div>
-      )}
+      <section aria-label="Tailscale address" className="mb-4">
+        <p className="mb-2">
+          When the command has finished, Fleet needs the Tailscale address of the machine. A reinstalled machine gets a new
+          one. This shows it:
+        </p>
+        <Command where={where} text="tailscale ip -4" />
+        {addresses.length > 0 && (
+          <Radio.Group
+            name="tailnet-address"
+            className="mb-3 flex flex-col gap-2"
+            value={address?.id}
+            onChange={(event) => setPickedId(event.target.value as string)}
+            options={addresses.map(({ id, address: text }) => ({ value: id, label: text }))}
+          />
+        )}
+        <AddressForm machineId={machine.id} trigger={<Button>Enter the Tailscale address</Button>} />
+      </section>
       <Space wrap>
         {onBack && <Button onClick={onBack}>Back</Button>}
         <Button

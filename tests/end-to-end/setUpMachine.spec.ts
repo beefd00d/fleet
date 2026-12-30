@@ -28,6 +28,11 @@ async function openSetup(page: Page, address: string) {
   await expect(page.locator('.ant-page-header-heading')).toContainText(`Set up ${draftName}`);
 }
 
+async function readFingerprint(page: Page) {
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByTestId('fingerprint')).toBeVisible();
+}
+
 async function expectToFit(page: Page) {
   await expectNoSidewaysScrolling(page);
   await expectCardsToHoldTheirContent(page);
@@ -79,7 +84,10 @@ test('sets up a machine with a password, which is kept nowhere', async ({ page, 
   await expect(page.locator('.ant-page-header-heading')).toContainText('Set up the machine');
   expect(sent).toHaveLength(1);
 
-  expect((await Promise.all(answers)).join('\n')).not.toContain('pass word');
+  const allAnswers = (await Promise.all(answers)).join('\n');
+  // Proof that the answers could be read.
+  expect(allAnswers).toContain('SHA256:');
+  expect(allAnswers).not.toContain('pass word');
   expect(fleet.output()).not.toContain('pass word');
   for (const file of readdirSync(fleet.dataDirectory, { recursive: true, withFileTypes: true })) {
     if (file.isFile()) expect(readFileSync(join(file.parentPath, file.name)).includes('pass word')).toBe(false);
@@ -139,7 +147,7 @@ test('continues over Tailscale when SSH does not answer', async ({ page, startOw
   const dialog = page.getByRole('dialog', { name: 'Add an address' });
   await dialog.getByLabel('IP address').fill('100.64.0.7');
   await dialog.getByRole('button', { name: 'Add' }).click();
-  await expect(page.getByText(`${draftName} is on Tailscale as 100.64.0.7`)).toBeVisible();
+  await expect(page.getByRole('radio', { name: '100.64.0.7' })).toBeChecked();
   await page.getByRole('button', { name: 'Continue' }).locator('visible=true').click();
   await expect(page.getByTestId('fingerprint')).toBeVisible();
   await page.getByRole('button', { name: 'Continue' }).locator('visible=true').click();
@@ -163,43 +171,73 @@ test('starts a machine at home with the command', async ({ page, startOwnFleet }
   await takeScreenshot(page, 'set-up-home');
 });
 
-test('warns about another fingerprint and about refused logins', async ({ page, startOwnFleet }) => {
+test('warns about another fingerprint until it is accepted', async ({ page, startOwnFleet }) => {
+  // Goes through the first steps several times.
+  test.slow();
   const { address } = await startOwnFleet({ prepare: addManyMachines });
   await openSetup(page, address);
-  const readFingerprint = async () => {
-    await page.getByRole('button', { name: 'Continue' }).click();
-    await expect(page.getByTestId('fingerprint')).toBeVisible();
-  };
   await page.getByLabel('SSH port').fill('2200');
-  await page.getByLabel('User', { exact: true }).fill('refused');
   await page.getByLabel('Password', { exact: true }).fill(password);
-  await readFingerprint();
+  await readFingerprint(page);
   await expect(page.getByText('The fingerprint is not the one from before')).toHaveCount(0);
   await page.getByRole('button', { name: 'Back', exact: true }).click();
-  await readFingerprint();
+  await readFingerprint(page);
   await expect(page.getByText('The fingerprint is not the one from before')).toBeVisible();
   await takeScreenshot(page, 'set-up-fingerprint-changed');
+  // The same answer again is no reason to trust it, on this page and after loading it again.
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await readFingerprint(page);
+  await expect(page.getByText('The fingerprint is not the one from before')).toBeVisible();
+  await openPage(page, page.url());
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await expect(page.getByLabel('SSH port')).toHaveValue('2200');
+  await readFingerprint(page);
+  await expect(page.getByText('The fingerprint is not the one from before')).toBeVisible();
   await page.getByRole('button', { name: 'I know why it changed' }).click();
+  await expect(steps(page)).toHaveCount(14);
+});
 
+test('asks before a third login after two refused ones', async ({ page, startOwnFleet }) => {
+  // Goes through the first steps several times.
+  test.slow();
+  const { address } = await startOwnFleet({ prepare: addManyMachines });
+  await openSetup(page, address);
+  const review = async () => {
+    await page.getByLabel('Password', { exact: true }).fill(password);
+    await readFingerprint(page);
+    await page.getByRole('button', { name: 'Continue' }).click();
+  };
+  await page.getByLabel('User', { exact: true }).fill('refused');
+  await review();
   const start = page.getByRole('button', { name: `Set up ${draftName}` });
   const question = page.getByRole('dialog', { name: /The machine refused 2 logins/ });
   for (let refusal = 1; refusal <= 2; refusal++) {
     await start.click();
     await expect(page.getByText('The machine refused the login')).toBeVisible();
     await page.goBack();
-    await page.getByRole('radio', { name: 'With a password' }).check();
-    await page.getByLabel('Password', { exact: true }).fill(password);
-    await page.getByRole('button', { name: 'Continue' }).click();
-    await page.getByRole('button', { name: 'I know why it changed' }).click();
+    await review();
   }
   await start.click();
   await expect(question).toBeVisible();
   await takeScreenshot(page, 'set-up-refused');
   await question.getByRole('button', { name: 'Cancel' }).click();
-  await expect(start).toBeEnabled();
+  await expect(question).toBeHidden();
+  // A click while the button still shows that it is busy is lost.
+  await expect(start).not.toHaveClass(/ant-btn-loading/);
   await start.click();
   await question.getByRole('button', { name: 'Try anyway' }).click();
-  await expect(page).toHaveURL(/\/jobs\//);
+  // Not the address, which changes before the page does.
+  await expect(page.getByText('The machine refused the login')).toBeVisible();
+
+  // Silence after refused logins can be a ban.
+  await page.goBack();
+  await page.getByLabel('SSH port').fill('9');
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText('The machine refused 3 logins shortly before')).toBeVisible();
+  await expect(page.getByText('sudo fail2ban-client status sshd')).toBeVisible();
+  await expectToFit(page);
+  await takeScreenshot(page, 'set-up-banned');
 });
 
 test('does not set up the machine that Fleet runs on', async ({ page }) => {

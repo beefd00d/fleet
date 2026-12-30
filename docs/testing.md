@@ -91,11 +91,12 @@ No test covers `fleet restore` or an update with real containers. That is done b
 |---|---|
 | `tests/unit/setupPlan.test.ts` | What the review says and skips, also at home, and the commands to copy |
 | `tests/unit/jobsStandIn.test.ts` | The stand-in for the job engine, and that it plays nothing in production |
+| `tests/integration/standIn.test.ts` | That the built app refuses in production |
 | `tests/end-to-end/setUpMachine.spec.ts` | All steps in a browser, on `machine-07` of `addManyMachines`, which is a draft. Also that the password is in no answer, log or file |
 
-The stand-in plays failures for certain input, also in `pnpm dev`: nothing answers on port 9, the fingerprint is another one
-each time on port 2200, and the user `refused` is refused. Everything else works. `playedPorts` in
-`src/server/jobs/jobsStandIn.ts` has them. A setup that was started stays queued.
+The stand-in plays failures for certain input, also in `pnpm dev`: nothing answers on port 9, the fingerprint changes once
+after the first reading on port 2200, and the user `refused` is refused. Everything else works. They are at the top of
+`src/server/jobs/jobsStandIn.ts`. A setup that was started stays queued.
 
 ### The images
 

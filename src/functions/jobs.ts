@@ -4,7 +4,7 @@ import { getDatabase } from '../server/database';
 import { createJobsStandIn } from '../server/jobs/jobsStandIn';
 import { readSetupPlan } from '../server/jobs/setupPlan';
 import { getWebSettings } from '../server/settings';
-import { jobIdSchema, machineIdSchema, startHostKeyReadingSchema, startSetupSchema } from '../shared';
+import { jobIdSchema, machineIdSchema, startHostKeyReadingSchema, startSetupSchema, type JobSummary } from '../shared';
 
 let standIn: ReturnType<typeof createJobsStandIn> | undefined;
 const getEngine = () => (standIn ??= createJobsStandIn({ isProduction: getWebSettings().NODE_ENV === 'production' }));
@@ -52,6 +52,9 @@ export const fetchSetupPlan = createServerFn({ method: 'GET' })
 
 const jobsKey = ['jobs'];
 const activeJobMilliseconds = 1000;
+const otherJobMilliseconds = 5000;
+
+export const isUnfinished = ({ state }: JobSummary) => state === 'queued' || state === 'running';
 
 export const machineAccessQuery = (machineId: string) =>
   queryOptions({
@@ -69,12 +72,13 @@ export const machineJobsQuery = (machineId: string) =>
   queryOptions({
     queryKey: [...jobsKey, 'machine', machineId],
     queryFn: () => fetchMachineJobs({ data: { machineId } }),
+    refetchInterval: ({ state }) => (state.data?.some(isUnfinished) ? otherJobMilliseconds : false),
   });
 
-/** Asks again for as long as the job is active. */
+/** Asks again for as long as the job is active, and while Fleet does not answer. */
 export const jobQuery = (jobId: string) =>
   queryOptions({
     queryKey: [...jobsKey, 'job', jobId],
     queryFn: () => fetchJob({ data: { jobId } }),
-    refetchInterval: ({ state }) => (state.data?.isActive ? activeJobMilliseconds : false),
+    refetchInterval: ({ state }) => (state.data === undefined || state.data?.isActive ? activeJobMilliseconds : false),
   });

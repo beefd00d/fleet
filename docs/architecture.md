@@ -221,10 +221,12 @@ is the only file that uses it.
   job needs a text there, and `pnpm typecheck` says so. Its rules for skipping only predict: the job decides.
 - **Only the last button sends a login.** Before it, passwords are in the memory of the page. Leaving the page loses them,
   and coming back starts at the first step with the last address, port and user.
-- **A fingerprint belongs to an address and port,** not to a user. `findWay` looks for it in `MachineAccess.ways`. The answer
-  from before the job is compared with the one after it, to notice another fingerprint.
+- **A fingerprint belongs to an address and port,** not to a user. `findWay` looks for it in `MachineAccess.ways`. The page
+  compares a new one with the last one that the owner accepted. After a reload it relies on the status `host_key_changed`,
+  **which must stay until a setup starts with the new fingerprint.** Otherwise a second try hides the warning.
 - Private addresses are not offered, because Fleet is outside those networks.
-- After the command, the owner enters the Tailscale address. Fleet does not find it by itself. It then connects to port 22 as
+- After the command, the owner enters the Tailscale address. Fleet does not find it by itself, and one from before a
+  reinstall may still be on the list. It then connects to port 22 as
   `root` with the method `fleet_key`, because the contract has no method for Tailscale SSH.
 - A machine at home cannot be added in Fleet yet: no screen sets `hosting`.
 

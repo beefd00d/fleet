@@ -134,6 +134,9 @@ describe('the stand-in for the job engine', () => {
     });
     expect(engine.startHostKeyReading(database, { machineId, connection }).ok).toBe(false);
     expect(engine.createJoinKey(database, machineId).ok).toBe(false);
+    const login = { method: 'password' as const, password, sudoPassword: null };
+    const fingerprint = `SHA256:${'A'.repeat(43)}`;
+    expect(engine.startSetup(database, { machineId, connection, fingerprint, login, tryAnyway: true }).ok).toBe(false);
   });
 });
 

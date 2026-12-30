@@ -40,11 +40,17 @@ interface FormValues extends Connection {
 
 const rootUsername = 'root';
 const [passwordLoginSchema] = loginSchema.options;
-const passwordRule = (missing: string) => schemaRule(passwordLoginSchema.shape.password, missing);
+const passwordRule = schemaRule(
+  passwordLoginSchema.shape.password,
+  'Enter the password',
+  'This is too long, or has more than one line',
+);
+// Before a login was tried, the saved method is not one that the owner chose.
+const triedStatuses: readonly MachineAccess['ways'][number]['status'][] = ['working', 'refused'];
 /** An empty field means that sudo asks for no other password. */
 const sudoPasswordRule = {
   validator: (rule: unknown, value: string | undefined) =>
-    value ? passwordRule('').validator(rule, value) : Promise.resolve(),
+    value ? passwordRule.validator(rule, value) : Promise.resolve(),
 };
 
 interface ConnectionFormProps {
@@ -64,7 +70,7 @@ export function ConnectionForm({ addresses, access, isBusy, onDone, onNoSsh }: C
     <ProForm<FormValues>
       name="connection"
       initialValues={{
-        way: known?.method ?? 'password',
+        way: known && triedStatuses.includes(known.status) ? known.method : 'password',
         addressId: (addresses.find(({ address }) => address === known?.host) ?? addresses[0])?.id,
         port: known?.port ?? defaultSshPort,
         username: known?.username ?? rootUsername,
@@ -73,7 +79,7 @@ export function ConnectionForm({ addresses, access, isBusy, onDone, onNoSsh }: C
         render: () => (
           <ProFormDependency name={['way']}>
             {({ way }: Partial<FormValues>) => (
-              <Button type="primary" htmlType="submit" loading={isBusy}>
+              <Button type="primary" htmlType="submit" loading={isBusy} disabled={way !== 'password' && !access.publicKeys}>
                 {way === 'copied_key' ? "I've run it" : 'Continue'}
               </Button>
             )}
@@ -107,14 +113,14 @@ export function ConnectionForm({ addresses, access, isBusy, onDone, onNoSsh }: C
         label="SSH port"
         extra="22, unless the provider says something else."
         fieldProps={{ precision: 0, controls: false }}
-        rules={[schemaRule(connectionSchema.shape.port, 'Enter the port')]}
+        rules={[schemaRule(connectionSchema.shape.port, 'Enter a port from 1 to 65535')]}
       />
       <ProFormText
         name="username"
         label="User"
         extra="Most providers use root. Some use ubuntu or debian."
         fieldProps={{ autoComplete: 'off', autoCapitalize: 'none', spellCheck: false }}
-        rules={[schemaRule(connectionSchema.shape.username, 'Enter the user')]}
+        rules={[schemaRule(connectionSchema.shape.username, 'Enter the name of a Linux user')]}
       />
       <ProFormRadio.Group
         name="way"
@@ -138,7 +144,7 @@ export function ConnectionForm({ addresses, access, isBusy, onDone, onNoSsh }: C
                   label="Password"
                   extra="Stays in this page until you start the setup. Fleet erases it when the setup ends."
                   fieldProps={{ autoComplete: 'new-password' }}
-                  rules={[passwordRule('Enter the password')]}
+                  rules={[passwordRule]}
                 />
               )}
               {way !== 'password' && !access.publicKeys && (

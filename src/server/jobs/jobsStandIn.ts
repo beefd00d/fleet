@@ -25,7 +25,7 @@ import type { ConnectedServices } from './setupPlan';
 // refuses everything, so that nobody takes its made-up answers for real ones.
 
 /** Connections that end in a certain way, for the tests of the screens. Every other one works. */
-export const playedPorts = { noAnswer: 9, otherFingerprintEachTime: 2200 } as const;
+export const playedPorts = { noAnswer: 9, otherFingerprintAfterFirst: 2200 } as const;
 export const playedRefusedUsername = 'refused';
 
 const readingMilliseconds = 1200;
@@ -144,11 +144,22 @@ export function createJobsStandIn({ isProduction, now = Date.now }: { isProducti
         hasAnswer ? null : `${host} did not answer on port ${port} for 10 minutes`,
       );
       if (result.ok && hasAnswer) {
-        const seed = port === playedPorts.otherFingerprintEachTime ? result.jobId : `${host} ${port}`;
+        const before = state.ways.get(input.machineId)?.find((way) => way.host === host && way.port === port);
+        const seed = `${host} ${port} ${Boolean(before) && port === playedPorts.otherFingerprintAfterFirst}`;
         const fingerprint = `SHA256:${createHash('sha256').update(seed).digest('base64').replace('=', '')}`;
+        // Stays until a setup starts with it, which is how the owner accepts it.
+        const hasChanged =
+          before !== undefined && (before.fingerprint !== fingerprint || before.status === 'host_key_changed');
         const others = (state.ways.get(input.machineId) ?? []).filter((way) => way.host !== host || way.port !== port);
         state.ways.set(input.machineId, [
-          { host, port, username, method: 'fleet_key', fingerprint, status: 'untested' },
+          {
+            host,
+            port,
+            username,
+            method: 'fleet_key',
+            fingerprint,
+            status: hasChanged ? 'host_key_changed' : 'untested',
+          },
           ...others,
         ]);
       }

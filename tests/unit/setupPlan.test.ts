@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { copyKeyCommand, joinCommand } from '../../src/components/bootstrap/setupCommands';
+import { copyKeyCommand, findWay, joinCommand } from '../../src/components/bootstrap/setupCommands';
 import type { Database } from '../../src/server/database/connection';
 import { machineAddress } from '../../src/server/database/schema';
 import { readSetupPlan, type ConnectedServices } from '../../src/server/jobs/setupPlan';
@@ -64,6 +64,26 @@ describe('readSetupPlan', () => {
   it('knows no plan for a machine that does not exist', async () => {
     const id = '00000000-0000-4000-8000-000000000000';
     expect(readSetupPlan(await createDatabase(), id, { ...settings, services: everything })).toBeNull();
+  });
+});
+
+describe('findWay', () => {
+  it('prefers the user that was just read, and never one without a fingerprint', () => {
+    const way = { host: '192.0.2.10', port: 22, method: 'fleet_key' as const, status: 'untested' as const };
+    const access = {
+      problem: null,
+      refusedLogins: 0,
+      publicKeys: null,
+      ways: [
+        { ...way, username: 'alex', fingerprint: null },
+        { ...way, username: 'root', fingerprint: 'old' },
+        { ...way, username: 'debian', fingerprint: 'new' },
+      ],
+    };
+    const endpoint = { host: '192.0.2.10', port: 22 };
+    expect(findWay(access, { ...endpoint, username: 'debian' })?.fingerprint).toBe('new');
+    expect(findWay(access, { ...endpoint, username: 'alex' })?.fingerprint).toBe('old');
+    expect(findWay(access, { ...endpoint, port: 23, username: 'root' })).toBeUndefined();
   });
 });
 
