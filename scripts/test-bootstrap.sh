@@ -16,6 +16,8 @@ trap 'docker rm --force "$container" > /dev/null 2>&1 || true' EXIT
 docker build --quiet --tag "$image" - > /dev/null << DOCKERFILE
 FROM $system
 RUN apt-get update && apt-get install --yes --no-install-recommends systemd systemd-sysv dbus openssh-server sudo python3 python3-venv git iproute2 ca-certificates
+# Time sync refuses to start in a container.
+RUN mkdir /etc/systemd/system/systemd-timesyncd.service.d && printf '[Unit]\\nConditionVirtualization=\\n' > /etc/systemd/system/systemd-timesyncd.service.d/container.conf
 CMD ["/sbin/init"]
 DOCKERFILE
 
@@ -25,7 +27,15 @@ docker run --detach --name "$container" --privileged --cgroupns private --tmpfs 
 docker exec --interactive "$container" bash -s "$roles" << 'SCRIPT'
 set -euo pipefail
 roles=$1
+until [ -S /run/systemd/private ]; do sleep 0.2; done
 systemctl is-system-running --wait > /dev/null || true
+systemctl start ssh
+# Docker mounts these over the image's own, and the roles replace them.
+for file in /etc/hostname /etc/hosts; do
+  content=$(cat "$file")
+  umount "$file"
+  printf '%s\n' "$content" > "$file"
+done
 cp -r /source /root/bootstrap
 cd /root/bootstrap
 python3 -m venv /root/venv

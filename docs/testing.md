@@ -179,7 +179,7 @@ else is the same code. Never sign a test with cosign's defaults, because that wr
 | The button, with the page open | New version, the page connects again, every row is still there |
 | A release whose migration deletes rows and that then does not start | Undone with the reason, all rows are back |
 | Unsigned release, signed with another key, one byte changed, image without a signature, image changed in the registry | Refused, Fleet keeps running |
-| In the request file: a path, `;` and `$()`, 1 MB, nothing, a link, a pipe, a folder | Ignored, the file is gone, nothing of it in the log |
+| In the request file: a path, `;` and `$()`, 1 MB, nothing, a link, a pipe, a folder | Ignored, nothing of it in the log, and the file is gone. A link to nothing starts nothing and stays |
 | Go back | Old version and old rows |
 | Restart the machine by force while the new version is watched | Undone at boot |
 | `fleet restore` | The rows of the backup, and a copy of what was there before |

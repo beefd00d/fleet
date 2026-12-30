@@ -476,6 +476,7 @@ def switch(state, release, report, reason, restored_backup=None, until_healthy=F
 
 def undo(state, report, reason):
     switching, version = state["switching"], state["current"]["version"]
+    reason = reason.rstrip(". ") + "."
     report.phase("undoing")
     try:
         compose("stop", check=False)
