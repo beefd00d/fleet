@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.38.0 |
+| Version | 0.39.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 10:50 CST |
+| Last modified | 2026-12-30 10:56 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -122,3 +122,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 139 | Security, lockdown and firewall, in every release so far: any `systemctl daemon-reload` on a machine starts the wait of the automatic undo again from the full time, so the 15 and 5 minutes that the job and the docs promise are not a limit. Seen without sabotage on Debian 13, where a package's own service reloaded systemd during a lockdown, and by hand on Ubuntu 24.04 and 26.04. If reloads keep coming faster than the wait, the undo never runs. Being fixed | Do not install or upgrade packages on a machine while a lockdown or firewall change waits for its confirmation |
 | 140 | In the releases up to 0.1.3: a central machine that joins the tailnet with a tag from the start (a key, not the sign-in link) saves its own name as the owner of Fleet, because Tailscale 1.106 gives that name in the place of a login. The install ends with "Done" and nobody can sign in. Fixed on the development branch: the setup stops and names `--owner-login` | Set `fleet_owner_login` in `/etc/fleet/bootstrap.yml` to your Tailscale login and run `install.sh` again |
 | 141 | After the fixes of the guides, not tested: the join command on a Proxmox node with a subscription; an empty sudo password through the app on Ubuntu 24.04 and Debian 13 (shown on 26.04); the second run of the `sshd` role on Ubuntu 26.04 to its end; the text "Going back to Fleet X" on a machine; step 7 of building the central machine again; `install.sh` on macOS. The fixes that followed the review were not reviewed again | None |
+| 142 | Security, lockdown: cancelling "Check it now" keeps the last saved state. On a locked Ubuntu 26.04 droplet with 5822 opened by hand in UFW, the page still said closed after the cancel, while the job said that Fleet does not know how it ended. A second SSH server on another port that UFW lets in also leaves "closed". Being fixed | Let the check run to its end |
+| 143 | "Turn off" for the user of the first login does not stop everything of that user: a systemd user service with lingering kept running. Cron stops, and the shell, `su` and the SSH login are refused. Not tested: port forwarding, a user with uid 0 | On the machine: `sudo loginctl disable-linger <user>` and `sudo loginctl terminate-user <user>` |
+| 144 | `install.sh` gives up after one refused login. Seen twice on a droplet address under heavy logins by bots: "none of the chosen SSH keys can log in" | Run it again |
+| 145 | The break-it test of the lockdown did not cover: a machine at home, a full disk with the tailnet still up, a rule for an interface in `before.rules` for IPv4, a cancel at every single step, the page saying "open" while SSH is closed. A `Match` block that allows passwords and root makes the check fail with only "One or more items failed"; public SSH stays closed | None |
