@@ -4,10 +4,13 @@ import { openDatabase } from '../server/database/connection';
 import { countPendingMigrations } from '../server/database/migrate';
 import { claimJob, failInterruptedJobs } from '../server/jobs/claimJob';
 import { describeError, writeLog } from '../server/log';
+import { addMissingSchedules, failInterruptedRuns } from '../server/schedules/schedules';
 import { databaseFileIn, parseWorkerSettings } from '../server/settings';
+import { isUpdating, settleUpdate } from '../server/updates/updates';
 import { jobHandlers } from './jobHandlers';
 import { fetchMissingLocationDatabase } from './locationDatabase';
 import { runJob } from './runJob';
+import { runDueTasks } from './scheduledTasks';
 
 const pollMilliseconds = 1000;
 
@@ -41,13 +44,24 @@ async function work() {
       return;
     }
     const interrupted = failInterruptedJobs(database);
+    failInterruptedRuns(database);
+    addMissingSchedules(database);
     writeLog('info', 'The worker is ready', { interruptedJobs: interrupted, jobTypes: Object.keys(jobHandlers) });
 
     // Beside the jobs, because it can take minutes. It ends by itself when the worker stops.
     void fetchMissingLocationDatabase(settings, stopping.signal);
 
     while (!isStopping()) {
-      const job = claimJob(database, Object.keys(jobHandlers));
+      settleUpdate(database, settings.FLEET_HOST_DIRECTORY);
+      if (isUpdating(database, settings.FLEET_HOST_DIRECTORY)) {
+        await pause();
+        continue;
+      }
+      await runDueTasks(database, settings);
+      // Asked again, because a scheduled task can take long.
+      const job = isUpdating(database, settings.FLEET_HOST_DIRECTORY)
+        ? undefined
+        : claimJob(database, Object.keys(jobHandlers));
       if (job) {
         await runJob(database, job, jobHandlers, stopping.signal);
       } else {

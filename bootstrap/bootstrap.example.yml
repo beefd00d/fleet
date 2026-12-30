@@ -68,7 +68,17 @@ fleet_dokploy_public_key: ""
 
 # Tailscale login that may use Fleet. Empty allows the account that signs the machine in.
 fleet_owner_login: ""
-# Release to install, such as 1.2.3.
+# GitHub repository that Fleet's releases come from. install.sh sets it to the one it was cloned from.
+fleet_repository: "example/fleet"
+# Release to install, such as 1.2.3. Empty installs the one that belongs to this version of bootstrap/. An installed
+# newer one always stays.
 fleet_version: ""
 # Build Fleet on the machine instead of downloading a release. install.sh --build sets this for one run.
 fleet_build: false
+
+# Only for testing releases that are not on GitHub. With a public key, only that key counts, and the check that
+# GitHub's workflow built the release is off.
+fleet_releases_address: ""
+fleet_release_list_address: ""
+fleet_image_name: ""
+fleet_release_public_key: ""

@@ -1,7 +1,11 @@
 import { build } from 'esbuild';
 
 // The code that starts each process. Vite builds the pages: this builds what runs around them, and the worker.
-const processes = { 'web/main': 'src/web/main.ts', 'worker/main': 'src/worker/main.ts' };
+const processes = {
+  'web/main': 'src/web/main.ts',
+  'web/database': 'src/web/database.ts',
+  'worker/main': 'src/worker/main.ts',
+};
 
 await build({
   entryPoints: processes,

@@ -2,11 +2,12 @@
 
 | | |
 |---|---|
-| Version | 0.5.0 |
+| Version | 0.6.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 20:02 CST |
+| Last modified | 2026-12-29 20:42 CST |
 
-Clients are in `src/server/integrations/`. Only DB-IP has one. For Tailscale and Dokploy this file records what was
+Clients are in `src/server/integrations/`. Only DB-IP has one. For Tailscale, Dokploy, and what the updater
+needs from GitHub, this file records what was
 proven on disposable Ubuntu 24.04 machines on 2026-12-29, by hand and then with the roles, for whoever writes the clients.
 
 ## DB-IP City Lite
@@ -39,6 +40,22 @@ Surprises in the data:
   names in the file.
 - Public resolvers show how wrong it can be: the IPv4 address of one is in California and its IPv6 address in Montreal.
 - Private and example addresses have no entry. The country `ZZ` means none.
+
+## GitHub releases and signatures
+
+No login. Tested: cosign 3.1.7, REST API version 2022-11-28.
+
+| Purpose | Call |
+|---|---|
+| List releases, once a day and on demand | `GET https://api.github.com/repos/<repository>/releases?per_page=30` |
+| Description of a release and its signature | `https://github.com/<repository>/releases/download/vX.Y.Z/fleet-release.json` and `.sigstore.json` |
+| Check the description | `cosign verify-blob --bundle <file> --certificate-identity <workflow at tag> --certificate-oidc-issuer https://token.actions.githubusercontent.com` |
+| Check an image | `cosign verify` with the same signer and `ghcr.io/<repository>@sha256:...` |
+
+- Without a login GitHub allows 60 calls per hour and address.
+- cosign fetches Sigstore's trusted keys on first use and keeps them in `/var/lib/fleet/updater/sigstore`.
+- The package on GitHub's registry must be public, or the machine cannot pull it.
+- The signature of an image is stored in the registry next to it.
 
 ## Tailscale
 

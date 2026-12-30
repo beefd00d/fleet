@@ -1,0 +1,20 @@
+# Also runs at boot, to undo a change of the version that a power failure cut off.
+[Unit]
+Description=Install the version that Fleet asks for
+Wants=docker.service network-online.target
+After=docker.service network-online.target
+# Every request is removed before it is looked at, so many in a row cannot keep the next one from being seen.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/fleet handle-request
+# Asked to stop, it undoes a change first. Only the program itself is asked, not what it runs.
+KillMode=mixed
+TimeoutStopSec=15min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

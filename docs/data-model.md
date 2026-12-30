@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.4.2 |
+| Version | 0.6.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 20:17 CST |
+| Last modified | 2026-12-29 20:42 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -44,7 +44,15 @@ here only when the schema does not show something:
 | `reserved_label` | Names and identifiers in use elsewhere, never given to a new machine | |
 | `fleet_key` | Fleet's public SSH keys | |
 | `provider_key` | Which key was uploaded to which provider | `provider`, `fleet_key` |
-| `setting` | The owner's choices, by key. So far only `setup_skipped_items`: the skipped parts of the first-run setup | |
+| `setting` | The owner's choices in Settings, and what Fleet remembers about itself, by key. See below | |
+
+Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
+
+| Key | Holds |
+|---|---|
+| `fleet_releases` | Known releases, when they were asked for, and why that failed |
+| `fleet_update` | The last version that was asked for. While `isRunning` is true, no job and no scheduled task starts |
+| `setup_skipped_items` | The skipped parts of the first-run setup |
 
 ### Machines (`machines.ts`)
 
@@ -91,7 +99,7 @@ here only when the schema does not show something:
 |---|---|---|
 | `job`, `job_step` | Work for the worker, and its progress | `machine`, or null |
 | `event` | What happened, only ever added to. `message` is text for the owner, with old and new values cut short | `machine`, null once deleted |
-| `schedule`, `schedule_run` | When tasks run, and the last runs | `machine`. Null in `schedule` is the default for all |
+| `schedule`, `schedule_run` | When tasks run, and the last runs. The worker adds `fleet_backup` and `fleet_release_check` when they are missing. After that the row counts, not the code | `machine`. Null in `schedule` is the default for all |
 
 ## Rules the database enforces across rows
 
@@ -175,7 +183,7 @@ The database does not check these.
 - Do not change the code of a role in use. Identifiers would keep the old one.
 - Store IPv6 addresses in one spelling (RFC 5952), or the same address can be there twice.
 - Do not list the main role in `machine_role`.
-- Old rows are not removed yet: `monitor_result` (7 days), `monitor_result_hour` (1 year), `schedule_run` (90 days).
+- Old rows are not removed yet: `monitor_result` (7 days), `monitor_result_hour` (1 year). `schedule_run` keeps 90 days.
 
 ## Jobs
 

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.5.0 |
+| Version | 0.6.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 20:02 CST |
+| Last modified | 2026-12-29 20:42 CST |
 
 ## What Fleet is
 
@@ -17,8 +17,9 @@ to build. This file and `docs/` describe only what exists now.
 - `bootstrap/`: Ansible roles and the installer. Under construction in Phase 0. See `PROGRESS.md`.
 - The web app: database with every table, sign-in, a first-run setup, a dashboard, and machines that can be added and edited.
   Names, identifiers and suggested locations follow section 5 of the spec. A machine cannot be retired or deleted yet, and
-  the worker knows no jobs.
-- `docker/`: images for `web` and `worker`. Nothing publishes or installs them.
+  the worker knows no jobs. Fleet updates itself with a button and makes backups.
+- `docker/`: images for `web` and `worker`. `.github/workflows/` tests, builds, signs and publishes them, and the
+  `fleet_app` role installs them.
 
 ## Run, test, release
 
@@ -28,7 +29,8 @@ to build. This file and `docs/` describe only what exists now.
 - How to add a page, server function, editable field, table, job or setting: "How to add" in `docs/architecture.md`.
 - How to add a setting for the roles or the installer: "Adding a shared setting" in `docs/bootstrap.md`.
 - Bootstrap roles: see `docs/bootstrap.md` and `docs/testing.md`.
-- There is no release process yet.
+- Release: write `releases/X.Y.Z.md`, set the version in `package.json` and `bootstrap/VERSION`, then the lead or owner
+  pushes the tag `vX.Y.Z`. See "Making a release" in `docs/operations.md`.
 
 ## Rules that must never be broken
 

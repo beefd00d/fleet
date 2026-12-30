@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.5.1 |
+| Version | 0.6.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 20:11 CST |
+| Last modified | 2026-12-29 20:42 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -13,7 +13,9 @@
 | Process | Does | Start |
 |---|---|---|
 | `web` | Backs up and migrates the database, fills a new one, then serves pages, server functions and `/healthz` | `src/web/main.ts` |
-| `worker` | Takes jobs from the `job` table, one at a time. Knows no job types yet. Downloads the location database when it is missing | `src/worker/main.ts` |
+| `worker` | Runs the scheduled tasks, and takes jobs from the `job` table, one at a time. Knows no job types yet. Downloads the location database when it is missing | `src/worker/main.ts` |
+
+`src/web/database.ts` is a command in the `web` image. The updater on the machine runs it to back up and restore.
 
 They share the SQLite file in `FLEET_DATA_DIRECTORY` and talk only through it. The worker waits until `web` has
 applied every migration that the worker's own version knows.
@@ -23,10 +25,26 @@ applied every migration that the worker's own version knows.
 ```
 browser -> Tailscale Serve -> web -> middleware: signed in? same site? -> loader or server function -> SQLite
 worker  -> claims a queued job in SQLite -> runs its handler -> writes the result back
+worker  -> a schedule is due -> runs the task in scheduledTasks.ts -> writes a schedule_run
 ```
 
 A page's loader puts its data into TanStack Query on the server. The browser receives finished HTML plus that data, and
 continues from it without asking again.
+
+## Updating Fleet
+
+```
+Settings > Updates -> startUpdate: no job running? -> setting fleet_update -> file request/version
+fleet-updater on the machine -> checks, replaces both containers -> status/update.json
+worker (old or new) -> settleUpdate: is there a result? -> clears fleet_update, writes an event
+```
+
+- While `fleet_update` says that an update is running, `claimJob` returns nothing and no scheduled task starts. The same
+  while the updater's report has no result, for changes started on the machine itself.
+- The page asks `/update-progress` every second, also while Fleet is away. This is a route and not a server function,
+  because it is asked by the old page and answered by the new version. **Keep its address and the names of its fields.**
+- The updater is outside the app: `bootstrap/roles/fleet_app/files/fleet`. The two share only files, whose format is in
+  `src/shared/updates.ts`. The app must also read what an older updater writes.
 
 ## Where things live
 
@@ -164,7 +182,11 @@ and commit all of `drizzle/`. What belongs in `docs/data-model.md` is said there
 
 **A job type.** Add a handler to `src/worker/jobHandlers.ts`. A type without a handler stays queued.
 
-**A setting from the environment.** Add it to `src/server/settings.ts` and `.env.example`. Its name is then also searched
+**A scheduled task.** Add its first schedule to `src/server/schedules/schedules.ts` and the task to
+`src/worker/scheduledTasks.ts`. It runs in the same loop as jobs, so it must be short. It must be safe to run twice.
+
+**A setting from the environment.** Add it to `src/server/settings.ts`, `.env.example` and, for the machine,
+`bootstrap/roles/fleet_app/files/compose.yaml`. Give it a default there: see "Making a release" in `docs/operations.md`. Its name is then also searched
 for in the browser files.
 
 ## Things that surprise

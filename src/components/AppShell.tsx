@@ -1,4 +1,4 @@
-import { CheckSquareOutlined, DashboardOutlined, PlusCircleOutlined } from '@ant-design/icons';
+import { CheckSquareOutlined, DashboardOutlined, PlusCircleOutlined, SettingOutlined } from '@ant-design/icons';
 import { ProLayout } from '@ant-design/pro-components';
 import { Link, useRouterState } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
@@ -8,7 +8,16 @@ const navigation = [
   { path: '/', name: 'Dashboard', icon: <DashboardOutlined /> },
   { path: '/machines/new', name: 'Add a machine', icon: <PlusCircleOutlined /> },
   { path: '/setup', name: 'First-run setup', icon: <CheckSquareOutlined /> },
-] as const;
+  {
+    path: '/settings',
+    name: 'Settings',
+    icon: <SettingOutlined />,
+    routes: [
+      { path: '/settings/updates', name: 'Updates' },
+      { path: '/settings/backups', name: 'Backups' },
+    ],
+  },
+];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });

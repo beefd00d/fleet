@@ -9,6 +9,7 @@ export type EventType =
   | 'address_added'
   | 'address_changed'
   | 'address_removed'
+  | 'fleet_update'
   | 'machine_added'
   | 'machine_changed'
   | 'order_cancelled'

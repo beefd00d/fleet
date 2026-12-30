@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.8.1 |
+| Version | 0.9.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:59 CST |
+| Last modified | 2026-12-29 20:00 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -29,15 +29,19 @@ test ran over HTTP only. In Tailscale's source both use the same code to add the
 
 ### What can still forge the headers
 
-Serve protects only requests that go through it. Sent straight to the app:
+Serve protects only requests that go through it. Tested with the real app on a central machine behind Tailscale Serve,
+each time with the owner's own login in the header:
 
-| From, on the same machine | Result |
+| From | Result |
 |---|---|
-| Any local process to `127.0.0.1:PORT` | **Forged login accepted** |
-| A container with `--network host` | **Forged login accepted** |
-| A container on the app's own Docker network | **Forged login accepted** |
-| Any local user to the container's own address and port | **Forged login accepted** |
-| A container on another Docker network, to the app's address or the host's | Blocked |
+| The owner's device through Serve, with somebody else's login forged once or twice | 200 as the owner. Serve replaces it |
+| The central machine itself through Serve. It has a tag | 401 |
+| A tagged server through Serve | No connection, because the Tailscale policy does not let it |
+| A container on another network, also `dokploy-network`: to the app's address or name, every gateway, the public and tailnet addresses, Serve, or with `NET_ADMIN` and a route of its own | No connection |
+| A container on `fleet-private`, or inside the network of Fleet's own container | 401 |
+| The internet, on the public IPv4 and IPv6 addresses | No connection |
+| Any local user of the machine, to `127.0.0.1:8700` or the container's address | **200. Forged login accepted** |
+| A container with `--network host` | **200. Forged login accepted** |
 
 ### What the design must do
 
@@ -81,6 +85,32 @@ gateway. The list above still applies to them.
 - **A failed server function sends the browser only a general message.** The reason is in the log.
 - The log has the reason, address and path of a refused request, never the login.
 - The database and its copies can be read only by the user that Fleet runs as.
+
+## The update button
+
+Fleet will have root on every machine, so a bad update would reach all of them. The rule: **someone who took over the app
+can at most install a real, newer release, or go back to the one from before.**
+
+- The app has no Docker socket, no SSH access to its own machine and no root. It can write one file for the machine, in a
+  folder that holds nothing else.
+- **The updater reads at most 33 bytes of it and accepts only `X.Y.Z`.** It removes the file before it does anything. It
+  does not follow a link, wait for a pipe or repeat in its log what it found. The app owns that folder, so everything in it
+  is treated as hostile.
+- **What a release says is signed.** `fleet-release.json` has the version, both images by digest and the whole
+  `compose.yaml`. The certificate must name this repository, `release.yml` and the tag of exactly this version, so a real
+  signature of one release does not fit another, and a signature from another workflow or branch fits none.
+- Each image is signed too, and is pulled by its digest. A tag is never used.
+- **Never older.** Otherwise a release with a known hole could be put back. Going back is limited to the one version from
+  before, for 7 days, and its files are on the machine already.
+- **Backups are made and restored inside a container,** as the app's own user. The app owns that folder too, and root
+  would follow a link that it put there.
+- `status` and what `fleet-audit` found are read-only in the containers.
+- The updater itself is changed only by `install.sh`, from a workstation.
+
+What this does not cover: someone who can push a version tag to the repository can publish a release. Protect `master` and
+the tags `v*`. The signing certificate and the log it is in are public, which shows the repository's name.
+
+With `--build` there is no signature. Root made the images on the same machine.
 
 ## Who can reach what
 
