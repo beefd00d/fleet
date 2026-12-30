@@ -475,7 +475,7 @@ def switch(state, release, report, reason, restored_backup=None, until_healthy=F
 
 
 def undo(state, report, reason):
-    switching = state["switching"]
+    switching, version = state["switching"], state["current"]["version"]
     report.phase("undoing")
     try:
         compose("stop", check=False)
@@ -485,17 +485,17 @@ def undo(state, report, reason):
         start_containers()
         watch(WATCH_SECONDS, until_healthy=True)
     except Exception as error:
-        report.finish("failed", f"{reason} Putting back Fleet {switching['from']} failed too: {error}")
+        report.finish("failed", f"{reason} Putting back Fleet {version} failed too: {error}")
         raise
     state["switching"] = None
     write_state(state)
-    report.finish("undone", f"{reason} Fleet {switching['from']} runs again, with its data from before.")
+    report.finish("undone", f"{reason} Fleet {version} runs again, with its data from before.")
 
 
 def finish_interrupted_switch(state):
     """After a power failure or a stopped updater, nobody knows whether the new version works."""
     if state["switching"]:
-        report = Report("update", state["switching"]["to"], state["switching"]["from"])
+        report = Report("update", state["switching"]["to"], state["current"]["version"])
         undo(state, report, "The change was cut off before it was checked.")
 
 
