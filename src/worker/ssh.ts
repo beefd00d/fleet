@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { readAccess, recordRefusedLogin, setAccessStatus, type Access } from '../server/ssh/access';
+import { markUnreachable, readAccess, recordRefusedLogin, setAccessStatus, type Access } from '../server/ssh/access';
 import { jobParametersSchema } from '../server/jobs/jobParameters';
 import { fingerprintOf } from '../server/ssh/fingerprint';
 import { openFleetKeys } from '../server/ssh/fleetKeys';
@@ -22,7 +22,7 @@ const sshpassWrongPassword = 5;
 const expiredPassword = /password change required|password has expired/i;
 
 /** Waits until something accepts connections, without trying to log in. A new server may still be starting. */
-export async function waitForPort({ log, signal }: JobContext, { host, port }: Pick<Access, 'host' | 'port'>) {
+export async function waitForPort({ database, log, signal }: JobContext, { id, host, port }: Access) {
   const until = Date.now() + longestPortWaitMilliseconds;
   let problem = await tryPort(host, port, signal);
   while (problem) {
@@ -31,6 +31,7 @@ export async function waitForPort({ log, signal }: JobContext, { host, port }: P
         problem === 'refused the connection'
           ? 'Its SSH server is not running, or uses another port'
           : 'Check the address, that the machine is on, and that no firewall of the provider blocks the port';
+      markUnreachable(database, id);
       throw new StepFailure(`Port ${port} of ${host} ${problem}. ${advice}`);
     }
     log(`Port ${port} of ${host} ${problem}. Fleet tries again in 30 seconds, for up to 10 minutes`);
@@ -227,6 +228,6 @@ export function explainLoginFailure(
       `${host} refused Fleet's key for ${username}. Check the user name, and that Fleet's public key is on the machine`,
     );
   }
-  save('unreachable');
+  markUnreachable(database, access.id);
   return new StepFailure(`Fleet could not connect to port ${port} of ${host}: ${problems.split('\n').at(-1) ?? ''}`);
 }

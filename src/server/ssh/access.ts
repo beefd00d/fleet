@@ -30,7 +30,8 @@ export function findSetupProblem(database: Reader, machineId: string, settings: 
   if (target.isCentral) return 'Fleet runs on this machine. The installer sets it up';
   if (!kindsToSetUp.includes(target.kind)) return 'Fleet cannot set up this kind of machine';
   const isActive = target.lifecycle === 'active';
-  if (isActive && canLogInAlone(database, machineId, settings.FLEET_ADMIN_USER)) {
+  // One that no login works on any more, such as after a new installation, starts from the beginning.
+  if (isActive && listAccess(database, machineId).some(({ status }) => status === 'working')) {
     return 'This machine is set up already. Run its last setup again from Jobs';
   }
   if (!isActive && !lifecyclesToSetUp.includes(target.lifecycle)) return 'This machine is not ready to be set up';
@@ -118,6 +119,14 @@ export function saveAccess(
 
 export const setAccessStatus = (database: Pick<Database, 'update'>, accessId: string, status: SshAccessStatus) =>
   database.update(sshAccess).set({ status }).where(eq(sshAccess.id, accessId)).run();
+
+/** Only for a way that worked before. What was never proven stays untested, so that no other login is tried in its place. */
+export const markUnreachable = (database: Pick<Database, 'update'>, accessId: string) =>
+  database
+    .update(sshAccess)
+    .set({ status: 'unreachable' })
+    .where(and(eq(sshAccess.id, accessId), eq(sshAccess.status, 'working')))
+    .run();
 
 /** For a setup that starts from the beginning: what worked before may belong to a system that is gone. */
 export const forgetOtherAccess = (database: Pick<Database, 'delete'>, { id, machineId }: Access) =>

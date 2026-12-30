@@ -60,6 +60,7 @@ export function runCommand(command: string, parameters: string[], options: Comma
       signal.removeEventListener('abort', stop);
     };
 
+    const secretInput = child.stdio[secretDescriptor] as Writable;
     const output: string[] = [];
     const problems: string[] = [];
     createInterface({ input: child.stdout }).on('line', (line) => {
@@ -72,7 +73,7 @@ export function runCommand(command: string, parameters: string[], options: Comma
     // What it started can live on and hold these open.
     child.once('exit', () => {
       closeTimer = setTimeout(
-        () => [child.stdout, child.stderr].forEach((stream) => stream.destroy()),
+        () => [child.stdout, child.stderr, secretInput].forEach((stream) => stream.destroy()),
         closeAfterMilliseconds,
       );
     });
@@ -81,13 +82,13 @@ export function runCommand(command: string, parameters: string[], options: Comma
       reject(error);
     });
     child.once('close', (code) => {
+      if (signal.aborted || hasTimedOut) killGroup(child.pid, 'SIGKILL');
       finish();
       if (signal.aborted) reject(signal.reason as Error);
       else resolve({ code, output: output.join('\n'), problems: problems.join('\n'), hasTimedOut });
     });
 
     // A program that ends without reading closes its side, which is no failure of ours.
-    const secretInput = child.stdio[secretDescriptor] as Writable;
     [child.stdin, secretInput].forEach((stream) => stream.on('error', () => undefined));
     child.stdin.end(input);
     secretInput.end(secret);

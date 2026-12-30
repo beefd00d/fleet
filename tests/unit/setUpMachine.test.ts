@@ -30,6 +30,7 @@ if [ "$given" != "${password}" ]; then echo "Permission denied, please try again
 shift 2; exec "$@"`,
   ssh: `for command; do :; done
 echo "$*" >> "$here/ssh.log"
+if [ -e "$here/slow-$command" ]; then sleep 30; fi
 for argument; do if [ -e "$here/closed-$argument" ]; then echo 'Permission denied (publickey).' >&2; exit 255; fi; done
 case "$command" in
   *authorized_keys*) cat > "$here/added-key" ;;
@@ -104,10 +105,10 @@ beforeEach(async () => {
   connection = { addressId, port: (server.address() as AddressInfo).port, username: 'root' };
 });
 
-const runNext = () => {
+const runNext = (stopping = new AbortController().signal) => {
   const job = claimJob(database, Object.keys(jobDefinitions));
   if (!job) throw new Error('There is no job');
-  return runJob(job, { database, settings, definitions: jobDefinitions, stopping: new AbortController().signal });
+  return runJob(job, { database, settings, definitions: jobDefinitions, stopping });
 };
 const options = () => ({ actor, settings });
 
@@ -247,6 +248,30 @@ describe('setting up a machine', () => {
     expect(runJobAgain(database, { jobId: id, login: null, tryAnyway: false }, options())).toMatchObject({ ok: true });
     await runNext();
     expect(read(id)?.state).toBe('succeeded');
+  });
+
+  it('can go on after the worker stopped while it proved the login of the admin user', async () => {
+    const started = await start(passwordLogin);
+    if (!started.ok) throw new Error(started.problem);
+    writeFileSync(join(fakes, 'slow-sudo -n true'), '');
+    const stopping = new AbortController();
+    const running = runNext(stopping.signal);
+    await vi.waitFor(() => expect(readFileSync(join(fakes, 'ssh.log'), 'utf8')).toContain('sudo -n true'), 5000);
+    stopping.abort();
+    await running;
+    expect(read(started.jobId)).toMatchObject({ state: 'interrupted', needsLogin: false });
+    rmSync(join(fakes, 'slow-sudo -n true'));
+    runJobAgain(database, { jobId: started.jobId, login: null, tryAnyway: false }, options());
+    await runNext();
+    expect(read(started.jobId)?.state).toBe('succeeded');
+  });
+
+  it('starts an active machine from the beginning only when no login works any more', async () => {
+    await setUp(passwordLogin);
+    const problem = () => readMachineAccess(database, machineId, settings)?.problem;
+    expect(problem()).toContain('set up already');
+    database.update(sshAccess).set({ status: 'unreachable' }).run();
+    expect(problem()).toBeNull();
   });
 
   it('never logs in with a fingerprint that was read after the owner confirmed another one', async () => {

@@ -209,7 +209,8 @@ show the job that way.
 ## Logging in
 
 - `ssh_access` has one row for each address, port and user of a machine. `host_key` is the host key that was
-  read last. A job uses it only while it has the fingerprint in its `parameters`. Only rows with `fleet_key` that are `working`
+  read last. A job uses it only while it has the fingerprint in its `parameters`. `unreachable` means that the way worked before, or
+  that the roles have just opened it. Only rows with `fleet_key` that are `working`
   or `unreachable` are used again. A new setup removes the other rows, because the
   machine may have been installed again.
 - `fleet_key` has the public parts, one per type without `retired_at`. The worker compares them with the files at each start,

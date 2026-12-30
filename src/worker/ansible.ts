@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
-import { recordRefusedLogin, setAccessStatus, type Access } from '../server/ssh/access';
+import { markUnreachable, recordRefusedLogin, setAccessStatus, type Access } from '../server/ssh/access';
 import type { JsonValue } from '../shared';
 import { StepFailure, type JobContext } from './jobContext';
 import { runCommand } from './runCommand';
@@ -87,8 +87,10 @@ export async function runPlaybook(context: JobContext, run: PlaybookRun) {
   }
   if (report.isUnreachable) {
     const isRefused = /Permission denied/i.test(report.failure ?? '');
-    setAccessStatus(context.database, run.access.id, isRefused ? 'refused' : 'unreachable');
-    if (isRefused) recordRefusedLogin(context.database, run.access);
+    if (isRefused) {
+      setAccessStatus(context.database, run.access.id, 'refused');
+      recordRefusedLogin(context.database, run.access);
+    } else markUnreachable(context.database, run.access.id);
     throw new StepFailure(`Ansible lost the connection to ${run.access.host}: ${report.failure ?? ''}`);
   }
   throw new StepFailure(report.failure ?? `Ansible ended with code ${String(code)}. The output has the reason`);

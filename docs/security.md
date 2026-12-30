@@ -123,7 +123,7 @@ With `--build` there is no signature. Root made the images on the same machine.
 | Internet, roles `app` and `prx` | 80/tcp, 443/tcp and 443/udp (HTTP/3) | Only these machines serve public sites |
 | Home network, with `fleet_hosting: home` | 22 and `fleet_ssh_port` | A way back in without the tailnet |
 | Containers | The internet and each other as Docker allows | |
-| Fleet's `worker` | Other machines: the port of the first login, and `fleet_ssh_port` over the tailnet. The Tailscale API | It sets them up. Port 22 on the tailnet stays closed to it like to any container |
+| Fleet's `worker` | Other machines: the port of the first login, and `fleet_ssh_port`, over the public address until the machine is on the tailnet. The Tailscale API | It sets them up. Port 22 on the tailnet stays closed to it like to any container |
 
 Rules match the **interface** a packet arrives on, never a private or `100.x` source address. Some providers put a
 second, private IPv4 address on the public interface, and other customers may share that network.

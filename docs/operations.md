@@ -174,6 +174,8 @@ write new settings.
 - **A machine that asks for a new password at the first login** cannot be set up with that password. Log in once yourself,
   choose another, and enter that one.
 - **The console password** of your user is on the new machine until its next restart: `sudo cat /run/fleet/console-password`.
+- **When Fleet's logins are all refused,** or an active machine was installed again, press **Set up** on its page and start from
+  the beginning. After a setup that got past "Create your user", log in as your admin user on port 5822 with Fleet's key.
 - **After a failure** use **Run again** on the page of the job. It goes on where it stopped.
 
 **If `FLEET_SECRET_KEY` is lost,** such as after moving only `/var/lib/fleet/app/data` to a new machine, Fleet cannot open its

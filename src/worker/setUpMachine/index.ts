@@ -1,7 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { machine } from '../../server/database/schema';
 import { recordEvent } from '../../server/events/events';
-import { fleetSshPort, rootUser, setAccessStatus } from '../../server/ssh/access';
+import { findAccess, fleetSshPort, rootUser, saveAccess, setAccessStatus } from '../../server/ssh/access';
 import type { JobStepKey } from '../../shared';
 import { runPlaybook } from '../ansible';
 import { skipped, succeeded, type JobContext, type Step } from '../jobContext';
@@ -40,9 +40,18 @@ const steps: Record<JobStepKey<'set_up_machine'>, Step> = {
   base: runsRoles('base'),
   users: async (context) => {
     const wayIn = await runRoles(context, 'user', 'sshd');
-    // The roles have turned off root and passwords, so the next step needs the other login.
-    if (wayIn.access.username === rootUser) setAccessStatus(context.database, wayIn.access.id, 'refused');
-    await proveAdminLogin(context, wayIn, { host: wayIn.access.host, port: fleetSshPort });
+    const { id, machineId, host, username, hostKey } = wayIn.access;
+    const adminUser = context.settings.FLEET_ADMIN_USER ?? '';
+    const adminWay = { machineId, host, port: fleetSshPort, username: adminUser };
+    // The roles have turned off root and passwords, and have tested the other login on the machine itself. Remembered
+    // before the proof from outside, because nothing else is left when that one is cut off.
+    context.database.transaction((transaction) => {
+      if (username === rootUser) setAccessStatus(transaction, id, 'refused');
+      if (findAccess(transaction, adminWay)?.status !== 'working') {
+        saveAccess(transaction, adminWay, { method: 'fleet_key', status: 'unreachable', hostKey });
+      }
+    });
+    await proveAdminLogin(context, wayIn, adminWay);
     return succeeded;
   },
   tailscale: joinTailnet,

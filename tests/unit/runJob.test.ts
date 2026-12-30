@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
@@ -198,6 +200,23 @@ describe('runCommand', () => {
     setTimeout(() => stopping.abort(), 100);
     await expect(running).rejects.toThrow();
   });
+
+  it('kills what ignores the request to end', async () => {
+    const stopping = new AbortController();
+    const file = join(createTemporaryDirectory(), 'process');
+    const stubborn = `sh -c 'trap "" TERM; echo $$ > ${file}; while :; do sleep 1; done' & wait`;
+    const running = runCommand('sh', ['-c', stubborn], { ...options, signal: stopping.signal });
+    await vi.waitFor(() => expect(existsSync(file) && readFileSync(file, 'utf8')).toMatch(/\d/), 5000);
+    stopping.abort();
+    await expect(running).rejects.toThrow();
+    await vi.waitFor(() => expect(() => process.kill(Number(readFileSync(file, 'utf8')), 0)).toThrow(), 5000);
+  });
+
+  it('does not wait for something that lives on with its files open', async () => {
+    const start = Date.now();
+    await runCommand('sh', ['-c', 'sleep 20 & exit 0'], options);
+    expect(Date.now() - start).toBeLessThan(10_000);
+  }, 15_000);
 
   it('rejects when the program does not exist', async () => {
     await expect(runCommand('there-is-no-such-program', [], options)).rejects.toThrow(/ENOENT/);
