@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.13.1 |
+| Version | 0.13.2 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:05 CST |
+| Last modified | 2026-12-30 03:12 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -292,6 +292,9 @@ It asks nothing, takes about 2 minutes and restarts the machine once. For a mach
 |---|---|
 | Tailscale SSH | `ssh alex@atlas` |
 | Normal SSH server, with your key | `ssh -p 5822 alex@atlas` |
+
+5822 here and below is the default of `fleet_ssh_port`. The Serve ports above can be changed too: see "Another SSH port" and
+"Publishing on the tailnet" in `docs/bootstrap.md`.
 
 ## Locked out
 
