@@ -483,7 +483,7 @@ The code for this is in `src/components/connection/`. Three things failed before
 
 ### The first picture is the last one
 
-On a computer a page must not move or change color while its scripts start: what the server sends has to look like the
+A page must not move or change color while its scripts start: what the server sends has to look like the
 page after that. `tests/end-to-end/reload.spec.ts` checks it, also with scripts off. The styles of Ant Design are not
 the difficulty: `renderPage.tsx` sends all of them. The trouble is what components find out in the browser after the first
 picture. This keeps both the same:
@@ -495,13 +495,17 @@ picture. This keeps both the same:
 | A sticky table is two tables, and the header gets the widths of the rows after they are measured | Every column in `MachineTable.tsx` has a `width`, and `scroll.x` is their sum. **A column without one makes the header jump** |
 | The padding around a `PageContainer`, the color of an open group in the menu, and the line under an open tab | Rules in `styles.css`, under "The next rules give the page" |
 | The light edge of a table with hidden columns | Switched off in `styles.css`. In dark colors it was a white glow that appeared on each reload |
+| ProLayout shows a menu button on a phone, and no title. The server sends the title for a computer | A button and a title of our own in `headerContentRender` of `AppShell.tsx`, which CSS shows on a phone. The ones of ProLayout are hidden there |
+| The shadow at the end of a row of tabs that does not fit on a phone | Switched off in `styles.css` |
 | The height of a text area with `autoSize` | Also give it `rows`, with the number of lines that its text has |
 
 - Ant Design adds its four elements with variables a second time when the scripts start, because the server and the browser
   number them differently. Their text is the same, so nothing changes. An element that is **removed** is a sign of a
   difference.
-- On a phone the server cannot be right about everything: the menu button and the tabs that do not
-  fit still change once.
+- **One change is left on a phone:** when the open tab does not fit, a script scrolls the row of tabs to it. The server cannot know how
+  wide the tabs are.
+- **Leave the menu uncontrolled** (`defaultCollapsed`, and `onCollapse` as ProLayout passes it on). With `collapsed` from a state of our own the
+  menu opens for a moment at each load on a phone. It then keeps the focus, and the browser draws a line around the whole page, white in dark colors.
 
 ## How to add
 

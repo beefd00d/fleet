@@ -166,6 +166,23 @@ test('has no table settings above the cards of a phone', async ({ page }, { proj
   await expect(settings).toBeVisible({ visible: !isPhone(project.name) });
 });
 
+test('closes the menu of a phone when a page is chosen', async ({ page }, { project }) => {
+  test.skip(!isPhone(project.name), 'On a computer the menu stays beside the page');
+  await openPage(page, '/');
+  const menu = page.locator('.ant-drawer').getByRole('menu').first();
+  await page.getByRole('button', { name: 'Open the menu' }).tap();
+  await menu.getByRole('menuitem', { name: 'Add a machine' }).tap();
+  await expect(page.getByText('Do you have the machine already?')).toBeVisible();
+  await expect(menu).toBeHidden();
+
+  // A group opens in the menu and does not close it.
+  await page.getByRole('button', { name: 'Open the menu' }).tap();
+  await menu.getByRole('menuitem', { name: 'Settings' }).tap();
+  await menu.getByRole('menuitem', { name: 'Backups' }).tap();
+  await expect(page.getByRole('button', { name: 'Back up now' })).toBeVisible();
+  await expect(menu).toBeHidden();
+});
+
 test('gives Tailwind the last word over Ant Design', async ({ page }) => {
   await openPage(page, '/');
   const layers = await page.evaluate(() => {
