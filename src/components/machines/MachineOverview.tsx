@@ -10,7 +10,6 @@ import {
   addressFamilyLabels,
   detailLabel,
   formatPrice,
-  kindsWithParent,
   machineKindLabels,
   proxmoxPanelPort,
   trafficCountingLabels,
@@ -20,7 +19,7 @@ import {
 import { Markdown } from '../common/Markdown';
 import { PublicSsh } from '../ssh/PublicSsh';
 import { EditableDetail } from './EditableDetail';
-import { Guests, ProxmoxStorage } from './ProxmoxNode';
+import { ProxmoxStorage } from './ProxmoxStorage';
 import { diskText, memoryText, threadsText, unknownText } from './machineText';
 
 const monthsPerYear = 12;
@@ -100,9 +99,7 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
                 )),
           ),
           { label: 'Location', children: machine.city ? `${machine.city}, ${machine.country ?? ''}` : unknownText },
-          kindsWithParent.includes(details.kind)
-            ? { label: detailLabel('kind'), children: machineKindLabels[details.kind] }
-            : editable(machine, 'kind', machineKindLabels[details.kind]),
+          editable(machine, 'kind', machineKindLabels[details.kind]),
           editable(machine, 'providerName', details.providerName ?? unknownText),
           editable(
             machine,
@@ -131,18 +128,6 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
             label: `Public ${addressFamilyLabels[family]}`,
             children: <CopyableAddress address={address} />,
           })),
-          ...(machine.parentId && machine.parentName
-            ? [
-                {
-                  label: 'Runs on',
-                  children: (
-                    <Link to="/machines/$machineId" params={{ machineId: machine.parentId }}>
-                      {machine.parentName}
-                    </Link>
-                  ),
-                },
-              ]
-            : []),
         ]}
       />
       {machine.proxmox && machine.tailnetName && (
@@ -194,7 +179,6 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
         </EditableDetail>
       </section>
       {machine.proxmox && <ProxmoxStorage proxmox={machine.proxmox} />}
-      {machine.children.length > 0 && <Guests machine={machine} />}
     </>
   );
 }

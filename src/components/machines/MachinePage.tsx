@@ -9,6 +9,7 @@ import { JobList } from '../jobs/JobList';
 import { AddressList } from './AddressList';
 import { AssignMachine } from './AssignMachine';
 import { DiskList } from './DiskList';
+import { GuestList } from './GuestList';
 import { MachineCosts, MachineOverview } from './MachineOverview';
 import { isMachineTab, type MachineTab } from './machineTabs';
 import { machineTitle } from './machineText';
@@ -35,7 +36,7 @@ function keepTabsInPlace(event: MouseEvent) {
 export function MachinePage({ machine, events, jobs, tab = 'overview', onTab }: MachinePageProps) {
   return (
     <PageContainer
-      title={machineTitle({ name: machine.name, providerLabel: machine.details.providerLabel })}
+      title={machineTitle(machine)}
       subTitle={machine.identifier}
       tags={machine.isCentral ? <Tag>Central</Tag> : undefined}
       extra={
@@ -60,13 +61,15 @@ export function MachinePage({ machine, events, jobs, tab = 'overview', onTab }: 
       <Card size="small">
         <Tabs
           onMouseDown={keepTabsInPlace}
-          activeKey={tab}
+          // A link to the guests of a machine that is no Proxmox node any more.
+          activeKey={tab === 'guests' && !machine.guests ? 'overview' : tab}
           onChange={(key) => isMachineTab(key) && onTab(key)}
           items={[
             { key: 'overview', label: 'Overview', children: <MachineOverview machine={machine} /> },
             { key: 'costs', label: 'Costs and traffic', children: <MachineCosts machine={machine} /> },
             { key: 'addresses', label: 'Addresses', children: <AddressList machine={machine} /> },
             { key: 'disks', label: 'Disks', children: <DiskList machine={machine} /> },
+            ...(machine.guests ? [{ key: 'guests', label: 'Guests', children: <GuestList machine={machine} /> }] : []),
             { key: 'jobs', label: 'Jobs', children: <JobList jobs={jobs} /> },
             { key: 'events', label: 'Events', children: <EventList events={events} /> },
           ]}

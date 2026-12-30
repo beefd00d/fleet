@@ -1158,6 +1158,47 @@ rootfs: local:101/vm-101-disk-0.raw,size=1G
         self.assertEqual([entry["address"] for entry in guest["networks"][0]["addresses"]], ["10.10.10.10"])
         self.assertEqual(guest["networks"][0]["complete_families"], ["ipv4"])  # The other one comes by DHCP.
 
+    def test_a_virtual_machine_whose_agent_answers_shows_the_addresses_in_use(self):
+        answer = {"result": [
+            {"name": "lo", "hardware-address": "00:00:00:00:00:00", "ip-addresses": [
+                {"ip-address": "127.0.0.1", "ip-address-type": "ipv4", "prefix": 8}]},
+            {"name": "ens18", "hardware-address": "BC:24:11:59:75:53"},
+            {"name": "br0", "hardware-address": "bc:24:11:59:75:53", "ip-addresses": [
+                {"ip-address": "10.10.10.30", "ip-address-type": "ipv4", "prefix": 24},
+                {"ip-address": "fe80::be24:11ff:fe59:7553", "ip-address-type": "ipv6", "prefix": 64}]},
+        ]}
+        settings = audit.parse_guest_settings(self.VM)
+        guest = audit.describe_guest(
+            "vm", {"vmid": 102, "status": "running"}, settings, audit.parse_agent_addresses(answer)
+        )
+        first, second = guest["networks"]
+        self.assertEqual([entry["address"] for entry in first["addresses"]], ["10.10.10.30"])
+        self.assertEqual(first["complete_families"], ["ipv4", "ipv6"])
+        self.assertEqual(second["complete_families"], [])  # The agent did not name this card.
+
+    def test_only_a_running_virtual_machine_with_an_agent_is_asked(self):
+        for text, expected in [("1", True), ("enabled=1,fstrim_cloned_disks=1", True), ("1,type=virtio", True), ("0", False), ("", False)]:
+            self.assertEqual(audit.has_guest_agent({"agent": text}), expected, text)
+        self.assertFalse(audit.has_guest_agent({}))
+        questions = []
+
+        def answer(path, timeout=None):
+            questions.append(path)
+            if path.endswith("/qemu"):
+                return [{"vmid": 102, "status": "running"}, {"vmid": 103, "status": "stopped"}, {"vmid": 104, "status": "running"}]
+            if path.endswith("/lxc"):
+                return []
+            raise audit.Unknown(audit.COMMAND_FAILED, "QEMU guest agent is not running")
+
+        with mock.patch.object(audit, "find_proxmox_node", return_value="atlas"), \
+                mock.patch.object(audit, "ask_proxmox", side_effect=answer), \
+                mock.patch.object(audit, "read_text", side_effect=lambda path: self.VM if "104" in path else "agent: 1\n" + self.VM):
+            guests = audit.read_proxmox_guests()
+        # An agent that does not answer is no gap in the list, or a guest that is gone would never be noticed.
+        self.assertIsInstance(guests, list)
+        self.assertEqual([guest["id"] for guest in guests], [102, 103, 104])
+        self.assertEqual([path for path in questions if "agent" in path], ["/nodes/atlas/qemu/102/agent/network-get-interfaces"])
+
     def test_a_storage_that_is_not_there_has_no_size(self):
         pools = audit.describe_proxmox_storage([
             {"storage": "nas", "type": "nfs", "enabled": 1, "active": 0, "shared": 1, "content": "backup", "total": 0, "used": 0},

@@ -1,6 +1,4 @@
 import type { Page } from '@playwright/test';
-import { eq } from 'drizzle-orm';
-import { location, machine, role } from '../../src/server/database/schema';
 import {
   expect,
   expectCardsToHoldTheirContent,
@@ -375,56 +373,21 @@ test('offers a new identifier with a new role', async ({ page, startOwnFleet }) 
   await expect(page.locator('.ant-page-header-heading')).toContainText('sto01.nyc');
 });
 
-test('makes a Proxmox node by its role, and keeps it one while machines are inside', async ({
-  page,
-  startOwnFleet,
-}) => {
-  const { address } = await startOwnFleet({
-    prepare: (database) => {
-      addManyMachines(database);
-      const proxmoxNodes = database.select().from(role).where(eq(role.code, 'pve')).get();
-      const place = database.select().from(location).where(eq(location.unlocode, 'US NYC')).get();
-      if (!proxmoxNodes || !place) throw new Error('The first roles and places are missing');
-      const { id: parentId } = database
-        .insert(machine)
-        .values({
-          name: 'harbor',
-          kind: 'dedicated',
-          lifecycle: 'active',
-          primaryRoleId: proxmoxNodes.id,
-          locationId: place.id,
-          sequence: 1,
-          identifier: 'pve01.nyc',
-        })
-        .returning()
-        .get();
-      database.insert(machine).values({ name: 'marble', kind: 'vm', parentId }).run();
-    },
-  });
+test('makes a Proxmox node by its role', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet({ prepare: addManyMachines });
   await openPage(page, address);
-  await expect(page.getByRole('link', { name: 'marble', exact: true })).toHaveCount(0);
   await openMachine(page, 'machine-01');
   const form = page.getByRole('dialog', { name: 'Change role or location' });
-  const assign = async (name: string, newRole: RegExp, identifier: string) => {
-    await page.getByRole('button', { name: 'Change role or location' }).click();
-    await form.getByRole('radio', { name: newRole }).check();
-    await expect(form.getByTestId('identifier')).toHaveText(identifier);
-    await form.getByRole('button', { name: 'Review changes' }).click();
-    await page
-      .getByRole('dialog', { name: `Change ${name}?` })
-      .getByRole('button', { name: 'Save' })
-      .click();
-  };
-  await assign('machine-01', /Proxmox node/, 'pve02.nyc');
-  await expect(page.locator('.ant-page-header-heading')).toContainText('pve02.nyc');
-  await expect(detail(page, 'Kind')).toContainText('VPS');
-
-  await openPage(page, address);
-  await openMachine(page, 'harbor');
-  await expect(page.getByRole('region', { name: 'Machines inside' })).toContainText('marble');
-  await assign('harbor', /Applications/, 'app18.nyc');
-  await expect(page.getByText('There are machines inside this one')).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Guests' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Change role or location' }).click();
+  await form.getByRole('radio', { name: /Proxmox node/ }).check();
+  await expect(form.getByTestId('identifier')).toHaveText('pve01.nyc');
+  await form.getByRole('button', { name: 'Review changes' }).click();
+  await page.getByRole('dialog', { name: 'Change machine-01?' }).getByRole('button', { name: 'Save' }).click();
   await expect(page.locator('.ant-page-header-heading')).toContainText('pve01.nyc');
+  await expect(detail(page, 'Kind')).toContainText('VPS');
+  await page.getByRole('tab', { name: 'Guests' }).click();
+  await expect(page.getByText('Not read yet')).toBeVisible();
 });
 
 test('gives a kept identifier back with the old role', async ({ page, startOwnFleet }) => {

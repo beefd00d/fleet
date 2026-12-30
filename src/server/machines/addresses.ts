@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import type { ChangeResult, HostingKind } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
 import { machine, machineAddress } from '../database/schema';
@@ -12,8 +12,7 @@ export const findPublicOwner = (database: Reader, address: string) =>
   database
     .select({
       machineId: machine.id,
-      // A guest that Fleet only shows has the name that it has in Proxmox.
-      name: sql<string | null>`coalesce(${machine.name}, ${machine.providerLabel})`,
+      name: machine.name,
       addressId: machineAddress.id,
       lastSeenAt: machineAddress.lastSeenAt,
     })

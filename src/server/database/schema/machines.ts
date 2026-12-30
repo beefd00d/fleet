@@ -1,15 +1,6 @@
 import { sql } from 'drizzle-orm';
-import {
-  check,
-  index,
-  integer,
-  real,
-  sqliteTable,
-  text,
-  uniqueIndex,
-  type AnySQLiteColumn,
-} from 'drizzle-orm/sqlite-core';
-import type { Disk, JsonValue, WatchedFolder } from '../../../shared/documents';
+import { check, index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import type { Disk, GuestAddress, GuestDisk, JsonValue, WatchedFolder } from '../../../shared/documents';
 import { largestSequence, smallestSequence } from '../../../shared/formats';
 import {
   addressEvidences,
@@ -18,6 +9,7 @@ import {
   addressStatuses,
   discoveredItemStatuses,
   guideStepStatuses,
+  guestKinds,
   hostingKinds,
   linkMatchMethods,
   machineKinds,
@@ -46,7 +38,6 @@ export const machine = sqliteTable(
     isCentral: flag().notNull().default(false),
     hosting: text({ enum: hostingKinds }).notNull().default('provider'),
     alwaysOn: flag().notNull().default(true),
-    parentId: text().references((): AnySQLiteColumn => machine.id, { onDelete: 'restrict' }),
     lifecycle: text({ enum: machineLifecycles }).notNull().default('unassigned'),
     providerId: text().references(() => provider.id, { onDelete: 'restrict' }),
     isHomeGateway: flag().notNull().default(false),
@@ -115,7 +106,6 @@ export const machine = sqliteTable(
     ),
     check('machine_central_not_retired', sql`not (${table.isCentral} = 1 and ${table.lifecycle} = 'retired')`),
     check('machine_home_gateway_at_home', sql`${table.isHomeGateway} = 0 or ${table.hosting} = 'home'`),
-    check('machine_not_own_parent', sql`${table.parentId} <> ${table.id}`),
     check(
       'machine_unmetered_has_no_allowance',
       sql`${table.trafficUnmetered} = 0 or ${table.trafficAllowanceTb} is null`,
@@ -126,7 +116,6 @@ export const machine = sqliteTable(
     uniqueIndex('machine_central_unique').on(table.isCentral).where(isTrue(table.isCentral)),
     uniqueIndex('machine_sequence_unique').on(table.primaryRoleId, table.locationId, table.sequence),
     index('machine_location_index').on(table.locationId),
-    index('machine_parent_index').on(table.parentId),
     index('machine_provider_index').on(table.providerId),
   ],
 );
@@ -298,6 +287,36 @@ export const snapshot = sqliteTable(
     fetchedAt: timestamp().notNull(),
   },
   (table) => [uniqueIndex('snapshot_unique').on(table.machineId, table.integration)],
+);
+
+/** A virtual machine or container of a Proxmox node, as the node describes it. The owner enters nothing about it. */
+export const guest = sqliteTable(
+  'guest',
+  {
+    ...baseColumns(),
+    nodeId: machineReference(),
+    /** The VMID. Proxmox gives the number of a deleted guest to a new one. */
+    number: integer().notNull(),
+    kind: text({ enum: guestKinds }).notNull(),
+    name: text(),
+    state: text().notNull(),
+    isTemplate: flag().notNull(),
+    // Null for a container that may use all of them.
+    cores: integer(),
+    ramMb: integer(),
+    disks: json<GuestDisk[]>().notNull(),
+    diskTotalGb: integer(),
+    bridges: json<string[]>().notNull(),
+    addresses: json<GuestAddress[]>().notNull(),
+    firstSeenAt: timestamp().notNull(),
+    lastSeenAt: timestamp().notNull(),
+    /** When the node no longer had it. The row is removed some days later. */
+    goneAt: timestamp(),
+  },
+  (table) => [
+    allowedValues('guest_kind_allowed', table.kind, guestKinds),
+    uniqueIndex('guest_number_unique').on(table.nodeId, table.number),
+  ],
 );
 
 export const discoveredItem = sqliteTable(

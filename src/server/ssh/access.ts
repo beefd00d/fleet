@@ -27,7 +27,7 @@ export interface AccessSettings extends SecretSettings {
   FLEET_ADMIN_SSH_KEYS: string[];
 }
 
-export const kindsToSetUp: readonly string[] = ['vps', 'dedicated', 'vm', 'lxc', 'other'];
+export const kindsToSetUp: readonly string[] = ['vps', 'dedicated', 'other'];
 const lifecyclesToSetUp: readonly string[] = ['draft', 'bootstrapping', 'failed'];
 
 /** Why Fleet never sets up what this machine is, or null. */

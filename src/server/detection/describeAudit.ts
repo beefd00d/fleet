@@ -6,6 +6,7 @@ import {
   type AddressFamily,
   type AddressScope,
   diskGroupKinds,
+  guestKindSchema,
   memberRoles,
   type Disk,
   type DiskSection,
@@ -13,7 +14,7 @@ import {
   type StorageVolume,
   type VirtualizationKind,
 } from '../../shared';
-import type { machine } from '../database/schema';
+import type { guest, machine } from '../database/schema';
 import { normalizeAddress } from '../machines/addressScope';
 
 const knownSchemaVersion = 1;
@@ -162,7 +163,7 @@ const checks = {
   'proxmox.guests': z.array(
     z.object({
       id: count.positive(),
-      kind: z.enum(['vm', 'lxc']),
+      kind: guestKindSchema,
       name: text.nullable(),
       state: text,
       is_template: z.boolean(),
@@ -179,8 +180,6 @@ const checks = {
             z.object({
               address: z.union([z.ipv4(), z.ipv6()]),
               family: addressFamilySchema,
-              prefix_length: count,
-              scope: z.string(),
             }),
           ),
         }),
@@ -227,17 +226,13 @@ export interface HardwareFacts {
   swapMb: number;
 }
 
-/** A virtual machine or container, as its node describes it. Nothing inside it was asked. */
-export interface DetectedGuest {
-  /** The number that Proxmox gave it. */
-  id: number;
-  kind: 'vm' | 'lxc';
-  name: string | null;
-  state: string;
-  isTemplate: boolean;
-  bridges: string[];
-  specs: DetectedSpecs;
-  addresses: { found: DetectedAddress[]; completeFamilies: AddressFamily[] };
+/** A virtual machine or container, as its node describes it. */
+export interface DetectedGuest extends Omit<
+  typeof guest.$inferSelect,
+  'id' | 'createdAt' | 'updatedAt' | 'nodeId' | 'firstSeenAt' | 'lastSeenAt' | 'goneAt'
+> {
+  /** Of the other families, an address that is not here may still be in use. */
+  completeFamilies: AddressFamily[];
 }
 
 export interface DetectedProxmox {
@@ -471,62 +466,31 @@ function findDiskType(
 }
 
 function describeGuest({
-  id,
-  kind,
-  name,
-  state,
+  id: number,
   is_template: isTemplate,
-  cores,
   memory_bytes: memory,
   disks,
   networks,
+  ...values
 }: z.infer<(typeof checks)['proxmox.guests']>[number]): DetectedGuest {
   const sizes = disks.map(({ size_bytes: size }) => size);
   return {
-    id,
-    kind,
-    name,
-    state,
+    ...values,
+    number,
     isTemplate,
+    ramMb: memory === null ? null : Math.round((memory / bytesPerGigabyte) * megabytesPerGigabyte),
+    disks: disks.map(({ name, size_bytes: size }) => ({ name, sizeGb: size === null ? null : toGigabytes(size) })),
+    // A sum without one of them would be wrong.
+    diskTotalGb: sizes.includes(null)
+      ? null
+      : toGigabytes(sizes.reduce<number>((total, size) => total + (size ?? 0), 0)),
     bridges: [...new Set(networks.flatMap(({ bridge }) => bridge ?? []))],
-    specs: {
-      virtualization: kind === 'vm' ? 'kvm' : 'lxc',
-      threads: cores,
-      ramMb: memory === null ? null : Math.round((memory / bytesPerGigabyte) * megabytesPerGigabyte),
-      disks: disks.map(({ name: device, size_bytes: size }) => ({
-        device,
-        sizeGb: size === null ? null : toGigabytes(size),
-        type: 'virtual',
-        mounts: [],
-        raidMembership: null,
-      })),
-      // A sum without one of them would be wrong.
-      diskTotalGb: sizes.includes(null)
-        ? null
-        : toGigabytes(sizes.reduce<number>((total, size) => total + (size ?? 0), 0)),
-    },
-    addresses: {
-      found: networks.flatMap(({ name: networkInterface, addresses }) =>
-        addresses.flatMap(({ address, family, prefix_length: prefix, scope }) =>
-          isReadScope(scope)
-            ? [
-                {
-                  address: normalizeAddress(address),
-                  family,
-                  scope,
-                  interface: networkInterface,
-                  prefix,
-                  isOutgoing: false,
-                  evidence: null,
-                },
-              ]
-            : [],
-        ),
-      ),
-      completeFamilies: addressFamilies.filter((family) =>
-        networks.every(({ complete_families: complete }) => complete.includes(family)),
-      ),
-    },
+    addresses: networks.flatMap(({ name: networkInterface, addresses }) =>
+      addresses.map(({ address, family }) => ({ address: normalizeAddress(address), family, networkInterface })),
+    ),
+    completeFamilies: addressFamilies.filter((family) =>
+      networks.every(({ complete_families: complete }) => complete.includes(family)),
+    ),
   };
 }
 

@@ -3,7 +3,6 @@ import {
   centralRoleCode,
   isHostRole,
   isSameDetail,
-  kindsWithParent,
   listChanges,
   machineDetailsSchema,
   splitIdentifier,
@@ -53,9 +52,6 @@ export function updateMachine(database: Database, input: MachineUpdate, actor: s
       const changes = before ? listChanges(before, details) : [];
       if (changes.length === 0) return { ok: true };
 
-      if (details.kind !== target.kind && [details.kind, target.kind].some((kind) => kindsWithParent.includes(kind))) {
-        return { ok: false, problem: 'A virtual machine or container cannot become something else, or the other way' };
-      }
       // One that was saved before this rule does not keep the other fields from being changed.
       if (
         before &&
@@ -94,9 +90,6 @@ export function updateMachine(database: Database, input: MachineUpdate, actor: s
 
 const readRole = (database: Reader, id: string | null) =>
   id === null ? undefined : database.select().from(role).where(eq(role.id, id)).get();
-
-const hasChildren = (database: Reader, machineId: string) =>
-  Boolean(database.select({ id: machine.id }).from(machine).where(eq(machine.parentId, machineId)).get());
 
 function findAdditionalRoles(
   database: Reader,
@@ -153,12 +146,6 @@ export function assignMachine(database: Database, input: MachineAssignment, acto
       }
       if (newRole.id === oldRole.id && newLocation.id === oldLocation.id) {
         return { ok: false, problem: 'Neither the role nor the location is different' };
-      }
-      if (newRole.id !== oldRole.id && !isHostRole(newRole.code) && hasChildren(transaction, machineId)) {
-        return {
-          ok: false,
-          problem: 'There are machines inside this one, so its main role can only be Proxmox node or TrueNAS',
-        };
       }
       const problem =
         findLocationProblem(transaction, newLocation) ??

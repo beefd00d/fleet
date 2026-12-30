@@ -4,9 +4,7 @@ import type { MachineSummary } from '../../server/machines/listMachines';
 export const unknownText = 'Unknown';
 const unnamedText = 'No name yet';
 
-/** A guest that Fleet only found has the name that it has in Proxmox. */
-export const machineTitle = ({ name, providerLabel }: { name: string | null; providerLabel?: string | null }) =>
-  name ?? providerLabel ?? unnamedText;
+export const machineTitle = ({ name }: { name: string | null }) => name ?? unnamedText;
 
 type Specs = Pick<MachineSummary, 'threads' | 'ramMb' | 'diskTotalGb'>;
 
