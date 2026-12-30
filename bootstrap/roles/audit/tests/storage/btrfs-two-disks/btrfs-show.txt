@@ -1,0 +1,5 @@
+Label: 'data'  uuid: 22222222-2222-4222-8222-222222222222
+	Total devices 2 FS bytes used 3298534883328
+	devid    1 size 8001563222016 used 3307124817920 path /dev/sdb
+	devid    2 size 8001563222016 used 3307124817920 path /dev/sdc
+

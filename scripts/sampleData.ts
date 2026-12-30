@@ -1,6 +1,47 @@
 import { eq } from 'drizzle-orm';
 import type { Database } from '../src/server/database/connection';
-import { event, location, machine, machineAddress, provider, role } from '../src/server/database/schema';
+import { event, location, machine, machineAddress, provider, role, systemDetails } from '../src/server/database/schema';
+import type { DiskSection, FilesystemSection } from '../src/shared';
+
+const gigabyte = 1024 ** 3;
+const megabyte = 1024 ** 2;
+
+const partition = { typeName: null, label: null, isEncrypted: false, group: null, mounts: [] };
+const exampleDisks: DiskSection = {
+  disks: [
+    {
+      device: 'vda',
+      sizeBytes: 80 * gigabyte,
+      type: 'virtual',
+      transport: 'virtio',
+      model: null,
+      serial: null,
+      mounts: ['/', '/boot'],
+      volumes: [
+        { ...partition, name: 'vda1', sizeBytes: 79 * gigabyte, filesystemType: 'ext4', mounts: ['/'] },
+        { ...partition, name: 'vda14', sizeBytes: 4 * megabyte, filesystemType: null, typeName: 'BIOS boot' },
+        { ...partition, name: 'vda16', sizeBytes: 913 * megabyte, filesystemType: 'ext4', mounts: ['/boot'] },
+      ],
+    },
+  ],
+  groups: [],
+};
+const exampleFilesystems: FilesystemSection = {
+  filesystems: [
+    {
+      type: 'ext4',
+      mounts: ['/'],
+      isReadOnly: false,
+      space: { sizeBytes: 77 * gigabyte, usedBytes: 21 * gigabyte, freeBytes: 56 * gigabyte },
+    },
+    {
+      type: 'ext4',
+      mounts: ['/boot'],
+      isReadOnly: false,
+      space: { sizeBytes: 880 * megabyte, usedBytes: 117 * megabyte, freeBytes: 701 * megabyte },
+    },
+  ],
+};
 
 /**
  * Made-up machines for development and for the browser tests. Needs the first roles and locations. Does nothing when
@@ -114,6 +155,14 @@ export function addSampleData(database: Database) {
           evidence: 'cloud_init_anchor',
           isPrimary: false,
         },
+      ])
+      .run();
+    const seen = { machineId: central.id, hash: 'example', firstSeenAt: now, lastSeenAt: now };
+    transaction
+      .insert(systemDetails)
+      .values([
+        { ...seen, section: 'disks', data: exampleDisks },
+        { ...seen, section: 'filesystems', data: exampleFilesystems },
       ])
       .run();
     transaction

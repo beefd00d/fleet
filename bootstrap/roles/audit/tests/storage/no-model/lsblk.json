@@ -1,0 +1,66 @@
+{
+  "blockdevices": [
+    {
+      "name": "vda",
+      "path": "/dev/vda",
+      "maj:min": "8:29",
+      "type": "disk",
+      "size": 42949672960,
+      "rota": true,
+      "tran": "virtio",
+      "fstype": null,
+      "label": null,
+      "uuid": null,
+      "model": null,
+      "serial": null,
+      "parttypename": null,
+      "children": [
+        {
+          "name": "vda1",
+          "path": "/dev/vda1",
+          "maj:min": "8:27",
+          "type": "part",
+          "size": 1048576,
+          "rota": true,
+          "tran": "virtio",
+          "fstype": null,
+          "label": null,
+          "uuid": null,
+          "model": null,
+          "serial": null,
+          "parttypename": "BIOS boot"
+        },
+        {
+          "name": "vda2",
+          "path": "/dev/vda2",
+          "maj:min": "8:28",
+          "type": "part",
+          "size": 42947575808,
+          "rota": true,
+          "tran": "virtio",
+          "fstype": "ext4",
+          "label": null,
+          "uuid": null,
+          "model": null,
+          "serial": null,
+          "parttypename": "Linux filesystem"
+        }
+      ]
+    },
+    {
+      "name": "vdb",
+      "path": "/dev/vdb",
+      "maj:min": "8:30",
+      "type": "disk",
+      "size": 107374182400,
+      "rota": true,
+      "tran": "virtio",
+      "fstype": null,
+      "label": null,
+      "uuid": null,
+      "model": null,
+      "serial": null,
+      "parttypename": null
+    }
+  ]
+}

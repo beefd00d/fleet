@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.27.0 |
+| Version | 0.31.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:05 CST |
+| Last modified | 2026-12-30 02:50 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -127,3 +127,15 @@ Choices made where the spec left room, with the reason. Newest last.
 | 115 | Detected RAM and disk space keep their old value within 2 %. A typed address becomes detected once the machine shows it, with its label kept. Fleet chooses a primary address only when none is active, and prefers the outgoing one | A new kernel shifts RAM by a few MB. A removed typed address would otherwise come back |
 | 116 | A public address moves to another machine when its old machine has not shown it for more than 2 days. An audit older than 3 hours or from more than 5 minutes in the future is refused | Providers hand addresses on. A stale audit must not overwrite newer facts |
 | 117 | Reverse names are looked up only in production mode, with a 3 second limit, and a failure never fails the refresh | Tests and development make no outside calls |
+| 118 | Ansible runs inside the worker image, pinned, with a copy of `bootstrap/` and its collections. The container stays read-only and without the Docker socket. The inventory is one file per job in memory, with every text marked unsafe so input is never read as a template | The spec: the same roles from the app and from a laptop. Typed text must not become code |
+| 119 | Fleet's SSH keys (ed25519 and RSA) are made by the worker and kept sealed in the data folder. `FLEET_SECRET_KEY` opens them and lives in the settings file, outside the data folder. Passwords never enter the database: they wait in a sealed file, a login password is erased after the first login and a sudo password when the job ends | No backup of the database holds a key or a password |
+| 120 | Fleet logs in to machines on the SSH port with its own key, over the tailnet once that works, so its key stays on the machines. Differs from the spec (known issue 39) | Fleet needs a way in for later jobs. The owner accepted that the central machine can reach all servers (50) |
+| 121 | The job page asks for new output every second instead of a stream from the server. Differs from the spec | Simpler, and it survives a proxy and a reconnect |
+| 122 | Up to three jobs run at once, one per machine. Replaces 66. After two refused logins in 30 minutes the owner must choose "Try anyway" | Several machines can be set up together. A third refused login can get Fleet banned by the machine |
+| 123 | The setup screen is the wizard at the machine's setup page (connection, fingerprint, review). The drawer the job engine first had is removed | One way to start a setup |
+| 124 | Setting up a Proxmox node is the priority of Phase 2, and it also switches the node to the no-subscription repository (no upgrade, no reboot), installs the owner's and Fleet's SSH keys, turns off password logins after a key login is proven, and closes the management ports to the internet with Proxmox's own firewall, with the automatic undo. Owner, 2026-12-30. Wider than the spec's "must not alter the Proxmox firewall" with its one exception | The owner wants to add his own Proxmox server with Fleet. Port 22, root login by key and everything cluster SSH needs stay as they are |
+| 125 | The clock of every machine Fleet sets up is in UTC, Proxmox nodes included. `fleet_timezone` only decides how Fleet shows times and when its schedules run. Owner, 2026-12-30. Before, the role set the machine to `fleet_timezone` | Logs and timestamps of different machines line up |
+| 126 | Disks have a tab of their own on the machine page: one entry per disk with its partitions, and one per RAID array, ZFS pool, Btrfs filesystem over several disks and LVM volume group. Owner, 2026-12-30. The details are kept in the existing `system_details` sections, with no migration. The state of an array is only stated; health, SMART and alerts stay in Phase 3a | A mirror must not look like two unrelated disks |
+| 127 | Events about disks have one line per disk and never a serial number. Disks are matched by serial number first | Device names such as `sda` can swap at a restart, and a serial number identifies hardware |
+| 128 | The state of an integration is a tag in the title bar of its card, with the time of the last test. No banner says that it works. Owner, 2026-12-30 | The banner repeated the tag |
+

@@ -1,0 +1,2 @@
+20 1 8:17 / / rw,relatime shared:20 - ext4 /dev/mapper/cryptdata rw
+21 1 8:15 / /boot rw,relatime shared:21 - ext4 /dev/md0 rw

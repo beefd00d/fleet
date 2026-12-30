@@ -1,6 +1,7 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, notFound } from '@tanstack/react-router';
 import { MachinePage } from '../components/machines/MachinePage';
+import { machineTabSearchSchema } from '../components/machines/machineTabs';
 import { rolesQuery, suggestionsQuery } from '../functions/catalog';
 import { machineAccessQuery, machineJobsQuery } from '../functions/jobs';
 import { locationsQuery } from '../functions/locationsQuery';
@@ -8,6 +9,7 @@ import { machineEventsQuery, machineQuery } from '../functions/machines';
 import { idSchema } from '../shared';
 
 export const Route = createFileRoute('/machines/$machineId')({
+  validateSearch: machineTabSearchSchema,
   loader: async ({ context: { queryClient }, params: { machineId } }) => {
     if (!idSchema.safeParse(machineId).success) throw notFound();
     const [machine] = await Promise.all([
@@ -26,9 +28,21 @@ export const Route = createFileRoute('/machines/$machineId')({
 
 function Machine() {
   const { machineId } = Route.useParams();
+  const { tab } = Route.useSearch();
+  const navigate = Route.useNavigate();
   const { data: machine } = useSuspenseQuery(machineQuery(machineId));
   const { data: events } = useSuspenseQuery(machineEventsQuery(machineId));
   const { data: jobs } = useSuspenseQuery(machineJobsQuery(machineId));
   // Gone for a moment after its order was cancelled, until the dashboard opens.
-  return machine && <MachinePage machine={machine} events={events} jobs={jobs} />;
+  return (
+    machine && (
+      <MachinePage
+        machine={machine}
+        events={events}
+        jobs={jobs}
+        tab={tab}
+        onTab={(chosen) => void navigate({ search: { tab: chosen }, replace: true, resetScroll: false })}
+      />
+    )
+  );
 }

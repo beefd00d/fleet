@@ -1,10 +1,12 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
-import { Alert, Button, Form, Input, Popconfirm, Space, Tag, Typography } from 'antd';
+import { Alert, Button, Form, Input, Popconfirm, Space, Typography } from 'antd';
 import { useState } from 'react';
 import { porkbunQuery, removeKeysOfPorkbun, saveKeysOfPorkbun, testKeysOfPorkbun } from '../../functions/integrations';
 import { porkbunKeysSchema, type PorkbunKeys } from '../../shared';
+import { CopyableAddress } from '../common/CopyableAddress';
 import { useChange } from '../common/useChange';
-import { fieldRule, stateTags } from './savedKeys';
+import { IntegrationCard } from './IntegrationCard';
+import { describeStatus, fieldRule } from './savedKeys';
 
 const keysPage = 'https://porkbun.com/account/api';
 
@@ -39,28 +41,20 @@ export function PorkbunForm() {
         <a href={keysPage} target="_blank" rel="noreferrer">
           Porkbun&apos;s page for API keys
         </a>
-        , with the DNS permission only and limited to {baseDomain ? <code>{baseDomain}</code> : 'your domain'}.
+        , with the DNS permission only. The key has to cover every domain whose records Fleet should manage. Today Fleet
+        uses it only for {baseDomain ? <code>{baseDomain}</code> : 'the domain of your machines'}, where the names of
+        your machines are.
       </p>
-      <div>
-        Keys:{' '}
-        <Tag color={stateTags[state].color} className="me-2" data-testid="porkbun-state">
-          {stateTags[state].text}
-        </Tag>
-        {check && <Typography.Text type="secondary">Tested {check.checkedAt}</Typography.Text>}
-      </div>
       {state === 'unreadable' && (
         <Alert type="error" showIcon title="Fleet's secret key is missing or has changed. Enter the keys again" />
       )}
       {check?.problems.map((problem) => (
         <Alert key={problem} type="warning" showIcon title={problem} />
       ))}
-      {check?.problems.length === 0 && (
-        <Alert type="success" showIcon title={`Fleet can create names in ${baseDomain ?? 'your domain'}`} />
-      )}
       {check?.seenFrom && (
         <Typography.Text type="secondary">
-          Porkbun sees Fleet at <code>{check.seenFrom}</code>. Limit the key to this address there, so that nobody else
-          can use it.
+          Porkbun sees Fleet at <CopyableAddress address={check.seenFrom} />. Limit the key to this address there, so
+          that nobody else can use it.
         </Typography.Text>
       )}
       <Form form={form} name="porkbun-keys" layout="vertical" onFinish={(keys) => void save(keys)}>
@@ -97,5 +91,17 @@ export function PorkbunForm() {
         </Space>
       </Form>
     </div>
+  );
+}
+
+/** The same form on the page of the integrations, with its state in the title bar. */
+export function PorkbunCard() {
+  const {
+    data: { state, check },
+  } = useSuspenseQuery(porkbunQuery());
+  return (
+    <IntegrationCard title="Porkbun" name="porkbun" status={describeStatus(state, check)} testedAt={check?.checkedAt}>
+      <PorkbunForm />
+    </IntegrationCard>
   );
 }

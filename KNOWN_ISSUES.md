@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.15.0 |
+| Version | 0.16.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:05 CST |
+| Last modified | 2026-12-30 02:50 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -82,3 +82,6 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 74 | Not detected yet: maker, model, serial number, BIOS, disk model and health, and the other sections of "System details". Specs of machines other than the central one wait for the job engine. No warning when a missing address is still used | Those fields stay empty | Type them |
 | 75 | The data a provider gives a machine was checked only on one provider. Elsewhere Fleet falls back to what the interfaces show. Physical machines, RAID, ZFS, Btrfs and Proxmox were tested only with made-up data | A description may be missing or less exact | Label the address |
 | 76 | A new `fleet-audit` reaches a machine only through `install.sh` or a setup job, not through the update button | After an update, new detected fields stay empty until the installer runs | Run `install.sh` again |
+| 77 | The detection of RAID arrays, ZFS pools, LVM and Btrfs for the Disks tab has only seen samples written by hand, never a real machine. `fleet-audit` 1.3.0 was not run as root or inside its service. Not seen: disks behind a hardware RAID controller, two paths to one disk, disks of a container. Issue 74 is out of date about the disk model | Compare the tab with `lsblk`, `zpool status`, `pvs` and `/proc/mdstat` on the first Proxmox node |
+| 78 | A page that was open while Fleet was updated or restarted can show "This page could not be loaded. The reason is in Fleet's log" on the next click, and the log has nothing. Seen once by the owner on the live machine during a deploy; not reproduced afterwards, so the cause is assumed | Reload the page. To fix: reload by itself when the version changed, and say so instead of pointing at the log |
+

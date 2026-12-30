@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.23.0 |
+| Version | 0.24.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:35 CST |
+| Last modified | 2026-12-30 02:58 CST |
 
 ## The web app
 
@@ -44,6 +44,8 @@
 | `tests/unit/machines.test.ts` | Adding, saving (`updateMachine`, under "changes"), role and location, addresses, against a real database |
 | `tests/unit/schema.test.ts`, `migrate.test.ts` | The rules in the database. Fails when the schema has a change without a migration |
 | `tests/unit/detection.test.ts` | From the output of `fleet-audit` to specs, addresses, events and reverse names, against a real database |
+| `tests/unit/describeStorage.test.ts` | What the Disks tab says about each recorded machine |
+| `tests/end-to-end/disks.spec.ts` | The Disks tab with those machines, and with nothing detected |
 | `tests/end-to-end/machine.spec.ts` | What was detected, and the groups of addresses. Edits a machine: the form, a refused value, the question, the page and the event after it, emptied fields, a change from elsewhere |
 | `tests/end-to-end/dashboard.spec.ts` | Table and cards, search, filters, columns |
 | `tests/end-to-end/reload.spec.ts` | That nothing moves or changes color during a reload on a computer: it looks at every picture of a slowed browser, and compares a page without scripts to the finished one. Add an element to `watchedByPage` when a page gets a new part. Why it can fail: "The first picture is the last one" in `docs/architecture.md` |
@@ -158,7 +160,12 @@ Example addresses count as `reserved`, never `public`, so scopes are tested sepa
 
 `tests/recorded/fleetAudit/` has the sections `system`, `hardware` and `network` of the whole output, recorded on DigitalOcean on
 2026-12-30. There the addresses were replaced afterwards, so the scope is still `public`. The app's tests and the browser tests
-read them. No physical machine, container, RAID, ZFS or Btrfs was recorded: those tests use made-up output.
+read them. They are from before `fleet-audit` reported partitions, so they also test an older version.
+
+**No physical machine, container, RAID, LVM, ZFS or Btrfs was recorded.** `bootstrap/roles/audit/tests/storage/` has made-up output of
+each program, written by hand and compared with no real machine, for five machines. The files `disks-*.json` in `tests/recorded/fleetAudit/` are what
+`fleet-audit` made of it, with made-up sizes of the filesystems. After a change of the format, change both. On the first real machine with
+one of these, compare the Disks tab with `lsblk`, `cat /proc/mdstat`, `zpool status`, `pvs` and `btrfs filesystem show`.
 
 ## Location lookups in tests
 
