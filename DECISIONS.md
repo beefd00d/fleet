@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.37.0 |
+| Version | 0.38.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:33 CST |
+| Last modified | 2026-12-30 06:02 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -163,3 +163,8 @@ Choices made where the spec left room, with the reason. Newest last.
 | 151 | The rule that keeps containers away from port 22 on the tailnet is in a chain of the mangle table, not in `DOCKER-USER`. After an automatic undo it stays loaded until the next restart | Tailscale puts its accepting chain first in the filter table whenever it starts; every forwarded packet passes the mangle table before that. The older files would open the hole again, and the rule affects only containers |
 | 152 | TrueNAS is the role `nas`. The migration of the kinds never changes a main role or an identifier that a machine already has; it leaves an event on the page instead | A silent rename would change names in DNS |
 | 153 | `v0.1.1` was published on 2026-12-30 with the second resolver for the containers. The firewall fix goes into 0.1.2 with `Machine setup: changed` | With `unchanged`, the button would install it and leave the hole open |
+| 154 | Proxmox node setup from the app: no package upgrade, no restart, no UFW, no Docker, no change to a guest. Lockdown and "turn off the first login" refuse a node, because its own setup closes SSH with Proxmox's firewall | UFW would cut off the guests |
+| 155 | Tailscale's DNS stays off on a Proxmox node | Containers copy the node's resolver |
+| 156 | The firewall step of a node is skipped with a note at home, in a cluster, when somebody else set up the firewall, or when a guest's own firewall would start working with it. The setup stops when the Tailscale key expires within 90 days or Tailscale does not start at boot | Each would cut off the node or its guests later |
+| 157 | The read-only API token of a node is named `fleet@pve!fleet-<node>` | Nodes of a cluster would replace each other's otherwise |
+| 158 | Guests of a node get a table of their own instead of rows of `machine` | They have no name from Fleet, no identifier, no provider and no costs |

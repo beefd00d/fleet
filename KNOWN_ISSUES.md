@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.23.0 |
+| Version | 0.24.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:43 CST |
+| Last modified | 2026-12-30 06:02 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -80,7 +80,6 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 81 | A workstation that does not know a changed SSH port tries root after 5822. A second such try bans it for 30 minutes. The error message says so | Pass `--fleet-ssh-port` on a first run from another workstation |
 | 82 | Job engine, not proven on a machine: DNS records created by the setup job (Porkbun refused the key from the test machine's address), a setup that runs through in one go, the merged code as a whole (UTC clock, Disks tab, `fleet-audit` 1.3.0 through the job), reverse names on a new machine, Debian 13 and Ubuntu 26.04 through the job, and a setup when Fleet knows only a public address | None yet |
 | 83 | Job engine: the commits after the reviewed ones had no isolated review (the Tailscale entry's last fixes, accepting a machine that is on the tailnet already, the Tailscale role's removal of a foreign repository file) | None needed in normal use |
-| 84 | The setup job refuses every Proxmox node: it stops when `/etc/pve` exists. The node roles exist only on the branch `p2-proxmox` and are run by hand | See `PROGRESS.md` |
 | 85 | A machine joined to the tailnet by hand needs its SSH server on port 5822 too, because the central machine blocks port 22 over the tailnet for containers. Tailscale SSH as Fleet's login is not supported | Fleet refuses at once and names 5822 |
 | 86 | Whoever takes over the `web` container can add devices with `tag:server` to the tailnet until the Tailscale client is revoked. Accepted, see `docs/security.md` | Revoke the client in Tailscale |
 | 87 | Installer: everything after the droplet test was only checked statically (the second merge of `phase-1`, and the removal of `build.yml` at the end of a run). A timezone name that is a link, such as `US/Central`, was fixed by reading only. The entries 39 and 41 are not built | None needed in normal use |
@@ -99,5 +98,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 100 | `tests/integration/development.test.ts` can leave its development server running when the test run is cut off, and the next run then fails with "Found another Vite dev process" | Stop the leftover `scripts/dev.ts` process |
 | 102 | "Add a machine" asks a network device for a role, and none fits a router. It also requires a public address, so a router or a server at home with only a private address cannot be added | None yet; the screen for a machine at home is not built |
 | 103 | Kinds: the central machine's inline Kind field still offers SFTP storage and Network device. Dashboard links that filter on the former kinds Proxmox node and TrueNAS match nothing. The migration of the kinds ran only on test databases and the live machine; the fixes after its review were not reviewed again | None needed |
-| 104 | The page does not yet say when Proxmox is detected on a machine whose main role is not Proxmox node, or the reverse. It comes with the setup of Proxmox nodes | None |
 | 105 | The preview (`--check`) of the firewall role stopped at "Stop when another firewall is active". The task that looks for other firewalls now runs in a preview too; the preview was not run to its end on a machine after that | Run the role without `--check`; the automatic undo protects the change |
+| 106 | Proxmox nodes: guests are still stored as hidden machines until they get a table of their own. Until then a VM cannot be added as a machine after its node was read, and a machine of the owner can be confused with a guest when a VM number is reused or its public address changes. Nothing reads a node again on a schedule | Do not add guests as machines for now |
+| 107 | Proxmox node setup is not tested on a cluster, a node with a subscription, real hardware, a node at home or with KVM guests. The proofs ran on a droplet with Proxmox VE 9. The browser tests had no fully green run on the final commit on the loaded workstation | None |
+| 108 | On a Proxmox node set up by hand with the first version of the roles, port 5822 can be open to the internet if it was opened after the firewall, and the undo tool there cannot restore existing firewall files. The setup from the app replaces the tool before it arms anything and closes the port | Add the node from the app; do not run the old firewall role on it again |
