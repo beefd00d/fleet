@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.8.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:13 CST |
+| Last modified | 2026-12-30 01:20 CST |
 
 | Service | Client |
 |---|---|
@@ -81,6 +81,7 @@ How the client behaves:
   It waits 1 and 2 seconds, or what `Retry-After` says. When that is over 30 seconds it gives up.
 - Every change has an `Idempotency-Key`, the same one for each attempt. Porkbun then repeats its first answer for 24 hours
   instead of making the change again. Seen for `dns/create`.
+- `isTemporary` is true when the same request can work later.
 - `DnsProviderError.wasRefused` is true only when every attempt was answered with a refusal. False means that the change
   may have been made.
 - The message of an error is for the owner. For an answer in another form it names the field and not the content.
@@ -94,7 +95,7 @@ Surprises:
   documented `DUPLICATE_RECORD`. That was with an IPv6 address in another spelling.
 - Wrong keys give the code `INVALID_API_KEYS`. The documentation has `INVALID_API_KEYS_001`. Keys that do not look like keys got
   a page of HTML instead of JSON.
-- `dns/edit` keeps the TTL when it is left out. The ID stays the same.
+- `dns/edit` keeps the TTL and the notes when they are left out. The ID stays the same.
 - `dns/retrieve` lists NS records of the domain itself, although the documentation says it leaves them out.
 - Changes are accepted for a domain whose nameservers are elsewhere, and have no effect. Porkbun says so in `warnings`
   (from the documentation, not seen).

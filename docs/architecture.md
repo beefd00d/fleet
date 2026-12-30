@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.9.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:13 CST |
+| Last modified | 2026-12-30 01:20 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -199,14 +199,18 @@ It throws only when `signal` is aborted, and for a fault in Fleet or its databas
 
 | Found | What happens |
 |---|---|
-| A record that Fleet did not create, with another value | Conflict |
+| A record that Fleet does not keep for this machine, with another value | Conflict |
 | The same with the right value | Left alone and never taken over |
-| Fleet's record, changed outside | Conflict with both values. **The way out for the owner** is to change it back or delete it at Porkbun |
+| Fleet's record, changed outside, when the name is still needed | Conflict with both values. **The way out for the owner** is to change it back or delete it at Porkbun |
+| The same, when the name is no longer needed | Left alone, with a line that says so |
 | Fleet's record, deleted outside | Created again, with a line that says so. This overwrites nothing |
 | Another TTL | Kept |
 | The machine's primary address has the status `missing` | Its record stays as it is |
 
-Call it for one machine at a time. Two calls at once would settle each other's open changes.
+Never run two calls at once: the second would settle the open changes of the first. The worker runs one job at a time.
+
+Each record gets a note at Porkbun, `Created by Fleet (<id of dns_record>)`, which is not served in DNS. By it Fleet knows a
+record again when the answer with its ID was lost, and never mistakes one that the owner typed for its own.
 
 ## Reading and changing a machine
 

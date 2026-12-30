@@ -123,6 +123,12 @@
     "code": "EDIT_ERROR_CONTENT_FOR_AAAA_RECORD_MUST_BE_A_VALID_IPV6_ADDRESS",
     "requestId": "00000000-0000-7000-8000-000000000009"
   },
+  "duplicate": {
+    "status": "ERROR",
+    "message": "Create error: We were unable to create the DNS record.",
+    "code": "CREATE_ERROR_WE_WERE_UNABLE_TO_CREATE_THE_DNS_RECORD",
+    "requestId": "00000000-0000-7000-8000-000000000011"
+  },
   "wrongRecord": {
     "status": "ERROR",
     "message": "Invalid record ID.",

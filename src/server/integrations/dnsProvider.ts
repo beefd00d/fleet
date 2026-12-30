@@ -10,6 +10,8 @@ export interface DnsRecordValues {
 export interface PresentDnsRecord extends DnsRecordValues {
   externalId: string;
   ttl: number;
+  /** Text that is kept with the record and not served in DNS. */
+  note: string;
 }
 
 export interface ProviderDomain {
@@ -34,7 +36,7 @@ export interface DnsProvider {
   /** `warnings` are sentences of the provider for the owner. The change was made all the same. */
   create(
     domain: string,
-    record: DnsRecordValues & { ttl: number },
+    record: DnsRecordValues & { ttl: number; note: string },
   ): Promise<{ externalId: string; warnings: string[] }>;
   /** Changes a record in place and leaves its TTL as it is. */
   edit(domain: string, externalId: string, record: DnsRecordValues): Promise<{ warnings: string[] }>;
@@ -45,10 +47,16 @@ export interface DnsProvider {
 export class DnsProviderError extends Error {
   /** True when the provider answered with a refusal, so nothing changed. False when a change may have been made. */
   readonly wasRefused: boolean;
+  /** True when the same request can work later, such as after a rate limit. */
+  readonly isTemporary: boolean;
 
-  constructor(message: string, { wasRefused, cause }: { wasRefused: boolean; cause?: unknown }) {
+  constructor(
+    message: string,
+    { wasRefused, isTemporary, cause }: { wasRefused: boolean; isTemporary: boolean; cause?: unknown },
+  ) {
     super(message, { cause });
     this.wasRefused = wasRefused;
+    this.isTemporary = isTemporary;
   }
 }
 

@@ -56,7 +56,7 @@ const sharedSettings = {
     .regex(/^[0-9a-f]{64}$/, 'Must be 64 digits of a hexadecimal number')
     .optional(),
   // The domain that the names of all machines are in.
-  FLEET_BASE_DOMAIN: z.hostname().optional(),
+  FLEET_BASE_DOMAIN: z.hostname().toLowerCase().optional(),
   // The IPv4 host of Porkbun, because a key can be limited to the address of this machine. See docs/integrations.md.
   FLEET_PORKBUN_ADDRESS: z.url({ protocol: /^https?$/ }).default('https://api-ipv4.porkbun.com/api/json/v3'),
 };

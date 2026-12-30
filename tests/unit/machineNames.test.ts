@@ -138,6 +138,7 @@ describe('the names of a machine in DNS', () => {
   it.each([
     ['A', 'harbor', '203.0.113.7'],
     ['CNAME', 'harbor', 'elsewhere.example.com'],
+    ['TXT', 'app01.nyc', 'something else'],
     ['A', 'harbor', '192.0.2.20', 'A', 'app01.nyc', '203.0.113.7'],
   ])('change nothing at all when another record is in the way: %s %s %s', async (...parts) => {
     for (let start = 0; start < parts.length; start += 3) {
@@ -146,7 +147,7 @@ describe('the names of a machine in DNS', () => {
     const before = shown();
     const result = await publish();
     expect(result).toMatchObject({ status: 'failed' });
-    expect(result).toHaveProperty('problem', expect.stringContaining('Fleet did not create it'));
+    expect(result).toHaveProperty('problem', expect.stringContaining('does not keep it for this machine'));
     expect(shown()).toEqual(before);
     expect(porkbun.changes).toEqual([]);
     expect(database.select().from(dnsRecord).all()).toEqual([]);
@@ -198,6 +199,117 @@ describe('the names of a machine in DNS', () => {
     database.delete(machineAddress).where(eq(machineAddress.family, 'ipv6')).run();
     expect(await publish()).toMatchObject({ status: 'succeeded', lines: [expect.stringContaining('leaves it alone')] });
     expect(recordAt(1).content).toBe('2001:db8::99');
+  });
+
+  it('never touch the records of another machine or for another purpose', async () => {
+    await publish();
+    const first = machineId;
+    machineId = addMachine({ name: 'marble', identifier: 'app02.nyc', sequence: 2, lifecycle: 'draft' }).id;
+    addAddress('192.0.2.30');
+    expect(await publish()).toMatchObject({ status: 'succeeded' });
+    const site = { id: '900000001', type: 'A', name: 'photos.example.dev', content: '192.0.2.30', ttl: '600' };
+    porkbun.records.push(site);
+    const domainId = database.select().from(domain).get()?.id ?? '';
+    database
+      .insert(dnsRecord)
+      .values({
+        domainId,
+        externalId: site.id,
+        type: 'A',
+        name: 'photos',
+        content: site.content,
+        owner: 'fleet',
+        machineId,
+        addressMode: 'primary',
+        purpose: 'site',
+      })
+      .run();
+    const before = shown();
+    expect(await publish()).toEqual({ status: 'succeeded', lines: [] });
+    machineId = first;
+    expect(await publish()).toEqual({ status: 'succeeded', lines: [] });
+    expect(shown()).toEqual(before);
+    expect(before).toHaveLength(6);
+  });
+
+  it('see a record of Fleet that got the wanted name outside Fleet', async () => {
+    await publish();
+    recordAt(0).name = 'marble.example.dev';
+    recordAt(0).content = '198.51.100.9';
+    database.update(machine).set({ name: 'marble' }).run();
+    expect(await publish()).toMatchObject({ status: 'failed' });
+    expect(porkbun.changes).toHaveLength(3);
+  });
+
+  it('give way to a record from outside that already has the new value', async () => {
+    await publish();
+    addForeign('A', 'harbor', '192.0.2.21');
+    addAddress('192.0.2.21');
+    makePrimary('192.0.2.21');
+    expect(await publish()).toMatchObject({ status: 'succeeded' });
+    expect(shown().filter((record) => record.startsWith('A '))).toEqual(['A harbor.example.dev 192.0.2.21']);
+    expect(database.select().from(dnsRecord).where(eq(dnsRecord.type, 'A')).all()).toEqual([]);
+  });
+
+  it('are not claimed when the owner made them after a request that never arrived', async () => {
+    const stopping = new AbortController();
+    porkbun.beforeAnswer = () => {
+      porkbun.records.length = 0;
+      stopping.abort(new Error('stopped'));
+      throw new Error('The answer is lost');
+    };
+    await expect(publish(stopping.signal)).rejects.toThrow('stopped');
+    porkbun.beforeAnswer = () => undefined;
+    addForeign('A', 'harbor', '192.0.2.20');
+    expect(await publish()).toMatchObject({ status: 'succeeded' });
+    const types = database.select({ type: dnsRecord.type }).from(dnsRecord).all();
+    expect(types.map(({ type }) => type)).toEqual(['AAAA', 'CNAME']);
+    expect(database.select().from(dnsChange).where(eq(dnsChange.result, 'failed')).all()).toHaveLength(1);
+  });
+
+  it('are made once when only the answer was lost', async () => {
+    let answers = 0;
+    porkbun.beforeAnswer = () => {
+      answers += 1;
+      if (answers === 1) throw new Error('The answer is lost');
+    };
+    expect(await publish()).toMatchObject({ status: 'succeeded' });
+    expect(shown()).toEqual(names);
+  });
+
+  it('leave nothing behind for a record that Porkbun refused', async () => {
+    porkbun.beforeAnswer = () => {
+      // Somebody is faster with the second one, so Porkbun refuses it.
+      porkbun.beforeAnswer = () => undefined;
+      addForeign('AAAA', 'harbor', '2001:db8::20');
+    };
+    expect(await publish()).toMatchObject({
+      status: 'failed',
+      problem: expect.stringContaining('unable to create') as string,
+      lines: ['A harbor.example.dev: none → 192.0.2.20'],
+    });
+    expect(database.select().from(dnsRecord).all()).toMatchObject([{ type: 'A' }]);
+    expect(database.select().from(dnsChange).all()).toMatchObject([{ result: 'succeeded' }, { result: 'failed' }]);
+  });
+
+  it('tell the owner what Porkbun says about the domain', async () => {
+    porkbun.warnings = ['The nameservers point elsewhere'];
+    porkbun.preflight = {
+      ...porkbun.preflight,
+      checks: porkbun.preflight.checks.map((check) =>
+        check.id === 'nameservers-ours' ? { ...check, ok: false } : check,
+      ),
+    };
+    const result = await publish();
+    expect(result).toMatchObject({ status: 'succeeded' });
+    expect(result).toHaveProperty(
+      'lines',
+      expect.arrayContaining([
+        'example.dev does not use the nameservers of Porkbun, so these names have no effect yet',
+        'The nameservers point elsewhere',
+      ]),
+    );
+    expect(database.select().from(domain).get()).toMatchObject({ nameserversOk: false });
   });
 
   it.each(['create', 'edit', 'delete'])('settle a change whose answer was lost: %s', async (action) => {

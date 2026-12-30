@@ -50,8 +50,10 @@ interface PlanInput {
 export function planRecords({ domain, wanted, managed, present, untouchedTypes }: PlanInput): RecordPlan {
   const plan: RecordPlan = { changes: [], alreadyRight: [], notes: [], conflicts: [] };
   const describe = (record: DnsRecordValues) => describeRecord(domain, record);
-  const managedIds = new Set(managed.map(({ externalId }) => externalId));
-  const foreign = present.filter(({ externalId }) => !managedIds.has(externalId));
+  // One of Fleet's records that got another name outside Fleet is in the way there like any other.
+  const isInPlace = (found: PresentDnsRecord) =>
+    managed.some((record) => record.externalId === found.externalId && isSameName(record, found));
+  const foreign = present.filter((record) => !isInPlace(record));
 
   foreign
     .filter((record) => !wanted.some((target) => isSameRecord(target, record)))
@@ -62,19 +64,20 @@ export function planRecords({ domain, wanted, managed, present, untouchedTypes }
     )
     .forEach((record) =>
       plan.conflicts.push(
-        `${describe(record)} already exists with the value ${record.content}, and Fleet did not create it. ` +
+        `${describe(record)} already exists with the value ${record.content}, and Fleet does not keep it for this machine. ` +
           'Remove it at Porkbun, or give the machine another name',
       ),
     );
 
   for (const target of wanted) {
+    const isThereAlready = foreign.some((candidate) => isSameRecord(candidate, target));
+    const noteRightValue = () =>
+      plan.notes.push(`${describe(target)} already has the right value from outside Fleet. Fleet will not change it`);
     const record = managed.find((candidate) => isSameName(candidate, target));
     const found = record && present.find(({ externalId }) => externalId === record.externalId);
     if (!record || !found) {
-      if (foreign.some((candidate) => isSameRecord(candidate, target))) {
-        plan.notes.push(
-          `${describe(target)} already has the right value. Fleet did not create it and will not change it`,
-        );
+      if (isThereAlready) {
+        noteRightValue();
       } else {
         plan.changes.push({ action: 'create', after: target });
       }
@@ -86,6 +89,10 @@ export function planRecords({ domain, wanted, managed, present, untouchedTypes }
           `${describe(found)} with the value ${found.content}. Fleet wants ${target.content}. ` +
           'Change it back or delete it at Porkbun, then try again',
       );
+    } else if (isThereAlready) {
+      // Two records with the same value are refused, and the other one is enough.
+      noteRightValue();
+      plan.changes.push({ action: 'delete', record });
     } else {
       plan.changes.push({ action: 'edit', record, after: target });
     }

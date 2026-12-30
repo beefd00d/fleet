@@ -10,6 +10,7 @@ interface FakeRecord {
   type: string;
   content: string;
   ttl: string;
+  notes?: string;
 }
 
 export interface FakePorkbun {
@@ -18,6 +19,10 @@ export interface FakePorkbun {
   records: FakeRecord[];
   /** Changes that were asked for, such as `dns/create`. */
   changes: string[];
+  /** What Porkbun says about the domain. */
+  preflight: typeof recorded.preflight;
+  /** Sentences that come with every change. */
+  warnings: string[];
   /** Called after a change was made and before its answer is sent. Throw to lose the answer. */
   beforeAnswer: () => void;
   stop: () => Promise<void>;
@@ -32,6 +37,8 @@ export async function startFakePorkbun(): Promise<FakePorkbun> {
     address: '',
     records: [],
     changes: [],
+    preflight: recorded.preflight,
+    warnings: [],
     beforeAnswer: () => undefined,
     stop: () =>
       new Promise((resolve) => {
@@ -43,21 +50,25 @@ export async function startFakePorkbun(): Promise<FakePorkbun> {
   const change = (
     action: string,
     id: string | undefined,
-    body: Partial<Record<'name' | 'type' | 'content', string>>,
+    body: Partial<Record<'name' | 'type' | 'content' | 'notes', string>>,
   ) => {
     fake.changes.push(`dns/${action}`);
     const name = `${body.name ?? ''}.example.dev`;
     if (action === 'create') {
-      const created = { id: String(nextId++), name, type: body.type ?? '', content: body.content ?? '', ttl: '600' };
+      const { type = '', content = '', notes = '' } = body;
+      if (fake.records.some((record) => record.name === name && record.type === type && record.content === content)) {
+        return recorded.duplicate;
+      }
+      const created = { id: String(nextId++), name, type, content, notes, ttl: '600' };
       fake.records.push(created);
-      return { ...recorded.created, id: Number(created.id) };
+      return { ...recorded.created, id: Number(created.id), warnings: fake.warnings };
     }
     const index = fake.records.findIndex((record) => record.id === id);
     const present = fake.records[index];
     if (!present) return recorded.wrongRecord;
     if (action === 'delete') fake.records.splice(index, 1);
     else fake.records[index] = { ...present, ...body, name };
-    return recorded.changed;
+    return { ...recorded.changed, warnings: fake.warnings };
   };
 
   const answer = (address: string, body: string) => {
@@ -65,11 +76,12 @@ export async function startFakePorkbun(): Promise<FakePorkbun> {
     if (subject === 'ping') return recorded.ping;
     if (subject === 'domain') return recorded.listAll;
     if (domain !== 'example.dev') return recorded.wrongDomain;
-    if (action === 'preflight') return recorded.preflight;
+    if (action === 'preflight') return fake.preflight;
     if (action === 'retrieve') return { ...recorded.retrieve, records: fake.records };
     return change(action ?? '', id, JSON.parse(body) as Record<string, string>);
   };
 
+  const answersByKey = new Map<string, ReturnType<typeof answer>>();
   const server = createServer((request, response) => {
     let body = '';
     request.on('data', (chunk: Buffer) => {
@@ -79,7 +91,10 @@ export async function startFakePorkbun(): Promise<FakePorkbun> {
       const isKnown =
         request.headers['x-api-key'] === exampleKeys.apiKey &&
         request.headers['x-secret-api-key'] === exampleKeys.secretKey;
-      const content = isKnown ? answer(request.url ?? '', body) : recorded.wrongKeys;
+      const key = request.headers['idempotency-key']?.toString();
+      const earlier = key === undefined ? undefined : answersByKey.get(key);
+      const content = isKnown ? (earlier ?? answer(request.url ?? '', body)) : recorded.wrongKeys;
+      if (key !== undefined) answersByKey.set(key, content);
       try {
         if (request.method === 'POST') fake.beforeAnswer();
       } catch {

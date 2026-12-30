@@ -125,8 +125,8 @@ export async function testPorkbunKeys(
   try {
     check = await checkKeys(saved.keys, settings);
   } catch (error) {
-    // Porkbun being away says nothing about the keys, so the earlier result stays.
-    if (!(error instanceof DnsProviderError) || !error.wasRefused) return describeFailure(error);
+    // Porkbun being away or busy says nothing about the keys, so the earlier result stays.
+    if (!(error instanceof DnsProviderError) || error.isTemporary || !error.wasRefused) return describeFailure(error);
     check = { checkedAt: new Date().toISOString(), seenFrom: null, problems: [error.message] };
   }
   writeSavedSetting(database, checkKey, check);

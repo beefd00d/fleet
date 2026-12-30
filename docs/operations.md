@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.10.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:13 CST |
+| Last modified | 2026-12-30 01:20 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -179,7 +179,7 @@ not have them. This has not been tested as a whole. The spec's
 | `A server function failed` | Has the reason that the browser does not show |
 | The keys of Porkbun "cannot be opened" | `FLEET_SECRET_KEY` is missing or has changed, or the file was damaged. Enter the keys again in **Settings > Integrations** |
 | "was changed outside Fleet" | Somebody changed a record of Fleet at Porkbun. Change it back or delete it there, then try again. Fleet creates a deleted one again |
-| "already exists with the value ..., and Fleet did not create it" | Another record has the machine's name. Remove it at Porkbun or give the machine another name |
+| "already exists with the value ..., and Fleet does not keep it for this machine" | Another record has the machine's name. Remove it at Porkbun or give the machine another name |
 | `Refused a request`, `untrusted_proxy` | The request did not come through Tailscale Serve, or `FLEET_TRUSTED_PROXIES` is wrong |
 | `The location database cannot be used` | "Detected from IP" does not work, and locations are chosen by hand. Look for `could not be downloaded` in the log of `worker` |
 | Nothing after the start of `worker` | It waits for `web` to create or migrate the database |

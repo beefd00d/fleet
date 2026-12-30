@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { AddressFamily } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
@@ -9,6 +9,7 @@ import {
   DnsProviderError,
   logProviderFailure,
   type DnsProvider,
+  type DomainCheck,
   type DnsRecordValues,
   type PresentDnsRecord,
 } from '../integrations/dnsProvider';
@@ -41,8 +42,8 @@ const failed = (problem: string, lines: string[] = []): MachineNamesResult => ({
 
 /**
  * Gives a machine its names in DNS: A and AAAA for its name, and a CNAME for its identifier. Safe to call again. Reads
- * the present records first, and changes only those that Fleet made and nobody else changed. Never run two calls for
- * the same machine at once.
+ * the present records first, and changes only those that Fleet made and nobody else changed. Never run two calls at
+ * once.
  */
 export async function publishMachineNames(
   database: Database,
@@ -62,7 +63,10 @@ export async function publishMachineNames(
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
   if (!target?.name) return failed('This machine has no name yet, or no longer exists');
   if (target.hosting === 'home') {
-    return skipped('Machines at home get no names in public DNS. Use the Tailscale name');
+    return skipped(
+      'Machines at home get no names in public DNS. Use the Tailscale name' +
+        (hasRecords(database, target) ? '. Names that Fleet created before are still there' : ''),
+    );
   }
   const names = findWantedRecords(database, target, target.name, baseDomain);
   const domainRow = database.select().from(domain).where(eq(domain.name, baseDomain)).get();
@@ -77,7 +81,7 @@ export async function publishMachineNames(
   try {
     const provider = connectToPorkbun({ address, keys: saved.keys, signal });
     const present = await provider.list(baseDomain);
-    const { id: domainId, nameserversOk } = domainRow ?? addBaseDomain(database, baseDomain, provider.key);
+    const { id: domainId, nameserversOk } = findOrAddBaseDomain(database, baseDomain, provider.key);
     const zone: Zone = { database, provider, domainId, domainName: baseDomain, target, actor, lines };
     updateFromProvider(zone, present);
 
@@ -86,8 +90,7 @@ export async function publishMachineNames(
     lines.push(...plan.notes);
     if (plan.conflicts.length > 0) return failed(plan.conflicts.join('. '), lines);
     for (const { record, after } of plan.alreadyRight) {
-      database.update(dnsRecord).set(valuesOf(after)).where(eq(dnsRecord.id, record.id)).run();
-      lines.push(`${describeRecord(baseDomain, after)} was already changed to ${after.content} outside Fleet`);
+      noteOutsideChange(zone, record, after);
     }
     if (plan.changes.length > 0 && !nameserversOk) await checkBeforeFirstChange(zone);
 
@@ -155,11 +158,16 @@ const listManaged = (database: Reader, target: Machine, domainId: string): Manag
     .where(and(isOfMachine(target), eq(dnsRecord.domainId, domainId)))
     .all();
 
-/** The domain of the settings is managed from the start, because the installer asked the owner for it. */
-const addBaseDomain = (database: Database, name: string, provider: string) =>
+/** Adds the domain of the settings when it is new. It is managed, because the installer asked the owner for it. */
+const findOrAddBaseDomain = (database: Database, name: string, provider: string) =>
   database.transaction(
     (transaction) => {
+      const known = transaction.select().from(domain).where(eq(domain.name, name)).get();
+      if (known?.isBase) return known;
       transaction.update(domain).set({ isBase: false }).where(eq(domain.isBase, true)).run();
+      if (known) {
+        return transaction.update(domain).set({ isBase: true }).where(eq(domain.id, known.id)).returning().get();
+      }
       return transaction.insert(domain).values({ name, provider, isBase: true, managed: true }).returning().get();
     },
     { behavior: 'immediate' },
@@ -206,18 +214,8 @@ function settleUnfinishedChanges(transaction: Transaction, zone: Zone, present: 
     .all();
   for (const { change, record } of unfinished) {
     const after = change.after === null ? null : recordValuesSchema.parse(change.after);
-    const claimedIds = new Set(
-      transaction
-        .select({ externalId: dnsRecord.externalId })
-        .from(dnsRecord)
-        .where(and(eq(dnsRecord.domainId, zone.domainId), isNotNull(dnsRecord.externalId)))
-        .all()
-        .map(({ externalId }) => externalId),
-    );
     const found = present.find((candidate) =>
-      record.externalId === null
-        ? after !== null && !claimedIds.has(candidate.externalId) && isSameRecord(candidate, after)
-        : candidate.externalId === record.externalId,
+      record.externalId === null ? candidate.note === noteOf(record) : candidate.externalId === record.externalId,
     );
     const wasMade = after === null ? !found : found !== undefined && isSameRecord(found, after);
     if (wasMade) {
@@ -234,9 +232,41 @@ function settleUnfinishedChanges(transaction: Transaction, zone: Zone, present: 
   }
 }
 
-/** Finds out once whether changes to the domain have an effect. Nothing it finds stops Fleet. */
+/** Follows a change that somebody else made. It is in the history like one of Fleet's own. */
+function noteOutsideChange(zone: Zone, record: ManagedRecord, after: DnsRecordValues) {
+  const { database, domainId, domainName, target, provider, lines } = zone;
+  const message = `${describeRecord(domainName, after)} was already changed to ${after.content} outside Fleet`;
+  database.transaction((transaction) => {
+    transaction.update(dnsRecord).set(valuesOf(after)).where(eq(dnsRecord.id, record.id)).run();
+    transaction
+      .insert(dnsChange)
+      .values({
+        dnsRecordId: record.id,
+        domainId,
+        before: valuesOf(record),
+        after: valuesOf(after),
+        reason: 'Changed outside Fleet',
+        actor: provider.key,
+        changedAt: new Date(),
+        result: 'succeeded',
+      })
+      .run();
+    recordEvent(transaction, { machineId: target.id, type: 'dns_changed', message, actor: provider.key });
+  });
+  lines.push(message);
+}
+
+/** Finds out whether changes to the domain have an effect. Neither a problem nor a failed check stops Fleet. */
 async function checkBeforeFirstChange({ database, provider, domainId, domainName, lines }: Zone) {
-  const { areNameserversOk, problems } = await provider.checkDomain(domainName);
+  let check: DomainCheck;
+  try {
+    check = await provider.checkDomain(domainName);
+  } catch (error) {
+    if (!(error instanceof DnsProviderError)) throw error;
+    logProviderFailure('The domain could not be checked', error);
+    return;
+  }
+  const { areNameserversOk, problems } = check;
   database.update(domain).set({ nameserversOk: areNameserversOk }).where(eq(domain.id, domainId)).run();
   if (areNameserversOk === false) {
     lines.push(`${domainName} does not use the nameservers of Porkbun, so these names have no effect yet`);
@@ -253,7 +283,11 @@ async function makeChange(zone: Zone, change: RecordChange, groupId: string) {
   let warnings: string[];
   try {
     if (change.action === 'create') {
-      ({ externalId, warnings } = await provider.create(domainName, { ...change.after, ttl: record.ttl }));
+      ({ externalId, warnings } = await provider.create(domainName, {
+        ...change.after,
+        ttl: record.ttl,
+        note: noteOf(record),
+      }));
     } else if (change.action === 'edit') {
       ({ warnings } = await provider.edit(domainName, savedIdOf(record), change.after));
     } else {
@@ -275,6 +309,9 @@ function savedIdOf({ externalId }: ManagedRecord): string {
   if (externalId === null) throw new Error('A DNS record without an ID was not settled');
   return externalId;
 }
+
+/** Kept with the record at the provider, so that Fleet knows it again when the answer with its ID was lost. */
+const noteOf = ({ id }: ManagedRecord) => `Created by Fleet (${id})`;
 
 const valuesOf = ({ type, name, content }: DnsRecordValues) => ({ type, name, content });
 

@@ -16,23 +16,25 @@ const serverErrors = 500;
 
 const failureSchema = z.object({
   status: z.literal('ERROR'),
-  message: z.string().default(''),
-  code: z.string().default(''),
-  next_action: z.object({ retryable: z.boolean().default(false) }).optional(),
+  // An error in another form is still an error.
+  message: z.string().catch(''),
+  code: z.string().catch(''),
+  next_action: z.object({ retryable: z.boolean() }).optional().catch(undefined),
 });
+const answerSchema = z.object({ status: z.literal('SUCCESS') });
 const warningsSchema = z.array(z.string()).default([]);
-const pingSchema = z.object({
+const pingSchema = answerSchema.extend({
   yourIp: z.string(),
   credentialsValid: z.literal(true),
   scopes: z.array(z.string()).default([]),
 });
-const domainsSchema = z.object({
+const domainsSchema = answerSchema.extend({
   domains: z.array(z.object({ domain: z.string().toLowerCase(), apiAccess: z.coerce.number().default(0) })),
 });
-const checksSchema = z.object({
+const checksSchema = answerSchema.extend({
   checks: z.array(z.object({ id: z.string(), ok: z.boolean(), severity: z.string(), title: z.string() })),
 });
-const recordsSchema = z.object({
+const recordsSchema = answerSchema.extend({
   records: z.array(
     z.object({
       id: z.string(),
@@ -40,12 +42,16 @@ const recordsSchema = z.object({
       type: z.string(),
       content: z.string(),
       ttl: z.coerce.number().int(),
+      notes: z.string().nullish(),
     }),
   ),
 });
 // The only place where Porkbun sends an ID as a number.
-const createdSchema = z.object({ id: z.union([z.number(), z.string()]).transform(String), warnings: warningsSchema });
-const changedSchema = z.object({ warnings: warningsSchema });
+const createdSchema = answerSchema.extend({
+  id: z.union([z.number(), z.string()]).transform(String),
+  warnings: warningsSchema,
+});
+const changedSchema = answerSchema.extend({ warnings: warningsSchema });
 
 const nameserverCheck = 'nameservers-ours';
 const blockingSeverity = 'blocker';
@@ -108,24 +114,31 @@ export function connectToPorkbun(options: PorkbunOptions): DnsProvider & { check
 
     async list(domain) {
       const { records } = await read(`dns/retrieve/${encodeURIComponent(domain)}`, recordsSchema);
-      return records.map(({ id, name, ...values }) => ({ ...values, externalId: id, name: nameWithin(domain, name) }));
+      return records.map(({ id, name, notes, ...values }) => ({
+        ...values,
+        externalId: id,
+        name: nameWithin(domain, name),
+        note: notes ?? '',
+      }));
     },
 
-    async create(domain, { type, name, content, ttl }) {
-      const body = { type, name, content, ttl };
+    async create(domain, { type, name, content, ttl, note }) {
+      const body = { type, name, content, ttl, notes: note };
       const { id, warnings } = await change(`dns/create/${encodeURIComponent(domain)}`, createdSchema, body);
       return { externalId: id, warnings };
     },
 
-    edit: (domain, externalId, { type, name, content }) =>
-      change(`dns/edit/${encodeURIComponent(domain)}/${encodeURIComponent(externalId)}`, changedSchema, {
-        type,
-        name,
-        content,
-      }),
+    async edit(domain, externalId, { type, name, content }) {
+      const path = `dns/edit/${encodeURIComponent(domain)}/${encodeURIComponent(externalId)}`;
+      const { warnings } = await change(path, changedSchema, { type, name, content });
+      return { warnings };
+    },
 
-    delete: (domain, externalId) =>
-      change(`dns/delete/${encodeURIComponent(domain)}/${encodeURIComponent(externalId)}`, changedSchema),
+    async delete(domain, externalId) {
+      const path = `dns/delete/${encodeURIComponent(domain)}/${encodeURIComponent(externalId)}`;
+      const { warnings } = await change(path, changedSchema);
+      return { warnings };
+    },
   };
 }
 
@@ -158,7 +171,11 @@ async function request<Schema extends z.ZodType>(
     isOutcomeUnknown ||= !outcome.wasRefused;
     const pause = outcome.pauseMilliseconds ?? firstPauseMilliseconds * 2 ** (attempt - 1);
     if (!outcome.canRepeat || attempt === largestAttempts || pause > longestPauseMilliseconds) {
-      throw new DnsProviderError(outcome.problem, { wasRefused: !isOutcomeUnknown, cause: outcome.cause });
+      throw new DnsProviderError(outcome.problem, {
+        wasRefused: !isOutcomeUnknown,
+        isTemporary: outcome.canRepeat,
+        cause: outcome.cause,
+      });
     }
     await wait(pause, undefined, { signal });
   }
