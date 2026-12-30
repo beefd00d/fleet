@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import DatabaseDriver from 'better-sqlite3';
 import { databaseFileIn, backupDirectoryIn } from '../settings';
 
-export const retentionDays = 14;
+const retentionDays = 14;
 
 const millisecondsPerDay = 86_400_000;
 const privateFileMode = 0o600;
