@@ -478,7 +478,9 @@ class Undo(unittest.TestCase):
             "-A ufw-before-input -m iprange --src-range 192.0.2.4-192.0.2.9 -j DROP", "-A ufw-before-input -i wg0 -p tcp --dport 5822 -j DROP",
             "-A ufw-before-input -d 192.0.2.77/32 -p tcp --dport 5822 -j DROP", "-A ufw-before-input -m addrtype --src-type BROADCAST -j DROP",
             "-A ufw-before-input -m set --match-set banned src -j DROP", "-A ufw-before-input -m recent --update --seconds 30 --hitcount 6 --name x --mask 255.255.255.255 --rsource -j DROP",
-            "-A ufw-before-input -m recent --set --name x --mask 255.255.255.255 --rsource", '-A ufw-before-input -p icmp -m comment --comment "x -j DROP" -j ACCEPT',
+            "-A ufw-before-input -m recent --set --name x --mask 255.255.255.255 --rsource",
+            "-A ufw-before-input ! -i lo -d 127.0.0.0/8 -j REJECT --reject-with icmp-port-unreachable", "-A ufw-before-input -d 224.0.0.0/4 -j DROP",
+            "-A ufw-before-input ! -s 127.0.0.0/8 -d 127.0.0.0/8 -j DROP", "-A ufw-before-input -j DROP -p udp", "-A ufw-before-input -d 100.64.0.9/32 -p tcp --dport 5822 -j DROP", '-A ufw-before-input -p icmp -m comment --comment "x -j DROP" -j ACCEPT',
         ])
         self.expect(
             f"arm\nclose_ssh\n{self.DAMAGED}cat - /etc/ufw/before.rules > /run/new <<'X'\n{rules}\nX\ncp /run/new /etc/ufw/before.rules\nufw-init start\nfire\necho code $?\nshow_ssh after\nshow_armed",
@@ -491,6 +493,11 @@ class Undo(unittest.TestCase):
             "-A ufw-before-input -p tcp --dport 5822 -m recent ! --rcheck --seconds 30 --name x --rsource -j DROP",
             "-A ufw-before-input -i eth+ -p tcp --dport 5822 -j DROP", "-A ufw-before-input -d 192.0.2.5/32 -p tcp --dport 5822 -j DROP",
             "-A ufw-before-input -p tcp -m tcp --tcp-flags FIN,SYN,RST,ACK SYN -j DROP", "-I ufw-before-input -p tcp --dports ssh,5822 -j DROP",
+            "-A ufw-before-input -p tcp -m set --match-set closed dst -j DROP", "-A ufw-before-input -d 192.0.2.0/24 -p tcp --dport 5822 -j DROP",
+            "-A ufw-before-input -p tcp --dport 5822 -j home\n-A home ! -s 198.51.100.0/24 -j RETURN\n-A home -j ACCEPT\n-A ufw-before-input -p tcp --dport 5822 -j DROP",
+            "-A ufw-before-input -j ACCEPT -i tailscale0\n-A ufw-before-input -p tcp --dport 5822 -j DROP",
+            "-A ufw-before-input -p tcp --dport 5822 -j DROP\n-I ufw-before-input 2 -p tcp --dport 5822 -j ACCEPT",
+            '-A ufw-before-input -m comment --comment "see \\"a -j ACCEPT b\\"" -s 198.51.100.1/32 -j ACCEPT\n-A ufw-before-input -p tcp --dport 5822 -j DROP',
         ):
             with self.subTest(rule=rule):
                 self.expect(
@@ -513,16 +520,31 @@ class Undo(unittest.TestCase):
     def test_opening_that_could_not_be_removed_is_tried_again(self):
         self.expect(
             "arm\nclose_ssh\n$undo confirm lockdown\niptables -I INPUT -p tcp -m multiport --dports 22,5822 -m comment --comment fleet-undo -j ACCEPT\n"
-            "echo x > /run/fleet-rollback.blocked\nsystemctl enable --now fleet-rollback.timer\ntouch /run/fake/locked-iptables\nmv /usr/local/sbin/iptables /run/real\n"
+            "echo x > /run/fleet-rollback.blocked\ntouch /run/fake/locked-iptables\nmv /usr/local/sbin/iptables /run/real\n"
             "printf '#!/bin/bash\\nexit 1\\n' > /usr/local/sbin/iptables\nchmod 755 /usr/local/sbin/iptables\n$undo due\nsystemctl is-active fleet-rollback.timer\n"
             "mv /run/real /usr/local/sbin/iptables\nrm /run/fake/locked-iptables\n$undo due\nsystemctl is-active fleet-rollback.timer\ncat /run/fake/iptables/*\necho end",
             "This is tried again", "active", "inactive", "end", missing=["fleet-undo"],
         )
 
+    def test_leftover_opening_does_not_make_a_state_armed_before_its_deadline(self):
+        self.expect(
+            "echo x > /run/fleet-rollback.blocked\nsystemctl enable --now fleet-rollback.timer\n"
+            "mv /usr/local/sbin/sync /run/sync\nprintf '#!/bin/bash\\nfleet-rollback status >> /run/seen\\nexec /run/sync \"$@\"\\n' > /usr/local/sbin/sync\nchmod 755 /usr/local/sbin/sync\n"
+            "$undo arm 5\ngrep -c . /run/seen > /dev/null && grep -o '\"armed\":[a-z]*' /run/seen | sort -u\necho end\nshow_armed",
+            '"armed":false', "end", '"armed":true',
+        )
+
+    def test_file_that_was_put_back_once_is_not_lost(self):
+        self.expect(
+            "eval \"$(sed -n '/^exists() {/p;/^put_back() {/,/^}/p' /usr/local/sbin/fleet-rollback)\"\nREPLACED=/run/a REPLACED_IN_MEMORY=/run/b ABSENT=absent\nmkdir -p /run/a /run/b\n"
+            "echo mine > /run/file\nput_back /run/file\ncat /run/file\nln -s nowhere /run/a/%run%link\nput_back /run/link\nput_back /run/link\nreadlink /run/link",
+            "mine", "nowhere",
+        )
+
     def test_path_that_was_absent_is_absent_again_after_a_cut_off_undo(self):
         self.expect(
             "mkdir -p /etc/systemd/system/ssh.service.d\necho bad > /etc/systemd/system/ssh.service.d/bad.conf\narm\n"
-            "mkdir -p /etc/fleet-rollback/replaced\n: > /etc/fleet-rollback/replaced/%etc%systemd%system%ssh.service.d.absent\n"
+            "mkdir -p /etc/fleet-rollback/replaced\n: > /etc/fleet-rollback/replaced/absent%etc%systemd%system%ssh.service.d\n"
             "touch /run/fake/broken-ssh.service\nsystemctl stop ssh.service\nfire\n[ -e /etc/systemd/system/ssh.service.d ] || echo gone\nls /etc/fleet-rollback/replaced | wc -l",
             "SSH does not work", "gone", "0",
         )
