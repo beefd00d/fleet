@@ -1296,11 +1296,13 @@ def read_json_file(path):
     return content
 
 
-def read_undo(folder="/var/lib/fleet/rollback"):
+def read_undo(folder="/var/lib/fleet/rollback", timer_link="/etc/systemd/system/timers.target.wants/fleet-rollback.timer"):
+    """The same test as is_armed in fleet-rollback. Files without the timer are what a power failure left behind."""
     saved_at = read_time_of_saved_state(os.path.join(folder, "saved"))
+    has_begun = os.path.islink(os.path.join(folder, "begun"))
+    has_wait = saved_at is not None or os.path.exists(os.path.join(folder, "deadline"))
     return {
-        # The link is there while an undo that has begun is not finished, also one without a saved state of its own.
-        "armed": saved_at is not None or os.path.islink(os.path.join(folder, "begun")),
+        "armed": has_begun or (os.path.islink(timer_link) and has_wait),
         "saved_at": saved_at,
         "last_run": read_json_file(os.path.join(folder, "last-run.json")),
     }

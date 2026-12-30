@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.29.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 14:30 CST |
+| Last modified | 2026-12-30 14:49 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -442,7 +442,8 @@ Which ports, and who can reach them: "The SSH ports".
   fails, the play stops with root still open.
 - `Port` lines add up across files, unlike other settings, so the role turns off every other one. A forgotten
   `Port 22` would otherwise survive lockdown. **The same goes for `ListenStream=` lines of `ssh.socket`,** in its own unit file and in `ssh.socket.d`, on every system. The
-  role comments them out with `# Set in 00-fleet.conf: ` and the task "Say which ports were turned off" names them.
+  role comments them out with `# Set in 00-fleet.conf: ` and the task "Say which ports were turned off" names them. A socket file that has
+  only the expected ports stays: on Debian nothing makes the socket's ports from `sshd_config`, so without the file port 5822 would be gone after the next restart.
 - **It never accepts another port.** When SSH still listens on one afterwards, such as from a second sshd or a socket of another name, the role fails and names it.
 - `sshd -T` is checked before the restart, for the admin user and for root, because a `Match User root` can leave root
   open. If another file wins, the running server is not touched, and `00-fleet.conf` goes back to what it was: without
@@ -492,6 +493,8 @@ in its defaults.
   command that prints nothing, so that the link stays at the end of the output. **Do not use `async` with `poll` there:** Ansible then
   prints `ASYNC POLL` every few seconds. The keepalive in `ansible.cfg` holds the silent connection when a workstation runs the playbook.
 - **Already joined means no change.** A different hostname, tag or SSH setting on a joined machine is left as it is.
+- **A machine where Tailscale's install script ran:** its `tailscale.list` is removed first, because apt stops when two files
+  name different keys for one repository.
 - **Addresses** are recorded in `/etc/ansible/facts.d/fleet_tailscale.fact` as JSON with `ipv4` and `ipv6`. They
   come from `tailscale ip`, never from looking for a `100.x` address on an interface. Other roles read them as
   `ansible_local.fleet_tailscale.ipv4`, after facts are gathered again.
@@ -608,6 +611,7 @@ skips such a node, and lockdown stops on it.
   leaves everything else as it is, removes the mark of the lockdown, because the next run of the roles would close SSH again, moves the state to `/var/lib/fleet/rollback/damaged`, and says `"saved_state": "damaged"` in `last_run`. That opens SSH also on a machine
   that was closed before: it is the only way in that is left to offer.
 - **Turning the timer on or off is the one step that arms or confirms.** Files that a power failure leaves behind before or after it mean nothing, and the timer alone opens nothing.
+  `fleet-audit` tests the same as the tool (`read_undo`), or such files would make every later lockdown refuse.
   The tool reads the link in `timers.target.wants` and does not ask systemd: an answer that fails would look like a confirmation.
 - An undo that has begun can no longer be confirmed: the rules in memory could be the only way in.
 - A machine that an older version has armed or locked down has a saved state without a manifest. It is restored as before.
@@ -1013,7 +1017,8 @@ These facts come from running `fleet-audit` itself, so there is one place that r
   `fleet_rollback_minutes` again. So 5 minutes only have to cover Tailscale's start and one login, never a slow restart. When nobody can begin that wait, because the machine did not
   come back on the tailnet, it is 15 minutes after the restart began.
 - **The installer gives up** `fleet_rollback_minutes` plus 5 minutes after it lost the connection. By then the undo
-  has run, unless the machine needs more than 5 minutes to start. Then it is 15 minutes after the change.
+  has run, unless the machine needs more than 5 minutes to start. Then it is 15 minutes after the change. For that text `LONGEST_UNDO_MINUTES` in
+  `install.sh` repeats `lockdown_apply_minutes` of the role.
 - **The installer is stopped:** the same command attaches to a lockdown that is still running. Shortly afterwards it
   refuses, because the undo is armed. Try again when it has run.
 
@@ -1034,7 +1039,7 @@ normal run keeps public SSH closed, and a `fleet_locked_down: false` in a settin
 
 Restores the firewall and SSH settings from **before the first lockdown**, kept in `/var/lib/fleet/before-lockdown/`.
 It needs no free space, works without the tailnet, and is tried again by the timer when it could not finish. When the copy is missing or damaged, it opens SSH on those of 22 and
-`fleet_ssh_port` on which it listens, removes the mark, changes nothing else, and says so.
+`fleet_ssh_port` on which it listens, removes the mark, changes nothing else, and says so. On a closed machine the firewall role keeps the program itself current.
 A later lockdown run replaces the copy only if the machine was open at that time. Otherwise the copy would hold a closed
 state. UFW rules that were added after the lockdown are lost, and a normal run adds Fleet's again.
 

@@ -18,6 +18,16 @@
     group: root
     mode: "0644"
 
+# The lockdown role installs it too, but a machine that is closed already does not need another lockdown.
+- name: Install the current way back in from the console
+  ansible.builtin.copy:
+    src: "{{ role_path }}/../lockdown/files/fleet-restore-ssh"
+    dest: /usr/local/sbin/fleet-restore-ssh
+    owner: root
+    group: root
+    mode: "0755"
+  when: fleet_is_locked_down | bool
+
 # A machine that an older version locked down has no copies for a full disk yet.
 - name: Make the state for fleet-restore-ssh ready for a full disk
   ansible.builtin.command: fleet-rollback prepare

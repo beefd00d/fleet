@@ -540,16 +540,19 @@ class Recovery(unittest.TestCase):
             {"locked_down": False, "confirmed_at": None, "restore_goes_back_to": None},
         )
 
-    def test_undo_counts_as_armed_only_with_a_complete_saved_state(self):
+    def test_undo_counts_as_armed_only_with_a_complete_saved_state_and_its_timer(self):
+        timer = self.folder / "timer"
         (self.folder / "saved").mkdir()
-        self.assertFalse(audit.read_undo(self.folder)["armed"])
+        self.assertFalse(audit.read_undo(self.folder, timer)["armed"])
         (self.folder / "begun").symlink_to(self.folder / "gone")
-        self.assertTrue(audit.read_undo(self.folder)["armed"])
+        self.assertTrue(audit.read_undo(self.folder, timer)["armed"])
         (self.folder / "begun").unlink()
         (self.folder / "saved/complete").write_text("2026-12-29T10:00:00Z\n")
+        self.assertFalse(audit.read_undo(self.folder, timer)["armed"])
+        timer.symlink_to(self.folder / "gone")
         (self.folder / "last-run.json").write_text('{"result":"restored","failures":0}\n')
         self.assertEqual(
-            audit.read_undo(self.folder),
+            audit.read_undo(self.folder, timer),
             {"armed": True, "saved_at": "2026-12-29T10:00:00Z", "last_run": {"result": "restored", "failures": 0}},
         )
 

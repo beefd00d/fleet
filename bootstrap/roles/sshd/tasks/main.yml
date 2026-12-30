@@ -97,7 +97,9 @@
   ansible.builtin.find:
     paths: [/etc/systemd/system/ssh.socket.d, /etc/systemd/system]
     patterns: ["*.conf", ssh.socket]
-    contains: '^\s*ListenStream\s*='
+    # A file with only the ports that SSH should have stays. On Debian nothing else gives them to the socket, so without it
+    # the next start of the machine would open port 22 alone.
+    contains: '^\s*ListenStream\s*=\s*(?!(\S*:)?({{ sshd_ports | join("|") }})\s*$)\S'
   register: sshd_socket_ports
 
 - name: Turn off ports that systemd opens for SSH elsewhere
