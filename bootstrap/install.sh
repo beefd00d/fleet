@@ -606,8 +606,9 @@ stop_before_downgrade() {
   matches "$own_version" "$VERSION_PATTERN" || die "bootstrap/VERSION has no version such as 1.2.3"
   installed_versions=$(read_installed_versions)
   setup_version=${installed_versions% *} current_version=${installed_versions#* }
-  matches "$setup_version" "$VERSION_PATTERN" && matches "$current_version" "$VERSION_PATTERN" ||
+  if ! matches "$setup_version" "$VERSION_PATTERN" || ! matches "$current_version" "$VERSION_PATTERN"; then
     die "cannot tell which version of Fleet is on the machine. Nothing was changed. --allow-downgrade skips this check"
+  fi
   # fleet_version can name a newer release than the one of this clone.
   wanted_version=$own_version
   saved_version=$(saved_answer fleet_version)
