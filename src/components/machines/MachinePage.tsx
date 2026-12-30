@@ -9,7 +9,6 @@ import { SetUpMachine } from '../jobs/SetUpMachine';
 import { AddressList } from './AddressList';
 import { AssignMachine } from './AssignMachine';
 import { DiskList } from './DiskList';
-import { EditMachine } from './EditMachine';
 import { MachineCosts, MachineOverview } from './MachineOverview';
 import { isMachineTab, type MachineTab } from './machineTabs';
 import { machineTitle } from './machineText';
@@ -47,7 +46,6 @@ export function MachinePage({ machine, events, jobs, tab = 'overview', onTab }: 
               machine={{ ...machine, primaryRoleId: machine.primaryRoleId, locationId: machine.locationId }}
             />
           )}
-          <EditMachine machine={machine} />
         </Space>
       }
       content={

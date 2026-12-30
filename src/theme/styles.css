@@ -69,6 +69,31 @@
       color: var(--ant-color-link);
     }
   }
+  .machine-details .ant-descriptions-view > table {
+    display: block;
+    & > tbody {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      column-gap: 16px;
+      @media (width >= 576px) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      @media (width >= 992px) {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+    & :is(tr, td) {
+      display: block;
+    }
+  }
+  /* While a value is edited its label goes above it, because beside a long one there is no room for the input. */
+  .ant-descriptions-item-container:has(> .ant-descriptions-item-content form) {
+    flex-direction: column;
+    gap: 4px;
+    & > .ant-descriptions-item-content {
+      width: 100%;
+    }
+  }
   /* The next rules give the page the server sends the look that scripts give it a moment later. */
   /* ProLayout removes this padding with a script, and a page with a title would jump. */
   @media (width >= 768px) {
