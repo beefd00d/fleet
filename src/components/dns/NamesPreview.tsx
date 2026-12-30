@@ -18,7 +18,7 @@ interface NamesPreviewProps {
   newIdentifier: string | null;
   /** What it means for the owner when Fleet can already see that the names cannot be made. */
   consequence: string;
-  /** Shown when Fleet can do what the list says. */
+  /** Shown when there is something to change, and nothing is in the way. */
   whenPossible?: string;
 }
 
@@ -57,6 +57,7 @@ export function NamesPreview({ machineId, newIdentifier, consequence, whenPossib
     content = <Alert type="error" showIcon title={preview.problem} description={explain(consequence)} />;
   } else {
     const isBlocked = preview.records.some(({ outcome }) => outcome === 'conflict');
+    const hasChanges = preview.records.some(({ outcome }) => outcome !== 'stay');
     content = (
       <>
         {isBlocked && (
@@ -78,7 +79,7 @@ export function NamesPreview({ machineId, newIdentifier, consequence, whenPossib
             {note}.
           </div>
         ))}
-        {whenPossible && !isBlocked && <div className="mt-3 text-text-secondary">{whenPossible}</div>}
+        {whenPossible && !isBlocked && hasChanges && <div className="mt-3 text-text-secondary">{whenPossible}</div>}
       </>
     );
   }

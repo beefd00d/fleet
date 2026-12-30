@@ -110,7 +110,7 @@ function prepareNames(
   if (!target?.name) return failed(noNameProblem);
   const { wanted, untouchedTypes } = findWantedRecords(database, target, target.name, baseDomain);
   if (wanted.length === 0 && untouchedTypes.length === 0 && !hasRecords(database, target)) {
-    return skipped(`${describeMissingAddress(database, target)}, so Fleet creates no names`);
+    return skipped(`${describeMissingAddress(database, target)}, so it creates no names`);
   }
   return { status: 'ready', address, keys: saved.keys, baseDomain };
 }
@@ -121,7 +121,7 @@ function describeMissingAddress(database: Reader, { id }: Machine): string {
     .from(machineAddress)
     .where(and(eq(machineAddress.machineId, id), eq(machineAddress.status, 'active')))
     .get();
-  return `This machine has no public address${other ? ', only private ones' : ''}`;
+  return `Fleet knows no public address of this machine${other ? ', only private ones' : ''}`;
 }
 
 interface NamesPlan extends CurrentRecords, RecordPlan {}
@@ -171,6 +171,10 @@ export async function previewMachineNames(
   if (!target?.name) return { state: 'refused', problem: noNameProblem };
   const wantedMachine = { ...target, name: target.name, identifier: newIdentifier ?? target.identifier };
   const { records, lost } = planNames(database, wantedMachine, { baseDomain, present });
+  const notes = lost.map((record) => describeLoss(baseDomain, record));
+  if (newIdentifier !== null && !records.some(({ name }) => name === newIdentifier)) {
+    notes.push(`${newIdentifier} gets no name in DNS, because the public address was not found on the machine lately`);
+  }
   return {
     state: 'planned',
     records: records.map((record) => ({
@@ -181,7 +185,7 @@ export async function previewMachineNames(
       wanted: record.wanted,
       explanation: record.explanation,
     })),
-    notes: lost.map((record) => describeLoss(baseDomain, record)),
+    notes,
   };
 }
 
@@ -205,14 +209,17 @@ export async function publishMachineNames(
   try {
     const provider = connectToPorkbun({ address, keys, signal });
     const present = await provider.list(baseDomain);
-    // Read again, because the owner can have changed the machine while Porkbun was asked.
+    const { id: domainId, nameserversOk } = findOrAddBaseDomain(database, baseDomain, provider.key);
+    if (!nameserversOk) await checkBeforeFirstChange({ database, provider, domainId, domainName: baseDomain, lines });
+    // Read only now, because the owner can change the machine while Porkbun is asked. Nothing waits from here to the first
+    // change, so that `keepsNames` always sees that there are names.
     const target = findMachine(database, machineId);
     if (!target?.name) return failed(noNameProblem);
-    const { id: domainId, nameserversOk } = findOrAddBaseDomain(database, baseDomain, provider.key);
+    const namedMachine = { ...target, name: target.name };
     const zone: Zone = { database, provider, domainId, domainName: baseDomain, target, actor, lines };
     const { managed, records, alreadyRight } = database.transaction(
       (transaction) => {
-        const plan = planNames(transaction, { ...target, name: target.name ?? '' }, { baseDomain, present });
+        const plan = planNames(transaction, namedMachine, { baseDomain, present });
         saveCurrentRecords(transaction, zone, plan, present);
         return plan;
       },
@@ -226,7 +233,6 @@ export async function publishMachineNames(
       noteOutsideChange(zone, record, after);
     }
     const changes = records.flatMap(({ change }) => change ?? []);
-    if (changes.length > 0 && !nameserversOk) await checkBeforeFirstChange(zone);
 
     const groupId = managed.find((record) => record.groupId)?.groupId ?? randomUUID();
     for (const change of changes) {
@@ -382,7 +388,13 @@ function noteOutsideChange(zone: Zone, record: ManagedRecord, after: DnsRecordVa
 }
 
 /** Finds out whether changes to the domain have an effect. Neither a problem nor a failed check stops Fleet. */
-async function checkBeforeFirstChange({ database, provider, domainId, domainName, lines }: Zone) {
+async function checkBeforeFirstChange({
+  database,
+  provider,
+  domainId,
+  domainName,
+  lines,
+}: Omit<Zone, 'target' | 'actor'>) {
   let check: DomainCheck;
   try {
     check = await provider.checkDomain(domainName);

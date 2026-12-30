@@ -485,6 +485,15 @@ describe('the preview of the names', () => {
     ]);
   });
 
+  it('says when a new identifier gets no name, because the address is missing', async () => {
+    await publish();
+    database.update(machineAddress).set({ status: 'missing' }).where(eq(machineAddress.scope, 'public')).run();
+    expect(await preview('sto01.nyc')).toMatchObject({
+      records: [{ outcome: 'stay' }, { outcome: 'stay' }, { outcome: 'stay' }],
+      notes: [expect.stringContaining('sto01.nyc gets no name') as string],
+    });
+  });
+
   it.each([
     ['network_device', 'provider', 'A network device gets no names in DNS'],
     ['sftp', 'provider', 'SFTP storage gets no names in DNS'],
@@ -498,12 +507,12 @@ describe('the preview of the names', () => {
     database.delete(machineAddress).where(eq(machineAddress.scope, 'public')).run();
     expect(await preview()).toEqual({
       state: 'none',
-      reason: 'This machine has no public address, only private ones, so Fleet creates no names',
+      reason: 'Fleet knows no public address of this machine, only private ones, so it creates no names',
     });
     database.delete(machineAddress).run();
     expect(await preview()).toEqual({
       state: 'none',
-      reason: 'This machine has no public address, so Fleet creates no names',
+      reason: 'Fleet knows no public address of this machine, so it creates no names',
     });
   });
 
@@ -532,6 +541,19 @@ describe('queueNamesUpdate', () => {
     database.transaction((transaction) => queueNamesUpdate(transaction, machineId, { actor, settings }));
     return database.select({ type: job.type, status: job.status, machineId: job.machineId }).from(job).all();
   };
+
+  it('misses no new identifier that is saved while the first names are made', async () => {
+    const { preflight } = porkbun;
+    // Read when the domain is checked, which is the last wait before the first record is noted.
+    Object.defineProperty(porkbun, 'preflight', {
+      get: () => {
+        database.update(machine).set({ identifier: 'app02.nyc', sequence: 2 }).run();
+        return preflight;
+      },
+    });
+    expect(await publishMachineNames(database, settings, { machineId, actor })).toMatchObject({ status: 'succeeded' });
+    expect(shown().at(-1)).toBe('CNAME app02.nyc.example.dev harbor.example.dev');
+  });
 
   it('queues a job only for a machine whose names Fleet keeps', async () => {
     expect(queue()).toEqual([]);

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.31.0 |
+| Version | 0.31.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 08:05 CST |
+| Last modified | 2026-12-30 08:08 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -252,8 +252,9 @@ It throws only when `signal` is aborted, and for a fault in Fleet or its databas
 `planRecords.ts` and nowhere else. In `tests/unit/machineNames.test.ts` every call of the job is compared with the preview before it.
 
 - **The job does not get the plan that the owner saw.** It plans again, because a setup reads the addresses of the machine in between,
-  and somebody can change a record at Porkbun. A record that Fleet did not make is then a conflict, and nothing is changed. The review says
-  that the records follow the addresses that the setup finds.
+  and somebody can change a record at Porkbun. A record that Fleet did not make is then a conflict, and nothing is changed.
+- **An address that only the setup finds adds a record that the list did not have,** such as the AAAA when only an IPv4 address was entered.
+  The review says so in a sentence.
 - It has 8 seconds. `unknown` means that Porkbun is away or slow, and `refused` that the job would fail too.
 - `components/dns/NamesPreview` asks each time it opens, and never through the loader of a route. The query is `static`, because `useChange`
   waits for all others to load again, and the start of a setup would then wait for Porkbun.

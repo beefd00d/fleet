@@ -92,10 +92,10 @@ export function ReviewStep({ machine, plan, answers, fingerprint, onBack }: Revi
                   <NamesPreview
                     machineId={machine.id}
                     newIdentifier={null}
-                    consequence="The setup would stop at this step."
+                    consequence="The setup stops at this step as long as that is so."
                   />
                   <div className="mt-3 text-text-secondary">
-                    The setup reads the public addresses of the machine first. When it finds others, the records follow them.
+                    Before this step, the setup looks for public addresses on the machine. One that Fleet does not know yet can add an A or AAAA record to these, and the first one also adds the name of the identifier.
                   </div>
                 </div>
               )}

@@ -5,6 +5,7 @@ import { location, machine, machineAddress, role } from '../../src/server/databa
 import { publishMachineNames } from '../../src/server/dns/machineNames';
 import { savePorkbunKeys } from '../../src/server/integrations/porkbunAccess';
 import { databaseFileIn, parseWorkerSettings } from '../../src/server/settings';
+import { succeeded } from '../../src/worker/jobContext';
 import { exampleKeys, startFakePorkbun, type FakePorkbun } from '../fakePorkbun';
 import type { RunningFleet } from '../startFleet';
 import {
@@ -143,7 +144,7 @@ test('shows new names, one that is right already and one that is in the way', as
   await openReview(page, fleet);
   await expect(names(page)).toContainText('A record is in the way');
   await expect(names(page)).toContainText('Fleet wants 192.0.2.20');
-  await expect(names(page)).toContainText('The setup would stop at this step');
+  await expect(names(page)).toContainText('The setup stops at this step');
   await expectToFit(page);
   await takeScreenshot(page, 'names-in-the-way');
   porkbun.records.pop();
@@ -221,7 +222,7 @@ test('says that the key cannot see the domain', async ({ page, startOwnFleet }) 
   await saveKeys(fleet);
   await openReview(page, fleet);
   await expect(names(page)).toContainText('This key may not be used for the domain');
-  await expect(names(page)).toContainText('The setup would stop at this step');
+  await expect(names(page)).toContainText('The setup stops at this step');
   await expectToFit(page);
   await takeScreenshot(page, 'names-refused');
 });
@@ -260,9 +261,18 @@ test('shows the names that follow a new identifier, and changes them after savin
   await question.getByRole('button', { name: 'Save' }).click();
   await expect(page.locator('.ant-page-header-heading')).toContainText('sto01.nyc');
   await work(fleet.dataDirectory, {
-    dns: (context) => {
-      expect(context.job.type).toBe('update_names');
-      return done(context);
+    dns: async ({ job }) => {
+      expect(job.type).toBe('update_names');
+      await withFleet(fleet, (database, settings) =>
+        publishMachineNames(database, settings, { machineId: job.machineId ?? '', actor }),
+      );
+      return succeeded;
     },
   });
+  // Also proves that it was that job, because no other one would have got this far.
+  expect(porkbun.records.map(({ name }) => name)).toEqual([
+    'copper.example.dev',
+    'copper.example.dev',
+    'sto01.nyc.example.dev',
+  ]);
 });
