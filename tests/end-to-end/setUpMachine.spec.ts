@@ -395,6 +395,8 @@ test('corrects a wrong address while Fleet waits for it, and offers the one of t
   await takeScreenshot(page, 'set-up-another-address');
   await button(page, 'Continue').click();
   await expect(page.getByText('Looking for 203.0.113.99 on port 22')).toBeVisible();
+  await button(page, 'Stop').click();
+  await expect(button(page, 'Stop')).toHaveCount(0);
   await button(page, 'Change the connection').click();
 
   await enterAddress('100.64.0.7');

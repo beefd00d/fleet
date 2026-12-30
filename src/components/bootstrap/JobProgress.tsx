@@ -21,7 +21,15 @@ interface JobWaitProps {
 /** What a page shows while a job that it waits for has not ended. */
 export function JobWait({ job, hasNoAnswer, text, onBack }: JobWaitProps) {
   const change = useChange();
-  const stop = async () => job && change(() => cancelJob({ data: { jobId: job.id } }), 'Stopped');
+  const [isStopping, setIsStopping] = useState(false);
+  const isStopped = job?.state === 'cancelled';
+  const stop = async () => {
+    if (!job) return null;
+    setIsStopping(true);
+    const stopped = await change(() => cancelJob({ data: { jobId: job.id } }), 'Stopped');
+    setIsStopping(false);
+    return stopped;
+  };
   return (
     <>
       {hasNoAnswer && (
@@ -35,13 +43,15 @@ export function JobWait({ job, hasNoAnswer, text, onBack }: JobWaitProps) {
         </span>
       </div>
       <Space wrap>
-        <Button disabled={!job?.canCancel} onClick={() => void stop()}>
+        <Button disabled={isStopping || !job?.canCancel} onClick={() => void stop()}>
           Stop
         </Button>
         <Button
-          disabled={!job?.canCancel}
+          // A stopped job is still shown while the worker ends its step.
+          disabled={isStopping || !(isStopped || job?.canCancel)}
           onClick={() => {
-            void stop().then((stopped) => {
+            if (isStopped) onBack();
+            else void stop().then((stopped) => {
               if (stopped) onBack();
             });
           }}
@@ -122,7 +132,7 @@ interface JobFailureProps extends FailureContext {
 
 interface TailnetOfferProps {
   machineId: string;
-  known: AddressRow | undefined;
+  known: AddressRow[];
   onUse: (addressId: string) => void;
 }
 
@@ -130,11 +140,13 @@ interface TailnetOfferProps {
 function TailnetOffer({ machineId, known, onUse }: TailnetOfferProps) {
   const change = useChange();
   const [isSaving, setIsSaving] = useState(false);
-  const { data: suggested } = useQuery({ ...tailnetSuggestionQuery(machineId), enabled: !known });
-  const address = known?.address ?? suggested;
-  if (!address) return null;
+  const { data: suggested, isPending } = useQuery(tailnetSuggestionQuery(machineId));
+  // What the tailnet says now comes first: a known address can be from before a new installation, or a typing mistake.
+  const address = suggested ?? known[0]?.address;
+  if (isPending || !address) return null;
   const use = async () => {
-    if (known) return onUse(known.id);
+    const row = known.find((candidate) => candidate.address === address);
+    if (row) return onUse(row.id);
     setIsSaving(true);
     const found = await change(() => findOnTailnet({ data: { machineId } }), 'The machine is on your tailnet');
     setIsSaving(false);
@@ -182,7 +194,7 @@ export function JobFailure({ job, address, isBusy, ...context }: JobFailureProps
         }
       />
       {address.scope === 'public' && hasNotAnswered && (
-        <TailnetOffer machineId={machineId} known={tailnetAddresses[0]} onUse={onUseAddress} />
+        <TailnetOffer machineId={machineId} known={tailnetAddresses} onUse={onUseAddress} />
       )}
       {job && reasonsOfSilence.includes(reason) && job.refusedLogins > 0 && (
         <>

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.33.1 |
+| Version | 0.34.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 13:08 CST |
+| Last modified | 2026-12-30 13:15 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -464,8 +464,9 @@ up, and always for a draft or a failed setup: the screens then say what is missi
 - Private addresses are not offered, because Fleet is outside those networks. `canConnectTo` in `ConnectionForm.tsx` is the rule.
 - **A wrong address** is corrected in the form: **Use another address** opens the `AddressForm` of the page of the machine, which saves
   it with `addMachineAddress`, and the form then chooses it. While a job waits, **Change the connection** stops the job first.
-- **A public address that does not answer,** or whose job the owner stopped: the page offers the Tailscale address. It is one on the
-  list, or else the one of `suggestTailnetAddress`, which looks as `findOnTailnet` does but saves nothing before the owner agrees.
+- **A public address that does not answer,** or whose job the owner stopped: the page offers the Tailscale address. It is the one
+  of `suggestTailnetAddress`, which looks as `findOnTailnet` does but saves nothing before the owner agrees, or else one on the list,
+  which can be from before a new installation.
 - Every other machine at home joins in the same way. Fleet does not connect through the home gateway yet.
 
 ## Reading and changing a machine
