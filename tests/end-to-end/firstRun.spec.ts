@@ -26,12 +26,22 @@ test('from an empty database to the first new machine', async ({ page, startOwnF
   await central.getByRole('button', { name: 'Register' }).click();
   await expect(central.getByText('Registered as atlas (mgt01.nyc)')).toBeVisible();
 
+  const machinePage = await page.context().newPage();
+  await openPage(machinePage, address);
+  await machinePage.getByRole('link', { name: 'atlas', exact: true }).locator('visible=true').click();
+  await expect(machinePage.getByText('Ubuntu 24.04.5 LTS')).toBeVisible();
+  await expect(machinePage.getByText('Not detected yet')).toHaveCount(0);
+  await machinePage.getByRole('tab', { name: 'Addresses' }).click();
+  await expect(machinePage.getByText("The provider's internal address on eth0")).toBeVisible();
+  await machinePage.close();
+
   const reserved = page.getByTestId('reserved_names');
   await reserved.getByLabel('One name on each line').fill('copper app01.nyc\nNot a name!');
   await expect(reserved.getByText('Line 2')).toBeVisible();
   await expect(reserved.getByRole('button', { name: 'Save names' })).toBeDisabled();
   await reserved.getByLabel('One name on each line').fill('copper app01.nyc\nmarble');
   await reserved.getByRole('button', { name: 'Save names' }).click();
+  await page.getByRole('button', { name: 'Skip Porkbun' }).click();
   await expect(page.getByText('The first-run setup is finished')).toBeVisible();
   await takeScreenshot(page, 'setup-finished');
 
@@ -87,6 +97,7 @@ test('parts can be skipped and done later', async ({ page, startOwnFleet }) => {
   await openPage(page, `${address}/settings/setup`);
   await page.getByRole('button', { name: 'Skip This machine' }).click();
   await page.getByRole('button', { name: 'Skip Reserved names' }).click();
+  await page.getByRole('button', { name: 'Skip Porkbun' }).click();
   await expect(page.getByText('The first-run setup is finished')).toBeVisible();
   await openPage(page, address);
   await expect(page.getByText('The setup is not finished')).toHaveCount(0);

@@ -104,12 +104,12 @@ function RegistrationForm({ installer, managementRoleId }: RegistrationFormProps
       <Form.Item label="Addresses">
         {installer.addresses.length > 0 ? (
           <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Addresses">
-            {installer.addresses.map(({ address, family, scope, networkInterface }) => (
+            {installer.addresses.map(({ address, family, scope, place }) => (
               <li key={address} className="flex flex-wrap items-baseline gap-x-2">
                 <span className="font-mono break-all">{address}</span>
                 <span className="text-text-secondary">
                   {addressScopeLabels[scope]} {addressFamilyLabels[family]}
-                  {scope === 'private' && `, on ${networkInterface}`}
+                  {scope === 'private' && place && `: ${place}`}
                 </span>
               </li>
             ))}

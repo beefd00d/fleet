@@ -70,6 +70,16 @@ export const addressStatuses = ['active', 'missing'] as const;
 export const addressStatusSchema = z.enum(addressStatuses);
 export type AddressStatus = z.infer<typeof addressStatusSchema>;
 
+// Why Fleet thinks that a private address has a certain use. See "Addresses" in docs/data-model.md.
+export const addressEvidences = [
+  'cloud_init_anchor',
+  'cloud_init_private',
+  'shared_interface',
+  'separate_interface',
+] as const;
+export const addressEvidenceSchema = z.enum(addressEvidences);
+export type AddressEvidence = z.infer<typeof addressEvidenceSchema>;
+
 export const sshMethods = ['password', 'fleet_key'] as const;
 export const sshMethodSchema = z.enum(sshMethods);
 export type SshMethod = z.infer<typeof sshMethodSchema>;

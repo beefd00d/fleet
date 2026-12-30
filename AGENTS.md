@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.8.0 |
+| Version | 0.10.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:14 CST |
+| Last modified | 2026-12-30 02:12 CST |
 
 ## What Fleet is
 
@@ -21,9 +21,12 @@ to build. This file and `docs/` describe only what exists now.
 - Jobs: the worker sets up another machine with the roles in `bootstrap/`, started from the page of the machine and shown
   step by step. DNS, Pulse, logs, Dokploy and closing public SSH are skipped steps for now.
 - Settings, with two pages: Updates (install a release, go back) and Backups (list, back up now). No page changes a schedule.
-- Two scheduled tasks in the worker: the nightly backup and the daily check for releases.
+- Three scheduled tasks in the worker: the nightly backup, the daily check for releases, and the daily refresh of what is
+  detected: the specs and addresses of the central machine, and the reverse DNS names of all public addresses.
 - The `fleet` command on the central machine: `status`, `backup`, `restore`. The same program is the updater. See
   `docs/operations.md`.
+- Names in DNS: a client for Porkbun, its keys in Settings, and a function that creates the names of a machine. No job
+  calls that function yet.
 - `docker/`: images for `web` and `worker`. `.github/workflows/` tests, builds, signs and publishes them, and the
   `fleet_app` role installs them.
 

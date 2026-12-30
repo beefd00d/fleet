@@ -12,6 +12,7 @@ import {
 import type { Disk, JsonValue, WatchedFolder } from '../../../shared/documents';
 import { largestSequence, smallestSequence } from '../../../shared/formats';
 import {
+  addressEvidences,
   addressFamilies,
   addressScopes,
   addressStatuses,
@@ -194,6 +195,11 @@ export const machineAddress = sqliteTable(
     status: text({ enum: addressStatuses }).notNull().default('active'),
     firstSeenAt: timestamp().notNull(),
     lastSeenAt: timestamp(),
+    // Not checked by the database: see "Migrations" in docs/data-model.md.
+    evidence: text({ enum: addressEvidences }),
+    // Null when no lookup has been answered yet. An empty list means that the address has no name.
+    reverseNames: json<string[]>(),
+    reverseLookedUpAt: timestamp(),
   },
   (table) => [
     allowedValues('machine_address_family_allowed', table.family, addressFamilies),

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.12.0 |
+| Version | 0.15.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:13 CST |
+| Last modified | 2026-12-30 02:05 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -73,5 +73,12 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 64 | A correctly signed release decides everything about the containers: a test release with a privileged container, the Docker socket and a public port was installed as written. The updater checks the signer, not the content | Whoever can make `release.yml` sign at a `v*` tag has root on every central machine. The tags are protected by a ruleset | Keep the ruleset and the account safe |
 | 65 | `fleet_build: false` saved in `/etc/fleet/bootstrap.yml` silently defeats `install.sh --build` | The build option does nothing on such a machine | Remove the line from the file |
 | 66 | The downgrade check and `--allow-downgrade` have not run on a real machine yet | Unknown | A tester is doing it |
-| 67 | On a page reload, borders flash white for a moment around the sidebar and the tab labels of the machine page (owner, 2026-12-30, dark colours). Cause not found yet: the server sends antd's styles and the colour scheme from a cookie, so a style that only arrives in the browser is suspected | Cosmetic | None |
-| 68 | "Log in over Tailscale" shows the short machine name, not the full tailnet name. Fleet does not know the tailnet's suffix until `fleet-audit` reports it; in work with the detection of specs | The command works only where short names resolve | Add the suffix by hand |
+| 67 | On a reload, a phone still shows one change: the menu button, and on the machine page the detail columns, the heading and tabs that do not fit. On a computer the picture is steady since the fix; a pure white border was never reproduced, so the owner has to confirm. A changed choice of table columns is applied just after load | Cosmetic | None |
+| 69 | Nothing calls the function that publishes machine names in DNS yet: the job engine's DNS step is not merged. `FLEET_SECRET_KEY` is not set by the installer either, so the Porkbun keys cannot be saved on an installed machine | DNS works only in tests and in the proof script | Wait for the job engine |
+| 70 | Not done for DNS in Phase 2: a preview of the DNS changes on the review screen, a warning when a chosen name already exists in DNS, the 15-minute read of records | The owner sees DNS changes only in the job log | None |
+| 71 | A click on a button right after a page loads can be lost before the page's scripts are ready, seen with "Back up now" on a slow connection | The owner has to click again | Click again |
+| 72 | The browser test "stays usable with 50 machines" sometimes misses its 5-second limit when the workstation is busy | A test run fails without a fault | Run again |
+| 73 | On a phone the menu drawer stays open after a link in it is tapped | The owner closes it by hand | Tap outside the menu |
+| 74 | Not detected yet: maker, model, serial number, BIOS, disk model and health, and the other sections of "System details". Specs of machines other than the central one wait for the job engine. No warning when a missing address is still used | Those fields stay empty | Type them |
+| 75 | The data a provider gives a machine was checked only on one provider. Elsewhere Fleet falls back to what the interfaces show. Physical machines, RAID, ZFS, Btrfs and Proxmox were tested only with made-up data | A description may be missing or less exact | Label the address |
+| 76 | A new `fleet-audit` reaches a machine only through `install.sh` or a setup job, not through the update button | After an update, new detected fields stay empty until the installer runs | Run `install.sh` again |

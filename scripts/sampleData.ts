@@ -38,11 +38,17 @@ export function addSampleData(database: Database) {
           lifecycle: 'active',
           providerId: hosting.id,
           purpose: 'Runs Fleet',
-          tailnetName: 'atlas',
+          tailnetName: 'atlas.example-tailnet.ts.net',
+          os: 'Ubuntu 24.04.5 LTS',
+          arch: 'x86_64',
+          virtualization: 'kvm',
           threads: 2,
+          cpuModel: 'Example Processor',
           ramMb: 3915,
+          disks: [{ device: 'vda', sizeGb: 80, type: 'virtual', mounts: ['/', '/boot'], raidMembership: null }],
           diskTotalGb: 78,
           specsSource: 'detected',
+          specsDetectedAt: new Date(),
         },
         {
           name: 'copper',
@@ -61,13 +67,53 @@ export function addSampleData(database: Database) {
       .returning()
       .all();
     if (!central) return;
-    const detected = { machineId: central.id, isPrimary: true, source: 'detected' as const, firstSeenAt: new Date() };
+    const now = new Date();
+    const detected = {
+      machineId: central.id,
+      isPrimary: true,
+      source: 'detected' as const,
+      interface: 'eth0',
+      firstSeenAt: now,
+      lastSeenAt: now,
+    };
+    const lookedUp = { reverseLookedUpAt: now };
     transaction
       .insert(machineAddress)
       .values([
-        { ...detected, address: '192.0.2.10', family: 'ipv4', scope: 'public' },
-        { ...detected, address: '2001:db8::10', family: 'ipv6', scope: 'public' },
-        { ...detected, address: '100.64.0.10', family: 'ipv4', scope: 'tailnet' },
+        {
+          ...detected,
+          address: '192.0.2.10',
+          family: 'ipv4',
+          scope: 'public',
+          ...lookedUp,
+          reverseNames: ['atlas.example.dev'],
+        },
+        {
+          ...detected,
+          address: '2001:db8::10',
+          family: 'ipv6',
+          scope: 'public',
+          prefix: 64,
+          ...lookedUp,
+          reverseNames: [],
+        },
+        { ...detected, address: '100.64.0.10', family: 'ipv4', scope: 'tailnet', interface: 'tailscale0' },
+        {
+          ...detected,
+          address: '10.20.0.2',
+          family: 'ipv4',
+          scope: 'private',
+          interface: 'eth1',
+          evidence: 'cloud_init_private',
+        },
+        {
+          ...detected,
+          address: '10.10.0.5',
+          family: 'ipv4',
+          scope: 'private',
+          evidence: 'cloud_init_anchor',
+          isPrimary: false,
+        },
       ])
       .run();
     transaction

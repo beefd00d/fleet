@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { identifierHistory, location, machineAddress } from '../../src/server/database/schema';
+import { identifierHistory, location, machine, machineAddress } from '../../src/server/database/schema';
 import { seedDatabase } from '../../src/server/seed/seedDatabase';
-import { readCentralAddresses } from '../../src/server/setup/centralFacts';
+import { readCentralDetection, refreshCentralMachine } from '../../src/server/setup/centralFacts';
 import { readSetup, skipSetupItem } from '../../src/server/setup/readSetup';
 import { registerCentralMachine } from '../../src/server/setup/registerCentralMachine';
 import { saveReservedNames } from '../../src/server/setup/reservedNames';
@@ -33,32 +33,36 @@ function writeAudit(generatedAt: number, schemaVersion = 1): string {
   const audit = {
     schema_version: schemaVersion,
     generated_at: new Date(generatedAt).toISOString(),
-    sections: { network: { addresses: { value } } },
+    sections: {
+      system: { operating_system: { status: 'known', value: { name: 'Example Linux 1' } } },
+      network: { addresses: { status: 'known', value } },
+    },
   };
   writeFileSync(join(directory, 'latest.json'), JSON.stringify(audit));
   return directory;
 }
 
-describe('readCentralAddresses', () => {
+describe('readCentralDetection', () => {
   it('takes the addresses that reach this machine', () => {
-    const addresses = readCentralAddresses(writeAudit(now - hour), now).map(({ address }) => address);
-    expect(addresses).toEqual(['192.0.2.10', '192.0.2.11', '100.64.0.10']);
+    const { addresses } = readCentralDetection(writeAudit(now - hour), now)?.detection ?? {};
+    expect(addresses?.found.map(({ address }) => address)).toEqual(['192.0.2.10', '192.0.2.11', '100.64.0.10']);
   });
 
   it('gives nothing when the audit is old, unknown, broken or not there', () => {
     const broken = createTemporaryDirectory();
     writeFileSync(join(broken, 'latest.json'), '{');
-    expect(readCentralAddresses(writeAudit(now - 4 * hour), now)).toEqual([]);
-    expect(readCentralAddresses(writeAudit(now, 2), now)).toEqual([]);
-    expect(readCentralAddresses(broken, now)).toEqual([]);
-    expect(readCentralAddresses(createTemporaryDirectory(), now)).toEqual([]);
-    expect(readCentralAddresses(undefined, now)).toEqual([]);
+    expect(readCentralDetection(writeAudit(now - 4 * hour), now)).toBeNull();
+    expect(readCentralDetection(writeAudit(now, 2), now)).toBeNull();
+    expect(readCentralDetection(broken, now)).toBeNull();
+    expect(readCentralDetection(createTemporaryDirectory(), now)).toBeNull();
+    expect(readCentralDetection(undefined, now)).toBeNull();
   });
 });
 
 describe('the first-run setup', () => {
   let database: Database;
-  const statuses = () => readSetup(database, {}).progress.map(({ status }) => status);
+  const dataSettings = { FLEET_DATA_DIRECTORY: 'does-not-exist' };
+  const statuses = () => readSetup(database, dataSettings).progress.map(({ status }) => status);
 
   beforeEach(async () => {
     database = await createDatabase();
@@ -66,12 +70,12 @@ describe('the first-run setup', () => {
   });
 
   it('knows what is open, skipped and done', () => {
-    expect(statuses()).toEqual(['open', 'open']);
+    expect(statuses()).toEqual(['open', 'open', 'open']);
     skipSetupItem(database, 'reserved_names');
     skipSetupItem(database, 'reserved_names');
-    expect(statuses()).toEqual(['open', 'skipped']);
+    expect(statuses()).toEqual(['open', 'skipped', 'open']);
     expect(saveReservedNames(database, { text: 'marble', seen: '' }, actor)).toEqual({ ok: true, count: 1 });
-    expect(statuses()).toEqual(['open', 'done']);
+    expect(statuses()).toEqual(['open', 'done', 'open']);
   });
 
   it('never drops a reserved name that the owner did not see', () => {
@@ -83,7 +87,8 @@ describe('the first-run setup', () => {
   });
 
   it('suggests the place of the installer only when it is sure', () => {
-    const suggested = (code: string) => readSetup(database, { FLEET_CENTRAL_LOCATION: code }).installer.location?.city;
+    const suggested = (code: string) =>
+      readSetup(database, { ...dataSettings, FLEET_CENTRAL_LOCATION: code }).installer.location?.city;
     expect(suggested('nyc')).toBe('New York');
     expect(suggested('dal')).toBe('Dallas');
     expect(suggested('zzz')).toBeUndefined();
@@ -95,7 +100,7 @@ describe('the first-run setup', () => {
     saveReservedNames(database, { text: 'atlas mgt01.nyc', seen: '' }, actor);
     const newYork = database.select().from(location).where(eq(location.city, 'New York')).get();
     const input = { name: 'other', kind: 'vps', locationId: newYork?.id ?? '', identifier: 'mgt01.nyc' } as const;
-    const settings = { FLEET_CENTRAL_NAME: 'atlas', FLEET_AUDIT_DIRECTORY: writeAudit(Date.now()) };
+    const settings = { ...dataSettings, FLEET_CENTRAL_NAME: 'atlas', FLEET_AUDIT_DIRECTORY: writeAudit(Date.now()) };
     expect(registerCentralMachine(database, input, settings, actor)).toMatchObject({ ok: true });
     expect(readSetup(database, settings)).toMatchObject({
       central: { name: 'atlas', identifier: 'mgt01.nyc' },
@@ -104,6 +109,23 @@ describe('the first-run setup', () => {
     const primary = database.select().from(machineAddress).where(eq(machineAddress.isPrimary, true)).all();
     expect(primary.map(({ address }) => address).sort()).toEqual(['100.64.0.10', '192.0.2.10']);
     expect(registerCentralMachine(database, input, settings, actor)).toMatchObject({ ok: false });
+    expect(database.select().from(machine).get()).toMatchObject({ os: 'Example Linux 1', specsSource: 'detected' });
+  });
+
+  it('refreshes this machine only with an answer that is new enough', () => {
+    const refresh = (directory?: string) => refreshCentralMachine(database, directory);
+    expect(() => refresh(createTemporaryDirectory())).not.toThrow();
+    const newYork = database.select().from(location).where(eq(location.city, 'New York')).get();
+    const input = { name: 'atlas', kind: 'vps', locationId: newYork?.id ?? '', identifier: 'mgt01.nyc' } as const;
+    expect(registerCentralMachine(database, input, {}, actor)).toMatchObject({ ok: true });
+    expect(() => refresh()).not.toThrow();
+    expect(() => refresh(createTemporaryDirectory())).toThrow();
+    expect(() => refresh(writeAudit(Date.now() - 4 * hour))).toThrow('too old');
+    expect(() => refresh(writeAudit(Date.now() + hour))).toThrow('in the future');
+    expect(database.select().from(machine).get()).toMatchObject({ specsSource: 'none' });
+    refresh(writeAudit(Date.now()));
+    expect(database.select().from(machine).get()).toMatchObject({ os: 'Example Linux 1' });
+    expect(database.select().from(machineAddress).all()).toHaveLength(3);
   });
 
   it('keeps the identifier that the machine had before Fleet blocked', () => {

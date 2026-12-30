@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.10.0 |
+| Version | 0.11.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:05 CST |
+| Last modified | 2026-12-30 02:12 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -153,7 +153,8 @@ otherwise. The installed version stays the same. What exactly is checked is unde
 (`sudo chown 1000:1000`), then restore it. If the time in its name is more than 14 days ago, the next nightly backup deletes
 it from the folder, so keep the original.
 
-**On a new machine:** install Fleet there first, then do the same. This has not been tested as a whole. The spec's
+**On a new machine:** install Fleet there first, then do the same, and enter the keys of Porkbun again, because backups do
+not have them. This has not been tested as a whole. The spec's
 `install.sh --restore` does not exist yet.
 
 ## Setting up other machines
@@ -205,6 +206,9 @@ backups have neither the keys nor this line.
 | `migrations were skipped` | The new version has a migration dated before one that is applied. A mistake in the release |
 | `rows that refer to missing rows` | The database is damaged. Restore a backup |
 | `A server function failed` | Has the reason that the browser does not show |
+| The keys of Porkbun "cannot be opened" | `FLEET_SECRET_KEY` is missing or has changed, or the file was damaged. Enter the keys again in **Settings > Integrations** |
+| "was changed outside Fleet" | Somebody changed a record of Fleet at Porkbun. Change it back or delete it there, then try again. Fleet creates a deleted one again |
+| "already exists with the value ..., and Fleet does not keep it for this machine" | Another record has the machine's name. Remove it at Porkbun or give the machine another name |
 | `Refused a request`, `untrusted_proxy` | The request did not come through Tailscale Serve, or `FLEET_TRUSTED_PROXIES` is wrong |
 | `The location database cannot be used` | "Detected from IP" does not work, and locations are chosen by hand. Look for `could not be downloaded` in the log of `worker` |
 | `Fleet's SSH keys could not be made` | Has the reason. Without `FLEET_SECRET_KEY` run `install.sh` again |

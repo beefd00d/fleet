@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.19.0 |
+| Version | 0.21.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:05 CST |
+| Last modified | 2026-12-30 02:12 CST |
 
 ## The web app
 
@@ -43,7 +43,8 @@
 | `tests/unit/sharedText.test.ts` | `listChanges`, `machineDetailsSchema` (what it refuses), the search and filters. Has a complete `MachineDetails` that needs every new field |
 | `tests/unit/machines.test.ts` | Adding, saving (`updateMachine`, under "changes"), role and location, addresses, against a real database |
 | `tests/unit/schema.test.ts`, `migrate.test.ts` | The rules in the database. Fails when the schema has a change without a migration |
-| `tests/end-to-end/machine.spec.ts` | Edits a machine: the form, a refused value, the question, the page and the event after it, emptied fields, a change from elsewhere |
+| `tests/unit/detection.test.ts` | From the output of `fleet-audit` to specs, addresses, events and reverse names, against a real database |
+| `tests/end-to-end/machine.spec.ts` | What was detected, and the groups of addresses. Edits a machine: the form, a refused value, the question, the page and the event after it, emptied fields, a change from elsewhere |
 | `tests/end-to-end/dashboard.spec.ts` | Table and cards, search, filters, columns |
 | `tests/end-to-end/reload.spec.ts` | That nothing moves or changes color during a reload on a computer: it looks at every picture of a slowed browser, and compares a page without scripts to the finished one. Add an element to `watchedByPage` when a page gets a new part. Why it can fail: "The first picture is the last one" in `docs/architecture.md` |
 | `tests/integration/everyEntrance.test.ts` | Sign-in and a validator for every server function, by itself |
@@ -87,9 +88,18 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/end-to-end/update.spec.ts` | Both pages of Settings in a browser. "updates, connects again after the restart, and says how it went" **plays the updater**: it writes the status files and restarts Fleet. "makes a backup and shows it" presses **Back up now** |
 | `bootstrap/roles/fleet_app/tests/test_fleet.py` | The decisions of the `fleet` program, with containers and database replaced: requests, which version is allowed, checks of a release, watching, undoing, downgrading |
 | `bootstrap/roles/fleet_app/tests/test_install_version.py` | Which version of a clone `install.sh` accepts. It cuts the functions out of the script by their names |
+| `tests/unit/porkbun.test.ts` | The client against recorded answers: repeating, waiting, refusals, answers in another form |
+| `tests/unit/porkbunAccess.test.ts` | Saving, testing and removing the keys, and that they are nowhere else |
+| `tests/unit/machineNames.test.ts` | The names of a machine in DNS: conflicts, changes outside Fleet, answers that were lost |
+| `tests/end-to-end/integrations.spec.ts` | The keys in the first-run setup and in Settings |
 | `tests/unit/version.test.ts` | The same version in `package.json` and `bootstrap/VERSION`, with notes |
 
 No test covers `fleet restore` or an update with real containers. That is done by hand: see "Releases, updates and backups".
+
+**Porkbun in tests.** `tests/recorded/porkbun.json` has real answers with example values. `startFakePorkbun` in
+`tests/fakePorkbun.ts` is a small server that gives them, keeps records, and can lose an answer. Point
+`FLEET_PORKBUN_ADDRESS` to it. No test asks the real service. After a change to the client, try it once by hand with a domain for
+tests, names that start with `fleet-test-`, and addresses for documentation, and compare the list of records before and after.
 
 ### The images
 
@@ -142,6 +152,10 @@ python3 -m unittest discover bootstrap/roles/audit/tests
 Needs only Python. `samples/` holds output recorded on each supported system, with example addresses. When a system is
 added or its output changes, record it again with the commands that `fleet-audit` runs, and replace every real address.
 Example addresses count as `reserved`, never `public`, so scopes are tested separately.
+
+`tests/recorded/fleetAudit/` has the sections `system`, `hardware` and `network` of the whole output, recorded on DigitalOcean on
+2026-12-30. There the addresses were replaced afterwards, so the scope is still `public`. The app's tests and the browser tests
+read them. No physical machine, container, RAID, ZFS or Btrfs was recorded: those tests use made-up output.
 
 ## Location lookups in tests
 

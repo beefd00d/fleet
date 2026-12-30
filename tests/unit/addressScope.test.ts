@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeAddress } from '../../src/server/machines/addressScope';
+import { describeAddress, networkOf } from '../../src/server/machines/addressScope';
 
 describe('describeAddress', () => {
   it.each([
@@ -32,5 +32,17 @@ describe('describeAddress', () => {
       family: 'ipv6',
       scope: 'public',
     });
+  });
+});
+
+describe('networkOf', () => {
+  it.each([
+    ['2001:db8:1:2:3:4:5:6', 64, '2001:db8:1:2::/64'],
+    ['2001:db8::10', 64, '2001:db8::/64'],
+    ['2001:db8:1:2:ffff::1', 68, '2001:db8:1:2:f000::/68'],
+    ['2001:db8::ffff', 124, '2001:db8::fff0/124'],
+    ['2001:db8::1', 128, null],
+  ])('gives %s with the prefix %i the range %s', (address, prefix, range) => {
+    expect(networkOf(address, prefix)).toBe(range);
   });
 });

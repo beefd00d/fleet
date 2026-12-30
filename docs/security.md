@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.11.0 |
+| Version | 0.13.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:05 CST |
+| Last modified | 2026-12-30 02:12 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -105,13 +105,28 @@ can at most install a real, newer release, or go back to the one from before.**
   `--allow-downgrade`, and its signature is checked in the same way.
 - **Backups are made and restored inside a container,** as the app's own user. The app owns that folder too, and root
   would follow a link that it put there.
-- `status` and what `fleet-audit` found are read-only in the containers.
+- `status` and what `fleet-audit` found are read-only in the containers. Both containers can read them.
 - The updater itself is changed only by `install.sh`, from a workstation.
 
 What this does not cover: someone who can push a version tag to the repository can publish a release. Protect `master` and
 the tags `v*`. The signing certificate and the log it is in are public, which shows the repository's name.
 
 With `--build` there is no signature. Root made the images on the same machine.
+
+## Keys of outside services
+
+The keys of Porkbun are entered in the app and saved in `integrations/porkbun` in the data folder.
+
+- **Locked with `FLEET_SECRET_KEY`** (AES-256-GCM), which is outside that folder. So neither the folder nor a copy of it is enough.
+  Backups of Fleet hold only the database, which never has the keys.
+- **The installer does not set `FLEET_SECRET_KEY` on a machine yet**, and passes `FLEET_BASE_DOMAIN` only to `web`. Until it does, the
+  page refuses to save keys there and says why.
+- Someone who took over the app has both and can read them. Limit the key at Porkbun to DNS, to the domains of
+  Fleet and to the address of the machine. The page shows that address.
+- **They go to the server once and never come back.** The page knows only: not set, set, or cannot be opened.
+- They are never logged. An error names the problem and not the request. The form accepts only letters, digits and `_` after the start,
+  because Node repeats a header with a wrong character in its error message.
+- The client follows no redirect, which would take the keys to another address.
 
 ## Who can reach what
 

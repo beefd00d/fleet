@@ -38,7 +38,7 @@ export function addMachine(
       if (problem) return { ok: false, problem };
 
       transaction.update(location).set({ inUse: true }).where(eq(location.id, chosenLocation.id)).run();
-      const { id: machineId } = transaction
+      const { id: machineId, hosting } = transaction
         .insert(machine)
         .values({
           name: input.name,
@@ -53,10 +53,10 @@ export function addMachine(
           providerLabel: input.address === null ? input.name : null,
           detectedLocation,
         })
-        .returning({ id: machine.id })
+        .returning({ id: machine.id, hosting: machine.hosting })
         .get();
       if (input.address !== null) {
-        addAddressTo(transaction, { machineId, address: input.address, label: null });
+        addAddressTo(transaction, { machineId, address: input.address, label: null, hosting });
       }
       recordEvent(transaction, {
         machineId,
