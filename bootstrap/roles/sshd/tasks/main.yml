@@ -82,6 +82,16 @@
   loop_control:
     label: "{{ item.path }}"
 
+# The service makes this folder when it starts. When it is stopped, "sshd -T" fails without the folder. Starting the
+# service first would open root and passwords, so it starts later, with Fleet's settings.
+- name: Make the folder that sshd needs to check its settings
+  ansible.builtin.file:
+    path: /run/sshd
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
 - name: Apply the settings
   ansible.builtin.include_tasks: configure.yml
 

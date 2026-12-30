@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.20.0 |
+| Version | 0.21.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 09:19 CST |
+| Last modified | 2026-12-30 11:39 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -441,6 +441,10 @@ Which ports, and who can reach them: "The SSH ports".
   sudo rule that asks for a password, and `requiretty`.
 - The proof sees no client address, so it cannot notice a `Match Address` block.
 - `Port` lines in `ssh_config.d` belong to the ssh client and are left alone.
+- **An SSH server that is installed but stopped is started and enabled,** with Fleet's settings from its first moment, such
+  as on a machine that Fleet reaches only through Tailscale SSH. The role makes `/run/sshd` before it checks the settings,
+  because only the running service makes that folder and `sshd -T` fails without it.
+- When a check fails, the last line is the message of `sshd` itself or names the setting, also for a check in a loop.
 - Ubuntu makes the ports of `ssh.socket` from `sshd_config` only when systemd reloads, so a restart of
   `ssh.service` alone keeps the old port. The role then waits until exactly the expected ports are listening.
 - **A `ListenAddress` in another file stays,** as long as it brings no port of its own. With one, such a
