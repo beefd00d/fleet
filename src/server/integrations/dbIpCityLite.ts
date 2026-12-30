@@ -36,10 +36,10 @@ export const locationDatabaseFileIn = (dataDirectory: string) => join(dataDirect
 
 /**
  * Where the database says that an address is, or null when it does not know. Nothing leaves the machine. Throws when
- * the file is missing or damaged. The file is read again each time, because it is over 100 MB and seldom needed.
+ * the file is missing or damaged. The file is not kept in memory, because it is over 100 MB and seldom needed.
  */
 export async function lookUpAddress(databaseFile: string, address: string): Promise<DetectedPlace | null> {
-  const record = openCityDatabase(await readFile(databaseFile)).get(address);
+  const record = (await readCityDatabase(databaseFile)).get(address);
   if (record === null) return null;
   const { country, subdivisions, city } = addressRecordSchema.parse(record);
   if (!country || country.iso_code === noCountry) return null;
@@ -50,6 +50,26 @@ export async function lookUpAddress(databaseFile: string, address: string): Prom
     city: city?.names.en.replace(/\s*\(.*\)$/, '') || null,
   };
 }
+
+const readsInProgress = new Map<string, Promise<Reader<LookupRecord>>>();
+
+/** Lookups at the same moment share one copy in memory. */
+function readCityDatabase(databaseFile: string): Promise<Reader<LookupRecord>> {
+  const inProgress = readsInProgress.get(databaseFile);
+  if (inProgress) return inProgress;
+  const reading = readFile(databaseFile)
+    .then(openCityDatabase)
+    .finally(() => readsInProgress.delete(databaseFile));
+  readsInProgress.set(databaseFile, reading);
+  return reading;
+}
+
+/** False when the file is missing or damaged, for example by a power cut. */
+export const isLocationDatabaseUsable = (databaseFile: string): Promise<boolean> =>
+  readCityDatabase(databaseFile).then(
+    () => true,
+    () => false,
+  );
 
 function openCityDatabase(content: Buffer): Reader<LookupRecord> {
   const reader = new Reader<LookupRecord>(content);

@@ -174,6 +174,8 @@ describe('the previewed identifier', () => {
     database.update(machine).set({ primaryRoleId: proxy.id }).where(eq(machine.id, kept.id)).run();
     const { identifier } = preview('falcon', proxy.id);
     expect(identifier).toBe('prx02.nyc');
+    // Its old identifier is still in use too.
+    expect(preview('falcon').identifier).toBe('app02.nyc');
     prepared.addMachine({ primaryRoleId: proxy.id, sequence: 2, identifier });
     expect(preview('atlas', proxy.id).identifier).toBe('prx01.nyc');
   });

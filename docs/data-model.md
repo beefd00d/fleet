@@ -118,6 +118,9 @@ database.** That needs a migration.
   the rest, and the number of a cancelled order is used again (`DECISIONS.md` 61).
 - A number is also taken by a machine that kept its old identifier after a change of role or location: the row still
   holds its `sequence` for the new pair, and that is unique.
+- **A preview for the name of an existing machine is about that machine**, for a change of role or location. A screen
+  that adds a new machine must also ask `checkName`, which says that the name is taken.
+- The role `mgt` is recognized by its code, so that code must not be changed.
 - A preview keeps nothing free. Two orders can see the same identifier, and saving the second one fails.
 - Reserved names and identifiers are never given out, with one exception. When the central machine is registered, a
   reservation with its name is its own.
@@ -130,8 +133,8 @@ database.** That needs a migration.
 - `region` is a UN/LOCODE code such as `NY`, but the address lookup has names such as `New York`.
   `src/server/locations/regions.ts` translates them for Australia, Canada, Germany and the US, where many cities share a
   name. In other countries the region is not compared, and Fleet asks when several cities fit.
-- Three common cities have another name in the lookup, listed by UN/LOCODE in `matchLocation.ts`. After the owner renames
-  a city, the lookup no longer finds it.
+- A few cities have another name in the lookup, listed by UN/LOCODE in `matchLocation.ts`. After the owner renames a
+  city, the lookup no longer finds it, and says that it disagrees when the owner chooses it.
 
 ## Rules that code must keep
 

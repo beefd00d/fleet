@@ -9,6 +9,8 @@ import { findRegionCode } from './regions';
 
 /** What the lookup calls a place that Fleet has under another name, by UN/LOCODE. */
 const namesInLookup: Record<string, string> = {
+  // `Frankfurt (Oder)` without what is in brackets. The region tells it from the other one.
+  'DE FFO': 'Frankfurt',
   'DE FRA': 'Frankfurt am Main',
   'IN BLR': 'Bengaluru',
   'US WAS': 'Washington D.C.',

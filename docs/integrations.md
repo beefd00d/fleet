@@ -21,14 +21,14 @@ Finds the city of an IP address. Client: `src/server/integrations/dbIpCityLite.t
 | Licence | CC BY 4.0. Every page that shows a result needs a link to `https://db-ip.com` |
 
 **Lookups stay on the machine.** Only the download goes out, and it contains nothing about the owner. The worker makes it
-when the file is missing, and tries again every hour. It needs `FLEET_LOCATION_DATABASE_ADDRESS`, which only the worker
+when the file is missing or damaged, and tries again every hour. It needs `FLEET_LOCATION_DATABASE_ADDRESS`, which only the worker
 image sets, so tests and `pnpm dev` never download. **The monthly refresh is not scheduled yet.**
 
 - A download has 10 minutes and must be a readable city database before it replaces the old file. The size and format are
   all that can be checked: Fleet knows no checksum for it.
 - When the file of the new month answers 404, Fleet takes the month before.
-- `web` reads the whole file for each lookup, about 0.1 seconds, instead of keeping 125 MB in memory. In a test the memory
-  of the process grew once by about that much and not again with more lookups.
+- `web` reads the whole file for each lookup, about 0.1 seconds, instead of keeping 125 MB in memory. Lookups at the
+  same moment share one copy. The worker reads it too, at its start and after a download, so both need room for it.
 - A failed lookup is a note for the owner, never an error. The reason is in the log of `web`.
 
 Surprises in the data:

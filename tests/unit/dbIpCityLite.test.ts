@@ -136,6 +136,13 @@ describe('the download of the database', () => {
       expect(existsSync(databaseFile)).toBe(true);
     });
 
+    it('replaces a damaged file', async () => {
+      writeFileSync(databaseFile, '');
+      const source = await serve((_, response) => response.end(gzipSync(content)));
+      await fetchMissingLocationDatabase(settingsFor(source.address), signal);
+      expect(await lookUpAddress(databaseFile, address)).toMatchObject({ city: 'New York' });
+    });
+
     it('does not happen without an address', async () => {
       await fetchMissingLocationDatabase(settingsFor(), signal);
       expect(existsSync(databaseFile)).toBe(false);
@@ -146,9 +153,13 @@ describe('the download of the database', () => {
       const failing = await serve((_, response) => response.writeHead(503).end());
       for (const source of [silent, failing]) {
         const stopping = new AbortController();
-        const finished = fetchMissingLocationDatabase(settingsFor(source.address), stopping.signal);
+        let isFinished = false;
+        const finished = fetchMissingLocationDatabase(settingsFor(source.address), stopping.signal).then(() => {
+          isFinished = true;
+        });
         await expect.poll(() => source.requests.length).toBeGreaterThan(0);
         await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(isFinished).toBe(false);
         stopping.abort();
         await finished;
       }

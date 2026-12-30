@@ -44,22 +44,32 @@ version
 virtual
 
 # Tools and programs
+android
+apollo
 cargo
 chef
+chrome
 consul
+falcon
+flash
 gopher
 harbor
 java
 matrix
 nova
+opera
+orion
 puma
 python
 ruby
+safari
 salt
 sonar
+spark
 tempo
 
 # Services, and what machines and their parts are called
+active
 alert
 archive
 bucket
@@ -71,11 +81,15 @@ index
 info
 journal
 machine
+manager
 message
 modem
+native
 nobody
 object
+owner
 panel
+parent
 portal
 printer
 record

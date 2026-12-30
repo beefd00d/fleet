@@ -1,17 +1,20 @@
-import { existsSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
-import { downloadLocationDatabase, locationDatabaseFileIn } from '../server/integrations/dbIpCityLite';
+import {
+  downloadLocationDatabase,
+  isLocationDatabaseUsable,
+  locationDatabaseFileIn,
+} from '../server/integrations/dbIpCityLite';
 import { describeError, writeLog } from '../server/log';
 import type { WorkerSettings } from '../server/settings';
 
 const retryMilliseconds = 60 * 60_000;
 
-/** Gets the location database on a new installation, and tries again every hour until it is there. Never throws. */
+/** Gets the location database when it is missing or damaged, and tries again every hour until it is there. Never throws. */
 export async function fetchMissingLocationDatabase(settings: WorkerSettings, signal: AbortSignal): Promise<void> {
   const { FLEET_LOCATION_DATABASE_ADDRESS: address, FLEET_DATA_DIRECTORY: dataDirectory } = settings;
   if (!address) return;
   const databaseFile = locationDatabaseFileIn(dataDirectory);
-  while (!existsSync(databaseFile)) {
+  while (!(await isLocationDatabaseUsable(databaseFile))) {
     try {
       await downloadLocationDatabase({ address, databaseFile, signal });
       writeLog('info', 'The location database was downloaded');

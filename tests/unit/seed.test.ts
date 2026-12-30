@@ -89,8 +89,25 @@ describe('the files with the first data', () => {
     expect([...reserved].filter((word) => !/^[a-z]+$/.test(word))).toEqual([]);
   });
 
+  const header = 'Change,Country,Location,Name,NameWoDiacritics,Subdivision';
+
+  it('have cleaned locations, with the names and marks of the spec', () => {
+    const committed = readFileSync(`${seedDirectory}/locations.tsv`, 'utf8');
+    const rows = committed
+      .trimEnd()
+      .split('\n')
+      .map((line) => {
+        const [unlocode = '', city = '', region = ''] = line.split('\t');
+        const sourceName = unlocode === 'DE FRA' ? 'Frankfurt am Main' : city;
+        return `,${unlocode.replace(' ', ',')},,"${sourceName.replaceAll('"', '""')}",${region}`;
+      });
+    const extra = [',US,NYC,,Second New York,TX', 'X,US,---,,Removed,', ',US,,,No code,'];
+    expect(cleanLocations([header, ...rows, ...extra].join('\n')) === committed).toBe(true);
+    const withoutDallas = rows.filter((row) => !row.startsWith(',US,DAL,'));
+    expect(() => cleanLocations([header, ...withoutDallas].join('\n'))).toThrow(/US DAL is missing/);
+  });
+
   it('are refused when the list of locations is too short', () => {
-    const header = 'Change,Country,Location,Name,NameWoDiacritics,Subdivision';
     expect(() => cleanLocations(`${header}\n,US,NYC,New York,New York,NY\nX,US,OLD,Old,Old,NY`)).toThrow(/Only 1 /);
   });
 });

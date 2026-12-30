@@ -157,6 +157,9 @@ describe('the suggested location', () => {
     expect((await suggest('washington')).location?.id).toBe(washington.id);
     // Another city with nearly the same name.
     expect((await madeUp('192.0.2.9', 'DE', 'Brandenburg', 'Frankfurt (Oder)')).location).toBeNull();
+    const other = addLocation({ unlocode: 'DE FFO', country: 'DE', code: 'ffo', city: 'Frankfurt/Oder', region: 'BB' });
+    expect((await madeUp('192.0.2.9', 'DE', 'Brandenburg', 'Frankfurt (Oder)')).location?.id).toBe(other.id);
+    expect((await madeUp('192.0.2.9', 'DE', 'Hesse', 'Frankfurt am Main')).location?.id).toBe(frankfurt.id);
   });
 
   it.each([
@@ -188,6 +191,12 @@ describe('the suggested location', () => {
       proposal: null,
       note: expect.stringMatching(/Several places/),
     });
+  });
+
+  it('prefers a common place when none of several is in use', async () => {
+    addLocation({ country: 'FR', code: 'xaa', city: 'Exampleville' });
+    const common = addLocation({ country: 'FR', code: 'xab', city: 'Exampleville', common: true });
+    expect((await madeUp('192.0.2.9', 'FR', 'Brittany', 'Exampleville')).location?.id).toBe(common.id);
   });
 
   it('proposes a new place without a code when Fleet has none that fits', async () => {
@@ -233,6 +242,7 @@ describe('the suggested location', () => {
       );
       expect((await suggest('newYork', { productName: 'KVM new york 4 GB' })).note).toBeNull();
       expect((await suggest('newYork', { productName: 'KVM 4 GB' })).note).toBeNull();
+      expect((await suggest('newYork', { productName: 'Dallas or New York' })).note).toBeNull();
     });
 
     it('with both, trusts the owner over the product name', async () => {
