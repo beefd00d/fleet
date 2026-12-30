@@ -1,0 +1,241 @@
+import { and, eq, inArray, notInArray } from 'drizzle-orm';
+import {
+  jobStepKeys,
+  jobTitles,
+  refusedLoginMinutes,
+  refusedLoginsBeforeWarning,
+  type ChangeResult,
+  type Connection,
+  type HostKeyReading,
+  type JobRepetition,
+  type JobType,
+  type Login,
+  type SetupStart,
+} from '../../shared';
+import type { Database, Reader, Transaction } from '../database/connection';
+import { job, jobStep } from '../database/schema';
+import { recordEvent } from '../events/events';
+import { eraseQueuedLogin, queueLogin } from '../secrets/queuedLogins';
+import {
+  canLogInAlone,
+  countRefusedLogins,
+  findActiveAddress,
+  findSetupProblem,
+  forgetOtherAccess,
+  listAccess,
+  saveAccess,
+  type AccessSettings,
+} from '../ssh/access';
+import { fingerprintOf } from '../ssh/fingerprint';
+import { jobParametersSchema, type JobParameters } from './jobParameters';
+import type { Job } from './claimJob';
+
+type JobStarted = ChangeResult<{ jobId: string }>;
+
+/** Adds a job with all its steps to the queue. */
+function queueJob(transaction: Transaction, type: JobType, machineId: string, parameters: JobParameters): string {
+  const { id } = transaction
+    .insert(job)
+    .values({ type, machineId, parameters: { ...parameters } })
+    .returning({ id: job.id })
+    .get();
+  transaction
+    .insert(jobStep)
+    .values(jobStepKeys[type].map((key, order) => ({ jobId: id, key, order })))
+    .run();
+  return id;
+}
+
+const isWaitingOrRunning = (database: Reader, machineId: string) =>
+  Boolean(
+    database
+      .select({ id: job.id })
+      .from(job)
+      .where(and(eq(job.machineId, machineId), inArray(job.status, ['queued', 'running'])))
+      .get(),
+  ) || hasRunningStep(database, eq(job.machineId, machineId));
+
+const hasRunningStep = (database: Reader, condition: ReturnType<typeof eq>) =>
+  Boolean(
+    database
+      .select({ id: jobStep.id })
+      .from(jobStep)
+      .innerJoin(job, eq(jobStep.jobId, job.id))
+      .where(and(eq(jobStep.status, 'running'), condition))
+      .get(),
+  );
+
+const busyProblem = 'Another job for this machine is waiting or running';
+
+function findRefusalProblem(database: Reader, machineId: string, tryAnyway: boolean): string | null {
+  const refused = countRefusedLogins(database, machineId);
+  if (tryAnyway || refused < refusedLoginsBeforeWarning) return null;
+  return (
+    `This machine refused ${refused} logins in the last ${refusedLoginMinutes} minutes. Another one could get Fleet's ` +
+    'address banned, and many servers ban after 5. Choose "Try anyway" to go on'
+  );
+}
+
+export function startHostKeyReading(
+  database: Database,
+  { machineId, connection }: HostKeyReading,
+  { actor, settings }: { actor: string; settings: AccessSettings },
+): JobStarted {
+  return database.transaction(
+    (transaction) => {
+      const problem =
+        findSetupProblem(transaction, machineId, settings) ??
+        (isWaitingOrRunning(transaction, machineId) ? busyProblem : null);
+      if (problem) return { ok: false, problem };
+      const known = findKnownWay(transaction, machineId, connection);
+      if (!known) return { ok: false, problem: 'This address is no longer on the list' };
+      const { way, access } = known;
+      const { id: accessId } = saveAccess(transaction, way, {
+        method: 'fleet_key',
+        status: 'untested',
+        hostKey: access?.hostKey ?? null,
+      });
+      recordJobEvent(transaction, 'read_host_key', { machineId, actor });
+      return { ok: true, jobId: queueJob(transaction, 'read_host_key', machineId, { accessId }) };
+    },
+    { behavior: 'immediate' },
+  );
+}
+
+function findKnownWay(database: Reader, machineId: string, { addressId, port, username }: Connection) {
+  const host = findActiveAddress(database, machineId, addressId);
+  if (!host) return undefined;
+  const access = listAccess(database, machineId).find(
+    (candidate) => candidate.host === host && candidate.port === port && candidate.username === username,
+  );
+  return { way: { machineId, host, port, username }, access };
+}
+
+export function startSetup(
+  database: Database,
+  { machineId, connection, fingerprint, login, tryAnyway }: SetupStart,
+  { actor, settings }: { actor: string; settings: AccessSettings },
+): JobStarted {
+  return withLogin(database, settings, login, (transaction) => {
+    const problem =
+      findSetupProblem(transaction, machineId, settings) ??
+      (isWaitingOrRunning(transaction, machineId) ? busyProblem : null) ??
+      findRefusalProblem(transaction, machineId, tryAnyway);
+    if (problem) return { ok: false, problem };
+    const known = findKnownWay(transaction, machineId, connection);
+    if (!known?.access?.hostKey || fingerprintOf(known.access.hostKey) !== fingerprint) {
+      return { ok: false, problem: 'The fingerprint is no longer the one that you saw. Read it again' };
+    }
+    const access = saveAccess(transaction, known.way, {
+      method: login.method,
+      status: 'untested',
+      hostKey: known.access.hostKey,
+    });
+    forgetOtherAccess(transaction, access);
+    recordJobEvent(transaction, 'set_up_machine', { machineId, actor });
+    return { ok: true, jobId: queueJob(transaction, 'set_up_machine', machineId, { accessId: access.id }) };
+  });
+}
+
+/** Saves the login for the job that `change` queues, before the worker can see that job. */
+function withLogin(
+  database: Database,
+  settings: AccessSettings,
+  login: Login | null,
+  change: (transaction: Transaction) => JobStarted,
+): JobStarted {
+  let queuedFor: string | undefined;
+  try {
+    return database.transaction(
+      (transaction) => {
+        const result = change(transaction);
+        if (result.ok && login) {
+          queuedFor = result.jobId;
+          queueLogin(settings, result.jobId, login);
+        }
+        return result;
+      },
+      { behavior: 'immediate' },
+    );
+  } catch (error) {
+    if (queuedFor) eraseQueuedLogin(settings, queuedFor);
+    throw error;
+  }
+}
+
+/** Stops a job. A step that runs is stopped by the worker, which looks for this about every second. */
+export function cancelJob(
+  database: Database,
+  jobId: string,
+  { actor, settings }: { actor: string; settings: AccessSettings },
+): ChangeResult {
+  const result = database.transaction(
+    (transaction): ChangeResult => {
+      const [target] = transaction
+        .update(job)
+        .set({ status: 'cancelled', finishedAt: new Date() })
+        .where(and(eq(job.id, jobId), inArray(job.status, ['queued', 'running'])))
+        .returning()
+        .all();
+      if (!target) return { ok: false, problem: 'This job has ended already' };
+      const message = `Cancelled: ${titleOf(target)}`;
+      recordEvent(transaction, { machineId: target.machineId, type: 'job_cancelled', message, actor });
+      return { ok: true };
+    },
+    { behavior: 'immediate' },
+  );
+  if (result.ok) eraseQueuedLogin(settings, jobId);
+  return result;
+}
+
+/** Whether running a job again has to send a login, because no way in works without one. */
+export const needsLogin = (database: Reader, { type, machineId }: Job, adminUser: string | undefined) =>
+  type === 'set_up_machine' && machineId !== null && !canLogInAlone(database, machineId, adminUser);
+
+/**
+ * Continues with the first step that has not succeeded. A job that had succeeded stays as it is, and a new one with
+ * the same settings does everything again.
+ */
+export function runJobAgain(
+  database: Database,
+  { jobId, login, tryAnyway }: JobRepetition,
+  { actor, settings }: { actor: string; settings: AccessSettings },
+): JobStarted {
+  return withLogin(database, settings, login, (transaction) => {
+    const target = transaction.select().from(job).where(eq(job.id, jobId)).get();
+    const parameters = jobParametersSchema.safeParse(target?.parameters);
+    if (!target?.machineId || !parameters.success) return { ok: false, problem: 'This job cannot be run again' };
+    const { machineId } = target;
+    if (isWaitingOrRunning(transaction, machineId)) return { ok: false, problem: busyProblem };
+    if (!login && needsLogin(transaction, target, settings.FLEET_ADMIN_USER)) {
+      return { ok: false, problem: 'Fleet cannot log in by itself yet. Enter the login again' };
+    }
+    if (login) {
+      const problem = findRefusalProblem(transaction, machineId, tryAnyway);
+      if (problem) return { ok: false, problem };
+    }
+    const type = target.type as JobType;
+    recordJobEvent(transaction, type, { machineId, actor });
+    if (target.status === 'succeeded') {
+      return { ok: true, jobId: queueJob(transaction, type, machineId, parameters.data) };
+    }
+    // Skipped ones too, because what was missing may be there now.
+    transaction
+      .update(jobStep)
+      .set({ status: 'pending', error: null, startedAt: null, finishedAt: null })
+      .where(and(eq(jobStep.jobId, jobId), notInArray(jobStep.status, ['succeeded'])))
+      .run();
+    transaction.update(job).set({ status: 'queued', finishedAt: null }).where(eq(job.id, jobId)).run();
+    return { ok: true, jobId };
+  });
+}
+
+function recordJobEvent(
+  transaction: Transaction,
+  type: JobType,
+  { machineId, actor }: { machineId: string; actor: string },
+) {
+  recordEvent(transaction, { machineId, type: 'job_started', message: `Started: ${jobTitles[type]}`, actor });
+}
+
+const titleOf = ({ type }: Job) => (type in jobTitles ? jobTitles[type as JobType] : type);

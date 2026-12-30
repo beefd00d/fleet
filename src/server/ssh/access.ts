@@ -1,0 +1,160 @@
+import { and, eq, gt, ne } from 'drizzle-orm';
+import { refusedLoginMinutes, type MachineAccess, type SshAccessStatus, type SshMethod } from '../../shared';
+import type { Database, Reader } from '../database/connection';
+import { event, machine, machineAddress, sshAccess } from '../database/schema';
+import { recordEvent } from '../events/events';
+import { describeAddress } from '../machines/addressScope';
+import type { SecretSettings } from '../secrets/queuedLogins';
+import { fingerprintOf } from './fingerprint';
+import { readFleetPublicKeys } from './fleetKeys';
+
+/** Where the normal SSH server of a machine listens after its setup: `fleet_ssh_port` in `bootstrap/`. */
+export const fleetSshPort = 5822;
+const rootUser = 'root';
+const millisecondsPerMinute = 60_000;
+
+export type Access = typeof sshAccess.$inferSelect;
+
+export interface AccessSettings extends SecretSettings {
+  FLEET_ADMIN_USER?: string | undefined;
+  FLEET_ADMIN_SSH_KEYS: string[];
+}
+
+const kindsToSetUp: readonly string[] = ['vps', 'dedicated', 'vm', 'lxc', 'other'];
+const lifecyclesToSetUp: readonly string[] = ['draft', 'bootstrapping', 'failed'];
+
+/** Why a machine cannot be set up, or null. */
+export function findSetupProblem(database: Reader, machineId: string, settings: AccessSettings): string | null {
+  const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
+  if (!target) return 'This machine no longer exists';
+  if (target.isCentral) return 'Fleet runs on this machine. The installer sets it up';
+  if (!kindsToSetUp.includes(target.kind)) return 'Fleet cannot set up this kind of machine';
+  if (target.lifecycle === 'active') return 'This machine is set up already. Run its last setup again from Jobs';
+  if (!lifecyclesToSetUp.includes(target.lifecycle)) return 'This machine is not ready to be set up';
+  if (!settings.FLEET_SECRET_KEY || !settings.FLEET_ADMIN_USER || settings.FLEET_ADMIN_SSH_KEYS.length === 0) {
+    return 'Fleet does not have the settings for this yet. Run install.sh for the central machine again';
+  }
+  if (!readFleetPublicKeys(database)) return "Fleet's SSH keys are not ready yet. Try again in a minute";
+  return null;
+}
+
+export const countRefusedLogins = (database: Reader, machineId: string): number =>
+  database
+    .select({ id: event.id })
+    .from(event)
+    .where(
+      and(
+        eq(event.machineId, machineId),
+        eq(event.type, 'login_refused'),
+        gt(event.createdAt, new Date(Date.now() - refusedLoginMinutes * millisecondsPerMinute)),
+      ),
+    )
+    .all().length;
+
+export function readMachineAccess(
+  database: Database,
+  machineId: string,
+  settings: AccessSettings,
+): MachineAccess | null {
+  if (!database.select({ id: machine.id }).from(machine).where(eq(machine.id, machineId)).get()) return null;
+  return {
+    problem: findSetupProblem(database, machineId, settings),
+    refusedLogins: countRefusedLogins(database, machineId),
+    publicKeys: readFleetPublicKeys(database),
+    ways: listAccess(database, machineId).map(({ host, port, username, method, hostKey, status }) => ({
+      host,
+      port,
+      username,
+      method,
+      fingerprint: hostKey && fingerprintOf(hostKey),
+      status,
+    })),
+  };
+}
+
+export const listAccess = (database: Reader, machineId: string): Access[] =>
+  database.select().from(sshAccess).where(eq(sshAccess.machineId, machineId)).all();
+
+export const readAccess = (database: Reader, accessId: string) =>
+  database.select().from(sshAccess).where(eq(sshAccess.id, accessId)).get();
+
+interface Way {
+  machineId: string;
+  host: string;
+  port: number;
+  username: string;
+}
+
+interface WayResult {
+  method: SshMethod;
+  status: SshAccessStatus;
+  hostKey: string | null;
+}
+
+/** Adds a way in, or changes what is known about it. */
+export function saveAccess(
+  database: Pick<Database, 'insert'>,
+  { machineId, host, port, username }: Way,
+  result: WayResult,
+): Access {
+  return database
+    .insert(sshAccess)
+    .values({ machineId, host, port, username, ...result })
+    .onConflictDoUpdate({
+      target: [sshAccess.machineId, sshAccess.host, sshAccess.port, sshAccess.username],
+      set: { ...result, updatedAt: new Date() },
+    })
+    .returning()
+    .get();
+}
+
+export const setAccessStatus = (database: Pick<Database, 'update'>, accessId: string, status: SshAccessStatus) =>
+  database.update(sshAccess).set({ status }).where(eq(sshAccess.id, accessId)).run();
+
+/** For a setup that starts from the beginning: what worked before may belong to a system that is gone. */
+export const forgetOtherAccess = (database: Pick<Database, 'delete'>, { id, machineId }: Access) =>
+  database
+    .delete(sshAccess)
+    .where(and(eq(sshAccess.machineId, machineId), ne(sshAccess.id, id)))
+    .run();
+
+/** Whether the user can become root without a password: root, or the admin user on the port that only Fleet opens. */
+const needsNoPassword = ({ username, port }: Access, adminUser: string | undefined) =>
+  username === rootUser || (username === adminUser && port === fleetSshPort);
+
+/**
+ * The best way in that worked with Fleet's key: over the tailnet, then as the admin user, then the first login. The
+ * first two stay open when root and public SSH are closed.
+ */
+export function findWayIn(database: Reader, machineId: string, adminUser: string | undefined): Access | undefined {
+  const rank = (access: Access) =>
+    (describeAddress(access.host).scope === 'tailnet' ? 2 : 0) + (access.username === adminUser ? 1 : 0);
+  return listAccess(database, machineId)
+    .filter(({ method, status }) => method === 'fleet_key' && status === 'working')
+    .sort((first, second) => rank(second) - rank(first))[0];
+}
+
+/** Whether Fleet can become root on the machine without anything from the owner. */
+export function canLogInAlone(database: Reader, machineId: string, adminUser: string | undefined): boolean {
+  const wayIn = findWayIn(database, machineId, adminUser);
+  return Boolean(wayIn && needsNoPassword(wayIn, adminUser));
+}
+
+/** Counted from the events, because the owner sees them there too. */
+export function recordRefusedLogin(database: Pick<Database, 'insert'>, { machineId, host, username }: Way) {
+  const message = `${host} refused Fleet's login as ${username}`;
+  recordEvent(database, { machineId, type: 'login_refused', message, actor: 'fleet' });
+}
+
+export const findActiveAddress = (database: Reader, machineId: string, addressId: string) =>
+  database
+    .select({ address: machineAddress.address })
+    .from(machineAddress)
+    .where(
+      and(
+        eq(machineAddress.id, addressId),
+        eq(machineAddress.machineId, machineId),
+        eq(machineAddress.status, 'active'),
+      ),
+    )
+    .get()?.address;

@@ -68,6 +68,10 @@ fleet_dokploy_public_key: ""
 
 # Tailscale login that may use Fleet. Empty allows the account that signs the machine in.
 fleet_owner_login: ""
+# OAuth client from the Tailscale admin console, with the scope "Auth Keys: write" and the tag tag:server. With it, Fleet
+# adds new machines to the tailnet by itself. Empty leaves that step out.
+fleet_tailscale_client_id: ""
+fleet_tailscale_client_secret: ""
 # GitHub repository that Fleet's releases come from. install.sh sets it to the one it was cloned from.
 fleet_repository: "example/fleet"
 # Release to install, such as 1.2.3. Empty installs the one that belongs to this version of bootstrap/. An installed

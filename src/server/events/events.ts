@@ -10,8 +10,12 @@ export type EventType =
   | 'address_changed'
   | 'address_removed'
   | 'fleet_update'
+  | 'job_cancelled'
+  | 'job_started'
+  | 'login_refused'
   | 'machine_added'
   | 'machine_changed'
+  | 'machine_set_up'
   | 'order_cancelled'
   | 'reserved_names_changed';
 

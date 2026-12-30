@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { eq, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   compareVersions,
@@ -11,9 +11,10 @@ import {
   type UpdateState,
 } from '../../shared';
 import type { Database } from '../database/connection';
-import { job, setting } from '../database/schema';
+import { setting } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { formatMoment } from '../formatMoment';
+import { isJobRunning } from '../jobs/runningJobs';
 import { describeError, writeLog } from '../log';
 import { readSavedSetting, writeSavedSetting } from '../savedSettings';
 import { readKnownReleases } from './releases';
@@ -70,9 +71,6 @@ export function getUpdateState(database: Database, hostDirectory: string | undef
     isJobRunning: isJobRunning(database),
   };
 }
-
-export const isJobRunning = (database: Pick<Database, 'select'>) =>
-  Boolean(database.select({ id: job.id }).from(job).where(eq(job.status, 'running')).limit(1).get());
 
 /**
  * Stops new work and asks the updater on the machine for a version: a newer release, or the one from before.

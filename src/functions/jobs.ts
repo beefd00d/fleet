@@ -1,0 +1,75 @@
+import { queryOptions } from '@tanstack/react-query';
+import { createServerFn } from '@tanstack/react-start';
+import { getDatabase } from '../server/database';
+import {
+  cancelJob as cancel,
+  runJobAgain as runAgain,
+  startHostKeyReading as readKey,
+  startSetup as start,
+} from '../server/jobs/changeJobs';
+import { listMachineJobs, readJob, readJobLog } from '../server/jobs/readJobs';
+import { getWebSettings } from '../server/settings';
+import { actorOf } from '../server/signIn/actorOf';
+import { readMachineAccess } from '../server/ssh/access';
+import {
+  jobIdSchema,
+  machineIdSchema,
+  readJobLogSchema,
+  runJobAgainSchema,
+  startHostKeyReadingSchema,
+  startSetupSchema,
+} from '../shared';
+import { machinesKey } from './machines';
+
+export const fetchMachineAccess = createServerFn({ method: 'GET' })
+  .validator(machineIdSchema)
+  .handler(({ data }) => readMachineAccess(getDatabase(), data.machineId, getWebSettings()));
+
+export const fetchMachineJobs = createServerFn({ method: 'GET' })
+  .validator(machineIdSchema)
+  .handler(({ data }) => listMachineJobs(getDatabase(), data.machineId));
+
+export const fetchJob = createServerFn({ method: 'GET' })
+  .validator(jobIdSchema)
+  .handler(({ data }) => readJob(getDatabase(), data.jobId, getWebSettings().FLEET_ADMIN_USER));
+
+export const fetchJobLog = createServerFn({ method: 'GET' })
+  .validator(readJobLogSchema)
+  .handler(({ data }) => readJobLog(getDatabase(), data.jobId, data.after));
+
+export const machineAccessQuery = (machineId: string) =>
+  queryOptions({
+    queryKey: [...machinesKey, machineId, 'access'],
+    queryFn: () => fetchMachineAccess({ data: { machineId } }),
+  });
+
+export const machineJobsQuery = (machineId: string) =>
+  queryOptions({
+    queryKey: [...machinesKey, machineId, 'jobs'],
+    queryFn: () => fetchMachineJobs({ data: { machineId } }),
+  });
+
+export const jobQuery = (jobId: string) =>
+  queryOptions({ queryKey: ['jobs', jobId], queryFn: () => fetchJob({ data: { jobId } }) });
+
+export const startHostKeyReading = createServerFn({ method: 'POST' })
+  .validator(startHostKeyReadingSchema)
+  .handler(({ data, context }) =>
+    readKey(getDatabase(), data, { actor: actorOf(context), settings: getWebSettings() }),
+  );
+
+export const startSetup = createServerFn({ method: 'POST' })
+  .validator(startSetupSchema)
+  .handler(({ data, context }) => start(getDatabase(), data, { actor: actorOf(context), settings: getWebSettings() }));
+
+export const cancelJob = createServerFn({ method: 'POST' })
+  .validator(jobIdSchema)
+  .handler(({ data, context }) =>
+    cancel(getDatabase(), data.jobId, { actor: actorOf(context), settings: getWebSettings() }),
+  );
+
+export const runJobAgain = createServerFn({ method: 'POST' })
+  .validator(runJobAgainSchema)
+  .handler(({ data, context }) =>
+    runAgain(getDatabase(), data, { actor: actorOf(context), settings: getWebSettings() }),
+  );

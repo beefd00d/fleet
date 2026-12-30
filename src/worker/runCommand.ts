@@ -1,0 +1,90 @@
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import type { Writable } from 'node:stream';
+
+const killAfterMilliseconds = 4000;
+const secretDescriptor = 3;
+
+export interface CommandOptions {
+  /** Everything that the command gets. Never the environment of the worker, which has secrets. */
+  environment: Record<string, string>;
+  signal: AbortSignal;
+  directory?: string;
+  input?: string;
+  /** Comes in on file descriptor 3, so that it is in no list of processes and no environment. */
+  secret?: string;
+  onLine?: (line: string) => void;
+  timeoutMilliseconds?: number;
+}
+
+export interface CommandResult {
+  code: number | null;
+  output: string;
+  problems: string;
+  hasTimedOut: boolean;
+}
+
+/** Runs a program with a list of arguments, never through a shell. Throws when it cannot start or the job must stop. */
+export function runCommand(command: string, parameters: string[], options: CommandOptions): Promise<CommandResult> {
+  const { environment, signal, directory, input, secret, onLine, timeoutMilliseconds } = options;
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    // A process group of its own, so that everything that it started ends with it.
+    const child = spawn(command, parameters, {
+      cwd: directory,
+      env: environment,
+      detached: true,
+      stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
+    });
+    let killTimer: NodeJS.Timeout | undefined;
+    const stop = () => {
+      killGroup(child.pid, 'SIGTERM');
+      killTimer = setTimeout(() => killGroup(child.pid, 'SIGKILL'), killAfterMilliseconds);
+    };
+    let hasTimedOut = false;
+    const limit =
+      timeoutMilliseconds &&
+      setTimeout(() => {
+        hasTimedOut = true;
+        stop();
+      }, timeoutMilliseconds);
+    signal.addEventListener('abort', stop, { once: true });
+    const finish = () => {
+      clearTimeout(killTimer);
+      if (limit) clearTimeout(limit);
+      signal.removeEventListener('abort', stop);
+    };
+
+    const output: string[] = [];
+    const problems: string[] = [];
+    createInterface({ input: child.stdout }).on('line', (line) => {
+      if (onLine) onLine(line);
+      else output.push(line);
+    });
+    createInterface({ input: child.stderr }).on('line', (line) => problems.push(line));
+    child.once('error', (error) => {
+      finish();
+      reject(error);
+    });
+    child.once('close', (code) => {
+      finish();
+      if (signal.aborted) reject(signal.reason as Error);
+      else resolve({ code, output: output.join('\n'), problems: problems.join('\n'), hasTimedOut });
+    });
+
+    // A program that ends without reading closes its side, which is no failure of ours.
+    const secretInput = child.stdio[secretDescriptor] as Writable;
+    [child.stdin, secretInput].forEach((stream) => stream.on('error', () => undefined));
+    child.stdin.end(input);
+    secretInput.end(secret);
+  });
+}
+
+function killGroup(processId: number | undefined, signal: NodeJS.Signals) {
+  if (processId === undefined) return;
+  try {
+    process.kill(-processId, signal);
+  } catch {
+    // It has ended already.
+  }
+}

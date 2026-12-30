@@ -41,6 +41,19 @@ const commaSeparated = <Item extends z.ZodType<string, string>>(item: Item) =>
     )
     .pipe(z.array(item).min(1));
 
+/** A list as JSON, because the comment of a key can hold any other sign. */
+const publicKeysSchema = z
+  .string()
+  .transform((text, context): unknown => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      context.addIssue({ code: 'custom', message: 'Must be a JSON list of public SSH keys' });
+      return z.NEVER;
+    }
+  })
+  .pipe(z.array(z.string().regex(/^(ssh|ecdsa|sk)-[^\r\n]+$/, 'Must be a public SSH key')));
+
 const sharedSettings = {
   // Anything else than the two named modes counts as production, so that a missing value is the strict one.
   NODE_ENV: z.enum(['production', 'development', 'test']).default('production'),
@@ -50,12 +63,30 @@ const sharedSettings = {
   FLEET_HOST_DIRECTORY: z.string().min(1).optional(),
   FLEET_RELEASES_ADDRESS: z.url({ protocol: /^https?$/ }).optional(),
   FLEET_SEED_DIRECTORY: z.string().min(1).default('data'),
+  /** Locks Fleet's own SSH keys and queued passwords. Kept outside the data folder, so that no backup has both. */
+  FLEET_SECRET_KEY: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/, 'Must be 64 digits of a hexadecimal number')
+    .optional(),
+  // What the installer was told, and what a new machine gets too.
+  FLEET_BASE_DOMAIN: z.hostname().optional(),
+  FLEET_ADMIN_USER: z
+    .string()
+    .regex(/^[a-z_][a-z0-9_-]*$/, 'Must be the name of a Linux user')
+    .optional(),
+  FLEET_ADMIN_SSH_KEYS: publicKeysSchema.default([]),
+  FLEET_TIMEZONE: timezoneSchema.default(defaultTimezone),
 };
 
 export const workerSettingsSchema = z.object({
   ...sharedSettings,
   // Without it nothing is downloaded, so that tests and `pnpm dev` never ask an outside service by themselves.
   FLEET_LOCATION_DATABASE_ADDRESS: z.url({ protocol: /^https?$/ }).optional(),
+  /** The roles that set up a machine. In the image it is a copy of `bootstrap/`. */
+  FLEET_BOOTSTRAP_DIRECTORY: z.string().min(1).default('bootstrap'),
+  // Without this OAuth client, new machines cannot join the tailnet by themselves.
+  FLEET_TAILSCALE_CLIENT_ID: z.string().min(1).optional(),
+  FLEET_TAILSCALE_CLIENT_SECRET: z.string().min(1).optional(),
 });
 
 export const webSettingsSchema = z
@@ -69,13 +100,7 @@ export const webSettingsSchema = z
       '::1',
     ]),
     FLEET_DEVELOPMENT_LOGIN: loginSchema.optional(),
-    FLEET_TIMEZONE: timezoneSchema.default(defaultTimezone),
     // What the installer was told about the machine that Fleet runs on. The first-run setup starts with it.
-    FLEET_BASE_DOMAIN: z.hostname().optional(),
-    FLEET_ADMIN_USER: z
-      .string()
-      .regex(/^[a-z_][a-z0-9_-]*$/, 'Must be the name of a Linux user')
-      .optional(),
     FLEET_CENTRAL_NAME: machineNameSchema.optional(),
     FLEET_CENTRAL_LOCATION: locationCodeSchema.optional(),
     // The folder with `latest.json` from fleet-audit. The folder, not the file, because each run replaces the file.
@@ -121,5 +146,7 @@ export function getWebSettings(): WebSettings {
   return (webSettings ??= parseWebSettings(process.env));
 }
 
+export const keysDirectoryIn = (dataDirectory: string) => join(dataDirectory, 'keys');
+export const queuedLoginsDirectoryIn = (dataDirectory: string) => join(dataDirectory, 'queued-logins');
 export const databaseFileIn = (dataDirectory: string) => join(dataDirectory, 'fleet.sqlite');
 export const backupDirectoryIn = (dataDirectory: string) => join(dataDirectory, 'backups');

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { idSchema } from './formats';
-import type { SshAccessStatus, SshMethod } from './values';
+import { fleetKeyTypeSchema, type SshAccessStatus, type SshMethod } from './values';
 
 // The contract between the pages, the server functions and the worker. See "Jobs" in `docs/architecture.md`.
 
@@ -93,7 +93,12 @@ export const loginSchema = z.discriminatedUnion('method', [
     password: passwordSchema,
     sudoPassword: passwordSchema.nullable(),
   }),
-  z.strictObject({ method: z.literal('fleet_key'), sudoPassword: passwordSchema.nullable() }),
+  z.strictObject({
+    method: z.literal('fleet_key'),
+    // The one that the owner gave to the provider. Only one is offered, because each counts as an attempt.
+    keyType: fleetKeyTypeSchema,
+    sudoPassword: passwordSchema.nullable(),
+  }),
 ]);
 export type Login = z.infer<typeof loginSchema>;
 

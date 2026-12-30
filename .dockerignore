@@ -11,4 +11,6 @@
 !pnpm-workspace.yaml
 !tsconfig.json
 !vite.config.ts
-!bootstrap/requirements.txt
+!bootstrap
+bootstrap/hosts.yml
+bootstrap/**/tests
