@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.17.0 |
+| Version | 0.17.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 06:07 CST |
+| Last modified | 2026-12-30 06:28 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -219,6 +219,8 @@ find what is large: `sudo du -xh --max-depth=2 / | sort -h | tail`. Often it is 
 
 What does not work:
 
+- **Dokploy after a restart of the machine on a full disk.** It stays stopped when there is space again, until
+  `sudo systemctl restart docker`: see "Dokploy lost its Swarm". Fleet itself comes back.
 - **Many restarts of the machine on a full disk.** Each can use up 64 of the 256 MB that are kept for it. After about four,
   Docker does not start until there is space.
 - **A program that writes without a pause** takes the space that Fleet needs to start its containers. If that happens in the
@@ -420,6 +422,10 @@ The role does not update an installed Dokploy. It only says that the version dif
 update yet. Use the panel's own update button, after a backup of its database.
 
 ## Dokploy lost its Swarm
+
+**First look whether it is only stopped.** When the machine started with a full disk, Docker could not start the Swarm and does not
+try again by itself. `sudo docker info` then shows `Swarm: error` with "no space left on device". Free some space and run
+`sudo systemctl restart docker`. Dokploy comes back with its data, and nothing below is needed.
 
 The role stops with this message when the volume `dokploy-postgres` exists but the Swarm secrets do not. The secrets
 cannot be recovered from the machine: one is the database password, the other encrypts sign-in data.
