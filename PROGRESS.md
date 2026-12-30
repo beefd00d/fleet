@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.29.0 |
+| Version | 0.30.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 15:09 CST |
+| Last modified | 2026-12-30 16:16 CST |
 
 ## Standing rules for everyone working on this
 
@@ -86,7 +86,7 @@ Open points:
 | Containers and Tailscale SSH | A tester found that containers on the central machine reach port 22 on the tailnet whenever Tailscale starts. Fixed, merged and released as 0.1.2 |
 | Tailscale SSH for the first login (one join command) | Merged. One command on the machine, then the normal wizard; shown on Ubuntu 24.04 and Debian 13 guests in 4 to 5 minutes. The owner adds one SSH rule to the Tailscale policy; Fleet shows it |
 | Machines at home, network devices, SFTP storage | Merged: each asks only for what it needs; setup and lockdown keep SSH open from the confirmed home network (shown on VMs); "rented or at home" can be corrected on a machine nothing was done with. Nothing connects through the home gateway yet |
-| Guides | Merged: a Guides page with search, a guide per way of adding or recovering a machine, each checked against the code, and links from the screens that open a guide at the right heading. A tester followed all nine on machines; the faults it found are fixed and merged (empty sudo password, a stopped SSH server, the join command on a fresh Proxmox node, restore on a new central machine, `--owner-login`, the installer's output, the Updates page). A second tester follows the changed steps. None is marked as tested |
+| Guides | Merged: a Guides page with search, a guide per way of adding or recovering a machine, each checked against the code, and links from the screens. Two testers followed them on machines and the faults of both rounds are fixed. Six guides carry the tested mark with its limits; closing public SSH, locked out and the first-run setup do not |
 | DNS preview on the review screen | Merged: the review of a setup and of a new identifier shows each record as new, staying, changing, removed or in the way, from the same plan the job uses. Tested against the test double of Porkbun only |
 | The updater after a cut | Fixed, merged and released as 0.1.3: 42 of 42 cuts recovered, where 11 of 16 stayed down before |
 | Break-it test of the lockdown | Done on droplets: the lockdown held; five faults of the undo and of the "closed" state were found, all in the releases up to 0.1.3. Fixed and merged, shown on guests of all three systems. A second tester tries to break the fixes on droplets, and the port to the released line for 0.1.4 is in work |

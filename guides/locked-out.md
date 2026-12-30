@@ -1,8 +1,8 @@
 ---
 title: Locked out
-version: 1.2.0
+version: 1.3.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 10:57 CST
+modified: 2026-12-30 15:23 CST
 tested:
 tested_versions:
 ---
@@ -30,8 +30,7 @@ tested_versions:
 1. **You:** open the provider's console, often called VNC, noVNC, KVM or IPMI. At home, connect a keyboard and a screen. Log in as `alex` with the console password.
 2. **You:** restart Tailscale and look at it:
    ```sh In the provider's console
-   sudo systemctl restart tailscaled
-   tailscale status
+   sudo systemctl restart tailscaled && tailscale status
    ```
    If you can log in again, you are done.
 3. **You:** if it says that it is logged out, sign in again. This prints a link. Open it on your own computer:
@@ -84,6 +83,8 @@ sudo du -xh --max-depth=3 / | sort -h | tail -20
 - **Large folders in `/var/lib/docker` or `/var/lib/containerd`:** see what Docker uses. The second command removes only what is left over from building images:
   ```sh In the provider's console
   sudo docker system df
+  ```
+  ```sh In the provider's console
   sudo docker builder prune
   ```
 - **A large `/var/log/journal`:** this keeps the newest 200 MB. It frees nothing when the journal is smaller:

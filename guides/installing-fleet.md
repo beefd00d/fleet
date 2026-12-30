@@ -1,10 +1,11 @@
 ---
 title: Installing Fleet
-version: 1.1.0
+version: 1.2.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 09:58 CST
-tested:
-tested_versions:
+modified: 2026-12-30 15:23 CST
+tested: 2026-12-30
+tested_versions: Ubuntu 24.04
+tested_limits: A key took the place of the sign-in link of Tailscale. IPv6 and a computer with macOS were not tested.
 ---
 
 **Your part:** order a VPS, run one command on your workstation, answer a few questions, open one sign-in link. The installer does the rest in 5 to 20 minutes.

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.49.0 |
+| Version | 0.50.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 16:40 CST |
+| Last modified | 2026-12-30 16:22 CST |
 
 ## The web app
 
@@ -211,7 +211,8 @@ rebuild, delete that folder, because the VM has a new host key.
 
 Test on Debian 13, Ubuntu 24.04 and Ubuntu 26.04. They differ in how SSH starts, in time sync and in sudo.
 
-- **Second run:** the same command must ask nothing and report `changed=0`.
+- **Second run:** the same command must ask nothing and report `changed=0`. Do it once more after a restart, on a virtual machine that Proxmox
+  made with cloud-init: its settings have `manage_etc_hosts: true`, and `/etc/hosts` must keep the full name.
 - **Without `--machine-only`:** a later run must say that it uses it again, and not start `central.yml`.
 - **Dropped connection:** kill the local `ssh` processes during "Upgrade all packages", and separately
   `install.sh` itself. The same command attaches again.
@@ -428,6 +429,8 @@ Add a second bridge with NAT and a container behind it, **with "Firewall" ticked
 - **The order counts, and only the kernel shows it:** look at `PVEFW-HOST-IN` in `iptables-save` and `ip6tables-save`, not at the files.
 - Do it on a fresh node and on one with the rules of an earlier version.
 - `machine.yml`, `central.yml` and each of their unsafe roles alone must stop with `changed=0`.
+- **Another file wins over Fleet's SSH settings:** `PasswordAuthentication yes` in `00-a.conf`, a `Match User root` block at the end of
+  `sshd_config`, and no `Include` line. Each time `proxmox_ssh` must undo its change and name the line, or the missing `Include`.
 - UFW on the other machine limits new SSH connections, so ask all its ports in one login.
 
 ### Tailscale, firewall, Docker and the undo

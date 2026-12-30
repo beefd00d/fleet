@@ -1076,6 +1076,37 @@ use_owner_login() {
   say "Saved $owner_login as fleet_owner_login in $ANSWERS_FILE on the machine. From this run on, only this login may use Fleet"
 }
 
+# warn_about_unused_options <playbook of the setup>: names every option given that a setup started before does not take.
+# --fleet-ssh-port has a warning of its own in learn_ports.
+warn_about_unused_options() {
+  local unused="" unused_answers="" option setting value
+  [ "$allow_downgrade" = false ] || unused="$unused --allow-downgrade"
+  [ "$build" = false ] || unused="$unused --build"
+  [ -z "$auth_key" ] || unused="$unused --tailscale-auth-key"
+  if [ "$playbook_given" = true ] && [ "$playbook" != "$1" ]; then
+    if [ "$playbook" = central ]; then unused="$unused --central"; else unused="$unused --machine-only"; fi
+  fi
+  if [ -n "$owner_login" ] && [ "$(saved_answer fleet_owner_login)" != "$owner_login" ]; then unused="$unused --owner-login"; fi
+  [ -z "$unused" ] || warn "no effect on a setup that was started before:$unused. Run the same command again afterwards"
+
+  while read -r option setting value; do
+    if [ -n "$value" ] && [ "$(saved_answer "$setting" < /dev/null)" != "$value" ]; then unused_answers="$unused_answers $option"; fi
+  done <<OPTIONS
+--name fleet_name $name
+--location fleet_location $location
+--admin-user fleet_admin_user $admin_user
+--domain fleet_base_domain $domain
+--timezone fleet_timezone $timezone
+--roles fleet_roles ${roles:+[$roles]}
+OPTIONS
+  if [ "$domain_given" = true ] && [ -z "$domain" ] && [ -n "$(saved_answer fleet_base_domain)" ]; then
+    unused_answers="$unused_answers --domain"
+  fi
+  [ -z "$admin_key_file" ] || unused_answers="$unused_answers --admin-key-file"
+  [ -z "$unused_answers" ] ||
+    warn "not used, because this setup has its answers already:$unused_answers. When it has ended, change them in $ANSWERS_FILE on the machine, then run the same command again"
+}
+
 # The ports of a machine that was set up before, from its own settings
 learn_ports() {
   local saved
@@ -1146,7 +1177,7 @@ gain_root() {
 }
 
 main() {
-  local machine_state saved_admin ignored_options=""
+  local machine_state saved_admin running_playbook=""
   warn_about_uncommitted_changes
 
   step "Connecting to $target_host"
@@ -1157,7 +1188,7 @@ main() {
   machine_state=$(read_machine_state)
   case "$machine_state" in
     pending-lockdown*) die "a lockdown is running on this machine. Follow it with --lockdown, or try again in a few minutes" ;;
-    pending-*) playbook=${machine_state#pending-} machine_state=pending ;;
+    pending-*) running_playbook=${machine_state#pending-} machine_state=pending ;;
     configured) choose_playbook ;;
   esac
   if [ "$machine_state" = new ]; then
@@ -1168,12 +1199,8 @@ main() {
   fi
   if [ "$machine_state" = pending ]; then
     step "A setup is already running here. Reconnecting to it"
-    [ "$allow_downgrade" = false ] || ignored_options="$ignored_options --allow-downgrade"
-    [ "$build" = false ] || ignored_options="$ignored_options --build"
-    if [ -n "$owner_login" ] && [ "$(saved_answer fleet_owner_login)" != "$owner_login" ]; then
-      ignored_options="$ignored_options --owner-login"
-    fi
-    [ -z "$ignored_options" ] || warn "no effect on a setup that was started before:$ignored_options. Run the same command again afterwards"
+    warn_about_unused_options "$running_playbook"
+    playbook=$running_playbook
   else
     if [ "$machine_state" = new ]; then check_ports "$CHANGE_OPTION"; else check_ports "$CHANGE_ANSWER"; fi
     stop_before_downgrade

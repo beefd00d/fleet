@@ -1,10 +1,11 @@
 ---
 title: Updating Fleet and going back
-version: 1.1.1
+version: 1.2.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 09:58 CST
-tested:
-tested_versions:
+modified: 2026-12-30 15:57 CST
+tested: 2026-12-30
+tested_versions: Ubuntu 24.04
+tested_limits: IPv6 and a computer with macOS were not tested.
 ---
 
 **Your part:** read what changed, and press one button. Fleet is away for less than a minute. Your machines and apps are not affected.
@@ -77,10 +78,15 @@ Fleet makes a backup every night, and before every update. They are in **Setting
 
 **Everything that was changed after the backup is lost.** Fleet saves the present database first, so you can go back to it in the same way.
 
-**You:** choose a file from this list, and give its name:
+**You:** choose a file from this list:
 
 ```sh On the central machine
 sudo ls /var/lib/fleet/app/data/backups
+```
+
+Then give its name:
+
+```sh On the central machine
 sudo fleet restore <file>
 ```
 
@@ -91,3 +97,9 @@ sudo fleet restore ./my-copy.sqlite
 ```
 
 For a new machine in place of a broken one, read [Building Fleet's own machine again](without-fleet.md#building-fleets-own-machine-again).
+
+## After a restore
+
+A machine whose setup ran while the backup was made now shows **Setup failed**. The restore changed nothing on the machine itself. **You:** open its last setup under **Jobs** and press **Run again**. It repeats only what the backup does not know as done.
+
+When that job fails with "Permission denied", the setup had gone further than the backup knows, and `root` is turned off. **You:** press **Set up** on the page of the machine. Choose **With Fleet's key**, enter your own user and the port 5822, and go on as in a first setup. When public SSH is closed too, press **Use another address** first and enter the Tailscale address of the machine.

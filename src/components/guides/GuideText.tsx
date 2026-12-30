@@ -52,7 +52,11 @@ export function GuideText({ guide, renderLink }: GuideTextProps) {
       {!guide.unavailable && guide.tested === '' && (
         <Alert type="info" showIcon className="mb-4" title="Not tested yet. Nobody has followed this guide so far." />
       )}
-      {guide.tested !== '' && <p className="mt-0 mb-4 text-text-secondary">{testedText(guide)}</p>}
+      {guide.tested !== '' && (
+        <p className="mt-0 mb-4 text-text-secondary">
+          {testedText(guide)}. {guide.tested_limits}
+        </p>
+      )}
       <Markdown text={guide.text} components={components} />
     </>
   );

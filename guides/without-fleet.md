@@ -1,10 +1,11 @@
 ---
 title: Setting up a machine without Fleet
-version: 1.3.0
+version: 1.4.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 10:57 CST
-tested:
-tested_versions:
+modified: 2026-12-30 15:44 CST
+tested: 2026-12-30
+tested_versions: Ubuntu 24.04 and Debian 13
+tested_limits: A key took the place of the sign-in link of Tailscale. IPv6 and a computer with macOS were not tested. The way in which public SSH opens again by itself was changed after this test.
 ---
 
 For setting up a machine before Fleet exists, or when Fleet is gone. Keep a copy of this guide outside Fleet.
@@ -53,6 +54,8 @@ Do not use this on a Proxmox node. The installer stops there.
 7. **You:** close public SSH. In `hosts.yml`, change the address to the Tailscale address of the machine. Log in once with that address too, because your computer does not know it yet. Then run the second command for one machine at a time:
    ```sh On your computer
    ssh -p 5822 alex@<tailnet address>
+   ```
+   ```sh On your computer
    ansible-playbook -i hosts.yml machine.yml --tags lockdown --limit atlas
    ```
    The machine restarts and opens SSH again after 15 minutes at the latest, unless you log in over Tailscale and confirm it before that:
@@ -88,17 +91,29 @@ ssh -p 5822 alex@atlas 'sudo fleet backup >&2 && sudo tar -C / -cz var/lib/fleet
    ssh-keygen -R '[atlas]:5822'
    ssh -p 5822 alex@atlas 'mkdir -m 700 old && tar -C old -xz' < fleet-copy.tar.gz
    ```
-4. **You:** put the old keys and the old secret in the place of the new ones:
+4. **You:** put the old keys and the old secret in the place of the new ones. Copy all of it at once:
    ```sh On the central machine
-   sudo install -o 1000 -g 1000 -m 600 old/var/lib/fleet/app/data/keys/* /var/lib/fleet/app/data/keys/
-   sudo sed -i '/SECRET_KEY=/d' /opt/fleet/settings.env
-   grep 'SECRET_KEY=' old/opt/fleet/settings.env | sudo tee -a /opt/fleet/settings.env > /dev/null
+   sudo sh -c '
+     secret() { grep SECRET_KEY= $1/opt/fleet/settings.env; }
+     keys=var/lib/fleet/app/data/keys
+     [ -n "$(secret old)" ] &&
+     install -o 1000 -g 1000 -m 600 old/$keys/* /$keys/ &&
+     sed -i /SECRET_KEY=/d /opt/fleet/settings.env &&
+     secret old >> /opt/fleet/settings.env &&
+     diff -r old/$keys /$keys &&
+     [ "$(secret old)" = "$(secret "")" ] &&
+     echo "The old keys and the old secret are in place." ||
+     echo "FAILED. Do not go on."'
    ```
+   It must end with "The old keys and the old secret are in place." Without that line, run it again. Fleet could not open the old keys otherwise, and could not log in to your machines.
 5. **You:** run the same command of the installer again, so that Fleet starts with them.
-6. **You:** restore the newest backup of the copy, and then delete the copy on the machine:
+6. **You:** find the newest backup of the copy:
    ```sh On the central machine
-   ls old/var/lib/fleet/app/data/backups
-   sudo fleet restore old/var/lib/fleet/app/data/backups/<file>
-   rm -r old
+   ls -t old/var/lib/fleet/app/data/backups
    ```
+   Restore it. When that works, this also deletes the copy on the machine:
+   ```sh On the central machine
+   sudo fleet restore old/var/lib/fleet/app/data/backups/<file> && rm -r old
+   ```
+   When a machine shows **Setup failed** now, read [After a restore](updating-fleet.md#after-a-restore).
 7. **You:** enter the client of Tailscale and the keys of Porkbun again, because the backups do not have them, and give the new machine its tag: [Tailscale](first-run-setup.md#tailscale).

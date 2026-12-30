@@ -29,12 +29,17 @@
     - name: Read the new settings
       ansible.builtin.include_tasks: read.yml
 
+    - name: Look for the lines that win over the new settings
+      ansible.builtin.include_tasks: find-other-settings.yml
+      when: not proxmox_ssh_is_right
+
     - name: Check the new settings
       ansible.builtin.assert:
         that:
           - proxmox_ssh_is_right
           - proxmox_ssh_settings.results[0].stdout_lines | select('match', '^port ') | unique | sort == proxmox_ssh_ports
-        fail_msg: "/etc/ssh/sshd_config overrides 00-fleet.conf or does not read it"
+        fail_msg: >-
+          {{ 'the ports of the SSH server changed meanwhile' if proxmox_ssh_is_right else proxmox_ssh_other_settings_text }}
         quiet: true
 
     # Not a restart, so that a mistake in the files leaves the running server alone.

@@ -299,6 +299,8 @@ export interface MachineAccess {
   fleetAddresses: Record<AddressFamily, string | null>;
   /** Not for a Proxmox node, whose own SSH server needs port 22 of the tailnet address. */
   canUseTailscaleSsh: boolean;
+  /** Added by the owner after the last try, which did not end with a working login. The setup starts with it. */
+  newAddressId: string | null;
   ways: {
     host: string;
     port: number;

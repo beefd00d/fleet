@@ -15,7 +15,8 @@ const answerUseMilliseconds = 1000;
 /** What Tailscale Serve answers while Fleet is away. */
 const gatewayStatuses: readonly number[] = [502, 503, 504];
 
-const updatedProblem = 'Fleet was updated. Reload this page, and look whether this was done before you try again.';
+const updatedProblem =
+  'Fleet runs another version now. Reload this page, and look whether this was done before you try again.';
 const cutOffProblem = 'Fleet stopped answering. Look whether this was done before you try again.';
 const unreachableProblem = 'Fleet did not answer. Try again.';
 const missingFileText = 'A part of this page could not be loaded: ';
@@ -156,7 +157,7 @@ function reloadUnless(isRepeated: (last: { reason: string; at: number }) => bool
 /** Only once for each build. */
 export const reloadForUpdate = (otherBuild: string) => reloadUnless(({ reason }) => reason === otherBuild, otherBuild);
 
-/** Says once whether this page was loaded again because Fleet was updated. */
+/** Says once whether this page was loaded again because Fleet runs another version now. */
 export function wasReloadedForUpdate(): boolean {
   try {
     if (readLastReload()?.reason !== findPageBuild()) return false;

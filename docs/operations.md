@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.24.4 |
+| Version | 0.25.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 16:15 CST |
+| Last modified | 2026-12-30 16:22 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -107,6 +107,9 @@ from the day of the update. On the machine:
 
 ```
 sudo ls /var/lib/fleet/app/data/backups
+```
+
+```
 sudo fleet install X.Y.Z --allow-downgrade --backup <file>
 ```
 
@@ -141,7 +144,7 @@ Everything is in `/var/lib/fleet/app/data` on the machine (`/data` in the contai
 
 - **A copy gets its name only when it is complete and checked.** One that was cut off ends in `.unfinished`, is not in the list,
   and is removed by a nightly backup after a day.
-- Every copy but `from-elsewhere` is made with SQLite's own backup. That one is copied as it is, and checked only by the restore. Never copy `fleet.sqlite` alone while Fleet runs: the newest
+- Every copy but `from-elsewhere` is made with SQLite's own backup. That one is copied as it is, and before the copy `fleet` checks only that it is a database of Fleet. Never copy `fleet.sqlite` alone while Fleet runs: the newest
   changes are in `fleet.sqlite-wal`.
 - **Copies older than 14 days are removed after the nightly backup,** and only after it worked. This covers every kind in
   the table, and any other file named `<small letters and hyphens>-<time>.sqlite`. The age comes from the time in the name, not
@@ -156,23 +159,29 @@ Everything is in `/var/lib/fleet/app/data` on the machine (`/data` in the contai
 
 ```
 sudo ls /var/lib/fleet/app/data/backups
+```
+
+```
 sudo fleet restore scheduled-2026-12-29T08-30-00.000Z.sqlite
 ```
 
-Give the name of a file in that folder, or the path of a copy from elsewhere. Fleet stops, saves the present database, checks the backup and starts with it. It is
-watched for 2 minutes. If the backup is damaged or Fleet does not work with it, that is undone. A backup from an older
+Give the name of a file in that folder, or the path of a copy from elsewhere. `fleet` first looks whether the file is there and is a database
+of Fleet. Only then Fleet stops, saves the present database, checks the backup as a whole and starts with it. It is watched for 2 minutes. If the backup is damaged or Fleet does not work with it, that is undone. A backup from an older
 version is migrated at the start. One from a newer version is undone when that version had changed the tables, and works
 otherwise. The installed version stays the same. What exactly is checked is under "The database command" in
 `docs/architecture.md`.
 
 **A copy from elsewhere,** such as from restic, can have any name, folder and owner: `sudo fleet restore ./my-copy.sqlite`. A path has a
 `/` in it. `fleet` first copies the file into the folder as `from-elsewhere-<time of now>.sqlite`, which is kept for 14 days,
-and leaves the original as it is. It takes no link, nothing that is not a file of SQLite, and no database with a `-wal` file beside it, whose newest
+and leaves the original as it is. It takes no link, nothing that is not a database of Fleet, and no database with a `-wal` file beside it, whose newest
 changes would be lost. The app owns that folder, so `fleet` writes through the opened folder and
-follows no link in it.
+follows no link in it. When the restore fails, it removes the copy again, unless an undo is still open that needs it.
+
+**A setup that ran while the backup was made** shows "Setup failed" after the restore, because no worker works on it any more. The
+machine itself is as it was before the restore. `guides/updating-fleet.md` says what to do.
 
 **On a new machine:** install Fleet there first, then do the same, and enter the client of Tailscale and the keys of Porkbun
-again, because backups do not have them. This has not been tested as a whole. The spec's
+again, because backups do not have them. The spec's
 `install.sh --restore` does not exist yet.
 
 ## Setting up other machines
@@ -295,12 +304,13 @@ back already or will be put back.
 Or on the machine, with the version that `sudo fleet status` shows, and not while it says that a change is running:
 
 ```
-sudo docker ps --all --quiet --filter label=com.docker.compose.project=fleet | xargs sudo docker rm --force
-sudo systemctl restart fleet-updater
-sudo fleet install <version>
+sudo sh -c '
+  docker ps --all --quiet --filter label=com.docker.compose.project=fleet | xargs --no-run-if-empty docker rm --force
+  systemctl restart fleet-updater &&
+  fleet install <version>'
 ```
 
-- The first line removes every container of Fleet. They hold no data. The other two undo what is still open and make them again.
+- `docker rm` removes every container of Fleet. They hold no data. The other two undo what is still open and make them again.
 - The last line alone can fail with "container is marked for removal and cannot be started" or "RWLayer of
   container ... is unexpectedly nil": Docker kept a container that nothing can start. With the older updater, a
   restart of the machine does not repair it.
@@ -313,8 +323,7 @@ Without `state.json` the updater takes the machine for one without Fleet: it ins
 So first find out which version ran, and make the backup by hand:
 
 ```
-sudo cat /var/lib/fleet/app/status/installed.json /etc/fleet/updater.json
-sudo fleet backup
+sudo cat /var/lib/fleet/app/status/installed.json /etc/fleet/updater.json; sudo fleet backup
 ```
 
 `version` in the first file is what ran. `setupVersion` in the second is the version of the last setup. Take a clone with the
@@ -401,10 +410,13 @@ If a setup started with a user such as `ubuntu`, that user can still log in. Fir
 
 ```
 sudo usermod --lock --expiredate 1 --shell /usr/sbin/nologin ubuntu
+```
+
+```
 sudo loginctl disable-linger ubuntu; sudo loginctl terminate-user ubuntu
 ```
 
-The second line ends its sessions and its own services, which otherwise go on. The button does more: it also ends what the user
+The second command ends its sessions and its own services, which otherwise go on. The button does more: it also ends what the user
 left running outside of them, and its output names the services of the machine that have programs of this user and stay.
 
 To turn it on again: `sudo usermod --unlock --expiredate '' --shell /bin/bash ubuntu`. If its own services ran without a login

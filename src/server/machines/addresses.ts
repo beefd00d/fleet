@@ -80,17 +80,24 @@ export function addAddressTo(
   if (isReplaced) {
     transaction.update(machineAddress).set({ isPrimary: false }).where(eq(machineAddress.id, primary.id)).run();
   }
+  // One that was no longer on the machine is on the list already. It starts again as if it was never seen there.
+  const entered = {
+    scope,
+    isPrimary: !primary || isReplaced,
+    source: 'entered',
+    status: 'active',
+    firstSeenAt: new Date(),
+    lastSeenAt: null,
+    interface: null,
+    prefix: null,
+    evidence: null,
+  } as const;
   return transaction
     .insert(machineAddress)
-    .values({
-      machineId,
-      address,
-      family,
-      scope,
-      label,
-      isPrimary: !primary || isReplaced,
-      source: 'entered',
-      firstSeenAt: new Date(),
+    .values({ machineId, address, family, label, ...entered })
+    .onConflictDoUpdate({
+      target: [machineAddress.machineId, machineAddress.address],
+      set: { ...entered, ...(label !== null && { label }) },
     })
     .returning({ addressId: machineAddress.id, scope: machineAddress.scope, family: machineAddress.family })
     .get();
@@ -140,7 +147,13 @@ export function addAddress(
       const isKnown = transaction
         .select({ id: machineAddress.id })
         .from(machineAddress)
-        .where(and(eq(machineAddress.machineId, target.id), eq(machineAddress.address, address)))
+        .where(
+          and(
+            eq(machineAddress.machineId, target.id),
+            eq(machineAddress.address, address),
+            eq(machineAddress.status, 'active'),
+          ),
+        )
         .get();
       if (isKnown) return { ok: false, problem: `${address} is already on the list` };
       const problem = findAddressProblem(transaction, address, { mustBePublic: isWaiting });

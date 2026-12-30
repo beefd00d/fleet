@@ -115,6 +115,7 @@ export function readMachineAccess(
     publicKeys: readFleetPublicKeys(database),
     fleetAddresses: { ipv4: findFleetAddress(database, 'ipv4'), ipv6: findFleetAddress(database, 'ipv6') },
     canUseTailscaleSsh: canUseTailscaleSsh(database, machineId),
+    newAddressId: findNewAddress(database, machineId),
     ways: listAccess(database, machineId).map((access) => {
       const { host, port, username, hostKey, status } = access;
       const method = isTailscaleSsh(database, access) ? 'tailscale_ssh' : access.method;
@@ -130,6 +131,27 @@ export function readMachineAccess(
       };
     }),
   };
+}
+
+function findNewAddress(database: Reader, machineId: string): string | null {
+  const [lastTry] = listAccess(database, machineId);
+  if (!lastTry || lastTry.status === 'working') return null;
+  const added = database
+    .select({ id: machineAddress.id })
+    .from(machineAddress)
+    .where(
+      and(
+        eq(machineAddress.machineId, machineId),
+        eq(machineAddress.source, 'entered'),
+        eq(machineAddress.status, 'active'),
+        inArray(machineAddress.scope, ['public', 'tailnet']),
+        gt(machineAddress.firstSeenAt, lastTry.updatedAt),
+      ),
+    )
+    .orderBy(desc(machineAddress.firstSeenAt))
+    .limit(1)
+    .get();
+  return added?.id ?? null;
 }
 
 /** The primary public address of the central machine. Detection prefers the one that its traffic goes out from. */

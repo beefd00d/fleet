@@ -1,10 +1,11 @@
 ---
 title: Adding a new VPS
-version: 1.4.0
+version: 1.5.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 13:55 CST
-tested:
-tested_versions:
+modified: 2026-12-30 15:23 CST
+tested: 2026-12-30
+tested_versions: Ubuntu 24.04, Debian 13 and Ubuntu 26.04
+tested_limits: The machines were virtual ones on a private network with made-up public addresses, and nothing was ordered at a provider. IPv6 was not tested. The way in which public SSH opens again by itself was changed after this test.
 ---
 
 **Your part:** choose a name, enter how to log in, compare one fingerprint, press one button. Fleet does the rest in 5 to 20 minutes.
