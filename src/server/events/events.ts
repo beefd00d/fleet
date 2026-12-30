@@ -15,11 +15,13 @@ export type EventType =
   | 'job_cancelled'
   | 'job_started'
   | 'login_refused'
+  | 'login_turned_off'
   | 'machine_added'
   | 'machine_changed'
   | 'machine_detected'
   | 'machine_set_up'
   | 'order_cancelled'
+  | 'public_ssh_closed'
   | 'reserved_names_changed';
 
 interface NewEvent {

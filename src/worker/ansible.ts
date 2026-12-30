@@ -44,6 +44,8 @@ export interface PlaybookRun {
   /** The settings of the machine: `bootstrap/group_vars/all.yml` lists them. */
   variables: Variables;
   sudoPassword: string | null;
+  /** Set when an undo waits on the machine: the next login saves that it works, and to wait for space here takes its time. */
+  isLoginProvenNext?: boolean;
 }
 
 /** Runs the roles with these tags on the machine, with the same playbook that works without Fleet. */
@@ -83,7 +85,9 @@ export async function runPlaybook(context: JobContext, run: PlaybookRun) {
   if (problems) log(problems);
   if (code === 0 && report.summary) {
     log(report.summary);
-    await saveFinding(context, (transaction) => setAccessStatus(transaction, run.access.id, 'working'));
+    if (!run.isLoginProvenNext) {
+      await saveFinding(context, (transaction) => setAccessStatus(transaction, run.access.id, 'working'));
+    }
     return;
   }
   if (report.isUnreachable) {
@@ -189,5 +193,13 @@ function parseEvent(line: string) {
 function explain(result: TaskResult): string {
   const failedItem = result.results?.map((item) => taskResultSchema.safeParse(item).data).find((item) => item?.failed);
   const { msg, stderr } = failedItem ?? result;
-  return [msg, stderr].filter((text) => typeof text === 'string' && text.trim() !== '').join('. ') || 'no reason given';
+  // The roles give several problems as a list.
+  return (
+    [msg, stderr]
+      .flat()
+      .filter((text) => typeof text === 'string')
+      .map((text) => text.trim().replace(/\.$/, ''))
+      .filter(Boolean)
+      .join('. ') || 'no reason given'
+  );
 }

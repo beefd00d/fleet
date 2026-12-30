@@ -6,6 +6,7 @@ import { rolesQuery, suggestionsQuery } from '../functions/catalog';
 import { machineAccessQuery, machineJobsQuery } from '../functions/jobs';
 import { locationsQuery } from '../functions/locationsQuery';
 import { machineEventsQuery, machineQuery } from '../functions/machines';
+import { publicSshQuery } from '../functions/publicSsh';
 import { idSchema } from '../shared';
 
 export const Route = createFileRoute('/machines/$machineId')({
@@ -17,6 +18,7 @@ export const Route = createFileRoute('/machines/$machineId')({
       queryClient.query({ ...machineEventsQuery(machineId), staleTime: 'static' }),
       queryClient.query({ ...machineJobsQuery(machineId), staleTime: 'static' }),
       queryClient.query({ ...machineAccessQuery(machineId), staleTime: 'static' }),
+      queryClient.query({ ...publicSshQuery(machineId), staleTime: 'static' }),
       queryClient.query({ ...rolesQuery(), staleTime: 'static' }),
       queryClient.query({ ...suggestionsQuery(), staleTime: 'static' }),
       queryClient.query({ ...locationsQuery(), staleTime: 'static' }),
