@@ -3,6 +3,8 @@ import { App } from 'antd';
 import type { ChangeResult, FieldChange } from '../../shared';
 import { describeFailure } from '../connection/connection';
 
+/** One message for all, so that several quick changes do not pile up. */
+const successKey = 'change-succeeded';
 const labelKeys = [['identifier'], ['name']];
 
 /** Runs a change, tells the owner how it ended and loads everything on the page again. Null means that it failed. */
@@ -24,7 +26,7 @@ export function useChange() {
         return null;
       }
       await queryClient.invalidateQueries();
-      message.success(success);
+      message.success({ key: successKey, content: success });
       return result;
     } catch (error) {
       message.error(describeFailure(error));

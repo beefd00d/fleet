@@ -288,6 +288,23 @@ test('keeps each open field on its own', async ({ page, startOwnFleet }) => {
   await expect(page.getByRole('region', { name: 'Notes' })).toContainText('Half a sentence');
 });
 
+test('says only once that several quick changes are saved', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet({ prepare: addManyMachines });
+  await openPage(page, address);
+  await openMachine(page, 'machine-01');
+  const messages = page.locator('.ant-message').getByText('Saved');
+  let mostMessages = 0;
+  for (const label of ['Purpose', "Label in the provider's dashboard", 'Placement notes']) {
+    const editor = await edit(page, label);
+    await editor.getByRole('textbox', { name: label }).fill('Changed');
+    await editor.getByRole('button', { name: 'Save' }).click();
+    await expect(editor).toBeHidden();
+    await expect(messages.first()).toBeVisible();
+    mostMessages = Math.max(mostMessages, await messages.count());
+  }
+  expect(mostMessages).toBe(1);
+});
+
 test('notices a change from elsewhere', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({ prepare: addManyMachines });
   await openPage(page, address);

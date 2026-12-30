@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.20.0 |
+| Version | 0.21.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 04:38 CST |
+| Last modified | 2026-12-30 05:24 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -185,7 +185,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 
 - **Search and filters are in the address of the dashboard**, so they survive going back and can be a bookmark.
 - **Every change answers with a `ChangeResult`.** `common/useChange` runs it, shows the problem or a message, and loads
-  the data of the page again.
+  the data of the page again. A new message of success takes the place of the last one, so quick changes do not pile up.
 - **A field of a machine is edited where it is shown.** See "Editing a field". Role, location and identifier change together in the drawer
   of `AssignMachine`, which always asks with old and new values.
 - **A change is refused when the machine has changed since the owner saw it.** The page sends the `updatedAt` that it showed. The list of
