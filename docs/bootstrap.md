@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.16.0 |
+| Version | 0.17.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:12 CST |
+| Last modified | 2026-12-30 02:22 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -820,7 +820,8 @@ hour, and [`fleet-audit.service`](../bootstrap/roles/audit/templates/fleet-audit
 
 Closes public SSH. Files: [`bootstrap/roles/lockdown/`](../bootstrap/roles/lockdown/). Run it with
 `install.sh --lockdown <name>`, or `--lockdown root@<ip>`. The role never confirms its own work: that takes a login
-from outside.
+from outside. Fleet runs the same role and does the steps of the workstation itself: "Closing public SSH" in
+`docs/architecture.md`.
 
 | Step | Where | Detail |
 |---|---|---|

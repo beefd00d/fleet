@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.14.0 |
+| Version | 0.15.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:25 CST |
+| Last modified | 2026-12-30 02:22 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -153,6 +153,11 @@ second, private IPv4 address on the public interface, and other customers may sh
 - **The machine also tests itself, over IPv4 and IPv6,** before it waits for the login. The workstation often has no IPv6,
   and a rule written into `before6.rules` by hand is not in UFW's own list. Not seen by this test: a rule for one
   interface or one source address in those files.
+- **Fleet proves it the same way as the installer.** Its worker logs in to `fleet_ssh_port` over the tailnet, twice before the
+  change and once after it, and also asks the public ports. The confirmation is a command that only follows after all of that,
+  so a worker that dies confirms nothing.
+- **Fleet does not close its own machine.** A job would be cut off by the restart, and a login from the machine to itself
+  proves nothing about others. The owner's workstation does it.
 - Anyone with root can remove the mark that keeps it closed. That is not a new risk, because root can also change UFW.
 
 ## Published container ports
@@ -244,6 +249,16 @@ With its key, Fleet can become root on every machine that it set up. **Whoever h
   `/data/queued-logins`. The worker hands it to `sshpass` through a pipe, adds Fleet's key to the machine and then erases it.
   A sudo password stays until the job ends. Both are gone after a cancel, and a new start of the worker removes what was left.
 - One attempt with one method, never several keys. See "Setting up a machine" in `docs/architecture.md`.
+
+**The user of the first login stays after a setup,** when it is not root and not the admin user, such as `ubuntu`. It has Fleet's
+key, the key of the provider and often sudo. Turning off an account without being asked could lock the owner out, so the page of
+the machine shows the command and a button.
+
+- The button locks the password and lets the account expire, which refuses every login over SSH, also with a key and also
+  through Tailscale SSH. The files stay. Programs that already run as the user go on.
+- Fleet proves its own login before and after. In between, a timer on the machine turns the user on again.
+- **Never root or the admin user,** also not under another name with the same number. SSH refuses root after the setup, and
+  its password is a last way in at the console of the provider.
 
 ### The Tailscale client
 

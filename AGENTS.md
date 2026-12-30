@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.11.0 |
+| Version | 0.12.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:25 CST |
+| Last modified | 2026-12-30 02:22 CST |
 
 ## What Fleet is
 
@@ -19,8 +19,8 @@ to build. This file and `docs/` describe only what exists now.
 - The web app: database with every table, sign-in, a first-run setup, a dashboard, and machines that can be added and edited.
   Names, identifiers and suggested locations follow section 5 of the spec. A machine cannot be retired or deleted yet.
 - Jobs: the worker sets up another machine with the roles in `bootstrap/`, started from the page of the machine and shown
-  step by step. It reads the specs and addresses, and creates the names in DNS. Pulse, logs, Dokploy and closing public
-  SSH are skipped steps for now.
+  step by step. It reads the specs and addresses, creates the names in DNS and closes public SSH. Pulse, logs and Dokploy are
+  skipped steps for now. Closing public SSH, and turning off the user of the first login, are also jobs of their own.
 - Settings, with two pages: Updates (install a release, go back) and Backups (list, back up now). No page changes a schedule.
 - Three scheduled tasks in the worker: the nightly backup, the daily check for releases, and the daily refresh of what is
   detected: the specs and addresses of the central machine, and the reverse DNS names of all public addresses.

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.12.0 |
+| Version | 0.13.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:25 CST |
+| Last modified | 2026-12-30 02:22 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -256,24 +256,40 @@ lets through to the machine can do it. The panel also answers on port 3000 over 
 
 ## Closing public SSH
 
-From the workstation that set the machine up, on the tailnet:
+**A machine that Fleet set up** is closed at the end of its setup, except at home and without Tailscale. For one that is still
+open, press **Close public SSH** on its page. The screen before it says what is closed and how you get back in. Tick
+**Restart the machine once** if nothing important runs there: only that shows that Tailscale comes back by itself.
+
+**The central machine,** and one that was set up without Fleet, is closed from the workstation that set it up, on the tailnet.
+Close another machine from Fleet first, to see that it works with your Tailscale policy. Then wait until no job runs, because
+the restart would cut it off, and run the command that the page of the central machine shows:
 
 ```
 ./bootstrap/install.sh --lockdown atlas
 ```
 
 It asks nothing, takes about 2 minutes and restarts the machine once. For a machine in use, set
-`fleet_lockdown_reboot: false` in `/etc/fleet/bootstrap.yml` on it first. Afterwards:
+`fleet_lockdown_reboot: false` in `/etc/fleet/bootstrap.yml` on it first. The page shows the result within the hour,
+when `fleet-audit` has run again.
+
+Afterwards:
 
 | Way in | Command |
 |---|---|
 | Tailscale SSH | `ssh alex@atlas` |
 | Normal SSH server, with your key | `ssh -p 5822 alex@atlas` |
 
+## Turning off the first login
+
+If a setup started with a user such as `ubuntu`, that user can still log in. First log in as your own user once. Then press
+**Turn off ubuntu** on the page of the machine, or run `sudo usermod --lock --expiredate 1 ubuntu` on it. To turn it on
+again: `sudo usermod --unlock --expiredate '' ubuntu`.
+
 ## Locked out
 
 **During a lockdown:** wait. The machine opens public SSH again by itself 5 minutes after the change, or after its
-restart. Then log in as before, with `ssh -p 5822 alex@<ip>`.
+restart. Then log in as before, with `ssh -p 5822 alex@<ip>`. If the job or the installer was cut off while it made the
+change, it is 15 minutes. The job page says when the machine went back. **Run again** waits for that by itself.
 
 **Later, when Tailscale does not work:** open the provider's console, log in as your user with the console password, and
 run:

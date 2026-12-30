@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.11.0 |
+| Version | 0.12.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:25 CST |
+| Last modified | 2026-12-30 02:22 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -67,7 +67,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `ssh_access` | How Fleet logs in | `machine`, and the one it goes through |
 | `sftp_endpoint` | Storage reached over SFTP, at most one per machine | `machine` |
 | `integration_link` | A machine's id in another system | `machine` |
-| `snapshot` | Latest answer of an integration, overwritten | `machine` |
+| `snapshot` | Latest answer of an integration, overwritten. `lockdown` is what the machine says about its public SSH | `machine` |
 | `discovered_item` | Things an integration found that are not in Fleet | |
 | `traffic_period`, `traffic_counter` | Traffic per billing period, and the last counter read | `machine` |
 | `guide_progress` | Steps of a guide that are done or overridden | `machine` |
