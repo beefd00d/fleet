@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import stat
@@ -1302,7 +1303,8 @@ def bring_backup(given):
     if os.path.exists(f"{given}-wal") and os.stat(f"{given}-wal").st_size > 0:
         raise FleetError(
             f"The newest changes are in {given}-wal and not in {given} itself, so it would be restored without them. "
-            f"Join the two first: sqlite3 {given} 'pragma wal_checkpoint(truncate)'"
+            "Join the two first, with both files in one folder on a machine that has the program sqlite3: "
+            f"sqlite3 {shlex.quote(name)} 'pragma wal_checkpoint(truncate)'"
         )
     copied = f"from-elsewhere-{now().strftime('%Y-%m-%dT%H-%M-%S')}.000Z.sqlite"
     unfinished = f"{copied}.unfinished"
