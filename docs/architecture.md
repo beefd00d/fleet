@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.11.1 |
+| Version | 0.11.2 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:34 CST |
+| Last modified | 2026-12-30 02:42 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -296,6 +296,8 @@ picture. This keeps both the same:
   tabs that do not fit still change once.
 
 ## How to add
+
+**An outside service in Settings > Integrations.** Wrap its form in `integrations/IntegrationCard`. The state (Not set, Not tested, Working, Needs attention, Cannot be opened) and the time of the last test go in the card's title bar, never as a banner in the body. The body holds only what the owner reads or does, and a problem with what to do about it.
 
 **An address on a page.** Show every IP address with `common/CopyableAddress`, which adds the button to copy it. Never as plain text.
 

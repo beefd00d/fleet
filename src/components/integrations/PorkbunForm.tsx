@@ -1,18 +1,21 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
-import { Alert, Button, Form, Input, Popconfirm, Space, Tag, Typography } from 'antd';
+import { Alert, Button, Form, Input, Popconfirm, Space, Typography } from 'antd';
 import { useState } from 'react';
 import { porkbunQuery, removeKeysOfPorkbun, saveKeysOfPorkbun, testKeysOfPorkbun } from '../../functions/integrations';
 import { porkbunKeysSchema, type PorkbunKeys, type SavedKeysState } from '../../shared';
 import { CopyableAddress } from '../common/CopyableAddress';
 import { useChange } from '../common/useChange';
+import { IntegrationCard, type IntegrationStatus } from './IntegrationCard';
 
 const keysPage = 'https://porkbun.com/account/api';
 
-const stateTags: Record<SavedKeysState, { color: string; text: string }> = {
+const statusWithoutTest: Record<SavedKeysState, IntegrationStatus> = {
   missing: { color: 'default', text: 'Not set' },
   unreadable: { color: 'error', text: 'Cannot be opened' },
-  set: { color: 'success', text: 'Set' },
+  set: { color: 'default', text: 'Not tested' },
 };
+const workingStatus: IntegrationStatus = { color: 'success', text: 'Working' };
+const problemStatus: IntegrationStatus = { color: 'warning', text: 'Needs attention' };
 
 const fields = [
   { name: 'apiKey', label: 'API key', placeholder: 'pk1_...' },
@@ -49,22 +52,12 @@ export function PorkbunForm() {
         uses it only for {baseDomain ? <code>{baseDomain}</code> : 'the domain of your machines'}, where the names of
         your machines are.
       </p>
-      <div>
-        Keys:{' '}
-        <Tag color={stateTags[state].color} className="me-2" data-testid="porkbun-state">
-          {stateTags[state].text}
-        </Tag>
-        {check && <Typography.Text type="secondary">Tested {check.checkedAt}</Typography.Text>}
-      </div>
       {state === 'unreadable' && (
         <Alert type="error" showIcon title="Fleet's secret key is missing or has changed. Enter the keys again" />
       )}
       {check?.problems.map((problem) => (
         <Alert key={problem} type="warning" showIcon title={problem} />
       ))}
-      {check?.problems.length === 0 && (
-        <Alert type="success" showIcon title={`Fleet can create names in ${baseDomain ?? 'your domain'}`} />
-      )}
       {check?.seenFrom && (
         <Typography.Text type="secondary">
           Porkbun sees Fleet at <CopyableAddress address={check.seenFrom} />. Limit the key to this address there, so
@@ -114,5 +107,19 @@ export function PorkbunForm() {
         </Space>
       </Form>
     </div>
+  );
+}
+
+/** The same form on the page of the integrations, with its state in the title bar. */
+export function PorkbunCard() {
+  const {
+    data: { state, check },
+  } = useSuspenseQuery(porkbunQuery());
+  const status =
+    state === 'set' && check ? (check.problems.length === 0 ? workingStatus : problemStatus) : statusWithoutTest[state];
+  return (
+    <IntegrationCard title="Porkbun" status={status} testedAt={check?.checkedAt} statusTestId="porkbun-state">
+      <PorkbunForm />
+    </IntegrationCard>
   );
 }
