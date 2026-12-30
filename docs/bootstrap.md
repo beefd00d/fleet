@@ -449,6 +449,7 @@ Which ports, and who can reach them: "The SSH ports".
 - **Where the ports of `ssh.socket` come from:** Ubuntu 24.04 and 26.04 have `sshd-socket-generator`, which makes them from `sshd_config` at every start. A line of somebody else would be added to those, or an empty one would
   remove them, so all are turned off. Debian has no such program, and its socket is off unless somebody turns it on. Then the role gives it the ports in `ssh.socket.d/fleet.conf`, because otherwise the next start would open port 22 alone.
   Debian's systemd also refuses to restart the socket while `ssh.service` runs, so the role stops the service first. Open sessions stay.
+- **systemd listens for other programs too,** such as rpcbind and Cockpit. A socket that is not `ssh.socket` counts only when an SSH server greets behind it, so a machine with NFS can be locked down.
 - **It never accepts another port.** When SSH still listens on one afterwards, such as from a second sshd or a socket of another name, the role fails and names it.
 - `sshd -T` is checked before the restart, for the admin user and for root, because a `Match User root` can leave root
   open. If another file wins, the running server is not touched, and `00-fleet.conf` goes back to what it was: without
@@ -997,6 +998,8 @@ How to read some of them:
 - **`firewall.ssh_openings` also has what the next start would load:** rules in UFW's `before*.rules`, `after*.rules` and `user*.rules`, the default in `/etc/default/ufw`, and a UFW that does
   not start with the machine. The audit puts UFW's own chains and these files together as `ufw-init` does, and names the file with each rule that is not loaded yet. It loads nothing. It does not read what `before.init` and
   `after.init` would do. On a Proxmox node there is nothing to compare: its firewall reads its files every 10 seconds.
+- **`ssh.listening` knows an SSH server by its program, by the unit that systemd starts, or by its greeting.** Every other TCP port that the firewall lets others reach is asked for up to 7 seconds, all at once, so a proxy
+  such as `sslh` or `systemd-socket-proxyd` on port 443 counts too. Not seen: a server that greets only some clients or only after a knock, one that answers over UDP, and a port of a container that Docker forwards past `INPUT`.
 - `ssh.at_next_start` has the units that systemd starts with the machine and that run an SSH server, with their ports: services and sockets, found by the program they start and not by name. The ports of `sshd` come
   from `sshd -T` with the options of the unit, so also from settings that the running server has not loaded.
 - `firewall.ssh_openings` lists every loaded rule, of either family, that can let TCP in to a port of SSH from an interface that is not the tailnet's: `family`, `rule`, `source`
@@ -1207,7 +1210,7 @@ from outside. Fleet runs the same role and does the steps of the workstation its
 | Arm | Role, `arm.yml` | `fleet-rollback arm`, then a copy of the saved state for `fleet-restore-ssh` |
 | Apply | Role, `apply.yml` | Includes `sshd` and `firewall` with `fleet_locked_down: true` |
 | Test | Role, `probe-ssh-locally` | Those of 22 and `fleet_ssh_port` that something listens on must be silent over IPv4 and IPv6. Otherwise the undo runs at once |
-| Read the rules | Role, `fleet-audit` | No rule, loaded or saved, may let TCP reach a port of SSH from outside the tailnet, whoever wrote it: `firewall.ssh_openings`. No other SSH server may start with the machine: `ssh.at_next_start`. Otherwise the undo runs at once |
+| Read the rules | Role, `fleet-audit` | No rule, loaded or saved, may let TCP reach a port of SSH from outside the tailnet, whoever wrote it: `firewall.ssh_openings`. SSH may answer on no other port, also not behind a proxy (`ssh.listening`), and no other SSH server may start with the machine (`ssh.at_next_start`). Otherwise the undo runs at once |
 | Restart | Role, `run.sh` | With `fleet_lockdown_reboot`. The undo stays armed |
 | Confirm | Workstation | A new login over the tailnet, then `fleet-rollback confirm lockdown` |
 | Look from outside | Workstation | 22 and `fleet_ssh_port` must not answer on the public address. When this is left out: "Looking from outside" |

@@ -11,8 +11,10 @@ import io
 import json
 import os
 import pathlib
+import socket
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -1113,6 +1115,49 @@ class Tailscale(unittest.TestCase):
             with self.subTest(changes=changes), self.assertRaises(audit.Unknown) as failure:
                 audit.find_tailnet_name({**status, **changes})
             self.assertEqual(failure.exception.reason, reason)
+
+
+class Greetings(unittest.TestCase):
+    def listen(self, *parts):
+        server = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(server.close)
+
+        def answer():
+            connection, _ = server.accept()
+            with connection:
+                for part in parts:
+                    connection.sendall(part)
+                    time.sleep(0.05)
+
+        threading.Thread(target=answer, daemon=True).start()
+        return server.getsockname()[1]
+
+    def test_ssh_server_is_known_by_its_greeting(self):
+        self.assertTrue(audit.greets_as_ssh("0.0.0.0", self.listen(b"SS", b"H-2.0-Example")))
+        self.assertFalse(audit.greets_as_ssh("127.0.0.1", self.listen(b"220 mail")))
+        self.assertFalse(audit.greets_as_ssh("127.0.0.1", self.listen()))
+
+    def test_silent_program_does_not_hold_up_the_audit(self):
+        server = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(server.close)
+        with mock.patch.object(audit, "GREETING_SECONDS", 0.2):
+            self.assertFalse(audit.greets_as_ssh("*", server.getsockname()[1]))
+
+    def test_only_ports_that_others_reach_are_asked(self):
+        sockets = [
+            {"protocol": protocol, "address": address, "interface": None, "port": port, "processes": []}
+            for protocol, address, port in [
+                ("tcp", "*", 443), ("tcp", "192.0.2.10", 8443), ("tcp", "127.0.0.1", 9000), ("udp", "*", 443), ("tcp", "0.0.0.0", 9100),
+            ]
+        ]
+        asked = []
+        with (
+            mock.patch.object(audit, "read_all_addresses", return_value=[]),
+            mock.patch.object(audit, "is_let_in", side_effect=lambda port: port != 9100),
+            mock.patch.object(audit, "greets_as_ssh", side_effect=lambda address, port: asked.append(port) or port == 443),
+        ):
+            self.assertEqual([entry["port"] for entry in audit.find_greeting_sockets(sockets)], [443])
+        self.assertEqual(sorted(asked), [443, 8443])
 
 
 class Recovery(unittest.TestCase):

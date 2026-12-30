@@ -150,6 +150,7 @@ function describeCentralLockdown({ isLockedDown, since, configuredPorts, ...evid
     portsAfterRestart: [],
     isRestartChecked: false,
     publicPorts: [],
+    failure: null,
     hasCheckFinished: true,
   };
   if (!isLockedDown) return state;
@@ -180,7 +181,7 @@ function describeState(
     return { state: 'unknown', openPorts: [], finding };
   }
   if (!lockdown.isLockedDown) return { state: 'open', openPorts: [defaultSshPort, fleetSshPort], finding: null };
-  const { openPorts, seenAddresses, hasCheckFinished } = lockdown;
+  const { openPorts, seenAddresses, hasCheckFinished, failure } = lockdown;
   const problem = explainOpenings(lockdown);
   if (openPorts.length > 0) {
     return {
@@ -191,6 +192,10 @@ function describeState(
   }
   if (problem)
     return { state: 'unknown', openPorts, finding: `The machine is locked down, but that is not enough. ${problem}` };
+  if (failure) {
+    const finding = `The machine remembers that it is locked down, but the last check failed, so Fleet does not know whether SSH is closed. ${failure}`;
+    return { state: 'unknown', openPorts, finding };
+  }
   const reasons: string[] = [];
   if (!hasCheckFinished) {
     reasons.push(

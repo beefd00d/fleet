@@ -12,7 +12,12 @@ import { parseWorkerSettings, type WorkerSettings } from '../../src/server/setti
 import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
 import { applyDetection } from '../../src/server/detection/applyDetection';
 import { findNetworkForRoles } from '../../src/server/machines/homeNetwork';
-import { forgetLockdownState, saveLockdownState } from '../../src/server/ssh/lockdownState';
+import {
+  forgetLockdownState,
+  readLockdownState,
+  saveDetectedLockdown,
+  saveLockdownState,
+} from '../../src/server/ssh/lockdownState';
 import { readPublicSsh } from '../../src/server/ssh/publicSsh';
 import { jobDiskFullProblem, turnOffCommand, turnOnCommand, type JobType } from '../../src/shared';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
@@ -383,16 +388,8 @@ describe('closing public SSH', () => {
     };
 
     it.each([
-      [
-        'the usual port, all silent',
-        [5822],
-        [],
-        () => 'silent',
-        'closed_unseen',
-        [],
-        'locked down before and still is',
-      ],
-      ['SSH turned off, all silent', [], [], () => 'silent', 'closed_unseen', [], 'locked down before and still is'],
+      ['the usual port, all silent', [5822], [], () => 'silent', 'unknown', [], 'this check did not get to its end'],
+      ['SSH turned off, all silent', [], [], () => 'silent', 'unknown', [], 'this check did not get to its end'],
       [
         'the usual port, but it answers',
         [5822],
@@ -408,9 +405,9 @@ describe('closing public SSH', () => {
         [5822],
         [],
         () => 'no_route',
-        'closed_unseen',
+        'unknown',
         [],
-        'locked down before and still is',
+        'this check did not get to its end',
       ],
       [
         'another port that answers',
@@ -450,8 +447,35 @@ describe('closing public SSH', () => {
       async (_name, sshPorts, openings, probe, state, openPorts, note) => {
         expect(await checkAgain(sshSections(sshPorts, openings), probe)).toContain(note);
         expect(publicSsh()).toMatchObject({ state, openPorts });
+        expect(publicSsh()?.finding ?? '').not.toContain('listened on no other port');
       },
     );
+
+    it('asks the ports for other services too, and keeps what the check said', async () => {
+      answers.sshBehind = [443];
+      await checkAgain(sshSections([5822]), () => 'silent');
+      expect(publicSsh()).toMatchObject({ state: 'open', openPorts: [443] });
+      answers.sshBehind = [];
+      const note = await checkAgain(sshSections([5822]), () => 'silent');
+      expect(publicSsh()?.state).toBe('unknown');
+      const reason = note?.split('. ')[0] ?? 'no reason';
+      expect(publicSsh()?.finding).toContain(reason);
+      saveDetectedLockdown(
+        database,
+        { id: machineId, hosting: 'provider' },
+        {
+          isLockedDown: true,
+          configuredPorts: [5822],
+          sshPorts: [5822],
+          openings: [],
+          portsAtStart: [5822],
+          publicPorts: [],
+          since: readLockdownState(database, machineId)?.since ?? null,
+        },
+        new Date(),
+      );
+      expect(publicSsh()?.state).toBe('unknown');
+    });
 
     it('asks every port that the machine names, over IPv4 and IPv6', async () => {
       addPublicAddress(publicIpv6, 'ipv6');
@@ -523,7 +547,8 @@ describe('closing public SSH', () => {
         expect(step.state).toBe(jobState);
         expect(publicSsh()?.state).toBe(state);
         if (finding) expect(publicSsh()?.finding).toContain(finding);
-        else expect(publicSsh()?.finding).toMatch(/^When the machine was last checked/);
+        else if (state === 'closed') expect(publicSsh()?.finding).toMatch(/^When the machine was last checked/);
+        else expect(publicSsh()?.finding).toBeNull();
         const [closed] = database.select().from(event).where(eq(event.type, 'public_ssh_closed')).all();
         if (state === 'closed') expect(closed?.message).toBe('SSH is closed to the internet');
         if (state === 'closed_unseen') expect(closed?.message).toContain('could not see that from outside over IPv');

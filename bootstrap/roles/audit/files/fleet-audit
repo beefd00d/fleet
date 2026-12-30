@@ -1293,18 +1293,71 @@ def read_service_files(names):
     return "".join(run_command(["systemctl", "cat", name], accepted_codes=(0, 1)) for name in names)
 
 
+SSH_GREETING = b"SSH-"
+# sslh waits up to 5 seconds for the client to speak first before it hands the connection to an SSH server.
+GREETING_SECONDS = 7
+
+
+def greets_as_ssh(address, port):
+    host = {"*": "127.0.0.1", "0.0.0.0": "127.0.0.1", "::": "::1"}.get(address, address.split("%")[0])
+    deadline = time.monotonic() + GREETING_SECONDS
+    received = b""
+    try:
+        with socket.create_connection((host, port), timeout=GREETING_SECONDS) as connection:
+            while len(received) < len(SSH_GREETING):
+                connection.settimeout(max(deadline - time.monotonic(), 0.01))
+                part = connection.recv(len(SSH_GREETING))
+                if not part:
+                    break
+                received += part
+    except OSError:
+        return False
+    return received.startswith(SSH_GREETING)
+
+
+def is_let_in(port):
+    """Whether the firewall lets anybody reach the port, now or after the next start. Yes when that cannot be read."""
+    try:
+        return any(
+            find_ssh_openings(policies, rules["filter"], [port]) or read_saved_openings(family, rules["filter"], [port])
+            for family in ("ipv4", "ipv6")
+            for policies, rules in [read_loaded_rules(family)]
+        )
+    except Unknown:
+        return True
+
+
+def find_greeting_sockets(sockets):
+    """Those behind which an SSH server answers, such as a proxy. Only ports that others can reach are asked."""
+    interfaces = {address["address"]: address["interface"] for address in read_all_addresses()}
+    let_in = functools.cache(is_let_in)
+    asked = [
+        entry for entry in sockets
+        if entry["protocol"] == "tcp"
+        and (entry["address"] == "*" or classify_address(entry["address"], entry["interface"] or interfaces.get(entry["address"]))
+             not in ("loopback", "tailnet"))
+        and let_in(entry["port"])
+    ]
+    if not asked:
+        return []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(asked)) as pool:
+        answers = pool.map(lambda entry: greets_as_ssh(entry["address"], entry["port"]), asked)
+        return [entry for entry, is_ssh in zip(asked, answers) if is_ssh]
+
+
+@functools.cache
 def read_ssh_listening():
-    """Sockets held by any SSH server, or by systemd on its behalf. A container's own server, and a program with another
-    name, are not recognized."""
+    """Sockets held by any SSH server, or by systemd on its behalf, and those behind which one answers."""
     output = run_command(["systemctl", "show", "--type=socket", "--property=Id,Listen", "*.socket"])
     socket_ports = find_ssh_socket_ports(output, read_service_files)
-    return describe_sockets([
-        entry for entry in read_listening_sockets()
-        if any(
+    known, others = [], []
+    for entry in read_listening_sockets():
+        is_known = any(
             re.match(SSH_SERVERS[:-2], name) or (process_id == 1 and entry["port"] in socket_ports)
             for name, process_id in entry["processes"]
         )
-    ])
+        (known if is_known else others).append(entry)
+    return describe_sockets(known + find_greeting_sockets(others))
 
 
 def split_unit_lines(text, name):

@@ -70,6 +70,22 @@
       register: lockdown_ssh
       changed_when: false
 
+    # The role sshd knows servers by their program. This also finds one behind another program, such as a proxy on port 443.
+    - name: Stop when SSH answers on another port
+      ansible.builtin.assert:
+        that: lockdown_listening.status == 'known' and lockdown_other_ports | length == 0
+        fail_msg: >-
+          {{ 'It could not be read on which ports SSH listens: ' ~ lockdown_listening.detail | default(lockdown_listening.reason)
+             if lockdown_listening.status != 'known'
+             else 'SSH also answers on port ' ~ lockdown_other_ports | join(', ')
+                  ~ '. This shows the program: sudo ss -Hltnp. Turn it off and run this again' }}
+        quiet: true
+      vars:
+        lockdown_listening: "{{ (lockdown_ssh.stdout | from_json).sections.ssh.listening }}"
+        lockdown_other_ports: >-
+          {{ lockdown_listening.value | rejectattr('scope', 'equalto', 'loopback') | map(attribute='port') | unique
+             | difference([fleet_ssh_port | int]) | list }}
+
     - name: Stop when another SSH server starts with the machine
       ansible.builtin.assert:
         that: lockdown_at_start.status == 'known' and lockdown_other_servers | length == 0

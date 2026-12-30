@@ -164,11 +164,10 @@ async function closePublicSsh(
     }
   } catch (error) {
     if (context.signal.aborted) throw error;
-    const outcome = await followUndo(context, wayIn, { before, answersBefore });
+    const failure = endSentence(isDiskFull(error) ? jobDiskFullProblem : describeError(error));
+    const outcome = await followUndo(context, wayIn, { before, answersBefore, failure });
     if (!outcome.confirmed || !hasSentConfirmation) {
-      throw new StepFailure(
-        `${endSentence(isDiskFull(error) ? jobDiskFullProblem : describeError(error))} ${outcome.sentence}`,
-      );
+      throw new StepFailure(`${failure} ${outcome.sentence}`);
     }
     log('The confirmation had reached the machine after all');
     lockdown = outcome.confirmed;
@@ -241,7 +240,7 @@ interface UndoOutcome {
 async function followUndo(
   context: JobContext,
   wayIn: WayIn,
-  { before, answersBefore }: { before: UndoState; answersBefore: AskedPort[] },
+  { before, answersBefore, failure }: { before: UndoState; answersBefore: AskedPort[]; failure: string },
 ): Promise<UndoOutcome> {
   const { log } = context;
   const { machineId } = wayIn.access;
@@ -285,12 +284,16 @@ async function followUndo(
       answers,
     );
     await saveFinding(context, (transaction) => {
-      if (seen) saveLockdownState(transaction, machineId, seen);
+      if (seen) saveLockdownState(transaction, machineId, { ...seen, failure });
       else forgetLockdownState(transaction, machineId);
     });
     if (problem) return { confirmed: null, sentence: openedInstead ? `${openedInstead}. ${problem}` : problem };
     if (lockdown.since === before.lockdown.since) {
-      return { confirmed: null, sentence: 'The machine was locked down before and still is' };
+      return {
+        confirmed: null,
+        sentence:
+          'The machine was locked down before and remembers that, but this check did not get to its end, so Fleet does not know whether SSH is closed',
+      };
     }
     const sentence = `The machine is locked down all the same: it was told so at ${lockdown.since}`;
     return { confirmed: lastUndoAt === before.lastUndoAt ? lockdown : null, sentence };

@@ -32,6 +32,8 @@ const lockdownStateSchema = z.object({
   isRestartChecked: z.boolean().default(false),
   /** The daily look from outside asks them for an SSH server too. */
   publicPorts: z.array(publicTcpPortSchema).default([]),
+  /** Why the last check failed. Nothing may call the machine closed until one has got to its end. */
+  failure: z.string().nullable().default(null),
   /** A job got to its end and found nothing. Without that, what is known is not the whole answer. */
   hasCheckFinished: z.boolean().default(false),
 });
@@ -177,7 +179,7 @@ export function saveDetectedLockdown(
   const hasFound = explainOpenings(found) !== null;
   const hadFound = known && explainOpenings(known) !== null;
   if (known && !hasFound && !hadFound) return;
-  const { openPorts = [] } = known ?? {};
+  const { openPorts = [], failure = null } = known ?? {};
   // Whatever lets SSH in now can have come after the last look from outside.
-  saveLockdownState(database, id, { isLockedDown, since, openPorts, ...found }, seenAt);
+  saveLockdownState(database, id, { isLockedDown, since, openPorts, failure, ...found }, seenAt);
 }
