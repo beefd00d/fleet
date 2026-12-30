@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.8.0 |
+| Version | 0.9.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 00:43 CST |
+| Last modified | 2026-12-30 01:41 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -149,7 +149,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/` | `index.tsx` | `machines/SummaryStrip`, `machines/MachineTable` with `MachineCards` and `MachineFilters`, `updates/UpdateNotice` | `machines.ts`, `setup.ts`, `updates.ts` |
 | `/machines/new` | `machines.new.tsx` | `machines/AddMachine`: machine, location, name. Saves nothing before the last step | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
 | `/machines/<id>` | `machines.$machineId.tsx` | `machines/MachinePage`: order card while it waits for an address, then the tabs. See "The page of a machine" | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
-| `/setup` | `setup.tsx` | `setup/SetupChecklist`, with one form for each part | `setup.ts`, `locations.ts`, `catalog.ts` |
+| `/settings/setup` (Settings > Setup) | `settings/setup.tsx` | `setup/SetupChecklist`, with one form for each part | `setup.ts`, `locations.ts`, `catalog.ts` |
 | `/settings/updates` | `settings/updates.tsx` | `updates/UpdatePage`, which follows an update with `useUpdateProgress` | `updates.ts`, and the route `update-progress.ts` |
 | `/settings/backups` | `settings/backups.tsx` | `backups/BackupPage`: the list, and **Back up now** | `backups.ts` |
 
@@ -212,6 +212,28 @@ of them (`MachineTable.tsx`, from Tailwind's `md` up). A card has the name, iden
 purpose, roles, provider, location, RAM and disk, in that order (`MachineCards.tsx`). It cuts no text, so a long one
 makes the card tall. Columns in `hiddenAtFirst` are off until the owner turns them on. The search looks at name,
 identifier, purpose and `alsoSearched` (`machineFilters.ts`).
+
+### The first picture is the last one
+
+On a computer a page must not move or change color while its scripts start: what the server sends has to look like the
+page after that. `tests/end-to-end/reload.spec.ts` checks it, also with scripts off. The styles of Ant Design are not
+the difficulty: `renderPage.tsx` sends all of them. The trouble is what components find out in the browser after the first
+picture. This keeps both the same:
+
+| Found out in the browser | Given to it, or replaced |
+|---|---|
+| ProLayout guesses a narrow screen on the server, starts with a narrow menu, and opens it with an animation. Everything beside it shrinks | `defaultCollapsed={false}` and `breakpoint="md"` in `AppShell.tsx`. Between 768 and 992 px the menu therefore starts open too |
+| ProLayout selects and opens entries of the menu in an effect | `selectedKeys` and `openKeys` in `AppShell.tsx`, from the address. A new group in `navigation` needs nothing more |
+| A sticky table is two tables, and the header gets the widths of the rows after they are measured | Every column in `MachineTable.tsx` has a `width`, and `scroll.x` is their sum. **A column without one makes the header jump** |
+| The padding around a `PageContainer`, the color of an open group in the menu, and the line under an open tab | Rules in `styles.css`, under "The next rules give the page" |
+| The light edge of a table with hidden columns | Switched off in `styles.css`. In dark colors it was a white glow that appeared on each reload |
+| The height of a text area with `autoSize` | Also give it `rows`, with the number of lines that its text has |
+
+- Ant Design adds its four elements with variables a second time when the scripts start, because the server and the browser
+  number them differently. Their text is the same, so nothing changes. An element that is **removed** is a sign of a
+  difference.
+- On a phone the server cannot be right about everything: the menu button, the columns of the details of a machine and the
+  tabs that do not fit still change once.
 
 ## How to add
 
@@ -357,6 +379,7 @@ for in the browser files.
   missing there comes last and wins over everything.
 - **The server cannot know the width of the screen.** A list that is a table on a computer and cards on a phone renders
   both, and CSS hides one. ProLayout decides in the browser instead, so `styles.css` hides its menu on phones until then.
+  See "The first picture is the last one".
 - **The server waits for the whole page** (`src/server/renderPage.tsx`). Fields of Pro Components load their code on first
   use, and `renderToString` would leave them out.
 - **Give every form a `name`.** Without one Pro Components makes a random id, and the browser complains that the page

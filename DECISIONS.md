@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.22.0 |
+| Version | 0.24.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 00:55 CST |
+| Last modified | 2026-12-30 01:19 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -113,3 +113,6 @@ Choices made where the spec left room, with the reason. Newest last.
 | 101 | Fleet must run with a full disk. Owner, 2026-12-30. Read as: it starts and every page can be read with no free space, a save fails with a plain message and nothing half-saved, the worker carries on when there is space again, and the updater checks for room before it stops Fleet and never leaves it down because of a full disk. No backup is deleted automatically to make room | A full disk is when the owner most needs to see the machines |
 | 102 | With `--allow-downgrade` the images go back too: a backup is made, the older version starts with the present data and is watched, and if it is not healthy the newer version and its data are put back. To start the older version with an older backup: `sudo fleet install X.Y.Z --allow-downgrade --backup <file>` | `fleet restore` after an undone downgrade cannot work, because the newer Fleet migrates the old backup as soon as it starts |
 | 103 | The check compares with two versions: the one that runs and the one of the last setup (`setupVersion` in `/etc/fleet/updater.json`). It also covers `--lockdown` and a direct run of the `fleet_app` role (`fleet_allow_downgrade`) | After Go back the running version is older than the root program, and an old clone could still replace it |
+| 104 | Fleet looks up and shows the reverse name (PTR) of each public address, display only. Not in the spec. Owner, 2026-12-30 | A wrong or missing reverse name is a silent cause of rejected mail, and it shows which addresses still have the provider's default name. A warning on a mismatch waits for the Domains work |
+| 105 | Up to 6 subagents at once, and testing does not hold up the next work: findings are recorded and fixed later. Owner, 2026-12-30 | The build was too slow with 3 and with each test round awaited |
+| 106 | No fixed number of subagents. The lead starts one when there is independent work and the workstation has room, and staggers heavy test runs. Owner, 2026-12-30. Replaces the number in 105 | The real limits are the workstation's load, the droplets, shared files and the lead's review, not a count |

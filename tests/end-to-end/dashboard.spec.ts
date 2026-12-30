@@ -41,9 +41,38 @@ test('follows the color scheme of the system', async ({ page }, { project }) => 
 });
 
 test('does not scroll sideways', async ({ page }) => {
-  for (const path of ['/', '/setup', '/machines/new']) {
+  for (const path of ['/', '/settings/setup', '/machines/new']) {
     await openPage(page, path);
     await expectNoSidewaysScrolling(page);
+  }
+});
+
+test('keeps the numbers in line and inside their cards at every width', async ({ page }, { project }) => {
+  test.skip(isPhone(project.name), 'Changes the width of the window by itself');
+  await openPage(page, '/');
+  for (const width of [390, 768, 992, 1200, 1280, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    const cards = page.getByRole('list', { name: 'Summary' }).getByRole('listitem');
+    await expect(cards).toHaveCount(8);
+    await expect
+      .poll(
+        () =>
+          cards.evaluateAll((items) => {
+            const boxes = items.map((item) => {
+              const number = item.querySelector('.ant-statistic-content')?.getBoundingClientRect();
+              const body = item.querySelector('.ant-card-body');
+              const { top, width: cardWidth } = item.getBoundingClientRect();
+              return {
+                cardWidth: Math.round(cardWidth),
+                numberTop: Math.round((number?.top ?? 0) - top),
+                fits: body !== null && body.scrollWidth <= body.clientWidth,
+              };
+            });
+            return new Set(boxes.map((box) => JSON.stringify(box))).size === 1 && boxes[0]?.fits;
+          }),
+        { message: `${width} px` },
+      )
+      .toBe(true);
   }
 });
 
@@ -58,6 +87,14 @@ test('stays usable with 50 machines', async ({ page, startOwnFleet }, { project 
   expect(Date.now() - startedAt).toBeLessThan(5000);
   await expectNoSidewaysScrolling(page);
   await takeScreenshot(page, 'dashboard-50');
+  const tooWide = await page.locator('.ant-table-cell .ant-tag').evaluateAll(
+    (tags) =>
+      tags.filter((tag) => {
+        const cell = tag.closest('.ant-table-cell');
+        return cell && tag.getBoundingClientRect().right > cell.getBoundingClientRect().right;
+      }).length,
+  );
+  expect(tooWide).toBe(0);
 
   // A name, an identifier, a provider's label, an address and a purpose.
   const search = page.getByRole('searchbox', { name: 'Search machines' });
@@ -141,7 +178,9 @@ test.describe('without scripts', () => {
   // What the server sends has to look right by itself. Otherwise the page flashes while the scripts load.
   test('the page has its content and its styles', async ({ page }, { project }) => {
     await openPage(page, '/');
-    const card = isPhone(project.name) ? page.locator('li .ant-card').first() : page.locator('.ant-pro-card').first();
+    const card = isPhone(project.name)
+      ? page.getByRole('list', { name: 'Machines' }).locator('.ant-card').first()
+      : page.locator('.ant-pro-card').first();
     await expect(card).toBeVisible();
     await expect(card).toHaveCSS('border-top-left-radius', '8px');
     await expect(page.getByText('atlas').locator('visible=true').first()).toBeVisible();

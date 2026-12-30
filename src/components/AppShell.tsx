@@ -1,32 +1,51 @@
-import { CheckSquareOutlined, DashboardOutlined, PlusCircleOutlined, SettingOutlined } from '@ant-design/icons';
+import { DashboardOutlined, PlusCircleOutlined, SettingOutlined } from '@ant-design/icons';
 import { ProLayout } from '@ant-design/pro-components';
 import { Link, useRouterState } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 /** The menu. A page is added here together with its route, never before it exists. */
 const navigation = [
-  { path: '/', name: 'Dashboard', icon: <DashboardOutlined /> },
+  // ProLayout gives every other entry its path as key.
+  { path: '/', key: '/', name: 'Dashboard', icon: <DashboardOutlined /> },
   { path: '/machines/new', name: 'Add a machine', icon: <PlusCircleOutlined /> },
-  { path: '/setup', name: 'First-run setup', icon: <CheckSquareOutlined /> },
   {
     path: '/settings',
     name: 'Settings',
     icon: <SettingOutlined />,
     routes: [
+      { path: '/settings/setup', name: 'Setup' },
       { path: '/settings/updates', name: 'Updates' },
       { path: '/settings/backups', name: 'Backups' },
     ],
   },
 ];
 
+/** The entry of a page and the group that holds it. */
+const menuKeysFor = (pathname: string) =>
+  navigation.flatMap(({ path, routes = [] }) => {
+    if (path === pathname) return [path];
+    return routes.some((route) => route.path === pathname) ? [path, pathname] : [];
+  });
+
+/**
+ * What ProLayout finds out only in the browser is given to it here: whether the menu is wide, what is open and what is
+ * selected. Otherwise the server sends a narrow menu, and the whole page moves when it opens.
+ */
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const menuKeys = menuKeysFor(pathname);
+  const [openKeys, setOpenKeys] = useState<string[] | false>(menuKeys);
   return (
     <ProLayout
       title="Fleet"
       logo={false}
       layout="mix"
       fixSiderbar
+      defaultCollapsed={false}
+      breakpoint="md"
+      selectedKeys={menuKeys}
+      openKeys={openKeys}
+      onOpenChange={setOpenKeys}
       location={{ pathname }}
       route={{ path: '/', routes: [...navigation] }}
       menuItemRender={(item, content) => <Link to={item.path}>{content}</Link>}
