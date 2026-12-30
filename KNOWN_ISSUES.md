@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.21.0 |
+| Version | 0.23.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:12 CST |
+| Last modified | 2026-12-30 05:43 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -92,8 +92,12 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 93 | Browser tests are unstable under load: "stays usable with 50 machines" goes over its 5 s limit in about 1 of 8 runs, and "edits a choice, a switch and lists" failed 1 time in 20 at a load of 36 | Run again, or with `--workers=5` |
 | 94 | Release 0.1.0: on a tailnet without a global nameserver, a new central machine with systemd-resolved fails to install at "Check that names resolve inside the container", unless its provider is one that Tailscale knows (DigitalOcean, Hetzner, AWS, Google Cloud, Azure). Fixed after 0.1.0. A machine updated with the button gets the second resolver only when `install.sh` runs again | Set a global nameserver in Tailscale's DNS settings, or use the next release |
 | 95 | The workflow run on `master` failed once because the runner's ShellCheck was older than the one used locally. ShellCheck is pinned now. `gh run watch --exit-status` reported success for that failed run, so the conclusion must be read with `gh run view` | Read the conclusion, not the exit code |
-| 96 | Security, also in release 0.1.0: after `tailscaled` restarts (also by an upgrade of its package), Tailscale's chain is above `DOCKER-USER`, and every container on the central machine reaches port 22 of machines on the tailnet again. Seen on a test machine; not yet checked after a restart of the machine. A fix that does not depend on the order of the chains is being built | None proven yet. Until the fix, treat every container on the central machine as able to reach SSH on the tailnet |
+| 96 | Security, in the releases 0.1.0 and 0.1.1: whenever `tailscaled` starts, Tailscale's chain is above `DOCKER-USER`, and every container on the central machine reaches port 22 of machines on the tailnet. Seen after a restart of `tailscaled` on Ubuntu 24.04 and after a plain restart of the machine on Debian 13. Fixed on the development branch: the rule is in the mangle table now, shown after restarts of `tailscaled`, Docker, the firewall and the machine. The release 0.1.2 with it is being prepared | None for the released versions. After `fleet-restore-ssh` on a machine locked down with older rules, run `install.sh` again |
 | 97 | `fleet install <older version>` without `--allow-downgrade` exits 0 with "Fleet runs already. Nothing changed" instead of saying that it refused the older version | None needed: nothing is changed |
 | 98 | After `fleet-restore-ssh` on a machine, its page keeps saying that SSH is closed until **Check it now** is pressed | Press **Check it now** |
 | 99 | Lockdown from the app: the last fixes after review had unit tests and a run on two droplets, but no isolated review. The browser tests never passed in one full run on the loaded workstation; each failure passed alone | None |
 | 100 | `tests/integration/development.test.ts` can leave its development server running when the test run is cut off, and the next run then fails with "Found another Vite dev process" | Stop the leftover `scripts/dev.ts` process |
+| 102 | "Add a machine" asks a network device for a role, and none fits a router. It also requires a public address, so a router or a server at home with only a private address cannot be added | None yet; the screen for a machine at home is not built |
+| 103 | Kinds: the central machine's inline Kind field still offers SFTP storage and Network device. Dashboard links that filter on the former kinds Proxmox node and TrueNAS match nothing. The migration of the kinds ran only on test databases and the live machine; the fixes after its review were not reviewed again | None needed |
+| 104 | The page does not yet say when Proxmox is detected on a machine whose main role is not Proxmox node, or the reverse. It comes with the setup of Proxmox nodes | None |
+| 105 | The preview (`--check`) of the firewall role stopped at "Stop when another firewall is active". The task that looks for other firewalls now runs in a preview too; the preview was not run to its end on a machine after that | Run the role without `--check`; the automatic undo protects the change |
