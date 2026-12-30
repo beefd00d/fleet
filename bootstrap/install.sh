@@ -409,7 +409,7 @@ connect_once() {
 }
 
 connect() {
-  local code waited=0
+  local code is_first_try=true started=$SECONDS
   while true; do
     code=0
     connect_once || code=$?
@@ -421,13 +421,13 @@ connect() {
         ;;
     esac
     # Only silence is tried again, never a refused login.
-    if [ "$waited" -ge "$FIRST_ANSWER_SECONDS" ]; then
+    if [ $((SECONDS - started)) -ge "$FIRST_ANSWER_SECONDS" ]; then
       cat "$work_dir/error" >&2
       die "$target_host does not answer on port $initial_port. After refused logins, its fail2ban may have banned this workstation for 30 minutes"
     fi
-    [ "$waited" -gt 0 ] || say "No answer yet. The machine may be starting or restarting. Trying for $((FIRST_ANSWER_SECONDS / 60)) minutes"
+    [ "$is_first_try" = false ] || say "No answer yet. The machine may be starting or restarting. Trying for $((FIRST_ANSWER_SECONDS / 60)) minutes"
+    is_first_try=false
     sleep "$RECONNECT_PAUSE_SECONDS"
-    waited=$((waited + RECONNECT_PAUSE_SECONDS))
   done
 }
 

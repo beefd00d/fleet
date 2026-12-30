@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.19.0 |
+| Version | 0.20.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:53 CST |
+| Last modified | 2026-12-30 09:06 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -282,15 +282,39 @@ The run turns off root and passwords, which is often the login the installer cam
    login counts as 3,** because sshd writes three lines about it, so two are enough for a ban.
 4. The final check is a new login as the admin user. The installer remembers that user and the Tailscale address in
    `~/.local/state/fleet/` on the workstation, so the same `root@<ip>` command works after root is closed. From
-   another workstation, add `--admin-user`. A workstation that does not know the machine tries the admin user on Fleet's
-   SSH port before root, because that port answers only after Fleet's setup, when root is closed. Trying root first got
+   another workstation: see "Coming back from another workstation". A workstation that does not know the machine tries the
+   admin user on Fleet's SSH port before root, because that port answers only after Fleet's setup, when root is closed. Trying root first got
    the workstation banned as soon as someone followed the advice to add `--admin-user`. The machine's name is
    remembered too, for `--lockdown <name>`. After a lockdown the installer still tries the public address first, and
    gives up on it after 15 seconds per port.
-5. A machine that does not answer is tried for 3 minutes, because it may be in the middle of its own restart.
+5. A machine that does not answer is tried for 3 minutes, because it may be in the middle of its own restart. The time of the
+   logins counts. Counting only the pauses made it over 20 minutes, because each silent port takes 15 seconds.
+   `tests/test_install_wait.py` in the `fleet_app` role covers this.
 
 All ports and the Tailscale address are checked against one host key name (`HostKeyAlias`). Without it, ssh asks
 about an unknown host again for Fleet's SSH port.
+
+### Coming back from another workstation
+
+What decides how the installer connects is the file that `remember` wrote on this workstation, found by the host name that was
+given. The machine is not asked, because nothing is known before a login.
+
+| Workstation | It tries, in order |
+|---|---|
+| Has the file | The admin user on the given address, then on the remembered Tailscale address |
+| Does not have it | The admin user (`--admin-user`, otherwise your name on this workstation) on Fleet's SSH port of the given address, then the login that was given |
+
+So after a lockdown, a workstation without the file must be given the Tailscale address. It never learns it from the public one:
+
+```
+./bootstrap/install.sh --admin-user <user> root@<Tailscale address>
+```
+
+- `root` is not used then: the admin user answers first. The workstation needs a key that the machine accepts.
+- With `fleet_sshd_mode: off` only Tailscale SSH answers, on port 22, and the login that was given is used. If the Tailscale policy
+  does not let `root` in, write `<user>@<Tailscale address>`, still with `--admin-user`.
+- It is remembered under the Tailscale address, so later runs work with `root@<Tailscale address>` alone.
+- The ports on the public address are not checked in such a run, and it says so. See "Looking from outside".
 
 ### Turning off the first login user
 
