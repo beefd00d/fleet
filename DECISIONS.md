@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.41.0 |
+| Version | 0.42.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:07 CST |
+| Last modified | 2026-12-30 07:25 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -180,3 +180,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 168 | "Add a machine" asks first whether it is rented or at home, then what it is. A VPS cannot be at home. A machine at home may have a private address or none, and its rental fields are hidden | Spec and the table in `SETUP_GUIDES.md` |
 | 169 | A network device has no role and no identifier, and its brand is stored as the product name. SFTP storage gets the role `sto`, because its identifier needs one. What Fleet never sets up is active from the start | The spec is silent on the first and third |
 | 170 | The home gateway is chosen on the machine's page after it joined, not when it is added; the server asks for always on, a tailnet address and no other gateway | Spec: "If it is always on, the owner can make it the home gateway" |
+| 171 | Guests of a node are read over SSH with `fleet-audit`, not with the API token | One parser, a pinned host key and no certificate to handle. The token stays for Pulse |
+| 172 | Guests are read every 5 minutes beside the worker's loop. A guest is marked gone only from a complete list and leaves the list after 7 days. A failed read changes nothing about the node's logins | A slow node must not hold up jobs, a list with gaps proves nothing, and a node that restarts must not look like it needs a new setup |
+| 173 | Addresses of guests are only text in the guest's row and never block a machine; the guest agent's answer is not trusted | A VM on a node can then also be added as a machine |
+| 174 | The migration to the guests table deletes only guest rows that Fleet alone wrote. Any row with a name, a job, a login, a DNS record or an event by a person is kept as kind `other`, with an event that says what it was | Nothing the owner touched is lost |
