@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.20.1 |
+| Version | 0.20.2 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 09:07 CST |
+| Last modified | 2026-12-30 09:08 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -59,13 +59,19 @@ Fleet looks for a new release once a day. **Settings > Updates** shows what chan
 
 Fleet is away for less than a minute. The page connects again by itself.
 
-A release marked **Also changes this machine's setup** needs one more step, from your clone of Fleet on the workstation:
+A release marked **Also changes this machine's setup** needs one more step, in your clone of Fleet. Which command
+depends on the workstation:
 
-```
-git pull && ./bootstrap/install.sh root@<ip>
-```
+| Workstation | Command |
+|---|---|
+| The one that set the machine up. `<ip>` is the address from then, also when public SSH is closed | `git pull && ./bootstrap/install.sh root@<ip>` |
+| Another one on the tailnet. `<user>` is your user on the machine | `git pull && ./bootstrap/install.sh --admin-user <user> root@<Tailscale address>` |
 
-**Without the button,** the same command works: it installs the release named in `bootstrap/VERSION` if that is newer. From
+The other workstation needs an SSH key that the machine accepts, and `--fleet-ssh-port` if the SSH port is not 5822. With the public
+address of a machine whose public SSH is closed it gives up after 3 to 4 minutes. Why: "Coming back from another workstation" in
+`docs/bootstrap.md`.
+
+**Without the button,** the same commands work: they install the release named in `bootstrap/VERSION` if that is newer. From
 a clone with an older version it stops before it changes anything: see "Downgrading".
 
 ## Going back
@@ -251,13 +257,13 @@ What does not work:
 | "Putting back ... failed too" | Fleet was not healthy in time with the old version either. `sudo fleet status`, then the log of `web`. The old version and its data are back, so restore another backup or install a release with the fix. If putting them back was itself what failed, the message ends with "The updater tries again by itself": it does so twice, 30 seconds apart. After that, repair what the message names and run `sudo systemctl restart fleet-updater`. After a full disk the updater goes on until it works |
 | "Fleet is not started completely", "Docker did not start ..." | A container of Fleet is stopped, damaged or left over from a change that was cut off. `sudo systemctl restart fleet-updater` makes it again. The data is not in the containers |
 | "Docker cannot remove ..." | Docker holds on to a damaged container. Restart the machine. The updater then goes on by itself |
-| "Putting back ... failed too: Fleet was not healthy after 120 seconds. its log has no reason", or "container is marked for removal and cannot be started", on a machine that was last set up with 0.1.2 or older | A fault of the older updater, when it was killed or the power failed in the second in which the containers were replaced. Restarting its service does not help. See "Repairing Fleet with an older updater" |
+| "Putting back ... failed too: Fleet was not healthy after 120 seconds. its log has no reason", "container is marked for removal and cannot be started", or "RWLayer of container ... is unexpectedly nil", on a machine that was last set up with 0.1.2 or older | A fault of the older updater, when it was killed or the power failed in the second in which the containers were replaced. Restarting its service does not help. See "Repairing Fleet with an older updater" |
 | "The disk of this machine is too full", "The disk of the central machine is full" | Free some space: see "A full disk" |
 | "Removing the container ... It is made again" in the log | Nothing to do. This is part of every change. It also repairs a container that Docker lost track of on a full disk |
-| The machine lost power during an update | Nothing to do, with an updater newer than 0.1.2. It undoes the change at the next start, in whatever state the containers are. With an older one, look at `sudo fleet status` and see "Repairing Fleet with an older updater". During the download nothing had changed yet, so the page only says that it was cut off, and you can try again. If that fails too, see the next row |
+| The machine lost power during an update | Nothing to do, with an updater of 0.1.3 or newer. It undoes the change at the next start, in whatever state the containers are. With an older one, look at `sudo fleet status` and see "Repairing Fleet with an older updater". During the download nothing had changed yet, so the page only says that it was cut off, and you can try again. If that fails too, see the next row |
 | After a power failure during the download, the same update fails with "docker pull failed: failed to prepare extraction snapshot", or is undone with "its log has no reason" | Docker kept half of the image and does not download it again. `sudo docker image prune --all --force`, then press the button again. It removes every image that no container uses, on the whole machine. Go back then downloads its images again, while Fleet is stopped. **Go back to a version made with `--build` no longer works after it**, because no registry has those images |
 | "its backup ... is gone", or "Putting back ... failed too: ... The backup ... is damaged" | The change that was cut off cannot be undone with its own backup, and every other command stops there. Choose another: `sudo fleet restore <file>`. It puts back the old version with that one. Until a backup works, Fleet can stay stopped, so choose again if that one is damaged too. What was in Fleet is saved first as `before-undo` |
-| The updater was killed during an update, such as when memory ran out | Nothing to do, with an updater newer than 0.1.2. It starts again after 30 seconds and undoes the update. With an older one, look at `sudo fleet status` and see "Repairing Fleet with an older updater". If it was still downloading, nothing had changed: press the button again. When `install.sh` or `fleet restore` was killed instead, nothing starts by itself: `sudo systemctl restart fleet-updater` undoes what they began |
+| The updater was killed during an update, such as when memory ran out | Nothing to do, with an updater of 0.1.3 or newer. It starts again after 30 seconds and undoes the update. With an older one, look at `sudo fleet status` and see "Repairing Fleet with an older updater". If it was still downloading, nothing had changed: press the button again. When `install.sh` or `fleet restore` was killed instead, nothing starts by itself: `sudo systemctl restart fleet-updater` undoes what they began |
 | "this clone has Fleet ..., which is older than" | `git pull` in the clone. To install the older version on purpose: "Downgrading" |
 | "cannot tell which version of Fleet is on the machine", "its version is not known", or a `from_json` error of the role | `/etc/fleet/updater.json` or `/var/lib/fleet/updater/state.json` is missing or damaged, so an old clone cannot be told from a new one. See "The updater's files are damaged" |
 | "A job is running" from `install.sh` or `fleet restore` | Wait for the job. Stopping Fleet would cut it off. If the job hangs: `docker compose --project-directory /opt/fleet stop worker`, then try again |
@@ -280,21 +286,21 @@ updater, only `install.sh` does. After a kill or a power failure in the second i
 stopped, and the page then says "... is being put back" for ever or does not answer. `sudo fleet status` names the version. The data is
 back already or will be put back.
 
-```
-sudo fleet install <the version that fleet status shows>
-```
+**Run the setup again from a newer clone.** That replaces the updater and repairs Fleet. The command is under "Updating".
 
-If that says "container is marked for removal and cannot be started", Docker kept a container that nothing can start. A restart of the
-machine does not remove it. Find its name, remove it, let the updater go on, and start what is still stopped:
+Or on the machine:
 
 ```
-sudo docker ps --all --filter status=dead
-sudo docker rm --force fleet-worker-1
+sudo docker ps --all --quiet --filter label=com.docker.compose.project=fleet | xargs sudo docker rm --force
 sudo systemctl restart fleet-updater
 sudo fleet install <the version that fleet status shows>
 ```
 
-`install.sh` from a newer clone replaces the updater and repairs both.
+- The first line removes every container of Fleet. They hold no data. The other two undo what is still open and make them again.
+- Often the last line alone is enough. It is not when it says "container is marked for removal and cannot be started" or "RWLayer of
+  container ... is unexpectedly nil": Docker kept a container that nothing can start. A restart of the machine does not remove it.
+- Do not look for that container by its state. It can be `dead`, but also `exited` or `created`, and its name can begin with letters
+  and digits, as in `<hex>_fleet-worker-1`.
 
 ### The updater's files are damaged
 

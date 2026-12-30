@@ -1,8 +1,8 @@
 ---
 title: Updating Fleet and going back
-version: 1.0.0
+version: 1.0.1
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 06:45 CST
+modified: 2026-12-30 09:12 CST
 tested:
 tested_versions:
 ---
@@ -23,11 +23,18 @@ The button changes only Fleet, and not the machine it runs on. A version with th
 
 **You:** in the folder from which you installed Fleet, with the address of the central machine:
 
-```sh On your computer
+```sh On the computer that installed Fleet
 git pull && ./bootstrap/install.sh root@<ip>
 ```
 
-- Write `root` and the public address, as for the installation, also when both are closed. The installer remembers your user and the Tailscale address. On another computer, give your user on the machine with `--admin-user`, and after public SSH was closed the Tailscale address in place of `<ip>`.
+On another computer in your tailnet, in a clone of Fleet, with your user on the machine:
+
+```sh On another computer
+git pull && ./bootstrap/install.sh --admin-user <user> root@<Tailscale address>
+```
+
+- On the computer that installed Fleet, write `root` and the public address, as for the installation, also when both are closed. The installer remembers your user and the Tailscale address there, and only there.
+- The other computer needs an SSH key that the machine accepts.
 - It takes 5 to 20 minutes, changes only what is different, and also installs the newest Fleet.
 - It stops when a job runs. Wait for the job, and run it again.
 

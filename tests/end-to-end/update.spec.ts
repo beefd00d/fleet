@@ -69,6 +69,12 @@ test('updates, connects again after the restart, and says how it went', async ({
     await page.getByRole('link', { name: 'Read what changed' }).click();
     await expect(page.getByText('Machines can sing now.')).toBeVisible();
     await expect(page.getByText("Also changes this machine's setup")).toBeVisible();
+    await expect(page.getByText('git pull && ./bootstrap/install.sh root@<ip>', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('git pull && ./bootstrap/install.sh --admin-user <user> root@<Tailscale address>', {
+        exact: true,
+      }),
+    ).toBeVisible();
     await page.getByRole('button', { name: 'Update Fleet' }).click();
     await expect(page.getByText(`Changing to Fleet ${newer}`)).toBeVisible();
     await expect.poll(() => existsSync(requestFile)).toBe(true);
