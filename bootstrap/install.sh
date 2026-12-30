@@ -855,6 +855,8 @@ say_what_is_next() {
     say "The user $login_user, which this setup started with, can still log in with its key and use sudo."
     say "Once you have logged in as $admin_user yourself, turn that account off on the machine with:"
     say "  sudo usermod --lock --expiredate 1 --shell /usr/sbin/nologin $login_user"
+    say "Its sessions and its own services go on until you end them:"
+    say "  sudo loginctl disable-linger $login_user; sudo loginctl terminate-user $login_user"
     say "To turn it on again. A warning about a missing password does no harm:"
     say "  sudo usermod --unlock --expiredate '' --shell $first_user_shell $login_user"
     say ""

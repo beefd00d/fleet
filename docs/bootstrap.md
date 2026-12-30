@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.24.0 |
+| Version | 0.25.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 11:39 CST |
+| Last modified | 2026-12-30 13:10 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -327,6 +327,9 @@ So after a lockdown, a workstation without the file must be given the Tailscale 
   shell on port 22 of the tailnet address, without sudo. On the central machine any local user can sign in to Fleet.
 - **What stays:** files over SFTP and port forwarding through Tailscale SSH, also to Fleet's own port. Both only for people whom the
   SSH rules of the Tailscale policy let log in as that user, whatever keys they have. Deleting the user ends that too.
+- **`loginctl disable-linger` and `terminate-user`** end what runs already: sessions, and services of the user's own systemd,
+  which go on without a login when lingering is on. The expiry keeps them, cron and `at` from starting again. Tested on Ubuntu
+  24.04, Ubuntu 26.04 and Debian 13. A program that was started outside of a session goes on until a restart.
 - To turn it on again needs the earlier shell, so the installer prints it. For an account that never had a password,
   `usermod --unlock` prints a warning and still does the rest.
 
