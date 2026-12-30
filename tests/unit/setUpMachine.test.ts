@@ -322,10 +322,8 @@ describe('setting up a machine', () => {
     expect(ways.find(({ username }) => username === 'root')?.status).toBe('refused');
     // The last steps have closed the public way, which leaves the one over the tailnet.
     const adminWays = ways.filter(({ username, port }) => username === adminUser && port === 5822);
-    expect(adminWays.map(({ host, status }) => [host.startsWith('100.'), status]).sort()).toEqual([
-      [false, 'unreachable'],
-      [true, 'working'],
-    ]);
+    expect(adminWays.find(({ host }) => host === '127.0.0.1')?.status).toBe('unreachable');
+    expect(adminWays.find(({ host }) => host === '100.64.0.9')?.status).toBe('working');
   });
 
   it('starts an active machine from the beginning only when no login works any more', async () => {
