@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.14.0 |
+| Version | 0.14.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 18:40 CST |
+| Last modified | 2026-12-29 18:59 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -64,7 +64,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 52 | Owner decided: Phase 1 starts while the last tests of Phase 0 still run. Findings from those tests are merged as they arrive | The remaining Phase 0 work is in `bootstrap/` and does not overlap with the web app. Waiting would stall the build |
 | 53 | The web app is one package at the root, without a workspace. `src/` is divided by where code may run: `server`, `web` and `worker` never in the browser, everything else also there. Inside, one folder per subject | The two processes share most of their code and are released together. One rule per folder can be checked by the build |
 | 54 | No Nitro. `src/web/main.ts` serves TanStack Start's output with `srvx`, which Start itself uses | Nitro 3 has no stable release. Fleet also needs the address of the socket for the sign-in, and control over what happens before the first request |
-| 55 | TypeScript 6.0 instead of 7 | `typescript-eslint` supports nothing newer than 6.0 |
+| 55 | TypeScript 7, with oxlint and its type-aware part `oxlint-tsgolint` instead of ESLint. The rules are in `.oxlintrc.json`. Prettier stays | Owner decided on 2026-12-29: TypeScript 7 is a priority, and `typescript-eslint` supports nothing newer than 6.0. The spec names ESLint |
 | 56 | Everything except `better-sqlite3` is bundled and listed in `devDependencies` | The images then hold one package instead of several hundred |
 | 57 | `@ant-design/cssinjs` is forced to the version antd uses. In Vite, `@ant-design/icons` points to its ES modules | A second copy of the first does not see Fleet's style settings. The second loses its exports in `pnpm dev` |
 | 58 | Rules across rows are triggers that `web` installs at every start, not part of a migration | Drizzle rebuilds a table to change it, and SQLite then drops its triggers silently |
