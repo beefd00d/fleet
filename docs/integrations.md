@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.13.0 |
+| Version | 0.14.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:40 CST |
+| Last modified | 2026-12-30 05:00 CST |
 
 | Service | Client |
 |---|---|
@@ -61,7 +61,7 @@ Finds the names of the public addresses of all machines, to show them. Nothing i
 (`specs_refresh`), and within seconds for an address that was never looked up.
 
 - **What leaves the machine is the address, as a DNS question.** It goes to the resolver of the system, in the container
-  Tailscale's `100.100.100.100`, which passes it on to the resolver of the tailnet. Addresses on the tailnet, private and home
+  Tailscale's `100.100.100.100`, which passes it on to the resolver of the tailnet. Without one, the resolver of the machine gets it. Addresses on the tailnet, private and home
   addresses are never asked for.
 - A lookup has 3 seconds and one try. All run at the same moment, so that the worker is held up only once.
 - `ENOTFOUND` and `ENODATA` mean that there is no name. Any other failure is unknown and changes nothing. No failure stops the
@@ -191,6 +191,8 @@ from the documentation, not proven.
   does not start and Dokploy's installer stops. In the other order Serve still answers other tailnet devices,
   but requests from the machine itself reach Traefik. **A Service opens no listener and does not collide.**
 - To take part as a Service host, a device must have a tag.
+- **`100.100.100.100` answers SERVFAIL for public names on a machine with `systemd-resolved` when the tailnet has no global
+  nameserver,** except on clouds that Tailscale recognizes (`cloudHostFallback` in its source, 1.106.6). Seen on a virtual machine on Proxmox on 2026-12-30.
 
 ## Proxmox
 
