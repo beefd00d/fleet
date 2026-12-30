@@ -255,6 +255,7 @@ class Interrupted(unittest.TestCase):
         patches = mock.patch.multiple(
             fleet, STATE_FILE=f"{folder.name}/state", REPORT_FILE=f"{folder.name}/report", INSTALLED_FILE=f"{folder.name}/installed",
             RESERVE_FILE=f"{folder.name}/reserve", RELEASED_FILE=f"{folder.name}/released",
+            COMPOSE_FILE=f"{folder.name}/compose", ENVIRONMENT_FILE=f"{folder.name}/environment", wait_for_answer=lambda: False,
             UNSAVED_REPORT_FILE=f"{folder.name}/unsaved", check_room=lambda *_, **__: None,
             BACKUP_FOLDER=folder.name, check_compose=lambda _: None, check_that_no_job_runs=lambda: None,
             run_database_command=database, watch=watch, compose=lambda *_, **__: None, use_release=lambda _: None,
@@ -441,7 +442,7 @@ class Interrupted(unittest.TestCase):
         self.assertIsNone(fleet.read_state()["switching"])
 
     def test_undoes_nothing_without_room_to_keep_the_data_of_a_fleet_that_works(self):
-        with mock.patch.multiple(fleet, check_room=self.refuse_room, answers=lambda: True):
+        with mock.patch.multiple(fleet, check_room=self.refuse_room, wait_for_answer=lambda: True):
             with self.assertRaisesRegex(fleet.DiskFullError, "A change was cut off, and the disk is too full"):
                 fleet.finish_interrupted_switch(self.state)
             fleet.write_state(self.state)
@@ -453,20 +454,58 @@ class Interrupted(unittest.TestCase):
         self.assertEqual(fleet.read_state()["switching"]["backup"], "before-update-x.sqlite")
 
     def test_never_replaces_the_data_of_a_fleet_that_was_used_without_a_copy(self):
-        def database(*arguments):
-            self.calls.append(arguments)
-            if arguments[0] in ("backup", "copy-damaged"):
-                raise fleet.DiskFullError
+        for error, raised in ((fleet.DiskFullError(), fleet.DiskFullError), (fleet.FleetError("no answer"), fleet.FleetError)):
+            for is_running in (True, False):
+                self.calls.clear()
 
-        with mock.patch.multiple(fleet, check_room=self.refuse_room, answers=lambda: True), self.assertRaises(fleet.DiskFullError):
+                def database(*arguments, error=error):
+                    self.calls.append(arguments)
+                    if arguments[0] in ("backup", "copy-damaged"):
+                        raise error
+
+                for path in (fleet.COMPOSE_FILE, fleet.ENVIRONMENT_FILE):
+                    fleet.write_file(path, "of the new version", 0o600)
+                # Seen working now, or by an earlier try.
+                switching = {**self.state["switching"], **({} if is_running else {"wasUsed": True})}
+                fleet.write_state({**self.state, "switching": switching})
+                with self.subTest(error=error, is_running=is_running), mock.patch.multiple(
+                    fleet, wait_for_answer=lambda is_running=is_running: is_running, run_database_command=database,
+                ), self.assertRaises(raised):
+                    fleet.finish_interrupted_switch(fleet.read_state())
+                self.assertNotIn("restore", [call[0] for call in self.calls])
+                self.assertTrue(fleet.read_state()["switching"]["wasUsed"])
+                self.assertEqual(fleet.read_running_files()[fleet.COMPOSE_FILE][0], "of the new version")
+
+    def test_a_copy_from_before_fleet_was_used_again_is_not_enough(self):
+        self.state["switching"].update(wasUsed=True, isDataSaved=True)
+        with mock.patch.object(fleet, "wait_for_answer", lambda: True):
             fleet.finish_interrupted_switch(self.state)
-        self.calls.clear()
-        with mock.patch.multiple(
-            fleet, check_room=self.refuse_room, answers=lambda: False, run_database_command=database,
-        ), mock.patch.object(fleet.time, "sleep"), self.assertRaises(fleet.DiskFullError):
-            fleet.finish_interrupted_switch(fleet.read_state())
-        self.assertNotIn("restore", [call[0] for call in self.calls])
-        self.assertIsNotNone(fleet.read_state()["switching"])
+        self.assertIn(("backup", "before-undo"), self.calls)
+
+    def test_notes_that_fleet_was_used_also_without_a_byte_free(self):
+        write, tries = fleet.write_state, []
+
+        def no_room_at_first(state):
+            tries.append(state)
+            if len(tries) == 1:
+                raise disk_full()
+            write(state)
+
+        with mock.patch.multiple(fleet, write_state=no_room_at_first, release_reserve=mock.DEFAULT) as replaced:
+            fleet.note_that_fleet_was_used(self.state)
+        replaced["release_reserve"].assert_called_once()
+        self.assertTrue(fleet.read_state()["switching"]["wasUsed"])
+
+    def test_needs_no_backup_once_the_data_is_back(self):
+        self.state["switching"].update(isDataBack=True, backup="deleted.sqlite", loss=" Lost.")
+        fleet.finish_interrupted_switch(self.state)
+        self.assertEqual(self.report()["result"], "undone")
+        self.assertIn(" Lost.", self.report()["message"])
+
+    def test_the_reserve_does_not_grow_while_an_undo_waits(self):
+        fleet.write_state(self.state)
+        fleet.is_done()
+        self.assertFalse(os.path.exists(fleet.RESERVE_FILE))
 
     def test_another_try_saves_and_restores_nothing_again(self):
         def cannot_start():
@@ -483,7 +522,7 @@ class Interrupted(unittest.TestCase):
         self.assertEqual(self.report()["result"], "undone")
 
     def test_brings_a_stopped_fleet_back_also_without_room(self):
-        with mock.patch.multiple(fleet, check_room=self.refuse_room, answers=lambda: False), mock.patch.object(fleet.time, "sleep"):
+        with mock.patch.object(fleet, "check_room", self.refuse_room):
             fleet.finish_interrupted_switch(self.state)
         self.assertEqual(self.report()["result"], "undone")
 
@@ -646,6 +685,7 @@ class Room(unittest.TestCase):
         self.addCleanup(output.__exit__, None, None, None)
 
     def test_counts_the_copies_of_the_database_and_the_images(self):
+        fleet.keep_reserve()
         with open(f"{self.folder}/database", "wb") as file:
             file.truncate(100 * fleet.MEGABYTE)
         for free, copies, with_images, is_enough in (
