@@ -14,6 +14,8 @@
     # Closed for every user of the machine. Docker opens the folders below it as root.
     - { path: "{{ fleet_app_shared_folder }}", mode: "0700" }
     - { path: "{{ fleet_app_shared_folder }}/data", mode: "0700", owner: "{{ fleet_app_container_user }}" }
+    # The app makes it with its first backup. A backup from another machine can come before that.
+    - { path: "{{ fleet_app_shared_folder }}/data/backups", mode: "0700", owner: "{{ fleet_app_container_user }}" }
     - { path: "{{ fleet_app_shared_folder }}/request", mode: "0700", owner: "{{ fleet_app_container_user }}" }
     - { path: "{{ fleet_app_shared_folder }}/status", mode: "0755" }
 

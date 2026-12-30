@@ -2,7 +2,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Card, Descriptions, Popconfirm, Steps, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { lookForReleases, requestVersion, updateStateQuery } from '../../functions/updates';
-import type { Release, UpdatePhase, UpdateReport, UpdateState } from '../../shared';
+import {
+  compareVersions,
+  type Release,
+  type UpdatePhase,
+  type UpdateReport,
+  type UpdateRequest,
+  type UpdateState,
+} from '../../shared';
 import { Markdown } from '../common/Markdown';
 import { useChange } from '../common/useChange';
 import { useUpdateProgress } from './useUpdateProgress';
@@ -17,12 +24,18 @@ const steps: readonly { phase: UpdatePhase; title: string }[] = [
   { phase: 'checking', title: 'Watch it for 2 minutes' },
 ];
 
+const progressTitles: Readonly<Record<UpdateReport['action'], (version: string) => string>> = {
+  update: (version) => `Changing to Fleet ${version}`,
+  go_back: (version) => `Going back to Fleet ${version}`,
+  restore: () => 'Restoring a backup',
+};
+
 export function UpdatePage({ state: initialState }: { state: UpdateState }) {
   const { state, isConnected } = useUpdateProgress(initialState);
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       {state.request?.isRunning ? (
-        <Progress state={state} version={state.request.version} isConnected={isConnected} />
+        <Progress state={state} request={state.request} isConnected={isConnected} />
       ) : (
         <Choice state={state} />
       )}
@@ -30,13 +43,21 @@ export function UpdatePage({ state: initialState }: { state: UpdateState }) {
   );
 }
 
-function Progress({ state, version, isConnected }: { state: UpdateState; version: string; isConnected: boolean }) {
-  const { report, request } = state;
+interface ProgressProperties {
+  state: UpdateState;
+  request: UpdateRequest;
+  isConnected: boolean;
+}
+
+function Progress({ state: { report, currentVersion }, request, isConnected }: ProgressProperties) {
   // The report of an earlier update is there until the updater has read the new request.
-  const isAboutThis = report && request && report.startedAt >= request.requestedAt;
-  const phase = isAboutThis ? report.phase : 'downloading';
+  const currentReport = report && report.startedAt >= request.requestedAt ? report : null;
+  const phase = currentReport?.phase ?? 'downloading';
+  // Going back brings back the database with the request of the earlier update, so the report knows better.
+  const version = currentReport?.version ?? request.version;
+  const action = currentReport?.action ?? (compareVersions(version, currentVersion) < 0 ? 'go_back' : 'update');
   return (
-    <Card title={`Changing to Fleet ${version}`}>
+    <Card title={progressTitles[action](version)}>
       {phase === 'undoing' ? (
         <Alert
           type="warning"
@@ -83,7 +104,7 @@ function Choice({ state }: { state: UpdateState }) {
 
   return (
     <>
-      {state.report?.result && <LastResult report={state.report} />}
+      {state.report?.result && <LastResult report={state.report} isMachineSetupCurrent={state.isMachineSetupCurrent} />}
       {state.request?.problem && <Alert type="error" showIcon title={state.request.problem} />}
       <Card
         title="Fleet's version"
@@ -201,9 +222,22 @@ const restoreFailureTitles = {
   failed: 'Restoring the backup failed, and so did putting back the data from before',
 } as const;
 
-function LastResult({ report: { action, result, version, message, changesMachineSetup } }: { report: UpdateReport }) {
+interface LastResultProperties {
+  report: UpdateReport;
+  isMachineSetupCurrent: boolean;
+}
+
+function LastResult({ report, isMachineSetupCurrent }: LastResultProperties) {
+  const { action, result, version, message, changesMachineSetup } = report;
   if (result === 'succeeded') {
-    return <Alert type="success" showIcon title={message} description={changesMachineSetup && <SetupStep />} />;
+    return (
+      <Alert
+        type="success"
+        showIcon
+        title={message}
+        description={changesMachineSetup && !isMachineSetupCurrent && <SetupStep />}
+      />
+    );
   }
   return (
     result && (

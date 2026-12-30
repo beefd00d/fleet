@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.14.0 |
+| Version | 0.15.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 09:19 CST |
+| Last modified | 2026-12-30 11:39 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -16,7 +16,7 @@ On the central machine, with `sudo`:
 |---|---|
 | `fleet status` | Version, containers, free space, last backup, last change of the version, and problems. Exit code 1 when there is one |
 | `fleet backup` | Makes a backup now, while Fleet runs. Prints where it is |
-| `fleet restore <file>` | Goes back to a backup. `<file>` is a file name in the folder of backups, never a path |
+| `fleet restore <file>` | Goes back to a backup. `<file>` is a file name in the folder of backups, or the path of a copy from elsewhere |
 
 Every command ends with exit code 0, or 1 with `Error: ...` when it failed. `status` lists `Problem: ...` lines instead, and a
 command that you stop says "It was stopped by hand." A change that ends because the machine shuts down says that instead. Wrong arguments and a missing `sudo` give 2. `install`,
@@ -115,7 +115,8 @@ sudo fleet install X.Y.Z --allow-downgrade --backup <file>
 - Give the file name only. A path, an empty name, a missing file and a `damaged` copy are refused before Fleet stops.
 - **`fleet restore` does not replace this step.** It keeps the version, and the newer Fleet changes the tables of the old backup as
   soon as it starts.
-- Backups are deleted after 14 days. For an older one, see "A copy from elsewhere".
+- Backups are deleted after 14 days. For an older one, put your copy into that folder under a name of the same form, owned by user 1000
+  (`sudo chown 1000:1000`). Only `fleet restore` takes a path.
 - There is no Go back after a downgrade. To return, use the button or `install.sh` from the newer clone.
 - With `--build`, the older source is built and installed in the same way, but the backup is named `before-update`, and `--backup`
   works only for a release.
@@ -157,15 +158,16 @@ sudo ls /var/lib/fleet/app/data/backups
 sudo fleet restore scheduled-2026-12-29T08-30-00.000Z.sqlite
 ```
 
-Give the name only. A path is refused. Fleet stops, saves the present database, checks the backup and starts with it. It is
+Give the name of a file in that folder, or the path of a copy from elsewhere. Fleet stops, saves the present database, checks the backup and starts with it. It is
 watched for 2 minutes. If the backup is damaged or Fleet does not work with it, that is undone. A backup from an older
 version is migrated at the start. One from a newer version is undone when that version had changed the tables, and works
 otherwise. The installed version stays the same. What exactly is checked is under "The database command" in
 `docs/architecture.md`.
 
-**A copy from elsewhere,** such as from restic: put it into that folder under a name of the form above, owned by user 1000
-(`sudo chown 1000:1000`), then restore it. If the time in its name is more than 14 days ago, the next nightly backup deletes
-it from the folder, so keep the original.
+**A copy from elsewhere,** such as from restic, can have any name, folder and owner: `sudo fleet restore ./my-copy.sqlite`. A path has a
+`/` in it. `fleet` first copies the file into the folder as `from-elsewhere-<time of now>.sqlite`, which is kept for 14 days,
+and leaves the original as it is. The app owns that folder, so `fleet` writes through the opened folder and
+follows no link in it.
 
 **On a new machine:** install Fleet there first, then do the same. This has not been tested as a whole. The spec's
 `install.sh --restore` does not exist yet.
