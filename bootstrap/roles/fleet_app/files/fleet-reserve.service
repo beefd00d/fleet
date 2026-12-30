@@ -1,0 +1,14 @@
+# With a full disk Docker forgets its containers when it starts, and none of them runs. So the updater keeps some space for
+# this moment. See "A full disk" in docs/bootstrap.md.
+[Unit]
+Description=Give Docker space to start when the disk is full
+Before=containerd.service docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/fleet make-room
+NoNewPrivileges=yes
+ProtectHome=yes
+
+[Install]
+WantedBy=docker.service

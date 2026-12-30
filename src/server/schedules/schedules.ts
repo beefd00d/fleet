@@ -3,6 +3,7 @@ import { alias } from 'drizzle-orm/sqlite-core';
 import { Cron } from 'croner';
 import type { Database } from '../database/connection';
 import { schedule, scheduleRun } from '../database/schema';
+import { saveWhenPossible } from '../saveWhenPossible';
 
 const millisecondsPerSecond = 1000;
 const runRetentionMilliseconds = 90 * 86_400_000;
@@ -68,22 +69,30 @@ function findNextTime(row: typeof schedule.$inferSelect, after: Date): Date | nu
 }
 
 /** Runs a task and saves how it went. A failure is not repeated before the next time that the task is due. */
-export async function runScheduledTask(database: Database, { taskKey, dueAt }: DueTask, task: () => Promise<void>) {
+export async function runScheduledTask(
+  database: Database,
+  { taskKey, dueAt }: DueTask,
+  task: () => Promise<void>,
+  signal: AbortSignal,
+) {
   const startedAt = new Date();
   const { id } = database
     .insert(scheduleRun)
     .values({ taskKey, dueAt, startedAt, result: 'running' })
     .returning({ id: scheduleRun.id })
     .get();
-  const finish = (result: 'succeeded' | 'failed') =>
-    database.update(scheduleRun).set({ result, finishedAt: new Date() }).where(eq(scheduleRun.id, id)).run();
+  const finish = (result: 'succeeded' | 'failed') => {
+    const finishedAt = new Date();
+    const save = () => database.update(scheduleRun).set({ result, finishedAt }).where(eq(scheduleRun.id, id)).run();
+    return saveWhenPossible(save, signal);
+  };
   try {
     await task();
-    finish('succeeded');
   } catch (error) {
-    finish('failed');
+    await finish('failed');
     throw error;
   }
+  await finish('succeeded');
 }
 
 /** Only for the start of the worker: nothing can be running yet. */

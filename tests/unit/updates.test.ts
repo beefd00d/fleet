@@ -242,10 +242,10 @@ describe('settleUpdate', () => {
       .set({ createdAt: new Date(Date.now() - 3 * 86_400_000) })
       .run();
     report({});
-    await runDueTasks(database, settings);
+    await runDueTasks(database, settings, new AbortController().signal);
     expect(database.select().from(scheduleRun).all()).toEqual([]);
     report({ result: 'succeeded' });
-    await runDueTasks(database, settings);
+    await runDueTasks(database, settings, new AbortController().signal);
     expect(database.select().from(scheduleRun).all()).toHaveLength(2);
   });
 

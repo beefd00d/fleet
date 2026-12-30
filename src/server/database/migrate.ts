@@ -103,6 +103,8 @@ export async function backUpDatabase(connection: Connection, backupDirectory: st
     renameSync(unfinishedFile, backupFile);
   } catch (error) {
     rmSync(unfinishedFile, { force: true });
+    // SQLite leaves this one when the disk is full.
+    rmSync(`${unfinishedFile}-journal`, { force: true });
     throw error;
   }
   saveToDisk(backupDirectory);

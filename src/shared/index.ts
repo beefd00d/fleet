@@ -1,3 +1,4 @@
+export * from './disk';
 export * from './documents';
 export * from './formats';
 export * from './labels';

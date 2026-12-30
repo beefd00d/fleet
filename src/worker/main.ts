@@ -1,11 +1,13 @@
 import { existsSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
-import { openDatabase } from '../server/database/connection';
+import { openDatabase, type Database } from '../server/database/connection';
 import { countPendingMigrations } from '../server/database/migrate';
+import { hasRoomForWork } from '../server/disk';
 import { claimJob, failInterruptedJobs } from '../server/jobs/claimJob';
 import { describeError, writeLog } from '../server/log';
+import { saveWhenPossible } from '../server/saveWhenPossible';
 import { addMissingSchedules, failInterruptedRuns } from '../server/schedules/schedules';
-import { databaseFileIn, parseWorkerSettings } from '../server/settings';
+import { databaseFileIn, parseWorkerSettings, type WorkerSettings } from '../server/settings';
 import { isUpdating, settleUpdate } from '../server/updates/updates';
 import { jobHandlers } from './jobHandlers';
 import { fetchMissingLocationDatabase } from './locationDatabase';
@@ -35,7 +37,10 @@ async function work() {
     return;
   }
 
-  const database = openDatabase(databaseFile);
+  const database = await saveWhenPossible(() => openDatabase(databaseFile), stopping.signal);
+  if (!database) {
+    return;
+  }
   try {
     while (!isStopping() && countPendingMigrations(database.$client, settings.FLEET_MIGRATIONS_DIRECTORY) > 0) {
       await pause();
@@ -43,33 +48,57 @@ async function work() {
     if (isStopping()) {
       return;
     }
-    const interrupted = failInterruptedJobs(database);
-    failInterruptedRuns(database);
-    addMissingSchedules(database);
+    const interrupted = await saveWhenPossible(() => {
+      const count = failInterruptedJobs(database);
+      failInterruptedRuns(database);
+      addMissingSchedules(database);
+      return count;
+    }, stopping.signal);
+    if (isStopping()) {
+      return;
+    }
     writeLog('info', 'The worker is ready', { interruptedJobs: interrupted, jobTypes: Object.keys(jobHandlers) });
 
     // Beside the jobs, because it can take minutes. It ends by itself when the worker stops.
     void fetchMissingLocationDatabase(settings, stopping.signal);
 
-    while (!isStopping()) {
-      settleUpdate(database, settings.FLEET_HOST_DIRECTORY);
-      if (isUpdating(database, settings.FLEET_HOST_DIRECTORY)) {
-        await pause();
-        continue;
-      }
-      await runDueTasks(database, settings);
-      // Asked again, because a scheduled task can take long.
-      const job = isUpdating(database, settings.FLEET_HOST_DIRECTORY)
-        ? undefined
-        : claimJob(database, Object.keys(jobHandlers));
-      if (job) {
-        await runJob(database, job, jobHandlers, stopping.signal);
-      } else {
-        await pause();
-      }
-    }
+    await workUntilStopped(database, settings);
   } finally {
     database.$client.close();
+  }
+}
+
+async function workUntilStopped(database: Database, settings: WorkerSettings) {
+  const databaseFile = databaseFileIn(settings.FLEET_DATA_DIRECTORY);
+  let wasDiskFull = false;
+  while (!isStopping()) {
+    await saveWhenPossible(() => settleUpdate(database, settings.FLEET_HOST_DIRECTORY), stopping.signal);
+    const isDiskFull = !hasRoomForWork(databaseFile);
+    if (isDiskFull !== wasDiskFull) {
+      writeLog(
+        'warning',
+        isDiskFull ? 'The disk is full, so no work starts' : 'The disk has room, so work starts again',
+      );
+      wasDiskFull = isDiskFull;
+    }
+    if (isDiskFull) {
+      await pause();
+      continue;
+    }
+    if (isUpdating(database, settings.FLEET_HOST_DIRECTORY)) {
+      await pause();
+      continue;
+    }
+    await runDueTasks(database, settings, stopping.signal);
+    // Asked again, because a scheduled task can take long.
+    const job = isUpdating(database, settings.FLEET_HOST_DIRECTORY)
+      ? undefined
+      : await saveWhenPossible(() => claimJob(database, Object.keys(jobHandlers)), stopping.signal);
+    if (job) {
+      await runJob(database, job, jobHandlers, stopping.signal);
+    } else {
+      await pause();
+    }
   }
 }
 

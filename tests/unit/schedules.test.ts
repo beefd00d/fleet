@@ -12,6 +12,7 @@ import {
 import { createDatabase } from '../testDatabase';
 
 const hours = 3_600_000;
+const { signal } = new AbortController();
 
 async function prepareSchedules() {
   const database = await createDatabase();
@@ -42,10 +43,15 @@ it('starts a task that was missed for days once', async () => {
   expect(due.map(({ taskKey }) => taskKey).sort()).toEqual(['fleet_backup', 'fleet_release_check']);
   let runs = 0;
   for (const task of due) {
-    await runScheduledTask(database, task, () => {
-      runs += 1;
-      return Promise.resolve();
-    });
+    await runScheduledTask(
+      database,
+      task,
+      () => {
+        runs += 1;
+        return Promise.resolve();
+      },
+      signal,
+    );
   }
   expect(runs).toBe(2);
   expect(findDueTasks(database)).toEqual([]);
@@ -55,7 +61,9 @@ it('starts a task that was missed for days once', async () => {
 it('saves a failure and does not repeat it at once', async () => {
   const database = await prepareSchedules();
   const task = { taskKey: 'fleet_backup' as const, dueAt: new Date() };
-  await expect(runScheduledTask(database, task, () => Promise.reject(new Error('full disk')))).rejects.toThrow();
+  await expect(
+    runScheduledTask(database, task, () => Promise.reject(new Error('full disk')), signal),
+  ).rejects.toThrow();
   expect(database.select().from(scheduleRun).all()).toMatchObject([{ result: 'failed' }]);
   expect(findDueTasks(database)).toEqual([]);
 });
@@ -85,7 +93,7 @@ it('backs up once after the machine was off for longer than runs are kept', asyn
     .run();
   const [due] = findDueTasks(database).filter(({ taskKey }) => taskKey === 'fleet_backup');
   if (!due) throw new Error('Nothing is due');
-  await runScheduledTask(database, due, () => Promise.resolve());
+  await runScheduledTask(database, due, () => Promise.resolve(), signal);
   removeOldRuns(database);
   expect(dueKeys(database, new Date())).toEqual(['fleet_release_check']);
 });
