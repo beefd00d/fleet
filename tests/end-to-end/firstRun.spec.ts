@@ -4,6 +4,7 @@ import {
   expectCardsToHoldTheirContent,
   expectNoSidewaysScrolling,
   openPage,
+  pick,
   takeScreenshot,
   test,
 } from './helpers';
@@ -65,7 +66,7 @@ test('from an empty database to the first new machine', async ({ page, startOwnF
   await expectCardsToHoldTheirContent(page);
   await takeScreenshot(page, 'add-machine-2-location');
   await page.getByRole('combobox', { name: 'Where is it?' }).fill('New Y');
-  await page.getByTitle('New York, NY, US (nyc)').last().click();
+  await pick(page, 'New York, NY, US (nyc)');
   await expect(page.getByText('Your choice is kept')).toBeVisible();
   await takeScreenshot(page, 'add-machine-2-disagreement');
   await page.getByRole('button', { name: 'Confirm New York' }).click();
@@ -109,7 +110,7 @@ test('parts can be skipped and done later', async ({ page, startOwnFleet }) => {
   const central = page.getByTestId('central_machine');
   await central.getByLabel('Name', { exact: true }).fill('atlas');
   await page.getByRole('combobox', { name: 'Where is it?' }).fill('Utrecht');
-  await page.getByTitle('Utrecht, UT, NL (utc)').last().click();
+  await pick(page, 'Utrecht, UT, NL (utc)');
   await expect(central.getByTestId('identifier')).toHaveText('mgt01.utc');
   await central.getByRole('button', { name: 'Register' }).click();
   await expect(central.getByText('Registered as atlas (mgt01.utc)')).toBeVisible();
@@ -123,7 +124,7 @@ test('the machine that Fleet runs on takes the name that was reserved for it', a
   const central = page.getByTestId('central_machine');
   await central.getByLabel('Name', { exact: true }).fill('marble');
   await page.getByRole('combobox', { name: 'Where is it?' }).fill('New Y');
-  await page.getByTitle('New York, NY, US (nyc)').last().click();
+  await pick(page, 'New York, NY, US (nyc)');
   await expect(central.getByTestId('identifier')).toHaveText('mgt07.nyc');
   await central.getByRole('button', { name: 'Register' }).click();
   await expect(central.getByText('Registered as marble (mgt07.nyc)')).toBeVisible();

@@ -6,6 +6,7 @@ import {
   expectCardsToHoldTheirContent,
   expectNoSidewaysScrolling,
   openPage,
+  pick,
   takeScreenshot,
   test,
 } from './helpers';
@@ -111,7 +112,7 @@ test('edits a choice, a switch and lists', async ({ page, startOwnFleet }) => {
   await page.keyboard.press('Escape');
   await expect(kind).toBeHidden();
   await edit(page, 'Kind');
-  await page.getByTitle('Dedicated server').click();
+  await pick(page, 'Dedicated server');
   await expect(kind.getByRole('combobox')).toHaveAttribute('aria-expanded', 'false');
   await page.keyboard.press('Enter');
   await expect(kind).toBeHidden();

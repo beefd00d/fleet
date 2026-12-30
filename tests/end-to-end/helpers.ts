@@ -28,6 +28,17 @@ export async function takeScreenshot(page: Page, name: string) {
  */
 export const openPage = (page: Page, address: string) => page.goto(address, { waitUntil: 'networkidle' });
 
+/**
+ * Picks an entry of an open list. A list takes no clicks while it opens. Playwright then scrolls the page to try again, and
+ * the list jumps to the other side of its field between the press and the release of the button.
+ */
+export async function pick(page: Page, entry: string) {
+  const list = page.locator('.ant-select-dropdown').filter({ has: page.getByTitle(entry, { exact: true }) });
+  await expect(list).toBeVisible();
+  await expect(list).not.toHaveClass(/ant-slide/);
+  await list.getByTitle(entry, { exact: true }).click();
+}
+
 export async function expectNoSidewaysScrolling(page: Page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);

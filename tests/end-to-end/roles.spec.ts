@@ -5,6 +5,7 @@ import {
   expectCardsToHoldTheirContent,
   expectNoSidewaysScrolling,
   openPage,
+  pick,
   isPhone,
   takeScreenshot,
   test,
@@ -70,7 +71,7 @@ test('every role shows its hints on the order card', async ({ page, startOwnFlee
     await page.getByRole('radio', { name: new RegExp(role.name) }).check();
     await page.getByRole('button', { name: 'Continue' }).click();
     await page.getByRole('combobox', { name: 'Where is it?' }).fill('Lond');
-    await page.getByTitle('London, LND, GB (lon)').last().click();
+    await pick(page, 'London, LND, GB (lon)');
     await page.getByRole('button', { name: 'Confirm London' }).click();
     const name = `harbor-${role.code}`;
     await page.getByLabel('Choose a name').fill(name);
@@ -97,7 +98,7 @@ test('an order gets its address later, or is cancelled', async ({ page, startOwn
     await page.getByRole('radio', { name: /Proxy/ }).check();
     await page.getByRole('button', { name: 'Continue' }).click();
     await page.getByRole('combobox', { name: 'Where is it?' }).fill('Lond');
-    await page.getByTitle('London, LND, GB (lon)').last().click();
+    await pick(page, 'London, LND, GB (lon)');
     await page.getByRole('button', { name: 'Confirm London' }).click();
     await page.getByLabel('Choose a name').fill(name);
     await expect(page.getByTestId('identifier')).toHaveText('prx01.lon');
