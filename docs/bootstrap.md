@@ -1092,7 +1092,8 @@ The rules are worked out in [`vars/main.yml`](../bootstrap/roles/proxmox_firewal
   not know; when somebody else has set up the firewall; when the node uses Proxmox's nftables version, which was not tested; and when
   the firewall of a guest is switched on already, because it would start to work with the switch and could cut the guest off.
 - **Making a cluster afterwards** over the public address does not work, because 22 and 8006 are closed there. A node that joins this one gets the datacenter's part:
-  the default and the rules in 4, also "accept `vmbr1`", which can be a network with others in it there. It does not get the rule for `tailscale0`. From
+  the default and the rules in 4, also "accept `vmbr1`", which can be a network with others in it there. It does not get the rule for `tailscale0`. The drops in 2 stay on the first node, so the others do
+  not reach its SSH, panel and port for moving guests over a public interface. From
   then on the role skips both nodes, so the owner has to look after these rules.
 
 ### How the last two roles undo themselves
