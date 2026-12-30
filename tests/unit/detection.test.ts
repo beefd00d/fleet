@@ -22,6 +22,10 @@ interface ExampleAudit {
 // Recorded on real machines, with example addresses in place of the real ones.
 const recorded = (system: string) =>
   JSON.parse(readFileSync(`tests/recorded/fleetAudit/${system}.json`, 'utf8')) as ExampleAudit;
+interface ExampleDisk {
+  name: string;
+  size_bytes: number;
+}
 const known = (value: unknown) => ({ status: 'known', value });
 
 function auditWith(changes: ExampleAudit['sections']): ExampleAudit {
@@ -56,8 +60,10 @@ describe('describeAudit', () => {
         threads: 2,
         cpuModel: 'DO-Regular',
         cpuGhz: null,
-        disks: [{ device: 'vda', sizeGb: 80, type: 'virtual', mounts, raidMembership: null }],
+        disks: [{ device: 'vda', sizeGb: 80, type: 'virtual', mounts, raidMembership: null, serial: null }],
       },
+      // Recorded before fleet-audit reported partitions. The page then shows the short form.
+      disks: null,
       system: { hostname: 'atlas', kernel },
       hardware: { sockets: 1, cores: 2, threads: 2, swapMb: 0 },
       unread: [],
@@ -135,6 +141,30 @@ describe('describeAudit', () => {
     expect(detection?.unread).toEqual(['system.kernel: command failed', 'hardware.memory: unexpected answer']);
   });
 
+  it('reads the disks, what is on them and what is made of several', () => {
+    const detection = describeAudit(recorded('disks-zfs-mirror'));
+    expect(detection?.unread).toEqual([]);
+    expect(detection?.specs.disks).toMatchObject([
+      { device: 'nvme0n1', type: 'nvme', raidMembership: 'rpool (zfs)', serial: 'EXAMPLE-NVME-0001' },
+      { device: 'nvme1n1', type: 'nvme', raidMembership: 'rpool (zfs)' },
+      { device: 'sda', type: 'ssd', raidMembership: null },
+    ]);
+    expect(detection?.disks?.disks[0]).toMatchObject({
+      model: 'Example NVMe 1TB',
+      transport: 'nvme',
+      volumes: [{ typeName: 'BIOS boot' }, { filesystemType: 'vfat' }, { group: 'zfs:rpool' }],
+    });
+    expect(detection?.disks?.groups.map(({ id, level, expectedMembers }) => [id, level, expectedMembers])).toEqual([
+      ['zfs:rpool', 'mirror', 2],
+      ['lvm:backup', null, 1],
+    ]);
+    expect(detection?.filesystems?.filesystems.map(({ mounts, isReadOnly }) => [mounts[0], isReadOnly])).toEqual([
+      ['/', false],
+      ['/mnt/backup', false],
+      ['/mnt/old-files', true],
+    ]);
+  });
+
   it('refuses what is not from a fleet-audit that it knows', () => {
     for (const audit of [null, 'text', {}, { ...recorded('debian-13'), schema_version: 2 }]) {
       expect(describeAudit(audit)).toBeNull();
@@ -202,6 +232,69 @@ describe('applyDetection', () => {
     expect(steps).toEqual([0, 1, 0]);
     expect(detectionEvents()[0]).toMatchObject({ machineId, message: 'RAM: 3.8 GB → 7.7 GB', actor: 'fleet' });
     expect(detectionEvents()).toHaveLength(2);
+  });
+
+  /** The mirror, with changes to its disks. */
+  const withDisks = (change: (disks: ExampleDisk[]) => void) => {
+    const audit = recorded('disks-zfs-mirror');
+    change(audit.sections.hardware?.disks?.value as ExampleDisk[]);
+    return audit;
+  };
+
+  it('records each change of the disks as a line of its own, without a serial number', () => {
+    apply(recorded('disks-zfs-mirror'));
+    const { changes } = apply(
+      withDisks((disks) => {
+        const [first, second, last] = disks;
+        if (!first || !second || !last) throw new Error('The recorded machine has three disks');
+        // The two NVMe disks changed names, one of them is another disk now, and the last one grew.
+        Object.assign(first, { name: 'nvme1n1' });
+        Object.assign(second, { name: 'nvme0n1', serial: 'EXAMPLE-NVME-0009', arrays: [] });
+        last.size_bytes *= 2;
+      }),
+      daysLater(1),
+    );
+    expect(changes).toEqual([
+      'Disk removed: nvme1n1 932 GB NVMe, part of rpool (zfs)',
+      'New disk: nvme0n1 932 GB NVMe',
+      'Disk sda: 447 GB → 894 GB',
+    ]);
+    const { changes: left } = apply(
+      withDisks((disks) => {
+        disks.splice(1, 1);
+        Object.assign(disks[0] ?? {}, { arrays: [] });
+      }),
+      daysLater(2),
+    );
+    expect(left).toEqual([
+      'Disk removed: nvme0n1 932 GB NVMe',
+      'Disk nvme0n1: part of rpool (zfs) → on its own',
+      'Disk sda: 894 GB → 447 GB',
+    ]);
+    for (const { message } of detectionEvents()) expect(message).not.toContain('EXAMPLE');
+  });
+
+  it('finds a disk again whose serial number was not known before', () => {
+    apply(recorded('disks-zfs-mirror'));
+    const disks = (readMachine()?.disks ?? []).map((disk) => ({ ...disk, serial: undefined }));
+    database.update(machine).set({ disks }).run();
+    expect(apply(recorded('disks-zfs-mirror'), daysLater(1)).changes).toEqual([]);
+    expect(readMachine()?.disks?.[0]?.serial).toBe('EXAMPLE-NVME-0001');
+  });
+
+  it('makes no new version for used space, and shows the latest', () => {
+    apply(recorded('disks-virtual-disk'));
+    const later = recorded('disks-virtual-disk');
+    const [filesystem] = (later.sections.hardware?.filesystems?.value ?? []) as { used_bytes: number }[];
+    if (!filesystem) throw new Error('The recorded machine has filesystems');
+    filesystem.used_bytes = 1;
+    apply(later, daysLater(1));
+    const versions = () => database.select().from(systemDetails).where(eq(systemDetails.section, 'filesystems')).all();
+    expect(versions()).toHaveLength(1);
+    expect(versions()[0]).toMatchObject({ data: { filesystems: [{ space: { usedBytes: 1 } }, {}, {}] } });
+    Object.assign(filesystem, { read_only: true });
+    apply(later, daysLater(2));
+    expect(versions()).toHaveLength(2);
   });
 
   it('keeps older versions of the system, and only when something changed', () => {

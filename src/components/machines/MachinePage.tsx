@@ -4,14 +4,23 @@ import type { MachineEvent } from '../../server/events/events';
 import type { MachinePage as MachinePageData } from '../../server/machines/readMachine';
 import { AddressList } from './AddressList';
 import { AssignMachine } from './AssignMachine';
+import { DiskList } from './DiskList';
 import { EditMachine } from './EditMachine';
 import { MachineCosts, MachineOverview } from './MachineOverview';
+import { isMachineTab, type MachineTab } from './machineTabs';
 import { machineTitle } from './machineText';
 import { OrderCard } from './OrderCard';
 import { StatusText } from './StatusText';
 
+interface MachinePageProps {
+  machine: MachinePageData;
+  events: MachineEvent[];
+  tab?: MachineTab;
+  onTab: (tab: MachineTab) => void;
+}
+
 /** Everything Fleet knows about one machine. */
-export function MachinePage({ machine, events }: { machine: MachinePageData; events: MachineEvent[] }) {
+export function MachinePage({ machine, events, tab = 'overview', onTab }: MachinePageProps) {
   return (
     <PageContainer
       title={machineTitle(machine)}
@@ -37,10 +46,13 @@ export function MachinePage({ machine, events }: { machine: MachinePageData; eve
       {machine.lifecycle === 'awaiting_ip' && <OrderCard machine={machine} />}
       <Card size="small">
         <Tabs
+          activeKey={tab}
+          onChange={(key) => isMachineTab(key) && onTab(key)}
           items={[
             { key: 'overview', label: 'Overview', children: <MachineOverview machine={machine} /> },
             { key: 'costs', label: 'Costs and traffic', children: <MachineCosts machine={machine} /> },
             { key: 'addresses', label: 'Addresses', children: <AddressList machine={machine} /> },
+            { key: 'disks', label: 'Disks', children: <DiskList machine={machine} /> },
             { key: 'events', label: 'Events', children: <EventList events={events} /> },
           ]}
         />

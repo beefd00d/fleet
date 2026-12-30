@@ -9,7 +9,6 @@ import type { MachinePage } from '../../server/machines/readMachine';
 import {
   addressFamilyLabels,
   detailLabel,
-  formatDisk,
   formatPrice,
   machineKindLabels,
   trafficCountingLabels,
@@ -46,18 +45,14 @@ function Details({ title, items }: { title: string; items: Item[] }) {
 const primaryPublicAddresses = ({ addresses }: Pick<MachinePage, 'addresses'>) =>
   addresses.filter(({ scope, isPrimary, status }) => scope === 'public' && isPrimary && status === 'active');
 
-function DiskList({ disks }: Pick<MachinePage, 'disks'>) {
-  if (disks === null) return unknownText;
-  if (disks.length === 0) return '-';
+/** How many disks there are. Their own tab has the rest. */
+function DiskCount({ machine: { id, storage } }: { machine: MachinePage }) {
+  if (storage.disks === null) return unknownText;
+  const count = storage.disks.length;
   return (
-    <ul className="m-0 list-none p-0" aria-label="Disks">
-      {disks.map((disk) => (
-        <li key={disk.device}>
-          {formatDisk(disk)}
-          {disk.mounts.length > 0 && <span className="text-text-secondary"> on {disk.mounts.join(', ')}</span>}
-        </li>
-      ))}
-    </ul>
+    <Link to="/machines/$machineId" params={{ machineId: id }} search={{ tab: 'disks' }}>
+      {count === 1 ? '1 disk' : `${count} disks`}
+    </Link>
   );
 }
 
@@ -148,7 +143,7 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
             { label: 'CPU speed', children: orUnknown(machine.cpuGhz, 'GHz') },
             { label: 'RAM', children: memoryText(machine) },
             { label: 'Disk space', children: diskText(machine) },
-            { label: 'Disks', children: <DiskList disks={machine.disks} /> },
+            { label: 'Disks', children: <DiskCount machine={machine} /> },
             { label: 'System', children: orUnknown(machine.os) },
             { label: 'Architecture', children: orUnknown(machine.arch) },
             { label: 'Kernel', children: orUnknown(machine.kernel) },

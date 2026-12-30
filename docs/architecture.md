@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.11.2 |
+| Version | 0.12.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:42 CST |
+| Last modified | 2026-12-30 02:47 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -260,7 +260,14 @@ task fails. After a start the worker tries again every 5 minutes until there is 
 | Overview | `MachineOverview` in `MachineOverview.tsx` | Inventory, login command, Hardware, Notes, Machines inside |
 | Costs and traffic | `MachineCosts` in the same file | Costs, Network |
 | Addresses | `AddressList.tsx` | One group for each scope. In it IPv4 first, then the primary one. The order comes from `readMachine` |
+| Disks | `DiskList.tsx` | One entry for each disk, then one for each array, pool and volume group, then filesystems that belong to none of them. The words come from `describeStorage` in `src/server/machines/describeStorage.ts` |
 | Events | `EventList` in `MachinePage.tsx` | The latest 100 |
+
+**The open tab is in the address** (`?tab=disks`, `machineTabs.ts`), so a link can point to it and a reload stays there. Overview
+links to Disks that way. A new tab needs its key in that list too.
+
+On the Disks tab, what several disks hold together is shown with the group and not with each disk. A disk that belongs to a group as
+a whole has no list of parts. A member that is missing, or an array that is not running, is only stated there: it changes no status and raises no alert.
 
 All fields are edited in one drawer, `EditMachine.tsx`, in the groups details, Provider and costs, and Network. Fields
 that are often empty are shown only when they have a value, others as `-` or `Unknown`.

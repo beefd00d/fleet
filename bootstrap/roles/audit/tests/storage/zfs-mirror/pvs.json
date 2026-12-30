@@ -1,0 +1,14 @@
+{
+  "report": [
+    {
+      "pv": [
+        {
+          "pv_name": "/dev/sda",
+          "vg_name": "backup",
+          "vg_size": "480101007360",
+          "vg_free": "104291368960"
+        }
+      ]
+    }
+  ]
+}

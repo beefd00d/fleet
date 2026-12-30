@@ -7,6 +7,7 @@ import {
   formatMemory,
   virtualizationLabels,
   type ChangeResult,
+  type Disk,
   type JsonValue,
   type SystemSection,
 } from '../../shared';
@@ -62,9 +63,11 @@ export function applyDetection(
 export function saveDetection(transaction: Transaction, target: Machine, detection: Detection, answeredAt: Date) {
   // The clock of a machine can be wrong. A moment in the future would stay the latest one until it has passed.
   const seenAt = new Date(Math.min(answeredAt.getTime(), Date.now()));
-  const { system, hardware, addresses } = detection;
+  const { system, hardware, disks, filesystems, addresses } = detection;
   if (system) saveSection(transaction, target.id, 'system', { ...system }, seenAt);
   if (hardware) saveSection(transaction, target.id, 'hardware', { ...hardware }, seenAt);
+  if (disks) saveSection(transaction, target.id, 'disks', disks, seenAt);
+  if (filesystems) saveSection(transaction, target.id, 'filesystems', filesystems, seenAt);
   const changes = saveSpecs(transaction, target, detection.specs, seenAt);
   changes.push(...saveTailnetName(transaction, target, detection.tailnetName));
   const problems = [...detection.unread];
@@ -84,6 +87,9 @@ export function saveDetection(transaction: Transaction, target: Machine, detecti
   return { changes, problems };
 }
 
+/** Used and free space change all the time, and are no new version. */
+const leaveOutSpace = (key: string, value: unknown) => (key === 'space' ? undefined : value);
+
 /** Adds a row only when something is different, so that the older versions stay. */
 function saveSection(
   transaction: Transaction,
@@ -92,7 +98,7 @@ function saveSection(
   data: Record<string, JsonValue>,
   seenAt: Date,
 ) {
-  const hash = createHash('sha256').update(JSON.stringify(data)).digest('hex');
+  const hash = createHash('sha256').update(JSON.stringify(data, leaveOutSpace)).digest('hex');
   const latest = transaction
     .select()
     .from(systemDetails)
@@ -101,7 +107,7 @@ function saveSection(
     .limit(1)
     .get();
   if (latest?.hash === hash) {
-    transaction.update(systemDetails).set({ lastSeenAt: seenAt }).where(eq(systemDetails.id, latest.id)).run();
+    transaction.update(systemDetails).set({ data, lastSeenAt: seenAt }).where(eq(systemDetails.id, latest.id)).run();
     return;
   }
   transaction
@@ -128,7 +134,6 @@ function listSpecChanges(before: Machine, found: DetectedSpecs): string[] {
     ['CPU threads', specs.threads === null ? unknownText : String(specs.threads)],
     ['CPU', specs.cpuModel ?? unknownText],
     ['CPU speed', specs.cpuGhz === null ? unknownText : `${specs.cpuGhz} GHz`],
-    ['Disks', specs.disks === null ? unknownText : specs.disks.map(formatDisk).join('; ') || 'none'],
   ];
   const old = new Map(texts(before));
   const lines = texts(after).flatMap(([label, text]) =>
@@ -138,11 +143,49 @@ function listSpecChanges(before: Machine, found: DetectedSpecs): string[] {
     const format = (value: number | null) => (value === null ? unknownText : formatMemory(value));
     lines.push(`RAM: ${format(before.ramMb)} → ${format(after.ramMb)}`);
   }
+  lines.push(...listDiskChanges(before.disks, after.disks));
   if (before.diskTotalGb !== after.diskTotalGb) {
     const format = (value: number | null) => (value === null ? unknownText : `${value} GB`);
     lines.push(`Disk space: ${format(before.diskTotalGb)} → ${format(after.diskTotalGb)}`);
   }
   return lines;
+}
+
+/** One line for each disk that is new, gone, or different. */
+function listDiskChanges(before: Disk[] | null, after: Disk[] | null): string[] {
+  // Disks that Fleet sees for the first time are no change of the machine.
+  if (before === null || after === null) return [];
+  const remaining = new Set(before);
+  const previousOf = new Map<Disk, Disk>();
+  const match = (isSame: (old: Disk, disk: Disk) => boolean) => {
+    for (const disk of after) {
+      if (previousOf.has(disk)) continue;
+      const previous = [...remaining].filter((old) => isSame(old, disk));
+      const [found] = previous.length > 1 ? previous.filter(({ device }) => device === disk.device) : previous;
+      if (!found) continue;
+      previousOf.set(disk, found);
+      remaining.delete(found);
+    }
+  };
+  // Names such as sda can change places at a restart, so the serial number decides where there is one.
+  match((old, disk) => Boolean(old.serial) && old.serial === disk.serial);
+  match((old, disk) => old.device === disk.device && !(old.serial && disk.serial));
+
+  const size = ({ sizeGb }: Disk) => (sizeGb === null ? unknownText : `${sizeGb} GB`);
+  const membership = ({ raidMembership }: Disk) => (raidMembership ? `part of ${raidMembership}` : 'on its own');
+  return [
+    ...[...remaining].map((disk) => `Disk removed: ${formatDisk(disk)}`),
+    ...after.flatMap((disk) => {
+      const old = previousOf.get(disk);
+      if (!old) return [`New disk: ${formatDisk(disk)}`];
+      return [
+        ...(size(old) === size(disk) ? [] : [`Disk ${disk.device}: ${size(old)} → ${size(disk)}`]),
+        ...(membership(old) === membership(disk)
+          ? []
+          : [`Disk ${disk.device}: ${membership(old)} → ${membership(disk)}`]),
+      ];
+    }),
+  ];
 }
 
 function saveSpecs(transaction: Transaction, target: Machine, detected: DetectedSpecs, seenAt: Date): string[] {
