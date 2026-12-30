@@ -354,6 +354,9 @@ rm /etc/ssh/sshd_config.d/00-fleet.conf && systemctl reload ssh
 
 Repair Tailscale, then press **Run again** on the job.
 
+When the node has left your tailnet, such as after its key expired, **Run again** fails after 10 minutes, because Fleet still looks for it there. Then
+press **Set up** on the page of the machine and log in on the public address. Fleet joins it again and closes everything again.
+
 Without a console password, start the machine in the provider's rescue system and set one for your user. **Set it
 before you need it:** `sudo passwd <user>`. The installer shows one only once.
 
