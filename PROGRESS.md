@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.20.0 |
+| Version | 0.21.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:07 CST |
+| Last modified | 2026-12-30 07:12 CST |
 
 ## Standing rules for everyone working on this
 
@@ -60,7 +60,7 @@ Open points:
 - Web app, when machines exist in it: a button that turns off a first login user that is neither root nor the admin user (`DECISIONS.md` 51).
 - The installer's notice about such a user is written but not yet run on a droplet.
 
-## Phase 1: Core inventory (released as 0.1.0; the update test is running)
+## Phase 1: Core inventory (done; released as 0.1.0 to 0.1.2)
 
 | Part | State |
 |---|---|
@@ -69,7 +69,7 @@ Open points:
 | First-run setup, dashboard, detail page, role picker, add a machine | Merged. 527 unit and 78 browser tests pass at computer and phone size, light and dark. Not built yet: retiring or deleting a machine (a draft added by mistake cannot be removed), tree view, edit table, CSV |
 | Releases, images, the update button, backups, `fleet_app` role | Merged into `phase-1`, with the fixes of a code review and of a second agent who tried to break sign-in, updates and backups on droplets (no way past sign-in found; fresh install on a plain image twice, second run `changed=0`). 761 unit and 98 browser tests pass. Open: known issues 42 to 64. Not done: the first real release, the flag for a downgrade (decision 100) |
 | Full disk, downgrade flag, installer faults | Merged. Each was shown on a real machine by a tester: Fleet runs and recovers with 0 bytes free, an older version stops without `--allow-downgrade`, and the seven open installer entries are fixed |
-| First release | `v0.1.0`, `v0.1.1` and `v0.1.2` published on 2026-12-30 by `release.yml` from `master`: two signed images and a signed `fleet-release.json`. A tester is installing from it on a fresh machine and trying to break the update button; `0.1.1` is being prepared for the update test |
+| Releases | `v0.1.0`, `v0.1.1` and `v0.1.2` published on 2026-12-30 by `release.yml` from `master`, each with two signed images and a signed `fleet-release.json`. A tester installed 0.1.0 from the public release on Ubuntu 24.04 and Debian 13 droplets, updated with the button to 0.1.1 and 0.1.2, went back and forth, and tried 15 bad releases: none was accepted. Open: the undo after a cut while containers are replaced |
 - **Live machine (owner's request, 2026-12-29):** one extra droplet, outside the limit for test droplets, runs the latest merged state of the app for the owner to look at over the tailnet. The lead redeploys it after every merge into the phase branch, with a script outside the repository that builds the images on the workstation and loads them over SSH. It is not installed from a release.
 
 ## Phase 2: Bootstrap from the app (in progress on the branch `phase-2`, not pushed)
@@ -93,4 +93,4 @@ Open points:
 
 ## Next
 
-`0.1.1` and the proof of the update button close Phase 1. Phase 2: merge lockdown and Proxmox, prove the remaining setup cases, Tailscale SSH for the first login, then the guides and the phase's "Done when" list with a break-it test of the lockdown.
+Phase 1 is closed, with the updater's undo after a cut as its one open fault, in work. Phase 2: merge lockdown and Proxmox, prove the remaining setup cases, Tailscale SSH for the first login, then the guides and the phase's "Done when" list with a break-it test of the lockdown.
