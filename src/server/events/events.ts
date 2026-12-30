@@ -1,0 +1,40 @@
+import { desc, eq } from 'drizzle-orm';
+import type { Database } from '../database/connection';
+import { event } from '../database/schema';
+import { formatMoment } from '../formatMoment';
+
+const eventsShown = 100;
+
+export type EventType =
+  | 'address_added'
+  | 'address_changed'
+  | 'address_removed'
+  | 'machine_added'
+  | 'machine_changed'
+  | 'order_cancelled'
+  | 'reserved_names_changed';
+
+interface NewEvent {
+  machineId: string | null;
+  type: EventType;
+  message: string;
+  actor: string;
+}
+
+/** Call it in the transaction of the change, so that neither exists without the other. */
+export function recordEvent(database: Pick<Database, 'insert'>, values: NewEvent) {
+  database.insert(event).values(values).run();
+}
+
+/** The latest events of a machine, newest first. */
+export const listEvents = (database: Database, machineId: string) =>
+  database
+    .select({ id: event.id, message: event.message, actor: event.actor, createdAt: event.createdAt })
+    .from(event)
+    .where(eq(event.machineId, machineId))
+    .orderBy(desc(event.createdAt))
+    .limit(eventsShown)
+    .all()
+    .map(({ createdAt, ...rest }) => ({ ...rest, at: formatMoment(createdAt) }));
+
+export type MachineEvent = ReturnType<typeof listEvents>[number];
