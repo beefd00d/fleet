@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.45.0 |
+| Version | 0.46.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 15:09 CST |
+| Last modified | 2026-12-30 15:22 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -136,3 +136,4 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 154 | Proxmox nodes: the role removes Fleet's old rules by their position, without the `digest` guard of Proxmox's API. An edit of the firewall in the panel in those seconds can make it remove another rule; the next run repairs Fleet's rules but not a removed rule of the owner. Seen once with two overlapping test scripts: 22, 3128 and 8006 were open to the neighbour until the next run | Edit nothing in the firewall of a node while its setup runs |
 | 155 | Proxmox nodes, by reading timestamps, not confirmed: running the roles `proxmox_ssh` and `proxmox_firewall` while an earlier failed firewall change is still armed seems to confirm the waiting undo and save the half-done files as the state to return to. Seen before the new undo tool | Do not run a setup again while `fleet-rollback status` says armed |
 | 156 | Proxmox nodes, limits of default deny: a private bridge with an uplink is closed towards the node and named; a bridge made later is closed until the setup runs again; a node that joins a cluster later gets the datacenter rules but not the rule for `tailscale0`; ports opened with `proxmox_firewall_open_ports` are removed by a run from the app, which does not pass the setting; an owner's ACCEPT for 22 or 8006 on the public interface stops working | Rules under Datacenter > Firewall for what must stay open |
+| 157 | Security, lockdown and firewall, in every version so far: a `fleet-rollback` that is stuck while it holds the lock keeps the automatic undo from running for as long as it is stuck. Shown on an Ubuntu 24.04 droplet with a stopped `extend` as root: SSH stayed shut past the deadline until the stuck run was killed. It could happen without sabotage when `sync` hangs on a dead network mount (not shown yet). Being fixed | The provider's console: end the stuck `fleet-rollback`, then `sudo fleet-restore-ssh` |
