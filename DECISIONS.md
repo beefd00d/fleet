@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.21.0 |
+| Version | 0.22.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 00:45 CST |
+| Last modified | 2026-12-30 00:55 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -111,3 +111,5 @@ Choices made where the spec left room, with the reason. Newest last.
 | 99 | The common hosting city Fairfax is `US FXX` (Virginia), not `US FYA` (South Carolina) as the spec first said. Spec, seed script and data changed. Owner, 2026-12-30 | The owner meant Virginia. No release exists yet, so no installed database holds the old mark |
 | 100 | `install.sh` stops when its own version is older than the installed one, unless a flag acknowledges the downgrade. Owner, 2026-12-30. Replaces 93 | A downgrade must be possible, but never by accident from an old clone |
 | 101 | Fleet must run with a full disk. Owner, 2026-12-30. Read as: it starts and every page can be read with no free space, a save fails with a plain message and nothing half-saved, the worker carries on when there is space again, and the updater checks for room before it stops Fleet and never leaves it down because of a full disk. No backup is deleted automatically to make room | A full disk is when the owner most needs to see the machines |
+| 102 | With `--allow-downgrade` the images go back too: a backup is made, the older version starts with the present data and is watched, and if it is not healthy the newer version and its data are put back. To start the older version with an older backup: `sudo fleet install X.Y.Z --allow-downgrade --backup <file>` | `fleet restore` after an undone downgrade cannot work, because the newer Fleet migrates the old backup as soon as it starts |
+| 103 | The check compares with two versions: the one that runs and the one of the last setup (`setupVersion` in `/etc/fleet/updater.json`). It also covers `--lockdown` and a direct run of the `fleet_app` role (`fleet_allow_downgrade`) | After Go back the running version is older than the root program, and an old clone could still replace it |
