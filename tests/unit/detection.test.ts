@@ -286,13 +286,18 @@ describe('applyDetection', () => {
   it('takes a public address over from a machine that was not seen with it for days', () => {
     const other = database.insert(machine).values({ kind: 'vps' }).returning().get();
     const audit = auditWithAddresses(found('192.0.2.10'));
-    applyDetection(database, { machineId: other.id, audit, seenAt: start });
+    const both = auditWithAddresses(found('192.0.2.10'), found('192.0.2.11'));
+    applyDetection(database, { machineId: other.id, audit: both, seenAt: start });
     apply(audit, daysLater(1));
     expect(addresses()).toEqual([]);
     expect(apply(audit, daysLater(3)).problems).toEqual([]);
     expect(addressOf('192.0.2.10')).toMatchObject({ status: 'active', isPrimary: true });
     const events = database.select().from(event).where(eq(event.machineId, other.id)).all();
-    expect(events).toMatchObject([{ message: '192.0.2.10 is on a machine without a name now' }]);
+    expect(events).toMatchObject([
+      {
+        message: '192.0.2.10 is on a machine without a name now\nPrimary Public IPv4 address: 192.0.2.10 → 192.0.2.11',
+      },
+    ]);
   });
 
   it('is not confused by a clock that is ahead', () => {

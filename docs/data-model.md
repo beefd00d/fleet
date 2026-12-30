@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.8.1 |
+| Version | 0.8.2 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:20 CST |
+| Last modified | 2026-12-30 01:37 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -217,7 +217,7 @@ The database does not check these.
   address with a value there can become `missing`.
 - **Primary:** Fleet only chooses when a family and scope has no active primary. It takes the address used for outgoing traffic,
   and otherwise not the provider's internal one. When the primary one goes missing, another active one gets the mark and keeps
-  it when the first comes back, because nothing records who chose it.
+  it when the first comes back, because nothing records who chose it. An address that the owner adds gets it too.
 - A public address that another machine has is not added. The log of the caller says so. The other machine loses it when it
   is looked at itself, or when it was not seen with it for more than 2 days. One that the owner typed there and that was never
   seen has to be removed by hand.

@@ -28,12 +28,19 @@ const isStopping = () => stopping.signal.aborted;
 /** Returns early when the worker is asked to stop. */
 const pause = () => wait(pollMilliseconds, undefined, { signal: stopping.signal }).catch(() => undefined);
 
+let lastRefreshProblem: string | undefined;
+
 /** True when it is done. Without an answer of fleet-audit it is tried again. */
 function refreshAtStart(database: Database, { FLEET_AUDIT_DIRECTORY }: WorkerSettings) {
   try {
     return refreshCentralMachine(database, FLEET_AUDIT_DIRECTORY);
   } catch (error) {
-    writeLog('warning', 'The details of this machine could not be refreshed yet', { error: describeError(error) });
+    const problem = describeError(error);
+    // Once, because a fleet-audit that is broken would fill the log.
+    if (problem !== lastRefreshProblem) {
+      writeLog('warning', 'The details of this machine could not be refreshed yet', { error: problem });
+    }
+    lastRefreshProblem = problem;
     return false;
   }
 }

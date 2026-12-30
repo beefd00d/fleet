@@ -119,6 +119,7 @@ describe('the first-run setup', () => {
     expect(() => refresh()).not.toThrow();
     expect(() => refresh(createTemporaryDirectory())).toThrow();
     expect(() => refresh(writeAudit(Date.now() - 4 * hour))).toThrow('too old');
+    expect(() => refresh(writeAudit(Date.now() + hour))).toThrow('in the future');
     expect(database.select().from(machine).get()).toMatchObject({ specsSource: 'none' });
     refresh(writeAudit(Date.now()));
     expect(database.select().from(machine).get()).toMatchObject({ os: 'Example Linux 1' });

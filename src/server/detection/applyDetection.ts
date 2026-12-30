@@ -181,7 +181,8 @@ function saveAddresses(
   { found, isComplete, isProviderDataUnread }: NonNullable<Detection['addresses']>,
   seenAt: Date,
 ) {
-  const listRows = () => transaction.select().from(machineAddress).where(eq(machineAddress.machineId, machineId)).all();
+  const listRows = (id = machineId) =>
+    transaction.select().from(machineAddress).where(eq(machineAddress.machineId, id)).all();
   const change = (id: string, values: Partial<Address>) =>
     transaction.update(machineAddress).set(values).where(eq(machineAddress.id, id)).run();
 
@@ -197,10 +198,14 @@ function saveAddresses(
     const owner = scope === 'public' ? findPublicOwner(transaction, address.address) : undefined;
     if (owner && owner.machineId !== machineId && hasLost(owner, seenAt)) {
       change(owner.addressId, { status: 'missing' });
+      const lines = [
+        `${address.address} is on ${name ?? 'a machine without a name'} now`,
+        ...choosePrimaryAddresses(listRows(owner.machineId), [], change),
+      ];
       recordEvent(transaction, {
         machineId: owner.machineId,
         type: 'machine_detected',
-        message: `${address.address} is on ${name ?? 'a machine without a name'} now`,
+        message: lines.join('\n'),
         actor: detectionActor,
       });
     } else if (owner && owner.machineId !== machineId) {

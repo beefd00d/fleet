@@ -416,7 +416,8 @@ def parse_disks(output, mounts):
         for part in parts:
             if part["type"].startswith("raid"):
                 arrays.add(f"{part['name']} ({part['type']})")
-            elif part["fstype"] == "zfs_member" and part["label"]:
+            # An array can hold a member of a pool, so one part can count twice.
+            if part["fstype"] == "zfs_member" and part["label"]:
                 arrays.add(f"{part['label']} (zfs)")
                 names.add(f"pool {part['label']}")
             elif part["fstype"] == "btrfs" and len(btrfs_members.get(part.get("uuid"), [])) > 1:

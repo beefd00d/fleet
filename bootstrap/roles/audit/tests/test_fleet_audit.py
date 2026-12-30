@@ -226,6 +226,7 @@ class Storage(unittest.TestCase):
             *[part(name, "disk", filesystem="btrfs", identifier="x") for name in ("sdc", "sdd")],
             part("sde", "disk", filesystem="btrfs", identifier="y"),
             part("sdf", "disk", [part("pve-vm--100--disk--0", "lvm", filesystem="zfs_member", label="guest")]),
+            part("sdg", "disk", [part("md1", "raid1", filesystem="zfs_member", label="tank")]),
             part("sr0", "rom"),
             part("loop0", "loop"),
         ]}), audit.parse_mounts(
@@ -237,6 +238,7 @@ class Storage(unittest.TestCase):
             [
                 ("nvme0n1", ["tank (zfs)"], ["/srv"]), ("sdb", ["md0 (raid1)"], ["/"]),
                 ("sdc", ["x (btrfs)"], ["/home"]), ("sdd", ["x (btrfs)"], ["/home"]), ("sde", [], []), ("sdf", [], []),
+                ("sdg", ["md1 (raid1)", "tank (zfs)"], ["/srv"]),
             ],
         )
 
