@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.0 |
+| Version | 0.7.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 18:52 CST |
+| Last modified | 2026-12-29 18:59 CST |
 
 ## Standing rules for everyone working on this
 
@@ -66,6 +66,7 @@ Open points:
 | Naming, identifiers, reserved labels, locations with IP lookup, seed data | Waiting for a free agent slot (at most 3 run at once) |
 | First-run setup, dashboard, detail page, role picker, add a machine | In progress, on `p1-screens`, against a stand-in for the naming functions |
 | Releases, images, the update button, backups, `fleet_app` role | In progress, on `p1-releases` |
+- **Live machine (owner's request, 2026-12-29):** one test droplet always runs the latest merged state of the app, so the owner can look at it from a phone over the tailnet. It becomes possible when the releases work merges, which brings a one-command deploy of the current commit. After that, the lead deploys to it after every merge into the phase branch.
 
 ## Next
 
