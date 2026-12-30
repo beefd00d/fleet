@@ -25,7 +25,6 @@ test('the keys of Porkbun are entered in the setup, tested, replaced and removed
   });
   await openPage(page, `${address}/settings/setup`);
   const card = page.getByTestId('porkbun');
-  await expect(card.getByTestId('porkbun-state')).toHaveText('Not set');
   await card.getByLabel('API key', { exact: true }).fill('something else');
   await card.getByRole('button', { name: 'Test and save' }).click();
   await expect(card.getByText('Starts with pk1_')).toBeVisible();
@@ -33,16 +32,14 @@ test('the keys of Porkbun are entered in the setup, tested, replaced and removed
   await card.getByLabel('Secret key').fill('sk1_wrong');
   await card.getByRole('button', { name: 'Test and save' }).click();
   await expect(page.getByText('Porkbun does not accept this API key and secret')).toBeVisible();
-  await expect(card.getByTestId('porkbun-state')).toHaveText('Not set');
+  await expect(card.getByText('Done')).toHaveCount(0);
   await card.getByLabel('Secret key').fill(exampleKeys.secretKey);
   await card.getByRole('button', { name: 'Test and save' }).click();
-  await expect(card.getByTestId('porkbun-state')).toHaveText('Set');
-  await expect(card.getByText('Fleet can create names in example.dev')).toBeVisible();
   await expect(card.getByText('Done')).toBeVisible();
 
   await openPage(page, `${address}/settings/integrations`);
   const saved = page.getByTestId('porkbun');
-  await expect(page.getByTestId('porkbun-state')).toHaveText('Set');
+  await expect(page.getByTestId('porkbun-state')).toHaveText('Working');
   await expect(page.getByText('192.0.2.10')).toBeVisible();
   // Neither in the fields nor anywhere else in the page.
   await expect(page.getByLabel('Secret key')).toHaveValue('');
@@ -71,21 +68,20 @@ test('the client of Tailscale is entered in the setup, tested and removed', asyn
   await card.getByLabel('Client secret').fill('tskey-client-wrong');
   await card.getByRole('button', { name: 'Test and save' }).click();
   await expect(page.getByText('Tailscale does not accept this client ID and secret')).toBeVisible();
-  await expect(card.getByTestId('tailscale-state')).toHaveText('Not set');
+  await expect(card.getByRole('button', { name: 'Test the saved client' })).toHaveCount(0);
   tailscale.hasServerTag = false;
   tailscale.hasDevicesScope = false;
   await card.getByLabel('Client secret').fill(exampleClient.clientSecret);
   await card.getByRole('button', { name: 'Test and save' }).click();
-  await expect(card.getByTestId('tailscale-state')).toHaveText('Set');
   await expect(card.getByText('The client may not use tag:server')).toBeVisible();
   await expect(card.getByText('The client may not read devices')).toBeVisible();
   await expect(card.getByText('To do')).toBeVisible();
   tailscale.hasServerTag = true;
   await card.getByRole('button', { name: 'Test the saved client' }).click();
-  await expect(card.getByText('Fleet can add new machines to your tailnet')).toBeVisible();
   await expect(card.getByText('Done')).toBeVisible();
 
   await openPage(page, `${address}/settings/integrations`);
+  await expect(page.getByTestId('tailscale-state')).toHaveText('Working');
   await expect(page.getByText(exampleClient.clientId)).toBeVisible();
   await expect(page.getByLabel('Client secret')).toHaveValue('');
   expect(await page.content()).not.toContain(exampleClient.clientSecret);

@@ -1,11 +1,12 @@
 import { ModalForm, ProFormText } from '@ant-design/pro-components';
 import { useQueryClient } from '@tanstack/react-query';
-import { App, Button, Empty, Popconfirm, Tag, Typography } from 'antd';
+import { App, Button, Empty, Popconfirm, Tag } from 'antd';
 import type { ReactElement } from 'react';
 import { addMachineAddress, chooseMainAddress, removeMachineAddress, saveAddressLabel } from '../../functions/machines';
 import { suggestLocationForAddress } from '../../functions/locations';
 import type { AddressRow, MachinePage } from '../../server/machines/readMachine';
 import { addressFamilyLabels, addressScopeLabels, addressSchema, addressScopes } from '../../shared';
+import { CopyableAddress } from '../common/CopyableAddress';
 import { useChange } from '../common/useChange';
 
 /** All addresses of a machine, by how they are reached. Lists instead of a table, so that they also fit on a phone. */
@@ -42,9 +43,7 @@ function AddressItem({ address }: { address: AddressRow }) {
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3">
       <div>
-        <Typography.Text copyable className="font-mono break-all">
-          {address.address}
-        </Typography.Text>
+        <CopyableAddress address={address.address} />
         <div className="mt-1 flex flex-wrap gap-1">
           <Tag>{addressFamilyLabels[address.family]}</Tag>
           {address.isPrimary && <Tag color="blue">Primary</Tag>}

@@ -180,7 +180,9 @@ test('shows what was detected, and where it comes from', async ({ page }) => {
   await openPage(page, '/');
   await openMachine(page, 'atlas');
   await expect(page.getByText('Detected on the machine')).toBeVisible();
-  await expect(page.getByText('vda 80 GB Virtual disk')).toBeVisible();
+  await expect(page.getByRole('link', { name: '1 disk' })).toBeVisible();
+  await expect(page.getByText('Public IPv4').locator('..')).toContainText('192.0.2.10');
+  await expect(page.getByText('Public IPv6').locator('..')).toContainText('2001:db8::10');
   await expectNoSidewaysScrolling(page);
   await takeScreenshot(page, 'machine-detected');
   await page.getByRole('tab', { name: 'Addresses' }).click();

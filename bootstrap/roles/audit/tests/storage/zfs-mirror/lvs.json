@@ -1,0 +1,26 @@
+{
+  "report": [
+    {
+      "lv": [
+        {
+          "vg_name": "backup",
+          "lv_name": "files",
+          "lv_size": "214748364800",
+          "lv_layout": "linear"
+        },
+        {
+          "vg_name": "backup",
+          "lv_name": "old-files",
+          "lv_size": "53687091200",
+          "lv_layout": "linear"
+        },
+        {
+          "vg_name": "backup",
+          "lv_name": "vm-101-disk-0",
+          "lv_size": "107374182400",
+          "lv_layout": "linear"
+        }
+      ]
+    }
+  ]
+}

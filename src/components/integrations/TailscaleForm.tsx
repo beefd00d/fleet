@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
-import { Alert, Button, Form, Input, Popconfirm, Space, Tag, Typography } from 'antd';
+import { Alert, Button, Form, Input, Popconfirm, Space } from 'antd';
 import { useState } from 'react';
 import {
   removeClientOfTailscale,
@@ -9,7 +9,8 @@ import {
 } from '../../functions/integrations';
 import { tailscaleClientSchema, type TailscaleClient } from '../../shared';
 import { useChange } from '../common/useChange';
-import { fieldRule, stateTags } from './savedKeys';
+import { IntegrationCard } from './IntegrationCard';
+import { describeStatus, fieldRule } from './savedKeys';
 
 const clientsPage = 'https://login.tailscale.com/admin/settings/oauth';
 
@@ -52,14 +53,11 @@ export function TailscaleForm() {
           </li>
         </ul>
       </div>
-      <div>
-        Client:{' '}
-        <Tag color={stateTags[state].color} className="me-2" data-testid="tailscale-state">
-          {stateTags[state].text}
-        </Tag>
-        {clientId && <code className="me-2 break-all">{clientId}</code>}
-        {check && <Typography.Text type="secondary">Tested {check.checkedAt}</Typography.Text>}
-      </div>
+      {clientId && (
+        <div>
+          Client ID: <code className="break-all">{clientId}</code>
+        </div>
+      )}
       {source === 'installer' && (
         <Alert
           type="info"
@@ -73,9 +71,6 @@ export function TailscaleForm() {
       {check?.problems.map((problem) => (
         <Alert key={problem} type="warning" showIcon title={problem} />
       ))}
-      {check?.problems.length === 0 && (
-        <Alert type="success" showIcon title="Fleet can add new machines to your tailnet" />
-      )}
       {check?.notes.map((note) => (
         <Alert key={note} type="info" showIcon title={note} />
       ))}
@@ -118,5 +113,22 @@ export function TailscaleForm() {
         </Space>
       </Form>
     </div>
+  );
+}
+
+/** The same form on the page of the integrations, with its state in the title bar. */
+export function TailscaleCard() {
+  const {
+    data: { state, check },
+  } = useSuspenseQuery(tailscaleQuery());
+  return (
+    <IntegrationCard
+      title="Tailscale"
+      name="tailscale"
+      status={describeStatus(state, check)}
+      testedAt={check?.checkedAt}
+    >
+      <TailscaleForm />
+    </IntegrationCard>
   );
 }

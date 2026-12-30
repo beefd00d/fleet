@@ -5,7 +5,12 @@ import {
   type AddressEvidence,
   type AddressFamily,
   type AddressScope,
+  diskGroupKinds,
+  memberRoles,
   type Disk,
+  type DiskSection,
+  type FilesystemSection,
+  type StorageVolume,
   type VirtualizationKind,
 } from '../../shared';
 import type { machine } from '../database/schema';
@@ -38,6 +43,22 @@ const isReadScope = (scope: string): scope is DetectedScope => (readScopes as re
 
 const text = z.string().max(longestText);
 const count = z.number().int().nonnegative();
+// A label can be longer than other names, and must not cost the whole answer.
+const cutText = z.string().transform((value) => value.slice(0, longestText));
+// Missing in the answer of an older fleet-audit.
+const laterText = cutText.nullable().default(null);
+const laterCount = count.nullable().default(null);
+
+const volumeSchema = z.object({
+  name: text,
+  type_name: cutText.nullable(),
+  size_bytes: count,
+  filesystem_type: text.nullable(),
+  label: cutText.nullable(),
+  encrypted: z.boolean(),
+  group: z.string().nullable(),
+  mount_points: z.array(z.string()),
+});
 
 /** The whole answer. `docs/bootstrap.md` describes it. Each check is examined by itself, so that one cannot cost the others. */
 const auditSchema = z.object({
@@ -69,11 +90,48 @@ const checks = {
       name: text,
       size_bytes: count,
       rotational: z.boolean(),
+      transport: laterText,
+      model: laterText,
+      serial: laterText,
       mount_points: z.array(z.string()),
       arrays: z.array(text),
+      volumes: z.array(volumeSchema).optional(),
     }),
   ),
-  'hardware.filesystems': z.array(z.object({ size_bytes: count })),
+  'hardware.disk_groups': z.array(
+    z.object({
+      id: z.string(),
+      kind: z.enum(diskGroupKinds),
+      name: cutText,
+      level: text.nullable(),
+      expected_members: count,
+      working_members: count,
+      is_running: z.boolean().nullable(),
+      members: z.array(
+        z.object({
+          name: text,
+          disk: text.nullable(),
+          role: z.enum(memberRoles),
+          is_working: z.boolean(),
+        }),
+      ),
+      size_bytes: count.nullable(),
+      used_bytes: count.nullable(),
+      free_bytes: count.nullable(),
+      mount_points: z.array(z.string()),
+      volumes: z.array(volumeSchema),
+    }),
+  ),
+  'hardware.filesystems': z.array(
+    z.object({
+      type: laterText,
+      mount_points: z.array(z.string()).default([]),
+      read_only: z.boolean().nullable().default(null),
+      size_bytes: count,
+      used_bytes: laterCount,
+      free_bytes: laterCount,
+    }),
+  ),
   'network.addresses': z.array(
     z.object({
       address: z.union([z.ipv4(), z.ipv6()]),
@@ -134,6 +192,9 @@ export interface Detection {
   /** Null when a part of it could not be read, because that would look like a change. */
   system: SystemFacts | null;
   hardware: HardwareFacts | null;
+  /** Everything about the disks. `specs.disks` is the short form, and all that an older fleet-audit gives. */
+  disks: DiskSection | null;
+  filesystems: FilesystemSection | null;
   /** Null when they could not be read. With `isComplete` false, an address that is not here may still exist. */
   addresses: { found: DetectedAddress[]; isComplete: boolean; isProviderDataUnread: boolean } | null;
   /** The full name on the tailnet. Null when it is not known. */
@@ -179,6 +240,7 @@ export function describeAudit(audit: unknown): Detection | null {
   const processor = read('hardware.processor')?.value;
   const memory = read('hardware.memory')?.value;
   const disks = read('hardware.disks')?.value;
+  const groups = read('hardware.disk_groups')?.value;
   const filesystems = read('hardware.filesystems');
   const addresses = read('network.addresses');
   const providerData = read('network.cloud_init')?.value;
@@ -199,15 +261,14 @@ export function describeAudit(audit: unknown): Detection | null {
     // Without it the type of every disk would seem to change.
     ...(disks &&
       virtualizationKind && {
-        disks: disks
-          .filter(({ size_bytes: size }) => size >= smallestDiskBytes)
-          .map((disk) => ({
-            device: disk.name,
-            sizeGb: Math.round(disk.size_bytes / bytesPerGigabyte),
-            type: findDiskType(disk, virtualizationKind),
-            mounts: disk.mount_points,
-            raidMembership: disk.arrays.join(', ') || null,
-          })),
+        disks: disks.filter(isRealDisk).map((disk) => ({
+          device: disk.name,
+          sizeGb: Math.round(disk.size_bytes / bytesPerGigabyte),
+          type: findDiskType(disk, virtualizationKind),
+          mounts: disk.mount_points,
+          raidMembership: disk.arrays.join(', ') || null,
+          serial: disk.serial,
+        })),
       }),
     // A sum without one of them would look like a lost disk.
     ...(filesystems?.isComplete && {
@@ -240,6 +301,45 @@ export function describeAudit(audit: unknown): Detection | null {
             swapMb: toMegabytes(memory.swap_kilobytes),
           }
         : null,
+    disks:
+      disks && virtualizationKind && groups && disks.every(({ volumes }) => volumes)
+        ? {
+            disks: disks.filter(isRealDisk).map((disk) => ({
+              device: disk.name,
+              sizeBytes: disk.size_bytes,
+              type: findDiskType(disk, virtualizationKind),
+              transport: disk.transport,
+              model: disk.model,
+              serial: disk.serial,
+              mounts: disk.mount_points,
+              volumes: (disk.volumes ?? []).map(describeVolume),
+            })),
+            groups: groups.map((group) => ({
+              id: group.id,
+              kind: group.kind,
+              name: group.name,
+              level: group.level,
+              expectedMembers: group.expected_members,
+              workingMembers: group.working_members,
+              isRunning: group.is_running,
+              members: group.members.map(({ is_working: isWorking, ...member }) => ({ ...member, isWorking })),
+              mounts: group.mount_points,
+              volumes: group.volumes.map(describeVolume),
+              space: group.size_bytes === null ? null : describeSpace({ ...group, size_bytes: group.size_bytes }),
+            })),
+          }
+        : null,
+    // One that is missing would look unmounted.
+    filesystems: filesystems?.isComplete
+      ? {
+          filesystems: filesystems.value.map((filesystem) => ({
+            type: filesystem.type ?? 'unknown',
+            mounts: filesystem.mount_points,
+            isReadOnly: filesystem.read_only,
+            space: describeSpace(filesystem),
+          })),
+        }
+      : null,
     addresses: addresses
       ? {
           found: describeAddresses(addresses.value, {
@@ -258,6 +358,25 @@ export function describeAudit(audit: unknown): Detection | null {
 }
 
 const toMegabytes = (kilobytes: number) => Math.round(kilobytes / kilobytesPerMegabyte);
+const isRealDisk = ({ size_bytes: size }: { size_bytes: number }) => size >= smallestDiskBytes;
+
+const describeSpace = (space: { size_bytes: number; used_bytes: number | null; free_bytes: number | null }) => ({
+  sizeBytes: space.size_bytes,
+  usedBytes: space.used_bytes,
+  freeBytes: space.free_bytes,
+});
+
+const describeVolume = (volume: z.infer<typeof volumeSchema>): StorageVolume => ({
+  name: volume.name,
+  sizeBytes: volume.size_bytes,
+  typeName: volume.type_name,
+  filesystemType: volume.filesystem_type,
+  label: volume.label,
+  isEncrypted: volume.encrypted,
+  group: volume.group,
+  mounts: volume.mount_points,
+});
+
 const roundTo = (value: number, digits: number) => Number(value.toFixed(digits));
 
 function findDiskType(

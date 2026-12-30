@@ -1,0 +1,4 @@
+20 1 8:23 / / rw,relatime shared:20 - ext4 /dev/sda3 rw
+21 1 8:21 / /boot/efi rw,relatime shared:21 - vfat /dev/sda1 rw
+22 1 0:40 / /srv/data rw,relatime shared:22 - btrfs /dev/sdb rw
+23 1 0:40 / /srv/photos rw,relatime shared:23 - btrfs /dev/sdb rw

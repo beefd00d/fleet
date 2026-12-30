@@ -5,7 +5,7 @@
 # --- Identity
 fleet_name: ""                    # Permanent word name and hostname, such as atlas. Required
 fleet_base_domain: ""             # Such as example.dev. Empty leaves the FQDN out of /etc/hosts
-fleet_timezone: "America/Chicago"
+fleet_timezone: "America/Chicago"  # How Fleet shows times and runs schedules. The clock of every machine is UTC
 fleet_roles: []                   # Role codes of this machine, such as [app]. Only app and prx open 80 and 443
 fleet_location: ""                # Location code, such as nyc. Saved for Fleet. No role reads it
 fleet_hosting: "provider"         # provider or home

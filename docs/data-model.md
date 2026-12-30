@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.12.0 |
+| Version | 0.13.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:46 CST |
+| Last modified | 2026-12-30 03:12 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -78,7 +78,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | Table | Holds | Relations |
 |---|---|---|
 | `expected_state`, `check_result` | What should be, and the latest that is, per check. No code uses them yet, so no expected port is recorded anywhere | `machine` |
-| `system_details` | Versions of each section of what a machine reports. Only `system` and `hardware` are filled | `machine` |
+| `system_details` | Versions of each section of what a machine reports. Only `system`, `hardware`, `disks` and `filesystems` are filled | `machine` |
 | `firewall_state`, `update_state` | Latest state, one row per machine | `machine` |
 | `benchmark_run` | Every run, with the machine as it was then | `machine`, null once deleted |
 | `disk_health` | One row per disk and day | `machine` |
@@ -222,9 +222,30 @@ The database does not check these.
   `fleet-audit` without the section `hardware` still gives addresses: the button in Fleet does not update it.
 - **A change becomes one event** (`machine_detected`, by `fleet`), not the first detection. RAM and disk space keep their old value
   while they differ by 2% or less, because a new kernel keeps a few megabytes more or less. Addresses and the tailnet name are in it too.
-- The kernel, cores, sockets and swap are only in `system_details`, which gets a new row when one of its values changed. No code
+- The kernel, cores, sockets, swap and everything under "Disks" are only in `system_details`, which gets a new row when one of its values changed. No code
   removes old rows yet.
 - `machine.updated_at` stays as it was. It decides whether a form that the owner has open can be saved.
+
+### Disks
+
+`machine.disks` is the short form: one entry for each disk, for the events and for a machine with an older `fleet-audit`. The Disks tab
+reads two sections of `system_details`, with their shapes in `src/shared/documents.ts`:
+
+| Section | Holds |
+|---|---|
+| `disks` | Each disk with model, serial number and partitions, and the groups made of them: RAID, ZFS, LVM, and Btrfs over several disks |
+| `filesystems` | Each mounted filesystem with its size, used and free space. A partition finds its own by the place where it is mounted |
+
+- **What is under the key `space` makes no new version.** It changes all the time, so the row with the same rest gets the new numbers.
+- **Events have one line for each disk** that is new, gone, has another size, or joined or left an array. Disks are compared by serial
+  number first, because names such as `sda` can change places at a restart. A disk that only got another name is no change. The first
+  time that disks are known there is no event.
+- **A serial number is never in an event or a log.** It is in `machine.disks`, in the section `disks`, and on the page.
+- `disks` is saved only when `fleet-audit` reports partitions and groups, and `filesystems` only when every one could be measured. When
+  the section is about other disks than `machine.disks`, the page shows the short form.
+- The places where a filesystem is mounted are part of a version. A machine that mounts and removes ZFS datasets all the time, as Docker can,
+  gets a row for each such change that is seen.
+- When a program such as `zpool` cannot be asked for once, the group loses its level until the next time, and that makes a version more.
 
 ### Addresses
 

@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.15.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:46 CST |
+| Last modified | 2026-12-30 03:12 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 

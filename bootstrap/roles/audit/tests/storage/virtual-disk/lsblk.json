@@ -1,0 +1,81 @@
+{
+  "blockdevices": [
+    {
+      "name": "sda",
+      "path": "/dev/sda",
+      "maj:min": "8:35",
+      "type": "disk",
+      "size": 85899345920,
+      "rota": false,
+      "tran": null,
+      "fstype": null,
+      "label": null,
+      "uuid": null,
+      "model": "QEMU HARDDISK",
+      "serial": "drive-scsi0",
+      "parttypename": null,
+      "children": [
+        {
+          "name": "sda1",
+          "path": "/dev/sda1",
+          "maj:min": "8:31",
+          "type": "part",
+          "size": 83751862272,
+          "rota": false,
+          "tran": null,
+          "fstype": "ext4",
+          "label": "cloudimg-rootfs",
+          "uuid": null,
+          "model": null,
+          "serial": null,
+          "parttypename": "Linux filesystem"
+        },
+        {
+          "name": "sda14",
+          "path": "/dev/sda14",
+          "maj:min": "8:32",
+          "type": "part",
+          "size": 4194304,
+          "rota": false,
+          "tran": null,
+          "fstype": null,
+          "label": null,
+          "uuid": null,
+          "model": null,
+          "serial": null,
+          "parttypename": "BIOS boot"
+        },
+        {
+          "name": "sda15",
+          "path": "/dev/sda15",
+          "maj:min": "8:33",
+          "type": "part",
+          "size": 111149056,
+          "rota": false,
+          "tran": null,
+          "fstype": "vfat",
+          "label": "UEFI",
+          "uuid": null,
+          "model": null,
+          "serial": null,
+          "parttypename": "EFI System"
+        },
+        {
+          "name": "sda16",
+          "path": "/dev/sda16",
+          "maj:min": "8:34",
+          "type": "part",
+          "size": 957349888,
+          "rota": false,
+          "tran": null,
+          "fstype": "ext4",
+          "label": "BOOT",
+          "uuid": null,
+          "model": null,
+          "serial": null,
+          "parttypename": "Linux extended boot"
+        }
+      ]
+    }
+  ]
+}

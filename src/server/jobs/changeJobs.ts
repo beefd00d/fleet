@@ -76,7 +76,8 @@ const hasRunningStep = (database: Reader, condition: ReturnType<typeof eq>) =>
       .get(),
   );
 
-// The central machine drops this traffic from every container: see "Tailscale SSH" in docs/security.md.
+// The central machine drops this traffic from every container: "Containers must not use the machine's Tailscale SSH rights"
+// in docs/security.md.
 const blockedPortProblem =
   `Fleet cannot use port ${defaultSshPort} over Tailscale. Let the SSH server of the machine listen on port ` +
   `${fleetSshPort} too, and enter that one`;
