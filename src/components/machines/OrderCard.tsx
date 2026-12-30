@@ -9,7 +9,7 @@ import { useChange } from '../common/useChange';
 import { RoleHintList } from '../roles/RoleHints';
 import { AddressForm } from './AddressList';
 
-const recommendedSystem = 'Debian 13 or Ubuntu 26.04 LTS';
+const possibleSystems = 'Debian 13, Ubuntu 24.04 LTS or Ubuntu 26.04 LTS';
 
 /** What to look for and what to type on the provider's order form. Always the name, never the identifier. */
 export function OrderCard({ machine }: { machine: MachinePage }) {
@@ -59,7 +59,7 @@ export function OrderCard({ machine }: { machine: MachinePage }) {
               'Use your own. Fleet has no key yet'
             ),
           },
-          { key: 'system', label: 'System', children: recommendedSystem },
+          { key: 'system', label: 'System', children: possibleSystems },
         ]}
       />
       <Space wrap>

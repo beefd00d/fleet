@@ -227,14 +227,29 @@ def read_state():
     return read_json(STATE_FILE, {"current": None, "previous": None, "switching": None})
 
 
+def read_setup_version():
+    """The version of the last setup of this machine, or None. A damaged file must not stop a change of Fleet."""
+    try:
+        version = read_json(SETTINGS_FILE, {}).get("setupVersion")
+        return version if parse_version(version) else None
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
 def write_state(state):
     write_json(STATE_FILE, state)
+    write_installed(state)
+
+
+def write_installed(state):
+    """What the page in Fleet knows about this machine. An app from before a field ignores it."""
     current, previous = state["current"], state["previous"]
     installed = {
         "version": current["version"],
         "built": current["built"],
         "installedAt": current["installedAt"],
         "previous": {"version": previous["version"], "until": previous["until"]} if previous else None,
+        "setupVersion": read_setup_version(),
     } if current else None
     write_json(INSTALLED_FILE, installed, 0o644)
 
@@ -261,11 +276,11 @@ def count_image_bytes():
     return sum(int(size) for size in sizes) if sizes and all(size.isdigit() for size in sizes) else FIRST_IMAGES_BYTES
 
 
-def check_room(database_copies, with_images=False):
+def check_room(database_copies, with_images=False, other_bytes=0):
     """Refuses a change before it touches Fleet, when the disk could become full in the middle of it."""
     # The reserve grows as soon as there is space, so what it still misses is not free.
     reserve = os.stat(RESERVE_FILE).st_size if os.path.exists(RESERVE_FILE) else 0
-    needs = {SHARED_FOLDER: SPARE_BYTES + database_copies * count_database_bytes() + max(0, RESERVE_BYTES - reserve)}
+    needs = {SHARED_FOLDER: SPARE_BYTES + other_bytes + database_copies * count_database_bytes() + max(0, RESERVE_BYTES - reserve)}
     if with_images:
         is_same_disk = os.stat(SHARED_FOLDER).st_dev == os.stat(IMAGE_FOLDER).st_dev
         folder = SHARED_FOLDER if is_same_disk else IMAGE_FOLDER
@@ -1212,6 +1227,9 @@ def apply_settings(state):
         use_release(release)
     has_changed = start_containers()
     watch(WATCH_SECONDS, until_healthy=True)
+    # The setup can be a newer one. Fleet runs, so a full disk is no reason to fail here.
+    with contextlib.suppress(OSError):
+        write_installed(state)
     # The wording is what the Ansible role looks for.
     if has_changed:
         log("Started Fleet with its current settings")
@@ -1227,10 +1245,55 @@ def check_backup_name(name):
     if name.startswith("damaged-"):
         raise FleetError(f"{name} is a copy of a damaged database, for a rescue by hand")
     if not os.path.lexists(f"{BACKUP_FOLDER}/{name}"):
-        raise FleetError(f"There is no {name} in {BACKUP_FOLDER}")
+        raise FleetError(f"There is no {name} in {BACKUP_FOLDER}. For a file in another folder, give its path, such as ./{name}")
 
 
-def restore(name):
+def bring_backup(given):
+    """Copies a backup from anywhere on this machine into the folder of backups. Returns its name there.
+
+    Its new name has the time of now, so it needs no name of a certain form, replaces none and is kept for 14 days.
+    """
+    folder, name = os.path.split(given)
+    if not folder or os.path.abspath(folder) == BACKUP_FOLDER:
+        return name
+    if name.startswith("damaged-"):
+        raise FleetError(f"{name} is a copy of a damaged database, for a rescue by hand")
+    if not os.path.isfile(given):
+        raise FleetError(f"There is no file {given}")
+    if not read_state()["current"]:
+        raise FleetError(NOT_INSTALLED)
+    # The copy here, and the one that takes the place of the database.
+    check_room(DATABASE_COPIES_OF_A_CHANGE, other_bytes=2 * os.stat(given).st_size)
+    copied = f"from-elsewhere-{now().strftime('%Y-%m-%dT%H-%M-%S')}.000Z.sqlite"
+    unfinished = f"{copied}.unfinished"
+    # The app can write to the folder and could put a link there, which root would follow. So everything goes through
+    # the opened folder, and the file is a new one.
+    try:
+        backups = os.open(BACKUP_FOLDER, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as error:
+        raise FleetError(f"{BACKUP_FOLDER} is not a folder that can be used. Run install.sh again") from error
+    try:
+        target = os.open(unfinished, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=backups)
+        try:
+            with os.fdopen(target, "wb") as copy, open(given, "rb") as source:
+                shutil.copyfileobj(source, copy)
+                copy.flush()
+                owner = os.fstat(backups)
+                os.fchown(copy.fileno(), owner.st_uid, owner.st_gid)
+                os.fsync(copy.fileno())
+            os.rename(unfinished, copied, src_dir_fd=backups, dst_dir_fd=backups)
+        except OSError:
+            os.unlink(unfinished, dir_fd=backups)
+            raise
+        os.fsync(backups)
+    finally:
+        os.close(backups)
+    log(f"Copied {given} to {BACKUP_FOLDER}/{copied}")
+    return copied
+
+
+def restore(given):
+    name = bring_backup(given)
     check_backup_name(name)
     state = read_state()
     try:
@@ -1343,7 +1406,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("status", help="show what is running, the last backup and problems")
     commands.add_parser("backup", help="make a backup now")
-    commands.add_parser("restore", help="go back to a backup").add_argument("name", help="file name of the backup")
+    commands.add_parser("restore", help="go back to a backup").add_argument("file", help="file name of the backup, or the path of one from elsewhere")
     # Without a help text these are left out of the list. They are for the Ansible role and the systemd service.
     install_command = commands.add_parser("install")
     install_command.add_argument("version")
@@ -1398,7 +1461,7 @@ def run_command(options):
         check_room(database_copies=1)
         log(f"Saved {BACKUP_FOLDER}/{back_up('manual')}")
     elif options.command == "restore":
-        restore(options.name)
+        restore(options.file)
     elif options.command == "install":
         if not parse_version(options.version):
             raise FleetError("Give a version such as 1.2.3")

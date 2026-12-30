@@ -4,6 +4,8 @@ import { Alert, Button, Typography } from 'antd';
 import { useState } from 'react';
 import { backUpNow, backupsQuery, type fetchBackups } from '../../functions/backups';
 import { useChange } from '../common/useChange';
+import { GuideLink } from '../guides/GuideLink';
+import { guideLinks } from '../guides/guideLinks';
 
 const bytesPerMegabyte = 1_000_000;
 
@@ -14,6 +16,7 @@ const reasonLabels: Record<string, string> = {
   'before-go-back': 'Before going back',
   'before-restore': 'Before a restore',
   'before-undo': 'Before a change that was cut off was undone',
+  'from-elsewhere': 'Copied here to restore it',
   damaged: 'Damaged, cannot be restored',
   'before-migration': 'Before a change of the tables',
 };
@@ -62,7 +65,8 @@ export function BackupPage() {
       <Typography.Paragraph type="secondary">
         One is made every night, and each is kept for 14 days. They are on the same disk as Fleet, in{' '}
         <code>/var/lib/fleet/app/data/backups</code>. To go back to one, run{' '}
-        <code>sudo fleet restore &lt;file&gt;</code> on this machine.
+        <code>sudo fleet restore &lt;file&gt;</code> on this machine.{' '}
+        <GuideLink to={guideLinks.restore}>Backups and restore</GuideLink>
       </Typography.Paragraph>
     </div>
   );

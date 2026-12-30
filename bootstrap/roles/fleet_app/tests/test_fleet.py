@@ -785,6 +785,59 @@ class Downgrades(unittest.TestCase):
         self.assertEqual(fleet.read_state()["previous"]["version"], "0.10.0")
 
 
+class BackupsFromElsewhere(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = pathlib.Path(folder.name)
+        self.backups = self.folder / "backups"
+        self.backups.mkdir()
+        self.given = self.folder / "my copy.sqlite"
+        self.given.write_bytes(b"database")
+        patches = mock.patch.multiple(
+            fleet, BACKUP_FOLDER=str(self.backups), STATE_FILE=f"{folder.name}/state", check_room=mock.DEFAULT, log=mock.DEFAULT,
+        )
+        self.room = patches.start()["check_room"]
+        self.addCleanup(patches.stop)
+        (self.folder / "state").write_text(json.dumps({"current": {"version": "0.1.0"}, "previous": None, "switching": None}))
+
+    def test_copies_it_under_a_name_that_can_be_restored(self):
+        name = fleet.bring_backup(str(self.given))
+        fleet.check_backup_name(name)
+        # The app takes only names with milliseconds: `backupName` in src/server/backups/backups.ts.
+        self.assertRegex(name, r"^[a-z-]+-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z\.sqlite$")
+        self.assertEqual((self.backups / name).read_bytes(), b"database")
+        self.assertEqual((self.backups / name).stat().st_mode & 0o777, 0o600)
+        self.assertEqual([path.name for path in self.backups.iterdir()], [name])
+        self.room.assert_called_once_with(fleet.DATABASE_COPIES_OF_A_CHANGE, other_bytes=2 * len(b"database"))
+
+    def test_a_name_or_a_path_in_the_folder_is_not_copied(self):
+        name = "manual-2026-12-29T10-00-00.000Z.sqlite"
+        self.assertEqual(fleet.bring_backup(name), name)
+        self.assertEqual(fleet.bring_backup(f"{self.backups}/{name}"), name)
+        self.assertEqual(list(self.backups.iterdir()), [])
+
+    def test_refuses_what_is_no_backup(self):
+        for given, reason in ((f"{self.folder}/missing.sqlite", "There is no file"), (str(self.backups), "There is no file"),
+                              (f"{self.folder}/damaged-2026.sqlite", "damaged database")):
+            with self.subTest(given), self.assertRaisesRegex(fleet.FleetError, reason):
+                fleet.bring_backup(given)
+
+    def test_follows_no_link_in_the_place_of_the_folder(self):
+        self.backups.rmdir()
+        elsewhere = self.folder / "elsewhere"
+        elsewhere.mkdir()
+        self.backups.symlink_to(elsewhere)
+        with self.assertRaisesRegex(fleet.FleetError, "not a folder that can be used"):
+            fleet.bring_backup(str(self.given))
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+    def test_leaves_nothing_when_the_disk_becomes_full(self):
+        with mock.patch.object(fleet.shutil, "copyfileobj", side_effect=disk_full()), self.assertRaises(OSError):
+            fleet.bring_backup(str(self.given))
+        self.assertEqual(list(self.backups.iterdir()), [])
+
+
 class Settings(unittest.TestCase):
     """What the Ansible role learns from the output, when Fleet is installed already."""
 
@@ -797,7 +850,8 @@ class Settings(unittest.TestCase):
             fleet.write_file(fleet.ENVIRONMENT_FILE, "A=1\n", 0o600)
             if content is not None:
                 fleet.write_file(fleet.COMPOSE_FILE, content, 0o644)
-            fleet.apply_settings({"current": {"name": "1.0.0"}})
+            with mock.patch.object(fleet, "write_installed"):
+                fleet.apply_settings({"current": {"name": "1.0.0"}})
             self.assertEqual(fleet.read_text(fleet.COMPOSE_FILE), "name: fleet\n")
         return output.getvalue()
 
@@ -983,6 +1037,25 @@ class Containers(unittest.TestCase):
     def write_state(self, is_cut_off):
         switching = {"action": "update", "from": "1.0.0", "to": "1.1.0", "backup": self.backup} if is_cut_off else None
         fleet.write_state({"current": self.current, "previous": None, "switching": switching})
+
+    def test_tells_the_page_the_version_of_the_last_setup(self):
+        self.use(BOTH_RUN)
+        settings = pathlib.Path(fleet.STATE_FILE).with_name("settings")
+        with mock.patch.object(fleet, "SETTINGS_FILE", str(settings)):
+            for content, version in (
+                (None, None), ("", None), ("[]", None), ('{"setupVersion": "../x"}', None), ('{"setupVersion": "1.0.0"}', "1.0.0"),
+            ):
+                with self.subTest(content):
+                    if content is not None:
+                        settings.write_text(content)
+                    self.write_state(is_cut_off=False)
+                    self.assertEqual(fleet.read_json(fleet.INSTALLED_FILE)["setupVersion"], version)
+            # The setup alone became newer, so nothing else changes.
+            settings.write_text('{"setupVersion": "1.1.0"}')
+            fleet.apply_settings(fleet.read_state())
+            self.assertEqual(fleet.read_json(fleet.INSTALLED_FILE)["setupVersion"], "1.1.0")
+            with mock.patch.object(fleet, "write_installed", side_effect=disk_full()):
+                fleet.apply_settings(fleet.read_state())
 
     def test_stops_the_new_version_before_the_data_is_put_back(self):
         self.use(BOTH_RUN)

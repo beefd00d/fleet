@@ -34,6 +34,8 @@ export const installedVersionSchema = z.object({
   built: z.boolean(),
   installedAt: z.iso.datetime(),
   previous: z.object({ version: versionSchema, until: z.iso.datetime() }).nullable(),
+  /** The version of the last setup of the machine. An updater from before this field does not say it. */
+  setupVersion: versionSchema.nullish(),
 });
 
 export const releaseSchema = z.object({
@@ -64,6 +66,8 @@ export type UpdateRequest = z.infer<typeof updateRequestSchema>;
 export interface UpdateState {
   currentVersion: string;
   isBuilt: boolean;
+  /** True when the machine was set up with this version or a newer one, so that no command is left to run. */
+  isMachineSetupCurrent: boolean;
   /** False where no updater is installed, such as in development. */
   canUpdate: boolean;
   newerReleases: Release[];
