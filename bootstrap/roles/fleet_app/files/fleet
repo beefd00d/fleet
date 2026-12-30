@@ -805,13 +805,21 @@ def read_if_present(path):
 def apply_settings(state):
     """Uses changed settings of the machine, and starts what is stopped."""
     release = load_release(state["current"]["name"])
-    if read_if_present(COMPOSE_FILE) != release["compose"] or read_if_present(ENVIRONMENT_FILE) != describe_environment(release):
+    are_files_right = (
+        read_if_present(COMPOSE_FILE) == release["compose"] and read_if_present(ENVIRONMENT_FILE) == describe_environment(release)
+    )
+    if not are_files_right:
         check_that_no_job_runs()
         use_release(release)
     has_changed = start_containers()
     watch(WATCH_SECONDS, until_healthy=True)
     # The wording is what the Ansible role looks for.
-    log("Started Fleet with its current settings" if has_changed else "Fleet runs already. Nothing changed")
+    if has_changed:
+        log("Started Fleet with its current settings")
+    elif not are_files_right:
+        log("Repaired Fleet's settings files. Its containers run already")
+    else:
+        log("Fleet runs already. Nothing changed")
 
 
 def check_backup_name(name):

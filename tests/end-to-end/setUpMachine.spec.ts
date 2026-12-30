@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { eq } from 'drizzle-orm';
 import type { Database } from '../../src/server/database/connection';
-import { machine, machineAddress } from '../../src/server/database/schema';
+import { location, machine, machineAddress, role } from '../../src/server/database/schema';
 import { StepFailure } from '../../src/worker/jobContext';
 import { exampleAuthKey, exampleClient, startFakeTailscale } from '../fakeTailscale';
 import type { RunningFleet } from '../startFleet';
@@ -46,9 +46,21 @@ function prepare(database: Database) {
 }
 
 function addCentralMachine(database: Database) {
+  const [primaryRole] = database.select().from(role).where(eq(role.code, 'mgt')).all();
+  const [place] = database.select().from(location).where(eq(location.inUse, true)).all();
+  if (!primaryRole || !place) throw new Error('The first roles and locations are missing');
   const { id: machineId } = database
     .insert(machine)
-    .values({ name: 'atlas', kind: 'vps', isCentral: true, lifecycle: 'active' })
+    .values({
+      name: 'atlas',
+      kind: 'vps',
+      isCentral: true,
+      lifecycle: 'active',
+      primaryRoleId: primaryRole.id,
+      locationId: place.id,
+      sequence: 1,
+      identifier: `mgt01.${place.code}`,
+    })
     .returning()
     .get();
   const kind = { family: 'ipv4', scope: 'public', source: 'detected', isPrimary: true } as const;

@@ -1,4 +1,9 @@
 ---
+- name: Check the ports
+  ansible.builtin.import_role:
+    name: base
+    tasks_from: check-ports
+
 - name: Look for Proxmox
   ansible.builtin.stat:
     path: /etc/pve

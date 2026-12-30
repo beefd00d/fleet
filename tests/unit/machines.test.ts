@@ -9,7 +9,7 @@ import { readDetails } from '../../src/server/machines/readMachine';
 import { previewIdentifier } from '../../src/server/naming/identifiers';
 import { seedDatabase } from '../../src/server/seed/seedDatabase';
 import { saveReservedNames } from '../../src/server/setup/reservedNames';
-import type { NewMachine } from '../../src/shared';
+import { updateMachineSchema, type MachineDetails, type MachineUpdate, type NewMachine } from '../../src/shared';
 import { createDatabase, exampleSeedDirectory } from '../testDatabase';
 
 const actor = 'owner@example.dev';
@@ -207,13 +207,61 @@ describe('the code of a place', () => {
 describe('changes', () => {
   it('are refused when the machine is no longer as the owner saw it', () => {
     const id = add();
-    const details = readDetails(database, id);
-    if (!details) throw new Error('No details');
+    const changes = { purpose: 'Photo library' };
     const stale = { machineId: id, seenUpdatedAt: read(id).updatedAt.getTime() - 1 };
-    const update = { ...stale, details: { ...details, purpose: 'Photo library' } };
-    expect(updateMachine(database, update, actor)).toMatchObject({ ok: false });
-    expect(updateMachine(database, { ...update, ...seen(id) }, actor)).toEqual({ ok: true });
+    expect(updateMachine(database, { ...stale, changes }, actor)).toEqual({
+      ok: false,
+      problem: 'This machine was changed after you opened the page',
+    });
+    expect(read(id).purpose).toBeNull();
+    expect(updateMachine(database, { ...seen(id), changes }, actor)).toEqual({ ok: true });
     expect(read(id).purpose).toBe('Photo library');
+  });
+
+  it('save one field, leave the others alone, and write one line in the events', () => {
+    const id = add();
+    const save = (changes: MachineUpdate['changes']) =>
+      updateMachine(database, updateMachineSchema.parse({ ...seen(id), changes }), actor);
+    expect(save({ tags: ['client'] })).toEqual({ ok: true });
+    expect(save({ priceCents: 2400 })).toEqual({ ok: true });
+    const before = readDetails(database, id);
+    expect(save({ purpose: ' Photo library ' })).toEqual({ ok: true });
+    expect(readDetails(database, id)).toEqual({ ...before, purpose: 'Photo library' });
+    expect(save({ purpose: ' ' })).toEqual({ ok: true });
+    expect(readDetails(database, id)).toEqual(before);
+    // Nothing is different, so nothing is written.
+    expect(save({ purpose: '' })).toEqual({ ok: true });
+    const lines = database.select().from(event).where(eq(event.type, 'machine_changed')).all();
+    expect(lines.map(({ message }) => message)).toEqual([
+      'Tags: empty → client',
+      'Price per term: empty → $24.00',
+      'Purpose: empty → Photo library',
+      'Purpose: Photo library → empty',
+    ]);
+  });
+
+  it('are refused when the field does not fit the others', () => {
+    const id = add();
+    const save = (changes: MachineUpdate['changes']) => updateMachine(database, { ...seen(id), changes }, actor);
+    expect(save({ trafficAllowanceTb: 20 })).toEqual({ ok: true });
+    const problem = 'Unmetered traffic has no allowance';
+    expect(save({ trafficUnmetered: true })).toEqual({ ok: false, problem });
+    expect(save({ trafficUnmetered: true, trafficAllowanceTb: null })).toEqual({ ok: true });
+    expect(save({ trafficAllowanceTb: 20 })).toEqual({ ok: false, problem });
+  });
+
+  it('keep the kind of a machine that has others inside, or is inside another', () => {
+    const id = add({ kind: 'proxmox_node' });
+    const { id: childId } = database
+      .insert(machine)
+      .values({ name: 'harbor', kind: 'vm', parentId: id })
+      .returning()
+      .get();
+    const saveKind = (machineId: string, kind: MachineDetails['kind']) =>
+      updateMachine(database, { ...seen(machineId), changes: { kind } }, actor);
+    expect(saveKind(id, 'dedicated')).toMatchObject({ ok: false });
+    expect(saveKind(childId, 'vps')).toMatchObject({ ok: false });
+    expect(saveKind(id, 'truenas')).toEqual({ ok: true });
   });
 
   it('store providers, tags and additional roles once', () => {
@@ -222,17 +270,15 @@ describe('changes', () => {
       ['harbor', 2, 'example hosting'],
     ] as const) {
       const id = add({ name, identifier: `app0${number}.nyc`, address: `203.0.113.1${number}` });
-      const details = readDetails(database, id);
-      if (!details) throw new Error('No details');
-      const wanted = { ...details, providerName, tags: ['client', 'client'], additionalRoleCodes: ['prx' as const] };
-      expect(updateMachine(database, { ...seen(id), details: wanted }, actor)).toEqual({ ok: true });
+      const changes = { providerName, tags: ['client', 'client'], additionalRoleCodes: ['prx' as const] };
+      expect(updateMachine(database, { ...seen(id), changes }, actor)).toEqual({ ok: true });
       expect(readDetails(database, id)).toMatchObject({
         providerName: 'Example Hosting',
         tags: ['client'],
         additionalRoleCodes: ['prx'],
       });
-      const wrong = { ...wanted, additionalRoleCodes: ['mgt' as const] };
-      expect(updateMachine(database, { ...seen(id), details: wrong }, actor)).toMatchObject({ ok: false });
+      const wrong = { additionalRoleCodes: ['mgt' as const] };
+      expect(updateMachine(database, { ...seen(id), changes: wrong }, actor)).toMatchObject({ ok: false });
     }
   });
 
