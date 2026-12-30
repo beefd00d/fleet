@@ -668,7 +668,7 @@ def find_sshd_options(command, variables):
     return options
 
 
-def find_boot_ports(name, text, read_service, read_sshd_addresses, variables):
+def find_boot_ports(name, text, read_service, read_sshd_addresses, read_variables):
     """Where an SSH server of this unit will listen. Empty when the unit starts none."""
     ports = set()
     if name.endswith(".socket"):
@@ -682,6 +682,8 @@ def find_boot_ports(name, text, read_service, read_sshd_addresses, variables):
         match = re.search(r"(?:^|[\s/'\"])(sshd|dropbear|tinysshd)(?![\w.-])(.*)", command)
         if not match or "-i" in match[2].split():
             continue
+        # Only here, because the settings of other programs can have forms that this does not read.
+        variables = read_variables(text)
         if match[1] == "sshd":
             ports |= find_ports(read_sshd_addresses(find_sshd_options(match[2], variables)))
         else:
@@ -705,7 +707,7 @@ def read_ssh_at_next_start():
     units = []
     for name in sorted({line.split()[0] for line in listed.splitlines() if line.strip()}):
         text = read_service_files([name])
-        ports = find_boot_ports(name, text, read_service_files, read_sshd_addresses, read_unit_variables(text))
+        ports = find_boot_ports(name, text, read_service_files, read_sshd_addresses, read_unit_variables)
         # Ubuntu makes the ports of the socket at the start, so what systemd shows now can be older than the settings.
         if name == "ssh.socket" and os.path.exists("/usr/lib/systemd/system-generators/sshd-socket-generator"):
             ports |= find_ports(read_sshd_addresses([]))
@@ -1084,7 +1086,7 @@ def read_ssh_openings():
 
 def parse_shell_settings(text):
     settings = {}
-    for line in text.splitlines():
+    for line in text.replace("\\\n", "").splitlines():
         words = shlex.split(line, comments=True)
         if len(words) == 1 and "=" in words[0]:
             name, value = words[0].split("=", 1)

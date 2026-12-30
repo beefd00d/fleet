@@ -467,14 +467,64 @@ class Undo(unittest.TestCase):
 
     def test_rules_that_are_not_about_everybody_are_no_refusal(self):
         rules = "\n".join([
-            "-A ufw-before-input -s 192.0.2.7/32 -p tcp --dport 22 -j DROP", "-A ufw-before-input -m conntrack --ctstate INVALID -j DROP",
+            "-A ufw-before-input -s 192.0.2.7/32 -p tcp --dport 5822 -j DROP", "-A ufw-before-input -m conntrack --ctstate INVALID -j DROP",
             "-A ufw-before-input -j ufw-not-local", "-A ufw-not-local -m addrtype --dst-type LOCAL -j RETURN", "-A ufw-not-local -j DROP",
-            "-A ufw-before-input -p udp -m udp --dport 22 -j DROP", "-A ufw-before-input -p tcp -m multiport --dports 100:200,5823 -j DROP",
-            "-A ufw-before-input ! -i lo -p tcp -m tcp ! --dport 1:6000 -j DROP", '-A ufw-before-input -p icmp -m comment --comment "x -j DROP" -j ACCEPT',
+            "-A ufw-before-input -p udp -m udp --dport 5822 -j DROP", "-A ufw-before-input -p tcp -m multiport --dports 100:200,5823 -j DROP",
+            "-A ufw-before-input ! -i lo -p tcp -m tcp ! --dport 1:6000 -j DROP",
+            "-A ufw-before-input -p tcp -m tcp --tcp-flags FIN,SYN,RST,PSH,ACK,URG NONE -j DROP",
+            "-A ufw-before-input -p tcp -m tcp ! --tcp-flags FIN,SYN,RST,ACK SYN -m conntrack --ctstate NEW -j DROP",
+            "-A ufw-before-input -p tcp -m tcp --tcp-flags SYN,RST SYN,RST -j DROP", "-A ufw-before-input -p tcp ! --syn -j DROP",
+            "-A ufw-before-input -f -j DROP", "-A ufw-before-input -p tcp -m tcpmss ! --mss 536:65535 -j DROP",
+            "-A ufw-before-input -m iprange --src-range 192.0.2.4-192.0.2.9 -j DROP", "-A ufw-before-input -i wg0 -p tcp --dport 5822 -j DROP",
+            "-A ufw-before-input -d 192.0.2.77/32 -p tcp --dport 5822 -j DROP", "-A ufw-before-input -m addrtype --src-type BROADCAST -j DROP",
+            "-A ufw-before-input -m set --match-set banned src -j DROP", "-A ufw-before-input -m recent --update --seconds 30 --hitcount 6 --name x --mask 255.255.255.255 --rsource -j DROP",
+            "-A ufw-before-input -m recent --set --name x --mask 255.255.255.255 --rsource", '-A ufw-before-input -p icmp -m comment --comment "x -j DROP" -j ACCEPT',
         ])
         self.expect(
             f"arm\nclose_ssh\n{self.DAMAGED}cat - /etc/ufw/before.rules > /run/new <<'X'\n{rules}\nX\ncp /run/new /etc/ufw/before.rules\nufw-init start\nfire\necho code $?\nshow_ssh after\nshow_armed",
             "code 4", '"armed":false',
+        )
+
+    def test_rules_that_refuse_nearly_everybody_are_in_the_way(self):
+        for rule in (
+            "-A ufw-before-input -p tcp --dport 5822 -m set ! --match-set home src -j DROP",
+            "-A ufw-before-input -p tcp --dport 5822 -m recent ! --rcheck --seconds 30 --name x --rsource -j DROP",
+            "-A ufw-before-input -i eth+ -p tcp --dport 5822 -j DROP", "-A ufw-before-input -d 192.0.2.5/32 -p tcp --dport 5822 -j DROP",
+            "-A ufw-before-input -p tcp -m tcp --tcp-flags FIN,SYN,RST,ACK SYN -j DROP", "-I ufw-before-input -p tcp --dports ssh,5822 -j DROP",
+        ):
+            with self.subTest(rule=rule):
+                self.expect(
+                    f"arm\nclose_ssh\n{self.DAMAGED}cat - /etc/ufw/before.rules > /run/new <<'X'\n{rule}\nX\ncp /run/new /etc/ufw/before.rules\nufw-init start\nfire\necho code $?\nshow_armed",
+                    "remove it: iptables -A ufw-before-input", "code 1", '"armed":true',
+                )
+
+    def test_table_after_the_rules_of_ufw_hides_nothing(self):
+        self.expect(
+            f"arm\nclose_ssh\n{self.DAMAGED}printf '*nat\\n-A POSTROUTING -j MASQUERADE\\nCOMMIT\\n' >> /etc/ufw/before.rules\nufw-init start\nfire\necho code $?\nshow_armed",
+            "code 4", '"armed":false',
+        )
+
+    def test_emptied_chains_are_loaded_again(self):
+        self.expect(
+            f"arm\nclose_ssh\n{self.DAMAGED}ufw allow 22/tcp\nufw allow 5822/tcp\nufw-init start\ntouch /run/fake/flushed\nshow_ssh flushed\nfire\necho code $?\nshow_ssh after\nshow_armed\ncat /run/fake/iptables/*",
+            "flushed: none", "code 4", "after: 5822", '"armed":false', missing=["fleet-undo"],
+        )
+
+    def test_opening_that_could_not_be_removed_is_tried_again(self):
+        self.expect(
+            "arm\nclose_ssh\n$undo confirm lockdown\niptables -I INPUT -p tcp -m multiport --dports 22,5822 -m comment --comment fleet-undo -j ACCEPT\n"
+            "echo x > /run/fleet-rollback.blocked\nsystemctl enable --now fleet-rollback.timer\ntouch /run/fake/locked-iptables\nmv /usr/local/sbin/iptables /run/real\n"
+            "printf '#!/bin/bash\\nexit 1\\n' > /usr/local/sbin/iptables\nchmod 755 /usr/local/sbin/iptables\n$undo due\nsystemctl is-active fleet-rollback.timer\n"
+            "mv /run/real /usr/local/sbin/iptables\nrm /run/fake/locked-iptables\n$undo due\nsystemctl is-active fleet-rollback.timer\ncat /run/fake/iptables/*\necho end",
+            "This is tried again", "active", "inactive", "end", missing=["fleet-undo"],
+        )
+
+    def test_path_that_was_absent_is_absent_again_after_a_cut_off_undo(self):
+        self.expect(
+            "mkdir -p /etc/systemd/system/ssh.service.d\necho bad > /etc/systemd/system/ssh.service.d/bad.conf\narm\n"
+            "mkdir -p /etc/fleet-rollback/replaced\n: > /etc/fleet-rollback/replaced/%etc%systemd%system%ssh.service.d.absent\n"
+            "touch /run/fake/broken-ssh.service\nsystemctl stop ssh.service\nfire\n[ -e /etc/systemd/system/ssh.service.d ] || echo gone\nls /etc/fleet-rollback/replaced | wc -l",
+            "SSH does not work", "gone", "0",
         )
 
     def test_ssh_is_open_while_the_stuck_run_cannot_be_ended(self):
