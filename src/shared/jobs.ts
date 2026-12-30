@@ -1,0 +1,201 @@
+import { z } from 'zod';
+import { idSchema } from './formats';
+import type { SshAccessStatus, SshMethod } from './values';
+
+// The contract between the pages, the server functions and the worker. See "Jobs" in `docs/architecture.md`.
+
+export const jobTypes = ['read_host_key', 'set_up_machine'] as const;
+export const jobTypeSchema = z.enum(jobTypes);
+export type JobType = z.infer<typeof jobTypeSchema>;
+
+export const jobTitles: Readonly<Record<JobType, string>> = {
+  read_host_key: 'Read the fingerprint',
+  set_up_machine: 'Set up the machine',
+};
+
+/** The steps of each job, in the order in which they run. */
+export const jobStepKeys = {
+  read_host_key: ['read_host_key'],
+  set_up_machine: [
+    'preflight',
+    'dns',
+    'base',
+    'users',
+    'tailscale',
+    'verify_tailnet',
+    'firewall',
+    'docker',
+    'pulse',
+    'logs',
+    'dokploy',
+    'facts',
+    'lockdown',
+    'finalize',
+  ],
+} as const satisfies Record<JobType, readonly string[]>;
+export type JobStepKey<Type extends JobType = JobType> = (typeof jobStepKeys)[Type][number];
+
+export const jobStepTitles: Readonly<Record<JobStepKey, string>> = {
+  read_host_key: 'Read the fingerprint',
+  preflight: 'Connect and check the machine',
+  dns: 'Create the names in DNS',
+  base: 'Update the system and install the basics',
+  users: 'Create your user and secure SSH',
+  tailscale: 'Join Tailscale',
+  verify_tailnet: 'Log in over Tailscale',
+  firewall: 'Turn on the firewall',
+  docker: 'Install Docker',
+  pulse: 'Install the Pulse agent',
+  logs: 'Send logs to the log servers',
+  dokploy: 'Prepare the machine for Dokploy',
+  facts: 'Read the facts of the machine',
+  lockdown: 'Close public SSH',
+  finalize: 'Finish',
+};
+
+/**
+ * What a page shows. The database has no `interrupted`: it is a failed job or step that ended because the worker
+ * stopped, and not because something went wrong.
+ */
+export const jobStates = ['queued', 'running', 'succeeded', 'failed', 'interrupted', 'cancelled'] as const;
+export type JobState = (typeof jobStates)[number];
+
+export const jobStepStates = ['pending', 'running', 'succeeded', 'skipped', 'failed', 'interrupted'] as const;
+export type JobStepState = (typeof jobStepStates)[number];
+
+/** How a step ended. The note is a sentence for the owner. A step that fails throws a `StepFailure` instead. */
+export type StepResult = { status: 'succeeded' } | { status: 'skipped'; note: string };
+
+const longestUsername = 32;
+const longestPassword = 1024;
+const longestCursor = 400;
+const largestPort = 65_535;
+export const defaultSshPort = 22;
+
+const oneLine = /^[^\r\n\0]*$/;
+const passwordSchema = z.string().min(1).max(longestPassword).regex(oneLine, 'A password is one line');
+
+/** Where Fleet logs in for the first time. The address must be one of the machine's own. */
+export const connectionSchema = z.strictObject({
+  addressId: idSchema,
+  port: z.number().int().min(1).max(largestPort),
+  username: z
+    .string()
+    .max(longestUsername)
+    .regex(/^[a-z_][a-z0-9_-]*$/, 'Enter the name of a Linux user'),
+});
+export type Connection = z.infer<typeof connectionSchema>;
+
+/** Never saved in the database. Fleet erases the passwords when the job ends. */
+export const loginSchema = z.discriminatedUnion('method', [
+  z.strictObject({
+    method: z.literal('password'),
+    password: passwordSchema,
+    sudoPassword: passwordSchema.nullable(),
+  }),
+  z.strictObject({ method: z.literal('fleet_key'), sudoPassword: passwordSchema.nullable() }),
+]);
+export type Login = z.infer<typeof loginSchema>;
+
+/** As `ssh` shows it, such as `SHA256:` and 43 characters. */
+export const fingerprintSchema = z.string().regex(/^SHA256:[A-Za-z0-9+/]{43}$/);
+
+/** From this many refused logins in `refusedLoginMinutes`, the owner must confirm the next one. */
+export const refusedLoginsBeforeWarning = 2;
+export const refusedLoginMinutes = 30;
+
+export const startHostKeyReadingSchema = z.strictObject({ machineId: idSchema, connection: connectionSchema });
+export type HostKeyReading = z.infer<typeof startHostKeyReadingSchema>;
+
+export const startSetupSchema = z.strictObject({
+  machineId: idSchema,
+  connection: connectionSchema,
+  // The one that the owner saw. The job is refused when the machine has another one.
+  fingerprint: fingerprintSchema,
+  login: loginSchema,
+  // True when the owner chose "Try anyway" after refused logins.
+  tryAnyway: z.boolean(),
+});
+export type SetupStart = z.infer<typeof startSetupSchema>;
+
+export const jobIdSchema = z.strictObject({ jobId: idSchema });
+
+export const runJobAgainSchema = z.strictObject({
+  jobId: idSchema,
+  // Null when `JobPage.needsLogin` is false.
+  login: loginSchema.nullable(),
+  tryAnyway: z.boolean(),
+});
+export type JobRepetition = z.infer<typeof runJobAgainSchema>;
+
+export const readJobLogSchema = z.strictObject({
+  jobId: idSchema,
+  // `JobLog.cursor` of the answer before. Null for everything from the beginning.
+  after: z
+    .string()
+    .max(longestCursor)
+    .regex(/^\d+(\.\d+)*$/)
+    .nullable(),
+});
+
+export interface JobSummary {
+  id: string;
+  type: JobType;
+  title: string;
+  state: JobState;
+  /** Ready to show, in the timezone of the settings. The same for every other moment here. */
+  createdAt: string;
+  finishedAt: string | null;
+}
+
+export interface JobStepView {
+  key: string;
+  title: string;
+  state: JobStepState;
+  /** Why it was skipped or failed. */
+  note: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface JobPage extends JobSummary {
+  machineId: string | null;
+  machineName: string | null;
+  steps: JobStepView[];
+  /** True until the worker has let go of it, also for a moment after it was cancelled. Ask again while it is true. */
+  isActive: boolean;
+  canCancel: boolean;
+  canRunAgain: boolean;
+  /** Whether running it again must send a login, because Fleet cannot log in by itself yet. */
+  needsLogin: boolean;
+  /** Refused logins to this machine in the last `refusedLoginMinutes`. */
+  refusedLogins: number;
+}
+
+export interface JobLogLine {
+  stepKey: string;
+  text: string;
+}
+
+export interface JobLog {
+  lines: JobLogLine[];
+  /** Send it back to get only what is new. Do not read anything from it. */
+  cursor: string;
+}
+
+/** What the form for the first connection starts from. */
+export interface MachineAccess {
+  /** Why this machine cannot be set up, or null. */
+  problem: string | null;
+  refusedLogins: number;
+  /** For the owner to add to the machine or to upload to a provider. Null until the worker has made them. */
+  publicKeys: { ed25519: string; rsa4096: string } | null;
+  ways: {
+    host: string;
+    port: number;
+    username: string;
+    method: SshMethod;
+    fingerprint: string | null;
+    status: SshAccessStatus;
+  }[];
+}

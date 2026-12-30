@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.5 |
+| Version | 0.8.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:53 CST |
+| Last modified | 2026-12-30 01:05 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -171,6 +171,28 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 - **The machine that Fleet runs on** is registered from what the installer passes on: settings that start with
   `FLEET_CENTRAL_`, and `latest.json` of fleet-audit in `FLEET_AUDIT_DIRECTORY`. All are optional. Without them the owner
   types the name and adds addresses later.
+
+## Jobs
+
+The contract is `src/shared/jobs.ts`: types of jobs, their steps, states, and what pages send and get.
+
+Server functions for the pages, in `src/functions/jobs.ts`:
+
+| Function | Method | Input | Answer |
+|---|---|---|---|
+| `fetchMachineAccess` | GET | `machineIdSchema` | `MachineAccess` or null |
+| `startHostKeyReading` | POST | `startHostKeyReadingSchema` | `ChangeResult<{ jobId }>` |
+| `startSetup` | POST | `startSetupSchema` | `ChangeResult<{ jobId }>` |
+| `fetchJob` | GET | `jobIdSchema` | `JobPage` or null |
+| `fetchMachineJobs` | GET | `machineIdSchema` | `JobSummary[]`, newest first |
+| `fetchJobLog` | GET | `readJobLogSchema` | `JobLog`: the lines after a cursor |
+| `cancelJob` | POST | `jobIdSchema` | `ChangeResult` |
+| `runJobAgain` | POST | `runJobAgainSchema` | `ChangeResult<{ jobId }>`. A new job when the old one had succeeded, else the same one |
+
+- **Setting up a machine takes two jobs.** `read_host_key` reads the fingerprint without a login. The owner sees it, and
+  sends it back with `startSetup`.
+- A step ends as `succeeded`, as `skipped` with a note, or throws. Skipped never fails the job. After a failure the later
+  steps stay `pending`, and running it again starts with the first step that has not succeeded.
 
 ## Reading and changing a machine
 
