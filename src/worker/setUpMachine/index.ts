@@ -3,24 +3,15 @@ import { machine } from '../../server/database/schema';
 import { publishMachineNames } from '../../server/dns/machineNames';
 import { recordEvent } from '../../server/events/events';
 import { findStepSkip } from '../../server/jobs/setupPlan';
-import { findAccess, rootUser, saveAccess, setAccessStatus } from '../../server/ssh/access';
-import { fleetSshPort, jobStepKeys, type JobStepKey } from '../../shared';
-import { runPlaybook } from '../ansible';
-import { skipped, StepFailure, succeeded, type JobContext, type Step } from '../jobContext';
+import { jobStepKeys, type JobStepKey } from '../../shared';
+import { skipped, StepFailure, succeeded, type Step } from '../jobContext';
 import type { JobDefinition } from '../jobDefinitions';
-import { saveFinding } from '../saveFinding';
 import { checkMachine } from './checkMachine';
 import { detectMachine } from './detectMachine';
-import { logInFirst, openWayIn, proveAdminLogin } from './login';
+import { logInFirst } from './login';
+import { runRoles } from './runRoles';
+import { secureSsh } from './secureSsh';
 import { joinTailnet, verifyTailnet } from './tailnet';
-import { readVariables } from './variables';
-
-/** Runs roles of `bootstrap/` by their tags, over the best way in that is known. */
-async function runRoles(context: JobContext, ...tags: string[]) {
-  const wayIn = openWayIn(context);
-  await runPlaybook(context, { ...wayIn, tags, variables: readVariables(context) });
-  return wayIn;
-}
 
 const runsRoles =
   (...tags: string[]): Step =>
@@ -57,22 +48,7 @@ const work: Record<SetupStepKey, Step> = {
   },
   dns: publishNames,
   base: runsRoles('base'),
-  users: async (context) => {
-    const wayIn = await runRoles(context, 'user', 'sshd');
-    const { id, machineId, host, username, hostKey } = wayIn.access;
-    const adminUser = context.settings.FLEET_ADMIN_USER ?? '';
-    const adminWay = { machineId, host, port: fleetSshPort, username: adminUser };
-    // The roles have turned off root and passwords, and have tested the other login on the machine itself. Remembered
-    // before the proof from outside, because nothing else is left when that one is cut off.
-    await saveFinding(context, (transaction) => {
-      if (username === rootUser) setAccessStatus(transaction, id, 'refused');
-      if (findAccess(transaction, adminWay)?.status !== 'working') {
-        saveAccess(transaction, adminWay, { method: 'fleet_key', status: 'unreachable', hostKey });
-      }
-    });
-    await proveAdminLogin(context, wayIn, adminWay);
-    return succeeded;
-  },
+  users: secureSsh,
   tailscale: joinTailnet,
   verify_tailnet: verifyTailnet,
   firewall: runsRoles('firewall'),

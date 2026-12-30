@@ -43,6 +43,9 @@ export async function waitForPort({ database, log, signal }: JobContext, { id, h
   }
 }
 
+export const doesPortAnswer = async ({ signal }: JobContext, { host, port }: Pick<Access, 'host' | 'port'>) =>
+  (await tryPort(host, port, signal)) === null;
+
 /** Null when it answers. */
 function tryPort(host: string, port: number, signal: AbortSignal): Promise<string | null> {
   signal.throwIfAborted();

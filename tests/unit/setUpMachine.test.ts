@@ -13,7 +13,7 @@ import { readSetupPlan } from '../../src/server/jobs/setupPlan';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import { readMachineAccess } from '../../src/server/ssh/access';
 import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
-import type { Login } from '../../src/shared';
+import { fleetSshPort, type Login } from '../../src/shared';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
 import { runJob } from '../../src/worker/runJob';
 import { exampleKeys, startFakePorkbun } from '../fakePorkbun';
@@ -44,6 +44,10 @@ case "$command" in
     echo '{"BackendState":"Running","Self":{"DNSName":"atlas.example.ts.net.","TailscaleIPs":["100.64.0.9"]}}'; fi ;;
 esac`,
   'ansible-playbook': `echo "$4" >> "$here/tags"; cat "$2" > "$here/inventory-$4"
+if [ -e "$here/closed-root" ] && grep -qF '"ansible_user": !unsafe "root"' "$2"; then
+  echo '{"_event":"v2_runner_on_unreachable","task":{"name":"Gathering Facts"},"hosts":{"atlas":{"msg":"Permission denied (publickey)."}}}'; exit 4
+fi
+if [ -e "$here/cut-off-$4" ]; then rm "$here/cut-off-$4"; touch "$here/closed-root"; sleep 30; fi
 if [ "$4" = tailscale ]; then touch "$here/joined"; fi
 printf '{"_event":"v2_runner_on_ok","task":{"name":"%s : Say"},"hosts":{"atlas":{"action":"debug","msg":"%s"}}}\\n' "$4" "$(tr -d '\\n"' < "$2")"
 if [ -e "$here/fail-$4" ]; then
@@ -158,7 +162,7 @@ describe('setting up a machine', () => {
     });
     expect(read(id)).toMatchObject({ state: 'succeeded', needsLogin: false });
     expect(lifecycle()).toBe('active');
-    expect(tagsRun()).toEqual(['base', 'user,sshd', 'tailscale', 'firewall', 'docker', 'audit']);
+    expect(tagsRun()).toEqual(['base', 'user', 'sshd', 'tailscale', 'firewall', 'docker', 'audit']);
     expect(readFileSync(join(fakes, 'added-key'), 'utf8')).toMatch(/^ssh-ed25519 /);
     // The best way in changes as the setup goes on.
     expect(readFileSync(join(fakes, 'inventory-base'), 'utf8')).toContain('"ansible_user": !unsafe "root"');
@@ -278,6 +282,71 @@ describe('setting up a machine', () => {
     runJobAgain(database, { jobId: started.jobId, login: null, tryAnyway: false }, options());
     await runNext();
     expect(read(started.jobId)?.state).toBe('succeeded');
+  });
+
+  describe('a setup that ends while the SSH server is being secured', () => {
+    const wayOf = (username: string) =>
+      database
+        .select()
+        .from(sshAccess)
+        .all()
+        .find((way) => way.username === username);
+    /** The port that the role opens in the same moment in which it closes root. */
+    async function openFleetPort() {
+      const server = createServer((socket) => socket.destroy());
+      await new Promise<void>((resolve) => server.listen(fleetSshPort, '127.0.0.1', resolve));
+      onTestFinished(() => void server.close());
+    }
+    const continueSetup = async (jobId: string) => {
+      const again = runJobAgain(database, { jobId, login: null, tryAnyway: false }, options());
+      expect(again).toMatchObject({ ok: true });
+      await runNext();
+    };
+
+    it('goes on as the admin user, without a refused login, after root was closed', async () => {
+      const started = await start(passwordLogin);
+      if (!started.ok) throw new Error(started.problem);
+      writeFileSync(join(fakes, 'cut-off-sshd'), '');
+      const stopping = new AbortController();
+      const running = runNext(stopping.signal);
+      await vi.waitFor(() => expect(existsSync(join(fakes, 'closed-root'))).toBe(true), 5000);
+      stopping.abort();
+      await running;
+      expect(read(started.jobId)).toMatchObject({ state: 'interrupted', needsLogin: false });
+      expect(wayOf(adminUser)).toMatchObject({ port: fleetSshPort, status: 'unreachable' });
+
+      await openFleetPort();
+      await continueSetup(started.jobId);
+      expect(read(started.jobId)).toMatchObject({ state: 'succeeded', refusedLogins: 0 });
+      expect(wayOf('root')?.status).toBe('refused');
+      expect(wayOf(adminUser)?.status).toBe('working');
+    });
+
+    it('goes on as root when root was not closed yet', async () => {
+      writeFileSync(join(fakes, 'fail-sshd'), '');
+      const id = await setUp(passwordLogin);
+      expect(read(id)).toMatchObject({ state: 'failed', needsLogin: false });
+      rmSync(join(fakes, 'fail-sshd'));
+      await continueSetup(id);
+      expect(read(id)).toMatchObject({ state: 'succeeded', refusedLogins: 0 });
+    });
+
+    it('asks for a login when the machine refuses the admin user and stays as it was', async () => {
+      const refusal =
+        '{"_event":"v2_runner_on_unreachable","task":{"name":"Log in"},"hosts":{"atlas":{"msg":"Permission denied"}}}';
+      const program = join(fakes, 'ansible-playbook');
+      writeFileSync(
+        program,
+        readFileSync(program, 'utf8').replace(
+          'echo "$4"',
+          `if [ "$4" = sshd ]; then echo '${refusal}'; exit 4; fi\necho "$4"`,
+        ),
+      );
+      const id = await setUp(passwordLogin);
+      expect(stateOf(id).users?.note).toContain('Permission denied');
+      expect(wayOf(adminUser)?.status).toBe('untested');
+      expect(read(id)).toMatchObject({ state: 'failed', needsLogin: true });
+    });
   });
 
   it('waits for space to save that root is closed and how to log in now', async () => {

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.19.0 |
+| Version | 0.19.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:44 CST |
+| Last modified | 2026-12-30 04:58 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -311,7 +311,7 @@ copy in `/app/bootstrap`.
 | `preflight` | Waits up to 10 minutes for the port, logs in, adds Fleet's key when the login was a password or the RSA key, checks the system. Changes nothing else. Then detects the machine, because `dns` needs its public addresses |
 | `dns` | `publishMachineNames`. Skipped without the keys of Porkbun, at home, and without a public address |
 | `base`, `firewall`, `docker` | The roles with these names |
-| `users` | `user` and `sshd`, then proves a login as the admin user on port 5822 |
+| `users` | `user`, saves the login as the admin user on port 5822, `sshd`, then proves that login |
 | `tailscale` | Asks Tailscale for a key that works once, joins, saves the tailnet addresses. Skipped without a Tailscale client, also on a machine that is on the tailnet already |
 | `verify_tailnet` | Logs in over the tailnet. Later steps use that way |
 | `facts` | Installs `fleet-audit` and detects the machine again, now with its full name on the tailnet |
@@ -324,6 +324,9 @@ copy in `/app/bootstrap`.
   uses it.
 - **The inventory is a file for one job,** made from the database. Every text in it is marked `!unsafe`, so Ansible never
   reads a template in it. Ansible gets no settings of the worker.
+- **The login as the admin user is saved before `sshd` closes root,** because the job can be cut off at any moment after that. The
+  role opens 5822 and closes root in one change. So when the step runs again and 5822 answers, it goes on as the admin user, and
+  when 5822 is silent, it goes on as root.
 - **After two refused logins in 30 minutes** the owner must tick "Try anyway", because servers ban an address after a few.
   A step makes one attempt with one method.
 

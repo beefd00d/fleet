@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.29.1 |
+| Version | 0.29.2 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:00 CST |
+| Last modified | 2026-12-30 04:58 CST |
 
 ## The web app
 
@@ -336,7 +336,7 @@ else is the same code. Never sign a test with cosign's defaults, because that wr
 | Full while Fleet runs | Every page loads with the notice. Saving gives the plain message. After space is free, saving works and the containers were not restarted |
 | Restart of the machine with a full disk | The same, from a copy of the database |
 | Update, Go back, `fleet restore`, `fleet backup` on a full disk | Refused, the containers were not restarted |
-| Full while a job sets up a machine, also during "Create your user" | Once there is space the job goes on, or it failed in plain words and **Run again** works. Fleet still gets into the machine, unless the worker was stopped before there was space |
+| Full while a job sets up a machine, also during "Create your user" | Once there is space the job goes on, or it failed in plain words and **Run again** works. Fleet still gets into the machine, also when the worker was stopped meanwhile |
 | Full in the middle of an update, several times and in each phase | Fleet runs, every row is there, and the same update works when there is space |
 
 `scripts/test-bootstrap.sh debian:13` runs the roles that need no tailnet in a container with systemd. The container is
