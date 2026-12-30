@@ -11,7 +11,9 @@ import unittest
 
 ROLES = pathlib.Path(__file__).parents[2]
 MACHINE = pathlib.Path(__file__).with_name("machine.sh")
-NAMESPACES = (["unshare", "--user", "--map-root-user", "--mount"], ["sudo", "-n", "unshare", "--mount"])
+# With processes of their own too, so that what a test leaves standing still ends with it.
+OWN = ["--mount", "--pid", "--fork", "--mount-proc"]
+NAMESPACES = (["unshare", "--user", "--map-root-user", *OWN], ["sudo", "-n", "unshare", *OWN])
 
 
 def find_namespace():
@@ -292,6 +294,192 @@ class Undo(unittest.TestCase):
     def test_good_state_is_used_when_another_copy_is_damaged(self):
         output = self.expect_same_files("arm\nclose_ssh\necho x >> $own/files/etc/ufw/user.rules\n$undo run $own\necho code $?\nshow_armed")
         self.assertIn('code 0\n"armed":false', output)
+
+    # --- A state from a version before 0.2, and SSH that does not start
+
+    OLDER = "rm -rf /etc/fleet-rollback {0}/manifest {0}/paths\n"
+    BEFORE = "arm\nclose_ssh\n$undo confirm lockdown\n" + OLDER.format("$kept")
+
+    def test_older_state_with_broken_ssh_settings_goes_back_to_the_ones_that_work(self):
+        for restore in ("fleet-restore-ssh", "$undo run $kept"):
+            with self.subTest(restore=restore):
+                self.expect(
+                    self.BEFORE + "echo broken >> $kept/files/etc/ssh/sshd_config.d/00-fleet.conf\n" + restore + "\nshow_ssh after\nshow_armed\n"
+                    "sshd -t && echo valid\nls /etc/ssh/sshd_config.d\n$undo status",
+                    "SSH does not work with the settings saved in", "SSH is open", "after: 5822", '"armed":false', "valid", "00-fleet.conf", "10-added.conf",
+                    '"ssh":"open"',
+                )
+
+    def test_broken_ssh_settings_are_not_tried_again(self):
+        self.expect(
+            "arm\nclose_ssh\necho broken >> /var/lib/fleet/rollback/saved/files/etc/ssh/sshd_config.d/00-fleet.conf\n"
+            + self.OLDER.format("/var/lib/fleet/rollback/saved") + "touch /run/fake/hung-ufw\nhurry\nfire\necho code $?\nshow_ssh meanwhile\n"
+            "$undo status\nfire 2>&1 | grep -c 'does not work'\nrm /run/fake/hung-ufw\nfire\necho code $?\nshow_ssh after\nshow_armed\nsshd -t && echo valid",
+            "does not work", "code 1", "meanwhile: 5822", '"ssh":"open until the next restart"', "0", "code 4", "after: 5822", '"armed":false', "valid",
+        )
+
+    def test_broken_ssh_settings_on_a_full_disk(self):
+        self.expect(
+            "echo broken >> /etc/ssh/sshd_config.d/00-fleet.conf\narm\necho 'Port 5822' > /etc/ssh/sshd_config.d/00-fleet.conf\n"
+            "echo 'tailnet only' > /etc/ufw/user.rules\nufw-init start\nfill_disk\nfire\nshow_ssh meanwhile\nsshd -t && echo valid\n"
+            "empty_disk\nfire\nshow_ssh after\nshow_armed",
+            "does not work", "meanwhile: 5822", "valid", "after: 5822", '"armed":false',
+        )
+
+    def test_without_any_settings_that_work_ssh_gets_small_ones(self):
+        for disk in ("", "fill_disk\n"):
+            with self.subTest(disk=disk):
+                self.expect(
+                    self.BEFORE + "echo broken >> $kept/files/etc/ssh/sshd_config\necho broken >> /etc/ssh/sshd_config\nsystemctl stop ssh.service\n" + disk
+                    + "fleet-restore-ssh\nshow_ssh after\ncat /etc/ssh/sshd_config\nsshd -t && echo valid",
+                    "logins with a key only", "after: 22 5822", "PermitRootLogin prohibit-password", "PasswordAuthentication no", "valid", missing=["Include"],
+                )
+
+    def test_nothing_says_open_while_ssh_does_not_listen(self):
+        self.expect(
+            "arm\nclose_ssh\nsystemctl stop ssh.service\ntouch /run/fake/broken-ssh.service\nfire\necho code $?\n$undo status\nshow_ssh meanwhile\n"
+            "rm /run/fake/broken-ssh.service\nfire\nshow_ssh after\n$undo status",
+            "SSH is not open", "code 1", '"armed":true', '"ssh":"not open"', "meanwhile: none", "after: 5822", '"ssh":"open"',
+            missing=["SSH is open until"],
+        )
+
+    def test_older_state_removes_nothing_that_it_lacks(self):
+        self.expect(
+            "echo six > /etc/ufw/user6.rules\necho six > /etc/ufw/after6.rules\n" + self.BEFORE
+            + "rm -r $kept/files/etc/ssh/sshd_config.d $kept/files/etc/ufw/{user6,after6}.rules\nfleet-restore-ssh\necho code $?\nshow_ssh after\n"
+            "cat /etc/ssh/sshd_config.d/00-fleet.conf\nls /etc/ufw\nls /etc/ansible/facts.d | wc -l",
+            "code 0", "after: 5822", "Port 5822", "after6.rules", "user6.rules", "0",
+        )
+
+    def test_older_state_adds_and_replaces(self):
+        for prepare in ("", "$undo prepare\n"):
+            with self.subTest(prepare=prepare):
+                self.expect(
+                    self.BEFORE + prepare + "rm -r /etc/ssh/sshd_config.d\nfleet-restore-ssh\necho code $?\nshow_ssh after\nls /etc/ssh/sshd_config.d\n"
+                    "ls /etc/systemd/system/ssh.socket.d\nshow_last_run",
+                    "code 0", "after: 22 5822", "00-fleet.conf", "listen.conf", '"restored"',
+                )
+
+    def test_damage_from_before_the_manifest_is_not_made_true_by_it(self):
+        self.expect(
+            self.BEFORE + "rm -r $kept/files/etc/ssh/sshd_config.d\n$undo prepare\nls $kept\nfleet-restore-ssh\nls /etc/ssh/sshd_config.d",
+            "Prepared", "manifest", "00-fleet.conf",
+        )
+
+    # --- Something else that stands still
+
+    def test_stuck_run_does_not_keep_ssh_closed(self):
+        for command in ("extend 2", "arm 2"):
+            with self.subTest(command=command):
+                output = self.expect_same_files(
+                    f"arm\nclose_ssh\nstick {command}\nshow_ssh closed\npass_time 1000\nwithin 25 ask\nshow_ssh undone\nshow_armed\nshow_stuck\n"
+                    "show_last_run\ncat /run/fake/iptables/*"
+                )
+                for line in ("closed: none", "Opening SSH without waiting", "in time, code 0", "undone: 22 5822", '"armed":false', "stuck: ended", '"restored"'):
+                    self.assertIn(line, output)
+                self.assertNotIn("--comment fleet-undo", output)
+
+    def test_stuck_run_does_not_keep_a_proxmox_node_closed(self):
+        self.expect(
+            "become_proxmox > /dev/null 2>&1\n$undo arm 5\nclose_proxmox\nstick extend 5\nshow_ssh closed\npass_time 1000\nwithin 25 ask\nshow_ssh undone\n"
+            "systemctl is-active pve-firewall.service\nshow_armed",
+            "closed: none", "in time, code 0", "undone: 22 5822", "active", '"armed":false',
+        )
+
+    def test_ssh_is_open_while_the_stuck_run_cannot_be_ended(self):
+        # As with a process that waits inside the kernel: no signal ends it.
+        self.expect(
+            "arm\nclose_ssh\nstick extend 2\npass_time 1000\nkill() { [ \"$1\" = -0 ]; }\nexport -f kill\n"
+            "within 30 ask\nshow_ssh undone\nshow_armed\n$undo status\nunset -f kill\nshow_stuck",
+            "Opening SSH without waiting", "in time, code 0", "undone: 22 5822", '"armed":false', "stuck: there",
+        )
+
+    def test_stuck_undo_is_replaced_by_the_next_one(self):
+        self.expect(
+            "arm\nclose_ssh\npass_time 1000\nstick due\npass_time 130\nwithin 25 ask\nshow_ssh undone\nshow_armed\nshow_stuck",
+            "in time, code 0", "undone: 22 5822", '"armed":false', "stuck: ended",
+        )
+
+    def test_opening_is_taken_back_when_the_holder_has_confirmed(self):
+        # It was not stuck after all: it goes on while the timer waits for it.
+        self.expect(
+            "arm\nclose_ssh\nstick confirm\npass_time 1000\n(sleep 4; for id in $(pgrep -f '^sleep 1000$'); do kill \"$id\"; done; kill -CONT \"$stuck\") &\n"
+            "echo fleet > /run/fleet-rollback.blocked\nfor program in iptables ip6tables; do $program -I INPUT -p tcp -m multiport --dports 22,5822 "
+            "-m comment --comment fleet-undo -j ACCEPT; done\nshow_ssh meanwhile\nwithin 25 ask\nask\nshow_ssh after\nshow_armed\nls /run",
+            "meanwhile: 5822", "in time, code 0", "after: none", '"armed":false', missing=["fleet-rollback.blocked"],
+        )
+
+    def test_lock_of_a_container_is_not_ours(self):
+        self.expect(
+            "arm\nclose_ssh\nunshare --mount bash -c 'mount -t tmpfs test /run; exec 9> /run/fleet-rollback.lock; flock 9; echo held; exec sleep 60' &\n"
+            "other=$!\nsleep 1\nstick extend 2\npass_time 1000\nask\nshow_ssh undone\nkill -0 $other && echo container goes on\nkill $other",
+            "held", "undone: 22 5822", "container goes on",
+        )
+
+    def test_confirmation_does_not_wait_without_end(self):
+        self.expect(
+            "hurry\narm\nclose_ssh\nstick extend 5\nwithin 5 $undo confirm lockdown\nwithin 5 $undo arm 5\nshow_armed\npass_time 1000\nask\nshow_ssh undone",
+            "fleet-rollback extend (process ", "is still running, so this has done nothing", "in time, code 1", "in time, code 1", '"armed":true',
+            "undone: 22 5822", missing=["Confirmed"],
+        )
+
+    def test_restoring_ssh_gets_past_a_stuck_run(self):
+        self.expect(
+            "arm\nclose_ssh\n$undo confirm lockdown\nstick arm 5\nwithin 30 fleet-restore-ssh\nshow_ssh after\nshow_stuck",
+            "Public SSH is open again", "in time, code 0", "after: 22 5822", "stuck: ended",
+        )
+
+    def test_dead_mount_does_not_matter(self):
+        self.expect(
+            "touch /run/fake/dead-mount\nwithin 20 arm\nclose_ssh\nwithin 20 $undo extend 5\nwithin 20 $undo confirm lockdown\n"
+            "within 20 fleet-restore-ssh\nshow_ssh after",
+            "in time, code 0", "in time, code 0", "in time, code 0", "Public SSH is open again", "in time, code 0", "after: 22 5822",
+        )
+
+    def test_disk_that_does_not_answer_confirms_nothing(self):
+        self.expect(
+            "hurry\narm\nclose_ssh\ntouch /run/fake/hung-disk\nwithin 20 $undo confirm\nshow_armed\nfire\nshow_ssh meanwhile\nshow_armed\n"
+            "rm /run/fake/hung-disk\nfire\nshow_ssh undone\nshow_armed",
+            "nothing is confirmed", "in time, code 1", '"armed":true', "meanwhile: 22 5822", '"armed":true', "undone: 22 5822", '"armed":false',
+        )
+
+    def test_nothing_is_armed_without_a_disk_that_answers(self):
+        self.expect("hurry\ntouch /run/fake/hung-disk\nwithin 20 $undo arm 5\nshow_armed", "Change nothing", "in time, code 1", '"armed":false')
+
+    def test_ufw_that_hangs_leaves_ssh_open(self):
+        self.expect(
+            "hurry\narm\nclose_ssh\ntouch /run/fake/hung-ufw\npass_time 1000\nwithin 30 ask\nshow_ssh meanwhile\nshow_armed\nrm /run/fake/hung-ufw\n"
+            "fire\nshow_ssh undone\nshow_armed",
+            "in time, code 1", "meanwhile: 22 5822", '"armed":true', "undone: 22 5822", '"armed":false',
+        )
+
+    def test_lock_of_iptables_that_is_never_given_back_is_passed_by(self):
+        self.expect(
+            "arm\nclose_ssh\ntouch /run/fake/locked-iptables\nfire\necho code $?\nshow_ssh undone\nshow_armed",
+            "Changing the rules without it", "code 0", "undone: 22 5822", '"armed":false',
+        )
+
+    # --- Who armed it
+
+    def test_role_confirms_only_what_it_has_armed(self):
+        self.expect(
+            "$undo arm 5 proxmox_firewall\nclose_ssh\n$undo arm 5 proxmox_ssh\necho other $?\n$undo confirm proxmox_ssh\necho other $?\n"
+            "$undo status\nfire\nshow_ssh undone\n$undo arm 5 proxmox_ssh && $undo confirm proxmox_ssh\necho own $?\nshow_armed",
+            "an earlier change by the role proxmox_firewall is not confirmed", "other 1", "so nothing is confirmed", "other 1",
+            '"armed":true,"armed_by":"proxmox_firewall"', "undone: 22 5822", "own 0", '"armed":false',
+        )
+
+    def test_role_goes_on_with_its_own_change(self):
+        self.expect(
+            "$undo arm 5 firewall\nclose_ssh\npass_time 200\n$undo arm 5 firewall\necho code $?\n$undo extend 5\n$undo confirm firewall\necho code $?\nshow_ssh after",
+            "Already armed", "code 0", "Confirmed", "code 0", "after: none",
+        )
+
+    def test_role_does_not_take_over_what_a_person_has_armed(self):
+        self.expect(
+            "$undo arm 5\nclose_ssh\n$undo arm 5 firewall\necho role $?\n$undo confirm\necho person $?",
+            "an earlier change by somebody else", "role 1", "person 0",
+        )
 
     # --- A Proxmox node
 

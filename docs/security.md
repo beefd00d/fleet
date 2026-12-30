@@ -132,8 +132,9 @@ second, private IPv4 address on the public interface, and other customers may sh
 - **Only a login from outside can confirm it.** The machine cannot tell whether someone can reach it. A local check that
   Tailscale is connected does not cover a wrong Tailscale policy, a missing key or a workstation that left the tailnet.
 - **The undo is armed before the first change** and survives a restart. It needs no network and no free disk space, is tried until it has succeeded, and opens SSH
-  before it does anything else. Neither a reload of systemd, nor a restart, nor the clock can put it off: "The undo tool" in `docs/bootstrap.md`.
-- **A damaged saved state opens SSH** and changes nothing else. The keys and the other settings of sshd still protect it, and the alternative is a machine without a way in.
+  before it does anything else. Neither a reload of systemd, nor a restart, nor the clock can put it off, and neither can a program that hangs or keeps a lock: "The undo tool" in `docs/bootstrap.md`.
+- **A role confirms only its own change.** Otherwise the proof of one role would keep what another one has left half done and never proven.
+- **A damaged saved state opens SSH** and changes nothing else. So does one with SSH settings that the server does not start with. The keys and the other settings of sshd still protect it, and the alternative is a machine without a way in.
 - **It stops for rules that are not Fleet's.** Fleet never removes them, so SSH would stay public after a lockdown that
   says it worked. This includes a rule for a single source address.
 - **It stops when the Tailscale key expires within 90 days.** After lockdown an expired key cuts off both ways in. A

@@ -363,6 +363,8 @@ A useful test covers all of this:
 - Probe IPv4 and IPv6 from outside, and the tailnet address, with `fleet_roles` as `[]` and as `[app]`. Repeat after
   `ufw reload`, after `systemctl restart docker` and after a restart of the machine.
 - For the undo: arm it, delete the SSH rules, stop `tailscaled` and wait. Repeat with a restart in between.
+- **With a run that is stuck:** the same, then `fleet-rollback extend 2 &`, and `kill -STOP` it as soon as `flock -n /run/fleet-rollback.lock true` fails.
+  SSH answers by the deadline. Also with a program that keeps `/run/ufw.lock` (`lockf`), and on a Proxmox node `/run/xtables.lock` (`flock`).
 - Without a second machine that has IPv6, a network namespace joined to the machine by a `veth` pair can stand in for
   an outside IPv6 client. It passes the same rules, but does not test the provider's network.
 - Run the role in both ways: from another machine, and on the machine itself with `-c local`. They confirm differently.
