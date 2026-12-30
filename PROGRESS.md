@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.13.0 |
+| Version | 0.14.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 00:40 CST |
+| Last modified | 2026-12-30 02:09 CST |
 
 ## Standing rules for everyone working on this
 
@@ -72,4 +72,4 @@ Open points:
 
 ## Next
 
-Finish Phase 1: merge naming and the releases work, publish the first release, then the documentation test for Phase 1.
+Phase 1: waiting for the full-disk work, the test of the downgrade flag and the installer faults, then the first release. Phase 2 runs beside it on the branch `phase-2`: DNS and detection are merged; the job engine works on real machines (branch `p2-jobs`) and is being joined with DNS, detection and the wizard (branch `p2-wizard`); lockdown from the app is in work (branch `p2-lockdown`). No fixed number of subagents any more (decision 106).

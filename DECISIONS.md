@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.27.0 |
+| Version | 0.28.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:05 CST |
+| Last modified | 2026-12-30 02:09 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -127,3 +127,9 @@ Choices made where the spec left room, with the reason. Newest last.
 | 115 | Detected RAM and disk space keep their old value within 2 %. A typed address becomes detected once the machine shows it, with its label kept. Fleet chooses a primary address only when none is active, and prefers the outgoing one | A new kernel shifts RAM by a few MB. A removed typed address would otherwise come back |
 | 116 | A public address moves to another machine when its old machine has not shown it for more than 2 days. An audit older than 3 hours or from more than 5 minutes in the future is refused | Providers hand addresses on. A stale audit must not overwrite newer facts |
 | 117 | Reverse names are looked up only in production mode, with a 3 second limit, and a failure never fails the refresh | Tests and development make no outside calls |
+| 118 | Ansible runs inside the worker image, pinned, with a copy of `bootstrap/` and its collections. The container stays read-only and without the Docker socket. The inventory is one file per job in memory, with every text marked unsafe so input is never read as a template | The spec: the same roles from the app and from a laptop. Typed text must not become code |
+| 119 | Fleet's SSH keys (ed25519 and RSA) are made by the worker and kept sealed in the data folder. `FLEET_SECRET_KEY` opens them and lives in the settings file, outside the data folder. Passwords never enter the database: they wait in a sealed file, a login password is erased after the first login and a sudo password when the job ends | No backup of the database holds a key or a password |
+| 120 | Fleet logs in to machines on the SSH port with its own key, over the tailnet once that works, so its key stays on the machines. Differs from the spec (known issue 39) | Fleet needs a way in for later jobs. The owner accepted that the central machine can reach all servers (50) |
+| 121 | The job page asks for new output every second instead of a stream from the server. Differs from the spec | Simpler, and it survives a proxy and a reconnect |
+| 122 | Up to three jobs run at once, one per machine. Replaces 66. After two refused logins in 30 minutes the owner must choose "Try anyway" | Several machines can be set up together. A third refused login can get Fleet banned by the machine |
+| 123 | The setup screen is the wizard at the machine's setup page (connection, fingerprint, review). The drawer the job engine first had is removed | One way to start a setup |
