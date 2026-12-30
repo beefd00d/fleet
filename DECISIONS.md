@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.42.0 |
+| Version | 0.43.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:25 CST |
+| Last modified | 2026-12-30 07:44 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -184,3 +184,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 172 | Guests are read every 5 minutes beside the worker's loop. A guest is marked gone only from a complete list and leaves the list after 7 days. A failed read changes nothing about the node's logins | A slow node must not hold up jobs, a list with gaps proves nothing, and a node that restarts must not look like it needs a new setup |
 | 173 | Addresses of guests are only text in the guest's row and never block a machine; the guest agent's answer is not trusted | A VM on a node can then also be added as a machine |
 | 174 | The migration to the guests table deletes only guest rows that Fleet alone wrote. Any row with a name, a job, a login, a DNS record or an event by a person is kept as kind `other`, with an event that says what it was | Nothing the owner touched is lost |
+| 175 | A setup that was cut off after root was closed keeps the admin login it had proven, finds out by the ports how far the earlier try got, and waits for the port instead of failing | Guessing wrong costs a refused login, and refused logins get Fleet banned |
+| 176 | An active machine that was reinstalled offers "Set up" again | The record is right and the machine is new |
+| 177 | No guide is marked as tested until a tester who did not write it has followed its final text on a machine. The mark of the Proxmox guide was removed, because its text changed after the test | The mark is a promise to the owner |
+| 178 | The source guides for setting up a VM or container by hand are not offered in the app; one guide says why | Guests are read from the node and never entered by hand |
