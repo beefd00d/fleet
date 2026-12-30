@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.23.0 |
+| Version | 0.24.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:44 CST |
+| Last modified | 2026-12-30 07:58 CST |
 
 ## Standing rules for everyone working on this
 
@@ -85,7 +85,7 @@ Open points:
 | Kind is hardware, role is software; reserved names | Merged (owner, 2026-12-30). "What is it?" offers VPS, Dedicated server, SFTP storage and Network device; Proxmox node and TrueNAS are roles. A name on the list of reserved names can be given to the machine that has it, after a confirmation |
 | Containers and Tailscale SSH | A tester found that containers on the central machine reach port 22 on the tailnet whenever Tailscale starts. Fixed, merged and released as 0.1.2 |
 | Tailscale SSH for the first login (one join command) | Merged. One command on the machine, then the normal wizard; shown on Ubuntu 24.04 and Debian 13 guests in 4 to 5 minutes. The owner adds one SSH rule to the Tailscale policy; Fleet shows it |
-| Machines at home, network devices, SFTP storage | Screens merged: each asks only for what it needs. In work: the home network in setup and lockdown, correcting "rented or at home" on a draft |
+| Machines at home, network devices, SFTP storage | Merged: each asks only for what it needs; setup and lockdown keep SSH open from the confirmed home network (shown on VMs); "rented or at home" can be corrected on a machine nothing was done with. Nothing connects through the home gateway yet |
 | Guides | Merged: a Guides page with search, a guide per way of adding or recovering a machine, each checked against the code, and links from the screens that open a guide at the right heading. A unit test checks commands, options, ports and link targets. None is marked as tested yet |
 | DNS preview on the review screen | Not started |
 

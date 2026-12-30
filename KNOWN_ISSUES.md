@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.30.0 |
+| Version | 0.31.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:44 CST |
+| Last modified | 2026-12-30 07:58 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -99,7 +99,6 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 113 | On guests whose cloud-init has `manage_etc_hosts: true`, `/etc/hosts` is rewritten at each restart, and the next run of the `base` role reports one change | None needed |
 | 114 | The updater, in every release up to 0.1.2: a power cut or a kill of the updater's processes in the second where Compose replaces the containers breaks its undo (8 of 15 cuts aimed at that moment, all on Debian 13). Usually one container stays stopped and the undo ends as failed; with the worker stopped the page stays on "is being put back", with `web` stopped Fleet does not answer. Once Docker kept the worker as a dead container and Fleet was down until it was removed by hand. No data was lost. `docs/operations.md` wrongly says "Nothing to do" for these two cuts. Being fixed | `sudo fleet install <running version>`; if that fails, `sudo docker rm -f fleet-worker-1`, then `sudo systemctl restart fleet-updater` |
 | 115 | The browser test "loads the page again only once" in `restart.spec.ts` failed once in a full run after a merge and passed 4 of 4 alone | Run again |
-| 116 | Machines at home: the setup never passes the home network to the roles, so closing public SSH on a home machine would close SSH from the home network too, against the spec. A wrong answer to "Is it rented or at home?" cannot be corrected, and a home server entered as rented gets public names in DNS, lockdown and open web ports. Two machines can have the same private address without a warning. Being fixed | Do not close public SSH on a machine at home yet; check the answer before saving |
 | 117 | Machines at home: nothing connects through the home gateway yet, so every home machine must join the tailnet itself. Not tested on a real home machine, router or SFTP account. The fixes after the review of these screens were not reviewed again | None |
 | 118 | The command that the release notes, the docs and the Updates page give for running the setup again, `./bootstrap/install.sh root@<ip>`, works only from the workstation that set the machine up. From another one it tries only the public address of a locked-down machine and gives up after minutes | From another workstation: `./bootstrap/install.sh --admin-user <user> root@<Tailscale address>` (from reading, not tested) |
 | 119 | Updates, small: a restart of the machine during an update is reported as "It was stopped by hand". After a power cut during the download the page can show the message of an earlier request. A second page left open offers "Update Fleet" again after a few seconds instead of following the update. `git pull` fails in a clone made with `--branch vX.Y.Z` | None needed |
@@ -110,3 +109,5 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 124 | Guides: none is marked as tested. Five were followed on VMs before their last corrections (first-run setup, a new VPS with root and with a sudo user, a machine without SSH, locked out). Not followed: updating and going back, lockdown of the central machine, everything in "without Fleet", Porkbun, machines at home. The test that checks button labels in guides passes when the label appears anywhere in the sources. Commands in guides use example names and are not filled in per machine | None |
 | 125 | `install.sh` silently ignores `--owner-login` on a machine that is already set up | Change `fleet_owner_login` in `/etc/fleet/bootstrap.yml`, then run `install.sh` again |
 | 126 | Unstable browser tests, each failed once in a full run and passed alone: "offers a new identifier with a new role" (20 of 20 alone), "the buying guide opens over the page" (20 of 20 alone) | Run again |
+| 127 | A central machine at home: Fleet does not set its hosting or home network. Without `fleet_hosting: home` and `fleet_home_network` in `/etc/fleet/bootstrap.yml`, `install.sh --lockdown` closes SSH from home too | Set both in that file before the lockdown |
+| 128 | Home network: only private IPv4 networks count, so SSH over IPv6 from home closes with the rest. When the home network changes later, the rule does not follow until **Check it now**. Home machines closed by an older version may lack the rule. Shown on VMs with a bridge as the home network, not with a real router, a public address or a source on the internet. The last fix after review was not reviewed again | Press **Check it now** once on each home machine |

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.43.0 |
+| Version | 0.44.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:44 CST |
+| Last modified | 2026-12-30 07:58 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -188,3 +188,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 176 | An active machine that was reinstalled offers "Set up" again | The record is right and the machine is new |
 | 177 | No guide is marked as tested until a tester who did not write it has followed its final text on a machine. The mark of the Proxmox guide was removed, because its text changed after the test | The mark is a promise to the owner |
 | 178 | The source guides for setting up a VM or container by hand are not offered in the app; one guide says why | Guests are read from the node and never entered by hand |
+| 179 | The home network of a machine is taken from its detected private IPv4 address and prefix, shown on the review screens, and confirmed by the owner for a lockdown. No column and no setting | Spec: "At home, also allow SSH from the home network"; neither the spec nor the data model has a field for it |
+| 180 | While a machine is not known to be open, the last confirmed home network counts, not the one detected now. After a lockdown for another network that did not succeed, setups wait for **Check it now** | A changed primary address would have replaced the rule and closed SSH from home |
+| 181 | "Rented or at home" can be corrected on the machine's page while nothing was done with the machine: no job, no name in DNS, no tailnet membership, not the central machine, not an order | A home server entered as rented would get public names, lockdown and open web ports |
+| 182 | The same private address on two machines asks first and names the other machine; the same public address stays refused | Private ranges repeat between home networks |
