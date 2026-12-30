@@ -400,6 +400,7 @@ class Interrupted(unittest.TestCase):
             fleet.Report(action, "1.0.0", "0.9.0").phase("downloading")
             fleet.finish_interrupted_switch(self.state)
             self.assertEqual(self.report()["result"], result)
+            self.assertEqual(fleet.read_json(fleet.INSTALLED_FILE)["installedAt"], self.state["current"]["installedAt"])
         self.assertEqual(self.calls, [])
 
     def test_a_request_before_the_first_installation(self):

@@ -628,6 +628,9 @@ def finish_interrupted_switch(state):
         return
     values = read_json(REPORT_FILE)
     if values and values["result"] is None:
+        if state["current"]:
+            # Cut off between the two files, the page would still know the version from before.
+            write_state(state)
         # Fleet starts no work until there is a result.
         report = Report(values["action"], values["version"], values["from"])
         report.values = values
