@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.18.0 |
+| Version | 0.19.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:41 CST |
+| Last modified | 2026-12-30 03:44 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -173,6 +173,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/` | `index.tsx` | `machines/SummaryStrip`, `machines/MachineTable` with `MachineCards` and `MachineFilters`, `updates/UpdateNotice` | `machines.ts`, `setup.ts`, `updates.ts` |
 | `/machines/new` | `machines.new.tsx` | `machines/AddMachine`: machine, location, name. Saves nothing before the last step | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
 | `/machines/<id>` | `machines.$machineId.tsx` | `machines/MachinePage`: order card while it waits for an address, then the tabs. See "The page of a machine" | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
+| `/machines/<id>/setup` | `machines.$machineId_.setup.tsx` | `bootstrap/SetUpMachine`: connection, fingerprint, login, review. See "Before a setup starts" | `jobs.ts`, `machines.ts` |
 | `/jobs/<id>` | `jobs.$jobId.tsx` | `jobs/JobPage`: steps, output, cancel, run again | `jobs.ts` |
 | `/settings/setup` (Settings > Setup) | `settings/setup.tsx` | `setup/SetupChecklist`, with one form for each part | `setup.ts`, `locations.ts`, `catalog.ts` |
 | `/settings/updates` | `settings/updates.tsx` | `updates/UpdatePage`, which follows an update with `useUpdateProgress` | `updates.ts`, and the route `update-progress.ts` |
@@ -260,8 +261,8 @@ Server functions for the pages, in `src/functions/jobs.ts`:
 | `cancelJob` | POST | `jobIdSchema` | `ChangeResult` |
 | `runJobAgain` | POST | `runJobAgainSchema` | `ChangeResult<{ jobId }>`. A new job when the old one had succeeded, else the same one |
 
-- **Setting up a machine takes two jobs.** `read_host_key` reads the fingerprint without a login. The owner sees it, and
-  sends it back with `startSetup`. `test_login` can come in between. It leaves nothing on the machine, not even Fleet's key.
+- **Setting up a machine takes three jobs.** `read_host_key` reads the fingerprint without a login. The owner sees it, and
+  sends it back with `startLoginTest` and then `startSetup`. The server does not insist on `test_login`. It leaves nothing on the machine, not even Fleet's key.
 - **`JobPage.failureReason`** is a code from `failureReasons` for advice on a page. It is null when a failure has no code. The
   note of the step has the sentence.
 - **The plan and the job skip the same steps:** both ask `findStepSkip` in `src/server/jobs/setupPlan.ts`. Its rules depend on
@@ -326,6 +327,39 @@ copy in `/app/bootstrap`.
 - **After two refused logins in 30 minutes** the owner must tick "Try anyway", because servers ban an address after a few.
   A step makes one attempt with one method.
 
+### Before a setup starts
+
+`/machines/<id>/setup`, opened with **Set up** on the page of a machine. The button is there when Fleet can set the machine
+up, and always for a draft or a failed setup: the screens then say what is missing (`MachineAccess.problem`).
+
+| Step | Component in `src/components/bootstrap/` | What happens |
+|---|---|---|
+| Connection | `ConnectionForm` | Address, port, user, and a password or Fleet's key. Checked with the schemas of the contract |
+| Connection, without SSH | `JoinTailnet` | Commands for the provider's console, or for a machine at home. It starts here when `hosting` is `home` |
+| Fingerprint | `FingerprintStep` | Follows the job `read_host_key` and shows the result |
+| Login | `JobWait`, `JobFailure` | Follows the job `test_login`. A success opens the review by itself |
+| Review | `ReviewStep` | Every step, what is skipped and why, and what cannot be undone. Its button calls `startSetup` |
+
+- **The texts of the review come from the server,** from `readSetupPlan`. A new step of the job needs a text there, and
+  `pnpm typecheck` says so. `SetupPlan.warning` is optional and replaces the sentence about what can stop working, for a
+  kind of machine whose setup changes other things.
+- **A login is sent twice:** by **Continue** under the fingerprint, for the test, and by the button of the review. Both go through
+  `useLoginStart`, which asks first after two refused logins. Until then a password is in the memory of the page. Leaving
+  the page loses it, and coming back starts at the first step with the last address, port and user.
+- **A changed fingerprint** is known from `previousFingerprint` in `MachineAccess.ways`. It stays set until the owner sends a
+  login with the new one, so reading again or loading the page again does not hide the warning.
+- **What to do after a failure** is in `JobProgress.tsx`, by `failureReason`. No answer or a refused connection after refused logins
+  can be a ban, and the commands that end it have the address in `fleetAddresses`. Over the tailnet the owner fills it in,
+  because Fleet comes from another address there.
+- **A machine that joins by hand** needs three things: Tailscale without `--ssh`, its SSH server on 5822 too, and
+  a login that works there. `JoinTailnet` has a command for each. The one for the port writes `00-fleet.conf`, the file that the
+  role `sshd` replaces later. A second file with a `Port` line would add a port to the ones of Fleet. It leaves a file that is
+  there alone, because that one also refuses root and passwords.
+- `findOnTailnet` then finds the machine, and the form opens with its address and port 5822. When it cannot, the owner enters the
+  address. One from before a reinstall may still be on the list.
+- Private addresses are not offered, because Fleet is outside those networks.
+- A machine at home cannot be added in Fleet yet: no screen sets `hosting`.
+
 ## Reading and changing a machine
 
 | What | Where |
@@ -372,8 +406,7 @@ follow within seconds, from the loop of the worker. After the setup nothing read
 
 ### The page of a machine
 
-`MachinePage.tsx` has the title, the status, the buttons (`SetUpMachine` when Fleet can set it up, `AssignMachine`), and
-these tabs:
+`MachinePage.tsx` has the title, the status, the buttons (`SetUpButton`, `AssignMachine`), and these tabs:
 
 | Tab | Component | Parts |
 |---|---|---|
@@ -400,7 +433,7 @@ identifier. Empty fields are shown as `-` or `Unknown`, because without a place 
 |---|---|
 | Keys | Enter saves and Escape cancels. An open list takes them first: Enter picks the highlighted entry, and Escape closes the list. In a long text Enter starts a new line and Ctrl+Enter saves. Then the pencil has the focus again |
 | A value that is refused | The message of the schema, or of the server, is at the field. What was typed stays |
-| Confirmed first | `kind`, `priceCents`, `termMonths` and `renewalDate` (`confirmedFields`), and every change that also changes a second field. Today that is `trafficUnmetered`, which empties the allowance |
+| Confirmed first | Only a change that also changes a second field, which the owner did not touch. Today that is `trafficUnmetered`, which empties the allowance. A single field saves at once |
 | Changed elsewhere | The server refuses. The field shows the value that is there now, keeps what was typed, and a second save replaces it. When only another field was changed, it says that. When the page was refreshed in the meantime and this field is still the same, it is no conflict |
 | Several at once | Each field is on its own. Saving one leaves what was typed in the others |
 
@@ -470,7 +503,7 @@ error goes to the log and the browser gets a general message, so return what the
 3. Add its name and format to `descriptions`. Their order is the order in the question and in the event.
 4. Add it to `readDetails`. `updateMachine`, `saveMachine`, the sign-in and the event need no change.
 5. Add an input to `DetailInput.tsx`. `pnpm typecheck` fails without it. A value that the input holds in another way is
-   converted there, as the price is. If it needs a question first, add it to `confirmedFields` in `EditableDetail.tsx`.
+   converted there, as the price is.
 6. Show it in `MachineOverview.tsx` with `editable(machine, '<field>', <value as shown>)`, also when it is empty.
    **Nothing fails without it,** but the owner then cannot reach the field. `AddMachine` asks only
    for what a new machine needs and has a schema of its own. For the dashboard, add it to the `select` in
@@ -614,6 +647,8 @@ for in the browser files.
   differs from what the server sent.
 - **Never read `localStorage` while rendering**, for the same reason. ProTable does when it stores the columns itself, so
   `useColumnChoice.ts` does it after the first picture.
+- **Queries run with `networkMode: 'always'`** (`src/router.tsx`). With the default, TanStack Query waits without an error for
+  as long as the browser says that it is offline, and a page that follows a job then stands still.
 - **The address of the page changes too late to be the value of a text field.** `useSearchText.ts` keeps the text itself.
 - **`BlockList` of Node takes `::ffff:0:0/96` as every IPv4 address.** See `addressScope.ts`.
 - **Light or dark comes from a cookie.** On the first visit the server guesses light. A script saves the right one and

@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import { event, identifierHistory, location, machine, machineAddress, role } from '../../src/server/database/schema';
+import { listSuggestions } from '../../src/server/catalog/listSuggestions';
 import { addMachine, cancelOrder } from '../../src/server/machines/addMachine';
 import { addAddress, makeAddressPrimary, removeAddress } from '../../src/server/machines/addresses';
 import { assignMachine, updateMachine } from '../../src/server/machines/changeMachine';
@@ -280,6 +281,16 @@ describe('changes', () => {
       const wrong = { additionalRoleCodes: ['mgt' as const] };
       expect(updateMachine(database, { ...seen(id), changes: wrong }, actor)).toMatchObject({ ok: false });
     }
+    expect(listSuggestions(database).providers).toEqual(['Example Hosting']);
+  });
+
+  it('offer only the providers that a machine has now', () => {
+    const id = add();
+    const saveProvider = (providerName: string) =>
+      updateMachine(database, { ...seen(id), changes: { providerName } }, actor);
+    expect(saveProvider('Exmaple Hosting')).toEqual({ ok: true });
+    expect(saveProvider('Example Hosting')).toEqual({ ok: true });
+    expect(listSuggestions(database).providers).toEqual(['Example Hosting']);
   });
 
   it('can keep the identifier with a new role', () => {

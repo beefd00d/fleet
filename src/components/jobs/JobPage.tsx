@@ -4,15 +4,9 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { App, Button, Card, Collapse, Form, Modal, Popconfirm } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { cancelJob, jobLogQuery, jobQuery, machineAccessQuery, runJobAgain } from '../../functions/jobs';
-import {
-  refusedLoginMinutes,
-  refusedLoginsBeforeWarning,
-  type JobLogLine,
-  type JobPage as Job,
-  type JobStepView,
-} from '../../shared';
+import { refusedLoginsBeforeWarning, type JobLogLine, type JobPage as Job, type JobStepView } from '../../shared';
 import { useChange } from '../common/useChange';
-import { firstLoginValues, LoginFields, readLogin, refusalWarning, type LoginValues } from './LoginFields';
+import { firstLoginValues, LoginFields, readLogin, refusalQuestion, type LoginValues } from './LoginFields';
 import { JobStateText } from './jobText';
 
 const pollMilliseconds = 1000;
@@ -122,7 +116,7 @@ function JobActions({ job }: { job: Job }) {
   const { modal } = App.useApp();
   const runAgain = async (values: LoginValues | null) => {
     const isRisky = !values && job.type === 'set_up_machine' && job.refusedLogins >= refusedLoginsBeforeWarning;
-    if (isRisky && !(await modal.confirm({ ...refusalQuestion(job), okText: 'Try anyway' }))) return;
+    if (isRisky && !(await modal.confirm(refusalQuestion(job.refusedLogins)))) return;
     const tryAnyway = values?.tryAnyway ?? isRisky;
     const data = { jobId: job.id, login: values && readLogin(values), tryAnyway };
     const result = await change(() => runJobAgain({ data }), 'The job is in the queue');
@@ -155,11 +149,6 @@ function JobActions({ job }: { job: Job }) {
     </>
   );
 }
-
-const refusalQuestion = ({ refusedLogins }: Job) => ({
-  title: `This machine refused ${refusedLogins} logins in the last ${refusedLoginMinutes} minutes`,
-  content: refusalWarning,
-});
 
 interface LoginQuestionProperties {
   job: Job;

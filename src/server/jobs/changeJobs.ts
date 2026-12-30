@@ -1,6 +1,7 @@
 import { and, eq, inArray, notInArray, or } from 'drizzle-orm';
 import {
   defaultSshPort,
+  fleetSshPort,
   jobStepKeys,
   jobTitles,
   refusedLoginMinutes,
@@ -25,7 +26,6 @@ import {
   findActiveAddress,
   findHostKey,
   findSetupProblem,
-  fleetSshPort,
   forgetOtherAccess,
   isUsable,
   readShownHostKey,
