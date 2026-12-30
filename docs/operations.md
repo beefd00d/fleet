@@ -2,11 +2,31 @@
 
 | | |
 |---|---|
-| Version | 0.3.0 |
+| Version | 0.4.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 10:45 CST |
+| Last modified | 2026-12-29 18:40 CST |
 
-Only `bootstrap/` exists. How it works is in `docs/bootstrap.md`.
+How `bootstrap/` works is in `docs/bootstrap.md`. The web app can be built and started, but nothing installs it on a
+machine yet: `fleet_app` still runs a placeholder.
+
+## The web app's database
+
+Everything is in `FLEET_DATA_DIRECTORY` (`/data` in the images): `fleet.sqlite`, and `backups/`.
+
+- **Before it changes the tables, `web` copies the database** to `backups/before-migration-<time>.sqlite` and checks the
+  copy. If that fails, nothing is migrated and Fleet does not start. A new database is not copied.
+- These copies are never removed, and they are on the same disk. They help after a bad update, not after a lost disk.
+- **To go back:** stop `web` and `worker`, delete `fleet.sqlite-wal` and `fleet.sqlite-shm`, put the copy in the place of
+  `fleet.sqlite`, and start the version from before. With the two files left there, SQLite would mix them into the copy.
+- Never copy `fleet.sqlite` alone while Fleet runs. The newest changes are in `fleet.sqlite-wal`.
+
+| In the log | Meaning |
+|---|---|
+| `Settings are missing or wrong` | Names the setting, never its value. See `.env.example` |
+| `migrations were skipped` | The new version has a migration dated before one that is applied. A mistake in the release |
+| `rows that refer to missing rows` | The database is damaged. Go back to a copy |
+| `Refused a request`, `untrusted_proxy` | The request did not come through Tailscale Serve, or `FLEET_TRUSTED_PROXIES` is wrong |
+| Nothing after the start of `worker` | It waits for `web` to create or migrate the database |
 
 ## Opening Fleet and the Dokploy panel
 

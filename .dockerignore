@@ -1,0 +1,12 @@
+# Only what the images need. A new file stays out until it is listed here.
+*
+!drizzle
+!scripts
+!src
+!.npmrc
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.json
+!vite.config.ts
+!bootstrap/requirements.txt
