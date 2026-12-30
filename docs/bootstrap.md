@@ -675,6 +675,8 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
 - **A saved state from before 0.2** has no `paths`. What it lacks can be damage, so it only adds and replaces files and never removes one, except the mark of the lockdown. The first run of the firewall or
   the lockdown role adds a manifest (`prepare`), which protects what is there but does not make true that the rest did not exist. That is the same task that brings this version of the tool, so no
   machine has the new tool and an unprotected state, unless its disk was too full for `prepare`.
+- **An undo that an older version has armed** has no deadline that this tool can read, so it counts as due: it runs at the next look of the timer, early and never late. No role takes it over or confirms it. A setup that has
+  to change the firewall stops until it has run, and then has to be started again.
 
 **What it restores**
 
