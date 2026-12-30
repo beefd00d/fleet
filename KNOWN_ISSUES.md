@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.43.0 |
+| Version | 0.44.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 14:28 CST |
+| Last modified | 2026-12-30 14:55 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -132,3 +132,4 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 150 | The fixes that followed the reviews of the small fixes and of their port to the released line were not reviewed again | None |
 | 151 | The fixes of the undo, limits: after `fleet-restore-ssh` or `ufw disable` the page can say closed for up to a day, until the daily look from outside, which is IPv4 only. An earlier `deny 22` or `deny 5822` rule of the owner in UFW beats the rule that reopens SSH. Going back to an older release while an undo is armed breaks that undo. An undo armed by an older version comes early after the upgrade. Machines locked down by older versions show "closed, not seen from outside" until "Check it now", and the central machine never shows "closed" | "Check it now" after a repair by hand |
 | 152 | The fixes of the undo, not tested: the last version of the tool on Debian 13 and on a Proxmox node (they ran the one before); the last change of the `sshd` role on Ubuntu 24.04 and Debian 13; the daily look from outside and an address that Fleet has under another machine, on a machine; the undo of the first login with a cut; the internet and real IPv6. The last commit and the merge had no isolated review. A tester is trying to break all of it on droplets | None |
+| 153 | Security, lockdown and firewall, in the releases up to 0.1.3: any user of a machine can keep the automatic undo from running by holding its lock file in `/run/lock`. Shown on an Ubuntu 24.04 droplet with the tool run by hand: 22 and 5822 stayed silent for 7 minutes where the undo was due after 2. `fleet-restore-ssh` and the confirmation would wait too. It takes a login on the machine. Fixed on the development branch: the lock is a file only root can open | Give no untrusted user a login on a machine while a change waits |
