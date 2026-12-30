@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.53.0 |
+| Version | 0.54.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 16:16 CST |
+| Last modified | 2026-12-30 17:55 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -225,3 +225,9 @@ Choices made where the spec left room, with the reason. Newest last.
 | 213 | A tested mark has its limits written beside it (`tested_limits`), and is emptied or the guide followed again when its steps change. Six guides are marked on 2026-12-30 | A mark without limits would claim more than was done |
 | 214 | A block of commands in a guide is one command that fails loudly, or one line per block; a test refuses a line after one with `sudo` or `ssh` | A paste lost lines without a message |
 | 215 | Release 0.1.4 waits for the fixes of the stuck run and of the saved state without its list | Machines locked down by 0.1.3 carry exactly such a state |
+| 216 | An undo that an older tool armed is left to run; no role takes it over | It then comes early, never late |
+| 217 | Silence from outside proves closed only at an address where ports 22 and 5822 have each answered Fleet before; ports count one by one | A provider that drops outgoing port 22 would otherwise look like a closed machine |
+| 218 | A machine that Fleet never saw open, and a home machine without a public address of its own, show "closed, not seen from outside" for good | The page says only what a check established |
+| 219 | A stuck holder of the undo's lock is ended by the undo, after SSH was opened without the lock | Waiting for it would leave the machine closed |
+| 220 | No scheduled check on the machine itself for now; waits for the owner | It would find saved rules and IPv6 openings within a day, but needs a scheduled sudo login on every locked machine |
+| 221 | Root switching off the undo's timer is not defended against | Root can defeat anything that runs as root |

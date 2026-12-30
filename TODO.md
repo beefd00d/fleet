@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.13.2 |
+| Version | 0.14.0 |
 | Created | 2026-12-29 12:58 CST |
-| Last modified | 2026-12-30 03:18 CST |
+| Last modified | 2026-12-30 17:55 CST |
 
 Two lists that only the owner can clear. Whoever works on Fleet adds to them and removes an entry once the owner
 has dealt with it. Decisions already made are in `DECISIONS.md`.
@@ -26,3 +26,4 @@ Work continues with the stated choice until the owner says otherwise.
 |---|---|---|---|
 
 None open.
+- Decide: should Fleet log in to every locked machine once a day to read its firewall files and SSH servers? It would find a rule that only a restart loads, and IPv6 openings, within a day. It means a scheduled sudo login on every machine, which decision 209 ruled out.
