@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.25.0 |
+| Version | 0.26.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:52 CST |
+| Last modified | 2026-12-30 01:59 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -122,3 +122,4 @@ Choices made where the spec left room, with the reason. Newest last.
 | 110 | The base domain must itself be a domain in the Porkbun account. A subdomain of one is not supported | Simplest. The owner's base domain is a domain of its own |
 | 111 | A record that Fleet made and that was changed outside Fleet stops the DNS step with a plain message. A deleted one is made again. A record Fleet did not make is never changed or claimed, also when it already has the right value. Fleet marks its own records with a note at Porkbun | The spec: never overwrite a change made at Porkbun, never touch records Fleet does not manage |
 | 112 | Home machines get no names in DNS from the setup | They have no public address |
+| 113 | The first picture a page shows is the last one: the menu starts open and takes its selection from the address, every table column has a width so long text wraps, and the glow that hints at more table columns is off. A browser test compares the page without scripts with the finished one | Whatever a component learns only in the browser makes the page jump on every reload |
