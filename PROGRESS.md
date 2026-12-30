@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.16.0 |
+| Version | 0.17.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:12 CST |
+| Last modified | 2026-12-30 05:33 CST |
 
 ## Standing rules for everyone working on this
 
@@ -69,7 +69,7 @@ Open points:
 | First-run setup, dashboard, detail page, role picker, add a machine | Merged. 527 unit and 78 browser tests pass at computer and phone size, light and dark. Not built yet: retiring or deleting a machine (a draft added by mistake cannot be removed), tree view, edit table, CSV |
 | Releases, images, the update button, backups, `fleet_app` role | Merged into `phase-1`, with the fixes of a code review and of a second agent who tried to break sign-in, updates and backups on droplets (no way past sign-in found; fresh install on a plain image twice, second run `changed=0`). 761 unit and 98 browser tests pass. Open: known issues 42 to 64. Not done: the first real release, the flag for a downgrade (decision 100) |
 | Full disk, downgrade flag, installer faults | Merged. Each was shown on a real machine by a tester: Fleet runs and recovers with 0 bytes free, an older version stops without `--allow-downgrade`, and the seven open installer entries are fixed |
-| First release | `v0.1.0` published on 2026-12-30 by `release.yml` from `master`: two signed images and a signed `fleet-release.json`. A tester is installing from it on a fresh machine and trying to break the update button; `0.1.1` is being prepared for the update test |
+| First release | `v0.1.0` and `v0.1.1` published on 2026-12-30 by `release.yml` from `master`: two signed images and a signed `fleet-release.json`. A tester is installing from it on a fresh machine and trying to break the update button; `0.1.1` is being prepared for the update test |
 - **Live machine (owner's request, 2026-12-29):** one extra droplet, outside the limit for test droplets, runs the latest merged state of the app for the owner to look at over the tailnet. The lead redeploys it after every merge into the phase branch, with a script outside the repository that builds the images on the workstation and loads them over SSH. It is not installed from a release.
 
 ## Phase 2: Bootstrap from the app (in progress on the branch `phase-2`, not pushed)
@@ -82,6 +82,8 @@ Open points:
 | Full disk with jobs, inline editing of details | Merged |
 | Lockdown from the app, first-login user | Merged. Shown on droplets from the page: closed on IPv4 and IPv6, and the undo came back by itself after a tailnet cut, a killed worker and a forced restart |
 | Proxmox nodes | Roles shown on a test node and used by hand on the owner's server. The job from the app ran once on the test node. In review |
+| Kind is hardware, role is software; reserved names | Merged (owner, 2026-12-30). "What is it?" offers VPS, Dedicated server, SFTP storage and Network device; Proxmox node and TrueNAS are roles. A name on the list of reserved names can be given to the machine that has it, after a confirmation |
+| Containers and Tailscale SSH | A tester found that containers on the central machine reach port 22 on the tailnet whenever Tailscale starts. Fixed and merged; release 0.1.2 is being prepared |
 | Tailscale SSH for the first login (one join command) | Started by the owner's decision of 2026-12-30 |
 | Guides, a machine at home, DNS preview on the review screen | Not started |
 
