@@ -10,7 +10,7 @@ import { readProxmoxFacts } from '../../src/server/machines/proxmoxFacts';
 import { createDatabase, prepareMachines } from '../testDatabase';
 
 const gigabyte = 1024 ** 3;
-const publicAddress = '93.184.215.14';
+const publicAddress = '192.0.2.14';
 
 let database: Database;
 let nodeId: string;
@@ -219,12 +219,12 @@ describe('the guests of a Proxmox node', () => {
         },
       ],
     });
-    detect(known([withAddress('93.184.215.14')]));
-    detect(known([withAddress('93.184.215.15')]));
+    detect(known([withAddress('192.0.2.14')]));
+    detect(known([withAddress('192.0.2.15')]));
     expect(addressesOf(listGuests()[0]?.id ?? '')).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ address: '93.184.215.14', status: 'missing', isPrimary: false }),
-        expect.objectContaining({ address: '93.184.215.15', status: 'active', isPrimary: true }),
+        expect.objectContaining({ address: '192.0.2.14', status: 'missing', isPrimary: false }),
+        expect.objectContaining({ address: '192.0.2.15', status: 'active', isPrimary: true }),
       ]),
     );
   });
