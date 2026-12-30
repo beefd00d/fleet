@@ -9,8 +9,10 @@ import {
   type ChangeResult,
   type Connection,
   type HostKeyReading,
+  type FirstLoginRemoval,
   type JobRepetition,
   type JobType,
+  type LockdownStart,
   type Login,
   type SetupStart,
 } from '../../shared';
@@ -26,13 +28,16 @@ import {
   findActiveAddress,
   findHostKey,
   findSetupProblem,
+  findWayIn,
   forgetOtherAccess,
   isUsable,
   readShownHostKey,
   saveAccess,
+  type Access,
   type AccessSettings,
 } from '../ssh/access';
 import { fingerprintOf } from '../ssh/fingerprint';
+import { findFirstLoginProblem, findLockdownProblem, findTailnetAccess } from '../ssh/publicSsh';
 import { jobParametersSchema, type JobParameters } from './jobParameters';
 import type { Job } from './claimJob';
 
@@ -166,6 +171,65 @@ function startWithLogin(
   });
 }
 
+export function startLockdown(
+  database: Database,
+  { machineId, mayRestart }: LockdownStart,
+  { actor, settings }: { actor: string; settings: AccessSettings },
+): JobStarted {
+  return startWithFleetKey(database, 'lock_down_machine', {
+    machineId,
+    actor,
+    parameters: { mayRestart },
+    findProblem: (transaction) => findLockdownProblem(transaction, machineId, settings),
+    findAccess: (transaction) => findTailnetAccess(transaction, machineId, settings.FLEET_ADMIN_USER),
+  });
+}
+
+export function turnOffFirstLogin(
+  database: Database,
+  { machineId, username }: FirstLoginRemoval,
+  { actor, settings }: { actor: string; settings: AccessSettings },
+): JobStarted {
+  return startWithFleetKey(database, 'turn_off_first_login', {
+    machineId,
+    actor,
+    parameters: { firstLogin: username },
+    findProblem: (transaction) => findFirstLoginProblem(transaction, { machineId, username }, settings),
+    findAccess: (transaction) => findWayIn(transaction, machineId, settings.FLEET_ADMIN_USER),
+  });
+}
+
+interface FleetKeyJob {
+  machineId: string;
+  actor: string;
+  parameters: Partial<JobParameters>;
+  findProblem: (transaction: Transaction) => string | null;
+  findAccess: (transaction: Transaction) => Access | undefined;
+}
+
+/** Queues a job for a machine that Fleet can log in to by itself, with the host key that the owner confirmed for it. */
+function startWithFleetKey(
+  database: Database,
+  type: JobType,
+  { machineId, actor, parameters, findProblem, findAccess: findLogin }: FleetKeyJob,
+): JobStarted {
+  return database.transaction(
+    (transaction) => {
+      const problem = findProblem(transaction) ?? (isWaitingOrRunning(transaction, machineId) ? busyProblem : null);
+      if (problem) return { ok: false, problem };
+      const access = findLogin(transaction);
+      if (!access?.hostKey) return { ok: false, problem: 'Fleet has no login that works on this machine' };
+      recordJobEvent(transaction, type, { machineId, actor });
+      const fingerprint = fingerprintOf(access.hostKey);
+      return {
+        ok: true,
+        jobId: queueJob(transaction, type, machineId, { ...parameters, accessId: access.id, fingerprint }),
+      };
+    },
+    { behavior: 'immediate' },
+  );
+}
+
 /** Saves the login for the job that `change` queues, before the worker can see that job. */
 function withLogin(
   database: Database,
@@ -242,9 +306,8 @@ export function runJobAgain(
     }
     const type = target.type as JobType;
     const problem =
-      type === 'read_host_key'
-        ? findSetupProblem(transaction, machineId, settings)
-        : findRefusalProblem(transaction, machineId, tryAnyway);
+      findRepetitionProblem(transaction, type, { machineId, parameters: parameters.data, settings }) ??
+      (type === 'read_host_key' ? null : findRefusalProblem(transaction, machineId, tryAnyway));
     if (problem) return { ok: false, problem };
     recordJobEvent(transaction, type, { machineId, actor });
     if (target.status === 'succeeded') {
@@ -270,6 +333,20 @@ export function runJobAgain(
       .run();
     return { ok: true, jobId };
   });
+}
+
+/** What has changed since the job was started can make it unsafe. */
+function findRepetitionProblem(
+  database: Reader,
+  type: JobType,
+  { machineId, parameters, settings }: { machineId: string; parameters: JobParameters; settings: AccessSettings },
+): string | null {
+  if (type === 'read_host_key') return findSetupProblem(database, machineId, settings);
+  if (type === 'lock_down_machine') return findLockdownProblem(database, machineId, settings);
+  if (type === 'turn_off_first_login') {
+    return findFirstLoginProblem(database, { machineId, username: parameters.firstLogin ?? '' }, settings);
+  }
+  return null;
 }
 
 function recordJobEvent(

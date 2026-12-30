@@ -40,17 +40,28 @@ case "$command" in
   *'sudo -S'*) if grep -q END_OF_FLEET_AUDIT; then echo 'Welcome to this machine'; cat "$here/audit.json"; exit; fi
     printf 'sudo=works\\nsystem=debian-13\\nprocessor=x86_64\\nsystemd=runs\\nmemory=3900\\ndisk=70\\n'
     if [ -e "$here/occupied" ]; then echo "used=port 80 is in use"; fi ;;
+  *'fleet-rollback status'*) echo "{\\"armed\\":$(if [ -e "$here/armed" ]; then echo true; else echo false; fi),\\"seconds_left\\":null,\\"last_run\\":null}"
+    if [ -e "$here/mark" ]; then cat "$here/mark"; fi ;;
+  *'fleet-rollback confirm lockdown') rm "$here/armed"
+    echo '{"locked_down":true,"confirmed_at":"2026-12-30T08:10:00Z"}' > "$here/mark" ;;
   'tailscale status'*) if [ -e "$here/joined" ]; then
     echo '{"BackendState":"Running","Self":{"DNSName":"atlas.example.ts.net.","TailscaleIPs":["100.64.0.9"]}}'; fi ;;
 esac`,
   'ansible-playbook': `echo "$4" >> "$here/tags"; cat "$2" > "$here/inventory-$4"
 if [ "$4" = tailscale ]; then touch "$here/joined"; fi
+if [ "$4" = lockdown ]; then touch "$here/armed"; fi
 printf '{"_event":"v2_runner_on_ok","task":{"name":"%s : Say"},"hosts":{"atlas":{"action":"debug","msg":"%s"}}}\\n' "$4" "$(tr -d '\\n"' < "$2")"
 if [ -e "$here/fail-$4" ]; then
   echo '{"_event":"v2_runner_on_failed","task":{"name":"Install"},"hosts":{"atlas":{"msg":"No space left"}}}'; exit 2
 fi
 echo '{"_event":"v2_playbook_on_stats","stats":{"atlas":{"ok":1,"changed":0}}}'`,
 };
+
+// No test may ask a real port, and this computer can have an SSH server.
+vi.mock(import('../../src/worker/ssh'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  probePort: () => Promise.resolve('silent' as const),
+}));
 
 let database: Database;
 let settings: WorkerSettings;
@@ -153,12 +164,14 @@ describe('setting up a machine', () => {
       dns: { state: 'skipped' },
       tailscale: { state: 'succeeded' },
       verify_tailnet: { state: 'succeeded' },
-      lockdown: { state: 'skipped' },
+      lockdown: { state: 'succeeded' },
       finalize: { state: 'succeeded' },
     });
     expect(read(id)).toMatchObject({ state: 'succeeded', needsLogin: false });
     expect(lifecycle()).toBe('active');
-    expect(tagsRun()).toEqual(['base', 'user,sshd', 'tailscale', 'firewall', 'docker', 'audit']);
+    expect(tagsRun()).toEqual(['base', 'user,sshd', 'tailscale', 'firewall', 'docker', 'audit', 'lockdown']);
+    // Nothing runs on a new machine yet, so it may restart.
+    expect(readFileSync(join(fakes, 'inventory-lockdown'), 'utf8')).toContain('"fleet_lockdown_reboot": true');
     expect(readFileSync(join(fakes, 'added-key'), 'utf8')).toMatch(/^ssh-ed25519 /);
     // The best way in changes as the setup goes on.
     expect(readFileSync(join(fakes, 'inventory-base'), 'utf8')).toContain('"ansible_user": !unsafe "root"');
@@ -208,6 +221,7 @@ describe('setting up a machine', () => {
     writeFileSync(
       join(fakes, 'ansible-playbook'),
       '#!/bin/sh\necho "$4" >> "$(dirname "$0")/tags"\n' +
+        'if [ "$4" = lockdown ]; then touch "$(dirname "$0")/armed"; fi\n' +
         `echo '{"_event":"v2_playbook_on_stats","stats":{"atlas":{"ok":1,"changed":0}}}'\n`,
     );
     expect(runJobAgain(database, { jobId: id, login: null, tryAnyway: false }, options())).toEqual({
@@ -216,14 +230,19 @@ describe('setting up a machine', () => {
     });
     await runNext();
     expect(read(id)?.state).toBe('succeeded');
-    expect(tagsRun()).toEqual(['docker', 'audit']);
+    expect(tagsRun()).toEqual(['docker', 'audit', 'lockdown']);
   });
 
   it('skips the tailnet without a Tailscale client, and refuses a machine that is in use', async () => {
     settings = { ...settings, FLEET_TAILSCALE_CLIENT_ID: undefined };
     const id = await setUp(passwordLogin);
     expect(read(id)?.state).toBe('succeeded');
-    expect(stateOf(id)).toMatchObject({ tailscale: { state: 'skipped' }, verify_tailnet: { state: 'skipped' } });
+    expect(stateOf(id)).toMatchObject({
+      tailscale: { state: 'skipped' },
+      verify_tailnet: { state: 'skipped' },
+      lockdown: { state: 'skipped' },
+    });
+    expect(tagsRun()).not.toContain('lockdown');
 
     database.update(machine).set({ lifecycle: 'draft' }).run();
     writeFileSync(join(fakes, 'occupied'), '');
@@ -301,7 +320,10 @@ describe('setting up a machine', () => {
     expect(read(started.jobId)?.state).toBe('succeeded');
     const ways = database.select().from(sshAccess).all();
     expect(ways.find(({ username }) => username === 'root')?.status).toBe('refused');
-    expect(ways.find(({ username, port }) => username === adminUser && port === 5822)?.status).toBe('working');
+    // The last steps have closed the public way, which leaves the one over the tailnet.
+    const adminWays = ways.filter(({ username, port }) => username === adminUser && port === 5822);
+    expect(adminWays.find(({ host }) => host === '127.0.0.1')?.status).toBe('unreachable');
+    expect(adminWays.find(({ host }) => host === '100.64.0.9')?.status).toBe('working');
   });
 
   it('starts an active machine from the beginning only when no login works any more', async () => {

@@ -19,7 +19,7 @@ import { StepLog } from './stepLog';
 
 const cancelCheckMilliseconds = 500;
 const unsavedProblem = 'The state of a job could not be saved';
-const cancelledNote = 'Cancelled while this step was running';
+export const cancelledNote = 'Cancelled while this step was running';
 
 type StepRow = typeof jobStep.$inferSelect;
 
