@@ -1,0 +1,68 @@
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { serve, type ServerMiddleware } from 'srvx';
+import { staticMiddleware } from 'srvx/static';
+import { openDatabase } from '../server/database/connection';
+import { migrateDatabase } from '../server/database/migrate';
+import { describeError, writeLog } from '../server/log';
+import { backupDirectoryIn, databaseFileIn, getWebSettings } from '../server/settings';
+import { getTrustedProxies } from '../server/signIn/trustedProxies';
+
+const browserFilesDirectory = 'dist/client';
+const pageServerFile = 'dist/server/server.js';
+const largestRequestBytes = 1_048_576;
+const internalServerError = 500;
+const oneYearInSeconds = 31_536_000;
+
+/** Answers without a sign-in. These files are the same for everyone, and their names change with their content. */
+const browserFiles = staticMiddleware({ dir: browserFilesDirectory, maxAge: oneYearInSeconds, immutable: true });
+
+/** Keeps another site from showing Fleet in a frame and tricking the owner into pressing its buttons. */
+const protectPages: ServerMiddleware = async (_request, next) => {
+  const response = await next();
+  // A copy, because the headers of a redirect cannot be changed.
+  const headers = new Headers(response.headers);
+  headers.set('content-security-policy', "frame-ancestors 'none'");
+  headers.set('x-content-type-options', 'nosniff');
+  headers.set('referrer-policy', 'same-origin');
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+};
+
+async function start() {
+  const settings = getWebSettings();
+  // Before the first request, so that a wrong setting stops the start instead of refusing every sign-in.
+  getTrustedProxies();
+
+  const database = openDatabase(databaseFileIn(settings.FLEET_DATA_DIRECTORY));
+  const migration = await migrateDatabase(database, {
+    migrationsDirectory: settings.FLEET_MIGRATIONS_DIRECTORY,
+    backupDirectory: backupDirectoryIn(settings.FLEET_DATA_DIRECTORY),
+  });
+  database.$client.close();
+  writeLog('info', 'The database is up to date', { ...migration });
+
+  const { default: pages } = (await import(pathToFileURL(resolve(pageServerFile)).href)) as {
+    default: { fetch: (request: Request) => Promise<Response> };
+  };
+  const server = serve({
+    hostname: settings.FLEET_HOST,
+    port: settings.FLEET_PORT,
+    // Never turn on `trustProxy`: see `peerAddress.ts`.
+    trustProxy: false,
+    maxRequestBodySize: largestRequestBytes,
+    silent: true,
+    middleware: [protectPages, browserFiles],
+    fetch: (request) => pages.fetch(request),
+    error: (error) => {
+      writeLog('error', 'A request failed', { error: describeError(error) });
+      return new Response('Fleet could not answer. The reason is in its log.', { status: internalServerError });
+    },
+  });
+  await server.ready();
+  writeLog('info', 'Fleet is ready', { host: settings.FLEET_HOST, port: settings.FLEET_PORT });
+}
+
+start().catch((error: unknown) => {
+  writeLog('error', 'Fleet could not start', { error: describeError(error) });
+  process.exit(1);
+});

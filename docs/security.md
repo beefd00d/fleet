@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| Version | 0.6.0 |
+| Version | 0.7.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 16:00 CST |
+| Last modified | 2026-12-29 18:39 CST |
 
-There is no app yet. This file records what was proven on real machines, and what the design must do because of it.
+What was proven on real machines, what the design must do because of it, and how the app does it.
 
 ## Sign-in through Tailscale identity headers
 
@@ -50,6 +50,36 @@ Serve protects only requests that go through it. Sent straight to the app:
 - **Tag the central machine early.** A request from the machine to its own address carries that machine's identity.
   With a tag that is nobody. Without one, it should be the owner, so any process there could sign in as the owner.
   The tagged case was tested. The untagged case follows from how Tailscale assigns identity, but was not tested.
+
+### How the app does it
+
+`src/middleware/signIn.ts` runs before every page, server function, route and stream. The rules are in
+`src/server/signIn/identifyRequest.ts`. In this order, a request is refused when:
+
+1. **The connection does not come from a trusted address** (`FLEET_TRUSTED_PROXIES`): 401. This is the address of the
+   socket. `X-Forwarded-For` is never read, because anyone can send it.
+2. **There is no login**: 401. That is a machine with a tag.
+3. **The login is not in `FLEET_OWNER_LOGINS`**: 403. A header sent twice becomes one value with a comma and matches
+   nothing. `tagged-devices` cannot be put on the list.
+
+In a container, Tailscale Serve seems to connect from the Docker network's gateway, because of the published port. The web
+image therefore sets `FLEET_TRUSTED_PROXIES=gateway`, and Fleet looks the address up in the routing table. **This closes the
+hole of a container on the same network**, which connects from its own address. Tested with the image: a forged login got
+401 from a container on the same network and from inside Fleet's own container, and no connection from another network.
+
+**It does not stop a program on the machine itself**, or a container with `--network host`. Both also seem to come from the
+gateway. The list above still applies to them.
+
+- **Without a sign-in** Fleet answers `/healthz`, which says only whether it works, the files in `dist/client`, which are
+  the same for every installation, and `//path`, which redirects to `/path`. A test goes through every route and
+  server function and fails when another one answers.
+- **Requests from other sites are refused** for every change and every server function, from `Sec-Fetch-Site` or `Origin`.
+  Tailscale signs in whatever the owner's browser sends, so without this any web page could press Fleet's buttons.
+  Pages also cannot be shown in a frame.
+- **`FLEET_DEVELOPMENT_LOGIN` signs in everyone who reaches the port.** Fleet does not start with it unless `NODE_ENV` is
+  `development` or `test`. A missing `NODE_ENV` counts as production.
+- The log has the reason, address and path of a refused request, never the login.
+- The database and its copies can be read only by the user that Fleet runs as.
 
 ## Docker goes around UFW
 
