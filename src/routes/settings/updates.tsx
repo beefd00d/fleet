@@ -1,3 +1,4 @@
+import { PageContainer } from '@ant-design/pro-components';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { UpdatePage } from '../../components/updates/UpdatePage';
@@ -10,5 +11,9 @@ export const Route = createFileRoute('/settings/updates')({
 
 function Updates() {
   const { data: state } = useSuspenseQuery(updateStateQuery());
-  return <UpdatePage state={state} />;
+  return (
+    <PageContainer title="Updates">
+      <UpdatePage state={state} />
+    </PageContainer>
+  );
 }

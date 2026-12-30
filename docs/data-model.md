@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.3.0 |
+| Version | 0.4.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:21 CST |
+| Last modified | 2026-12-29 19:57 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet.
@@ -31,12 +31,13 @@ of JSON columns in `src/shared/documents.ts`. Most tables have no code that fill
 | `provider_key` | Which key was uploaded to which provider | `provider`, `fleet_key` |
 | `setting` | The owner's choices in Settings, and what Fleet remembers about itself, by key. See below | |
 
-Keys in `setting` that Fleet writes, with their shapes in `src/shared/updates.ts`:
+Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 
 | Key | Holds |
 |---|---|
 | `fleet_releases` | Known releases, when they were asked for, and why that failed |
 | `fleet_update` | The last version that was asked for. While `isRunning` is true, no job and no scheduled task starts |
+| `setup_skipped_items` | The skipped parts of the first-run setup |
 
 ### Machines (`machines.ts`)
 
@@ -107,6 +108,10 @@ database through it.
 
 The database does not check these.
 
+- The number is unique for a role and location too, also when the identifier says something else. Look at `sequence`, and
+  not only at identifiers, when suggesting the next one.
+- Clear `location.in_use` with `releaseUnusedLocation` when a machine leaves. It keeps the code of a place that any
+  identifier was made with.
 - Set `location.in_use` when a machine first uses a location. Codes are unique only among locations in use, so this can
   fail, and the owner then has to choose another code.
 - Look in `reserved_label` before giving out a name or an identifier. Nothing else refuses them.

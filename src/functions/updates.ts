@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { signInMiddleware } from '../middleware/signIn';
 import { getDatabase } from '../server/database';
 import { getWebSettings } from '../server/settings';
+import { actorOf } from '../server/signIn/actorOf';
 import { checkForReleases } from '../server/updates/releases';
 import { getUpdateState, startUpdate } from '../server/updates/updates';
 import { noInputSchema, versionSchema } from '../shared';
@@ -31,6 +32,6 @@ export const requestVersion = createServerFn({ method: 'POST' })
   .handler(({ data, context }) =>
     startUpdate(getDatabase(), getWebSettings().FLEET_HOST_DIRECTORY, {
       version: data.version,
-      actor: context?.user.login ?? 'unknown',
+      actor: actorOf(context),
     }),
   );

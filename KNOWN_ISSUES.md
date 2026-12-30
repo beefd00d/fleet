@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.5.0 |
+| Version | 0.6.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 17:39 CST |
+| Last modified | 2026-12-29 19:34 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -26,8 +26,20 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 16 | `fleet-restore-ssh` puts back the firewall from before the first lockdown | UFW rules added after lockdown are gone | Add them again |
 | 17 | A Tailscale SSH rule with `check` makes `install.sh --lockdown` wait for the browser approval | The proof login hangs until approved or the undo runs | Approve it in the browser, or use `accept` for the owner's login |
 | 18 | After lockdown `install.sh` still tries the public address first | 15 seconds of waiting per port on each run | None needed |
-| 19 | The reload guard and the rule against port 22 from containers are not tested on Ubuntu 26.04 or together with lockdown | Being tested in Phase 0 | |
 | 20 | The firewall role replaces `/etc/ufw/before.init` and `after.init` | Hooks an owner wrote there are lost. Matters for machines already in use | Move such hooks elsewhere first |
 | 21 | For a first login with a sudo password: a second factor for sudo and `requiretty` are not supported, and with `rootpw` or `targetpw` root's password is needed | The installer stops before anything is changed. sudo's own message is shown above the error | Use root, or remove the setting first |
 | 22 | `bash -x install.sh` prints the sudo password and the Tailscale key | Secrets in trace output | Do not share such output |
 | 23 | Scanners can fill sshd's `MaxStartups` on a new public machine. The installer's key check tries once | It could wrongly say that no key works. Seen only as dropped test logins, not in the installer | Run the same command again |
+| 24 | `ufw disable` or `ufw reset` on a locked machine opens 5822 at once, and on a central machine also the Dokploy panel (3000) over IPv6 | Open until the `firewall` role runs again | Never turn UFW off by hand. Run the setup again |
+| 25 | A locked machine whose Tailscale is taken down can be reached only through the provider's console | No remote way in | `fleet-restore-ssh` on the console |
+| 26 | After a power cut during lockdown, the undo waits its full 15 minutes again | Slow return of access | Wait |
+| 27 | A lockdown fact written by hand makes an ordinary run close public SSH without a login proof from outside | Possible lockout, only by the owner's own hand | Do not write the fact by hand |
+| 28 | An owner's `ufw reject` rule on 22 or 5822 makes lockdown fail, because a refused connection counts as open | Lockdown stops, the machine is as before | Use `ufw deny` |
+| 29 | Lockdown's check that SSH is closed does not see a rule in `before*.rules` for a single interface or source address, or a listener the owner allowed on another port | Something may stay reachable | Look from outside after lockdown |
+| 30 | Once, on Debian 13, lockdown's own undo could not start sshd (`systemctl start ssh.service` failed) when `fleet-rollback run` was started by hand at the same moment. Not reproduced in 60 further tries | The machine stayed closed with Tailscale SSH working | Run the setup again |
+| 31 | If someone uses the undo during lockdown and lockdown's own undo then fails, an armed state can stay that later closes SSH without a login proof. On a locked machine with firewall drift, an undo within about a second of the re-arm could be confirmed as locked. Found by reading | Rare races | One job per machine |
+| 32 | `fleet-restore-ssh` run while a locked machine switches to `fleet_sshd_mode: off` is reversed by the failing run | Has to be run again | Run it again |
+| 33 | An ordinary `install.sh` run prints "Public SSH is closed." from the fact alone, and never checks IPv6 from the workstation | Wrong when a rule was added after lockdown | Look from outside |
+| 34 | Two installers for one machine at the same time collide while copying | One or both fail. The machine ends locked or as before, never in between | One at a time |
+| 35 | When Tailscale is only stopped, an ordinary run shows an empty sign-in link and waits up to 15 minutes | Slow, unclear failure | `sudo tailscale up` on the machine |
+| 36 | On a fresh central machine the tailnet certificate can take about two minutes, so 8443 and 8444 give a TLS error at first | Short wait after the install | Try again |

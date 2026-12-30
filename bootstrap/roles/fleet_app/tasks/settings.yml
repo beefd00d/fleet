@@ -16,7 +16,6 @@
     - { path: "{{ fleet_app_shared_folder }}/data", mode: "0700", owner: "{{ fleet_app_container_user }}" }
     - { path: "{{ fleet_app_shared_folder }}/request", mode: "0700", owner: "{{ fleet_app_container_user }}" }
     - { path: "{{ fleet_app_shared_folder }}/status", mode: "0755" }
-    - { path: "{{ fleet_app_shared_folder }}/machine", mode: "0755" }
 
 - name: Look for earlier settings
   ansible.builtin.stat:
@@ -48,6 +47,27 @@
       Set fleet_owner_login in /etc/fleet/bootstrap.yml to your Tailscale login
     quiet: true
 
+# The audit role makes the same group and folder, but may run later. Fleet is not started again only because of that.
+- name: Create the group that may read what fleet-audit finds
+  ansible.builtin.group:
+    name: fleet-audit
+    system: true
+
+- name: Create the folder for what fleet-audit finds
+  ansible.builtin.file:
+    path: "{{ fleet_app_audit_folder }}"
+    state: directory
+    owner: root
+    group: fleet-audit
+    mode: "0750"
+  ignore_errors: "{{ ansible_check_mode }}" # In a preview of a new machine the group does not exist yet.
+
+- name: Look up the number of the group, which is all that a container knows
+  ansible.builtin.getent:
+    database: group
+    key: fleet-audit
+    fail_key: false
+
 - name: Write the settings of the app
   ansible.builtin.template:
     src: settings.env.j2
@@ -55,11 +75,3 @@
     owner: root
     group: root
     mode: "0600"
-
-- name: Tell Fleet about this machine
-  ansible.builtin.template:
-    src: machine.json.j2
-    dest: "{{ fleet_app_shared_folder }}/machine/machine.json"
-    owner: root
-    group: root
-    mode: "0644"

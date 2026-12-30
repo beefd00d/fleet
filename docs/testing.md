@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.10.0 |
+| Version | 0.12.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:21 CST |
+| Last modified | 2026-12-29 19:57 CST |
 
 ## The web app
 
@@ -23,6 +23,17 @@
 - **Do not check only for a word in the HTML.** The data for the browser is in the page too, so the word is there even
   when the server failed to render. Look for an element, or turn scripts off as the browser test does.
 - `pnpm dev` loads packages differently from the build and can break alone. It has its own test.
+- Browser tests import `test` from `tests/end-to-end/helpers.ts`. It fails a test when the browser logs an error.
+  `startOwnFleet` gives a test an empty Fleet of its own, with roles and a few places, and with `installer: true` also
+  what the installer passes on.
+- Open pages there with `openPage`. It waits for the scripts of the page. A click before that is lost.
+- `ERR_NETWORK_CHANGED` in a browser test means that a network interface of this computer changed, such as when Docker
+  makes a network. Run the test again.
+- `SCREENSHOT_DIRECTORY=<folder> pnpm test:e2e` saves a picture of every screen, in both sizes and color schemes. Look at
+  them after a change of layout.
+- `FLEET_TEST_PORT=4273 pnpm test:e2e` uses another port than 4173, for two checkouts at the same time.
+- The browser tests build with `NODE_ENV=production`. With `test`, Ant Design gives every element the same id.
+- The suggested location in the browser tests comes from the stand-in for lookups. See "Screens" in `docs/architecture.md`.
 - Tests use a database in a temporary folder with the real migrations: `tests/testDatabase.ts`.
 
 ### The images
@@ -134,6 +145,10 @@ Save checksums of `/etc/ufw` and `/etc/ssh`, with names, owners and modes, befor
 | Every reason to refuse in `check.yml` | `changed=0`, same checksums, nothing armed |
 | `fleet-restore-ssh` from a systemd unit, with every interface down | Public SSH is back after a restart, no fact, and a normal run keeps it open |
 | `fleet_sshd_mode: off`, then a restart | `ssh.service` inactive and masked, `ssh.socket` inactive and disabled, also after a second restart. Tailscale SSH works. The undo brings SSH back |
+| Cut the power (`echo b > /proc/sysrq-trigger`) as soon as `install.sh` prints "Confirmed" | Still locked down after the start, no undo armed |
+| A rule for 5822 in `/etc/ufw/before6.rules` before `--lockdown` | Fails and is undone at once |
+| Kill `ufw-init start` in the middle of `ufw reload` | The guard stays, nothing new opens. `ufw --force enable` or a restart takes it down |
+| `ENABLED=no` in `ufw.conf` with the rules loaded, then the firewall role | Changed, and `ENABLED=yes` again |
 | `fleet_lockdown_reboot: false` | Confirmed without a restart |
 | A container on `-p 8080:80` | Closed from outside on IPv4 and IPv6, open on the tailnet |
 

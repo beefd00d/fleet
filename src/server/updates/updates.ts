@@ -5,12 +5,15 @@ import {
   compareVersions,
   updateRequestSchema,
   versionSchema,
+  type ChangeResult,
   type UpdateReport,
   type UpdateRequest,
   type UpdateState,
 } from '../../shared';
 import type { Database } from '../database/connection';
-import { event, job, setting } from '../database/schema';
+import { job, setting } from '../database/schema';
+import { recordEvent } from '../events/events';
+import { formatMoment } from '../formatMoment';
 import { describeError, writeLog } from '../log';
 import { readSavedSetting, writeSavedSetting } from '../savedSettings';
 import { readKnownReleases } from './releases';
@@ -43,15 +46,21 @@ export function getUpdateState(database: Database, hostDirectory: string | undef
   const installed = readInstalledVersion(hostDirectory);
   const known = readKnownReleases(database);
   const version = getCurrentVersion();
-  const canGoBack = installed?.previous && Date.parse(installed.previous.until) > Date.now();
+  const previous = installed?.previous;
   return {
     currentVersion: version,
     isBuilt: installed?.built ?? false,
     canUpdate: Boolean(installed),
-    newerReleases: known?.releases.filter((release) => compareVersions(release.version, version) > 0) ?? [],
-    checkedAt: known?.checkedAt ?? null,
+    newerReleases:
+      known?.releases
+        .filter((release) => compareVersions(release.version, version) > 0)
+        .map((release) => ({ ...release, publishedAt: formatMoment(new Date(release.publishedAt)) })) ?? [],
+    checkedAt: known ? formatMoment(new Date(known.checkedAt)) : null,
     checkProblem: known?.problem ?? null,
-    previous: canGoBack ? installed.previous : null,
+    previous:
+      previous && Date.parse(previous.until) > Date.now()
+        ? { version: previous.version, until: formatMoment(new Date(previous.until)) }
+        : null,
     request: readRequest(database),
     report: readUpdateReport(hostDirectory),
     isJobRunning: isJobRunning(database),
@@ -61,8 +70,6 @@ export function getUpdateState(database: Database, hostDirectory: string | undef
 const isJobRunning = (database: Pick<Database, 'select'>) =>
   Boolean(database.select({ id: job.id }).from(job).where(eq(job.status, 'running')).limit(1).get());
 
-export type StartUpdateResult = { started: true } | { started: false; reason: string };
-
 /**
  * Stops new work and asks the updater on the machine for a version: a newer release, or the one from before.
  * The updater makes the backup once Fleet has stopped, so nothing that is saved until then can be lost.
@@ -71,14 +78,14 @@ export function startUpdate(
   database: Database,
   hostDirectory: string | undefined,
   { version, actor }: { version: string; actor: string },
-): StartUpdateResult {
+): ChangeResult {
   const { canUpdate, newerReleases, previous } = getUpdateState(database, hostDirectory);
   if (!hostDirectory || !canUpdate) {
-    return { started: false, reason: 'There is no updater on this machine.' };
+    return { ok: false, problem: 'There is no updater on this machine.' };
   }
   const isGoingBack = previous?.version === version;
   if (!isGoingBack && !newerReleases.some((release) => release.version === version)) {
-    return { started: false, reason: `${version} is not one of the versions that can be installed.` };
+    return { ok: false, problem: `${version} is not one of the versions that can be installed.` };
   }
 
   const request: UpdateRequest = {
@@ -98,13 +105,13 @@ export function startUpdate(
       }
       writeSavedSetting(transaction, requestKey, request);
       const message = isGoingBack ? `Asked to go back to Fleet ${version}` : `Asked to update to Fleet ${version}`;
-      transaction.insert(event).values({ type: 'fleet_update', message, actor }).run();
+      recordEvent(transaction, { machineId: null, type: 'fleet_update', message, actor });
       return null;
     },
     { behavior: 'immediate' },
   );
   if (refusal) {
-    return { started: false, reason: refusal };
+    return { ok: false, problem: refusal };
   }
   try {
     writeUpdateRequest(hostDirectory, version);
@@ -112,9 +119,9 @@ export function startUpdate(
     writeLog('error', 'Could not ask the updater', { error: describeError(error) });
     const problem = 'Fleet could not write the request for the updater.';
     writeSavedSetting(database, requestKey, { ...request, isRunning: false, problem });
-    return { started: false, reason: problem };
+    return { ok: false, problem };
   }
-  return { started: true };
+  return { ok: true };
 }
 
 /** Lets work start again once the updater has finished or is not there. The worker calls this while it waits. */
@@ -143,7 +150,7 @@ export function settleUpdate(database: Database, hostDirectory: string | undefin
   database.transaction((transaction) => {
     writeSavedSetting(transaction, requestKey, { ...request, isRunning: false, problem });
     const message = problem ?? describeReport(answer);
-    transaction.insert(event).values({ type: 'fleet_update', message, actor: 'fleet' }).run();
+    recordEvent(transaction, { machineId: null, type: 'fleet_update', message, actor: 'fleet' });
   });
 }
 

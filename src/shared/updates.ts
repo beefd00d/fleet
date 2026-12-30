@@ -67,6 +67,7 @@ export interface UpdateState {
   /** False where no updater is installed, such as in development. */
   canUpdate: boolean;
   newerReleases: Release[];
+  /** Ready to show, in the timezone of the settings. The same for the other two moments. */
   checkedAt: string | null;
   checkProblem: string | null;
   previous: { version: string; until: string } | null;

@@ -1,9 +1,9 @@
 import { ProTable } from '@ant-design/pro-components';
-import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { useSuspenseQuery } from '@tanstack/react-query';
 import { Alert, Button, Typography } from 'antd';
-import { backUpNow, backupsQuery } from '../../functions/backups';
-import type { Backup } from '../../server/backups/backups';
-import { formatMoment } from '../formatMoment';
+import { useState } from 'react';
+import { backUpNow, backupsQuery, type fetchBackups } from '../../functions/backups';
+import { useChange } from '../common/useChange';
 
 const bytesPerMegabyte = 1_000_000;
 
@@ -16,20 +16,23 @@ const reasonLabels: Record<string, string> = {
   'before-migration': 'Before a change of the tables',
 };
 
+type ShownBackup = Awaited<ReturnType<typeof fetchBackups>>['backups'][number];
+
 export function BackupPage() {
-  const queryClient = useQueryClient();
   const { data } = useSuspenseQuery(backupsQuery());
-  const backup = useMutation({
-    mutationFn: () => backUpNow(),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: backupsQuery().queryKey }),
-  });
+  const runChange = useChange();
+  const [isBusy, setIsBusy] = useState(false);
+  const backUp = async () => {
+    setIsBusy(true);
+    await runChange(() => backUpNow(), 'The backup is made');
+    setIsBusy(false);
+  };
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       {data.hasLastRunFailed && (
         <Alert type="error" showIcon title="The last nightly backup failed. The reason is in Fleet's log." />
       )}
-      {backup.isError && <Alert type="error" showIcon title="The backup failed. The reason is in Fleet's log." />}
-      <ProTable<Backup>
+      <ProTable<ShownBackup>
         headerTitle="Backups of Fleet's database"
         rowKey="name"
         search={false}
@@ -39,12 +42,12 @@ export function BackupPage() {
         scroll={{ x: 'max-content' }}
         dataSource={data.backups}
         toolBarRender={() => [
-          <Button key="now" type="primary" loading={backup.isPending} onClick={() => backup.mutate()}>
+          <Button key="now" type="primary" loading={isBusy} onClick={() => void backUp()}>
             Back up now
           </Button>,
         ]}
         columns={[
-          { title: 'Made', dataIndex: 'createdAt', renderText: (moment: string) => formatMoment(moment) },
+          { title: 'Made', dataIndex: 'madeAt' },
           { title: 'Reason', dataIndex: 'reason', renderText: (reason: string) => reasonLabels[reason] ?? reason },
           {
             title: 'Size',

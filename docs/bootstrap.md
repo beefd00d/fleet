@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.10.0 |
+| Version | 0.12.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:21 CST |
+| Last modified | 2026-12-29 19:57 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -312,7 +312,7 @@ installation and an update with the button use the same code and the same checks
 | `fleet-updater.path`, `.service` | Start the updater when the app asks for a version, and at boot | The role |
 | `/etc/fleet/updater.json` | Repository, addresses and name of the images | The role |
 | `/opt/fleet/bin/cosign` | Checks signatures. Pinned with a checksum | The role |
-| `/opt/fleet/settings.env` | Owner login, timezone, address of the list of releases | The role |
+| `/opt/fleet/settings.env` | Owner login, timezone, address of the list of releases, and what the first-run setup starts with | The role |
 | `/opt/fleet/compose.yaml`, `.env`, `releases/` | What runs now, from the signed release | The updater |
 | `/var/lib/fleet/updater/state.json` | Installed version, the one from before, and a change that is not finished | The updater |
 
@@ -323,7 +323,6 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
 | `data` | `/data` | Database and backups. Owned by user 1000 |
 | `request` | `/host/request` | `version`, the only request that the machine accepts. Owned by user 1000 |
 | `status` | `/host/status`, read-only | `installed.json` and `update.json`, for the page |
-| `machine` | `/host/machine`, read-only | `machine.json`, see below |
 
 - Fleet listens on `127.0.0.1:8700` only, and its network `fleet-private` must never get another member. See
   `docs/security.md` for why.
@@ -338,34 +337,19 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
 - **For tests only:** `fleet_releases_address`, `fleet_release_list_address`, `fleet_image_name` and
   `fleet_release_public_key` point to other releases, signed with a key. With a key set, the real signer is not accepted.
 
-### machine.json
+### What the first-run setup knows
 
-What the installer knows about the central machine, for the first-run setup. Written on every run of the role, and
-readable by the app at `$FLEET_HOST_DIRECTORY/machine/machine.json`. Unknown values are empty strings.
+The role passes on what it knows about the central machine, for the first item of Fleet's setup:
 
-```json
-{
-  "format": 1,
-  "name": "atlas",
-  "locationCode": "nyc",
-  "baseDomain": "example.dev",
-  "timezone": "America/Chicago",
-  "adminUser": "alex",
-  "roleCodes": ["mgt"],
-  "hosting": "provider",
-  "sshPort": 5822,
-  "addresses": [{ "address": "192.0.2.10", "family": "ipv4", "scope": "public" }],
-  "tailnetName": "atlas.<tailnet>.ts.net",
-  "fleetAddress": "https://atlas.<tailnet>.ts.net:8443",
-  "dokployAddress": "https://atlas.<tailnet>.ts.net:8444",
-  "system": {
-    "name": "Ubuntu", "version": "24.04", "architecture": "x86_64", "virtualization": "kvm",
-    "processor": "Example CPU", "threads": 2, "memoryMegabytes": 3915, "diskGigabytes": 80
-  }
-}
-```
+| Setting of `web` | From |
+|---|---|
+| `FLEET_CENTRAL_NAME`, `FLEET_CENTRAL_LOCATION` | `fleet_name`, `fleet_location` |
+| `FLEET_BASE_DOMAIN`, `FLEET_ADMIN_USER` | `fleet_base_domain`, `fleet_admin_user` |
+| `FLEET_TIMEZONE` | `fleet_timezone` |
+| `FLEET_AUDIT_DIRECTORY` | `/var/lib/fleet/audit`, mounted read-only. The addresses come from there |
 
-`scope` is `public`, `private` or `tailnet`. `virtualization` is Ansible's word for it, or `bare_metal`. There is no secret in it.
+The role creates the group `fleet-audit` and that folder when the `audit` role has not done it yet, and gives the container
+the number of the group. The first result of `fleet-audit` appears a few minutes later.
 
 ### install.sh --build
 
@@ -553,6 +537,11 @@ The local run confirms by itself on purpose. Leaving the undo armed for the inst
 workstation dropped off, the undo would turn UFW off while later roles start Docker and the Dokploy panel. A
 connection to the machine's own address proves nothing, because it uses the loopback interface, which UFW allows.
 
+In that local proof, "open" is tried 5 times, because a busy SSH server drops new connections without a word
+(`MaxStartups`). One try failed a correct setup while a test kept the server busy, as bots can. "Closed" means silence
+only: a refused connection usually has already passed the firewall. So an owner's rule `ufw reject 22/tcp` makes the proof
+fail, although it is safe. Use `ufw deny` instead.
+
 **With the lockdown role:** it sets `fleet_locked_down: true` and `fleet_firewall_leave_undo_armed: true` when including
 this role. The role then skips the connection check and leaves the undo armed. Whoever ran lockdown proves access and
 confirms.
@@ -563,6 +552,9 @@ the lockdown role refuses to run while there is one.
 - **`before.init` and `after.init` in `/etc/ufw` belong to the role** and replace what was there. They keep the machine
   closed during `ufw reload`. See `docs/security.md`, "Published container ports". The undo tool restores them with
   the rest of `/etc/ufw`.
+- **`ufw status` does not tell whether UFW starts at boot.** After a reload that failed or was cut off, the rules can be
+  loaded while `ENABLED=no` is in `ufw.conf`, and the machine would start without a firewall. The role compares that
+  setting too, and also acts when a guard was left behind.
 - **The comparison of the loaded Docker rules is text against text.** The template is written in the form in which
   `iptables -S` prints a rule. A rule written another way would make every run report a change.
 
@@ -602,6 +594,9 @@ and shared with lockdown.
   the network that was just cut off.
 - If a step fails, the saved state and timer stay, and the next start of the machine tries again.
 - It takes about 15 seconds to finish once it starts.
+- `confirm` and `run` write everything to disk before and after they delete the saved state. Without it, a power cut
+  right after a lockdown was confirmed brought the undo back, and public SSH opened again 5 minutes later.
+- On a machine marked as locked down, UFW is saved as on even if it was off, so that an undo never opens it.
 - It does not restore Tailscale. It brings back the way in that existed before.
 - Undoing the first run of the firewall role turns UFW off and empties Fleet's Docker rules.
 
@@ -629,6 +624,7 @@ from outside.
 | Check | Role, `check.yml` | Everything below. All problems are shown at once, and nothing is changed |
 | Arm | Role, `arm.yml` | `fleet-rollback arm`, then a copy of the saved state for `fleet-restore-ssh` |
 | Apply | Role, `apply.yml` | Includes `sshd` and `firewall` with `fleet_locked_down: true` |
+| Test | Role, `probe-ssh-locally` | 22 and 5822 must be silent over IPv4 and IPv6. Otherwise the undo runs at once |
 | Restart | Role, `run.sh` | With `fleet_lockdown_reboot`. The undo stays armed |
 | Confirm | Workstation | A new login over the tailnet, then `fleet-rollback confirm lockdown` |
 | Look from outside | Workstation | 22 and 5822 must not answer on the public address |
@@ -644,6 +640,9 @@ These facts come from running `fleet-audit` itself, so there is one place that r
 ### If something goes wrong
 
 - **The role fails halfway:** it runs the undo at once.
+- **Someone runs `fleet-restore-ssh` while the role works:** the role notices at its end that the undo is not the one it
+  armed, and goes back to its own copy of the state it began with, `/var/lib/fleet/rollback/lockdown-run`. The same when
+  someone confirms the undo too early. Before this check, public SSH ended closed with no mark and no undo.
 - **The timer cannot be started again:** `fleet-rollback arm` undoes the change at once and exits with 1.
 - **Nobody confirms:** the timer runs the undo. It waits 15 minutes while the role works, because the `sshd` role alone
   may wait 10 minutes for another program that uses apt, and an undo in the middle would leave the later steps without

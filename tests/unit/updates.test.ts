@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { event, job, machine } from '../../src/server/database/schema';
 import type { Database } from '../../src/server/database/connection';
 import { claimJob } from '../../src/server/jobs/claimJob';
@@ -75,7 +75,12 @@ const listMessages = (database: Database) =>
     .all()
     .map(({ message }) => message);
 
-afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => vi.stubEnv('FLEET_OWNER_LOGINS', actor));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 describe('versions', () => {
   it.each(['1.2', '1.2.3.4', '01.2.3', 'v1.2.3', '1.2.3-beta', '1.2.3\n', ' 1.2.3', '1.2.x', '1234567.0.0', ''])(
@@ -121,18 +126,18 @@ describe('startUpdate', () => {
   it('writes only the version number, and stops new jobs', async () => {
     const { database, hostDirectory, requestFile } = await prepareFleet();
     database.insert(job).values({ type: 'example' }).run();
-    expect(startUpdate(database, hostDirectory, { version: newer, actor })).toEqual({ started: true });
+    expect(startUpdate(database, hostDirectory, { version: newer, actor })).toEqual({ ok: true });
     expect(readFileSync(requestFile, 'utf8')).toBe(newer);
     expect(isUpdating(database)).toBe(true);
     expect(claimJob(database, ['example'])).toBeUndefined();
-    expect(startUpdate(database, hostDirectory, { version: newer, actor })).toMatchObject({ started: false });
+    expect(startUpdate(database, hostDirectory, { version: newer, actor })).toMatchObject({ ok: false });
   });
 
   it('is refused while a job is running', async () => {
     const { database, hostDirectory, requestFile } = await prepareFleet();
     database.insert(job).values({ type: 'example' }).run();
     claimJob(database, ['example']);
-    expect(startUpdate(database, hostDirectory, { version: newer, actor })).toMatchObject({ started: false });
+    expect(startUpdate(database, hostDirectory, { version: newer, actor })).toMatchObject({ ok: false });
     expect(existsSync(requestFile)).toBe(false);
     expect(isUpdating(database)).toBe(false);
   });
@@ -141,7 +146,7 @@ describe('startUpdate', () => {
     'refuses %s, which nobody released or is not newer',
     async (version) => {
       const { database, hostDirectory, requestFile } = await prepareFleet();
-      expect(startUpdate(database, hostDirectory, { version, actor })).toMatchObject({ started: false });
+      expect(startUpdate(database, hostDirectory, { version, actor })).toMatchObject({ ok: false });
       expect(existsSync(requestFile)).toBe(false);
     },
   );
@@ -149,23 +154,23 @@ describe('startUpdate', () => {
   it('goes back to the version from before, until the time is over', async () => {
     const previous = { version: older, until: new Date(Date.now() + 60_000).toISOString() };
     const { database, hostDirectory, requestFile } = await prepareFleet({ previous });
-    expect(startUpdate(database, hostDirectory, { version: older, actor })).toEqual({ started: true });
+    expect(startUpdate(database, hostDirectory, { version: older, actor })).toEqual({ ok: true });
     expect(readFileSync(requestFile, 'utf8')).toBe(older);
 
     const late = await prepareFleet({ previous: { ...previous, until: new Date(Date.now() - 1).toISOString() } });
     expect(getUpdateState(late.database, late.hostDirectory).previous).toBeNull();
-    expect(startUpdate(late.database, late.hostDirectory, { version: older, actor })).toMatchObject({ started: false });
+    expect(startUpdate(late.database, late.hostDirectory, { version: older, actor })).toMatchObject({ ok: false });
   });
 
   it('is refused without an updater', async () => {
     const { database } = await prepareFleet();
-    expect(startUpdate(database, undefined, { version: newer, actor })).toMatchObject({ started: false });
+    expect(startUpdate(database, undefined, { version: newer, actor })).toMatchObject({ ok: false });
   });
 
   it('lets work go on when the request cannot be written', async () => {
     const { database, hostDirectory } = await prepareFleet();
     mkdirSync(join(hostDirectory, 'request/version'));
-    expect(startUpdate(database, hostDirectory, { version: newer, actor })).toMatchObject({ started: false });
+    expect(startUpdate(database, hostDirectory, { version: newer, actor })).toMatchObject({ ok: false });
     expect(isUpdating(database)).toBe(false);
   });
 });
