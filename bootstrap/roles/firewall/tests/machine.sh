@@ -131,6 +131,7 @@ FAKE
 cat > /usr/local/sbin/ip <<'FAKE'
 #!/bin/bash
 case "$*" in
+  *"-4 route"*) [ -e /run/fake/only-ipv6 ] || echo "default via 192.0.2.1 dev eth0" ;;
   *route*) echo "default via 192.0.2.1 dev eth0" ;;
   *addr*) echo "2: eth0 inet 192.0.2.5/24 scope global eth0" ;;
 esac

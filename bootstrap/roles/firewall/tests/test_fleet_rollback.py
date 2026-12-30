@@ -480,7 +480,9 @@ class Undo(unittest.TestCase):
             "-A ufw-before-input -m set --match-set banned src -j DROP", "-A ufw-before-input -m recent --update --seconds 30 --hitcount 6 --name x --mask 255.255.255.255 --rsource -j DROP",
             "-A ufw-before-input -m recent --set --name x --mask 255.255.255.255 --rsource",
             "-A ufw-before-input ! -i lo -d 127.0.0.0/8 -j REJECT --reject-with icmp-port-unreachable", "-A ufw-before-input -d 224.0.0.0/4 -j DROP",
-            "-A ufw-before-input ! -s 127.0.0.0/8 -d 127.0.0.0/8 -j DROP", "-A ufw-before-input -j DROP -p udp", "-A ufw-before-input -d 100.64.0.9/32 -p tcp --dport 5822 -j DROP", '-A ufw-before-input -p icmp -m comment --comment "x -j DROP" -j ACCEPT',
+            "-A ufw-before-input ! -s 127.0.0.0/8 -d 127.0.0.0/8 -j DROP", "-A ufw-before-input -j DROP -p udp",
+            "-A ufw-before-input -p tcp -m set --match-set banned src,dst -j DROP",
+            "-A ufw-before-input -p tcp --syn -j flood", "-A flood -m limit --limit 5/sec --limit-burst 20 -j RETURN", "-A flood -j DROP", "-A ufw-before-input -d 100.64.0.9/32 -p tcp --dport 5822 -j DROP", '-A ufw-before-input -p icmp -m comment --comment "x -j DROP" -j ACCEPT',
         ])
         self.expect(
             f"arm\nclose_ssh\n{self.DAMAGED}cat - /etc/ufw/before.rules > /run/new <<'X'\n{rules}\nX\ncp /run/new /etc/ufw/before.rules\nufw-init start\nfire\necho code $?\nshow_ssh after\nshow_armed",
@@ -504,6 +506,21 @@ class Undo(unittest.TestCase):
                     f"arm\nclose_ssh\n{self.DAMAGED}cat - /etc/ufw/before.rules > /run/new <<'X'\n{rule}\nX\ncp /run/new /etc/ufw/before.rules\nufw-init start\nfire\necho code $?\nshow_armed",
                     "remove it: iptables -A ufw-before-input", "code 1", '"armed":true',
                 )
+
+    def test_card_of_a_machine_without_ipv4_is_known(self):
+        self.expect(
+            f"touch /run/fake/only-ipv6\narm\nclose_ssh\n{self.DAMAGED}sed -i '1i -A ufw-before-input -i eth1 -j DROP' /etc/ufw/before.rules\nufw-init start\nfire\necho code $?\nshow_armed",
+            "code 4", '"armed":false',
+        )
+
+    def test_failed_arming_leaves_the_timer_that_takes_an_opening_away(self):
+        self.expect(
+            "arm\nclose_ssh\n$undo confirm lockdown\niptables -I INPUT -p tcp -m multiport --dports 22,5822 -m comment --comment fleet-undo -j ACCEPT\n"
+            "echo x > /run/fleet-rollback.blocked\nmv /usr/local/sbin/iptables /run/real\nprintf '#!/bin/bash\\nexit 1\\n' > /usr/local/sbin/iptables\nchmod 755 /usr/local/sbin/iptables\n"
+            "touch /run/fake/hung-disk\n$undo arm 5\nshow_armed\nsystemctl is-active fleet-rollback.timer\nmv /run/real /usr/local/sbin/iptables\nrm /run/fake/hung-disk\n"
+            "$undo due\ncat /run/fake/iptables/*\necho end",
+            '"armed":false', "active", "end", missing=["fleet-undo"],
+        )
 
     def test_table_after_the_rules_of_ufw_hides_nothing(self):
         self.expect(

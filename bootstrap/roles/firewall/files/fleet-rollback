@@ -598,9 +598,9 @@ arm() {
     echo "Already armed. Keeping the state saved at $(time_of "$SAVED") and starting the wait again."
     install_units || warn "could not write the units again. The ones from before still work"
   else
-    # The timer can still run, to take an opening away. With it on, the state would count as armed before it has a deadline.
+    # The timer can still be on, to take an opening away. Without the link the state is not armed before it has a deadline.
     take_back_opening
-    stop_timer
+    rm -f "$TIMER_LINK"
     save_state
     echo "$role" > "$OWNER" || fail "could not write $OWNER, so nothing is armed. Change nothing"
     install_units || { remove_saved_state; fail "could not write the timer, so nothing is armed. Change nothing. Is the disk full?"; }
@@ -849,7 +849,7 @@ judge_input() {
       return ("," mask ",") ~ /,(SYN|ALL),/ ? wanted == "SYN" : wanted == "NONE"
     }
     # 0: not for this connection, 1: always, 2: perhaps. Sets target and has_left, for a jump that does not come back.
-    function match_rule(rule, words, count, number, word, value, negated, result, found) {
+    function match_rule(rule, words, count, number, word, value, negated, result, found, is_limited) {
       gsub(/--(comment|log-prefix) ("([^"\\]|\\.)*"|[^ ]+)/, "", rule)
       gsub(/ --protocol /, " -p ", rule)
       gsub(/ --(source|src) /, " -s ", rule)
@@ -870,8 +870,9 @@ judge_input() {
           continue
         }
         if (word == "-m") {
-          if (value ~ /^(limit|hashlimit|connlimit|rt)$/) return 0
-          if (value !~ /^(tcp|multiport|conntrack|state|comment|addrtype|recent|set|iprange|tcpmss|pkttype)$/) result = 2
+          if (value ~ /^(hashlimit|connlimit|rt)$/) return 0
+          if (value == "limit") is_limited = 1
+          if (value !~ /^(tcp|multiport|conntrack|state|comment|addrtype|limit|recent|set|iprange|tcpmss|pkttype)$/) result = 2
           number++
         } else if (word == "-i") {
           found = match_names(cards, value)
@@ -886,13 +887,13 @@ judge_input() {
           number++
         } else if (word ~ /^--(match-set|rcheck|update|remove|src-range)$/) {
           # A list of single sources. Everybody else is outside it. A list of ports or destinations can hold this one.
-          if (!negated && !(word == "--match-set" && words[number + 2] != "src")) return 0
+          if (!negated && !(word == "--match-set" && words[number + 2] !~ /src/)) return 0
           result = 2
           if (word == "--match-set") number += 2
           if (word == "--src-range") number++
         } else if (word == "--set" || word == "--rsource") {
           continue
-        } else if (word == "--name" || word == "--mask") {
+        } else if (word ~ /^--(name|mask|limit|limit-burst)$/) {
           number++
         } else if (word == "--tcp-flags") {
           if (has_flags(value, words[number + 2]) == negated) return 0
@@ -930,7 +931,8 @@ judge_input() {
         }
         negated = 0
       }
-      return result
+      # One connection is within the limit. That counts only where the rule spares it from one that refuses, as against floods.
+      return is_limited && target != "RETURN" ? 0 : result
     }
     # After a rule that perhaps leaves the chain, one that lets in is no proof any more.
     function walk(chain, depth, number, matches, verdict, goal, is_goto, is_doubtful) {
@@ -981,10 +983,11 @@ judge_input() {
 
 # The network cards over which the internet comes in, and the addresses that it can reach there.
 internet_cards() {
-  local routes
+  local routes other=-6
+  [ "$1" != ip6tables ] || other=-4
   routes=$(ip "$(family_option "$1")" route show default 2>/dev/null)
   # Without a route of its own, the family has the card of the other one.
-  [ -n "$routes" ] || routes=$(ip route show default 2>/dev/null)
+  [ -n "$routes" ] || routes=$(ip "$other" route show default 2>/dev/null)
   printf '%s\n' "$routes" | awk '{for (word = 1; word < NF; word++) if ($word == "dev" && !seen[$(word + 1)]++) printf "%s ", $(word + 1)}'
 }
 own_addresses() {
