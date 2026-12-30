@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.20.0 |
+| Version | 0.21.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 04:50 CST |
+| Last modified | 2026-12-30 05:34 CST |
 
 ## The web app
 
@@ -260,6 +260,7 @@ ansible-playbook -i <inventory> machine.yml --tags dokploy_remote
 | `docker swarm leave --force`, then run | Refused, `changed=0` |
 | Open `/` on port 8443, with and without a forged `Tailscale-User-Login` | 200 both times for the owner. 401 from a tagged machine |
 | From a container on `dokploy-network`, open Fleet by container address, name, gateway and host address, with the owner's login in the header | No connection. A container on `fleet-private` connects and gets 401 |
+| From a container on `dokploy-network` and on the default bridge: `ssh-keyscan` a server on the tailnet, on IPv4 and IPv6. Again after a restart of `tailscaled`, of Docker, of UFW and of the machine, and after `tailscale up` | No connection each time, and the drop rule in `iptables -t mangle -nvL fleet-tailnet` counts. From the machine itself it connects, as proof that the test works |
 | Restart both machines | All of the above still holds |
 | Register the second machine through the API and read `server.validate` | Docker, Swarm, network, Traefik and tools present, with the versions of the role |
 
