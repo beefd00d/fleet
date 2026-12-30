@@ -5,6 +5,7 @@ import { App, Button, Card, Collapse, Form, Modal, Popconfirm } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { cancelJob, jobLogQuery, jobQuery, machineAccessQuery, runJobAgain } from '../../functions/jobs';
 import {
+  isSetupJob,
   refusedLoginMinutes,
   refusedLoginsBeforeWarning,
   type JobLogLine,
@@ -121,7 +122,7 @@ function JobActions({ job }: { job: Job }) {
   const [isAsking, setIsAsking] = useState(false);
   const { modal } = App.useApp();
   const runAgain = async (values: LoginValues | null) => {
-    const isRisky = !values && job.type === 'set_up_machine' && job.refusedLogins >= refusedLoginsBeforeWarning;
+    const isRisky = !values && isSetupJob(job.type) && job.refusedLogins >= refusedLoginsBeforeWarning;
     if (isRisky && !(await modal.confirm({ ...refusalQuestion(job), okText: 'Try anyway' }))) return;
     const tryAnyway = values?.tryAnyway ?? isRisky;
     const data = { jobId: job.id, login: values && readLogin(values), tryAnyway };

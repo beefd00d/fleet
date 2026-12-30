@@ -1,0 +1,63 @@
+---
+- name: Read where the SSH server listens
+  ansible.builtin.command: sshd -T
+  register: proxmox_firewall_sshd
+  changed_when: false
+  check_mode: false
+
+- name: Read the firewall
+  ansible.builtin.include_tasks: read.yml
+
+- name: Leave a firewall that somebody else has set up as it is
+  ansible.builtin.debug:
+    msg: >-
+      Skipped: Proxmox's firewall on this node already has settings that are not Fleet's. Close TCP ports
+      {{ proxmox_firewall_tcp_ports }} to the internet yourself, under Firewall in the panel.
+  when: not (proxmox_firewall_is_new or proxmox_firewall_own_rules | length > 0)
+
+- name: Set up the rules
+  when: proxmox_firewall_is_new or proxmox_firewall_own_rules | length > 0
+  block:
+    - name: Find the interfaces that lead to the internet
+      ansible.builtin.script: list-public-interfaces
+      args:
+        executable: python3
+      register: proxmox_firewall_interfaces
+      changed_when: false
+      check_mode: false
+
+    - name: Check the interfaces
+      ansible.builtin.assert:
+        that:
+          - proxmox_firewall_public | length > 0
+          # Proxmox leaves out a rule for a longer name without a word.
+          - proxmox_firewall_public | reject('match', '^[a-zA-Z0-9_.-]{1,15}$') | list | length == 0
+        fail_msg: "The interfaces to the internet were not found, or have a name that Proxmox's firewall cannot use"
+        quiet: true
+
+    - name: Compare the addition to the firewall service
+      ansible.builtin.copy:
+        src: pve-firewall-fleet.conf
+        dest: /etc/systemd/system/pve-firewall.service.d/fleet.conf
+        owner: root
+        group: root
+        mode: "0644"
+      check_mode: true
+      diff: false
+      register: proxmox_firewall_addition
+
+    - name: Read the state of the undo tool
+      ansible.builtin.command: fleet-rollback status
+      register: proxmox_firewall_undo
+      changed_when: false
+      check_mode: false
+      failed_when: false # In a preview of a new node it is not installed yet.
+
+    - name: Change the firewall
+      ansible.builtin.include_tasks: change.yml
+      when: >-
+        not proxmox_firewall_is_on
+        or proxmox_firewall_addition is changed
+        or proxmox_firewall_missing | length > 0
+        or proxmox_firewall_stale | length > 0
+        or (proxmox_firewall_undo.stdout | default('{}', true) | from_json).armed | default(false)

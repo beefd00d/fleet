@@ -1,0 +1,10 @@
+# {{ ansible_managed }}
+# Naming one port turns off the default, so all of them are here.
+{% for port in proxmox_users_ports %}
+Port {{ port }}
+{% endfor %}
+
+# Keys only, also before passwords are turned off on the other port.
+Match LocalPort {{ fleet_ssh_port }}
+    PasswordAuthentication no
+    KbdInteractiveAuthentication no

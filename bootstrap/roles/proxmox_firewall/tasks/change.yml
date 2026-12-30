@@ -87,16 +87,6 @@
       vars:
         ansible_ssh_args: "{{ proxmox_way_in_new_connection }}"
 
-    - name: Reach the panel over the tailnet
-      ansible.builtin.wait_for:
-        host: "{{ proxmox_way_in_address }}"
-        port: 8006
-        connect_timeout: 10
-        timeout: 60
-      delegate_to: localhost
-      connection: local
-      become: false
-
     - name: Keep the changes
       ansible.builtin.command: fleet-rollback confirm
       changed_when: true

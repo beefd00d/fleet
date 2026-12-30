@@ -4,6 +4,7 @@ import type { JobStepKey, JobType } from '../shared';
 import type { JobContext, Step } from './jobContext';
 import { readHostKey } from './readHostKey';
 import { setUpMachine } from './setUpMachine';
+import { setUpProxmoxNode } from './setUpProxmoxNode';
 import { testLogin } from './testLogin';
 
 export interface JobDefinition {
@@ -21,4 +22,5 @@ export const jobDefinitions: { readonly [Type in JobType]: CompleteDefinition<Ty
   read_host_key: { steps: { read_host_key: readHostKey } },
   test_login: { steps: { test_login: testLogin } },
   set_up_machine: setUpMachine,
+  set_up_proxmox_node: setUpProxmoxNode,
 };

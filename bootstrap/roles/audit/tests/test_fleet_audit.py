@@ -726,5 +726,97 @@ class Checks(unittest.TestCase):
         self.assertEqual(blocks[1]["settings"], ["PasswordAuthentication yes"])
 
 
+
+class Proxmox(unittest.TestCase):
+    """The shapes were recorded on Proxmox VE 9.3, with other names and addresses."""
+
+    VM = """\
+#The database, password: hunter2
+boot: order=scsi0;ide2;net0
+cipassword: $5$abc
+cores: 2
+ide2: local:102/vm-102-cloudinit.qcow2,media=cdrom
+ipconfig0: ip=192.0.2.20/24,gw=192.0.2.1,ip6=auto
+memory: 1024
+name: Database.Server
+net0: virtio=BC:24:11:59:75:53,bridge=vmbr0,firewall=1,tag=30
+net10: e1000=BC:24:11:59:75:54,bridge=vmbr1
+scsi0: local:102/vm-102-disk-0.raw,iothread=1,size=4G
+scsi1: /dev/disk/by-id/example,size=1.5T
+scsihw: virtio-scsi-single
+sockets: 2
+unused0: local:102/vm-102-disk-1.raw
+
+[before-update]
+cores: 8
+name: old
+"""
+    CONTAINER = """\
+cores: 1
+hostname: web
+mp0: /srv/data,mp=/data
+net0: name=eth0,bridge=vmbr1,gw=10.10.10.1,hwaddr=BC:24:11:91:E9:DE,ip=10.10.10.10/24,ip6=dhcp,type=veth
+onboot: 1
+rootfs: local:101/vm-101-disk-0.raw,size=1G
+"""
+
+    def test_a_virtual_machine_with_the_settings_in_use(self):
+        listed = {"vmid": 102, "status": "stopped", "maxmem": 1073741824}
+        guest = audit.describe_guest("vm", listed, audit.parse_guest_settings(self.VM))
+        self.assertEqual((guest["id"], guest["name"], guest["state"], guest["cores"]), (102, "Database.Server", "stopped", 4))
+        self.assertEqual(guest["disks"], [
+            {"name": "scsi0", "storage": "local", "size_bytes": 4 * 1024**3},
+            {"name": "scsi1", "storage": None, "size_bytes": 1536 * 1024**3},
+        ])
+        first, second = guest["networks"]
+        self.assertEqual((first["bridge"], first["vlan"], first["hardware_address"]), ("vmbr0", 30, "bc:24:11:59:75:53"))
+        self.assertEqual(first["addresses"], [{
+            "address": "192.0.2.20", "family": "ipv4", "prefix_length": 24, "scope": "reserved", "source": "settings",
+        }])
+        self.assertEqual((second["name"], second["addresses"]), ("net10", []))
+        self.assertNotIn("hunter2", json.dumps(guest))
+        self.assertNotIn("$5$abc", json.dumps(guest))
+
+    def test_a_container_that_runs_shows_the_addresses_in_use(self):
+        running = audit.parse_container_addresses(json.dumps([
+            {"ifname": "lo", "address": "00:00:00:00:00:00", "addr_info": [{"local": "127.0.0.1", "prefixlen": 8}]},
+            {"ifname": "eth0", "address": "bc:24:11:91:e9:de", "addr_info": [
+                {"local": "10.10.10.11", "prefixlen": 24}, {"local": "fe80::1", "prefixlen": 64},
+                {"local": "2001:db8::11", "prefixlen": 64}, {"local": "2001:db8::99", "prefixlen": 64, "temporary": True},
+            ]},
+            {"ifname": "docker0", "address": "02:42:ac:11:00:01", "addr_info": [{"local": "172.17.0.1", "prefixlen": 16}]},
+        ]))
+        listed = {"vmid": 101, "status": "running", "maxmem": 268435456}
+        guest = audit.describe_guest("lxc", listed, audit.parse_guest_settings(self.CONTAINER), running)
+        self.assertEqual([entry["address"] for entry in guest["networks"][0]["addresses"]], ["10.10.10.11", "2001:db8::11"])
+        self.assertEqual({entry["source"] for entry in guest["networks"][0]["addresses"]}, {"running"})
+        self.assertTrue(guest["starts_at_boot"])
+        self.assertEqual([disk["storage"] for disk in guest["disks"]], [None, "local"])
+
+    def test_a_container_that_is_off_shows_the_addresses_of_its_settings(self):
+        settings = audit.parse_guest_settings(self.CONTAINER.replace("cores: 1\n", ""))
+        guest = audit.describe_guest("lxc", {"vmid": 101, "status": "stopped"}, settings)
+        self.assertIsNone(guest["cores"])
+        self.assertEqual([entry["address"] for entry in guest["networks"][0]["addresses"]], ["10.10.10.10"])
+
+    def test_a_storage_that_is_not_there_has_no_size(self):
+        pools = audit.describe_proxmox_storage([
+            {"storage": "nas", "type": "nfs", "enabled": 1, "active": 0, "shared": 1, "content": "backup", "total": 0, "used": 0},
+            {"storage": "local", "type": "dir", "enabled": 1, "active": 1, "shared": 0, "content": "iso,backup", "total": 100, "used": 7},
+        ])
+        self.assertEqual([(pool["name"], pool["size_bytes"], pool["used_bytes"]) for pool in pools], [("local", 100, 7), ("nas", None, None)])
+        self.assertEqual(pools[0]["content"], ["backup", "iso"])
+
+    def test_the_version(self):
+        output = "pve-manager/9.3.1/4cbab754a7da645d (running kernel: 7.0.14-37-pve)\n"
+        self.assertEqual(audit.parse_proxmox_version(output), "9.3.1")
+
+    def test_any_other_machine_says_that_it_is_not_installed(self):
+        audit.find_proxmox_node.cache_clear()
+        with mock.patch.object(audit, "is_absent", return_value=True):
+            for check in audit.SECTIONS["proxmox"].values():
+                self.assertEqual(audit.run_check(check), {"status": "unknown", "reason": "not installed"})
+
+
 if __name__ == "__main__":
     unittest.main()

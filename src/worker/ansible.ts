@@ -7,7 +7,8 @@ import { StepFailure, type JobContext } from './jobContext';
 import { runCommand } from './runCommand';
 import { commandEnvironment, sshOptions, type SshFiles } from './ssh';
 
-const playbook = 'machine.yml';
+/** How a role begins the line that says why it does nothing. */
+const skipMark = 'Skipped: ';
 const closeMilliseconds = 2000;
 const privateFolderMode = 0o700;
 const privateFileMode = 0o600;
@@ -43,10 +44,14 @@ export interface PlaybookRun {
   /** The settings of the machine: `bootstrap/group_vars/all.yml` lists them. */
   variables: Variables;
   sudoPassword: string | null;
+  playbook?: 'machine.yml' | 'proxmox.yml';
 }
 
-/** Runs the roles with these tags on the machine, with the same playbook that works without Fleet. */
-export async function runPlaybook(context: JobContext, run: PlaybookRun) {
+/**
+ * Runs the roles with these tags on the machine, with the same playbook that works without Fleet. `skipNote` says why the
+ * last role that left its work out did so.
+ */
+export async function runPlaybook(context: JobContext, run: PlaybookRun): Promise<{ skipNote: string | null }> {
   const { settings, directory, signal, log } = context;
   const bootstrapDirectory = resolve(settings.FLEET_BOOTSTRAP_DIRECTORY);
   const home = join(directory, 'ansible');
@@ -58,7 +63,7 @@ export async function runPlaybook(context: JobContext, run: PlaybookRun) {
   const collections = process.env[collectionsVariable];
   const running = runCommand(
     'ansible-playbook',
-    ['--inventory', inventoryFile, '--tags', run.tags.join(','), playbook],
+    ['--inventory', inventoryFile, '--tags', run.tags.join(','), run.playbook ?? 'machine.yml'],
     {
       directory: bootstrapDirectory,
       environment: {
@@ -83,7 +88,7 @@ export async function runPlaybook(context: JobContext, run: PlaybookRun) {
   if (code === 0 && report.summary) {
     log(report.summary);
     setAccessStatus(context.database, run.access.id, 'working');
-    return;
+    return { skipNote: report.skipNote };
   }
   if (report.isUnreachable) {
     const isRefused = /Permission denied/i.test(report.failure ?? '');
@@ -143,6 +148,7 @@ function toYaml(value: JsonValue): string {
 export class PlaybookReport {
   summary: string | null = null;
   failure: string | null = null;
+  skipNote: string | null = null;
   isUnreachable = false;
 
   constructor(private readonly log: (text: string) => void) {}
@@ -160,7 +166,10 @@ export class PlaybookReport {
     if (name === 'v2_runner_on_unreachable') this.isUnreachable = true;
     if (name !== 'v2_runner_on_failed' && name !== 'v2_runner_on_unreachable') {
       this.log(`${result.changed ? 'changed' : 'ok     '}  ${task.name}`);
-      if (result.action?.endsWith('debug') && typeof result.msg === 'string') this.log(`         ${result.msg}`);
+      if (result.action?.endsWith('debug') && typeof result.msg === 'string') {
+        this.log(`         ${result.msg}`);
+        if (result.msg.startsWith(skipMark)) this.skipNote = result.msg.slice(skipMark.length);
+      }
       return;
     }
     const reason = explain(result);

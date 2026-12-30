@@ -1,0 +1,103 @@
+import { and, eq } from 'drizzle-orm';
+import { machineAddress } from '../../server/database/schema';
+import { describeAddress } from '../../server/machines/addressScope';
+import { listAccess, setAccessStatus } from '../../server/ssh/access';
+import { defaultSshPort, type JobStepKey } from '../../shared';
+import { runPlaybook } from '../ansible';
+import { skipped, StepFailure, succeeded, type JobContext, type Step } from '../jobContext';
+import { defineSetup, finishSetup, isNotBuilt, publishNames } from '../setUpMachine';
+import { detectMachine } from '../setUpMachine/detectMachine';
+import { logInFirst, openWayIn } from '../setUpMachine/login';
+import { joinTailnet, verifyTailnet } from '../setUpMachine/tailnet';
+import { readVariables } from '../setUpMachine/variables';
+import { findPortProblem } from '../ssh';
+import { createApiToken } from './apiToken';
+import { checkNode } from './checkNode';
+
+const playbook = 'proxmox.yml';
+const panelPort = 8006;
+
+/** Runs one role of `proxmox.yml` over the best way in that is known. */
+const runsRole =
+  (tag: string): Step =>
+  async (context) => {
+    const variables = readVariables(context);
+    const { skipNote } = await runPlaybook(context, { ...openWayIn(context), tags: [tag], variables, playbook });
+    return skipNote ? skipped(skipNote) : succeeded;
+  };
+
+const isOverTailnet = (host: string) => describeAddress(host).scope === 'tailnet';
+
+/** For what closes a way in: only over the one that stays open. The role checks the same on the node. */
+const overTailnet =
+  (step: Step): Step =>
+  (context) =>
+    isOverTailnet(openWayIn(context).access.host)
+      ? step(context)
+      : Promise.resolve(skipped('Fleet has not logged in over Tailscale, so the other ways in stay open'));
+
+const closeToInternet: Step = async (context) => {
+  const result = await runsRole('proxmox_firewall')(context);
+  if (result.status === 'succeeded') await proveClosed(context);
+  return result;
+};
+
+/** Looks from here, because the node cannot see itself from the internet. */
+async function proveClosed({ database, job, log, signal }: JobContext) {
+  const machineId = job.machineId ?? '';
+  const addresses = database
+    .select({ address: machineAddress.address })
+    .from(machineAddress)
+    .where(
+      and(
+        eq(machineAddress.machineId, machineId),
+        eq(machineAddress.scope, 'public'),
+        // Fleet's containers have no IPv6, so no answer there would prove nothing.
+        eq(machineAddress.family, 'ipv4'),
+        eq(machineAddress.status, 'active'),
+      ),
+    )
+    .all();
+  for (const { address } of addresses) {
+    for (const port of [defaultSshPort, panelPort]) {
+      if (!(await findPortProblem(address, port, signal))) {
+        throw new StepFailure(
+          `The firewall is on, but port ${port} of ${address} still answers. Look at Firewall in the panel of the node`,
+        );
+      }
+      log(`Port ${port} of ${address} does not answer from here any more`);
+    }
+  }
+  for (const { id, host, status } of listAccess(database, machineId)) {
+    if (status === 'working' && !isOverTailnet(host)) setAccessStatus(database, id, 'unreachable');
+  }
+}
+
+const work: Record<JobStepKey<'set_up_proxmox_node'>, Step> = {
+  preflight: async (context) => {
+    const wayIn = await logInFirst(context);
+    await checkNode(context, wayIn);
+    // Already here, because the names in DNS and the look from outside need the public addresses.
+    await detectMachine(context, wayIn);
+    return succeeded;
+  },
+  proxmox_clock: runsRole('proxmox_clock'),
+  proxmox_repositories: runsRole('proxmox_repositories'),
+  proxmox_users: runsRole('proxmox_users'),
+  tailscale: joinTailnet(playbook),
+  verify_tailnet: verifyTailnet,
+  proxmox_ssh: overTailnet(runsRole('proxmox_ssh')),
+  proxmox_firewall: overTailnet(closeToInternet),
+  proxmox_api: createApiToken,
+  dns: publishNames,
+  pulse: isNotBuilt,
+  logs: isNotBuilt,
+  facts: async (context) => {
+    const result = await runsRole('audit')(context);
+    await detectMachine(context, openWayIn(context));
+    return result;
+  },
+  finalize: finishSetup,
+};
+
+export const setUpProxmoxNode = defineSetup(work);

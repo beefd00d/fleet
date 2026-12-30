@@ -31,3 +31,6 @@
     label: "{{ item.split(' ')[1][-12:] }}"
   register: proxmox_users_root_keys
   changed_when: proxmox_users_root_keys.stdout == 'added'
+
+- name: Open a second SSH port for Fleet
+  ansible.builtin.import_tasks: port.yml

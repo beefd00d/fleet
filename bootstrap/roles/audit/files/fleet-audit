@@ -25,9 +25,11 @@ import time
 import traceback
 
 SCHEMA_VERSION = 1
-SCRIPT_VERSION = "1.2.0"
+SCRIPT_VERSION = "1.3.0"
 
 COMMAND_TIMEOUT_SECONDS = 10
+# Asks every storage and guest, and loads all of Proxmox first, which takes seconds on a slow machine.
+PROXMOX_TIMEOUT_SECONDS = 30
 MAXIMUM_FILE_BYTES = 1024 * 1024
 MAXIMUM_INCLUDE_DEPTH = 16
 MAXIMUM_DETAIL_LENGTH = 300
@@ -214,16 +216,17 @@ def read_text(path):
     return read_file(path).decode("utf-8", "replace")
 
 
-def run_command(arguments, accepted_codes=(0,)):
+def run_command(arguments, accepted_codes=(0,), timeout=None):
+    timeout = timeout or COMMAND_TIMEOUT_SECONDS
     try:
         result = subprocess.run(
-            arguments, stdin=subprocess.DEVNULL, capture_output=True, timeout=COMMAND_TIMEOUT_SECONDS,
+            arguments, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
             env=COMMAND_ENVIRONMENT, cwd="/", check=False,
         )
     except FileNotFoundError:
         raise Unknown(NOT_INSTALLED, f"{arguments[0]} not found") from None
     except subprocess.TimeoutExpired:
-        raise Unknown(TIMED_OUT, f"{arguments[0]} took over {COMMAND_TIMEOUT_SECONDS} seconds") from None
+        raise Unknown(TIMED_OUT, f"{arguments[0]} took over {timeout} seconds") from None
     if result.returncode not in accepted_codes:
         message = " ".join(result.stderr.decode("utf-8", "replace").split())
         raise Unknown(COMMAND_FAILED, f"{arguments[0]} ended with code {result.returncode}: {message}")
@@ -1494,6 +1497,219 @@ def read_lockdown(fact="/etc/ansible/facts.d/fleet_lockdown.fact", kept_state="/
     }
 
 
+# --- Proxmox
+
+PROXMOX_FOLDER = "/etc/pve"
+PROXMOX_DISK = re.compile(r"(?:ide|sata|scsi|virtio)\d+|rootfs|mp\d+")
+PROXMOX_NETWORK = re.compile(r"net(\d+)")
+PROXMOX_SIZE_UNITS = {"": 1, "K": 1024, "M": 1024**2, "G": 1024**3, "T": 1024**4}
+
+
+@functools.cache
+def find_proxmox_node():
+    """The folder of this node has another name than the machine when somebody changed the hostname."""
+    if is_absent("/usr/bin/pveversion"):
+        raise Unknown(NOT_INSTALLED)
+    try:
+        return os.path.basename(os.readlink(os.path.join(PROXMOX_FOLDER, "local")))
+    except OSError:
+        raise Unknown(NOT_RUNNING, f"{PROXMOX_FOLDER} is empty, so pve-cluster.service does not run") from None
+
+
+def ask_proxmox(path):
+    output = run_command(["pvesh", "get", path, "--output-format", "json"], timeout=PROXMOX_TIMEOUT_SECONDS)
+    return json.loads(output)
+
+
+def parse_proxmox_version(output):
+    match = re.match(r"pve-manager/([\d.]+)", output)
+    if not match:
+        raise Unknown(UNEXPECTED_OUTPUT, "pveversion did not name a version")
+    return match[1]
+
+
+def read_proxmox_node():
+    name = find_proxmox_node()
+    return {
+        "name": name,
+        "version": parse_proxmox_version(run_command(["pveversion"])),
+        "in_cluster": not is_absent(os.path.join(PROXMOX_FOLDER, "corosync.conf")),
+    }
+
+
+def describe_proxmox_storage(pools):
+    described = []
+    for pool in sorted(pools, key=lambda pool: pool["storage"]):
+        is_active = pool.get("active") == 1
+        described.append({
+            "name": pool["storage"],
+            "type": pool["type"],
+            "enabled": pool.get("enabled") == 1,
+            "active": is_active,
+            "shared": pool.get("shared") == 1,
+            "content": sorted(pool.get("content", "").split(",")),
+            # One that is not there reports zero, which would look like an empty one.
+            "size_bytes": pool["total"] if is_active else None,
+            "used_bytes": pool["used"] if is_active else None,
+        })
+    return described
+
+
+def read_proxmox_storage():
+    return describe_proxmox_storage(ask_proxmox(f"/nodes/{find_proxmox_node()}/storage"))
+
+
+def parse_guest_settings(text):
+    """The settings in use. Those of snapshots and pending changes follow in sections of their own."""
+    settings = {}
+    for line in text.splitlines():
+        if line.startswith("["):
+            break
+        name, separator, value = line.partition(":")
+        if separator and not line.startswith("#"):
+            settings[name.strip()] = value.strip()
+    return settings
+
+
+def parse_guest_options(text):
+    """Splits `local:101/disk.raw,size=1G`. What has no name comes back under an empty one."""
+    options = {}
+    for part in text.split(","):
+        name, separator, value = part.partition("=")
+        options[name if separator else ""] = value if separator else part
+    return options
+
+
+def parse_guest_size(text):
+    match = re.fullmatch(r"(\d+(?:\.\d+)?)([KMGT]?)", text or "")
+    return round(float(match[1]) * PROXMOX_SIZE_UNITS[match[2]]) if match else None
+
+
+def describe_guest_disks(settings):
+    disks = []
+    for name in sorted(settings):
+        options = parse_guest_options(settings[name]) if PROXMOX_DISK.fullmatch(name) else {}
+        volume = options.get("") or options.get("volume") or options.get("file")
+        if not volume or volume == "none" or options.get("media") == "cdrom":
+            continue
+        storage, separator, _ = volume.partition(":")
+        disks.append({
+            "name": name,
+            # A folder or a disk of the node itself has no storage.
+            "storage": storage if separator and not volume.startswith("/") else None,
+            "size_bytes": parse_guest_size(options.get("size")),
+        })
+    return disks
+
+
+def list_guest_addresses(texts, source):
+    addresses = []
+    for text in texts:
+        try:
+            interface = ipaddress.ip_interface(text)
+        except ValueError:  # Such as "dhcp", "auto" and "manual".
+            continue
+        if interface.ip.is_link_local:
+            continue
+        addresses.append({
+            "address": str(interface.ip),
+            "family": f"ipv{interface.version}",
+            "prefix_length": interface.network.prefixlen,
+            "scope": classify_address(str(interface.ip)),
+            "source": source,
+        })
+    return addresses
+
+
+def describe_guest_networks(settings, running=None):
+    """`running` has the addresses in use by hardware address, for a container that runs."""
+    networks = []
+    for name in sorted(settings, key=lambda name: (len(name), name)):
+        number = PROXMOX_NETWORK.fullmatch(name)
+        if not number:
+            continue
+        options = parse_guest_options(settings[name])
+        # A container has its own field. In a VM the model of the card has it as value, such as virtio=BC:24:...
+        hardware_address = options.get("hwaddr") or next(
+            (value for value in options.values() if re.fullmatch(r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}", value)), None
+        )
+        # What cloud-init gives a VM is in a line of its own.
+        configured = parse_guest_options(settings.get(f"ipconfig{number[1]}", "")) if "hwaddr" not in options else options
+        in_use = (running or {}).get((hardware_address or "").lower())
+        networks.append({
+            "name": name,
+            "bridge": options.get("bridge"),
+            "vlan": int(options["tag"]) if options.get("tag", "").isdigit() else None,
+            "hardware_address": hardware_address.lower() if hardware_address else None,
+            "addresses": list_guest_addresses(in_use, "running")
+            if in_use is not None
+            else list_guest_addresses(filter(None, [configured.get("ip"), configured.get("ip6")]), "settings"),
+        })
+    return networks
+
+
+def parse_container_addresses(output):
+    return {
+        interface["address"].lower(): [
+            f"{address['local']}/{address['prefixlen']}" for address in interface.get("addr_info", [])
+            if "temporary" not in address and "deprecated" not in address
+        ]
+        for interface in json.loads(output)
+        if interface.get("address")
+    }
+
+
+def read_container_addresses(process):
+    # Only the network of the container, with the program of this machine. Nothing of the container runs.
+    return parse_container_addresses(
+        run_command(["nsenter", f"--net=/proc/{process}/ns/net", "ip", "-json", "address", "show"])
+    )
+
+
+def describe_guest(kind, listed, settings, running=None):
+    is_container = kind == "lxc"
+    cores = settings.get("cores")
+    if is_container:
+        processors = int(cores) if cores else None  # Without the setting it may use all of them.
+    else:
+        processors = int(settings.get("sockets", 1)) * int(cores or 1)
+    return {
+        "id": int(listed["vmid"]),
+        "kind": kind,
+        "name": settings.get("hostname" if is_container else "name"),
+        "state": listed["status"],
+        "is_template": settings.get("template") == "1",
+        "starts_at_boot": settings.get("onboot") == "1",
+        "cores": processors,
+        "memory_bytes": listed.get("maxmem"),
+        "disks": describe_guest_disks(settings),
+        "networks": describe_guest_networks(settings, running),
+    }
+
+
+def read_proxmox_guests():
+    """From files where possible, because each question to Proxmox takes seconds. Guests are not asked anything."""
+    node = find_proxmox_node()
+    guests, problems = [], []
+    for kind, path, folder in [("vm", "qemu", "qemu-server"), ("lxc", "lxc", "lxc")]:
+        for listed in ask_proxmox(f"/nodes/{node}/{path}"):
+            number = int(listed["vmid"])
+            try:
+                settings = parse_guest_settings(read_text(os.path.join(PROXMOX_FOLDER, folder, f"{number}.conf")))
+            except Unknown as failure:
+                problems.append(f"guest {number}: {failure.detail}")
+                continue
+            running = None
+            if kind == "lxc" and listed["status"] == "running" and listed.get("pid"):
+                try:
+                    running = read_container_addresses(int(listed["pid"]))
+                except Unknown as failure:
+                    problems.append(f"addresses of guest {number}: {failure.detail}")
+            guests.append(describe_guest(kind, listed, settings, running))
+    guests.sort(key=lambda guest: guest["id"])
+    return Partial(guests, problems) if problems else guests
+
+
 # --- Putting it together
 
 SECTIONS = {
@@ -1553,6 +1769,11 @@ SECTIONS = {
         "fleet_rollback": functools.partial(describe_recovery_tool, "/usr/local/sbin/fleet-rollback"),
         "undo": read_undo,
         "lockdown": read_lockdown,
+    },
+    "proxmox": {
+        "node": read_proxmox_node,
+        "storage": read_proxmox_storage,
+        "guests": read_proxmox_guests,
     },
 }
 

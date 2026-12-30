@@ -1,13 +1,25 @@
 import { and, asc, eq } from 'drizzle-orm';
-import { jobStepKeys, jobStepTitles, type JobStepKey, type SetupPlan } from '../../shared';
+import {
+  jobStepKeys,
+  jobStepTitles,
+  type JobStepKey,
+  type MachineKind,
+  type SetupJobType,
+  type SetupPlan,
+} from '../../shared';
 import type { Reader } from '../database/connection';
 import { machine, machineAddress, machineRole, role } from '../database/schema';
 import { findNamesSkip } from '../dns/machineNames';
 import type { PorkbunSettings } from '../integrations/porkbunAccess';
 import { readTailscaleClient, type TailscaleSettings } from '../integrations/tailscaleAccess';
 import type { WorkerSettings } from '../settings';
+import { fleetSshPort } from '../ssh/access';
 
-type SetupStepKey = JobStepKey<'set_up_machine'>;
+type SetupStepKey = JobStepKey<SetupJobType>;
+
+/** Which job sets up this kind of machine. */
+export const setupJobTypeOf = (kind: MachineKind): SetupJobType =>
+  kind === 'proxmox_node' ? 'set_up_proxmox_node' : 'set_up_machine';
 
 export type PlanSettings = PorkbunSettings & TailscaleSettings & Pick<WorkerSettings, 'FLEET_ADMIN_USER'>;
 
@@ -26,6 +38,13 @@ const skipRules: Partial<Record<SetupStepKey, SkipRule>> = {
   tailscale: findTailnetSkip,
   verify_tailnet: (...input) =>
     findTailnetSkip(...input) && 'Tailscale is not set up, so Fleet does not log in over the tailnet',
+  proxmox_ssh: (...input) =>
+    findTailnetSkip(...input) && 'Tailscale is not set up, so passwords stay on. They may be the only way in',
+  proxmox_firewall: (database, settings, machineId) =>
+    findMachine(database, machineId)?.hosting === 'home'
+      ? 'Off for a node at home. The router already blocks the internet'
+      : findTailnetSkip(database, settings, machineId) &&
+        'Tailscale is not set up, so the panel and SSH stay open to the internet. There is no other way in',
   pulse: () => 'Pulse is not connected to Fleet yet',
   logs: () => 'There are no log servers yet',
   dokploy: () => 'Dokploy is not connected to Fleet yet',
@@ -79,31 +98,52 @@ export function readSetupPlan(database: Reader, machineId: string, settings: Pla
     .map(({ address }) => address);
 
   const { hosting, identifier } = target;
+  const type = setupJobTypeOf(target.kind);
+  const isNode = type === 'set_up_proxmox_node';
   const name = target.name ?? 'the machine';
   const isHome = hosting === 'home';
   const hasPublicWeb = !isHome && roleCodes.some((code) => publicWebRoles.includes(code));
 
   const effects: Record<SetupStepKey, string> = {
-    preflight:
-      'Logs in, checks that nothing runs there and that the system is supported, and reads the hardware and the addresses. Adds only its own SSH key.',
+    preflight: isNode
+      ? 'Logs in, checks that this is Proxmox VE 9, and reads the hardware, the addresses, the storage and the guests. Adds only its own SSH key.'
+      : 'Logs in, checks that nothing runs there and that the system is supported, and reads the hardware and the addresses. Adds only its own SSH key.',
     dns:
       `Points ${name}.${baseDomain} at ${publicAddresses.join(' and ') || 'the public address that Fleet finds on the machine, if it has one'}` +
       `${identifier ? `, and ${identifier}.${baseDomain} at that name` : ''}. A name that exists with another value is not overwritten.`,
     base: `Sets the hostname to ${name}, updates every package, restarts if that is needed, and turns on automatic security updates.`,
     users: `Creates ${user} with your SSH keys and sudo without a password. Over SSH, root and passwords are then refused.`,
-    tailscale: 'Installs Tailscale, adds the machine to your tailnet and turns on Tailscale SSH.',
+    tailscale: isNode
+      ? 'Installs Tailscale and adds the node to your tailnet. Tailscale SSH stays off, because Proxmox needs its own SSH server on port 22.'
+      : 'Installs Tailscale, adds the machine to your tailnet and turns on Tailscale SSH.',
     verify_tailnet: `Opens a new connection over Tailscale as ${user} and tries sudo.`,
     firewall: `Closes every port to the internet except SSH${hasPublicWeb ? ', 80 and 443' : ''}. Undoes itself if Fleet loses contact.`,
     docker: 'Installs Docker from its own package source.',
     pulse: 'Installs the agent that reports load, memory and disks to Pulse.',
     logs: 'Installs the agent that sends the log of the machine to the log servers.',
     dokploy: 'Registers the machine in Dokploy and prepares it for apps.',
-    facts: 'Installs fleet-audit and saves the hardware, the system and the addresses in the inventory.',
+    facts: isNode
+      ? 'Installs fleet-audit and saves the hardware, the system, the addresses, the storage and the guests in the inventory.'
+      : 'Installs fleet-audit and saves the hardware, the system and the addresses in the inventory.',
+    proxmox_clock:
+      'Sets the timezone of the node to UTC and makes sure that time sync is on. Guests keep their own clocks.',
+    proxmox_repositories:
+      'Turns off the package sources that need a subscription and turns on the one without. Updates nothing. A node with a subscription stays as it is.',
+    proxmox_users:
+      `Installs sudo, creates ${user} with your SSH keys and sudo without a password, gives root the same keys, and ` +
+      `opens port ${fleetSshPort} for logins with a key. Port 22 stays.`,
+    proxmox_ssh:
+      'Tries the keys first, then refuses passwords over SSH. Root still gets in with a key. Undoes itself if Fleet cannot log in. The panel keeps its password.',
+    proxmox_firewall:
+      "Turns on Proxmox's own firewall and closes the panel, SSH, the consoles and rpcbind to the internet, over IPv4 and IPv6. " +
+      'Guests and their traffic stay as they are. Undoes itself if Fleet loses contact. From then on you open the panel ' +
+      'over Tailscale, at the name of the node on your tailnet and port 8006.',
+    proxmox_api: 'Creates an account in Proxmox that can only look, with an API token that Fleet keeps locked away.',
     lockdown: 'Closes SSH to the internet. From then on you log in over Tailscale.',
     finalize: 'Marks the machine as active.',
   };
 
-  const steps = jobStepKeys.set_up_machine.map((key) => ({
+  const steps = jobStepKeys[type].map((key) => ({
     key,
     title: jobStepTitles[key],
     effect: effects[key],
@@ -111,11 +151,19 @@ export function readSetupPlan(database: Reader, machineId: string, settings: Pla
   }));
   return {
     steps,
+    warning: isNode
+      ? 'The setup changes the package sources, SSH and the firewall of the node. It does not update Proxmox, restart the node or touch a guest.'
+      : 'The setup changes the firewall, SSH, the packages and Docker, and restarts the machine. Whatever runs there now can stop working.',
     permanent: [
-      'Updated packages do not go back to their old versions.',
+      ...(isNode ? [] : ['Updated packages do not go back to their old versions.']),
       'What Fleet installs and changes stays on the machine. To start over, reinstall the system.',
       ...(steps.some(({ key, skipped }) => key === 'lockdown' && !skipped)
         ? ['After public SSH is closed, only Tailscale and the console of the provider let you in.']
+        : []),
+      ...(steps.some(({ key, skipped }) => key === 'proxmox_firewall' && !skipped)
+        ? [
+            'After the panel and SSH are closed to the internet, only Tailscale and the console of the provider let you in.',
+          ]
         : []),
     ],
   };

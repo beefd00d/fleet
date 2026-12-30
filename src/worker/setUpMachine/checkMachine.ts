@@ -1,5 +1,6 @@
 import type { FailureReason } from '../../shared';
 import { StepFailure, type JobContext } from '../jobContext';
+import type { LoginWith } from '../ssh';
 import { loginWithFleetKey, runAsRoot, type WayIn } from './login';
 
 const smallestMemoryMb = 700;
@@ -41,10 +42,13 @@ const sudoProblems: Readonly<Partial<Record<string, [problem: string, reason: Fa
   refused: ['cannot use sudo with this password. Check it, and that the user may use sudo', 'sudo_password_refused'],
 };
 
-/** Finds out whether Fleet can set up this machine, before anything on it is changed. */
-export async function checkMachine(context: JobContext, wayIn: WayIn, loginWith = loginWithFleetKey) {
-  const { access } = wayIn;
-  const { output, problems } = await runAsRoot(context, wayIn, { script: checks, loginWith });
+/** Runs a script that prints `name=value` lines, the first of them `sudo=works`. Throws when Fleet cannot become root. */
+export async function askMachine(
+  context: JobContext,
+  wayIn: WayIn,
+  question: { script: string; loginWith: LoginWith },
+) {
+  const { output, problems } = await runAsRoot(context, wayIn, question);
   // Only lines of the expected form, because some providers print a greeting.
   const found = output.split('\n').flatMap((line) => {
     const [, name, value] = /^(\w+)=(.*)$/.exec(line) ?? [];
@@ -53,9 +57,14 @@ export async function checkMachine(context: JobContext, wayIn: WayIn, loginWith 
   const read = (name: string) => found.find((entry) => entry.name === name)?.value;
   const sudo = read('sudo');
   const [sudoProblem, reason] = sudoProblems[sudo ?? ''] ?? [];
-  if (sudoProblem) throw new StepFailure(`${access.username} ${sudoProblem}`, reason);
+  if (sudoProblem) throw new StepFailure(`${wayIn.access.username} ${sudoProblem}`, reason);
   if (sudo !== 'works') throw new StepFailure(`The machine did not answer the first questions. ${problems}`);
+  return { found, read };
+}
 
+/** Finds out whether Fleet can set up this machine, before anything on it is changed. */
+export async function checkMachine(context: JobContext, wayIn: WayIn, loginWith = loginWithFleetKey) {
+  const { found, read } = await askMachine(context, wayIn, { script: checks, loginWith });
   const [system = '', processor, memory, disk] = [read('system'), read('processor'), read('memory'), read('disk')];
   context.log(`System: ${system}. Memory: ${memory} MB. Free disk space: ${disk} GB`);
   const isKnown = read('mark') === 'yes';

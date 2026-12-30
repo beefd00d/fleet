@@ -25,7 +25,7 @@ const expiredPassword = /password change required|password has expired/i;
 /** Waits until something accepts connections, without trying to log in. A new server may still be starting. */
 export async function waitForPort({ database, log, signal }: JobContext, { id, host, port }: Access) {
   const until = Date.now() + longestPortWaitMilliseconds;
-  let problem = await tryPort(host, port, signal);
+  let problem = await findPortProblem(host, port, signal);
   while (problem) {
     if (Date.now() + portWaitMilliseconds > until) {
       const advice =
@@ -38,12 +38,12 @@ export async function waitForPort({ database, log, signal }: JobContext, { id, h
     }
     log(`Port ${port} of ${host} ${problem}. Fleet tries again in 30 seconds, for up to 10 minutes`);
     await wait(portWaitMilliseconds, undefined, { signal });
-    problem = await tryPort(host, port, signal);
+    problem = await findPortProblem(host, port, signal);
   }
 }
 
-/** Null when it answers. */
-function tryPort(host: string, port: number, signal: AbortSignal): Promise<string | null> {
+/** Why nothing accepts connections there. Null when something does. */
+export function findPortProblem(host: string, port: number, signal: AbortSignal): Promise<string | null> {
   signal.throwIfAborted();
   return new Promise((resolve) => {
     const socket = connect({ host, port, timeout: portAnswerMilliseconds });

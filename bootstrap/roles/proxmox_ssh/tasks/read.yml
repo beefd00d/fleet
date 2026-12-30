@@ -1,7 +1,7 @@
 ---
-# A Match block can give one user other settings.
+# A Match block can give one user or port other settings. sshd refuses the question when a detail is missing.
 - name: Ask the SSH server what it makes of all its files together
-  ansible.builtin.command: sshd -T -C user={{ item }},host=localhost,addr=192.0.2.1
+  ansible.builtin.command: sshd -T -C user={{ item }},host=localhost,addr=192.0.2.1,laddr=192.0.2.2,lport=22
   loop:
     - root
     - "{{ fleet_admin_user }}"

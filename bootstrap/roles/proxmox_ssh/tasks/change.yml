@@ -17,12 +17,6 @@
 - name: Change the settings, and keep them only when both users can still log in
   when: not ansible_check_mode
   block:
-    - name: Make sure the main settings file reads the folder first
-      ansible.builtin.lineinfile:
-        path: /etc/ssh/sshd_config
-        line: Include /etc/ssh/sshd_config.d/*.conf
-        insertbefore: BOF
-
     - name: Write the settings
       ansible.builtin.template:
         src: 00-fleet.conf.j2
@@ -39,7 +33,7 @@
         that:
           - proxmox_ssh_is_right
           - proxmox_ssh_settings.results[0].stdout_lines | select('match', '^port ') | list == proxmox_ssh_ports
-        fail_msg: "Another setting in /etc/ssh overrides 00-fleet.conf"
+        fail_msg: "/etc/ssh/sshd_config overrides 00-fleet.conf or does not read it"
         quiet: true
 
     # Not a restart, so that a mistake in the files leaves the running server alone.

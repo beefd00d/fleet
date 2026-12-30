@@ -1,6 +1,7 @@
 import { and, eq, inArray, notInArray, or } from 'drizzle-orm';
 import {
   defaultSshPort,
+  isSetupJob,
   jobStepKeys,
   jobTitles,
   refusedLoginMinutes,
@@ -11,10 +12,11 @@ import {
   type JobRepetition,
   type JobType,
   type Login,
+  type SetupJobType,
   type SetupStart,
 } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
-import { job, jobStep } from '../database/schema';
+import { job, jobStep, machine } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { describeAddress } from '../machines/addressScope';
 import { eraseQueuedLogin, queueLogin } from '../secrets/queuedLogins';
@@ -35,6 +37,7 @@ import {
 import { fingerprintOf } from '../ssh/fingerprint';
 import { jobParametersSchema, type JobParameters } from './jobParameters';
 import type { Job } from './claimJob';
+import { setupJobTypeOf } from './setupPlan';
 
 type JobStarted = ChangeResult<{ jobId: string }>;
 
@@ -123,10 +126,13 @@ function findKnownWay(database: Reader, machineId: string, { addressId, port, us
   return { way, access: findAccess(database, way) };
 }
 
-type LoginJobType = Extract<JobType, 'test_login' | 'set_up_machine'>;
+type LoginJobType = SetupJobType | 'test_login';
 
-export const startSetup = (database: Database, start: SetupStart, options: StartOptions) =>
-  startWithLogin(database, 'set_up_machine', start, options);
+export function startSetup(database: Database, start: SetupStart, options: StartOptions): JobStarted {
+  const target = database.select({ kind: machine.kind }).from(machine).where(eq(machine.id, start.machineId)).get();
+  if (!target) return { ok: false, problem: 'This machine no longer exists' };
+  return startWithLogin(database, setupJobTypeOf(target.kind), start, options);
+}
 
 /** Tries the login that a setup would use, and checks the machine. Changes nothing on it. */
 export const startLoginTest = (database: Database, start: SetupStart, options: StartOptions) =>
@@ -159,7 +165,7 @@ function startWithLogin(
     const access = isKept
       ? known.access
       : saveAccess(transaction, known.way, { method: login.method, status: 'untested', hostKey });
-    if (type === 'set_up_machine') forgetOtherAccess(transaction, access);
+    if (isSetupJob(type)) forgetOtherAccess(transaction, access);
     recordJobEvent(transaction, type, { machineId, actor });
     return { ok: true, jobId: queueJob(transaction, type, machineId, { accessId: access.id, fingerprint }) };
   });
@@ -218,8 +224,7 @@ export function cancelJob(
 
 /** Whether running a job again has to send a login, because no way in works without one. */
 export const needsLogin = (database: Reader, { type, machineId }: Job, adminUser: string | undefined) =>
-  type === 'test_login' ||
-  (type === 'set_up_machine' && machineId !== null && !canLogInAlone(database, machineId, adminUser));
+  type === 'test_login' || (isSetupJob(type) && machineId !== null && !canLogInAlone(database, machineId, adminUser));
 
 /**
  * Continues with the first step that has not succeeded. A job that had succeeded stays as it is, and a new one with
