@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.6.0 |
+| Version | 0.6.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 20:42 CST |
+| Last modified | 2026-12-29 21:43 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -96,6 +96,7 @@ undone. A backup from an older version is migrated at the start. One from a newe
 | "does not keep running", "was not healthy" | The new version fails. The page has the last error from its log. Fleet runs the old version |
 | "Putting back ... failed too" | Fleet was not healthy in time with the old version either. `sudo fleet status`, then the log of `web`. The old version and its data are back, so restore another backup or install a release with the fix. If putting them back was itself what failed, such as on a full disk, repair that and run `sudo systemctl restart fleet-updater` |
 | The machine lost power during an update | Nothing to do. The updater undoes it at the next start. During the download nothing had changed yet, so the page only says that it was cut off, and you can try again |
+| The updater was killed during an update, such as when memory ran out | Nothing to do. It starts again after 30 seconds and undoes the update. When `install.sh` was killed instead, run it again |
 | "A job is running" from `install.sh` or `fleet restore` | Wait for the job. Stopping Fleet would cut it off. If the job hangs: `docker compose --project-directory /opt/fleet stop worker`, then try again |
 | `Settings are missing or wrong` in the log | Names the setting, never its value. See `.env.example` |
 | `migrations were skipped` | The new version has a migration dated before one that is applied. A mistake in the release |
