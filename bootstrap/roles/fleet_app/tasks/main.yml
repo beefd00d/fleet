@@ -58,7 +58,7 @@
     fleet_app_publish_target: http://127.0.0.1:{{ fleet_app_local_port }}
 
 # Fleet reaches the other machines by tailnet name, and services on the internet, both from inside its container.
-- name: Check that names resolve inside the container
+- name: Look up names inside the container
   ansible.builtin.command: docker compose --project-directory {{ fleet_app_folder }} exec -T worker getent hosts {{ item }}
   loop: ["{{ fleet_app_tailnet_name }}", ghcr.io]
   register: fleet_app_resolved
@@ -66,3 +66,22 @@
   retries: 5
   delay: 2
   changed_when: false
+  failed_when: false # The next task says what is wrong.
+
+- name: Check that names resolve inside the container
+  ansible.builtin.assert:
+    that: item.rc == 0
+    fail_msg: "{{ fleet_app_no_tailnet_names if item.item == fleet_app_tailnet_name else fleet_app_no_public_names }}"
+    quiet: true
+  loop: "{{ fleet_app_resolved.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: not ansible_check_mode
+  vars:
+    fleet_app_no_tailnet_names: >-
+      Fleet cannot find {{ item.item }}, so it would not reach other machines by their names. Turn on MagicDNS at
+      https://login.tailscale.com/admin/dns, then run the setup again
+    fleet_app_no_public_names: >-
+      Fleet cannot find {{ item.item }}. Tailscale and the resolver of this machine
+      ({{ fleet_app_machine_resolver | default('none that a container can reach', true) }}) both gave no answer. Repair the DNS
+      settings of this machine, or add a global nameserver at https://login.tailscale.com/admin/dns, then run the setup again

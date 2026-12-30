@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.16.0 |
+| Version | 0.17.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:26 CST |
+| Last modified | 2026-12-30 04:48 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -281,3 +281,7 @@ revoked at Tailscale. The form is in `web`, so it needs the client anyway, and a
 **A machine is found on the tailnet by its name,** through the resolver of the central machine, so the client needs no right to list
 devices. A name proves nothing: the owner still confirms the fingerprint, and Fleet never takes over an address that it knows
 from another machine.
+
+**A tailnet name goes to another resolver only when Tailscale's gives no answer,** such as while Tailscale is stopped. The resolver of
+the machine then sees the name. It cannot send Fleet to a wrong machine: Fleet takes only Tailscale addresses from the answer, and
+logs in only where the host key is the one that the owner confirmed.
