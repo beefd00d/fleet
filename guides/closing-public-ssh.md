@@ -25,7 +25,7 @@ Afterwards SSH answers only over Tailscale. The machine undoes the change by its
 
 ## A machine that Fleet set up
 
-The setup of a new machine does this at its end. You need it only when public SSH is still open.
+The setup of a new machine does this at its end. You need it only when public SSH is still open, as it stays on a machine at home. There, SSH in your home network is a way back in, and closing it takes that away.
 
 **When it was skipped because there was no Tailscale:** the button is not there. Enter the client in **Settings > Integrations**, then open the last setup under **Jobs** and press **Run again**. That closes public SSH too.
 

@@ -9,7 +9,7 @@ tested_versions:
 
 **Your part:** choose a name, enter how to log in, compare one fingerprint, press one button. Fleet does the rest in 5 to 20 minutes.
 
-This is for an empty machine, also for a rented dedicated server without Proxmox. To use one that has something on it, reinstall it in the provider's panel first. That erases everything. For Proxmox read [Adding a new Proxmox node](adding-a-proxmox-node.md).
+This is for an empty machine, also for a rented dedicated server without Proxmox. To use one that has something on it, reinstall it in the provider's panel first. That erases everything. For a machine at home read [A machine whose SSH does not work](machine-without-ssh.md), and for Proxmox [Adding a new Proxmox node](adding-a-proxmox-node.md).
 
 ## Before you start
 
@@ -19,7 +19,7 @@ This is for an empty machine, also for a rented dedicated server without Proxmox
 
 ## If you have not ordered it yet
 
-1. **You:** choose **Add a machine**, then **I haven't ordered it yet**. Say what it is and what it is for, confirm the location, choose a name and press **Reserve this name**.
+1. **You:** choose **Add a machine**, and **Rented, or somewhere else**. Say what it is, choose **I haven't ordered it yet**, say what it is for, confirm the location, choose a name and press **Reserve this name**.
 2. **Fleet:** shows a card with what the order form asks for: the hostname, the label, Fleet's SSH key and the system.
 3. **You:** copy these into the order form. With Fleet's key on the machine you need no password.
 4. **You:** when the provider sends the address, press **I have its IP address** on the page of the machine and enter it. Continue with [Connect it](#connect-it).
@@ -28,8 +28,8 @@ If you do not order it after all, press **Cancel the order**. The name is free a
 
 ## Add it
 
-1. **You:** choose **Add a machine** and enter the public IP address.
-2. **You:** under **What is it?** choose **VPS** or **Dedicated server**. Under **What is it for?** choose its role, such as **Applications**. Press **Continue**.
+1. **You:** choose **Add a machine**, and **Rented, or somewhere else**. Under **What is it?** choose **VPS** or **Dedicated server**.
+2. **You:** enter the public IP address. Under **What is it for?** choose its role, such as **Applications**. Press **Continue**.
 3. **You:** check the location, and confirm it.
 4. **You:** accept the name or choose another. It is permanent. If it is one of your reserved names, tick **Yes, this is atlas**. Press **Add this machine**.
 
@@ -92,6 +92,6 @@ Fleet erases every password after the test and again after the setup.
 - **The login is refused:** Fleet tries once and stops, so that the machine does not ban it. Press **Change the connection**. Many systems let `root` in only with a key, and some providers use `ubuntu` or `debian`.
 - **The machine wants a new password at the first login:** log in once yourself, choose a new one, and enter that in Fleet.
 - **SSH does not work at all:** press **Connect without SSH** and read [A machine whose SSH does not work](machine-without-ssh.md).
-- **A step of the setup fails:** the page of the job says why. Fix that, then press **Run again**. It goes on where it stopped.
+- **A step of the setup fails:** the page of the job says why. Fix that, then press **Run again**. It goes on where it stopped. Early in the setup Fleet asks for the login once more, because it has erased the password.
 - **"Create your user and secure SSH" fails because nothing answers:** port 5822 is closed in the provider's firewall. Open it, then press **Run again**.
 - **Closing public SSH fails:** the machine opens it again by itself after 5 minutes. **Run again** waits for that.
