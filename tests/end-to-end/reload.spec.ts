@@ -17,6 +17,8 @@ const watchedByPage = {
     '.ant-tabs-nav',
     '.ant-tabs-tab-btn',
     '.ant-page-header-heading',
+    'button[aria-label="Edit Purpose"]',
+    'button[aria-label="Edit Notes"]',
   ],
   disks: [
     '.ant-pro-sider',

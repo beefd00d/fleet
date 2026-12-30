@@ -11,11 +11,13 @@ export function useChange() {
   return async <Value,>(
     change: () => Promise<ChangeResult<Value>>,
     success: string,
+    /** For a screen that says at the field why the change was refused. */
+    showProblem: (problem: string) => void | Promise<void> = (problem) => void message.error(problem),
   ): Promise<({ ok: true } & Value) | null> => {
     try {
       const result = await change();
       if (!result.ok) {
-        message.error(result.problem);
+        await showProblem(result.problem);
         // The name or number may have been taken in the meantime.
         await Promise.all(labelKeys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
         return null;

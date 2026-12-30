@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.12.0 |
+| Version | 0.13.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:47 CST |
+| Last modified | 2026-12-30 03:08 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -160,8 +160,9 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 - **Search and filters are in the address of the dashboard**, so they survive going back and can be a bookmark.
 - **Every change answers with a `ChangeResult`.** `common/useChange` runs it, shows the problem or a message, and loads
   the data of the page again.
-- **A change of a machine is confirmed.** The owner sees old and new values. The form keeps the machine as it was when the
-  drawer opened and sends that `updatedAt`, and the server refuses when the machine has changed since. The list of
+- **A field of a machine is edited where it is shown.** See "Editing a field". Role, location and identifier change together in the drawer
+  of `AssignMachine`, which always asks with old and new values.
+- **A change is refused when the machine has changed since the owner saw it.** The page sends the `updatedAt` that it showed. The list of
   reserved names works alike.
 - **The server checks everything again**, also the identifier that the owner saw: `src/server/machines/labelRules.ts`.
 - **Names, identifiers and locations** come through `src/functions/naming.ts` and `locations.ts`, and
@@ -216,7 +217,7 @@ record again when the answer with its ID was lost, and never mistakes one that t
 
 | What | Where |
 |---|---|
-| The fields that the owner edits: schema and limits | `machineDetailsSchema` in `src/shared/machines.ts` |
+| The fields that the owner edits: schema and limits | `machineDetailFields` and `machineDetailsSchema` in `src/shared/machines.ts` |
 | Their names and how a value is written | `descriptions` in `src/shared/machineChanges.ts`. `detailLabel` gives the name |
 | Read them | `readDetails` in `src/server/machines/readMachine.ts`. `readMachine` there adds what only the page shows |
 | Save them | `saveMachine` in `src/functions/machines.ts`, then `updateMachine` in `src/server/machines/changeMachine.ts` |
@@ -225,12 +226,13 @@ record again when the answer with its ID was lost, and never mistakes one that t
 | Read and write events | `src/server/events/events.ts` |
 | Save what was detected | `applyDetection` in `src/server/detection/applyDetection.ts`. See "Detecting specs and addresses" |
 
-- **`updateMachine` writes every field each time,** in one transaction with the event. A field whose name in the schema
+- **`saveMachine` gets only the fields that change** (`changes`), and the page sends one at a time. `updateMachine` puts them
+  over the saved ones, checks all of them together with `machineDetailsSchema`, and writes every field, in one
+  transaction with the event. A field whose name in the schema
   is the name of a column in `machine` is saved without more code. One that lives elsewhere, such as `providerName`,
   `tags` and `additionalRoleCodes`, is taken out of `columns` there first.
 - **An event stores text, not fields.** `event.message` has one line per changed field, `Label: old → new`, and
-  `event.actor` has the login. Each value is cut after 120 characters, so the event is no copy of a long text. The
-  question before saving shows it whole.
+  `event.actor` has the login. Each value is cut after 120 characters, so the event is no copy of a long text.
 
 ### Detecting specs and addresses
 
@@ -253,7 +255,7 @@ task fails. After a start the worker tries again every 5 minutes until there is 
 
 ### The page of a machine
 
-`MachinePage.tsx` has the title, the status, two buttons (`AssignMachine`, `EditMachine`), and these tabs:
+`MachinePage.tsx` has the title, the status, the button of `AssignMachine`, and these tabs:
 
 | Tab | Component | Parts |
 |---|---|---|
@@ -269,8 +271,26 @@ links to Disks that way. A new tab needs its key in that list too.
 On the Disks tab, what several disks hold together is shown with the group and not with each disk. A disk that belongs to a group as
 a whole has no list of parts. A member that is missing, or an array that is not running, is only stated there: it changes no status and raises no alert.
 
-All fields are edited in one drawer, `EditMachine.tsx`, in the groups details, Provider and costs, and Network. Fields
-that are often empty are shown only when they have a value, others as `-` or `Unknown`.
+#### Editing a field
+
+`EditableDetail.tsx` puts a pencil beside a value, and the input in its place after a click. All fields of
+`machineDetailsSchema` use it, and `DetailInput.tsx` has the input for each. A value without a pencil is detected, calculated, or belongs to the
+identifier. Empty fields are shown as `-` or `Unknown`, because without a place on the page they could not be filled.
+
+| What | How |
+|---|---|
+| Keys | Enter saves and Escape cancels. An open list takes them first: Enter picks the highlighted entry, and Escape closes the list. In a long text Enter starts a new line and Ctrl+Enter saves. Then the pencil has the focus again |
+| A value that is refused | The message of the schema, or of the server, is at the field. What was typed stays |
+| Confirmed first | `kind`, `priceCents`, `termMonths` and `renewalDate` (`confirmedFields`), and every change that also changes a second field. Today that is `trafficUnmetered`, which empties the allowance |
+| Changed elsewhere | The server refuses. The field shows the value that is there now, keeps what was typed, and a second save replaces it. When the page was refreshed in the meantime and this field is still the same, it is no conflict |
+| Several at once | Each field is on its own. Saving one leaves what was typed in the others |
+
+- **The number inputs have no limits of their own.** Ant Design would change 40 to 31 without a word. The schema refuses it with a sentence.
+- **Lists open above the input.** Below, they cover the buttons to save and cancel.
+- The label moves above the input with a rule in `styles.css`, and the table of the details has a width, so that the columns stay
+  where they are when a field opens.
+- **Typed text is lost when the number of columns changes,** as when a phone is turned: `ProDescriptions` then puts
+  the fields into other rows. Notes are outside of it and stay.
 
 ### The dashboard
 
@@ -322,20 +342,20 @@ error goes to the log and the browser gets a general message, so return what the
 1. Add the column to `machine` in `src/server/database/schema/machines.ts`, without `notNull()`, because null means
    unknown. The migration is made when the schema is final, before the database tests, which need it: see "A table or
    column".
-2. Add the field with the same name to `machineDetailsSchema`. `optionalText(<limit>)` trims, limits the length, turns
+2. Add the field with the same name to `machineDetailFields`, which `machineDetailsSchema` is made of. `optionalText(<limit>)` trims, limits the length, turns
    empty text into null and keeps line breaks. Give the limit a name next to `longestLine`. This is the only place that
    checks it, for the form and the server.
 3. Add its name and format to `descriptions`. Their order is the order in the question and in the event.
 4. Add it to `readDetails`. `updateMachine`, `saveMachine`, the sign-in and the event need no change.
-5. Add an input to `EditMachine.tsx`, with the name of the field and `detailLabel`: `ProFormText` for one line,
-   `ProFormTextArea` for more, as `placementNotes` has. **Nothing fails without it:** the field then just keeps its old
-   value. A value that the form holds in another way is converted in `save` there, as the price is.
-6. Show it in `MachineOverview.tsx`. One that is often empty goes in like `placementNotes` there. `AddMachine` asks only
+5. Add an input to `DetailInput.tsx`. `pnpm typecheck` fails without it. A value that the input holds in another way is
+   converted there, as the price is. If it needs a question first, add it to `confirmedFields` in `EditableDetail.tsx`.
+6. Show it in `MachineOverview.tsx` with `editable(machine, '<field>', <value as shown>)`, also when it is empty.
+   **Nothing fails without it,** but the owner then cannot reach the field. `AddMachine` asks only
    for what a new machine needs and has a schema of its own. For the dashboard, add it to the `select` in
    `listMachines`, then to `MachineCards.tsx` for phones and to `columns` in `MachineTable.tsx` for computers. To search
    it without showing it, add it to `alsoSearched`.
 7. Extend the tests, listed under "Tests of the machine screens" in `docs/testing.md`. `pnpm typecheck` finds steps 3
-   and 4 and the sample in `tests/unit/sharedText.test.ts`.
+   to 5 and the sample in `tests/unit/sharedText.test.ts`.
 
 **A part of the first-run setup.** Add it to `setupItems` in `src/shared/setup.ts`, say in `readSetup.ts` when it is done,
 and give it a form in `SetupChecklist.tsx`.
@@ -461,10 +481,7 @@ for in the browser files.
   differs from what the server sent.
 - **Never read `localStorage` while rendering**, for the same reason. ProTable does when it stores the columns itself, so
   `useColumnChoice.ts` does it after the first picture.
-- **Give a form with fields that can be emptied `omitNil={false}`.** Pro Components otherwise leaves them out, and the old
-  value stays.
 - **The address of the page changes too late to be the value of a text field.** `useSearchText.ts` keeps the text itself.
-- **An error set with `setFields` stays** until something clears it. `EditMachine.tsx` does that when a field changes.
 - **`BlockList` of Node takes `::ffff:0:0/96` as every IPv4 address.** See `addressScope.ts`.
 - **Light or dark comes from a cookie.** On the first visit the server guesses light. A script saves the right one and
   loads the page once more before anything is painted.

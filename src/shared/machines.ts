@@ -22,12 +22,16 @@ export const kindToAddSchema = z.enum(kindsToAdd);
 /** A machine inside another one keeps its kind, because its parent and hosting depend on it. */
 export const kindsWithParent: readonly string[] = ['vm', 'lxc'];
 
+/** Only these can have other machines inside. */
+export const kindsWithChildren: readonly string[] = ['proxmox_node', 'truenas'];
+
 const longestLine = 200;
 const longestText = 20_000;
 const longestTag = 40;
 const mostTags = 20;
 const largestPriceCents = 100_000_000;
 const longestTermMonths = 120;
+const lastDayOfMonth = 31;
 
 const optionalText = (length: number) =>
   z
@@ -37,41 +41,49 @@ const optionalText = (length: number) =>
     .nullable()
     .transform((text) => text || null);
 
+const wholeNumber = (smallest: number, largest: number, message: string) =>
+  z.number().int(message).min(smallest, message).max(largest, message).nullable();
+const positiveNumber = z.number().positive('Enter a number above 0').nullable();
+
 /** The fields that the owner enters. Detected ones are not here, because they are read-only. */
-export const machineDetailsSchema = z
-  .strictObject({
-    kind: machineKindSchema,
-    purpose: optionalText(longestLine),
-    additionalRoleCodes: z.array(roleCodeSchema),
-    tags: z.array(z.string().trim().min(1).max(longestTag)).max(mostTags),
-    alwaysOn: z.boolean(),
-    acceptsNewServices: z.boolean(),
-    placementNotes: optionalText(longestText),
-    notes: optionalText(longestText),
-    providerName: optionalText(longestLine),
-    productName: optionalText(longestLine),
-    providerLabel: optionalText(longestLine),
-    // Shown as a link, so it must never be another kind of address, such as `javascript:`.
-    consoleUrl: z.url({ protocol: /^https?$/, error: 'Use an address that starts with https://' }).nullable(),
-    priceCents: z.number().int().min(0).max(largestPriceCents).nullable(),
-    termMonths: z.number().int().min(1).max(longestTermMonths).nullable(),
-    renewalDate: calendarDateSchema.nullable(),
-    networkGbps: z.number().positive().nullable(),
-    trafficUnmetered: z.boolean(),
-    trafficAllowanceTb: z.number().positive().nullable(),
-    trafficResetDay: z.number().int().min(1).max(31).nullable(),
-    trafficCounting: trafficCountingMethodSchema,
-  })
-  .refine(({ trafficUnmetered, trafficAllowanceTb }) => !trafficUnmetered || trafficAllowanceTb === null, {
+const machineDetailFields = z.strictObject({
+  kind: machineKindSchema,
+  purpose: optionalText(longestLine),
+  additionalRoleCodes: z.array(roleCodeSchema),
+  tags: z.array(z.string().trim().min(1).max(longestTag)).max(mostTags),
+  alwaysOn: z.boolean(),
+  acceptsNewServices: z.boolean(),
+  placementNotes: optionalText(longestText),
+  notes: optionalText(longestText),
+  providerName: optionalText(longestLine),
+  productName: optionalText(longestLine),
+  providerLabel: optionalText(longestLine),
+  // Shown as a link, so it must never be another kind of address, such as `javascript:`.
+  consoleUrl: z.url({ protocol: /^https?$/, error: 'Use an address that starts with https://' }).nullable(),
+  priceCents: wholeNumber(0, largestPriceCents, 'Enter a price from $0 to $1,000,000'),
+  termMonths: wholeNumber(1, longestTermMonths, `Enter whole months, from 1 to ${longestTermMonths}`),
+  renewalDate: calendarDateSchema.nullable(),
+  networkGbps: positiveNumber,
+  trafficUnmetered: z.boolean(),
+  trafficAllowanceTb: positiveNumber,
+  trafficResetDay: wholeNumber(1, lastDayOfMonth, `Enter a day from 1 to ${lastDayOfMonth}`),
+  trafficCounting: trafficCountingMethodSchema,
+});
+
+export const machineDetailsSchema = machineDetailFields.refine(
+  ({ trafficUnmetered, trafficAllowanceTb }) => !trafficUnmetered || trafficAllowanceTb === null,
+  {
     path: ['trafficAllowanceTb'],
     message: 'Unmetered traffic has no allowance',
-  });
+  },
+);
 export type MachineDetails = z.infer<typeof machineDetailsSchema>;
 
 /** Says which version of the machine the owner saw, so that a confirmed change is the one that happens. */
 const seenVersion = { machineId: idSchema, seenUpdatedAt: z.number().int() };
 
-export const updateMachineSchema = z.strictObject({ ...seenVersion, details: machineDetailsSchema });
+/** Only the fields that change. The page saves one at a time. */
+export const updateMachineSchema = z.strictObject({ ...seenVersion, changes: machineDetailFields.partial() });
 
 export type MachineUpdate = z.infer<typeof updateMachineSchema>;
 

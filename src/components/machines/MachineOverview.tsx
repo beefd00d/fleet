@@ -10,16 +10,20 @@ import {
   addressFamilyLabels,
   detailLabel,
   formatPrice,
+  kindsWithParent,
   machineKindLabels,
   trafficCountingLabels,
   virtualizationLabels,
+  type DetailField,
 } from '../../shared';
 import { Markdown } from '../common/Markdown';
+import { EditableDetail } from './EditableDetail';
 import { diskText, machineTitle, memoryText, threadsText, unknownText } from './machineText';
 
 const columns = { xs: 1, sm: 2, lg: 3 };
 const monthsPerYear = 12;
 const notDetectedText = 'Not detected yet';
+const emptyText = '-';
 
 interface Item {
   label: string;
@@ -29,12 +33,25 @@ interface Item {
 const orUnknown = (value: string | number | null, unit = '') =>
   value === null ? unknownText : `${value}${unit && ` ${unit}`}`;
 
+const yesOrNo = (value: boolean) => (value ? 'Yes' : 'No');
+
+/** A field that the owner enters. One without it is detected, calculated or part of the identifier. */
+const editable = (machine: MachinePage, field: DetailField, shown: ReactNode): Item => ({
+  label: detailLabel(field),
+  children: (
+    <EditableDetail machine={machine} field={field}>
+      {shown}
+    </EditableDetail>
+  ),
+});
+
 function Details({ title, items }: { title: string; items: Item[] }) {
   return (
     <ProDescriptions
       title={title}
       column={columns}
-      className="mb-4"
+      // Without a width the columns follow their content, and all of them would move when a field opens.
+      className="mb-4 [&_table]:w-full"
       dataSource={{}}
       columns={items.map(({ label, children }) => ({ title: label, key: label, render: () => children }))}
     />
@@ -59,53 +76,53 @@ function DiskCount({ machine: { id, storage } }: { machine: MachinePage }) {
 export function MachineOverview({ machine }: { machine: MachinePage }) {
   const { data: roles } = useSuspenseQuery(rolesQuery());
   const { details } = machine;
-  const shownRoles = roles.filter(
-    ({ id, code }) => id === machine.primaryRoleId || details.additionalRoleCodes.includes(code),
-  );
+  const mainRole = roles.find(({ id }) => id === machine.primaryRoleId);
+  const additionalRoles = roles.filter(({ code }) => details.additionalRoleCodes.includes(code));
   return (
     <>
       <Details
         title="Inventory"
         items={[
-          { label: 'Purpose', children: details.purpose ?? '-' },
-          {
-            label: 'Roles',
-            children:
-              shownRoles.length === 0
-                ? '-'
-                : shownRoles.map(({ id, name, color }) => (
-                    <Tag key={id} color={color}>
-                      {name}
-                    </Tag>
-                  )),
-          },
+          editable(machine, 'purpose', details.purpose ?? emptyText),
+          { label: 'Role', children: mainRole ? <Tag color={mainRole.color}>{mainRole.name}</Tag> : emptyText },
+          editable(
+            machine,
+            'additionalRoleCodes',
+            additionalRoles.length === 0
+              ? emptyText
+              : additionalRoles.map(({ id, name, color }) => (
+                  <Tag key={id} color={color}>
+                    {name}
+                  </Tag>
+                )),
+          ),
           { label: 'Location', children: machine.city ? `${machine.city}, ${machine.country ?? ''}` : unknownText },
           ...(machine.detectedLocation ? [{ label: 'Detected from IP', children: machine.detectedLocation }] : []),
-          { label: 'Kind', children: machineKindLabels[details.kind] },
-          { label: 'Provider', children: details.providerName ?? unknownText },
+          kindsWithParent.includes(details.kind)
+            ? { label: detailLabel('kind'), children: machineKindLabels[details.kind] }
+            : editable(machine, 'kind', machineKindLabels[details.kind]),
+          editable(machine, 'providerName', details.providerName ?? unknownText),
           ...(machine.hostname ? [{ label: 'Full hostname', children: machine.hostname }] : []),
-          {
-            label: 'Tags',
-            children: details.tags.length === 0 ? '-' : details.tags.map((tag) => <Tag key={tag}>{tag}</Tag>),
-          },
-          { label: detailLabel('alwaysOn'), children: details.alwaysOn ? 'Yes' : 'No' },
-          { label: detailLabel('acceptsNewServices'), children: details.acceptsNewServices ? 'Yes' : 'No' },
-          ...(details.placementNotes
-            ? [{ label: detailLabel('placementNotes'), children: details.placementNotes }]
-            : []),
-          ...(details.providerLabel ? [{ label: detailLabel('providerLabel'), children: details.providerLabel }] : []),
-          ...(details.consoleUrl
-            ? [
-                {
-                  label: detailLabel('consoleUrl'),
-                  children: (
-                    <a href={details.consoleUrl} target="_blank" rel="noreferrer">
-                      Open the console
-                    </a>
-                  ),
-                },
-              ]
-            : []),
+          editable(
+            machine,
+            'tags',
+            details.tags.length === 0 ? emptyText : details.tags.map((tag) => <Tag key={tag}>{tag}</Tag>),
+          ),
+          editable(machine, 'alwaysOn', yesOrNo(details.alwaysOn)),
+          editable(machine, 'acceptsNewServices', yesOrNo(details.acceptsNewServices)),
+          editable(machine, 'placementNotes', details.placementNotes ?? emptyText),
+          editable(machine, 'providerLabel', details.providerLabel ?? emptyText),
+          editable(
+            machine,
+            'consoleUrl',
+            details.consoleUrl ? (
+              <a href={details.consoleUrl} target="_blank" rel="noreferrer">
+                Open the console
+              </a>
+            ) : (
+              emptyText
+            ),
+          ),
           ...primaryPublicAddresses(machine).map(({ address, family }) => ({
             label: `Public ${addressFamilyLabels[family]}`,
             children: <CopyableAddress address={address} />,
@@ -156,12 +173,12 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
           ]}
         />
       )}
-      {details.notes && (
-        <section aria-label="Notes">
-          <h3 className="mt-0 mb-2 text-base font-semibold">Notes</h3>
-          <Markdown text={details.notes} />
-        </section>
-      )}
+      <section aria-label="Notes" className="mb-4">
+        <h3 className="mt-0 mb-2 text-base font-semibold">{detailLabel('notes')}</h3>
+        <EditableDetail machine={machine} field="notes">
+          {details.notes ? <Markdown text={details.notes} /> : emptyText}
+        </EditableDetail>
+      </section>
       {machine.children.length > 0 && (
         <section aria-label="Machines inside">
           <h3 className="mt-0 mb-2 text-base font-semibold">Machines inside</h3>
@@ -181,7 +198,8 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
   );
 }
 
-export function MachineCosts({ machine: { details } }: { machine: MachinePage }) {
+export function MachineCosts({ machine }: { machine: MachinePage }) {
+  const { details } = machine;
   const { priceCents, termMonths } = details;
   const monthlyCents = priceCents === null || termMonths === null ? null : priceCents / termMonths;
   return (
@@ -189,27 +207,27 @@ export function MachineCosts({ machine: { details } }: { machine: MachinePage })
       <Details
         title="Costs"
         items={[
-          { label: detailLabel('productName'), children: orUnknown(details.productName) },
-          { label: detailLabel('priceCents'), children: priceCents === null ? unknownText : formatPrice(priceCents) },
-          { label: detailLabel('termMonths'), children: orUnknown(termMonths, 'months') },
+          editable(machine, 'productName', orUnknown(details.productName)),
+          editable(machine, 'priceCents', priceCents === null ? unknownText : formatPrice(priceCents)),
+          editable(machine, 'termMonths', orUnknown(termMonths, 'months')),
           { label: 'Per month', children: monthlyCents === null ? unknownText : formatPrice(monthlyCents) },
           {
             label: 'Per year',
             children: monthlyCents === null ? unknownText : formatPrice(monthlyCents * monthsPerYear),
           },
-          { label: detailLabel('renewalDate'), children: orUnknown(details.renewalDate) },
+          editable(machine, 'renewalDate', orUnknown(details.renewalDate)),
         ]}
       />
       <Details
         title="Network"
         items={[
-          { label: detailLabel('networkGbps'), children: orUnknown(details.networkGbps, 'Gbit/s') },
-          {
-            label: detailLabel('trafficAllowanceTb'),
-            children: details.trafficUnmetered ? 'Unmetered' : orUnknown(details.trafficAllowanceTb, 'TB a month'),
-          },
-          { label: detailLabel('trafficResetDay'), children: orUnknown(details.trafficResetDay) },
-          { label: detailLabel('trafficCounting'), children: trafficCountingLabels[details.trafficCounting] },
+          editable(machine, 'networkGbps', orUnknown(details.networkGbps, 'Gbit/s')),
+          editable(machine, 'trafficUnmetered', yesOrNo(details.trafficUnmetered)),
+          details.trafficUnmetered
+            ? { label: detailLabel('trafficAllowanceTb'), children: 'No limit' }
+            : editable(machine, 'trafficAllowanceTb', orUnknown(details.trafficAllowanceTb, 'TB a month')),
+          editable(machine, 'trafficResetDay', orUnknown(details.trafficResetDay)),
+          editable(machine, 'trafficCounting', trafficCountingLabels[details.trafficCounting]),
         ]}
       />
     </>

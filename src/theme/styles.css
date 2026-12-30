@@ -69,6 +69,14 @@
       color: var(--ant-color-link);
     }
   }
+  /* While a value is edited its label goes above it, because beside a long one there is no room for the input. */
+  .ant-descriptions-item-container:has(> .ant-descriptions-item-content form) {
+    flex-direction: column;
+    gap: 4px;
+    & > .ant-descriptions-item-content {
+      width: 100%;
+    }
+  }
   /* The next rules give the page the server sends the look that scripts give it a moment later. */
   /* ProLayout removes this padding with a script, and a page with a title would jump. */
   @media (width >= 768px) {
