@@ -69,6 +69,10 @@
       color: var(--ant-color-link);
     }
   }
+  /* antd's sticky scrollbar starts wider than its table and shrinks, which would push the page to the side meanwhile. */
+  .machine-table .ant-table-sticky-scroll {
+    overflow: hidden;
+  }
   @media (width < 768px) {
     /* The server does not know that it renders for a phone and sends the menu for a computer. ProLayout replaces it
        with a menu button once its script runs. Until then it would push the page to the side. */

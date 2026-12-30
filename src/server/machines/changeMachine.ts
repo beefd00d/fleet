@@ -1,4 +1,4 @@
-import { and, eq, ne, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import {
   centralRoleCode,
   kindsWithParent,
@@ -12,7 +12,7 @@ import {
 import type { Database, Reader, Transaction } from '../database/connection';
 import { location, machine, machineRole, machineTag, provider, role, tag } from '../database/schema';
 import { recordEvent } from '../events/events';
-import { findIdentifierProblem, findLocationProblem } from './labelRules';
+import { findIdentifierProblem, findLocationProblem, findNumberProblem, releaseUnusedLocation } from './labelRules';
 import { readDetails } from './readMachine';
 
 const longestValueInEvent = 120;
@@ -134,7 +134,7 @@ export function assignMachine(database: Database, input: MachineAssignment, acto
       const problem =
         findLocationProblem(transaction, newLocation) ??
         (newIdentifier === null
-          ? findNumberProblem(transaction, { id: target.id, primaryRoleId, locationId, sequence: target.sequence })
+          ? findNumberProblem(transaction, { role: newRole, location: newLocation, sequence: target.sequence })
           : findIdentifierProblem(transaction, {
               identifier: newIdentifier,
               name: target.name,
@@ -157,6 +157,7 @@ export function assignMachine(database: Database, input: MachineAssignment, acto
         })
         .where(eq(machine.id, machineId))
         .run();
+      releaseUnusedLocation(transaction, oldLocation);
       const oldIdentifier = target.identifier ?? 'none';
       const changes = [
         { label: 'Role', before: oldRole.name, after: newRole.name },
@@ -168,27 +169,4 @@ export function assignMachine(database: Database, input: MachineAssignment, acto
     },
     { behavior: 'immediate' },
   );
-}
-
-/** A machine that keeps its identifier keeps its number too, and another one may have that number there. */
-function findNumberProblem(
-  database: Reader,
-  wanted: { id: string; primaryRoleId: string; locationId: string; sequence: number | null },
-): string | null {
-  if (wanted.sequence === null) return null;
-  const other = database
-    .select({ identifier: machine.identifier })
-    .from(machine)
-    .where(
-      and(
-        eq(machine.primaryRoleId, wanted.primaryRoleId),
-        eq(machine.locationId, wanted.locationId),
-        eq(machine.sequence, wanted.sequence),
-        ne(machine.id, wanted.id),
-      ),
-    )
-    .get();
-  return other
-    ? `The number of this machine is taken there by ${other.identifier ?? 'another machine'}. Take the new identifier`
-    : null;
 }

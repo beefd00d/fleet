@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { addSampleCatalog } from '../../scripts/sampleCatalog';
 import type { Database } from '../../src/server/database/connection';
 import { event, identifierHistory, location, machine, machineAddress, role } from '../../src/server/database/schema';
+import { previewNextIdentifier } from '../../src/server/locations/namingStandIn';
 import { addMachine, cancelOrder } from '../../src/server/machines/addMachine';
 import { addAddress, makeAddressPrimary, removeAddress } from '../../src/server/machines/addresses';
 import { assignMachine, updateMachine } from '../../src/server/machines/changeMachine';
@@ -56,7 +57,7 @@ describe('addMachine', () => {
 
   it('refuses names, identifiers and addresses that are taken, and changes nothing', () => {
     add();
-    saveReservedNames(database, 'marble app05.nyc', actor);
+    saveReservedNames(database, { text: 'marble app05.nyc', seen: '' }, actor);
     const refused: Partial<NewMachine>[] = [
       { name: 'copper' },
       { name: 'marble' },
@@ -89,6 +90,18 @@ describe('addMachine', () => {
     expect(addMachine(database, order({ name: 'harbor', address: '203.0.113.11' }), origin)).toMatchObject({
       ok: false,
     });
+  });
+
+  it('refuses the number of a machine that kept its identifier', () => {
+    const id = add();
+    const place = placeId('New York');
+    const wanted = { ...seen(id), primaryRoleId: roleId('sto'), locationId: place, newIdentifier: null };
+    expect(assignMachine(database, wanted, actor)).toEqual({ ok: true });
+    const next = { name: 'harbor', address: null, primaryRoleId: roleId('sto') };
+    expect(addMachine(database, order({ ...next, identifier: 'sto01.nyc' }), origin)).toMatchObject({ ok: false });
+    const suggested = previewNextIdentifier(database, roleId('sto'), place);
+    expect(suggested).toBe('sto02.nyc');
+    expect(addMachine(database, order({ ...next, identifier: 'sto02.nyc' }), origin)).toMatchObject({ ok: true });
   });
 
   it('refuses a second place with the same code', () => {
@@ -124,6 +137,24 @@ describe('orders', () => {
     expect(cancelOrder(database, id, actor)).toEqual({ ok: true });
     expect(database.select().from(machine).all()).toEqual([]);
     expect(add()).not.toBe(id);
+  });
+});
+
+describe('the code of a place', () => {
+  const inExampledal = () => ({ address: null, locationId: placeId('Exampledal'), identifier: 'app01.dal' });
+  const inDallas = () =>
+    order({ name: 'harbor', address: null, locationId: placeId('Dallas'), identifier: 'app02.dal' });
+
+  it('is free again after the only order there is cancelled', () => {
+    cancelOrder(database, add(inExampledal()), actor);
+    expect(addMachine(database, inDallas(), origin)).toMatchObject({ ok: true });
+  });
+
+  it('stays taken when an identifier was made with it', () => {
+    const id = add({ ...inExampledal(), address: '203.0.113.10' });
+    const wanted = { ...seen(id), primaryRoleId: roleId('app'), locationId: placeId('New York') };
+    expect(assignMachine(database, { ...wanted, newIdentifier: 'app01.nyc' }, actor)).toEqual({ ok: true });
+    expect(addMachine(database, inDallas(), origin)).toMatchObject({ ok: false });
   });
 });
 
@@ -184,6 +215,8 @@ describe('addresses', () => {
     const second = addressesOf(id).find(({ address }) => address === '203.0.113.20');
     expect(makeAddressPrimary(database, second?.id ?? '', actor)).toEqual({ ok: true });
     expect(primary()).toEqual(['2001:db8::20', '203.0.113.20']);
+    expect(removeAddress(database, second?.id ?? '', actor)).toEqual({ ok: true });
+    expect(primary()).toEqual(['2001:db8::20', '203.0.113.10']);
   });
 
   it('that were found on the machine cannot be removed', () => {

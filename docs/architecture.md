@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.3.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:20 CST |
+| Last modified | 2026-12-29 19:42 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -62,8 +62,9 @@ Vite copies every variable that starts with `VITE_` into browser code: never giv
 - **Search and filters are in the address of the dashboard**, so they survive going back and can be a bookmark.
 - **Every change answers with a `ChangeResult`.** `common/useChange` runs it, shows the problem or a message, and loads
   the data of the page again.
-- **A change of a machine is confirmed.** The owner sees old and new values. The request carries the `updatedAt` that the
-  page showed, and the server refuses when the machine has changed since.
+- **A change of a machine is confirmed.** The owner sees old and new values. The form keeps the machine as it was when the
+  drawer opened and sends that `updatedAt`, and the server refuses when the machine has changed since. The list of
+  reserved names works alike.
 - **The server checks everything again**, also the identifier that the owner saw: `src/server/machines/labelRules.ts`.
 - **Names, identifiers and locations** come only through `src/functions/namingContract.ts`. Behind it is a stand-in with a
   few example words and networks (`src/server/locations/namingStandIn.ts`).
@@ -119,6 +120,9 @@ for in the browser files.
   differs from what the server sent.
 - **Never read `localStorage` while rendering**, for the same reason. ProTable does when it stores the columns itself, so
   `useColumnChoice.ts` does it after the first picture.
+- **Give a form with fields that can be emptied `omitNil={false}`.** Pro Components otherwise leaves them out, and the old
+  value stays.
+- **The address of the page changes too late to be the value of a text field.** `useSearchText.ts` keeps the text itself.
 - **An error set with `setFields` stays** until something clears it. `EditMachine.tsx` does that when a field changes.
 - **`BlockList` of Node takes `::ffff:0:0/96` as every IPv4 address.** See `addressScope.ts`.
 - **Light or dark comes from a cookie.** On the first visit the server guesses light. A script saves the right one and

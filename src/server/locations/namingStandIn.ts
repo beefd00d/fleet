@@ -74,6 +74,13 @@ export function previewNextIdentifier(database: Database, mainRoleId: string, lo
   const numbers = used
     .filter(({ roleCode, locationCode }) => roleCode === chosenRole.code && locationCode === chosenLocation.code)
     .map(({ sequence }) => sequence);
-  const next = Math.max(0, ...numbers) + 1;
+  // Also of machines that kept an identifier with another role or location in it.
+  const numbersThere = database
+    .select({ sequence: machine.sequence })
+    .from(machine)
+    .where(and(eq(machine.primaryRoleId, mainRoleId), eq(machine.locationId, locationId)))
+    .all()
+    .map(({ sequence }) => sequence ?? 0);
+  const next = Math.max(0, ...numbers, ...numbersThere) + 1;
   return `${chosenRole.code}${String(next).padStart(2, '0')}.${chosenLocation.code}`;
 }

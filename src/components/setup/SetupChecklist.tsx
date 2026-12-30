@@ -24,7 +24,7 @@ export function SetupChecklist() {
     {
       item: 'reserved_names',
       title: 'Reserved names',
-      content: <ReservedNamesForm key={setup.reservedNames} saved={setup.reservedNames} />,
+      content: <ReservedNamesForm saved={setup.reservedNames} />,
     },
   ];
   return (
@@ -44,10 +44,7 @@ export function SetupChecklist() {
                     size="small"
                     aria-label={`Skip ${title}`}
                     onClick={() =>
-                      void change(async () => {
-                        await skipItem({ data: { item } });
-                        return { ok: true };
-                      }, 'Skipped. You can still do it here later')
+                      void change(() => skipItem({ data: { item } }), 'Skipped. You can still do it here later')
                     }
                   >
                     Skip

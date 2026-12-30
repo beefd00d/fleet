@@ -1,20 +1,26 @@
 import { Button, Form, Input } from 'antd';
 import { useState } from 'react';
 import { replaceReservedNames } from '../../functions/setup';
-import { parseReservedNames } from '../../shared';
+import { formatReservedNames, parseReservedNames } from '../../shared';
 import { useChange } from '../common/useChange';
 
 const linesShown = 5;
 
 /** Names of machines that are not in Fleet. Fleet never gives them to a new one. */
 export function ReservedNamesForm({ saved }: { saved: string }) {
+  const [seen, setSeen] = useState(saved);
   const [text, setText] = useState(saved);
   const [isSaving, setIsSaving] = useState(false);
   const change = useChange();
-  const { problems } = parseReservedNames(text);
+  const { names, problems } = parseReservedNames(text);
+  // Follows the saved list, but never throws away what the owner is typing.
+  if (saved !== seen && (text === seen || formatReservedNames(names) === saved)) {
+    setSeen(saved);
+    setText(saved);
+  }
   const save = async () => {
     setIsSaving(true);
-    await change(() => replaceReservedNames({ data: { text } }), 'Reserved names saved');
+    await change(() => replaceReservedNames({ data: { text, seen } }), 'Reserved names saved');
     setIsSaving(false);
   };
   return (

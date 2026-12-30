@@ -9,6 +9,7 @@ import { filterMachines, machineFilters, type MachineSearch } from './machineFil
 import { diskText, machineTitle, memoryText, threadsText, unknownText } from './machineText';
 import { StatusText, statusLabels } from './StatusText';
 import { useColumnChoice } from './useColumnChoice';
+import { useSearchText } from './useSearchText';
 
 const headerHeight = 56;
 
@@ -25,7 +26,7 @@ const columns: ProColumns<MachineSummary>[] = [
     sorter: byText(({ status }) => statusLabels[status]),
     render: (_, { status, reasons }) => (
       <Tooltip title={reasons.join('. ')}>
-        <span>
+        <span tabIndex={0}>
           <StatusText status={status} />
         </span>
       </Tooltip>
@@ -118,14 +119,20 @@ interface MachineTableProps {
  */
 export function MachineTable({ machines, search, onSearch }: MachineTableProps) {
   const columnsState = useColumnChoice(hiddenAtFirst);
-  const found = filterMachines(machines, search);
-  const isFiltered = Boolean(search.text) || machineFilters.some(({ key }) => search[key]?.length);
+  const { text, setText } = useSearchText(search, onSearch);
+  // By what is typed, so that the list does not wait for the address of the page.
+  const found = filterMachines(machines, { ...search, text });
+  const showAll = () => {
+    setText('');
+    onSearch({});
+  };
+  const isFiltered = Boolean(text) || machineFilters.some(({ key }) => search[key]?.length);
   const nothingFound = (
     <Empty description={machines.length === 0 ? 'No machines yet' : 'No machine fits this search'}>
       {machines.length === 0 ? (
         <Link to="/machines/new">Add a machine</Link>
       ) : (
-        <Button onClick={() => onSearch({})}>Show all machines</Button>
+        <Button onClick={showAll}>Show all machines</Button>
       )}
     </Empty>
   );
@@ -148,13 +155,13 @@ export function MachineTable({ machines, search, onSearch }: MachineTableProps) 
           placeholder: 'Search machines',
           'aria-label': 'Search machines',
           allowClear: true,
-          value: search.text ?? '',
-          onChange: (event) => onSearch({ ...search, text: event.target.value || undefined }),
+          value: text,
+          onChange: (event) => setText(event.target.value),
         },
         filter: <MachineFilters machines={machines} search={search} onSearch={onSearch} />,
         actions: isFiltered
           ? [
-              <Button key="all" size="small" onClick={() => onSearch({})}>
+              <Button key="all" size="small" onClick={showAll}>
                 Clear
               </Button>,
             ]

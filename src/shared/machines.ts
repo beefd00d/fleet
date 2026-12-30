@@ -106,6 +106,7 @@ export const addAddressSchema = z.strictObject({
   address: addressSchema,
   label: addressLabelSchema,
 });
+export const checkAddressSchema = z.strictObject({ address: addressSchema });
 export const labelAddressSchema = z.strictObject({ addressId: idSchema, label: addressLabelSchema });
 export const addressIdSchema = z.strictObject({ addressId: idSchema });
 

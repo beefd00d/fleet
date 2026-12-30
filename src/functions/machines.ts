@@ -2,7 +2,13 @@ import { queryOptions } from '@tanstack/react-query';
 import { createServerFn } from '@tanstack/react-start';
 import { getDatabase } from '../server/database';
 import { listEvents } from '../server/events/events';
-import { addAddress, labelAddress, makeAddressPrimary, removeAddress } from '../server/machines/addresses';
+import {
+  addAddress,
+  findAddressProblem,
+  labelAddress,
+  makeAddressPrimary,
+  removeAddress,
+} from '../server/machines/addresses';
 import { addMachine, cancelOrder } from '../server/machines/addMachine';
 import { assignMachine, updateMachine } from '../server/machines/changeMachine';
 import { listMachines } from '../server/machines/listMachines';
@@ -12,6 +18,7 @@ import {
   addAddressSchema,
   addMachineSchema,
   addressIdSchema,
+  checkAddressSchema,
   assignMachineSchema,
   labelAddressSchema,
   machineIdSchema,
@@ -66,6 +73,11 @@ export const addNewMachine = createServerFn({ method: 'POST' })
       detectedLocation: data.address && (await lookUpAddress(data.address)),
     }),
   );
+
+/** `problem` says why a new machine cannot have this address, or is null. */
+export const checkNewAddress = createServerFn({ method: 'GET' })
+  .validator(checkAddressSchema)
+  .handler(({ data }) => ({ problem: findAddressProblem(getDatabase(), data.address, { mustBePublic: true }) }));
 
 export const cancelMachineOrder = createServerFn({ method: 'POST' })
   .validator(machineIdSchema)

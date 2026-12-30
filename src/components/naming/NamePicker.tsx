@@ -23,6 +23,8 @@ export function NamePicker({ id, roles, locationId, value, onChange }: NamePicke
     placeholderData: keepPreviousData,
     // Loading them again would swap the names under the owner's finger.
     staleTime: 'static',
+    // Forgotten with the form, because the next machine must not be offered a name that is taken by then.
+    gcTime: 0,
   });
   return (
     <div className="flex flex-col gap-3">

@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.10.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:20 CST |
+| Last modified | 2026-12-29 19:42 CST |
 
 ## The web app
 
@@ -26,6 +26,9 @@
 - Browser tests import `test` from `tests/end-to-end/helpers.ts`. It fails a test when the browser logs an error.
   `startOwnFleet` gives a test an empty Fleet of its own, with roles and a few places, and with `installer: true` also
   what the installer passes on.
+- Open pages there with `openPage`. It waits for the scripts of the page. A click before that is lost.
+- `ERR_NETWORK_CHANGED` in a browser test means that a network interface of this computer changed, such as when Docker
+  makes a network. Run the test again.
 - `SCREENSHOT_DIRECTORY=<folder> pnpm test:e2e` saves a picture of every screen, in both sizes and color schemes. Look at
   them after a change of layout.
 - `FLEET_TEST_PORT=4273 pnpm test:e2e` uses another port than 4173, for two checkouts at the same time.

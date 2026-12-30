@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import type { ChangeResult } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
 import { machine, machineAddress } from '../database/schema';
@@ -66,6 +66,21 @@ const findPrimary = (database: Reader, { machineId, family, scope }: Pick<Addres
         eq(machineAddress.isPrimary, true),
       ),
     )
+    .get();
+
+const findOldestActive = (database: Reader, { machineId, family, scope }: Address) =>
+  database
+    .select()
+    .from(machineAddress)
+    .where(
+      and(
+        eq(machineAddress.machineId, machineId),
+        eq(machineAddress.family, family),
+        eq(machineAddress.scope, scope),
+        eq(machineAddress.status, 'active'),
+      ),
+    )
+    .orderBy(asc(machineAddress.firstSeenAt))
     .get();
 
 /** Adds an address that the owner typed. An order that waited for its public address is then a draft. */
@@ -160,5 +175,9 @@ export const removeAddress = (database: Database, addressId: string, actor: stri
       return { problem: `${address.address} was found on the machine, so it cannot be removed here` };
     }
     transaction.delete(machineAddress).where(eq(machineAddress.id, addressId)).run();
-    return { type: 'address_removed', message: `Removed the address ${address.address}` };
+    const message = `Removed the address ${address.address}`;
+    const next = address.isPrimary ? findOldestActive(transaction, address) : undefined;
+    if (!next) return { type: 'address_removed', message };
+    transaction.update(machineAddress).set({ isPrimary: true }).where(eq(machineAddress.id, next.id)).run();
+    return { type: 'address_removed', message: `${message}. ${next.address} is the primary one now` };
   });

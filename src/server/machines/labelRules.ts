@@ -1,6 +1,6 @@
-import { and, eq, ne } from 'drizzle-orm';
+import { and, eq, like, ne } from 'drizzle-orm';
 import { splitIdentifier } from '../../shared';
-import type { Reader } from '../database/connection';
+import type { Reader, Transaction } from '../database/connection';
 import { identifierHistory, location, machine, reservedLabel, role } from '../database/schema';
 
 type Role = typeof role.$inferSelect;
@@ -49,7 +49,46 @@ export function findIdentifierProblem(
     .get();
   return isUsed || (reservation && reservation.name !== name)
     ? `${identifier} was used before or is reserved, and is never given out again`
+    : findNumberProblem(database, { ...chosen, sequence: parts.sequence });
+}
+
+/**
+ * A machine that kept its identifier with a new role or location kept its number too. So a number can be taken although
+ * the identifier made from it is free.
+ */
+export function findNumberProblem(
+  database: Reader,
+  wanted: { role: Role; location: Location; sequence: number | null },
+): string | null {
+  if (wanted.sequence === null) return null;
+  const other = database
+    .select({ identifier: machine.identifier })
+    .from(machine)
+    .where(
+      and(
+        eq(machine.primaryRoleId, wanted.role.id),
+        eq(machine.locationId, wanted.location.id),
+        eq(machine.sequence, wanted.sequence),
+      ),
+    )
+    .get();
+  return other
+    ? `${other.identifier ?? 'Another machine'} already has the number ${wanted.sequence} with this role and location. Take another number`
     : null;
+}
+
+/** Lets another place use the code again, once no machine is there and no identifier was made with it. */
+export function releaseUnusedLocation(transaction: Transaction, { id, code }: Location) {
+  const withCode = `%.${code}`;
+  const isUsed =
+    transaction.select({ id: machine.id }).from(machine).where(eq(machine.locationId, id)).get() ??
+    transaction.select({ id: machine.id }).from(machine).where(like(machine.identifier, withCode)).get() ??
+    transaction
+      .select({ id: identifierHistory.id })
+      .from(identifierHistory)
+      .where(like(identifierHistory.identifier, withCode))
+      .get();
+  if (!isUsed) transaction.update(location).set({ inUse: false }).where(eq(location.id, id)).run();
 }
 
 /** Codes repeat between countries, so only one place at a time may use a code. */

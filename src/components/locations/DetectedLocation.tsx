@@ -16,7 +16,7 @@ interface DetectedLocationProps {
 export function DetectedLocation({ detected, isLoading, suggested, chosen }: DetectedLocationProps) {
   if (isLoading) return <p className="mb-4">Looking up the address...</p>;
   if (detected === null) return <p className="mb-4">The address gave no location. Choose it yourself.</p>;
-  const disagrees = chosen !== null && chosen.id !== suggested?.id;
+  const disagrees = chosen !== null && suggested !== null && chosen.id !== suggested.id;
   return (
     <div className="mb-4">
       <p className="mb-2">

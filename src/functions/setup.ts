@@ -29,7 +29,7 @@ export const registerThisMachine = createServerFn({ method: 'POST' })
 
 export const replaceReservedNames = createServerFn({ method: 'POST' })
   .validator(saveReservedNamesSchema)
-  .handler(({ data, context }) => saveReservedNames(getDatabase(), data.text, actorOf(context)));
+  .handler(({ data, context }) => saveReservedNames(getDatabase(), data, actorOf(context)));
 
 export const skipItem = createServerFn({ method: 'POST' })
   .validator(skipSetupItemSchema)

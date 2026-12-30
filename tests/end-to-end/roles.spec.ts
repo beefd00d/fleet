@@ -1,6 +1,6 @@
 import type { Locator } from '@playwright/test';
 import { sampleRoles } from '../../scripts/sampleCatalog';
-import { expect, expectNoSidewaysScrolling, isPhone, takeScreenshot, test } from './helpers';
+import { expect, expectNoSidewaysScrolling, openPage, isPhone, takeScreenshot, test } from './helpers';
 
 const rolesToChoose = sampleRoles.filter(({ code }) => code !== 'mgt');
 
@@ -14,7 +14,7 @@ async function expectHints(place: Locator, role: SampleRole) {
 }
 
 test('every role shows its hints where it is chosen', async ({ page }, { project }) => {
-  await page.goto('/machines/new');
+  await openPage(page, '/machines/new');
   const roles = page.getByRole('list', { name: 'Roles' });
   await expect(roles.getByRole('listitem')).toHaveCount(rolesToChoose.length);
   for (const role of rolesToChoose) {
@@ -40,7 +40,7 @@ test('every role shows its hints where it is chosen', async ({ page }, { project
 });
 
 test('the buying guide opens over the page', async ({ page }, { project }) => {
-  await page.goto('/machines/new');
+  await openPage(page, '/machines/new');
   const button = page.getByRole('button', { name: 'What Proxy needs' });
   await (isPhone(project.name) ? button.tap() : button.hover());
   await page.getByRole('button', { name: 'Read the full buying guide' }).click();
@@ -55,7 +55,7 @@ test('the buying guide opens over the page', async ({ page }, { project }) => {
 test('every role shows its hints on the order card', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({ installer: true });
   for (const role of rolesToChoose) {
-    await page.goto(`${address}/machines/new`);
+    await openPage(page, `${address}/machines/new`);
     await page.getByRole('radio', { name: "I haven't ordered it yet" }).check();
     await page.getByRole('radio', { name: new RegExp(role.name) }).check();
     await page.getByRole('button', { name: 'Continue' }).click();
@@ -81,7 +81,7 @@ test('every role shows its hints on the order card', async ({ page, startOwnFlee
 test('an order gets its address later, or is cancelled', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet();
   const order = async (name: string) => {
-    await page.goto(`${address}/machines/new`);
+    await openPage(page, `${address}/machines/new`);
     await page.getByRole('radio', { name: "I haven't ordered it yet" }).check();
     await page.getByRole('radio', { name: /Proxy/ }).check();
     await page.getByRole('button', { name: 'Continue' }).click();

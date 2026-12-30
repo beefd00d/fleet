@@ -61,6 +61,11 @@ describe('listChanges', () => {
     ]);
   });
 
+  it('compares values and not their texts', () => {
+    expect(listChanges(details, { ...details, purpose: 'empty' })).toHaveLength(1);
+    expect(listChanges({ ...details, tags: ['a, b'] }, { ...details, tags: ['a', 'b'] })).toHaveLength(1);
+  });
+
   it('ignores another order of the same tags', () => {
     expect(listChanges({ ...details, tags: ['a', 'b'] }, { ...details, tags: ['b', 'a'] })).toEqual([]);
   });
@@ -93,7 +98,7 @@ describe('filterMachines', () => {
       city: null,
       providerName: null,
       kind: 'vps',
-      hosting: 'cloud',
+      hosting: 'provider',
       tags: [],
       ...values,
     }) as MachineSummary;

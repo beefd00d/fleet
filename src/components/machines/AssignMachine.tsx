@@ -36,7 +36,9 @@ export function AssignMachine({ machine }: { machine: AssignedMachine }) {
   );
 }
 
-function AssignmentForm({ machine, onDone }: { machine: AssignedMachine; onDone: () => void }) {
+function AssignmentForm({ machine: current, onDone }: { machine: AssignedMachine; onDone: () => void }) {
+  // As it was when the drawer opened, so that the server notices a change in the meantime.
+  const [machine] = useState(current);
   const { data: roles } = useSuspenseQuery(rolesQuery());
   const { data: places } = useSuspenseQuery(locationsQuery());
   const oldLocation = places.find(({ id }) => id === machine.locationId) ?? null;
@@ -60,7 +62,7 @@ function AssignmentForm({ machine, onDone }: { machine: AssignedMachine; onDone:
       { label: 'Role', before: roleName(machine.primaryRoleId), after: roleName(roleId) },
       { label: 'Location', before: oldLocation ? locationText(oldLocation) : '', after: locationText(location) },
       {
-        label: 'Identifier. The old one is never used again',
+        label: machine.lifecycle === 'awaiting_ip' ? 'Identifier' : 'Identifier. The old one is never used again',
         before: machine.identifier ?? 'none',
         after: newIdentifier ?? machine.identifier ?? 'none',
       },
@@ -94,10 +96,10 @@ function AssignmentForm({ machine, onDone }: { machine: AssignedMachine; onDone:
             value={takesNewIdentifier}
             onChange={(event) => setTakesNewIdentifier(event.target.value as boolean)}
           >
-            <Radio value>
-              Take the new one:{' '}
+            <div className="flex flex-wrap items-center">
+              <Radio value>Take the new one:</Radio>
               <IdentifierField key={suggested} suggested={suggested} value={identifier} onChange={setIdentifier} />
-            </Radio>
+            </div>
             <Radio value={false}>Keep {machine.identifier}</Radio>
           </Radio.Group>
         </Form.Item>

@@ -21,6 +21,12 @@ export async function takeScreenshot(page: Page, name: string) {
   await page.screenshot({ path: join(directory, `${name}-${project}.png`), fullPage: true });
 }
 
+/**
+ * Opens a page and waits until its scripts have run. The server sends finished buttons, and a click on one before that
+ * is lost.
+ */
+export const openPage = (page: Page, address: string) => page.goto(address, { waitUntil: 'networkidle' });
+
 export async function expectNoSidewaysScrolling(page: Page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);

@@ -1,8 +1,8 @@
-import { expect, expectNoSidewaysScrolling, takeScreenshot, test } from './helpers';
+import { expect, expectNoSidewaysScrolling, openPage, takeScreenshot, test } from './helpers';
 
 test('from an empty database to the first new machine', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({ installer: true });
-  await page.goto(address);
+  await openPage(page, address);
   await expect(page.getByText('No machines yet').locator('visible=true')).toBeVisible();
   await takeScreenshot(page, 'dashboard-empty');
   await page.getByRole('link', { name: 'Continue' }).click();
@@ -30,6 +30,9 @@ test('from an empty database to the first new machine', async ({ page, startOwnF
   await page.getByRole('radio', { name: /Applications/ }).check();
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByText('Enter an IPv4 or IPv6 address')).toBeVisible();
+  await page.getByLabel('IP address', { exact: true }).fill('10.0.0.5');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText('10.0.0.5 is a private address')).toBeVisible();
   await page.getByLabel('IP address', { exact: true }).fill('198.51.100.20');
   await expectNoSidewaysScrolling(page);
   await takeScreenshot(page, 'add-machine-1-machine');
@@ -69,15 +72,15 @@ test('from an empty database to the first new machine', async ({ page, startOwnF
 
 test('parts can be skipped and done later', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet();
-  await page.goto(`${address}/setup`);
+  await openPage(page, `${address}/setup`);
   await page.getByRole('button', { name: 'Skip This machine' }).click();
   await page.getByRole('button', { name: 'Skip Reserved names' }).click();
   await expect(page.getByText('The first-run setup is finished')).toBeVisible();
-  await page.goto(address);
+  await openPage(page, address);
   await expect(page.getByText('The first-run setup is not finished')).toHaveCount(0);
 
   // Without the installer's settings the owner types the name and chooses the place.
-  await page.goto(`${address}/setup`);
+  await openPage(page, `${address}/setup`);
   const central = page.getByTestId('central_machine');
   await central.getByLabel('Name', { exact: true }).fill('atlas');
   await page.getByRole('combobox', { name: 'Where is it?' }).fill('Exampledam');

@@ -1,4 +1,4 @@
-import { expect, expectNoSidewaysScrolling, isDark, isPhone, takeScreenshot, test } from './helpers';
+import { expect, expectNoSidewaysScrolling, openPage, isDark, isPhone, takeScreenshot, test } from './helpers';
 import { addManyMachines, manyMachines } from './manyMachines';
 
 /** How light a color is, from 0 to 255. */
@@ -8,7 +8,7 @@ const brightness = (color: string) => {
 };
 
 test('shows the machines, as a table on a computer and as cards on a phone', async ({ page }, { project }) => {
-  await page.goto('/');
+  await openPage(page, '/');
   const table = page.locator('.ant-table');
   const cards = page.getByRole('list', { name: 'Machines' });
   const shown = isPhone(project.name) ? cards : table;
@@ -25,7 +25,7 @@ test('shows the machines, as a table on a computer and as cards on a phone', asy
 });
 
 test('follows the color scheme of the system', async ({ page }, { project }) => {
-  await page.goto('/');
+  await openPage(page, '/');
   const colors = await page.evaluate(() => {
     const { backgroundColor, color } = getComputedStyle(document.body);
     return { backgroundColor, color };
@@ -42,7 +42,7 @@ test('follows the color scheme of the system', async ({ page }, { project }) => 
 
 test('does not scroll sideways', async ({ page }) => {
   for (const path of ['/', '/setup', '/machines/new']) {
-    await page.goto(path);
+    await openPage(page, path);
     await expectNoSidewaysScrolling(page);
   }
 });
@@ -50,7 +50,7 @@ test('does not scroll sideways', async ({ page }) => {
 test('stays usable with 50 machines', async ({ page, startOwnFleet }, { project }) => {
   const { address } = await startOwnFleet({ prepare: addManyMachines });
   const startedAt = Date.now();
-  await page.goto(address);
+  await openPage(page, address);
   const rows = isPhone(project.name)
     ? page.getByRole('list', { name: 'Machines' }).getByRole('listitem')
     : page.locator('.ant-table-row');
@@ -65,12 +65,18 @@ test('stays usable with 50 machines', async ({ page, startOwnFleet }, { project 
     await search.fill(text);
     await expect(rows).toHaveCount(1);
   }
+  await search.fill('mane');
+  await search.press('ArrowLeft');
+  await search.press('ArrowLeft');
+  await search.pressSequentially('chi', { delay: 80 });
+  await expect(search).toHaveValue('machine');
+  await expect(rows).toHaveCount(manyMachines);
   await search.fill('nothing has this');
   await expect(page.getByText('No machine fits this search').locator('visible=true')).toBeVisible();
   await page.getByRole('button', { name: 'Show all machines' }).locator('visible=true').click();
   await expect(rows).toHaveCount(manyMachines);
 
-  await page.goto(`${address}/?tag=${encodeURIComponent('["client"]')}`);
+  await openPage(page, `${address}/?tag=${encodeURIComponent('["client"]')}`);
   await expect(rows).toHaveCount(1);
   await page.getByRole('button', { name: 'Clear' }).click();
   await expect(rows).toHaveCount(manyMachines);
@@ -86,7 +92,7 @@ test('stays usable with 50 machines', async ({ page, startOwnFleet }, { project 
 
 test('keeps the choice of columns and the density', async ({ page }, { project }) => {
   test.skip(isPhone(project.name), 'Only the table has columns');
-  await page.goto('/');
+  await openPage(page, '/');
   await expect(page.getByRole('columnheader', { name: 'Kind' })).toHaveCount(0);
   await page.locator('.ant-pro-table-list-toolbar-setting-item').getByRole('img', { name: 'setting' }).click();
   await page.locator('.ant-tree-treenode').filter({ hasText: 'Kind' }).getByRole('checkbox').click();
@@ -100,10 +106,15 @@ test('keeps the choice of columns and the density', async ({ page }, { project }
   await page.locator('.ant-pro-table-list-toolbar-setting-item').getByRole('img', { name: 'column-height' }).click();
   await page.getByRole('menuitem', { name: 'Larger' }).click();
   await expect(page.locator('.ant-table-small')).toHaveCount(0);
+
+  // Something unreadable must not take the page down.
+  await page.evaluate(() => Object.keys(localStorage).forEach((key) => localStorage.setItem(key, '{')));
+  await page.reload();
+  await expect(page.getByRole('columnheader', { name: 'Identifier' })).toBeVisible();
 });
 
 test('gives Tailwind the last word over Ant Design', async ({ page }) => {
-  await page.goto('/');
+  await openPage(page, '/');
   const layers = await page.evaluate(() => {
     const names = [...document.styleSheets].flatMap((sheet) =>
       [...sheet.cssRules].flatMap((rule) => {
@@ -121,7 +132,7 @@ test.describe('without scripts', () => {
 
   // What the server sends has to look right by itself. Otherwise the page flashes while the scripts load.
   test('the page has its content and its styles', async ({ page }, { project }) => {
-    await page.goto('/');
+    await openPage(page, '/');
     const card = isPhone(project.name) ? page.locator('li .ant-card').first() : page.locator('.ant-pro-card').first();
     await expect(card).toBeVisible();
     await expect(card).toHaveCSS('border-top-left-radius', '8px');
@@ -133,7 +144,7 @@ test.describe('without scripts', () => {
 });
 
 test('answers a page that does not exist', async ({ page }) => {
-  const response = await page.goto('/there-is-no-such-page');
+  const response = await openPage(page, '/there-is-no-such-page');
   expect(response?.status()).toBe(404);
   await expect(page.getByText('There is no such page')).toBeVisible();
 });

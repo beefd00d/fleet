@@ -5,6 +5,7 @@ import {
   formatReservedNames,
   setupItemSchema,
   setupItems,
+  type ChangeResult,
   type SetupItem,
   type SetupStatus,
 } from '../../shared';
@@ -77,11 +78,12 @@ function findInstallerLocation(database: Reader, code: string | undefined) {
   return first && (places.length === 1 || first.common || first.inUse) ? first : null;
 }
 
-export function skipSetupItem(database: Database, item: SetupItem) {
+export function skipSetupItem(database: Database, item: SetupItem): ChangeResult {
   const value = [...new Set([...readSkippedItems(database), item])];
   database
     .insert(setting)
     .values({ key: skippedItemsKey, value })
     .onConflictDoUpdate({ target: setting.key, set: { value } })
     .run();
+  return { ok: true };
 }

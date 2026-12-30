@@ -63,7 +63,7 @@ export function OrderCard({ machine }: { machine: MachinePage }) {
       <Space wrap>
         <AddressForm
           machineId={machine.id}
-          expectedCity={machine.city}
+          {...(machine.locationId && machine.city && { expectedPlace: { id: machine.locationId, city: machine.city } })}
           trigger={<Button type="primary">I have its IP address</Button>}
         />
         <Popconfirm

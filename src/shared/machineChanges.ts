@@ -48,12 +48,16 @@ const descriptions: Descriptions = {
 
 export const detailLabel = (field: keyof MachineDetails) => descriptions[field][0];
 
+// The order of roles and tags means nothing. Values are compared and not their texts, which can be equal by accident.
+const comparable = (value: MachineDetails[keyof MachineDetails]) =>
+  JSON.stringify(Array.isArray(value) ? [...value].sort() : value);
+
 export function listChanges(before: MachineDetails, after: MachineDetails): FieldChange[] {
-  const compare = <Field extends keyof MachineDetails>(
+  const describe = <Field extends keyof MachineDetails>(
     field: Field,
     [label, format]: Descriptions[Field],
   ): FieldChange => ({ label, before: format(before[field]), after: format(after[field]) });
   return (Object.keys(descriptions) as (keyof MachineDetails)[])
-    .map((field) => compare(field, descriptions[field]))
-    .filter((change) => change.before !== change.after);
+    .filter((field) => comparable(before[field]) !== comparable(after[field]))
+    .map((field) => describe(field, descriptions[field]));
 }

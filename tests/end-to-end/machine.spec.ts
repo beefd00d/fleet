@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, expectNoSidewaysScrolling, takeScreenshot, test } from './helpers';
+import { expect, expectNoSidewaysScrolling, openPage, takeScreenshot, test } from './helpers';
 import { addManyMachines } from './manyMachines';
 
 async function openMachine(page: Page, name: string) {
@@ -9,7 +9,7 @@ async function openMachine(page: Page, name: string) {
 
 test('shows a machine and saves only what the owner confirmed', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({ installer: true, prepare: addManyMachines });
-  await page.goto(address);
+  await openPage(page, address);
   await openMachine(page, 'machine-01');
   await expect(page.getByText('No monitoring is connected yet')).toBeVisible();
   await expect(page.getByText('ssh alex@machine-01')).toBeVisible();
@@ -50,9 +50,44 @@ test('shows a machine and saves only what the owner confirmed', async ({ page, s
   await takeScreenshot(page, 'machine-events');
 });
 
+test('empties fields, and notices a change from elsewhere', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet({ prepare: addManyMachines });
+  await openPage(page, address);
+  await openMachine(page, 'machine-01');
+  const form = page.getByRole('dialog', { name: 'Edit details' });
+  const question = page.getByRole('dialog', { name: 'Save these changes?' });
+  await page.getByRole('button', { name: 'Edit details' }).click();
+  await form.getByLabel('Purpose').fill('');
+  await form.getByLabel('Term', { exact: true }).fill('');
+  await form.getByRole('button', { name: 'Review changes' }).click();
+  await expect(question.getByText('Number 1 → empty')).toBeVisible();
+  await expect(question.getByText('12 months → empty')).toBeVisible();
+  await question.getByRole('button', { name: 'Save' }).click();
+  await expect(form).toBeHidden();
+
+  await page.getByRole('button', { name: 'Edit details' }).click();
+  await form.getByLabel('Product name').fill('Small');
+  const other = await page.context().newPage();
+  await openPage(other, page.url());
+  await other.getByRole('button', { name: 'Edit details' }).click();
+  await other.getByRole('dialog', { name: 'Edit details' }).getByLabel('Purpose').fill('Changed elsewhere');
+  await other.getByRole('button', { name: 'Review changes' }).click();
+  await other.getByRole('dialog', { name: 'Save these changes?' }).getByRole('button', { name: 'Save' }).click();
+  await expect(other.getByText('Changed elsewhere').first()).toBeVisible();
+  await other.close();
+  // What the browser does when the owner comes back to this tab.
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByText('Changed elsewhere').first()).toBeAttached();
+  await expect(form.getByLabel('Product name')).toHaveValue('Small');
+  await form.getByRole('button', { name: 'Review changes' }).click();
+  await question.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('This machine was changed after you opened the page')).toBeVisible();
+  await expect(form.getByLabel('Product name')).toHaveValue('Small');
+});
+
 test('offers a new identifier with a new role', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({ prepare: addManyMachines });
-  await page.goto(address);
+  await openPage(page, address);
   await openMachine(page, 'machine-01');
   await page.getByRole('button', { name: 'Change role or location' }).click();
   const form = page.getByRole('dialog', { name: 'Change role or location' });
@@ -69,7 +104,7 @@ test('offers a new identifier with a new role', async ({ page, startOwnFleet }) 
 
 test('keeps the addresses in order', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({ prepare: addManyMachines });
-  await page.goto(address);
+  await openPage(page, address);
   await openMachine(page, 'machine-01');
   await page.getByRole('tab', { name: 'Addresses' }).click();
   const add = async (text: string) => {

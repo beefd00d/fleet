@@ -12,7 +12,7 @@ import {
 } from '@ant-design/pro-components';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { App, AutoComplete, Button, Divider, Form } from 'antd';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { rolesQuery, suggestionsQuery } from '../../functions/catalog';
 import { saveMachine } from '../../functions/machines';
 import type { MachinePage } from '../../server/machines/readMachine';
@@ -43,7 +43,9 @@ export function EditMachine({ machine }: { machine: MachinePage }) {
   const form = useRef<ProFormInstance<FormValues>>(undefined);
   const change = useChange();
   const confirmChanges = useConfirmChanges();
-  const { details } = machine;
+  // As it was when the drawer opened. A refresh in the meantime must neither empty the form nor look confirmed.
+  const [seen, setSeen] = useState(machine);
+  const { details } = seen;
   const { priceCents, ...others } = details;
   const hasParent = kindsWithParent.includes(details.kind);
 
@@ -69,7 +71,7 @@ export function EditMachine({ machine }: { machine: MachinePage }) {
     const changes = listChanges(details, parsed.data);
     if (changes.length === 0) return true;
     if (!(await confirmChanges('Save these changes?', changes))) return false;
-    const data = { machineId: machine.id, seenUpdatedAt: machine.seenUpdatedAt, details: parsed.data };
+    const data = { machineId: seen.id, seenUpdatedAt: seen.seenUpdatedAt, details: parsed.data };
     return Boolean(await change(() => saveMachine({ data }), 'Saved'));
   };
 
@@ -77,7 +79,13 @@ export function EditMachine({ machine }: { machine: MachinePage }) {
     <DrawerForm<FormValues>
       name="machine-details"
       title="Edit details"
-      trigger={<Button type="primary">Edit details</Button>}
+      trigger={
+        <Button type="primary" onClick={() => setSeen(machine)}>
+          Edit details
+        </Button>
+      }
+      // Otherwise an emptied field is missing from the values and keeps its old one.
+      omitNil={false}
       formRef={form}
       drawerProps={{ destroyOnHidden: true, styles: { wrapper: { maxWidth: '100vw' } } }}
       size={560}
@@ -105,7 +113,7 @@ export function EditMachine({ machine }: { machine: MachinePage }) {
         mode="multiple"
         placeholder="Only if it has more than one role"
         options={roles
-          .filter(({ id, code }) => id !== machine.primaryRoleId && code !== centralRoleCode)
+          .filter(({ id, code }) => id !== seen.primaryRoleId && code !== centralRoleCode)
           .map(({ code, name, summary }) => ({ value: code, label: summary ? `${name}: ${summary}` : name }))}
       />
       <ProFormSelect

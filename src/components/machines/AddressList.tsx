@@ -96,26 +96,26 @@ interface AddressFormProps {
   machineId: string;
   trigger: ReactElement;
   /** Set for an order, whose place was chosen before it had an address. */
-  expectedCity?: string | null;
+  expectedPlace?: { id: string; city: string };
 }
 
-export function AddressForm({ machineId, trigger, expectedCity }: AddressFormProps) {
+export function AddressForm({ machineId, trigger, expectedPlace }: AddressFormProps) {
   const change = useChange();
   const queryClient = useQueryClient();
   const { modal } = App.useApp();
 
   /** The place that was chosen stays, whatever the lookup says. The owner only learns that they differ. */
   const compareLocation = async (address: string) => {
-    if (!expectedCity) return;
+    if (!expectedPlace) return;
     const suggestion = await queryClient
       .query({
         queryKey: ['locations', 'suggestion', address],
         queryFn: () => suggestLocationForAddress({ data: { address } }),
       })
       .catch(() => null);
-    if (suggestion?.detected && suggestion.location?.city !== expectedCity) {
+    if (suggestion?.location && suggestion.location.id !== expectedPlace.id) {
       modal.warning({
-        title: `The lookup says ${suggestion.detected}, and you chose ${expectedCity}`,
+        title: `The lookup says ${suggestion.detected ?? suggestion.location.city}, and you chose ${expectedPlace.city}`,
         content: 'Your choice is kept. Lookups are often wrong, but check the location with your provider.',
       });
     }

@@ -1,10 +1,17 @@
-import { ProForm, ProFormDependency, ProFormRadio, ProFormSelect, ProFormText } from '@ant-design/pro-components';
+import {
+  ProForm,
+  ProFormDependency,
+  ProFormRadio,
+  ProFormSelect,
+  ProFormText,
+  type ProFormInstance,
+} from '@ant-design/pro-components';
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Alert, Button, Card, Descriptions, Form, Space, Steps } from 'antd';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { rolesQuery } from '../../functions/catalog';
-import { addNewMachine } from '../../functions/machines';
+import { addNewMachine, checkNewAddress } from '../../functions/machines';
 import { suggestLocationForAddress } from '../../functions/namingContract';
 import type { LocationChoice } from '../../server/locations/searchLocations';
 import { addressSchema, kindsToAdd, machineKindLabels, type NewMachine } from '../../shared';
@@ -68,14 +75,25 @@ export function AddMachine() {
 }
 
 function FirstStep({ onDone }: { onDone: (answers: FirstAnswers) => void }) {
+  const form = useRef<ProFormInstance<FirstAnswers>>(undefined);
   return (
     <ProForm<FirstAnswers>
+      formRef={form}
       name="new-machine"
       initialValues={{ hasAddress: true, kind: 'vps' }}
       submitter={{ searchConfig: { submitText: 'Continue' }, resetButtonProps: false }}
-      onFinish={(values) => {
-        onDone({ ...values, address: values.address?.trim() });
-        return Promise.resolve(true);
+      onFinish={async (values) => {
+        const address = values.address?.trim();
+        if (values.hasAddress && address) {
+          // Now, and not only when everything else is filled in. A check that fails is repeated by the last step.
+          const { problem } = await checkNewAddress({ data: { address } }).catch(() => ({ problem: null }));
+          if (problem) {
+            form.current?.setFields([{ name: 'address', errors: [problem] }]);
+            return false;
+          }
+        }
+        onDone({ ...values, address });
+        return true;
       }}
     >
       <ProFormRadio.Group

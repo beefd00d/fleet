@@ -17,5 +17,3 @@ export const listSuggestions = (database: Database) => ({
     .all()
     .map(({ name }) => name),
 });
-
-export type Suggestions = ReturnType<typeof listSuggestions>;

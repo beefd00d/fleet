@@ -22,8 +22,6 @@ export const machineFilters = [
   { key: 'tag', label: 'Tag', valuesOf: ({ tags }) => tags },
 ] as const satisfies FilterDefinition[];
 
-export type FilterKey = (typeof machineFilters)[number]['key'];
-
 const chosenValues = z.array(z.string()).optional().catch(undefined);
 
 /** Kept in the address of the page, so that a filtered list can be a bookmark and survives going back. */

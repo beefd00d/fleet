@@ -17,7 +17,12 @@ export interface ReservedName {
 }
 
 const longestList = 20_000;
-export const saveReservedNamesSchema = z.strictObject({ text: z.string().max(longestList) });
+export const saveReservedNamesSchema = z.strictObject({
+  text: z.string().max(longestList),
+  /** The list as the owner saw it. */
+  seen: z.string().max(longestList),
+});
+export type ReservedNamesChange = z.infer<typeof saveReservedNamesSchema>;
 
 /** Reads one name on each line, with an optional identifier after it. */
 export function parseReservedNames(text: string): { names: ReservedName[]; problems: string[] } {

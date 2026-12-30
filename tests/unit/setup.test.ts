@@ -70,8 +70,16 @@ describe('the first-run setup', () => {
     skipSetupItem(database, 'reserved_names');
     skipSetupItem(database, 'reserved_names');
     expect(statuses()).toEqual(['open', 'skipped']);
-    expect(saveReservedNames(database, 'marble', actor)).toEqual({ ok: true, count: 1 });
+    expect(saveReservedNames(database, { text: 'marble', seen: '' }, actor)).toEqual({ ok: true, count: 1 });
     expect(statuses()).toEqual(['open', 'done']);
+  });
+
+  it('never drops a reserved name that the owner did not see', () => {
+    const save = (text: string, seen: string) => saveReservedNames(database, { text, seen }, actor);
+    expect(save('marble', '')).toMatchObject({ ok: true });
+    expect(save('copper', '')).toMatchObject({ ok: false });
+    expect(save('copper\nmarble', '')).toEqual({ ok: true, count: 2 });
+    expect(save('copper', 'copper\nmarble')).toEqual({ ok: true, count: 1 });
   });
 
   it('suggests the place of the installer only when it is sure', () => {
@@ -84,7 +92,7 @@ describe('the first-run setup', () => {
   });
 
   it('registers this machine once, with the name of the installer', () => {
-    saveReservedNames(database, 'atlas mgt01.nyc', actor);
+    saveReservedNames(database, { text: 'atlas mgt01.nyc', seen: '' }, actor);
     const newYork = database.select().from(location).where(eq(location.city, 'New York')).get();
     const input = { name: 'other', kind: 'vps', locationId: newYork?.id ?? '', identifier: 'mgt01.nyc' } as const;
     const settings = { FLEET_CENTRAL_NAME: 'atlas', FLEET_AUDIT_DIRECTORY: writeAudit(Date.now()) };
