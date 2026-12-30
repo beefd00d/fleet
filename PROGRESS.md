@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.2 |
+| Version | 0.8.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:16 CST |
+| Last modified | 2026-12-29 19:34 CST |
 
 ## Standing rules for everyone working on this
 
@@ -34,7 +34,7 @@
 | Actions can publish a package | Works. An image was pushed, signed without a key and verified in the workflow. It can be pulled without a login |
 | IPv6 from the build workstation | **Not available.** IPv6 tests from outside run from a second VM |
 
-## Phase 0: Central machine and compatibility test (in progress)
+## Phase 0: Central machine and compatibility test (tests done; documentation test still to run)
 
 | Part | State |
 |---|---|
@@ -47,7 +47,7 @@
 | `lockdown`, `install.sh --lockdown`, `fleet-restore-ssh` | Merged. Tested by its author on all three systems: public SSH closed on IPv4 and IPv6, Tailscale SSH works, repeat runs change nothing, restore with no network, `fleet_sshd_mode: off`. Failure cases (Tailscale down, Tailscale off at boot, killed installer, failure while applying) all undid themselves, but ran on earlier commits |
 | Second agent breaking the installer and the SSH roles | Done and merged. 12 starting states that locked everyone out now stop with an error and root still working. Fresh install and unchanged second run pass on all three systems. Open items are in `KNOWN_ISSUES.md` |
 | Full run of the installer for the central machine by a separate tester, who tries to break the firewall and sign-in | Done and merged. Passes on all three systems, also with another SSH port and a first login that is not root together, from a workstation with Ansible, and over HTTPS with a real certificate. Found and fixed: `ufw reload` opened every port for about a second, a container on the central machine was root on every server, a rule put before Fleet's Docker rules went unnoticed, the inventory example did not work, Docker restarted at the end of the run |
-| Separate tester tries to break lockdown, and the firewall fixes together with it | In progress |
+| Separate tester tries to break lockdown, and the firewall fixes together with it | Done and merged. Fresh install and lockdown by name pass on plain images of all three systems, closed on IPv4 and IPv6 from three places. No new connection gets in during a reload, before or after lockdown. Found and fixed: a power cut right after the confirm reopened SSH, and a reload cut off half-way opened a locked machine. Open items are in `KNOWN_ISSUES.md` 24 to 36 |
 | Installer accepts a first login whose sudo asks for a password | Done. Tested by its author on all three systems and by a second agent on Debian 13 and Ubuntu 26.04: central playbook, SSH password with sudo password, 17 odd passwords, 15 sudoers variants, no lockout. The second agent's fixes are merged |
 
 Open points:
@@ -70,4 +70,4 @@ Open points:
 
 ## Next
 
-Close Phase 0 when its lockdown test reports: reinstall a machine from nothing with the final commit, and run the documentation test.
+Phase 0: the reinstall from nothing passed in the lockdown tester's final proof on plain images. Still to run: the documentation test by a fresh agent, then push and merge to `master`.

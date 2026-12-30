@@ -44,31 +44,61 @@
       vars:
         fleet_locked_down: true # noqa: var-naming[no-role-prefix]
         fleet_firewall_leave_undo_armed: true # noqa: var-naming[no-role-prefix]
+
+    # A rule outside UFW's own list, such as in before6.rules, is not among the ones that check.yml reads.
+    # One for a single interface or source address is still not seen here. Only a look from outside finds that.
+    - name: Prove that SSH is closed to a stranger, over IPv4 and IPv6
+      ansible.builtin.script:
+        cmd: "{{ role_path }}/../firewall/files/probe-ssh-locally closed 22 {{ fleet_ssh_port }}"
+      changed_when: false
+
+    - name: Read whether the undo is armed
+      ansible.builtin.command: fleet-rollback status
+      register: lockdown_status
+      changed_when: false
+
+    - name: Begin the wait for a login
+      ansible.builtin.command: fleet-rollback arm {{ fleet_rollback_minutes }}
+      changed_when: true
+      when: not lockdown_is_done or (lockdown_status.stdout | from_json).armed
+
+    # Someone can run fleet-restore-ssh while this works. The changes made after that would have no undo, or one that
+    # goes back to a state in the middle. Read after arming, which waits for an undo that is running at this moment.
+    - name: Read which state the undo goes back to
+      ansible.builtin.command: fleet-rollback status
+      register: lockdown_status
+      changed_when: false
+
+    - name: Stop when it is not the one from the beginning
+      ansible.builtin.assert:
+        that: (lockdown_status.stdout | from_json).saved_at == (lockdown_armed.stdout | from_json).saved_at
+        fail_msg: The undo was run or cancelled by someone else while lockdown was working
+        quiet: true
+      when: not lockdown_is_done
   rescue:
     - name: Put everything back now
-      ansible.builtin.command: fleet-rollback run
+      ansible.builtin.command: fleet-rollback run {{ lockdown_own_state if lockdown_armed.stdout is defined else '' }}
       register: lockdown_undo
       changed_when: lockdown_undo.rc == 0
       failed_when: lockdown_undo.rc not in [0, 3] # 3 means that it was not armed.
+
+    # Otherwise an undo that is still armed would put back its own state later.
+    - name: Cancel the undo
+      ansible.builtin.command: fleet-rollback confirm
+      register: lockdown_cancelled
+      changed_when: lockdown_cancelled.rc == 0
+      failed_when: lockdown_cancelled.rc not in [0, 3]
 
     - name: Stop
       ansible.builtin.fail:
         msg:
           - "Lockdown failed at \"{{ ansible_failed_task.name }}\". The firewall and SSH are as they were before."
           - "{{ ansible_failed_result.msg | default('') }}"
-
-- name: Read whether the undo is armed
-  ansible.builtin.command: fleet-rollback status
-  register: lockdown_status
-  changed_when: false
+          - "{{ ansible_failed_result.stdout | default('', true) | trim }}"
 
 - name: Finish a change
   when: (lockdown_status.stdout | from_json).armed
   block:
-    - name: Begin the wait for a login
-      ansible.builtin.command: fleet-rollback arm {{ fleet_rollback_minutes }}
-      changed_when: true
-
     - name: Say what is left to do
       ansible.builtin.debug:
         msg: >-
