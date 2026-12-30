@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.9.1 |
+| Version | 0.9.4 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:42 CST |
+| Last modified | 2026-12-30 03:12 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -100,11 +100,13 @@ sudo fleet install X.Y.Z --allow-downgrade --backup <file>
 
 - **What was changed in Fleet since that backup is lost.** It is still in the new `before-go-back` backup, which only the newer
   version can read.
+- Give the file name only. A path, an empty name, a missing file and a `damaged` copy are refused before Fleet stops.
 - **`fleet restore` does not replace this step.** It keeps the version, and the newer Fleet changes the tables of the old backup as
   soon as it starts.
 - Backups are deleted after 14 days. For an older one, see "A copy from elsewhere".
 - There is no Go back after a downgrade. To return, use the button or `install.sh` from the newer clone.
-- With `--build`, the older source is built and installed in the same way, but `--backup` works only for a release.
+- With `--build`, the older source is built and installed in the same way, but the backup is named `before-update`, and `--backup`
+  works only for a release.
 - If the newer release needs a setting that the older setup does not write, putting it back fails and Fleet stays stopped.
   `install.sh` from the newer clone repairs that, with the data from before.
 - **A clone from before this check existed does not stop.** The check is in the clone, not on the machine.
@@ -171,6 +173,7 @@ it from the folder, so keep the original.
 | "its backup ... is gone", or "Putting back ... failed too: ... The backup ... is damaged" | The change that was cut off cannot be undone with its own backup, and every other command stops there. Choose another: `sudo fleet restore <file>`. It puts back the old version with that one. Until a backup works, Fleet can stay stopped, so choose again if that one is damaged too. What was in Fleet is saved first as `before-undo` |
 | The updater was killed during an update, such as when memory ran out | Nothing to do. It starts again after 30 seconds and undoes the update. If it was still downloading, nothing had changed: press the button again. When `install.sh` or `fleet restore` was killed instead, nothing starts by itself: `sudo systemctl restart fleet-updater` undoes what they began |
 | "this clone has Fleet ..., which is older than" | `git pull` in the clone. To install the older version on purpose: "Downgrading" |
+| "cannot tell which version of Fleet is on the machine", "its version is not known", or a `from_json` error of the role | `/etc/fleet/updater.json` or `/var/lib/fleet/updater/state.json` is missing or damaged, so an old clone cannot be told from a new one. See "The updater's files are damaged" |
 | "A job is running" from `install.sh` or `fleet restore` | Wait for the job. Stopping Fleet would cut it off. If the job hangs: `docker compose --project-directory /opt/fleet stop worker`, then try again |
 | `Settings are missing or wrong` in the log | Names the setting, never its value. See `.env.example` |
 | `migrations were skipped` | The new version has a migration dated before one that is applied. A mistake in the release |
@@ -179,6 +182,20 @@ it from the folder, so keep the original.
 | `Refused a request`, `untrusted_proxy` | The request did not come through Tailscale Serve, or `FLEET_TRUSTED_PROXIES` is wrong |
 | `The location database cannot be used` | "Detected from IP" does not work, and locations are chosen by hand. Look for `could not be downloaded` in the log of `worker` |
 | Nothing after the start of `worker` | It waits for `web` to create or migrate the database |
+
+### The updater's files are damaged
+
+Without `state.json` the updater takes the machine for one without Fleet: it installs without a backup and cannot undo that.
+So first find out which version ran, and make the backup by hand:
+
+```
+sudo cat /var/lib/fleet/app/status/installed.json /etc/fleet/updater.json
+sudo fleet backup
+```
+
+`version` in the first file is what ran. `setupVersion` in the second is the version of the last setup. Take a clone with the
+higher of the two, delete the damaged file, and run `./bootstrap/install.sh --allow-downgrade root@<ip>` from it. The option
+is needed only because nothing can be compared. The run writes the missing file again. There is no Go back afterwards.
 
 **Do not edit `/opt/fleet/compose.yaml` or `/opt/fleet/.env`.** Each update replaces both. Settings are in
 `/etc/fleet/bootstrap.yml` and take effect with the next run of `install.sh`.

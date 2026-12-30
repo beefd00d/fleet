@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.15.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:42 CST |
+| Last modified | 2026-12-30 03:12 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -191,7 +191,9 @@ machine before anything is copied to it:
 - `--lockdown` checks too, because it copies `bootstrap/` and runs a role. Reconnecting to a run does not: it copies nothing.
 - `tasks/version.yml` of `fleet_app` checks the same, for a playbook without `install.sh`. **There, the roles before `fleet_app`
   have run already** when it stops, unless only that tag is asked for.
-- A machine without Fleet (`--machine-only`) has neither file, so nothing is compared there.
+- A machine without Fleet (`--machine-only`) has neither file, so nothing is compared there. A file that is damaged, or missing
+  while `status/installed.json` shows that Fleet ran, stops the run instead. Otherwise an old clone would pass, and without
+  `state.json` the updater installs over the database without a backup.
 - `sed` reads both files, so `install.sh` relies on one key per line. `tests/test_install_version.py` in the role covers this.
 
 ### Options for one run
@@ -201,6 +203,8 @@ machine before anything is copied to it:
 `answers.yml`, and deletes it on a run without the option. **Ansible reads these files in the order of their names and the last value
 wins, so a name must sort after `answers.yml`.** `allow_downgrade.yml` would not. In `hosts.yml` a value loses to every file there,
 which is right for `fleet_repository`: the owner's setting wins over the clone's `origin`.
+
+`run.sh` deletes both files when the run ends, because a playbook started by hand with the same inventory would still use them.
 
 ### How the installer knows a setting
 
