@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.14.2 |
+| Version | 0.14.3 |
 | Created | 2026-12-29 05:55 CST |
 | Last modified | 2026-12-30 01:44 CST |
 
@@ -172,7 +172,8 @@ machine before anything is copied to it:
   compared with what runs, so a repeated run does not stop. `--allow-downgrade` skips the check and sets `fleet_allow_downgrade` for this
   run. What then happens is in "Downgrading" in `docs/operations.md`.
 - `start.sh` writes the option to `host_vars/localhost/downgrade.yml`. In `hosts.yml` it would lose to a value in
-  `/etc/fleet/bootstrap.yml`. A run that is already going on does not get it, and `install.sh` warns about that.
+  `/etc/fleet/bootstrap.yml`. A run that is already going on does not get it, and `install.sh` warns about that. `run.sh` deletes
+  the file when the run ends, because a playbook started by hand with the same inventory would still go on without asking.
 - `--lockdown` checks too, because it copies `bootstrap/` and runs a role. Reconnecting to a run does not: it copies nothing.
 - `tasks/version.yml` of `fleet_app` checks the same, for a playbook without `install.sh`. **There, the roles before `fleet_app`
   have run already** when it stops, unless only that tag is asked for.
