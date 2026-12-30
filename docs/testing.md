@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.40.2 |
+| Version | 0.41.2 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 11:44 CST |
+| Last modified | 2026-12-30 13:08 CST |
 
 ## The web app
 
@@ -94,7 +94,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/tailnet.test.ts` | The key for joining by hand, finding a machine by its name, Fleet's own address |
 | `tests/unit/ansible.test.ts`, `secrets.test.ts` | The inventory, the lines made from Ansible's events, locked files, what `hideSecrets` finds |
 | `tests/end-to-end/job.spec.ts` | Start a setup, follow it live, run again, cancel. The test plays the worker |
-| `tests/end-to-end/setUpMachine.spec.ts` | The screens before a setup, on `machine-07` of `addManyMachines`: password, key, Tailscale SSH, home, changed fingerprint, refused logins. Also that the password is in no answer, log or file |
+| `tests/end-to-end/setUpMachine.spec.ts` | The screens before a setup, on `machine-07` of `addManyMachines`: password, key, Tailscale SSH, home, changed fingerprint, a corrected address, refused logins. Also that the password is in no answer, log or file |
 | `tests/unit/setupCommands.test.ts` | The commands that the owner copies. Nothing runs them on a real machine |
 | `tests/unit/jobs.test.ts` | Claiming a job, jobs that were cut off, how a job ends |
 | `tests/unit/schedules.test.ts` | First schedules, switched off, missed runs, failures, runs that were cut off, 90 days. Of `scheduledTasks.ts` only that nothing starts during an update, in `updates.test.ts` |

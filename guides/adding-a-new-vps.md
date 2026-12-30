@@ -1,8 +1,8 @@
 ---
 title: Adding a new VPS
-version: 1.2.0
+version: 1.3.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 09:58 CST
+modified: 2026-12-30 13:08 CST
 tested:
 tested_versions:
 ---
@@ -56,7 +56,7 @@ Fleet erases every password after the test and again after the setup.
 
 ## Compare the fingerprint
 
-1. **Fleet:** waits up to 10 minutes for the machine to answer, and shows its fingerprint.
+1. **Fleet:** waits up to 10 minutes for the machine to answer, and shows its fingerprint. When you see that the address or the port is wrong, press **Change the connection**. Fleet then stops waiting.
 2. **You:** compare it, above all when you entered a password. Log in to the provider's console, or over SSH from your computer, and run this. One of the lines must have the same `SHA256:` text.
    ```sh On the new machine
    $(command -v sudo) sh -c 'for F in /etc/ssh/ssh_host_*_key.pub /var/lib/tailscale/ssh/ssh_host_*_key; do [ ! -e $F ] || ssh-keygen -lf $F; done'
@@ -90,7 +90,7 @@ Fleet erases every password after the test and again after the setup.
 
 ## If something goes wrong
 
-- **No answer:** has the provider finished installing it? Are the address and the port right? Does the provider's firewall let it in?
+- **No answer:** has the provider finished installing it? Are the address and the port right? Does the provider's firewall let it in? To correct the address, press **Change the connection**, also while Fleet still waits, and then **Use another address**. When Fleet finds the machine on your tailnet, it offers that address: press the button that begins with **Use**.
 - **The login is refused:** Fleet tries once and stops, so that the machine does not ban it. Press **Change the connection**. Many systems let `root` in only with a key, and some providers use `ubuntu` or `debian`.
 - **The machine wants a new password at the first login:** log in once yourself, choose a new one, and enter that in Fleet.
 - **SSH does not work at all:** press **Connect without SSH** and read [A machine whose SSH does not work](machine-without-ssh.md).

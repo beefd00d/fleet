@@ -9,12 +9,12 @@ import {
   startHostKeyReading,
   startLoginTest,
 } from '../../functions/jobs';
-import type { AddressRow, MachinePage } from '../../server/machines/readMachine';
+import type { MachinePage } from '../../server/machines/readMachine';
 import type { MachineAccess, SetupPlan } from '../../shared';
 import { useChange } from '../common/useChange';
 import { useHeldPage } from '../connection/heldPage';
 import { AddressForm } from '../machines/AddressList';
-import { ConnectionForm, type ConnectionAnswers } from './ConnectionForm';
+import { canConnectTo, ConnectionForm, type ConnectionAnswers } from './ConnectionForm';
 import { FingerprintStep } from './FingerprintStep';
 import { JobFailure, JobWait } from './JobProgress';
 import { JoinTailnet } from './JoinTailnet';
@@ -22,9 +22,6 @@ import { ReviewStep } from './ReviewStep';
 import { useLoginStart } from './useLoginStart';
 
 const steps = [{ title: 'Connection' }, { title: 'Fingerprint' }, { title: 'Login' }, { title: 'Review' }];
-
-/** Fleet is outside the networks of the other scopes. */
-const reachableScopes: readonly AddressRow['scope'][] = ['public', 'tailnet'];
 
 /** How far the owner has come. Each one has what the ones before it found out. */
 type Progress =
@@ -57,11 +54,7 @@ export function SetUpMachine({ machine, access, plan }: SetUpMachineProps) {
   const change = useChange();
   useHeldPage(progress.at !== 'connection');
   const startLogin = useLoginStart();
-  const addresses = machine.addresses.filter(
-    // A machine on the tailnet always has both, and Fleet's containers reach only the IPv4 one.
-    ({ scope, status, family }) =>
-      status === 'active' && reachableScopes.includes(scope) && (scope !== 'tailnet' || family === 'ipv4'),
-  );
+  const addresses = machine.addresses.filter((address) => address.status === 'active' && canConnectTo(address));
   const tailnetAddresses = addresses.filter(({ scope }) => scope === 'tailnet');
   const otherJob = jobs.find((job) => job.id !== ownJobId && isUnfinished(job));
 
@@ -93,8 +86,17 @@ export function SetUpMachine({ machine, access, plan }: SetUpMachineProps) {
   if (access.problem || !publicKeys) {
     return <Alert type="warning" showIcon title={access.problem ?? "Fleet's SSH keys are not ready yet"} />;
   }
+  const goOnWith = (addressId: string) => {
+    // Counted, so that the form also starts again with an address that was chosen before.
+    setJoined({ addressId, count: (joined?.count ?? 0) + 1 });
+    setIsWithoutSsh(false);
+    setProgress({ at: 'connection' });
+  };
   const failure = {
+    machineId: machine.id,
+    tailnetAddresses,
     fleetAddresses,
+    onUseAddress: goOnWith,
     isBusy,
     onBack: () => setProgress({ at: 'connection' }),
     onNoSsh: () => {
@@ -127,6 +129,7 @@ export function SetUpMachine({ machine, access, plan }: SetUpMachineProps) {
             <ConnectionForm
               // The form reads where it starts only once.
               key={joined?.count}
+              machineId={machine.id}
               canUseTailscale={access.canUseTailscaleSsh}
               addresses={addresses}
               chosenAddressId={joined?.addressId ?? null}
@@ -151,11 +154,7 @@ export function SetUpMachine({ machine, access, plan }: SetUpMachineProps) {
             machine={machine}
             canUseTailscale={access.canUseTailscaleSsh}
             addresses={tailnetAddresses}
-            onDone={(addressId) => {
-              // Counted, so that the form also starts again with an address that was chosen before.
-              setJoined({ addressId, count: (joined?.count ?? 0) + 1 });
-              setIsWithoutSsh(false);
-            }}
+            onDone={goOnWith}
             onBack={isHome ? null : () => setIsWithoutSsh(false)}
           />
         )}
@@ -163,7 +162,6 @@ export function SetUpMachine({ machine, access, plan }: SetUpMachineProps) {
           <FingerprintStep
             key={progress.jobId}
             {...failure}
-            machineId={machine.id}
             jobId={progress.jobId}
             answers={progress.answers}
             onRetry={() => void readFingerprint(progress.answers)}
@@ -174,6 +172,7 @@ export function SetUpMachine({ machine, access, plan }: SetUpMachineProps) {
           <JobWait
             job={ownJob ?? undefined}
             hasNoAnswer={hasNoAnswer}
+            onBack={failure.onBack}
             text={`Logging in to ${progress.answers.address.address} as ${progress.answers.connection.username} and checking the machine.`}
           />
         )}

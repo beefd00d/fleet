@@ -12,6 +12,7 @@ import {
   expectCardsToHoldTheirContent,
   expectNoSidewaysScrolling,
   openPage,
+  pick,
   takeScreenshot,
   test,
 } from './helpers';
@@ -355,6 +356,64 @@ test('asks before a third login after two refused ones', async ({ page, startOwn
   await expect(page.getByText('fail2ban-client set sshd unbanip 192.0.2.10')).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-banned');
+});
+
+test('corrects a wrong address while Fleet waits for it, and offers the one of the tailnet', async ({
+  page,
+  startOwnFleet,
+}) => {
+  // Goes through the first step several times.
+  test.slow();
+  const fleet = await startOwnFleet({ installer: true, prepare });
+  await openSetup(page, fleet);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await button(page, 'Continue').click();
+  await expect(page.getByText(`Looking for ${draftAddress} on port 22`)).toBeVisible();
+  await expectToFit(page);
+  await takeScreenshot(page, 'set-up-waiting');
+  await button(page, 'Change the connection').click();
+
+  // The job is stopped, so the next one can start.
+  const dialog = page.getByRole('dialog', { name: 'Add an address' });
+  const enterAddress = async (address: string) => {
+    await button(page, 'Use another address').click();
+    await dialog.getByLabel('IP address').fill(address);
+    await dialog.getByRole('button', { name: 'Add' }).click();
+  };
+  await enterAddress('203.0.113.300');
+  await expect(dialog.locator('.ant-form-item-explain-error')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await enterAddress('10.0.0.7');
+  await expect(page.getByText('10.0.0.7 is on the list of the machine now, but Fleet cannot reach it')).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await enterAddress('203.0.113.99');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('203.0.113.99 (Public)', { exact: true }).locator('visible=true')).toBeVisible();
+  // What was filled in before stays.
+  await expect(page.getByLabel('Password', { exact: true })).toHaveValue(password);
+  await expectToFit(page);
+  await takeScreenshot(page, 'set-up-another-address');
+  await button(page, 'Continue').click();
+  await expect(page.getByText('Looking for 203.0.113.99 on port 22')).toBeVisible();
+  await button(page, 'Change the connection').click();
+
+  await enterAddress('100.64.0.7');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('radio', { name: /^Through Tailscale SSH/ })).toBeChecked();
+  await page.getByRole('combobox', { name: 'Address' }).click();
+  await pick(page, `${draftAddress} (Public)`);
+  await page.getByRole('radio', { name: /^With Fleet's key/ }).click();
+  await button(page, 'Continue').click();
+  await expect(page.getByText(`Looking for ${draftAddress} on port 22`)).toBeVisible();
+  await work(fleet.dataDirectory, {
+    read_host_key: () => Promise.reject(new StepFailure('Port 22 does not answer', 'no_answer')),
+  });
+  await expect(page.getByText('The machine also has the Tailscale address 100.64.0.7')).toBeVisible(jobTime);
+  await expectToFit(page);
+  await takeScreenshot(page, 'set-up-tailnet-offer');
+  await button(page, 'Use 100.64.0.7').click();
+  await expect(page.getByRole('radio', { name: /^Through Tailscale SSH/ })).toBeChecked();
+  await readFingerprint(page, fleet);
 });
 
 test('says why a machine cannot be set up', async ({ page, startOwnFleet }) => {
