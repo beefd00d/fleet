@@ -290,7 +290,7 @@ about an unknown host again for Fleet's SSH port.
 
 ### Turning off the first login user
 
-`usermod --lock --expiredate 1 --shell /usr/sbin/nologin <user>`. Each part is needed, and tested on Ubuntu 24.04:
+`usermod --lock --expiredate 1 --shell /usr/sbin/nologin <user>`. Each part is needed. Tested on Ubuntu 24.04 and Debian 13:
 
 - **`--expiredate 1`** makes sshd refuse the key on every port, and sudo refuse the user ("account validation failure").
 - **`--shell`** is for Tailscale SSH, which does not look at the expiry date when it runs a command. Without it the user still got a
