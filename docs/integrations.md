@@ -2,13 +2,14 @@
 
 | | |
 |---|---|
-| Version | 0.7.0 |
+| Version | 0.8.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:45 CST |
+| Last modified | 2026-12-30 01:20 CST |
 
 | Service | Client |
 |---|---|
 | DB-IP | `src/server/integrations/dbIpCityLite.ts` |
+| Porkbun | `src/server/integrations/porkbun.ts`, behind the interface in `dnsProvider.ts` |
 | GitHub, list of releases | `checkForReleases` in `src/server/updates/releases.ts` |
 | GitHub, files of a release, signatures and images | Not in the app. `bootstrap/roles/fleet_app/files/fleet`, on the machine |
 | Tailscale, Dokploy | None in the app. The roles use the commands on the machine |
@@ -50,6 +51,57 @@ Surprises in the data:
   names in the file.
 - Public resolvers show how wrong it can be: the IPv4 address of one is in California and its IPv6 address in Montreal.
 - Private and example addresses have no entry. The country `ZZ` means none.
+
+## Porkbun
+
+DNS records. Tested on 2026-12-30 with API version 3.161, against a real domain. Documentation: `https://porkbun.com/llms-full.txt`
+and the OpenAPI file `https://porkbun.com/api/json/v3/spec`. The answer header `X-API-Version` has the version.
+
+| | |
+|---|---|
+| Address | `https://api-ipv4.porkbun.com/api/json/v3`. **Differs from the spec**, which has `api.porkbun.com` |
+| Login | Headers `X-API-Key` and `X-Secret-API-Key` |
+| Key | Permission `dns` (`read` is always included), only the domains that Fleet manages, and only the address of the central machine |
+| Limits | 20 requests in 2 seconds for each key, 429 with `Retry-After` in seconds. The headers said `X-RateLimit-Mode: observe`, so it was only counted |
+
+| Purpose | Call |
+|---|---|
+| Test the key, and learn its permissions and the address Porkbun sees | `GET ping` |
+| Domains | `GET domain/listAll?start=0`, up to 1000 in an answer |
+| Before the first change to a domain | `GET dns/preflight/{domain}`. Fleet uses only the check `nameservers-ours` and what is a `blocker` |
+| All records | `GET dns/retrieve/{domain}` |
+| Create, change, delete | `POST dns/create/{domain}`, `POST dns/edit/{domain}/{id}`, `POST dns/delete/{domain}/{id}` |
+
+**Why the IPv4 host:** `api.porkbun.com` also has IPv6 addresses. A key that is limited to the machine's IPv4 address would
+then be refused whenever a connection happens to use IPv6. A machine without IPv4 cannot use the default.
+
+How the client behaves:
+
+- Each attempt has 10 seconds. It tries 3 times when there is no answer, on 429, on a 5xx, and when the answer says `retryable`.
+  It waits 1 and 2 seconds, or what `Retry-After` says. When that is over 30 seconds it gives up.
+- Every change has an `Idempotency-Key`, the same one for each attempt. Porkbun then repeats its first answer for 24 hours
+  instead of making the change again. Seen for `dns/create`.
+- `isTemporary` is true when the same request can work later.
+- `DnsProviderError.wasRefused` is true only when every attempt was answered with a refusal. False means that the change
+  may have been made.
+- The message of an error is for the owner. For an answer in another form it names the field and not the content.
+
+Surprises:
+
+- **Content is kept as it was sent.** `2001:0DB8:0:0::0010` comes back as `2001:0db8:0:0::0010`. Compare addresses, not text.
+- `dns/create` answers with the ID as a number, everything else has it as text. TTL and priority are text too.
+- A name in an answer includes the domain. In a request it must not.
+- A second record with the same meaning is refused, with `CREATE_ERROR_WE_WERE_UNABLE_TO_CREATE_THE_DNS_RECORD` and not with the
+  documented `DUPLICATE_RECORD`. That was with an IPv6 address in another spelling.
+- Wrong keys give the code `INVALID_API_KEYS`. The documentation has `INVALID_API_KEYS_001`. Keys that do not look like keys got
+  a page of HTML instead of JSON.
+- `dns/edit` keeps the TTL and the notes when they are left out. The ID stays the same.
+- `dns/retrieve` lists NS records of the domain itself, although the documentation says it leaves them out.
+- Changes are accepted for a domain whose nameservers are elsewhere, and have no effect. Porkbun says so in `warnings`
+  (from the documentation, not seen).
+- A key that starts with `pk1_sb_` belongs to Porkbun's sandbox and sees no real domain.
+
+Not tested: a key limited to an address, API access switched off, and reaching the limit.
 
 ## GitHub releases and signatures
 

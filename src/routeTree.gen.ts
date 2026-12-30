@@ -15,6 +15,7 @@ import { Route as UpdateProgressRouteImport } from './routes/update-progress'
 import { Route as MachinesMachineIdRouteImport } from './routes/machines.$machineId'
 import { Route as MachinesNewRouteImport } from './routes/machines.new'
 import { Route as SettingsBackupsRouteImport } from './routes/settings/backups'
+import { Route as SettingsIntegrationsRouteImport } from './routes/settings/integrations'
 import { Route as SettingsSetupRouteImport } from './routes/settings/setup'
 import { Route as SettingsUpdatesRouteImport } from './routes/settings/updates'
 
@@ -48,6 +49,11 @@ const SettingsBackupsRoute = SettingsBackupsRouteImport.update({
   path: '/settings/backups',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsIntegrationsRoute = SettingsIntegrationsRouteImport.update({
+  id: '/settings/integrations',
+  path: '/settings/integrations',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsSetupRoute = SettingsSetupRouteImport.update({
   id: '/settings/setup',
   path: '/settings/setup',
@@ -66,6 +72,7 @@ export interface FileRoutesByFullPath {
   '/machines/$machineId': typeof MachinesMachineIdRoute
   '/machines/new': typeof MachinesNewRoute
   '/settings/backups': typeof SettingsBackupsRoute
+  '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/setup': typeof SettingsSetupRoute
   '/settings/updates': typeof SettingsUpdatesRoute
 }
@@ -76,6 +83,7 @@ export interface FileRoutesByTo {
   '/machines/$machineId': typeof MachinesMachineIdRoute
   '/machines/new': typeof MachinesNewRoute
   '/settings/backups': typeof SettingsBackupsRoute
+  '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/setup': typeof SettingsSetupRoute
   '/settings/updates': typeof SettingsUpdatesRoute
 }
@@ -87,6 +95,7 @@ export interface FileRoutesById {
   '/machines/$machineId': typeof MachinesMachineIdRoute
   '/machines/new': typeof MachinesNewRoute
   '/settings/backups': typeof SettingsBackupsRoute
+  '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/setup': typeof SettingsSetupRoute
   '/settings/updates': typeof SettingsUpdatesRoute
 }
@@ -99,6 +108,7 @@ export interface FileRouteTypes {
     | '/machines/$machineId'
     | '/machines/new'
     | '/settings/backups'
+    | '/settings/integrations'
     | '/settings/setup'
     | '/settings/updates'
   fileRoutesByTo: FileRoutesByTo
@@ -109,6 +119,7 @@ export interface FileRouteTypes {
     | '/machines/$machineId'
     | '/machines/new'
     | '/settings/backups'
+    | '/settings/integrations'
     | '/settings/setup'
     | '/settings/updates'
   id:
@@ -119,6 +130,7 @@ export interface FileRouteTypes {
     | '/machines/$machineId'
     | '/machines/new'
     | '/settings/backups'
+    | '/settings/integrations'
     | '/settings/setup'
     | '/settings/updates'
   fileRoutesById: FileRoutesById
@@ -130,6 +142,7 @@ export interface RootRouteChildren {
   MachinesMachineIdRoute: typeof MachinesMachineIdRoute
   MachinesNewRoute: typeof MachinesNewRoute
   SettingsBackupsRoute: typeof SettingsBackupsRoute
+  SettingsIntegrationsRoute: typeof SettingsIntegrationsRoute
   SettingsSetupRoute: typeof SettingsSetupRoute
   SettingsUpdatesRoute: typeof SettingsUpdatesRoute
 }
@@ -178,6 +191,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsBackupsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings/integrations': {
+      id: '/settings/integrations'
+      path: '/settings/integrations'
+      fullPath: '/settings/integrations'
+      preLoaderRoute: typeof SettingsIntegrationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings/setup': {
       id: '/settings/setup'
       path: '/settings/setup'
@@ -202,6 +222,7 @@ const rootRouteChildren: RootRouteChildren = {
   MachinesMachineIdRoute: MachinesMachineIdRoute,
   MachinesNewRoute: MachinesNewRoute,
   SettingsBackupsRoute: SettingsBackupsRoute,
+  SettingsIntegrationsRoute: SettingsIntegrationsRoute,
   SettingsSetupRoute: SettingsSetupRoute,
   SettingsUpdatesRoute: SettingsUpdatesRoute,
 }
