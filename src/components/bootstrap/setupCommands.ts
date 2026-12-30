@@ -1,41 +1,30 @@
-import { defaultSshPort, fleetSshPort, type Connection, type FleetKeyType } from '../../shared';
+import type { Connection, FleetKeyType } from '../../shared';
 
 // Every value in these commands has passed its schema or was made by Fleet, and none has a character that a shell reads.
 
 const installTailscale = 'curl -fsSL https://tailscale.com/install.sh | sh';
 /** Nothing for root on a machine without sudo, which is usual on Debian. */
 const sudo = '$(command -v sudo)';
-// Without `--ssh`: Tailscale would answer on port 22 of the tailnet address, where Fleet cannot log in.
-const joinTailnet = (name: string) => `tailscale up --hostname=${name}`;
+const joinTailnet = (name: string, hasTailscaleSsh: boolean) =>
+  `tailscale up ${hasTailscaleSsh ? '--ssh ' : ''}--hostname=${name}`;
+
+export interface JoiningMachine {
+  name: string;
+  /** From `canUseTailscaleSsh`. */
+  hasTailscaleSsh: boolean;
+}
 
 /** For the console of a provider, or for a machine at home. */
-export const joinCommand = (name: string, authKey: string) =>
-  `${installTailscale} && ${sudo} ${joinTailnet(name)} --auth-key=${authKey}`;
+export const joinCommand = ({ name, hasTailscaleSsh }: JoiningMachine, authKey: string) =>
+  `${installTailscale} && ${sudo} ${joinTailnet(name, hasTailscaleSsh)} --auth-key=${authKey}`;
 
 /** For a console that cannot paste. The second command prints a link to sign in with. */
-export const joinCommandsToType = (name: string) => [installTailscale, `sudo ${joinTailnet(name)}`];
+export const joinCommandsToType = ({ name, hasTailscaleSsh }: JoiningMachine) => [
+  installTailscale,
+  `sudo ${joinTailnet(name, hasTailscaleSsh)}`,
+];
 
-/**
- * Lets SSH listen on Fleet's port too. The file has the name of the one that the setup writes, which replaces it: a second
- * file with ports would keep them open after public SSH is closed. One that is there stays, because it also refuses
- * passwords. Port 22 is named only where no other file names a port, because SSH cannot open it twice. Ubuntu starts SSH
- * through a socket and Debian does not.
- */
-export const openFleetPortCommand = `S=${sudo}
-F=/etc/ssh/sshd_config.d/00-fleet.conf
-if ! $S test -e $F; then
-  $S grep -rqsiE '^[[:space:]]*Port[[:space:]]' /etc/ssh/sshd_config /etc/ssh/sshd_config.d || echo 'Port ${defaultSshPort}' | $S tee $F
-  echo 'Port ${fleetSshPort}' | $S tee -a $F
-fi
-$S mkdir -p /run/sshd && $S sshd -t && $S systemctl daemon-reload && $S systemctl try-restart ssh.socket && $S systemctl try-restart ssh.service`;
-
-/**
- * For the user who runs it. In a subshell, so that the mask does not stay: SSH ignores the file when others can write it.
- * The last line of the file may have no end, and the key would then become a part of it.
- */
-export const addKeyCommand = (publicKey: string) => `(umask 077; mkdir -p ~/.ssh; F=~/.ssh/authorized_keys; touch $F
-[ -z "$(tail -c 1 $F)" ] || echo >> $F
-grep -qxF '${publicKey}' $F || echo '${publicKey}' >> $F)`;
+export const turnOnTailscaleSshCommand = `${sudo} tailscale set --ssh`;
 
 type Endpoint = Pick<Connection, 'port' | 'username'> & { host: string };
 

@@ -210,11 +210,10 @@ test('continues over Tailscale when SSH does not answer', async ({ page, startOw
   await button(page, 'Connect without SSH').click();
 
   await button(page, 'Make the command').click();
-  await expect(page.getByText(`tailscale up --hostname=${draftName} --auth-key=${exampleAuthKey}`)).toBeVisible();
+  await expect(page.getByText(`tailscale up --ssh --hostname=${draftName} --auth-key=${exampleAuthKey}`)).toBeVisible();
   await expect(page.getByText('works once and expires in an hour')).toBeVisible();
   await page.getByText('The console cannot paste').click();
-  await expect(page.getByText('must listen on port 5822 too')).toBeVisible();
-  await expect(page.getByText('--ssh')).toHaveCount(0);
+  await expect(page.getByText(`sudo tailscale up --ssh --hostname=${draftName}`, { exact: true })).toBeVisible();
   // This Fleet does not know the name of its tailnet, so it cannot look the machine up.
   await button(page, 'Find it on the tailnet').click();
   await expect(page.getByText('Fleet does not know the name of your tailnet yet')).toBeVisible();
@@ -227,17 +226,30 @@ test('continues over Tailscale when SSH does not answer', async ({ page, startOw
   await dialog.getByLabel('IP address').fill('100.64.0.7');
   await dialog.getByRole('button', { name: 'Add' }).click();
   await button(page, 'Use 100.64.0.7').click();
+  const throughTailscale = page.getByRole('radio', { name: /^Through Tailscale SSH/ });
+  await expect(throughTailscale).toBeChecked();
+  await expect(page.getByLabel('SSH port')).toHaveValue('22');
+  await expect(page.getByLabel('SSH port')).toBeDisabled();
+  await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0);
+  // A machine that Fleet has set up before has its own SSH server on another port there.
+  await page.getByRole('radio', { name: /^With Fleet's key/ }).click();
   await expect(page.getByLabel('SSH port')).toHaveValue('5822');
-  await expect(page.getByRole('radio', { name: /^With Fleet's key/ })).toBeChecked();
-  // The server refuses port 22 there, and says which one to use.
-  await page.getByLabel('SSH port').fill('22');
-  await button(page, 'Continue').click();
-  await expect(page.getByText('Let the SSH server of the machine listen on port 5822 too')).toBeVisible();
-  await page.getByLabel('SSH port').fill('5822');
+  await throughTailscale.click();
+  await expect(page.getByLabel('SSH port')).toHaveValue('22');
   await readFingerprint(page, fleet);
   await button(page, 'Continue').click();
-  await testLogin(page, fleet);
-  await expect(page.getByText('100.64.0.7, port 5822')).toBeVisible(jobTime);
+  await work(fleet.dataDirectory, {
+    test_login: () => Promise.reject(new StepFailure('Your Tailscale policy refuses', 'tailscale_ssh_refused')),
+  });
+  await expect(page.getByRole('region', { name: 'Rule for Tailscale SSH' })).toContainText(
+    '"src":    ["tag:fleet"]',
+    jobTime,
+  );
+  await expectToFit(page);
+  await takeScreenshot(page, 'set-up-tailscale-rule');
+  await button(page, 'Try again').click();
+  await work(fleet.dataDirectory, { test_login: done });
+  await expect(page.getByText('through Tailscale SSH', { exact: false })).toBeVisible(jobTime);
   await tailscale.stop();
 });
 
@@ -252,7 +264,6 @@ test('starts a machine at home with the command', async ({ page, startOwnFleet }
   await openSetup(page, fleet);
   await expect(page.getByText('Fleet runs outside your home')).toBeVisible();
   await expect(button(page, 'Back')).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Let Fleet log in' })).toContainText('On the machine itself');
   await button(page, 'Make the command').click();
   await expect(page.getByText('Tailscale is not set up. Enter its client')).toBeVisible();
   await expectToFit(page);

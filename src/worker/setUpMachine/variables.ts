@@ -1,7 +1,7 @@
 import { asc, eq } from 'drizzle-orm';
 import { location, machine, machineRole, role } from '../../server/database/schema';
-import { serverTag } from '../../server/integrations/tailscale';
 import { readFleetPublicKeys } from '../../server/ssh/fleetKeys';
+import { serverTag } from '../../shared';
 import type { Variables } from '../ansible';
 import { StepFailure, type JobContext } from '../jobContext';
 

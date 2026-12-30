@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { idSchema } from './formats';
-import { fleetKeyTypeSchema, type AddressFamily, type SshAccessStatus, type SshMethod } from './values';
+import { fleetKeyTypeSchema, type AddressFamily, type MachineKind, type SshAccessStatus } from './values';
 
 // The contract between the pages, the server functions and the worker. See "Jobs" in `docs/architecture.md`.
 
@@ -83,6 +83,13 @@ export const failureReasons = [
   'sudo_missing',
   'sudo_password_needed',
   'sudo_password_refused',
+  /** The policy of the tailnet has no rule that lets the central machine log in as root without asking. */
+  'tailscale_ssh_refused',
+  /** The normal SSH server answers on the tailnet, or nothing does. */
+  'tailscale_ssh_off',
+  /** The firewall of the central machine does not let the worker through. */
+  'tailscale_ssh_blocked',
+  'not_on_tailnet',
   /** The login works, but Fleet cannot set up this system. */
   'machine_not_supported',
 ] as const;
@@ -97,6 +104,8 @@ const longestPassword = 1024;
 const longestCursor = 400;
 const largestPort = 65_535;
 export const defaultSshPort = 22;
+/** Tailscale SSH takes port 22 of the tailnet address, which a Proxmox node needs for its own SSH server. */
+export const canUseTailscaleSsh = (kind: MachineKind) => kind !== 'proxmox_node';
 /** Where the normal SSH server of a machine listens after its setup: `fleet_ssh_port` in `bootstrap/`. */
 export const fleetSshPort = 5822;
 
@@ -127,6 +136,8 @@ export const loginSchema = z.discriminatedUnion('method', [
     keyType: fleetKeyTypeSchema,
     sudoPassword: passwordSchema.nullable(),
   }),
+  // As root on port 22 of the tailnet address. The policy of the tailnet decides, so there is nothing to enter.
+  z.strictObject({ method: z.literal('tailscale_ssh'), sudoPassword: z.null() }),
 ]);
 export type Login = z.infer<typeof loginSchema>;
 
@@ -232,7 +243,7 @@ export interface MachineAccess {
     host: string;
     port: number;
     username: string;
-    method: SshMethod;
+    method: Login['method'];
     /** What the machine showed when it was read last. `startSetup` must get this one back. */
     fingerprint: string | null;
     /** The one from before, while the status is `host_key_changed` and the owner has not accepted the new one. */

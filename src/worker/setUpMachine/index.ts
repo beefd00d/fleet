@@ -3,7 +3,7 @@ import { machine } from '../../server/database/schema';
 import { publishMachineNames } from '../../server/dns/machineNames';
 import { recordEvent } from '../../server/events/events';
 import { findStepSkip } from '../../server/jobs/setupPlan';
-import { findAccess, rootUser, saveAccess, setAccessStatus } from '../../server/ssh/access';
+import { findAccess, isTailscaleSsh, rootUser, saveAccess, setAccessStatus } from '../../server/ssh/access';
 import { fleetSshPort, jobStepKeys, type JobStepKey } from '../../shared';
 import { runPlaybook } from '../ansible';
 import { skipped, StepFailure, succeeded, type JobContext, type Step } from '../jobContext';
@@ -62,15 +62,19 @@ const work: Record<SetupStepKey, Step> = {
     const { id, machineId, host, username, hostKey } = wayIn.access;
     const adminUser = context.settings.FLEET_ADMIN_USER ?? '';
     const adminWay = { machineId, host, port: fleetSshPort, username: adminUser };
+    const isTailscale = isTailscaleSsh(context.database, wayIn.access);
     // The roles have turned off root and passwords, and have tested the other login on the machine itself. Remembered
     // before the proof from outside, because nothing else is left when that one is cut off.
     await saveFinding(context, (transaction) => {
-      if (username === rootUser) setAccessStatus(transaction, id, 'refused');
+      // Tailscale SSH still lets root in, until the login of the admin user is proven.
+      if (username === rootUser && !isTailscale) setAccessStatus(transaction, id, 'refused');
       if (findAccess(transaction, adminWay)?.status !== 'working') {
         saveAccess(transaction, adminWay, { method: 'fleet_key', status: 'unreachable', hostKey });
       }
     });
     await proveAdminLogin(context, wayIn, adminWay);
+    // From now on Fleet comes with its own key, and does not need the rule in the Tailscale policy.
+    if (isTailscale) setAccessStatus(context.database, id, 'untested');
     return succeeded;
   },
   tailscale: joinTailnet,

@@ -61,6 +61,7 @@ test('the client of Tailscale is entered in the setup, tested and removed', asyn
   });
   await openPage(page, `${address}/settings/setup`);
   const card = page.getByTestId('tailscale');
+  await expect(card.getByRole('region', { name: 'Rule for Tailscale SSH' })).toContainText('"action": "accept"');
   await card.getByLabel('Client ID').fill(exampleClient.clientId);
   await card.getByLabel('Client secret').fill('something else');
   await card.getByRole('button', { name: 'Test and save' }).click();

@@ -2,13 +2,13 @@ import { isUsable, setAccessStatus } from '../server/ssh/access';
 import { StepFailure, succeeded, type Step } from './jobContext';
 import { readJobAccess } from './readHostKey';
 import { checkMachine } from './setUpMachine/checkMachine';
-import { loginWithOf, readLogin } from './setUpMachine/login';
+import { loginWithOf, readFirstLogin } from './setUpMachine/login';
 import { waitForPort, writeSshFiles } from './ssh';
 
 /** Logs in once as a setup would, and checks the machine. Leaves nothing on it, not even Fleet's key. */
 export const testLogin: Step = async (context) => {
   const access = readJobAccess(context);
-  const login = readLogin(context);
+  const login = readFirstLogin(context, access);
   if (!login) throw new StepFailure('The login is no longer there. Enter it again');
   const files = writeSshFiles(context, access);
   await waitForPort(context, access);

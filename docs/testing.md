@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.28.0 |
+| Version | 0.29.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:44 CST |
+| Last modified | 2026-12-30 04:28 CST |
 
 ## The web app
 
@@ -84,8 +84,8 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/tailnet.test.ts` | The key for joining by hand, finding a machine by its name, Fleet's own address |
 | `tests/unit/ansible.test.ts`, `secrets.test.ts` | The inventory, the lines made from Ansible's events, locked files, what `hideSecrets` finds |
 | `tests/end-to-end/job.spec.ts` | Start a setup, follow it live, run again, cancel. The test plays the worker |
-| `tests/end-to-end/setUpMachine.spec.ts` | The screens before a setup, on `machine-07` of `addManyMachines`: password, key, Tailscale, home, changed fingerprint, refused logins. Also that the password is in no answer, log or file |
-| `tests/unit/setupCommands.test.ts` | The commands that the owner copies. The ones for the key and the port run in a temporary folder. Nothing runs them on a real machine |
+| `tests/end-to-end/setUpMachine.spec.ts` | The screens before a setup, on `machine-07` of `addManyMachines`: password, key, Tailscale SSH, home, changed fingerprint, refused logins. Also that the password is in no answer, log or file |
+| `tests/unit/setupCommands.test.ts` | The commands that the owner copies. Nothing runs them on a real machine |
 | `tests/unit/jobs.test.ts` | Claiming a job, jobs that were cut off, how a job ends |
 | `tests/unit/schedules.test.ts` | First schedules, switched off, missed runs, failures, runs that were cut off, 90 days. Of `scheduledTasks.ts` only that nothing starts during an update, in `updates.test.ts` |
 | `tests/unit/dbIpCityLite.test.ts` | Lookup and download of the location database, also `fetchMissingLocationDatabase` of the worker |
@@ -284,6 +284,7 @@ ansible-playbook -i <inventory> machine.yml --tags dokploy_remote
 | `docker swarm leave --force`, then run | Refused, `changed=0` |
 | Open `/` on port 8443, with and without a forged `Tailscale-User-Login` | 200 both times for the owner. 401 from a tagged machine |
 | From a container on `dokploy-network`, open Fleet by container address, name, gateway and host address, with the owner's login in the header | No connection. A container on `fleet-private` connects and gets 401 |
+| From a container on `dokploy-network`, on the default bridge, and from `web`: port 22 of a server on the tailnet, also with `NET_ADMIN` and a forged address of `fleet-worker` | No connection. From `worker` it answers, and nothing else than port 22 on the tailnet is new to it |
 | Restart both machines | All of the above still holds |
 | Register the second machine through the API and read `server.validate` | Docker, Swarm, network, Traefik and tools present, with the versions of the role |
 

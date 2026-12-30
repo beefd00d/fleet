@@ -1,5 +1,14 @@
 import { readQueuedLogin, queueLogin } from '../../server/secrets/queuedLogins';
-import { findAccess, findWayIn, rootUser, saveAccess, setAccessStatus, type Access } from '../../server/ssh/access';
+import {
+  canLogInAlone,
+  findAccess,
+  findWayIn,
+  isTailscaleSsh,
+  rootUser,
+  saveAccess,
+  setAccessStatus,
+  type Access,
+} from '../../server/ssh/access';
 import { readFleetPublicKeys } from '../../server/ssh/fleetKeys';
 import { fleetSshPort, type Login } from '../../shared';
 import { StepFailure, type JobContext } from '../jobContext';
@@ -15,6 +24,17 @@ const addKeyCommand =
   `{ [ -z "$(tail -c 1 ~/.ssh/authorized_keys)" ] || echo >> ~/.ssh/authorized_keys; ` +
   `printf "%s\\n" "$key" >> ~/.ssh/authorized_keys; }; }'`;
 const sudoCommand = 'sudo -n true';
+/**
+ * Without an SSH server on the machine, Tailscale makes host keys of its own. The SSH server that the setup installs keeps
+ * a key that is there, so the fingerprint that the owner confirmed stays the right one.
+ */
+const keepHostKeys = `
+for key in /var/lib/tailscale/ssh/ssh_host_*_key; do
+  target=/etc/ssh/$(basename "$key")
+  if [ ! -e "$key" ] || [ -e "$target" ]; then continue; fi
+  mkdir -p /etc/ssh && install -m 600 "$key" "$target" && ssh-keygen -y -f "$target" > "$target.pub" && echo "$target"
+done
+`;
 
 /**
  * Runs what follows the first line of the input as root. The first line is the sudo password, or empty. sudo gets it
@@ -45,8 +65,17 @@ export function readLogin({ settings, job, protectSecret }: JobContext) {
   return login;
 }
 
-export const loginWithOf = (login: Login): LoginWith =>
-  login.method === 'password' ? { password: login.password } : { keyType: login.keyType };
+/** The login of a job, also when it runs again and the owner had nothing to enter, because Tailscale lets Fleet in. */
+export function readFirstLogin(context: JobContext, access: Access): Login | null {
+  const login = readLogin(context);
+  if (login || !isTailscaleSsh(context.database, access)) return login;
+  return { method: 'tailscale_ssh', sudoPassword: null };
+}
+
+export function loginWithOf(login: Login): LoginWith {
+  if (login.method === 'tailscale_ssh') return login.method;
+  return login.method === 'password' ? { password: login.password } : { keyType: login.keyType };
+}
 
 /** The best way in that Fleet knows. For every step after the first. */
 export function openWayIn(context: JobContext): WayIn {
@@ -65,7 +94,9 @@ export function openWayIn(context: JobContext): WayIn {
 /** Logs in for the first time and makes sure that Fleet's own key works from then on. */
 export async function logInFirst(context: JobContext): Promise<WayIn> {
   const { database, settings, job, log } = context;
-  const login = readLogin(context);
+  const access = readJobAccess(context);
+  const canLogIn = canLogInAlone(database, access.machineId, settings.FLEET_ADMIN_USER);
+  const login = canLogIn ? readLogin(context) : readFirstLogin(context, access);
   if (!login) {
     const wayIn = openWayIn(context);
     await waitForPort(context, wayIn.access);
@@ -73,9 +104,19 @@ export async function logInFirst(context: JobContext): Promise<WayIn> {
     setAccessStatus(database, wayIn.access.id, 'working');
     return wayIn;
   }
-  const access = readJobAccess(context);
   const files = writeSshFiles(context, access);
   await waitForPort(context, access);
+  if (login.method === 'tailscale_ssh') {
+    const { code, output, problems } = await runOnMachine(context, access, files, {
+      command: 'sh -s',
+      input: keepHostKeys,
+      loginWith: login.method,
+    });
+    if (code !== 0) throw new StepFailure(`The host keys of ${access.host} could not be read: ${problems}`);
+    if (output) log('This machine has no SSH server yet. It will keep the fingerprint that you confirmed');
+    log(`Logged in as ${access.username} through Tailscale SSH`);
+    return { access: rememberWorking(database, access), files, sudoPassword: null };
+  }
   if (login.method === 'password' || login.keyType !== 'ed25519') {
     const publicKey = readFleetPublicKeys(database)?.ed25519;
     if (!publicKey) throw new StepFailure("Fleet's SSH keys are missing. The log of the worker has the reason");
@@ -92,9 +133,11 @@ export async function logInFirst(context: JobContext): Promise<WayIn> {
   }
   await runOnMachine(context, access, files, { command: 'true', loginWith: loginWithFleetKey });
   log(`Logged in as ${access.username} with Fleet's key`);
-  const working = saveAccess(database, access, { method: 'fleet_key', status: 'working', hostKey: access.hostKey });
-  return { access: working, files, sudoPassword: login.sudoPassword };
+  return { access: rememberWorking(database, access), files, sudoPassword: login.sudoPassword };
 }
+
+const rememberWorking = (database: JobContext['database'], access: Access) =>
+  saveAccess(database, access, { method: 'fleet_key', status: 'working', hostKey: access.hostKey });
 
 /**
  * Proves with a new connection that the admin user can log in on another address or port and use sudo, and remembers
