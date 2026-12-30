@@ -68,6 +68,25 @@
     key: fleet-audit
     fail_key: false
 
+# The first file is from systemd-resolved, the second from before Tailscale replaced the third.
+- name: Read which resolvers this machine uses
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop:
+    - /run/systemd/resolve/resolv.conf
+    - /etc/resolv.pre-tailscale-backup.conf
+    - /etc/resolv.conf
+  register: fleet_app_resolver_files
+  failed_when: false # Most machines have only some of them.
+
+# One on the machine itself, such as 127.0.0.53, cannot be reached from a container.
+- name: Choose the resolver for names outside the tailnet
+  ansible.builtin.set_fact:
+    fleet_app_machine_resolver: >-
+      {{ fleet_app_resolver_files.results | map(attribute='content', default='') | map('b64decode') | join('\n')
+         | regex_findall('(?m)^\s*nameserver\s+([0-9.]+)\s*$')
+         | reject('match', '^127\.') | reject('equalto', '100.100.100.100') | first | default('') }}
+
 - name: Write the settings of the app
   ansible.builtin.template:
     src: settings.env.j2
