@@ -572,7 +572,7 @@ describe('closing public SSH', () => {
     set('slow');
     const id = start();
     const running = runNext();
-    await vi.waitFor(() => expect(stepOf(id).output).toContain('Two separate new logins'), 5000).catch(() => null);
+    await vi.waitFor(() => expect(readPublicSsh(database, machineId, settings)?.state).toBe('unknown'), 5000);
     cancelJob(database, id, options());
     await running;
     expect(publicSsh()?.state).toBe('unknown');
