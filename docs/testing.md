@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.9.0 |
+| Version | 0.9.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 18:39 CST |
+| Last modified | 2026-12-29 18:59 CST |
 
 ## The web app
 
@@ -12,7 +12,7 @@
 
 | Command | Checks |
 |---|---|
-| `pnpm lint`, `pnpm typecheck` | ESLint, Prettier, TypeScript |
+| `pnpm lint`, `pnpm typecheck` | oxlint (type-aware, rules in `.oxlintrc.json`), Prettier, TypeScript 7 |
 | `pnpm test` | Everything in `tests/unit` and `tests/integration`. Builds Fleet first |
 | `pnpm exec vitest run --project unit` | Only the unit tests, without a build |
 | `pnpm test:e2e` | Builds Fleet and opens it with sample data in Chromium: computer and phone, light and dark |
