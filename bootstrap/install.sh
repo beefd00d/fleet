@@ -52,6 +52,7 @@ readonly RUN_FAILED=3
 readonly RECONNECT_SECONDS=900
 readonly RECONNECT_PAUSE_SECONDS=5
 readonly FIRST_ANSWER_SECONDS=180
+readonly DROPPED_LOGIN_SECONDS=60
 readonly PORT_CHECK_SECONDS=5
 readonly DEFAULT_UNDO_MINUTES=5
 readonly RESTART_MINUTES=5
@@ -318,16 +319,42 @@ for known_port in $given_ssh_port $(remembered ssh_ports); do
 done
 [ -n "$fleet_ssh_ports" ] || fleet_ssh_ports=$fleet_ssh_port
 
+# has_passed <seconds> <since>: counts everything that took time since then, the pauses as well as the logins
+has_passed() { [ $((SECONDS - $2)) -ge "$1" ]; }
+
+# run_login <ssh options and command>: keeps what ssh says in "error", and that with the details of -v in "details".
+# To files, because a shared connection stays open and would keep a pipe from closing.
+run_login() {
+  local code=0
+  ssh -v "$@" < /dev/null > "$work_dir/output" 2> "$work_dir/details" || code=$?
+  grep -vE '^(debug|OpenSSH_)' "$work_dir/details" > "$work_dir/error" || true
+  return "$code"
+}
+
+# An SSH server that has too many logins under way, such as those of bots, drops new ones before it says who it is
+# (MaxStartups). It has then not looked at any key. ssh names that stage only with -v when the server closed in an orderly way.
+was_dropped() { grep -qE '^(kex|ssh)_exchange_identification' "$work_dir/error"; }
+was_refused() { grep -qiE 'permission denied \(|too many authentication failures' "$work_dir/error"; }
+# wait_after_drop <since> <number of the attempt>: fails when it has been tried for long enough
+wait_after_drop() {
+  ! has_passed "$DROPPED_LOGIN_SECONDS" "$1" || return 1
+  [ "$2" -gt 1 ] || say "The SSH server drops new connections. Bots that try many logins can cause this. Trying for $DROPPED_LOGIN_SECONDS seconds"
+  sleep "$RECONNECT_PAUSE_SECONDS"
+}
+
 readonly LOGIN_WORKED=0 LOGIN_REFUSED=1 LOGIN_UNREACHABLE=2
 # try_login <user> <host> <port> any|key: opens the shared connection. "key" never asks for a password.
 try_login() {
-  local code=0 method=()
+  local code attempt=0 started=$SECONDS method=()
   attempted_port=$3
   if [ "$4" = key ]; then method=(-o PreferredAuthentications=publickey); fi
   close_connection
-  # Output goes to files because the shared connection stays open and would keep a pipe from closing.
-  ssh "${ssh_options[@]}" ${method[@]+"${method[@]}"} -o ControlMaster=yes -o ControlPersist=yes -o ControlPath="$control_socket" \
-    -p "$3" "$1@$2" true < /dev/null > "$work_dir/output" 2> "$work_dir/error" || code=$?
+  while true; do
+    code=0 attempt=$((attempt + 1))
+    run_login "${ssh_options[@]}" ${method[@]+"${method[@]}"} -o ControlMaster=yes -o ControlPersist=yes -o ControlPath="$control_socket" \
+      -p "$3" "$1@$2" true || code=$?
+    if [ "$code" -ne "$SSH_LOST" ] || ! was_dropped || ! wait_after_drop "$started" "$attempt"; then break; fi
+  done
   if [ "$code" -eq 0 ]; then
     connection_user=$1 connection_host=$2 connection_port=$3 sudo=""
     [ "$1" = root ] || sudo="sudo -n"
@@ -341,7 +368,7 @@ try_login() {
     cat "$work_dir/error" >&2
     die "the machine's SSH host key is not the expected one. If you reinstalled it, run: ssh-keygen -R '$host_key_name' -f '$known_hosts_file'"
   fi
-  if grep -qiE 'permission denied|too many authentication failures' "$work_dir/error"; then return "$LOGIN_REFUSED"; fi
+  if was_refused; then return "$LOGIN_REFUSED"; fi
   return "$LOGIN_UNREACHABLE"
 }
 
@@ -423,7 +450,7 @@ connect() {
         ;;
     esac
     # Only silence is tried again, never a refused login.
-    if [ $((SECONDS - started)) -ge "$FIRST_ANSWER_SECONDS" ]; then
+    if has_passed "$FIRST_ANSWER_SECONDS" "$started"; then
       cat "$work_dir/error" >&2
       die "$target_host does not answer on port $initial_port. After refused logins, its fail2ban may have banned this workstation for 30 minutes"
     fi
@@ -436,9 +463,9 @@ connect() {
 # After a restart or a dropped connection. Which login works depends on how far the run is: root until the
 # sshd role, the admin user from the user role on. So at most one of the two is refused.
 reconnect() {
-  local waited=0 root_code admin_code started=$SECONDS
-  while [ "$waited" -lt "$RECONNECT_SECONDS" ]; do
-    if [ "$lockdown" = true ] && [ $((SECONDS - started)) -ge $(((undo_minutes + RESTART_MINUTES) * 60)) ]; then
+  local root_code admin_code started=$SECONDS
+  until has_passed "$RECONNECT_SECONDS" "$started"; do
+    if [ "$lockdown" = true ] && has_passed $(((undo_minutes + RESTART_MINUTES) * 60)) "$started"; then
       lockdown_unconfirmed
     fi
     admin_code=0 root_code=0
@@ -463,7 +490,6 @@ reconnect() {
       die "the machine refuses the login. Run the same command again in a moment"
     fi
     sleep "$RECONNECT_PAUSE_SECONDS"
-    waited=$((waited + RECONNECT_PAUSE_SECONDS))
   done
   die "the machine did not come back within $((RECONNECT_SECONDS / 60)) minutes. Look at its console"
 }
@@ -709,7 +735,7 @@ save_answers() {
 # The run turns off root and passwords, so first prove that one of the chosen keys can log in from here.
 # This also gives a way back in without a password when the machine restarts halfway.
 prove_key_login() {
-  local used
+  local used attempt=1 started
   # shellcheck disable=SC2016 # expanded by the remote shell
   printf '%s\n' "$admin_keys" | remote 'umask 077
     mkdir -p ~/.ssh
@@ -719,11 +745,20 @@ prove_key_login() {
     while read -r type key comment; do
       grep -qF "$key" "$file" || printf "%s %s %s\n" "$type" "$key" "$comment" >> "$file"
     done'
-  if ! ssh -v "${ssh_options[@]}" -o ControlPath=none -o PreferredAuthentications=publickey \
-    -p "$connection_port" "$connection_user@$connection_host" true < /dev/null > /dev/null 2> "$work_dir/error"; then
-    die "none of the chosen SSH keys can log in from this workstation. Nothing was changed except $connection_user's authorized_keys"
-  fi
-  used=$(sed -n 's/.*Server accepts key:.*\(SHA256:[A-Za-z0-9+/=]*\).*/\1/p' "$work_dir/error" | tail -n 1)
+  started=$SECONDS
+  until run_login "${ssh_options[@]}" -o ControlPath=none -o PreferredAuthentications=publickey \
+    -p "$connection_port" "$connection_user@$connection_host" true; do
+    # Only a server that has not got as far as looking at a key is asked again, because fail2ban counts refused ones.
+    if was_refused || grep -q 'SSH2_MSG_SERVICE_ACCEPT received' "$work_dir/details"; then
+      die "none of the chosen SSH keys can log in from this workstation. Nothing was changed except $connection_user's authorized_keys"
+    fi
+    if ! wait_after_drop "$started" "$attempt"; then
+      cat "$work_dir/error" >&2
+      die "the SSH server dropped every new connection for $DROPPED_LOGIN_SECONDS seconds, so the chosen SSH keys could not be tried. Nothing was changed except $connection_user's authorized_keys. Run the same command again in a few minutes"
+    fi
+    attempt=$((attempt + 1))
+  done
+  used=$(sed -n 's/.*Server accepts key:.*\(SHA256:[A-Za-z0-9+/=]*\).*/\1/p' "$work_dir/details" | tail -n 1)
   if ! ssh-keygen -lf "$work_dir/admin-keys" | grep -qF "${used:-unknown}"; then
     die "this workstation logs in with a key that is not among the chosen ones ($used), so it would be locked out. Choose that key too"
   fi

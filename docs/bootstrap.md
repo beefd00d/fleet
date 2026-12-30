@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.34.2 |
+| Version | 0.35.2 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 11:26 CST |
+| Last modified | 2026-12-30 11:28 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -288,9 +288,15 @@ The run turns off root and passwords, which is often the login the installer cam
    the workstation banned as soon as someone followed the advice to add `--admin-user`. The machine's name is
    remembered too, for `--lockdown <name>`. After a lockdown the installer still tries the public address first, and
    gives up on it after 15 seconds per port.
-5. A machine that does not answer is tried for 3 minutes, because it may be in the middle of its own restart. The time of the
-   logins counts. Counting only the pauses made it over 20 minutes, because each silent port takes 15 seconds.
-   `tests/test_install_wait.py` in the `fleet_app` role covers this.
+5. A machine that does not answer is tried for 3 minutes, because it may be in the middle of its own restart, and for 15 minutes
+   once a run has started. The time of the logins counts. Counting only the pauses made 3 minutes into over 20, because each
+   silent port takes 15 seconds.
+6. A connection that the SSH server **drops before it says who it is** is not a refusal, and is tried again for a minute, in every
+   login. sshd does that with `MaxStartups` when bots have many logins under way: from 10 on by default, at random. ssh then says
+   `kex_exchange_identification`, but mostly only with `-v`, so every login runs with it. No key was looked at, so `fail2ban` counts nothing. A connection that ends later, without that
+   word, can be a refusal, such as for an account that has expired, so the check of the chosen keys does not repeat it.
+
+`tests/test_install_wait.py` in the `fleet_app` role covers 5 and 6.
 
 All ports and the Tailscale address are checked against one host key name (`HostKeyAlias`). Without it, ssh asks
 about an unknown host again for Fleet's SSH port.
