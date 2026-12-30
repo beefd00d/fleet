@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.12.0 |
+| Version | 0.13.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:35 CST |
+| Last modified | 2026-12-30 03:40 CST |
 
 | Service | Client |
 |---|---|
@@ -191,6 +191,24 @@ from the documentation, not proven.
   does not start and Dokploy's installer stops. In the other order Serve still answers other tailnet devices,
   but requests from the machine itself reach Traefik. **A Service opens no listener and does not collide.**
 - To take part as a Service host, a device must have a tag.
+
+## Proxmox
+
+Tested: Proxmox VE 9.3.1. No client in the app yet. The setup of a node makes an account for reading, over SSH with `pveum`
+(`src/worker/setUpProxmoxNode/apiToken.ts`), for Pulse and for later.
+
+| | |
+|---|---|
+| Account | `fleet@pve`, without a password, with the comment "Read-only account of Fleet". The step stops when the account exists with another comment |
+| Token | `fleet@pve!fleet`, with privilege separation |
+| Permissions on `/`, for both | The role `PVEAuditor`, and `FleetMonitor` with `Sys.Audit`, `VM.GuestAgent.Audit` and `Datastore.Audit` |
+
+The permissions are those of Pulse's own setup script, version 6.11.1 of `rcourtman/Pulse`, looked up on 2026-12-30, without what only backups need.
+
+- **The secret is shown once, by Proxmox.** It is locked into `proxmox-<id of the machine>`, beside the other keys of outside services. When it is lost or refused, the next run
+  makes a new token.
+- **The step reads its own permissions back** and fails when one does not end in `.Audit`.
+- With privilege separation a token has only what both it and its account have, so both get the roles.
 
 ## Dokploy
 

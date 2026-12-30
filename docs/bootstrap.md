@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.19.1 |
+| Version | 0.20.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:12 CST |
+| Last modified | 2026-12-30 03:40 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -461,7 +461,7 @@ collections". The rules are listed in [`vars/main.yml`](../bootstrap/roles/firew
 
 ### Order inside the role
 
-1. Skip Proxmox nodes (`/etc/pve` exists).
+1. Stop on a Proxmox node. See "Proxmox nodes".
 2. Stop, before changing anything, if another firewall is active: see
    [`find-other-firewalls`](../bootstrap/roles/firewall/files/find-other-firewalls). Rules of UFW, Docker, Tailscale
    and fail2ban are known. Anything else in a built-in chain, or another nftables
@@ -554,7 +554,7 @@ and shared with lockdown.
 
 ## Role: docker
 
-Files: [`bootstrap/roles/docker/`](../bootstrap/roles/docker/). Skips Proxmox nodes. Existing settings in
+Files: [`bootstrap/roles/docker/`](../bootstrap/roles/docker/). Stops on a Proxmox node. Existing settings in
 `/etc/docker/daemon.json` are kept, except the ones Fleet sets.
 
 - **`firewall-backend: iptables` must stay.** `DOCKER-USER` exists only with that backend. Docker also has an
@@ -760,6 +760,7 @@ place, and `SCRIPT_VERSION` on every change.
 | `accounts` | `/etc/passwd`, `/etc/shadow` (only whether a password is set), the groups that give root or are named in a sudo rule, and every line of the sudoers files |
 | `tailscale` | `tailscale status`, and one value of `tailscale debug prefs`. `name` has `full_name`, such as `atlas.example-tailnet.ts.net`, without a dot at the end. It is `unknown` while Tailscale is off or MagicDNS is |
 | `services` | systemd, apt's settings, the clock, where the journal is. Pulse agent, vlagent and journal upload are `not installed` until their roles exist, under unit names that those roles must keep or change here |
+| `proxmox` | `pveversion`, `/etc/pve` and `pvesh`: `node`, `storage` with sizes in bytes, and `guests` with their state, processors, memory, disks, bridges and set addresses |
 | `recovery` | Checksum, owner and mode of `fleet-restore-ssh` and `fleet-rollback`, whether an undo is armed and how the last one ended, whether the machine is marked as locked down, and the time that `fleet-restore-ssh` goes back to |
 
 How to read some of them:
@@ -787,6 +788,8 @@ How to read some of them:
   addresses are taken from the file. See "What the provider says about addresses".
 - `tailscale.name` can differ from the hostname: Tailscale adds `-1` when the name is taken.
 - `scope: any` with address `*` is IPv4 and IPv6 together. `0.0.0.0` and `::` are one family each.
+- `proxmox` is there only on a Proxmox node. It reads files and asks `pvesh`, and nothing in a guest. An address of a guest is known only when its
+  settings name it, so a guest that gets one by DHCP has none.
 - `lan` from the spec is reported as `private`. Only Fleet knows whether a machine is at home.
 - `100.64.0.0/10` counts as `tailnet` only on `tailscale0`, because providers use that range too.
 - `ufw_loaded` is what the kernel does now, with all of UFW's chains; `ufw_settings` and `ufw_rules` are what UFW would
@@ -876,6 +879,68 @@ hour, and [`fleet-audit.service`](../bootstrap/roles/audit/templates/fleet-audit
 - After a failure the old file stays. Look at `generated_at`, and treat an old one as `unknown`.
 - The service can write only to that folder (`ProtectSystem=strict`).
 - systemd refuses more than 5 starts in 10 seconds. That matters only in tests.
+
+## Proxmox nodes
+
+[`bootstrap/proxmox.yml`](../bootstrap/proxmox.yml) sets up a node with Proxmox VE 9. **Never use `machine.yml` or `central.yml` for one.**
+They would upgrade and restart it, and install UFW and Docker. Both stop there before any change, and so does each of the roles
+`base`, `sshd`, `firewall`, `docker`, `dokploy_panel`, `dokploy_remote`, `fleet_app` and `lockdown` when it runs alone: they
+start with `not_proxmox`. The other way round, `proxmox_node` stops `proxmox.yml` on any other machine and on another major version.
+
+Nothing in it upgrades Proxmox, restarts the node, changes its hostname or `/etc/hosts`, or touches a guest.
+`fleet_name` is only the name on the tailnet. The roles take the name of the node from `/etc/pve/local`.
+
+| Order | Role | Does |
+|---|---|---|
+| 1 | `proxmox_clock` | Timezone UTC, the same `base_machine_timezone` as everywhere. Time sync stays with chrony, which Proxmox brings. Never systemd-timesyncd, which would replace it |
+| 2 | `proxmox_repositories` | Turns off the enterprise repositories and turns on `pve-no-subscription`, through Proxmox's own API, and refreshes the lists. The old files are in `/var/lib/fleet/apt-before-fleet`. Does nothing on a node with a subscription |
+| 3 | `proxmox_users` | Installs sudo, runs `user`, adds the same keys for root, and opens `fleet_ssh_port` beside port 22 |
+| 4 | `tailscale` | With Tailscale SSH off, because it would take port 22 of the tailnet address away from the server that Proxmox uses |
+| 5 | `audit` | `fleet-audit` with the section `proxmox` |
+| 6 | `proxmox_ssh` | Only by name, and only over the tailnet. No passwords over SSH |
+| 7 | `proxmox_firewall` | Only by name, and only over the tailnet. Closes the panel and SSH to the internet |
+
+From a workstation it takes two runs, because the last two refuse a connection that does not come over the tailnet:
+
+```
+ansible-playbook -i <inventory with the public address> bootstrap/proxmox.yml
+ansible-playbook -i <inventory with the tailnet address> bootstrap/proxmox.yml --tags proxmox_ssh
+ansible-playbook -i <inventory with the tailnet address> bootstrap/proxmox.yml --tags proxmox_firewall
+```
+
+The key of the run must be in `fleet_admin_ssh_keys` or `fleet_setup_ssh_keys`, because `proxmox_ssh` logs in as the admin user with it.
+
+### SSH on a node
+
+- **Port 22 and root with a key stay.** Nodes of a cluster log in to each other that way (`PVE::SSHInfo`). `/etc/ssh/sshd_config`
+  and the files in `/etc/pve` are not changed. Fleet's settings are in `00-fleet-port.conf` and `00-fleet.conf` in `/etc/ssh/sshd_config.d/`.
+- **5822 is for Fleet,** which reaches no port 22 over the tailnet: see "The SSH ports". Until `proxmox_ssh` has run, it accepts
+  whatever 22 accepts.
+- **No `Match LocalPort` in these files.** With one, a plain `sshd -T` fails, and `fleet-audit` and the roles use it.
+- `/root/.ssh/authorized_keys` is a link into `/etc/pve`. Ansible's module would put a file in its place, so lines are only added.
+
+### The firewall of a node
+
+It is Proxmox's own, with rules on the node that have the comment `fleet`. On each interface with a default route or a public address,
+they drop TCP 22, 111, 3128, 5822, 5900 to 5999 and 8006, and UDP 111, over IPv4 and IPv6. They come before the rules with which Proxmox
+lets its own network in, so neighbours at the provider are shut out too.
+
+- **Everything else stays open** (`policy_in: ACCEPT`). Proxmox's default would close every port, also what guests get from the node,
+  such as DHCP and DNS. The rules of guests, forwarding and NAT are not changed.
+- **Turning it on broke guests behind address translation** whose network card has the box "Firewall" ticked. Packets pass connection
+  tracking twice then. The addition `pve-firewall.service.d/fleet.conf` has the fix from Proxmox's manual, a tracking zone
+  of its own for `fwbr+`. `nf_conntrack_allow_invalid` is on for guests whose answers take another way.
+- **Skipped with a note:** at home, on a node of a cluster, because the switch is one for all nodes, and when somebody else has set up the firewall.
+- **Joining a cluster afterwards** over the public address does not work, because 22 and 8006 are closed there.
+
+### How the last two roles undo themselves
+
+Both use "The undo tool". On a node it also saves `/etc/pve/firewall/cluster.fw`, `/etc/pve/local/host.fw`, the folder with the addition, and
+the `bridge-nf-call` settings that `pve-firewall` changes. It stops `pve-firewall` before it puts the files back, and waits for
+`pve-cluster` at boot, because `/etc/pve` is empty before that.
+
+Each role proves the way in, arms, changes, opens a **new** connection over the tailnet, and confirms. When that login fails, the role undoes the change
+at once. When the run is cut off, the timer does. They refuse to run on the node itself (`ansible_connection: local`), where nobody can prove a login from outside.
 
 ## Role: lockdown
 

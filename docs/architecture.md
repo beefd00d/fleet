@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.17.0 |
+| Version | 0.18.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:14 CST |
+| Last modified | 2026-12-30 03:40 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -293,6 +293,20 @@ copy in `/app/bootstrap`.
 | `finalize` | Makes the machine active |
 | `pulse`, `logs`, `dokploy`, `lockdown` | Always skipped with a note. Not built yet |
 
+**A Proxmox node has its own job,** `set_up_proxmox_node`, with the playbook `proxmox.yml`. `setupJobTypeOf` chooses it by the kind of the
+machine, and the pages start and show both in the same way. `defineSetup` in `setUpMachine/index.ts` has what they share.
+
+| Step | Does |
+|---|---|
+| `preflight` | As above, but `checkNode` asks for Proxmox VE 9 with readable settings. Guests are no reason to stop |
+| `proxmox_clock`, `proxmox_repositories`, `proxmox_users` | The roles with these names |
+| `tailscale`, `verify_tailnet`, `dns`, `finalize` | As above |
+| `proxmox_ssh`, `proxmox_firewall` | The roles, only over the tailnet. Afterwards the worker checks that 22 and 8006 of the public IPv4 addresses do not answer it |
+| `proxmox_api` | Makes the account that can only look, see "Proxmox" in `docs/integrations.md` |
+| `facts` | The role `audit`, then the hardware, storage and guests |
+
+- **A role can skip itself.** A task that prints `Skipped: <reason>` makes the step `skipped` with that reason (`ansible.ts`).
+- **`SetupPlan.warning`** is the sentence for the top of a review: what this setup changes, and for a node also what it does not.
 - **The way in gets better during the setup:** first login, then the admin user on 5822, then the same over the tailnet.
   `findWayIn` picks the best one that worked, and then one that did not
   answer the last time. A login that the owner sends with **Run again** repeats the first step too, because only that one
@@ -353,7 +367,7 @@ these tabs:
 
 | Tab | Component | Parts |
 |---|---|---|
-| Overview | `MachineOverview` in `MachineOverview.tsx` | Inventory, login command, Hardware, Notes, Machines inside |
+| Overview | `MachineOverview` in `MachineOverview.tsx` | Inventory, login command, Hardware, Notes, Machines inside. A Proxmox node also has the address of its panel on the tailnet and its storage (`ProxmoxNode.tsx`) |
 | Costs and traffic | `MachineCosts` in the same file | Costs, Network |
 | Addresses | `AddressList.tsx` | One group for each scope. In it IPv4 first, then the primary one. The order comes from `readMachine` |
 | Jobs | `jobs/JobList.tsx` | All jobs of the machine, newest first |
@@ -394,7 +408,7 @@ The table and the cards for phones show the same rows of `listMachines`, and bot
 of them (`MachineTable.tsx`, from Tailwind's `md` up). A card has the name, identifier, status with its reasons,
 purpose, roles, provider, location, RAM and disk, in that order (`MachineCards.tsx`). It cuts no text, so a long one
 makes the card tall. Columns in `hiddenAtFirst` are off until the owner turns them on. The search looks at name,
-identifier, purpose and `alsoSearched` (`machineFilters.ts`).
+identifier, purpose and `alsoSearched` (`machineFilters.ts`). Guests that Fleet only found on a node are not on it, but on the page of the node.
 
 ### The first picture is the last one
 

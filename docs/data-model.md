@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.13.0 |
+| Version | 0.14.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:58 CST |
+| Last modified | 2026-12-30 03:40 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -225,6 +225,21 @@ The database does not check these.
 - The kernel, cores, sockets, swap and everything under "Disks" are only in `system_details`, which gets a new row when one of its values changed. No code
   removes old rows yet.
 - `machine.updated_at` stays as it was. It decides whether a form that the owner has open can be saved.
+
+### Proxmox nodes and their guests
+
+`saveProxmox` in `src/server/detection/saveProxmox.ts`, called by `applyDetection`, writes them. Fleet shows guests, and never logs in to one or changes it.
+
+| What | Where |
+|---|---|
+| Version, storage, and state, bridges and number of each guest | One row in `snapshot` with the integration `proxmox`, overwritten each time. The type is `ProxmoxFacts` in `src/server/machines/proxmoxFacts.ts` |
+| Each guest | A `machine` of the kind `vm` or `lxc` with the node as parent, `unassigned`, without a name. Its name in Proxmox is in `provider_label` |
+| Which one it is | `integration_link` with the external id `<id of the node>/<vm or lxc>/<number>` |
+
+- **A guest that is gone stays as a machine,** marked on the page of the node, because the owner may have written something on its page. A new guest
+  with the number of an old one continues the old row.
+- **An address belongs to the guest that uses it.** One that the owner typed on the node and that was never seen there moves to the
+  guest, unless a DNS record uses it. An address of any other machine stays there, and the log says so.
 
 ### Disks
 

@@ -131,7 +131,7 @@ export function readSetupPlan(database: Reader, machineId: string, settings: Pla
       'Turns off the package sources that need a subscription and turns on the one without. Updates nothing. A node with a subscription stays as it is.',
     proxmox_users:
       `Installs sudo, creates ${user} with your SSH keys and sudo without a password, gives root the same keys, and ` +
-      `opens port ${fleetSshPort} for logins with a key. Port 22 stays.`,
+      `opens port ${fleetSshPort} for SSH too. Port 22 stays.`,
     proxmox_ssh:
       'Tries the keys first, then refuses passwords over SSH. Root still gets in with a key. Undoes itself if Fleet cannot log in. The panel keeps its password.',
     proxmox_firewall:
