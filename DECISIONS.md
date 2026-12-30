@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.20.0 |
+| Version | 0.21.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 00:38 CST |
+| Last modified | 2026-12-30 00:45 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -110,3 +110,4 @@ Choices made where the spec left room, with the reason. Newest last.
 | 98 | A backup gets its final name only when it is complete and checked. A file without Fleet's migrations table, and a `damaged-` copy, are refused before Fleet stops | An empty or partial file must never be restored as a new, empty Fleet |
 | 99 | The common hosting city Fairfax is `US FXX` (Virginia), not `US FYA` (South Carolina) as the spec first said. Spec, seed script and data changed. Owner, 2026-12-30 | The owner meant Virginia. No release exists yet, so no installed database holds the old mark |
 | 100 | `install.sh` stops when its own version is older than the installed one, unless a flag acknowledges the downgrade. Owner, 2026-12-30. Replaces 93 | A downgrade must be possible, but never by accident from an old clone |
+| 101 | Fleet must run with a full disk. Owner, 2026-12-30. Read as: it starts and every page can be read with no free space, a save fails with a plain message and nothing half-saved, the worker carries on when there is space again, and the updater checks for room before it stops Fleet and never leaves it down because of a full disk. No backup is deleted automatically to make room | A full disk is when the owner most needs to see the machines |
