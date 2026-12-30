@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { machineIdentifierSchema, machineNameSchema } from './formats';
 
 /** The parts of the first-run setup, in order. One is added here together with the feature that it sets up. */
-export const setupItems = ['central_machine', 'reserved_names', 'porkbun'] as const;
+export const setupItems = ['central_machine', 'reserved_names', 'tailscale', 'porkbun'] as const;
 export const setupItemSchema = z.enum(setupItems);
 export type SetupItem = z.infer<typeof setupItemSchema>;
 

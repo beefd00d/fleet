@@ -42,6 +42,8 @@ fleet_dokploy_public_key: ""
 
 # --- Central machine only
 fleet_owner_login: ""             # Tailscale login allowed to use Fleet. Empty: whoever signed the machine in
+fleet_tailscale_client_id: ""     # OAuth client with which Fleet makes keys for new machines
+fleet_tailscale_client_secret: ""
 fleet_repository: ""              # GitHub repository of Fleet's releases, such as example/fleet. install.sh sets it
 fleet_version: ""                 # Release to install. Empty means the one in bootstrap/VERSION
 fleet_build: false                # Build the app on the machine instead. install.sh --build sets it

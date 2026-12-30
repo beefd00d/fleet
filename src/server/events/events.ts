@@ -12,9 +12,13 @@ export type EventType =
   | 'dns_changed'
   | 'fleet_update'
   | 'integration_changed'
+  | 'job_cancelled'
+  | 'job_started'
+  | 'login_refused'
   | 'machine_added'
   | 'machine_changed'
   | 'machine_detected'
+  | 'machine_set_up'
   | 'order_cancelled'
   | 'reserved_names_changed';
 

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.16.1 |
+| Version | 0.19.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:01 CST |
+| Last modified | 2026-12-30 03:05 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -407,6 +407,8 @@ in its defaults.
 - **Without a key** the role starts `tailscale up` in the background, prints one line that starts with
   `Open this link to add the machine to your tailnet:`, and waits `fleet_tailscale_sign_in_minutes` (default 15).
 - **Already joined means no change.** A different hostname, tag or SSH setting on a joined machine is left as it is.
+- **A machine where Tailscale's install script ran:** its `tailscale.list` is removed first, because apt stops when two files
+  name different keys for one repository.
 - **Addresses** are recorded in `/etc/ansible/facts.d/fleet_tailscale.fact` as JSON with `ipv4` and `ipv6`. They
   come from `tailscale ip`, never from looking for a `100.x` address on an interface. Other roles read them as
   `ansible_local.fleet_tailscale.ipv4`, after facts are gathered again.
@@ -587,7 +589,7 @@ installation and an update with the button use the same code and the same checks
 | `fleet-updater.path`, `.service` | Start the updater when the app asks for a version, and at boot | The role |
 | `/etc/fleet/updater.json` | Repository, addresses, name of the images, and the version of the setup | The role |
 | `/opt/fleet/bin/cosign` | Checks signatures. Pinned with a checksum | The role |
-| `/opt/fleet/settings.env` | Owner login, timezone, address of the list of releases, and what the first-run setup starts with | The role |
+| `/opt/fleet/settings.env` | Owner login, timezone, address of the list of releases, what the first-run setup starts with, and the secrets below | The role |
 | `/opt/fleet/compose.yaml`, `.env`, `releases/` | What runs now, from the signed release | The updater |
 | `/var/lib/fleet/updater/state.json` | Installed version, the one from before, and a change that is not finished | The updater |
 
@@ -611,6 +613,10 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
   `fleet_version` there would undo every update made with the button.
 - **The owner's login** is `fleet_owner_login`, else what an earlier run saved, else the Tailscale user of the machine. A
   tagged machine has no user, so the role then stops and asks for the setting.
+- **`FLEET_SECRET_KEY` is made once** and read back from `settings.env` on every later run. It locks Fleet's SSH keys. Without
+  the old file a new one is made, and the old keys cannot be opened any more.
+- `fleet_admin_ssh_keys`, `fleet_tailscale_client_id` and `fleet_tailscale_client_secret` are passed on, for setting up
+  other machines. The Tailscale client is optional: one that is entered in Fleet comes first. Tasks that handle these are `no_log`.
 - `fleet_repository` comes from the `origin` of the clone that runs `install.sh`. A value in `/etc/fleet/bootstrap.yml`
   wins.
 - **For tests only:** `fleet_releases_address`, `fleet_release_list_address`, `fleet_image_name` and

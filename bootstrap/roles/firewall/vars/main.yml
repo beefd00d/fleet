@@ -20,7 +20,8 @@ firewall_rules_home_ssh:
     port: "{{ fleet_ssh_port }}"
     proto: tcp
 
-firewall_is_web: "{{ fleet_roles | intersect(['app', 'prx']) | length > 0 }}"
+# Never at home: a service there is published through a machine with the role prx, over the tailnet.
+firewall_is_web: "{{ fleet_hosting != 'home' and fleet_roles | intersect(['app', 'prx']) | length > 0 }}"
 firewall_allows_home_ssh: "{{ fleet_hosting == 'home' and fleet_home_network | length > 0 }}"
 
 firewall_rules: >-

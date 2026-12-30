@@ -4,18 +4,23 @@ import { openDatabase, type Database } from '../server/database/connection';
 import { countPendingMigrations } from '../server/database/migrate';
 import { lookUpNewAddresses } from '../server/detection/refreshReverseNames';
 import { lookUpReverseNames } from '../server/integrations/reverseDns';
-import { claimJob, failInterruptedJobs } from '../server/jobs/claimJob';
+import { claimJob, endInterruptedJobs, listQueuedJobs, type Job } from '../server/jobs/claimJob';
 import { describeError, writeLog } from '../server/log';
+import { eraseForgottenLogins } from '../server/secrets/queuedLogins';
 import { addMissingSchedules, failInterruptedRuns } from '../server/schedules/schedules';
 import { databaseFileIn, parseWorkerSettings, type WorkerSettings } from '../server/settings';
 import { refreshCentralMachine } from '../server/setup/centralFacts';
+import { makeMissingFleetKeys } from '../server/ssh/fleetKeys';
 import { isUpdating, settleUpdate } from '../server/updates/updates';
-import { jobHandlers } from './jobHandlers';
+import type { JobType } from '../shared';
+import { jobDefinitions } from './jobDefinitions';
 import { fetchMissingLocationDatabase } from './locationDatabase';
 import { runJob } from './runJob';
 import { mayLookUpNames, runDueTasks } from './scheduledTasks';
 
 const pollMilliseconds = 1000;
+/** Each runs Ansible, which needs about 150 MB. */
+const mostJobsAtOnce = 3;
 const refreshPauseMilliseconds = 5 * 60 * 1000;
 
 const stopping = new AbortController();
@@ -27,6 +32,40 @@ const isStopping = () => stopping.signal.aborted;
 
 /** Returns early when the worker is asked to stop. */
 const pause = () => wait(pollMilliseconds, undefined, { signal: stopping.signal }).catch(() => undefined);
+
+const findDefinition = ({ type }: Job) => (type in jobDefinitions ? jobDefinitions[type as JobType] : undefined);
+
+async function makeFleetKeys(database: Database, settings: WorkerSettings) {
+  try {
+    await makeMissingFleetKeys(database, settings);
+  } catch (error) {
+    writeLog('error', "Fleet's SSH keys could not be made", { error: describeError(error) });
+  }
+}
+
+/** Ends what the last worker left. Gives the number of jobs among it. */
+function cleanUp(database: Database, settings: WorkerSettings): number {
+  const interruptedJobs = endInterruptedJobs(database, (transaction, ended) =>
+    findDefinition(ended)?.end?.(transaction, ended),
+  );
+  // As one step, because the web process saves a login just before the job that it belongs to.
+  database.transaction((transaction) => eraseForgottenLogins(settings, listQueuedJobs(transaction)), {
+    behavior: 'immediate',
+  });
+  failInterruptedRuns(database);
+  addMissingSchedules(database);
+  return interruptedJobs;
+}
+
+/** Undefined when there is none, or when it cannot be taken now, such as with a full disk. */
+function takeJob(database: Database): Job | undefined {
+  try {
+    return claimJob(database, Object.keys(jobDefinitions));
+  } catch (error) {
+    writeLog('error', 'A job could not be started', { error: describeError(error) });
+    return undefined;
+  }
+}
 
 let lastRefreshProblem: string | undefined;
 
@@ -57,6 +96,8 @@ async function work() {
   }
 
   const database = openDatabase(databaseFile);
+  const runningJobs = new Set<Promise<void>>();
+  let keys: Promise<void> | undefined;
   try {
     while (!isStopping() && countPendingMigrations(database.$client, settings.FLEET_MIGRATIONS_DIRECTORY) > 0) {
       await pause();
@@ -64,13 +105,20 @@ async function work() {
     if (isStopping()) {
       return;
     }
-    const interrupted = failInterruptedJobs(database);
-    failInterruptedRuns(database);
-    addMissingSchedules(database);
-    writeLog('info', 'The worker is ready', { interruptedJobs: interrupted, jobTypes: Object.keys(jobHandlers) });
+    let interruptedJobs: number | undefined;
+    while (interruptedJobs === undefined && !isStopping()) {
+      try {
+        interruptedJobs = cleanUp(database, settings);
+      } catch (error) {
+        writeLog('error', 'The worker cannot start its work yet', { error: describeError(error) });
+        await pause();
+      }
+    }
+    writeLog('info', 'The worker is ready', { interruptedJobs, jobTypes: Object.keys(jobDefinitions) });
 
     // Beside the jobs, because it can take minutes. It ends by itself when the worker stops.
     void fetchMissingLocationDatabase(settings, stopping.signal);
+    keys = makeFleetKeys(database, settings);
 
     const triedAddresses = new Set<string>();
     let nextRefresh = settings.FLEET_AUDIT_DIRECTORY ? 0 : Infinity;
@@ -94,14 +142,24 @@ async function work() {
       // Asked again, because a scheduled task can take long.
       const job = isUpdating(database, settings.FLEET_HOST_DIRECTORY)
         ? undefined
-        : claimJob(database, Object.keys(jobHandlers));
+        : runningJobs.size < mostJobsAtOnce && takeJob(database);
       if (job) {
-        await runJob(database, job, jobHandlers, stopping.signal);
+        // Beside this loop, because it takes minutes. Another job may start, but never one for the same machine.
+        const running = runJob(job, {
+          database,
+          settings,
+          definitions: jobDefinitions,
+          stopping: stopping.signal,
+        }).finally(() => runningJobs.delete(running));
+        runningJobs.add(running);
       } else {
         await pause();
       }
     }
   } finally {
+    // They notice by themselves that the worker stops, and save how far they came.
+    stopping.abort();
+    await Promise.all([keys, ...runningJobs]);
     database.$client.close();
   }
 }

@@ -1,0 +1,24 @@
+import type { Transaction } from '../server/database/connection';
+import type { Job } from '../server/jobs/claimJob';
+import type { JobStepKey, JobType } from '../shared';
+import type { JobContext, Step } from './jobContext';
+import { readHostKey } from './readHostKey';
+import { setUpMachine } from './setUpMachine';
+import { testLogin } from './testLogin';
+
+export interface JobDefinition {
+  steps: Readonly<Partial<Record<string, Step>>>;
+  /** Before the first step, each time the job starts. */
+  begin?: (context: Omit<JobContext, 'log'>) => void;
+  /** In the same change that saves how the job ended, also when the worker had stopped in the middle of it. */
+  end?: (transaction: Transaction, job: Job) => void;
+}
+
+type CompleteDefinition<Type extends JobType> = JobDefinition & { steps: Readonly<Record<JobStepKey<Type>, Step>> };
+
+/** Every type of job, with all the steps that `jobStepKeys` in `src/shared/jobs.ts` lists for it. */
+export const jobDefinitions: { readonly [Type in JobType]: CompleteDefinition<Type> } = {
+  read_host_key: { steps: { read_host_key: readHostKey } },
+  test_login: { steps: { test_login: testLogin } },
+  set_up_machine: setUpMachine,
+};

@@ -2,20 +2,13 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { Alert, Button, Form, Input, Popconfirm, Space, Typography } from 'antd';
 import { useState } from 'react';
 import { porkbunQuery, removeKeysOfPorkbun, saveKeysOfPorkbun, testKeysOfPorkbun } from '../../functions/integrations';
-import { porkbunKeysSchema, type PorkbunKeys, type SavedKeysState } from '../../shared';
+import { porkbunKeysSchema, type PorkbunKeys } from '../../shared';
 import { CopyableAddress } from '../common/CopyableAddress';
 import { useChange } from '../common/useChange';
-import { IntegrationCard, type IntegrationStatus } from './IntegrationCard';
+import { IntegrationCard } from './IntegrationCard';
+import { describeStatus, fieldRule } from './savedKeys';
 
 const keysPage = 'https://porkbun.com/account/api';
-
-const statusWithoutTest: Record<SavedKeysState, IntegrationStatus> = {
-  missing: { color: 'default', text: 'Not set' },
-  unreadable: { color: 'error', text: 'Cannot be opened' },
-  set: { color: 'default', text: 'Not tested' },
-};
-const workingStatus: IntegrationStatus = { color: 'success', text: 'Working' };
-const problemStatus: IntegrationStatus = { color: 'warning', text: 'Needs attention' };
 
 const fields = [
   { name: 'apiKey', label: 'API key', placeholder: 'pk1_...' },
@@ -71,16 +64,7 @@ export function PorkbunForm() {
             name={name}
             label={label}
             validateTrigger="onBlur"
-            rules={[
-              {
-                validator: (_rule, value: unknown) => {
-                  const result = porkbunKeysSchema.shape[name].safeParse(value ?? '');
-                  return result.success
-                    ? Promise.resolve()
-                    : Promise.reject(new Error(result.error.issues[0]?.message));
-                },
-              },
-            ]}
+            rules={[fieldRule(porkbunKeysSchema.shape[name])]}
           >
             <Input.Password placeholder={placeholder} autoComplete="new-password" visibilityToggle={false} />
           </Form.Item>
@@ -115,10 +99,8 @@ export function PorkbunCard() {
   const {
     data: { state, check },
   } = useSuspenseQuery(porkbunQuery());
-  const status =
-    state === 'set' && check ? (check.problems.length === 0 ? workingStatus : problemStatus) : statusWithoutTest[state];
   return (
-    <IntegrationCard title="Porkbun" status={status} testedAt={check?.checkedAt} statusTestId="porkbun-state">
+    <IntegrationCard title="Porkbun" name="porkbun" status={describeStatus(state, check)} testedAt={check?.checkedAt}>
       <PorkbunForm />
     </IntegrationCard>
   );
