@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.33.0 |
+| Version | 0.34.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:26 CST |
+| Last modified | 2026-12-30 03:48 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -148,3 +148,6 @@ Choices made where the spec left room, with the reason. Newest last.
 | 136 | Details of a machine are edited in place, one field at a time, with a pencil beside the value. The drawer and its review step are gone. Owner, 2026-12-30. Price, term, renewal date and kind ask first and show the old and new value, and so does a save that also changes a second field | One way to edit, next to what is read. Billing and the kind have consequences |
 | 137 | `saveMachine` takes only the changed fields; the server merges them with the saved ones and checks the whole. Numbers are text inputs checked by the schema, not Ant Design's `InputNumber`, and the date uses the browser's own input | `InputNumber` silently changed values that were typed, and a date library is not worth one field |
 | 138 | Test machines are VMs on the owner's Proxmox server where the test allows it; droplets stay for what needs a public address or IPv6. Owner, 2026-12-30 | Droplets are billed by the hour |
+| 139 | Full disk: a notice below 3 GB free, "full" at 10 MB. `web` then serves a read-only copy held in memory and switches back by itself. The updater keeps a reserve of 256 MB and checks for room before it stops Fleet. No backup is ever deleted to make room. Exit code 75 of the updater means "waiting for space" | SQLite cannot open a WAL database even for reading without space, and Docker loses containers when it starts with 0 bytes |
+| 140 | On a full disk the worker starts no job and no task while a backup would not fit, and a changed or refused login waits for space instead of failing the step | Otherwise a role could close root while Fleet still knew only root |
+| 141 | The wizard has four steps: connection, fingerprint, login test, review. A password is sent twice, for the test and for the setup, and stays in page memory in between. A question before a save only when it also changes a second field. Owner, 2026-12-30: the question for every billing field was annoying | The login is proven before anything changes |
