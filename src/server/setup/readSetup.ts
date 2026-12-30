@@ -2,6 +2,7 @@ import { desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   centralRoleCode,
+  describeAddressPlace,
   formatReservedNames,
   setupItemSchema,
   setupItems,
@@ -14,7 +15,7 @@ import { location, machine, role, setting } from '../database/schema';
 import { isPorkbunReady, type PorkbunSettings } from '../integrations/porkbunAccess';
 import { locationColumns } from '../locations/searchLocations';
 import type { WebSettings } from '../settings';
-import { readCentralAddresses } from './centralFacts';
+import { readCentralDetection } from './centralFacts';
 import { listReservedNames } from './reservedNames';
 
 const skippedItemsKey = 'setup_skipped_items';
@@ -67,8 +68,13 @@ export function readSetup(
       location: central ? null : findInstallerLocation(database, settings.FLEET_CENTRAL_LOCATION),
       addresses: central
         ? []
-        : readCentralAddresses(settings.FLEET_AUDIT_DIRECTORY).map(
-            ({ address, family, scope, interface: networkInterface }) => ({ address, family, scope, networkInterface }),
+        : (readCentralDetection(settings.FLEET_AUDIT_DIRECTORY)?.detection.addresses?.found ?? []).map(
+            ({ address, family, scope, interface: networkInterface, evidence }) => ({
+              address,
+              family,
+              scope,
+              place: describeAddressPlace({ scope, networkInterface, evidence }).text,
+            }),
           ),
     },
     reservedNames: formatReservedNames(listReservedNames(database)),

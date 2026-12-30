@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.9.0 |
+| Version | 0.11.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:57 CST |
+| Last modified | 2026-12-30 02:02 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -171,7 +171,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
   says whether the two disagree. A machine's product name can be compared too, but no screen sends it yet.
 - **The machine that Fleet runs on** is registered from what the installer passes on: settings that start with
   `FLEET_CENTRAL_`, and `latest.json` of fleet-audit in `FLEET_AUDIT_DIRECTORY`. All are optional. Without them the owner
-  types the name and adds addresses later.
+  types the name, and specs and addresses follow when the worker can read the file.
 
 ## Names of machines in DNS
 
@@ -223,6 +223,7 @@ record again when the answer with its ID was lost, and never mistakes one that t
 | Change role, location and identifier | `saveAssignment`, then `assignMachine`, in the same two files |
 | Read the dashboard | `fetchMachines`, then `listMachines` in `src/server/machines/listMachines.ts` |
 | Read and write events | `src/server/events/events.ts` |
+| Save what was detected | `applyDetection` in `src/server/detection/applyDetection.ts`. See "Detecting specs and addresses" |
 
 - **`updateMachine` writes every field each time,** in one transaction with the event. A field whose name in the schema
   is the name of a column in `machine` is saved without more code. One that lives elsewhere, such as `providerName`,
@@ -230,6 +231,25 @@ record again when the answer with its ID was lost, and never mistakes one that t
 - **An event stores text, not fields.** `event.message` has one line per changed field, `Label: old → new`, and
   `event.actor` has the login. Each value is cut after 120 characters, so the event is no copy of a long text. The
   question before saving shows it whole.
+
+### Detecting specs and addresses
+
+```
+fleet-audit on a machine -> JSON -> describeAudit (pure) -> applyDetection -> machine, machine_address, system_details, event
+```
+
+**`applyDetection(database, { machineId, audit, seenAt })`** is the only entrance for the output of `fleet-audit`, from any machine.
+`audit` is the parsed JSON, and `seenAt` the moment of the answer, now if left out. It answers with a `ChangeResult`:
+
+- `{ ok: true, changes, problems }`: `changes` are the lines of the event, and `problems` what could not be read or used, for a log.
+- `{ ok: false, problem }`: the machine is gone, or the JSON is not from a `fleet-audit` that Fleet knows.
+
+It opens its own transaction and is safe to repeat. It needs only the sections `system`, `hardware`, `network` and `tailscale`, and
+takes what is there. What it writes, and why, is under "What is detected" in `docs/data-model.md`.
+
+For the central machine, `refreshCentralMachine` in `src/server/setup/centralFacts.ts` reads the file. This happens at registration
+(`web`), after each start of the worker, and daily with the task `specs_refresh`. A file older than 3 hours, or from the future, is refused and the
+task fails. After a start the worker tries again every 5 minutes until there is an answer. No other machine is read yet. The same task looks up the reverse DNS names of all machines.
 
 ### The page of a machine
 
@@ -239,7 +259,7 @@ record again when the answer with its ID was lost, and never mistakes one that t
 |---|---|---|
 | Overview | `MachineOverview` in `MachineOverview.tsx` | Inventory, login command, Hardware, Notes, Machines inside |
 | Costs and traffic | `MachineCosts` in the same file | Costs, Network |
-| Addresses | `AddressList.tsx` | |
+| Addresses | `AddressList.tsx` | One group for each scope. In it IPv4 first, then the primary one. The order comes from `readMachine` |
 | Events | `EventList` in `MachinePage.tsx` | The latest 100 |
 
 All fields are edited in one drawer, `EditMachine.tsx`, in the groups details, Provider and costs, and Network. Fields
@@ -389,7 +409,7 @@ Never run two downloads at once, because both write `dbip-city-lite.mmdb.new`.
 **Something the app asks of the machine.** The app can ask for one thing only: a version of Fleet, through the file
 `request/version`. The updater ignores and removes anything else. This is a safety rule, explained under "The update
 button" in `docs/security.md`. **Everything else that a button does must run inside the app,** in `web` or as a job in
-`worker`. The app sees `/data`, the two status files and, in `web` only, what `fleet-audit` found. It has no root, no Docker and no `fleet`
+`worker`. The app sees `/data`, the two status files and what `fleet-audit` found. It has no root, no Docker and no `fleet`
 command. What needs those is a command for the owner, and the page shows the text to type, as the Backups page does for
 `fleet restore`.
 

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.11.0 |
+| Version | 0.12.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:20 CST |
+| Last modified | 2026-12-30 02:02 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -105,7 +105,7 @@ can at most install a real, newer release, or go back to the one from before.**
   `--allow-downgrade`, and its signature is checked in the same way.
 - **Backups are made and restored inside a container,** as the app's own user. The app owns that folder too, and root
   would follow a link that it put there.
-- `status` and what `fleet-audit` found are read-only in the containers.
+- `status` and what `fleet-audit` found are read-only in the containers. Both containers can read them.
 - The updater itself is changed only by `install.sh`, from a workstation.
 
 What this does not cover: someone who can push a version tag to the repository can publish a release. Protect `master` and

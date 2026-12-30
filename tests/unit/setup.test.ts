@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { identifierHistory, location, machineAddress } from '../../src/server/database/schema';
+import { identifierHistory, location, machine, machineAddress } from '../../src/server/database/schema';
 import { seedDatabase } from '../../src/server/seed/seedDatabase';
-import { readCentralAddresses } from '../../src/server/setup/centralFacts';
+import { readCentralDetection, refreshCentralMachine } from '../../src/server/setup/centralFacts';
 import { readSetup, skipSetupItem } from '../../src/server/setup/readSetup';
 import { registerCentralMachine } from '../../src/server/setup/registerCentralMachine';
 import { saveReservedNames } from '../../src/server/setup/reservedNames';
@@ -33,26 +33,29 @@ function writeAudit(generatedAt: number, schemaVersion = 1): string {
   const audit = {
     schema_version: schemaVersion,
     generated_at: new Date(generatedAt).toISOString(),
-    sections: { network: { addresses: { value } } },
+    sections: {
+      system: { operating_system: { status: 'known', value: { name: 'Example Linux 1' } } },
+      network: { addresses: { status: 'known', value } },
+    },
   };
   writeFileSync(join(directory, 'latest.json'), JSON.stringify(audit));
   return directory;
 }
 
-describe('readCentralAddresses', () => {
+describe('readCentralDetection', () => {
   it('takes the addresses that reach this machine', () => {
-    const addresses = readCentralAddresses(writeAudit(now - hour), now).map(({ address }) => address);
-    expect(addresses).toEqual(['192.0.2.10', '192.0.2.11', '100.64.0.10']);
+    const { addresses } = readCentralDetection(writeAudit(now - hour), now)?.detection ?? {};
+    expect(addresses?.found.map(({ address }) => address)).toEqual(['192.0.2.10', '192.0.2.11', '100.64.0.10']);
   });
 
   it('gives nothing when the audit is old, unknown, broken or not there', () => {
     const broken = createTemporaryDirectory();
     writeFileSync(join(broken, 'latest.json'), '{');
-    expect(readCentralAddresses(writeAudit(now - 4 * hour), now)).toEqual([]);
-    expect(readCentralAddresses(writeAudit(now, 2), now)).toEqual([]);
-    expect(readCentralAddresses(broken, now)).toEqual([]);
-    expect(readCentralAddresses(createTemporaryDirectory(), now)).toEqual([]);
-    expect(readCentralAddresses(undefined, now)).toEqual([]);
+    expect(readCentralDetection(writeAudit(now - 4 * hour), now)).toBeNull();
+    expect(readCentralDetection(writeAudit(now, 2), now)).toBeNull();
+    expect(readCentralDetection(broken, now)).toBeNull();
+    expect(readCentralDetection(createTemporaryDirectory(), now)).toBeNull();
+    expect(readCentralDetection(undefined, now)).toBeNull();
   });
 });
 
@@ -106,6 +109,23 @@ describe('the first-run setup', () => {
     const primary = database.select().from(machineAddress).where(eq(machineAddress.isPrimary, true)).all();
     expect(primary.map(({ address }) => address).sort()).toEqual(['100.64.0.10', '192.0.2.10']);
     expect(registerCentralMachine(database, input, settings, actor)).toMatchObject({ ok: false });
+    expect(database.select().from(machine).get()).toMatchObject({ os: 'Example Linux 1', specsSource: 'detected' });
+  });
+
+  it('refreshes this machine only with an answer that is new enough', () => {
+    const refresh = (directory?: string) => refreshCentralMachine(database, directory);
+    expect(() => refresh(createTemporaryDirectory())).not.toThrow();
+    const newYork = database.select().from(location).where(eq(location.city, 'New York')).get();
+    const input = { name: 'atlas', kind: 'vps', locationId: newYork?.id ?? '', identifier: 'mgt01.nyc' } as const;
+    expect(registerCentralMachine(database, input, {}, actor)).toMatchObject({ ok: true });
+    expect(() => refresh()).not.toThrow();
+    expect(() => refresh(createTemporaryDirectory())).toThrow();
+    expect(() => refresh(writeAudit(Date.now() - 4 * hour))).toThrow('too old');
+    expect(() => refresh(writeAudit(Date.now() + hour))).toThrow('in the future');
+    expect(database.select().from(machine).get()).toMatchObject({ specsSource: 'none' });
+    refresh(writeAudit(Date.now()));
+    expect(database.select().from(machine).get()).toMatchObject({ os: 'Example Linux 1' });
+    expect(database.select().from(machineAddress).all()).toHaveLength(3);
   });
 
   it('keeps the identifier that the machine had before Fleet blocked', () => {

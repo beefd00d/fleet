@@ -5,21 +5,29 @@ import type { ReactElement } from 'react';
 import { addMachineAddress, chooseMainAddress, removeMachineAddress, saveAddressLabel } from '../../functions/machines';
 import { suggestLocationForAddress } from '../../functions/locations';
 import type { AddressRow, MachinePage } from '../../server/machines/readMachine';
-import { addressFamilyLabels, addressScopeLabels, addressSchema } from '../../shared';
+import { addressFamilyLabels, addressScopeLabels, addressSchema, addressScopes } from '../../shared';
 import { useChange } from '../common/useChange';
 
-/** All addresses of a machine. A list instead of a table, so that it also fits on a phone. */
+/** All addresses of a machine, by how they are reached. Lists instead of a table, so that they also fit on a phone. */
 export function AddressList({ machine }: { machine: MachinePage }) {
   return (
     <>
       {machine.addresses.length === 0 ? (
         <Empty description="No addresses yet" />
       ) : (
-        <ul className="m-0 mb-4 flex list-none flex-col gap-2 p-0" aria-label="Addresses">
-          {machine.addresses.map((address) => (
-            <AddressItem key={address.id} address={address} />
-          ))}
-        </ul>
+        addressScopes
+          .map((scope) => ({ scope, addresses: machine.addresses.filter((address) => address.scope === scope) }))
+          .filter(({ addresses }) => addresses.length > 0)
+          .map(({ scope, addresses }) => (
+            <section key={scope} aria-label={`${addressScopeLabels[scope]} addresses`} className="mb-4">
+              <h3 className="mt-0 mb-2 text-base font-semibold">{addressScopeLabels[scope]}</h3>
+              <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                {addresses.map((address) => (
+                  <AddressItem key={address.id} address={address} />
+                ))}
+              </ul>
+            </section>
+          ))
       )}
       {machine.lifecycle !== 'awaiting_ip' && (
         <AddressForm machineId={machine.id} trigger={<Button>Add an address</Button>} />
@@ -38,11 +46,13 @@ function AddressItem({ address }: { address: AddressRow }) {
           {address.address}
         </Typography.Text>
         <div className="mt-1 flex flex-wrap gap-1">
-          <Tag>{kind}</Tag>
+          <Tag>{addressFamilyLabels[address.family]}</Tag>
           {address.isPrimary && <Tag color="blue">Primary</Tag>}
           {address.status === 'missing' && <Tag color="warning">No longer on the machine</Tag>}
-          {address.label && <Tag>{address.label}</Tag>}
-          <span className="text-text-secondary">{address.source === 'entered' ? 'Entered by you' : 'Detected'}</span>
+          {address.label && <Tag color="green">{address.label}</Tag>}
+        </div>
+        <div className="mt-1 text-text-secondary">
+          <AddressNotes address={address} />
         </div>
       </div>
       <div className="flex flex-wrap gap-1">
@@ -87,6 +97,37 @@ function AddressItem({ address }: { address: AddressRow }) {
         )}
       </div>
     </li>
+  );
+}
+
+function AddressNotes({ address }: { address: AddressRow }) {
+  const { label, place, networkInterface, range, reverseNames, reverseLookedUpAt, source, status, lastSeenAt } =
+    address;
+  return (
+    <>
+      {/* The owner's label takes the place of what Fleet concludes. */}
+      {label ? (
+        networkInterface && <div>On {networkInterface}</div>
+      ) : (
+        <>
+          {place.text && <div>{place.text}</div>}
+          {place.reason && <div>Why: {place.reason}</div>}
+        </>
+      )}
+      {range && <div>In the range {range}</div>}
+      {address.scope === 'public' && (
+        <div className="wrap-anywhere">
+          Reverse DNS:{' '}
+          {reverseNames === null
+            ? 'unknown'
+            : `${reverseNames.join(', ') || 'none'} (looked up ${reverseLookedUpAt ?? ''})`}
+        </div>
+      )}
+      <div>
+        {source === 'entered' ? 'Entered by you' : 'Detected on the machine'}
+        {status === 'missing' && lastSeenAt && `, last seen ${lastSeenAt}`}
+      </div>
+    </>
   );
 }
 

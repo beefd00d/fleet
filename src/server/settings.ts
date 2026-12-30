@@ -50,6 +50,8 @@ const sharedSettings = {
   FLEET_HOST_DIRECTORY: z.string().min(1).optional(),
   FLEET_RELEASES_ADDRESS: z.url({ protocol: /^https?$/ }).optional(),
   FLEET_SEED_DIRECTORY: z.string().min(1).default('data'),
+  // The folder with `latest.json` from fleet-audit. The folder, not the file, because each run replaces the file.
+  FLEET_AUDIT_DIRECTORY: z.string().min(1).optional(),
   /** Locks the secrets that Fleet keeps in files. Kept outside the data folder, so that no backup has both. */
   FLEET_SECRET_KEY: z
     .string()
@@ -86,8 +88,6 @@ export const webSettingsSchema = z
       .optional(),
     FLEET_CENTRAL_NAME: machineNameSchema.optional(),
     FLEET_CENTRAL_LOCATION: locationCodeSchema.optional(),
-    // The folder with `latest.json` from fleet-audit. The folder, not the file, because each run replaces the file.
-    FLEET_AUDIT_DIRECTORY: z.string().min(1).optional(),
   })
   .superRefine((settings, context) => {
     if (settings.FLEET_DEVELOPMENT_LOGIN && settings.NODE_ENV === 'production') {

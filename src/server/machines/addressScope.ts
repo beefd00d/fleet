@@ -1,5 +1,5 @@
 import { BlockList, isIPv6 } from 'node:net';
-import type { AddressFamily, AddressScope } from '../../shared';
+import type { AddressFamily, AddressScope, HostingKind } from '../../shared';
 
 const listOf = (ranges: [network: string, prefix: number, family: AddressFamily][]) => {
   const list = new BlockList();
@@ -40,14 +40,37 @@ export interface DescribedAddress {
 }
 
 /** IPv6 in the one spelling of RFC 5952, so that the same address cannot be stored twice. */
-const normalize = (address: string) =>
+export const normalizeAddress = (address: string) =>
   isIPv6(address) ? new URL(`http://[${address}]`).hostname.slice(1, -1) : address;
 
 export function describeAddress(text: string): DescribedAddress {
-  const address = normalize(text);
+  const address = normalizeAddress(text);
   const family = isIPv6(address) ? 'ipv6' : 'ipv4';
   const isIn = (list: BlockList) => list.check(address, family);
   if (isIn(unusable) || address.startsWith(mappedStart)) return { address, family, scope: null };
   if (isIn(tailnet)) return { address, family, scope: 'tailnet' };
   return { address, family, scope: isIn(privateNetworks) ? 'private' : 'public' };
+}
+
+/** The address does not say whose private network it is in. A machine at home is in the owner's. */
+export const scopeAt = (scope: AddressScope, hosting: HostingKind): AddressScope =>
+  scope === 'private' && hosting === 'home' ? 'lan' : scope;
+
+const ipv6Bits = 128;
+const ipv6Groups = 8;
+const bitsPerGroup = 16;
+
+/** The range that an IPv6 address is in, such as `2001:db8::/64`. Null for a range of only one address. */
+export function networkOf(address: string, prefix: number): string | null {
+  if (prefix >= ipv6Bits) return null;
+  const [start = '', end] = address.split('::');
+  const groupsIn = (part: string | undefined) => (part ? part.split(':').map((group) => parseInt(group, 16)) : []);
+  const before = groupsIn(start);
+  const after = groupsIn(end);
+  const groups = [...before, ...Array<number>(ipv6Groups - before.length - after.length).fill(0), ...after];
+  const masked = groups.map((group, index) => {
+    const kept = Math.min(Math.max(prefix - index * bitsPerGroup, 0), bitsPerGroup);
+    return group & (0xffff << (bitsPerGroup - kept));
+  });
+  return `${normalizeAddress(masked.map((group) => group.toString(16)).join(':'))}/${prefix}`;
 }

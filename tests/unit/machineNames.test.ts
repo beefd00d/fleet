@@ -39,7 +39,9 @@ beforeEach(async () => {
 });
 
 const addAddress = (address: string) =>
-  database.transaction((transaction) => addAddressTo(transaction, { machineId, address, label: null }));
+  database.transaction((transaction) =>
+    addAddressTo(transaction, { machineId, address, label: null, hosting: 'provider' }),
+  );
 const publish = (signal?: AbortSignal) =>
   publishMachineNames(database, settings, { machineId, actor, ...(signal && { signal }) });
 const shown = () => porkbun.records.map(({ type, name, content }) => `${type} ${name} ${content}`);

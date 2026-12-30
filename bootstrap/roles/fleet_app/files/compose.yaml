@@ -22,11 +22,17 @@ x-both: &both
     # The only way to ask the machine for something. The updater accepts a version number and nothing else.
     - /var/lib/fleet/app/request:/host/request
     - /var/lib/fleet/app/status:/host/status:ro
+    # The folder, because each run of fleet-audit replaces the file in it.
+    - /var/lib/fleet/audit:/host/audit:ro
+  # Only this group can read what fleet-audit finds. Without a number: nobody, so Fleet runs without its answers.
+  group_add:
+    - ${FLEET_AUDIT_GROUP:-65534}
 
 x-environment: &environment
   TZ: ${FLEET_TIMEZONE:?}
   FLEET_HOST_DIRECTORY: /host
   FLEET_RELEASES_ADDRESS: ${FLEET_RELEASES_ADDRESS:?}
+  FLEET_AUDIT_DIRECTORY: /host/audit
 
 services:
   web:
@@ -46,16 +52,6 @@ services:
       FLEET_BASE_DOMAIN: ${FLEET_BASE_DOMAIN:-}
       FLEET_CENTRAL_NAME: ${FLEET_CENTRAL_NAME:-}
       FLEET_CENTRAL_LOCATION: ${FLEET_CENTRAL_LOCATION:-}
-      FLEET_AUDIT_DIRECTORY: /host/audit
-    volumes:
-      - /var/lib/fleet/app/data:/data
-      - /var/lib/fleet/app/request:/host/request
-      - /var/lib/fleet/app/status:/host/status:ro
-      # The folder, because each run of fleet-audit replaces the file in it.
-      - /var/lib/fleet/audit:/host/audit:ro
-    # Only this group can read what fleet-audit finds. Without a number: nobody, so the setup just starts empty.
-    group_add:
-      - ${FLEET_AUDIT_GROUP:-65534}
     mem_limit: 512m
 
   worker:
