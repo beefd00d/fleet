@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.0 |
+| Version | 0.7.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:45 CST |
+| Last modified | 2026-12-29 21:46 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -183,7 +183,7 @@ The database does not check these.
 - Do not change the code of a role in use. Identifiers would keep the old one.
 - Store IPv6 addresses in one spelling (RFC 5952), or the same address can be there twice.
 - Do not list the main role in `machine_role`.
-- **Removed today:** rows of `schedule_run` that started more than 90 days ago, after each nightly backup that worked
+- **Removed today:** rows of `schedule_run` that started more than 90 days ago, except the last one of each task, after each nightly backup that worked
   (`removeOldRuns`). With the backup switched off nothing is removed.
 - **Not removed today:** no other table is cleaned by age, also not `event` and `job`. The spec gives `monitor_result` 7 days and
   `monitor_result_hour` 1 year, but no code fills or cleans those tables yet.

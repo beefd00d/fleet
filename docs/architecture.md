@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.7.2 |
+| Version | 0.7.3 |
 | Created | 2026-12-29 05:55 CST |
 | Last modified | 2026-12-29 21:46 CST |
 
@@ -287,8 +287,8 @@ How it runs:
 - **Failure.** `schedule_run.result` becomes `failed`. The reason is only in the log of `worker`, as `A scheduled task
   failed`. It is not tried again before its next time, and no event is written.
 - **Last run.** `findLastRun` in `schedules.ts`. Only the Backups page uses it, for `fleet_backup`. Other tasks show nowhere.
-- **Not less often than every 90 days.** Older runs are removed, and a task without a run counts from the day its row was
-  added, so it would run again at once.
+- **The last run of a task is never removed,** however old. A task without a run counts from the day its row was added, so a
+  rare one would run again at once.
 
 **Keep a task to a few seconds.** Tasks and jobs share one loop in `src/worker/main.ts`, one after the other. While a task
 runs, no job starts, no other task starts, and the result of an update is not noticed. A task gets no signal to stop, and an

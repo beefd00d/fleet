@@ -89,3 +89,27 @@ it('backs up once after the machine was off for longer than runs are kept', asyn
   removeOldRuns(database);
   expect(dueKeys(database, new Date())).toEqual(['fleet_release_check']);
 });
+
+it('does not repeat a task that is due less often than runs are kept', async () => {
+  const database = await prepareSchedules();
+  const daysAgo = (days: number) => new Date(Date.now() - days * 24 * hours);
+  database
+    .update(schedule)
+    .set({ createdAt: daysAgo(400), intervalSeconds: 200 * 24 * 3600 })
+    .where(eq(schedule.taskKey, 'fleet_release_check'))
+    .run();
+  database
+    .insert(scheduleRun)
+    .values(
+      [300, 100].map((days) => ({
+        taskKey: 'fleet_release_check',
+        dueAt: daysAgo(days),
+        startedAt: daysAgo(days),
+        result: 'succeeded' as const,
+      })),
+    )
+    .run();
+  removeOldRuns(database);
+  expect(database.select().from(scheduleRun).all()).toHaveLength(1);
+  expect(dueKeys(database, new Date())).not.toContain('fleet_release_check');
+});
