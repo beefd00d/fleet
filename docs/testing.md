@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.37.2 |
+| Version | 0.42.2 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 09:08 CST |
+| Last modified | 2026-12-30 13:23 CST |
 
 ## The web app
 
@@ -94,7 +94,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/tailnet.test.ts` | The key for joining by hand, finding a machine by its name, Fleet's own address |
 | `tests/unit/ansible.test.ts`, `secrets.test.ts` | The inventory, the lines made from Ansible's events, locked files, what `hideSecrets` finds |
 | `tests/end-to-end/job.spec.ts` | Start a setup, follow it live, run again, cancel. The test plays the worker |
-| `tests/end-to-end/setUpMachine.spec.ts` | The screens before a setup, on `machine-07` of `addManyMachines`: password, key, Tailscale SSH, home, changed fingerprint, refused logins. Also that the password is in no answer, log or file |
+| `tests/end-to-end/setUpMachine.spec.ts` | The screens before a setup, on `machine-07` of `addManyMachines`: password, key, Tailscale SSH, home, changed fingerprint, a corrected address, refused logins. Also that the password is in no answer, log or file |
 | `tests/unit/setupCommands.test.ts` | The commands that the owner copies. Nothing runs them on a real machine |
 | `tests/unit/jobs.test.ts` | Claiming a job, jobs that were cut off, how a job ends |
 | `tests/unit/schedules.test.ts` | First schedules, switched off, missed runs, failures, runs that were cut off, 90 days. Of `scheduledTasks.ts` only that nothing starts during an update, in `updates.test.ts` |
@@ -105,7 +105,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/end-to-end/update.spec.ts` | Both pages of Settings in a browser. "updates, connects again after the restart, and says how it went" **plays the updater**: it writes the status files and restarts Fleet. "makes a backup and shows it" presses **Back up now** |
 | `bootstrap/roles/fleet_app/tests/test_fleet.py` | The decisions of the `fleet` program, with containers and database replaced: requests, which version is allowed, checks of a release, watching, undoing, downgrading. `CUT_OFF_STATES` has the containers that a kill or a power failure leaves, with a pretended Docker that behaves as Compose 5 did |
 | `bootstrap/roles/fleet_app/tests/test_install_version.py` | Which version of a clone `install.sh` accepts. It cuts the functions out of the script by their names |
-| `bootstrap/roles/fleet_app/tests/test_install_wait.py` | How long `install.sh` waits for a machine that does not answer, with a clock of its own |
+| `bootstrap/roles/fleet_app/tests/test_install_wait.py` | How long `install.sh` waits for a machine that does not answer, and that it repeats a dropped login but never a refused one, with a clock of its own |
 | `tests/unit/porkbun.test.ts` | The client against recorded answers: repeating, waiting, refusals, answers in another form |
 | `tests/unit/porkbunAccess.test.ts` | Saving, testing and removing the keys, and that they are nowhere else |
 | `tests/unit/machineNames.test.ts` | The names of a machine in DNS: conflicts, changes outside Fleet, answers that were lost |
@@ -113,6 +113,8 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/saveFinding.test.ts` | What a job learned about a login is saved after a wait, and also when the job is stopped |
 | `tests/unit/pagesFromCopy.test.ts` | On a full disk the pages of jobs, integrations, disks and ways into a machine read the same from the copy |
 | `tests/unit/fullDisk.test.ts` | What the app does with the errors of a full disk: reading from a copy, restoring in place, the worker that waits. The errors are made up, the disk is not full |
+| `bootstrap/roles/fleet_app/tests/test_install_owner.py` | How `--owner-login` replaces an empty answer, and when it is refused |
+| `bootstrap/roles/fleet_app/tests/test_preflight.py` | Which listeners make `preflight.sh` refuse a machine, also while its SSH server is stopped or missing |
 | `bootstrap/roles/fleet_app/tests/test_install_ports.py` | How `install.sh` learns and checks the ports, whether an address is on the tailnet, that its defaults are those of the roles, and the files that `start.sh` writes for `--build` and `--allow-downgrade` |
 | `tests/unit/version.test.ts` | The same version in `package.json` and `bootstrap/VERSION`, with notes |
 
@@ -224,6 +226,8 @@ Test on Debian 13, Ubuntu 24.04 and Ubuntu 26.04. They differ in how SSH starts,
   another SSH program such as `dropbear` on another port, started after the check for unused machines.
 - **Another workstation:** on a finished machine, use an empty `XDG_STATE_HOME`, run without `--admin-user`, then with it.
   `fail2ban` must not ban.
+- **Bots:** set `MaxStartups 1:100:1` on the new machine, and let another machine open port 22 for 6 seconds at a time with a
+  pause of 2 seconds. The run must say that a connection ended before a login, and still finish.
 - **`-p`:** start with `Port 2222`, and drop the connection after the `sshd` role. It must reconnect within a minute.
 - **sudo with a password:** make a user in the group `sudo` with a password and a key, then remove root's key. Run once on
   a terminal and once with `--yes --sudo-password-file`. Use a password with spaces, quotes, `$` and a backslash, and also
@@ -290,6 +294,8 @@ from the central machine:
 | `docker kill` of the worker while the undo is armed | The job is interrupted, and its output says what the machine will do. Open again by itself. **Run again** waits for the undo and then closes it |
 | `echo b > /proc/sysrq-trigger` while the role works | The job fails. The machine opens again after its start |
 | **Turn off** the first login, then log in as that user on 5822 and through Tailscale SSH | Both refuse a shell. SFTP through Tailscale SSH still works. The admin user gets in |
+| The same for a user with lingering, a service and a timer of its own, a crontab, an `at` job, a program started with `nohup`, a service of the machine with `User=`, and a container with the same user number | Only the last two still run, also during an SFTP session through Tailscale SSH, when `systemctl is-active user@<number>` says `failed`. The job names the service. The command that it prints brings the rest back, except the `nohup` program |
+| The same for a second user with the number 0 | Refused, and the user is unchanged |
 | The same with sudo of the admin user broken | The job fails and the user stays on |
 
 ### dokploy_panel, dokploy_remote and fleet_app

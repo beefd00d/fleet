@@ -164,7 +164,9 @@ describe('the guests of a Proxmox node', () => {
     detect(known([databaseServer]));
     const { id: machineId } = addMachine({ name: 'copper' });
     const input = { machineId, address: publicAddress, label: null };
-    expect(addAddress(database, input, { actor: 'owner@example.dev', detectedLocation: null })).toEqual({ ok: true });
+    expect(addAddress(database, input, { actor: 'owner@example.dev', detectedLocation: null })).toMatchObject({
+      ok: true,
+    });
     detect(known([{ ...databaseServer, id: 105 }]));
     expect(readMachine(database, machineId)?.addresses).toMatchObject([{ address: publicAddress, status: 'active' }]);
     expect(database.select().from(machine).all()).toHaveLength(2);

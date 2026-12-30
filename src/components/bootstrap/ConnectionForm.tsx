@@ -6,7 +6,8 @@ import {
   ProFormSelect,
   ProFormText,
 } from '@ant-design/pro-components';
-import { Button, Form } from 'antd';
+import { App, Button, Form } from 'antd';
+import { useEffect, useState } from 'react';
 import type { AddressRow } from '../../server/machines/readMachine';
 import {
   addressScopeLabels,
@@ -21,6 +22,7 @@ import {
 } from '../../shared';
 import { Command } from '../common/Command';
 import { schemaRule } from '../common/schemaRule';
+import { AddressForm } from '../machines/AddressList';
 import { PublicKey, type PublicKeys } from './PublicKey';
 import { copyKeyCommand } from './setupCommands';
 
@@ -56,7 +58,12 @@ const sudoPasswordRule = {
     value ? passwordRule.validator(rule, value) : Promise.resolve(),
 };
 
+/** Fleet is outside the networks of the other scopes, and its containers reach only the IPv4 address of the tailnet. */
+export const canConnectTo = ({ scope, family }: Pick<AddressRow, 'scope' | 'family'>) =>
+  scope === 'public' || (scope === 'tailnet' && family === 'ipv4');
+
 interface ConnectionFormProps {
+  machineId: string;
   addresses: AddressRow[];
   /** False for a kind of machine that must not have Tailscale SSH. */
   canUseTailscale: boolean;
@@ -72,8 +79,11 @@ interface ConnectionFormProps {
 
 /** Asks how Fleet gets in the first time. Sends nothing by itself. */
 export function ConnectionForm(props: ConnectionFormProps) {
-  const { addresses, canUseTailscale, chosenAddressId, ways, publicKeys, isBusy, onDone, onNoSsh } = props;
+  const { machineId, addresses, canUseTailscale, chosenAddressId, ways, publicKeys, isBusy, onDone, onNoSsh } = props;
   const [form] = Form.useForm<FormValues>();
+  const { message } = App.useApp();
+  /** Added on this screen. It is chosen as soon as the list of the machine has it. */
+  const [addedId, setAddedId] = useState<string | null>(null);
   const chosenWay = Form.useWatch('way', form);
   const findAddress = (addressId: string | undefined) => addresses.find(({ id }) => id === addressId);
   const known = chosenAddressId
@@ -97,6 +107,29 @@ export function ConnectionForm(props: ConnectionFormProps) {
   const firstWay = isChosen ? known.method : known ? firstOtherWay : usualWayOf(first);
   const chosenAddress = findAddress(Form.useWatch('addressId', form)) ?? first;
   const isTailscale = (chosenWay ?? firstWay) === 'tailscale_ssh';
+
+  const followChange = ({ addressId, way }: Partial<FormValues>, values: FormValues) => {
+    if (!addressId && !way) return;
+    const address = findAddress(values.addressId);
+    // Between two addresses of the same kind, what the owner chose stays.
+    const mustChangeWay =
+      addressId &&
+      address?.scope !== chosenAddress?.scope &&
+      (offersTailscale(address) || values.way === 'tailscale_ssh');
+    const nextWay = mustChangeWay ? usualWayOf(address) : values.way;
+    form.setFieldValue('way', nextWay);
+    if (nextWay === 'tailscale_ssh') form.setFieldValue('username', rootUsername);
+    if (nextWay === 'tailscale_ssh' || usualPorts.includes(values.port)) {
+      form.setFieldValue('port', usualPortOf(address, nextWay));
+    }
+  };
+  useEffect(() => {
+    if (!addedId || !findAddress(addedId)) return;
+    form.setFieldValue('addressId', addedId);
+    followChange({ addressId: addedId }, form.getFieldsValue());
+    setAddedId(null);
+  });
+
   return (
     <ProForm<FormValues>
       form={form}
@@ -108,21 +141,7 @@ export function ConnectionForm(props: ConnectionFormProps) {
         port: known?.port ?? usualPortOf(first, firstWay),
         username: known?.username ?? rootUsername,
       }}
-      onValuesChange={({ addressId, way }: Partial<FormValues>, values: FormValues) => {
-        if (!addressId && !way) return;
-        const address = findAddress(values.addressId);
-        // Between two addresses of the same kind, what the owner chose stays.
-        const mustChangeWay =
-          addressId &&
-          address?.scope !== chosenAddress?.scope &&
-          (offersTailscale(address) || values.way === 'tailscale_ssh');
-        const nextWay = mustChangeWay ? usualWayOf(address) : values.way;
-        form.setFieldValue('way', nextWay);
-        if (nextWay === 'tailscale_ssh') form.setFieldValue('username', rootUsername);
-        if (nextWay === 'tailscale_ssh' || usualPorts.includes(values.port)) {
-          form.setFieldValue('port', usualPortOf(address, nextWay));
-        }
-      }}
+      onValuesChange={followChange}
       submitter={{
         render: () => (
           // Not `loading`: Ant Design never removes its icon when that ends within its animation, or while the form is hidden.
@@ -154,6 +173,20 @@ export function ConnectionForm(props: ConnectionFormProps) {
           label: `${address} (${addressScopeLabels[scope]})`,
         }))}
       />
+      <div className="mb-6">
+        <AddressForm
+          machineId={machineId}
+          trigger={<Button>Use another address</Button>}
+          onAdded={({ addressId, address, ...added }) => {
+            if (canConnectTo(added)) setAddedId(addressId);
+            else {
+              message.warning(
+                `${address} is on the list of the machine now, but Fleet cannot reach it. Use a public address or the IPv4 address of Tailscale`,
+              );
+            }
+          }}
+        />
+      </div>
       <ProFormDigit
         name="port"
         label="SSH port"

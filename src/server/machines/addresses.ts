@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
-import { findSetupExclusion, type ChangeResult, type HostingKind } from '../../shared';
+import { findSetupExclusion, type AddedAddress, type ChangeResult, type HostingKind } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
 import { machine, machineAddress } from '../database/schema';
 import { recordEvent } from '../events/events';
@@ -68,7 +68,10 @@ interface NewAddressAt extends NewAddress {
 }
 
 /** The first address of its family and scope is the primary one. Check it with `findAddressProblem` first. */
-export function addAddressTo(transaction: Transaction, { machineId, address: text, label, hosting }: NewAddressAt) {
+export function addAddressTo(
+  transaction: Transaction,
+  { machineId, address: text, label, hosting }: NewAddressAt,
+): AddedAddress {
   const { address, family, scope: writtenScope } = describeAddress(text);
   if (writtenScope === null) throw new Error('An address without a scope was not refused');
   const scope = scopeAt(writtenScope, hosting);
@@ -77,7 +80,7 @@ export function addAddressTo(transaction: Transaction, { machineId, address: tex
   if (isReplaced) {
     transaction.update(machineAddress).set({ isPrimary: false }).where(eq(machineAddress.id, primary.id)).run();
   }
-  transaction
+  return transaction
     .insert(machineAddress)
     .values({
       machineId,
@@ -89,7 +92,8 @@ export function addAddressTo(transaction: Transaction, { machineId, address: tex
       source: 'entered',
       firstSeenAt: new Date(),
     })
-    .run();
+    .returning({ addressId: machineAddress.id, scope: machineAddress.scope, family: machineAddress.family })
+    .get();
 }
 
 const findPrimary = (database: Reader, { machineId, family, scope }: Pick<Address, 'machineId' | 'family' | 'scope'>) =>
@@ -126,9 +130,9 @@ export function addAddress(
   database: Database,
   input: NewAddress,
   { actor, detectedLocation }: { actor: string; detectedLocation: string | null },
-): ChangeResult {
+): ChangeResult<AddedAddress> {
   return database.transaction(
-    (transaction) => {
+    (transaction): ChangeResult<AddedAddress> => {
       const target = transaction.select().from(machine).where(eq(machine.id, input.machineId)).get();
       if (!target) return { ok: false, problem: 'This machine no longer exists' };
       const isWaiting = target.lifecycle === 'awaiting_ip';
@@ -142,7 +146,7 @@ export function addAddress(
       const problem = findAddressProblem(transaction, address, { mustBePublic: isWaiting });
       if (problem) return { ok: false, problem };
 
-      addAddressTo(transaction, { ...input, address, hosting: target.hosting });
+      const added = addAddressTo(transaction, { ...input, address, hosting: target.hosting });
       if (isWaiting) {
         const hasNothingToSetUp = findSetupExclusion(target.kind, readMainRoleCode(transaction, target.id)) !== null;
         transaction
@@ -157,7 +161,7 @@ export function addAddress(
         message: `Added the address ${address}`,
         actor,
       });
-      return { ok: true };
+      return { ok: true, ...added };
     },
     { behavior: 'immediate' },
   );

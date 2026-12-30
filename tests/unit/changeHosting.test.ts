@@ -86,7 +86,7 @@ beforeEach(async () => {
 describe('correcting whether a machine is rented or at home', () => {
   it('makes a rented VPS a server at home, with everything that follows from it', () => {
     const id = add();
-    expect(addTyped(id, '192.168.1.5')).toEqual({ ok: true });
+    expect(addTyped(id, '192.168.1.5')).toMatchObject({ ok: true });
     expect(page(id)?.hostingProblem).toBeNull();
     expect(change(id, { locationId: placeId('London'), newIdentifier: 'app01.lon' })).toEqual({ ok: true });
     expect(read(id)).toMatchObject({
@@ -113,7 +113,7 @@ describe('correcting whether a machine is rented or at home', () => {
   it('makes a server at home a rented one only with a public address', () => {
     const id = addAtHome();
     expect(change(id)).toEqual(refusal('First add its public address'));
-    expect(addTyped(id, '203.0.113.10')).toEqual({ ok: true });
+    expect(addTyped(id, '203.0.113.10')).toMatchObject({ ok: true });
     expect(change(id, { kind: 'vps' })).toEqual({ ok: true });
     expect(read(id)).toMatchObject({ hosting: 'provider', kind: 'vps', isHomeGateway: false });
     expect(scopes(id)).toEqual({ '203.0.113.10': 'public', '192.168.1.5': 'private' });
