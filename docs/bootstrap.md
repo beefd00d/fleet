@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.29.0 |
+| Version | 0.29.2 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:38 CST |
+| Last modified | 2026-12-30 09:18 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -283,15 +283,41 @@ The run turns off root and passwords, which is often the login the installer cam
    login counts as 3,** because sshd writes three lines about it, so two are enough for a ban.
 4. The final check is a new login as the admin user. The installer remembers that user and the Tailscale address in
    `~/.local/state/fleet/` on the workstation, so the same `root@<ip>` command works after root is closed. From
-   another workstation, add `--admin-user`. A workstation that does not know the machine tries the admin user on Fleet's
-   SSH port before root, because that port answers only after Fleet's setup, when root is closed. Trying root first got
+   another workstation: see "Coming back from another workstation". A workstation that does not know the machine tries the
+   admin user on Fleet's SSH port before root, because that port answers only after Fleet's setup, when root is closed. Trying root first got
    the workstation banned as soon as someone followed the advice to add `--admin-user`. The machine's name is
    remembered too, for `--lockdown <name>`. After a lockdown the installer still tries the public address first, and
    gives up on it after 15 seconds per port.
-5. A machine that does not answer is tried for 3 minutes, because it may be in the middle of its own restart.
+5. A machine that does not answer is tried for 3 minutes, because it may be in the middle of its own restart. The time of the
+   logins counts. Counting only the pauses made it over 20 minutes, because each silent port takes 15 seconds.
+   `tests/test_install_wait.py` in the `fleet_app` role covers this.
 
 All ports and the Tailscale address are checked against one host key name (`HostKeyAlias`). Without it, ssh asks
 about an unknown host again for Fleet's SSH port.
+
+### Coming back from another workstation
+
+What decides how the installer connects is the file that `remember` wrote on this workstation, found by the host name that
+ssh uses for the given one. The machine is not asked, because nothing is known before a login.
+
+| Workstation | It tries, in order |
+|---|---|
+| Has the file | The admin user on the given address, then on the remembered Tailscale address, each on Fleet's SSH port and 22. If all are silent, the login that was given |
+| Does not have it | The admin user (`--admin-user`, otherwise your name on this workstation) on Fleet's SSH port of the given address. If it is silent, the login that was given |
+
+A refused login on Fleet's SSH port ends the run, because `fail2ban` counts it. `--lockdown` never tries the given address.
+
+So after a lockdown, a workstation without the file must be given the Tailscale address. It never learns it from the public one:
+
+```
+./bootstrap/install.sh --admin-user <user> root@<Tailscale address>
+```
+
+- `root` is not used then: the admin user answers first. The workstation needs a key that the machine accepts.
+- With `fleet_sshd_mode: off` only Tailscale SSH answers, on port 22, and the login that was given is used. If the Tailscale policy
+  does not let `root` in, write `<user>@<Tailscale address>`, still with `--admin-user`.
+- It is remembered under the Tailscale address, so later runs work with `root@<Tailscale address>` alone.
+- The ports on the public address are not checked in such a run, and it says so. See "Looking from outside".
 
 ### Turning off the first login user
 
@@ -676,7 +702,8 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
   no resolver with an IPv4 address outside itself, such as only `127.0.0.1`, needs a global nameserver in the tailnet.
 - **The role installs an older version only with `fleet_allow_downgrade`.** `bootstrap/VERSION` names the release that belongs to
   this clone, and `fleet_version` overrides it. An older clone stops the role at its first tasks: see "An older clone".
-  A `fleet_version` older than what runs does not stop it. The role then keeps what runs and only uses changed settings.
+  A `fleet_version` older than what runs does not stop it. The role then keeps what runs and only uses changed settings: it adds
+  `--keep-newer`, without which `fleet install` refuses an older version.
 - **`fleet_allow_downgrade` is for one run.** `install.sh --allow-downgrade` sets it, and for a playbook
   `-e fleet_allow_downgrade=true` does. In `/etc/fleet/bootstrap.yml` it would turn the role's check off for good, and a
   `fleet_version` there would undo every update made with the button.
@@ -703,14 +730,33 @@ What the owner sees is in `docs/operations.md`. This is why the updater does wha
   It makes the file again as far as that leaves room for a backup and 20 MB for the app, and not while an undo waits.
 - **Only root can use what the file frees,** when root filled the disk. Fleet's own user cannot, so the app does not count on it.
 - **Docker's list of containers can be wrong after a full disk.** It could not save that a container stopped, still lists it
-  as running, and `docker compose up` then starts nothing, also when there is space again. `remove_forgotten_containers`
-  compares the list with `docker inspect` and removes such a container.
+  as running, and `docker compose up` then starts nothing, also when there is space again. So the containers are also looked up by name:
+  see "Containers that are left over".
 - **A result that cannot be saved** waits in `/run/fleet-unsaved-report.json`. A restart of the machine loses it.
 - **An undo that is tried again** restores and saves the data once: `isDataBack` and `isDataSaved` in `state.json`. `wasUsed` says that
   Fleet worked since the change was cut off. Its data is then never replaced without a copy, unless the owner chooses a
   backup with `fleet restore` after a copy failed for another reason than a full disk.
-- **Exit code 75** means that something waits for space. `fleet-updater.service` then starts again after 30 seconds. After
-  exit code 1, an ordinary refusal, it does not.
+- **Exit code 75** means that something waits for space, or that an undo is not finished. `fleet-updater.service` then starts again after
+  30 seconds. After exit code 1, an ordinary refusal, it does not.
+
+### Containers that are left over
+
+- **Compose does not repair its own interrupted work.** To replace a container it makes `<12 hex digits>_fleet-web-1`, removes the old one
+  and renames the new one. Cut off in between, the next `docker compose up` removes the new one and does **not** start the old one, and
+  ends with 0. After a power failure Docker can also keep the old one as `dead`, which no `up` and no restart gets rid of.
+- **So the updater never leaves the repair to Compose.** Before `up` it removes, by ID, every container of the project that does not run, has
+  another name than `fleet-<service>-1`, or is missing in Docker's list (`list_unusable_containers`). An undo stops Fleet and removes all of
+  them, so that nothing uses the database while it is replaced. This loses only the log of the removed container. **Never keep data in a
+  container of Fleet**, or make the file system of one writable. Containers of a running backup or restore, and those without the label
+  of the project, are not touched. One that fails and is started again by Docker is left alone, because its log has the reason.
+- **After `up` it checks that both services were started.** Until then `switching` stays in `state.json`, so the undo can be repeated.
+  When both run and Fleet is not healthy, `switching` is cleared: another try would do the same, and it would block every other change.
+- **An undo that failed is tried 3 times** (`UNDO_ATTEMPTS`, counted as `failures` in `state.json`), then at each start of the machine or
+  of the service. A full disk is waited for without an end. An updater that is killed starts again each time, and this is not counted.
+- **`runningFiles` in `state.json`** are the settings files that were there after the cut. If its data cannot be saved, they are
+  put back and Fleet goes on, when it was seen working. They are noted before the undo writes the old ones, because a second try could not read them any more.
+- **The service also starts a Fleet that is stopped without a change to undo,** such as after `install.sh` was killed while it used other
+  settings. It cannot tell this from a Fleet that somebody stopped on purpose.
 
 ### What the first-run setup knows
 

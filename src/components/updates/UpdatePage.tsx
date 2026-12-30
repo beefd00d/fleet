@@ -10,6 +10,7 @@ import { guideLinks } from '../guides/guideLinks';
 import { useUpdateProgress } from './useUpdateProgress';
 
 const setupCommand = 'git pull && ./bootstrap/install.sh root@<ip>';
+const setupCommandElsewhere = 'git pull && ./bootstrap/install.sh --admin-user <user> root@<Tailscale address>';
 
 const steps: readonly { phase: UpdatePhase; title: string }[] = [
   { phase: 'downloading', title: 'Download and check the signatures' },
@@ -185,8 +186,10 @@ function ReleaseNotes({ release }: { release: Release }) {
 function SetupStep() {
   return (
     <Typography.Paragraph className="mt-2 mb-0">
-      The update leaves the machine&apos;s own setup alone. For that, run this on your workstation afterwards, in your
-      clone of Fleet: <code>{setupCommand}</code> <GuideLink to={guideLinks.machineSetup}>How this works</GuideLink>
+      The update leaves the machine&apos;s own setup alone. For that, run this afterwards in your clone of Fleet, on the
+      workstation that set the machine up: <code>{setupCommand}</code>. On another workstation of your tailnet, with
+      your user on the machine: <code>{setupCommandElsewhere}</code>{' '}
+      <GuideLink to={guideLinks.machineSetup}>How this works</GuideLink>
     </Typography.Paragraph>
   );
 }
