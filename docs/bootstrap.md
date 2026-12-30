@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.17.0 |
+| Version | 0.17.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 04:50 CST |
+| Last modified | 2026-12-30 04:54 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -650,7 +650,7 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
 - The update button does not write `settings.env`. Until the role has run again, `compose.yaml` names `100.100.100.100` twice, which
   is the same as before.
 - The role checks from inside the container that a tailnet name and a public name resolve, so MagicDNS must be on. A machine whose
-  only resolver is on itself, such as `127.0.0.1`, needs a global nameserver in the tailnet.
+  only resolvers are on itself, such as `127.0.0.1`, or have IPv6 addresses, needs a global nameserver in the tailnet.
 - **The role installs an older version only with `fleet_allow_downgrade`.** `bootstrap/VERSION` names the release that belongs to
   this clone, and `fleet_version` overrides it. An older clone stops the role at its first tasks: see "An older clone".
   A `fleet_version` older than what runs does not stop it. The role then keeps what runs and only uses changed settings.
