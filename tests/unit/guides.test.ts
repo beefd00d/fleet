@@ -113,13 +113,16 @@ describe('commands that Fleet also shows', () => {
   const textOf = (name: string) => findGuide(name)?.text ?? '';
 
   it('are the same in the guides', () => {
-    const joining = { name: 'atlas', hasTailscaleSsh: true };
+    const joining = { name: 'atlas', isProxmoxNode: false };
+    const node = { ...joining, isProxmoxNode: true };
     const root = { host: '<ip>', port: defaultSshPort, username: 'root' };
     expect(textOf('adding-a-new-vps')).toContain(copyKeyCommand(root, 'ed25519'));
     expect(textOf('adding-a-new-vps')).toContain(readFingerprintCommand);
     expect(textOf('machine-without-ssh')).toContain(readFingerprintCommand);
     expect(textOf('machine-without-ssh')).toContain(joinCommand(joining, '<key>'));
-    for (const command of joinCommandsToType(joining)) expect(textOf('machine-without-ssh')).toContain(command);
+    expect(textOf('machine-without-ssh')).toContain(joinCommand(node, '<key>'));
+    for (const command of [...joinCommandsToType(joining), ...joinCommandsToType(node)])
+      expect(textOf('machine-without-ssh')).toContain(command);
     expect(textOf('machine-without-ssh')).toContain(turnOnTailscaleSshCommand);
     expect(textOf('first-run-setup').replaceAll(/^ {3}/gm, '')).toContain(tailscaleSshRule);
     expect(textOf('closing-public-ssh')).toContain(turnOffCommand('ubuntu'));

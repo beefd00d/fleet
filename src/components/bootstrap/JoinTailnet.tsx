@@ -35,7 +35,9 @@ export function JoinTailnet({ machine, canUseTailscale, addresses, onDone, onBac
   useHeldPage(joinKey !== null);
   const picked = addresses.find(({ id }) => id === pickedId) ?? (addresses.length === 1 ? addresses[0] : undefined);
   const isHome = machine.hosting === 'home';
-  const joining = { name: machine.name ?? '', hasTailscaleSsh: canUseTailscale };
+  // Tailscale SSH fits every other machine.
+  const isProxmoxNode = !canUseTailscale;
+  const joining = { name: machine.name ?? '', isProxmoxNode };
   const where = isHome ? 'On the machine itself' : "In the provider's console";
   const consoleUrl = machine.details.consoleUrl;
   const data = { machineId: machine.id };
@@ -73,6 +75,12 @@ export function JoinTailnet({ machine, canUseTailscale, addresses, onDone, onBac
       </div>
       <section aria-label="Join your tailnet" className="mb-6">
         <h3 className="mt-0 mb-2 text-base font-semibold">1. Join your tailnet</h3>
+        {isProxmoxNode && (
+          <p className="mb-4">
+            On a node without a subscription this prints errors with enterprise.proxmox.com and 401. They are normal, and
+            it goes on.
+          </p>
+        )}
         {joinKey && (
           <>
             <Command where={where} text={joinCommand(joining, joinKey.authKey)} />
