@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.14.0 |
+| Version | 0.15.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:39 CST |
+| Last modified | 2026-12-30 05:22 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -341,7 +341,8 @@ sudo fleet-restore-ssh
 ```
 
 It needs no network. SSH answers on the public address again, on 22 and 5822, with your key. The firewall is as it was
-before the first lockdown, so UFW rules added since then are gone. Repair Tailscale, then run `--lockdown` again.
+before the first lockdown, so UFW rules added since then are gone. Repair Tailscale, run `install.sh` again for that machine, because newer rules of Fleet
+are gone too, and then run `--lockdown` again.
 
 Without a console password, start the machine in the provider's rescue system and set one for your user. **Set it
 before you need it:** `sudo passwd <user>`. The installer shows one only once.

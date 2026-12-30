@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.22.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:06 CST |
+| Last modified | 2026-12-30 05:22 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -540,7 +540,9 @@ and shared with lockdown.
   right after a lockdown was confirmed brought the undo back, and public SSH opened again 5 minutes later.
 - On a machine marked as locked down, UFW is saved as on even if it was off, so that an undo never opens it.
 - It does not restore Tailscale. It brings back the way in that existed before.
-- Undoing the first run of the firewall role turns UFW off and empties Fleet's Docker rules.
+- Undoing the first run of the firewall role turns UFW off and removes Fleet's Docker rules, those for the tailnet too.
+- **Undoing the run that brought `fleet-tailnet`** to an older machine brings the older files back. The loaded rules for the tailnet stay
+  until the next restart, because without them containers could use the Tailscale SSH rights of the machine. Run the role again.
 
 **Saved state**, in `/var/lib/fleet/rollback/` (root only):
 
@@ -822,7 +824,8 @@ How to read some of them:
 - `ufw_loaded` is what the kernel does now, with all of UFW's chains; `ufw_settings` and `ufw_rules` are what UFW would
   load. Compare both.
 - `other_files_sha256` covers the UFW files that hold rules without a comment, such as `before.rules`.
-- `docker_rules.used_by_docker` is `false` until Docker has started once.
+- `docker_rules.used_by_docker` is `false` until Docker has started once. `tailnet_rules_come_first` is `false` when a container
+  could use the Tailscale SSH rights of the machine.
 - `key_expires_at: null` is a Tailscale key that never expires.
 - tailscaled listens on two random ports of the tailnet addresses, which change when it restarts.
 - `unit` for a listening program is `container <name>` or `login session` where the real unit has a number that
