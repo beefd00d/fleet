@@ -247,6 +247,8 @@ before each test and compare them after it.
 | Fill `/` to 0 bytes with `tailscaled` stopped: after the undo is armed, while it runs, and before a restart | SSH answers on the public address by the deadline, and `last_run` says `restored` |
 | `fleet-restore-ssh` with 0 bytes free | Public SSH is back |
 | Change one byte below `/var/lib/fleet/rollback/saved/files`, then wait | SSH answers, nothing is deleted, `last_run` says `damaged` |
+| The same with `ufw insert 1 deny proto tcp to any port 22,5822` | SSH answers for good, and Fleet's rules come first |
+| The same with a `DROP` for these ports in `before.rules`, or `iptables -I INPUT ... -j REJECT` | SSH answers through the rules in memory, still armed, the rule is named. Done by itself once the rule is gone |
 | `systemctl daemon-reload` every 10 seconds during the wait | Undone by the same deadline |
 | Set the clock 2 hours ahead, and back | Undone at once, and by the same deadline |
 | `ListenStream=443` in `/etc/systemd/system/ssh.socket.d/`, and `Port 443` in `sshd_config.d`, before `--lockdown` | Turned off and named, on every system |

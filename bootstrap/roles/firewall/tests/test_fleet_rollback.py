@@ -207,7 +207,7 @@ class Undo(unittest.TestCase):
                     f"arm\nclose_ssh\n{damage}\nshow_ssh closed\nfire\necho code $?\nshow_ssh opened\nshow_armed\nshow_last_run\n"
                     "cat /etc/ssh/sshd_config.d/*.conf /etc/ufw/user.rules",
                     "closed: none", "nothing is put back", "code 4", "opened: 5822", '"armed":false',
-                    '"result":"incomplete" "saved_state":"damaged"', "Port 5822", "new", "tailnet only", "22/tcp", "5822/tcp",
+                    '"result":"incomplete" "saved_state":"damaged"', "Port 5822", "new", "tailnet only", "--dport 22 ", "--dport 5822 ",
                 )
 
     def test_damaged_state_on_a_full_disk_is_open_now_and_for_good_later(self):
@@ -391,6 +391,53 @@ class Undo(unittest.TestCase):
             "become_proxmox > /dev/null 2>&1\n$undo arm 5\nclose_proxmox\ntouch /run/fake/unstoppable-pve-firewall.service\nfire\necho code $?\n"
             "show_ssh meanwhile\n$undo status\nrm /run/fake/unstoppable-pve-firewall.service\nfire\nshow_ssh undone\nshow_armed\ncat /run/fake/iptables/*",
             "code 1", "meanwhile: 22 5822", '"ssh":"open until the next restart"', "undone: 22 5822", '"armed":false', missing=["-j ACCEPT"],
+        )
+
+    # --- A rule of somebody else that refuses SSH
+
+    DAMAGED = "echo x >> /var/lib/fleet/rollback/saved/files/etc/ssh/sshd_config\n"
+    REFUSAL = "-p tcp -m multiport --dports 22,5822"
+
+    def test_refusal_in_ufw_does_not_beat_the_way_in(self):
+        for restore, code in (("fire", 4), ("fleet-restore-ssh", 0)):
+            with self.subTest(restore=restore):
+                self.expect(
+                    f"arm\nclose_ssh\n{self.DAMAGED}echo x >> $kept/files/etc/ssh/sshd_config\n"
+                    f"for family in '' 6; do echo '-A ufw'$family'-user-input {self.REFUSAL} -j DROP' > /etc/ufw/user$family.rules; done\nufw-init start\n"
+                    f"{restore}\necho code $?\nshow_ssh after\nshow_armed\n$undo status\ncat /run/fake/iptables/*\nrestart 5\nufw-init start\nshow_ssh restarted",
+                    f"code {code}", "after: 5822", '"armed":false', '"ssh":"open"', "restarted: 5822", missing=["fleet-undo"],
+                )
+
+    def test_refusal_that_cannot_be_passed_keeps_the_opening_and_is_named(self):
+        for place, name, away in (
+            (f"sed -i '1i -A ufw-before-input {self.REFUSAL} -j DROP' /etc/ufw/before.rules; ufw-init start", "iptables -A ufw-before-input", "sed -i /multiport/d /etc/ufw/before.rules; ufw-init start"),
+            (f"sed -i '1i -A ufw6-before-input {self.REFUSAL} -j DROP' /etc/ufw/before6.rules", "ip6tables -A ufw6-before-input", "sed -i /multiport/d /etc/ufw/before6.rules"),
+            (f"iptables -I INPUT {self.REFUSAL} -j REJECT", "iptables -A INPUT", f"iptables -D INPUT {self.REFUSAL} -j REJECT"),
+        ):
+            with self.subTest(place=place):
+                self.expect(
+                    f"arm\nclose_ssh\n{self.DAMAGED}{place}\nfire\necho code $?\nshow_ssh meanwhile\nshow_armed\n$undo status\n{away}\nfire\nshow_ssh after\nshow_armed",
+                    f"remove it: {name} {self.REFUSAL}", "code 1", "meanwhile: 5822", '"armed":true', '"ssh":"open until the next restart"',
+                    "after: 5822", '"armed":false',
+                )
+
+    def test_usable_state_from_before_the_lockdown_opens_ssh_past_a_later_refusal(self):
+        self.expect(
+            f"arm\nclose_ssh\n$undo confirm lockdown\niptables -I INPUT {self.REFUSAL} -j REJECT\ntouch /run/fake/keep-direct-rules\nfleet-restore-ssh\necho code $?\n"
+            f"show_ssh meanwhile\nshow_armed\niptables -D INPUT {self.REFUSAL} -j REJECT\nfire\nshow_ssh after\nshow_armed",
+            "remove it: iptables -A INPUT", "code 1", "meanwhile: 22 5822", '"armed":true', "after: 22 5822", '"armed":false',
+        )
+
+    def test_rules_that_are_not_about_everybody_are_no_refusal(self):
+        rules = "\n".join([
+            "-A ufw-before-input -s 192.0.2.7/32 -p tcp --dport 22 -j DROP", "-A ufw-before-input -m conntrack --ctstate INVALID -j DROP",
+            "-A ufw-before-input -j ufw-not-local", "-A ufw-not-local -m addrtype --dst-type LOCAL -j RETURN", "-A ufw-not-local -j DROP",
+            "-A ufw-before-input -p udp -m udp --dport 22 -j DROP", "-A ufw-before-input -p tcp -m multiport --dports 100:200,5823 -j DROP",
+            "-A ufw-before-input ! -i lo -p tcp -m tcp ! --dport 1:6000 -j DROP", '-A ufw-before-input -p icmp -m comment --comment "x -j DROP" -j ACCEPT',
+        ])
+        self.expect(
+            f"arm\nclose_ssh\n{self.DAMAGED}cat - /etc/ufw/before.rules > /run/new <<'X'\n{rules}\nX\ncp /run/new /etc/ufw/before.rules\nufw-init start\nfire\necho code $?\nshow_ssh after\nshow_armed",
+            "code 4", '"armed":false',
         )
 
     def test_ssh_is_open_while_the_stuck_run_cannot_be_ended(self):

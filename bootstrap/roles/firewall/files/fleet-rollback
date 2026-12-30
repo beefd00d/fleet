@@ -74,6 +74,7 @@ readonly OWN_IPTABLES_LOCK=/run/fleet-rollback.xtables
 readonly DEFAULT_SSH_PORTS=22,5822
 
 readonly PROXMOX_FOLDER=/etc/pve
+readonly PROXMOX_LOOK_SECONDS=15
 # Proxmox's firewall turns these on, and leaves them on when it is turned off. Bridged guests then pass iptables.
 readonly PROXMOX_SWITCHES=(net.bridge.bridge-nf-call-iptables net.bridge.bridge-nf-call-ip6tables)
 
@@ -98,6 +99,8 @@ readonly PATHS=("${SSH_PATHS[@]}" "${firewall_paths[@]}")
 readonly UNITS=(ssh.socket ssh.service "$firewall_unit")
 
 failures=0
+# The rule that would close SSH again.
+in_the_way=""
 # What set_aside has moved, or would have if it had been there.
 replaced=()
 
@@ -770,18 +773,147 @@ open_ssh() {
   ! is_proxmox || attempt systemctl stop "$firewall_unit"
 }
 
+# judge_input <port>: reads rules as "iptables -S" or a file of UFW shows them, and prints the one that keeps a new
+# connection from the internet out, or nothing when one lets it in. A condition that this does not know counts against a
+# rule that lets in, and for one that keeps out. Rules for single sources and limits are left out: they are not about everybody.
+judge_input() {
+  awk -v port="$1" -v opening="$OPENING" '
+    function has_port(list, parts, ends, count, number) {
+      count = split(list, parts, ",")
+      for (number = 1; number <= count; number++) {
+        if (split(parts[number], ends, ":") == 1) ends[2] = ends[1]
+        if (port + 0 >= ends[1] + 0 && port + 0 <= (ends[2] == "" ? 65535 : ends[2] + 0)) return 1
+      }
+      return 0
+    }
+    # 0: not for this connection, 1: always, 2: perhaps. Sets target.
+    function match_rule(rule, words, count, number, word, value, negated, result) {
+      gsub(/--(comment|log-prefix) ("[^"]*"|[^ ]+)/, "", rule)
+      count = split(rule, words, " ")
+      result = 1
+      target = ""
+      negated = 0
+      for (number = 3; number <= count; number++) {
+        word = words[number]
+        value = words[number + 1]
+        if (word == "!") { negated = 1; continue }
+        if (word == "-j" || word == "-g" || word == "--jump" || word == "--goto") { target = value; break }
+        if (word == "-m") {
+          if (value ~ /^(limit|hashlimit|connlimit|recent|set|rt)$/) return 0
+          if (value !~ /^(tcp|multiport|conntrack|state|comment|addrtype)$/) result = 2
+          number++
+        } else if (word == "-i") {
+          if (!negated) { if (value ~ /^(lo|tailscale|docker|br-|veth)/) return 0; result = 2 }
+          number++
+        } else if (word == "-p") {
+          if ((value ~ /^(tcp|6|all)$/) == negated) return 0
+          number++
+        } else if (word == "-s") {
+          if (!negated && value !~ /\/0$/) return 0
+          if (negated) result = 2
+          number++
+        } else if (word ~ /^--(dport|dports|destination-port|destination-ports)$/) {
+          if (has_port(value) == negated) return 0
+          number++
+        } else if (word == "--ctstate" || word == "--state") {
+          if ((("," value ",") ~ /,NEW,/) == negated) return 0
+          number++
+        } else if (word == "--dst-type") {
+          if ((value == "LOCAL") == negated) return 0
+          number++
+        } else if (word ~ /^-/) {
+          result = 2
+          if (value !~ /^(-|!)/) number++
+        }
+        negated = 0
+      }
+      return result
+    }
+    function walk(chain, depth, number, matches, verdict, goal) {
+      if (depth > 20) return ""
+      for (number = 1; number <= size[chain]; number++) {
+        matches = match_rule(rules[chain, number])
+        goal = target
+        if (!matches) continue
+        if (goal == "ACCEPT") { if (matches == 1) return "accept" }
+        else if (goal == "DROP" || goal == "REJECT") { culprit = rules[chain, number]; return "refuse" }
+        else if (goal == "RETURN") { if (matches == 1) return "" }
+        else if (goal in size) {
+          verdict = walk(goal, depth + 1)
+          if (verdict == "refuse" || (verdict == "accept" && matches == 1)) return verdict
+        }
+      }
+      return ""
+    }
+    /^\*/ { is_other_table = ($1 != "*filter") }
+    is_other_table { next }
+    $1 == "-P" { policy = $3 }
+    $1 == "-A" && index($0, "--comment " opening " ") == 0 { rules[$2, ++size[$2]] = $0 }
+    END {
+      start = ("PREROUTING" in size) ? "PREROUTING" : "INPUT"
+      verdict = walk(start, 0)
+      if (verdict == "refuse") print culprit
+      else if (verdict == "" && policy != "ACCEPT") print "-P " start " " policy
+    }
+  '
+}
+
+# What UFW loads at the next start.
+list_saved_rules() {
+  local chains=ufw suffix="" chain
+  if [ "$1" = ip6tables ]; then chains=ufw6 suffix=6; fi
+  echo "-P INPUT DROP"
+  for chain in before-logging before after after-logging reject track; do echo "-A INPUT -j $chains-$chain-input"; done
+  cat "/etc/ufw/before$suffix.rules" "/etc/ufw/user$suffix.rules" "/etc/ufw/after$suffix.rules"
+}
+
+listening_ssh_ports() {
+  local port
+  ss -Hltn | awk '{sub(/.*:/, "", $4); print $4}' | sort -u | grep -xE "$(ssh_ports | tr , '|')"
+}
+
+# Whether SSH stays open without the rules that this tool has put into memory, now and after a restart. Sets in_the_way.
+is_ssh_kept_open() {
+  local port program loaded marked saved
+  in_the_way=""
+  [ -n "$(listening_ssh_ports)" ] || return 1
+  for program in $(firewall_programs); do
+    loaded=$("$program" -S) && marked=$("$program" -t mangle -S) || return 1
+    saved=""
+    if ! is_proxmox && grep -qix 'ENABLED=yes' /etc/ufw/ufw.conf &&
+      { [ "$program" = iptables ] || grep -qix 'IPV6="\?yes"\?' /etc/default/ufw; }; then
+      saved=$(list_saved_rules "$program") || return 1
+    fi
+    for port in $(listening_ssh_ports); do
+      in_the_way=$(judge_input "$port" <<< "$marked")
+      [ -n "$in_the_way" ] || in_the_way=$(judge_input "$port" <<< "$loaded")
+      [ -n "$in_the_way" ] || [ -z "$saved" ] || in_the_way=$(judge_input "$port" <<< "$saved")
+      if [ -n "$in_the_way" ]; then in_the_way="$program $in_the_way"; return 1; fi
+    done
+  done
+}
+
 keep_ssh_open() {
   local port
   is_ssh_valid || write_minimal_ssh || return 1
   systemctl is-enabled --quiet ssh.socket 2>/dev/null || systemctl enable --quiet ssh.service || return 1
   if is_proxmox; then
-    has_proxmox_settings && pvesh set /cluster/firewall/options --enable 0 && systemctl start "$firewall_unit"
-    return
+    has_proxmox_settings && pvesh set /cluster/firewall/options --enable 0 && systemctl start "$firewall_unit" || return 1
+    # Its service takes the rules out of memory at its next look, every 10 seconds.
+    for _ in $(seq "$PROXMOX_LOOK_SECONDS"); do ! is_ssh_kept_open || return 0; sleep 1; done
+    return 1
   fi
   [ "$(free_kilobytes /etc)" -ge "$UFW_KILOBYTES" ] || return 1
   for port in $(ssh_ports | tr , ' '); do ufw allow "$port/tcp" comment fleet || return 1; done
   # A guard that a reload has left behind would close SSH again. This takes it down.
-  if iptables -t mangle -S fleet-reload >/dev/null 2>&1; then load_ufw; fi
+  if iptables -t mangle -S fleet-reload >/dev/null 2>&1; then load_ufw || return 1; fi
+  ! is_ssh_kept_open || return 0
+  # A rule of the owner that refuses these ports can come first. UFW keeps a rule where it is, so it is made anew.
+  for port in $(ssh_ports | tr , ' '); do
+    ufw delete allow "$port/tcp" >/dev/null
+    ufw prepend allow "$port/tcp" comment fleet || return 1
+  done
+  is_ssh_kept_open
 }
 
 # --- Undo
@@ -1010,6 +1142,11 @@ keep_trying() {
   turn_on_timer
 }
 
+explain_what_is_in_the_way() {
+  if [ -z "$in_the_way" ]; then echo "Is the disk full?"; return; fi
+  echo "This rule would close it again, so remove it: $in_the_way"
+}
+
 # open_instead <state that cannot be used>: nothing is deleted, because nobody knows what was there before.
 open_instead() {
   local from=$1 stays_open=false ssh
@@ -1021,7 +1158,7 @@ open_instead() {
   if [ "$failures" -gt 0 ] || [ "$stays_open" = false ] || [ "$ssh" = "not open" ]; then
     write_last_run "$from" incomplete damaged "$ssh"
     note_failed_try
-    fail "SSH is $ssh. This is tried again by itself until SSH stays open. Is the disk full?"
+    fail "SSH is $ssh. This is tried again by itself until SSH stays open. $(explain_what_is_in_the_way)"
   fi
   write_last_run "$from" incomplete damaged "open"
   # With the mark, the next run of the roles would close SSH again, although nobody has proven another way in.
@@ -1076,6 +1213,14 @@ run() {
     write_last_run "$from" incomplete usable "$ssh"
     note_failed_try
     fail "$failures steps failed. SSH is $ssh, and the rest is tried again by itself. Is the disk full?"
+  fi
+  # Whoever goes back to the state from before lockdown wants SSH open, also when a rule has come since then that closes it.
+  if [ "$from" = "$KEPT" ] && ! is_locked_down_in "$from" && ! is_ssh_kept_open && ! { keep_ssh_open && sync_disk; }; then
+    open_ssh
+    ssh=$(describe_ssh "open until the next restart")
+    write_last_run "$from" incomplete usable "$ssh"
+    note_failed_try
+    fail "SSH is $ssh. This is tried again by itself until SSH stays open. $(explain_what_is_in_the_way)"
   fi
   close_opening
   rm -f "$BLOCKED"
