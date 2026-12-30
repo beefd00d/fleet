@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.6.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 16:00 CST |
+| Last modified | 2026-12-29 19:34 CST |
 
 There is no app yet. This file records what was proven on real machines, and what the design must do because of it.
 
@@ -87,6 +87,9 @@ second, private IPv4 address on the public interface, and other customers may sh
   says it worked. This includes a rule for a single source address.
 - **It stops when the Tailscale key expires within 90 days.** After lockdown an expired key cuts off both ways in. A
   machine with a tag has no expiry. For others, turn it off in the Tailscale admin console.
+- **The machine also tests itself, over IPv4 and IPv6,** before it waits for the login. The workstation often has no IPv6,
+  and a rule written into `before6.rules` by hand is not in UFW's own list. Not seen by this test: a rule for one
+  interface or one source address in those files.
 - Anyone with root can remove the mark that keeps it closed. That is not a new risk, because root can also change UFW.
 
 ## Published container ports
@@ -111,6 +114,7 @@ and `after6.rules` ([template](../bootstrap/roles/firewall/templates/docker-rule
   because every container port would be open.
 - **Docker networks with a custom interface name** are still closed to the internet, but their containers cannot use
   another container's published port through the host's address.
+- **`ufw disable` also opens a locked down machine.** 5822 answers from the internet at once. Nothing warns.
 - `ufw disable` leaves the IPv4 Docker rules in place until the next restart. Container ports on IPv6 and Swarm's 2377
   are public at once, and after the restart every published port is.
 - **A reload must not open the machine.** `ufw reload` removes every rule and loads them again, and for 0.6 to 1.1
@@ -118,8 +122,10 @@ and `after6.rules` ([template](../bootstrap/roles/firewall/templates/docker-rule
   A single probe after the reload does not see this: probe every 25 ms while it runs. The role installs
   `/etc/ufw/before.init` and `after.init`. The first puts a guard in the `mangle` table before UFW stops, which drops
   new connections that do not come from the inside interfaces, or to SSH while the machine is not locked down. The
-  second takes it down when the rules are loaded. After `ufw disable` it is taken down 10 seconds later, so that
-  turning UFW off still opens the machine as its owner asked. If loading fails, the guard stays: closed, not open.
+  second takes it down when the rules are loaded, or at once when the command was `ufw disable` or `ufw reset`. It reads
+  the command from the process that started it, because a reload looks the same as those two from inside the hook.
+  After a reload that was cut off the guard stays: closed, not open. An earlier version waited 10 seconds and then
+  opened the machine if UFW was off, which is also how a reload that was cut off looks.
   Ports 80 and 443 on an `app` machine do not accept new connections for that second.
 - **The loaded rules are compared in full and in order** with the template. A rule put in front of Fleet's by hand,
   such as `-I DOCKER-USER 1 -j RETURN`, opened every container port while the role reported no change.

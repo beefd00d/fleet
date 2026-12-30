@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.8.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 16:00 CST |
+| Last modified | 2026-12-29 19:34 CST |
 
 ## Checking bootstrap/ without a server
 
@@ -100,6 +100,10 @@ Save checksums of `/etc/ufw` and `/etc/ssh`, with names, owners and modes, befor
 | Every reason to refuse in `check.yml` | `changed=0`, same checksums, nothing armed |
 | `fleet-restore-ssh` from a systemd unit, with every interface down | Public SSH is back after a restart, no fact, and a normal run keeps it open |
 | `fleet_sshd_mode: off`, then a restart | `ssh.service` inactive and masked, `ssh.socket` inactive and disabled, also after a second restart. Tailscale SSH works. The undo brings SSH back |
+| Cut the power (`echo b > /proc/sysrq-trigger`) as soon as `install.sh` prints "Confirmed" | Still locked down after the start, no undo armed |
+| A rule for 5822 in `/etc/ufw/before6.rules` before `--lockdown` | Fails and is undone at once |
+| Kill `ufw-init start` in the middle of `ufw reload` | The guard stays, nothing new opens. `ufw --force enable` or a restart takes it down |
+| `ENABLED=no` in `ufw.conf` with the rules loaded, then the firewall role | Changed, and `ENABLED=yes` again |
 | `fleet_lockdown_reboot: false` | Confirmed without a restart |
 | A container on `-p 8080:80` | Closed from outside on IPv4 and IPv6, open on the tailnet |
 

@@ -3,6 +3,7 @@
 # for a stranger on the internet. A connection to one of the machine's own addresses would prove nothing,
 # because it travels over the loopback interface, which UFW always allows.
 # Usage: probe-ssh-locally <open|closed> <port>...
+# "closed" must hold for IPv4 and IPv6. "open" is about not being locked out, so IPv4 is enough.
 set -uo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 
@@ -11,6 +12,12 @@ readonly HOST_SIDE=fleet-probe0
 readonly PEER_SIDE=fleet-probe1
 readonly HOST_ADDRESS=192.0.2.1
 readonly PEER_ADDRESS=192.0.2.2
+readonly HOST_ADDRESS_IPV6=2001:db8:0:5822::1
+readonly PEER_ADDRESS_IPV6=2001:db8:0:5822::2
+readonly CONNECT_SECONDS=8
+readonly TIMED_OUT=124
+readonly ATTEMPTS=5
+readonly PAUSE_SECONDS=3
 
 expected=$1
 shift
@@ -32,19 +39,64 @@ if ! { ip netns add "$NAMESPACE" &&
   exit 1
 fi
 
-answers() {
+addresses=("$HOST_ADDRESS")
+# The file is missing only when the kernel has no IPv6 at all. A setting can turn it off and one interface still have it.
+if [ "$expected" = closed ] && [ -e /proc/net/if_inet6 ]; then
+  # nodad: usable at once, without a check for the same address on the network.
+  if ! { sysctl -qw "net.ipv6.conf.$HOST_SIDE.disable_ipv6=0" &&
+    ip netns exec "$NAMESPACE" sysctl -qw "net.ipv6.conf.$PEER_SIDE.disable_ipv6=0" &&
+    ip address add "$HOST_ADDRESS_IPV6/64" dev "$HOST_SIDE" nodad &&
+    ip -n "$NAMESPACE" address add "$PEER_ADDRESS_IPV6/64" dev "$PEER_SIDE" nodad; }; then
+    echo "Could not build the test network for IPv6" >&2
+    exit 1
+  fi
+  addresses+=("$HOST_ADDRESS_IPV6")
+fi
+
+# connect <address> <port> [command]: from the namespace, with the connection as file descriptor 3
+connect() {
   # shellcheck disable=SC2016 # expanded by the inner shell
-  ip netns exec "$NAMESPACE" timeout 8 bash -c \
-    'exec 3<>"/dev/tcp/$0/$1" && read -r -t 6 line <&3 && [[ $line == SSH-2.0-* ]]' "$HOST_ADDRESS" "$1" 2>/dev/null
+  ip netns exec "$NAMESPACE" timeout "$CONNECT_SECONDS" bash -c 'exec 3<>"/dev/tcp/$0/$1" && eval "$2"' "$1" "$2" "${3:-true}" 2>/dev/null
+}
+
+# A busy SSH server accepts a connection and drops it without a word (MaxStartups), such as while bots try passwords. So
+# "open" needs an answer from the server, in one of several attempts, and any connection at all means not "closed".
+answers() {
+  local attempt
+  for ((attempt = 1; attempt <= ATTEMPTS; attempt++)); do
+    # shellcheck disable=SC2016
+    connect "$1" "$2" 'read -r -t 6 line <&3 && [[ $line == SSH-2.0-* ]]' && return
+    [ "$attempt" -eq "$ATTEMPTS" ] || sleep "$PAUSE_SECONDS"
+  done
+  return 1
+}
+
+# Closed means silence. A refused connection has passed the firewall, even when nothing listens on this address. The
+# other side's hardware address shows that the packets got there, because a broken test network is silent too.
+is_closed() {
+  local code=0
+  connect "$1" "$2" || code=$?
+  [ "$code" -eq "$TIMED_OUT" ] || return 1
+  ip -n "$NAMESPACE" neighbour show to "$1" | grep -q lladdr && return
+  echo "The test network does not reach this machine at $1, so nothing was proven" >&2
+  exit 1
 }
 
 tested=0
 for port in "$@"; do
   [ -n "$(ss -Hltn "sport = :$port")" ] || continue
   tested=$((tested + 1))
-  if answers "$port"; then result=open; else result=closed; fi
-  echo "SSH on port $port is $result to a new connection"
-  [ "$result" = "$expected" ] || exit 1
+  for address in "${addresses[@]}"; do
+    if [ "$expected" = open ]; then
+      if answers "$address" "$port"; then result=open; else result=closed; fi
+    elif is_closed "$address" "$port"; then
+      result=closed
+    else
+      result=open
+    fi
+    echo "SSH on port $port of $address is $result to a new connection"
+    [ "$result" = "$expected" ] || exit 1
+  done
 done
 
 if [ "$expected" = open ] && [ "$tested" -eq 0 ]; then
