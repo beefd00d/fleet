@@ -56,6 +56,7 @@ Everything is in `/var/lib/fleet/app/data` on the machine (`/data` in the contai
 | `scheduled` | Every night at 02:30, in the timezone of the settings |
 | `manual` | With **Back up now** in Settings > Backups, or `sudo fleet backup` |
 | `before-update`, `before-go-back`, `before-restore` | By the updater, after Fleet has stopped |
+| `before-undo` | By the updater, before it undoes a change that was cut off. Has what was saved since then |
 | `before-migration` | By `web`, before it changes the tables of an older database |
 
 - Every copy is made with SQLite's own backup and checked. Never copy `fleet.sqlite` alone while Fleet runs: the newest
@@ -91,8 +92,9 @@ undone. A backup from an older version is migrated at the start. One from a newe
 | "This release needs changes to the machine's setup first" | It has a setting this machine does not know. Run `install.sh` from a new clone |
 | "is for another version, repository or version of the updater" | The updater is too old for it, or the wrong repository. The same |
 | "does not keep running", "was not healthy" | The new version fails. The page has the last error from its log. Fleet runs the old version |
-| "Putting back ... failed too" | Neither version starts. `sudo fleet status`, then the log of `web`. `systemctl restart fleet-updater` tries the undo again |
-| The machine lost power during an update | Nothing to do. The updater undoes it at the next start |
+| "Putting back ... failed too" | Fleet was not healthy in time with the old version either. `sudo fleet status`, then the log of `web`. `sudo systemctl restart fleet-updater` tries again. Data that was put back once is not put back a second time |
+| The machine lost power during an update | Nothing to do. The updater undoes it at the next start. During the download nothing had changed yet, so the page says that it was cut off, and you can try again |
+| "A job is running" from `install.sh` or `fleet restore` | Wait for the job. Stopping Fleet would cut it off |
 | `Settings are missing or wrong` in the log | Names the setting, never its value. See `.env.example` |
 | `migrations were skipped` | The new version has a migration dated before one that is applied. A mistake in the release |
 | `rows that refer to missing rows` | The database is damaged. Restore a backup |

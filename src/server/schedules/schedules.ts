@@ -97,7 +97,7 @@ export function failInterruptedRuns(database: Database) {
 export function removeOldRuns(database: Database, now = Date.now()) {
   database
     .delete(scheduleRun)
-    .where(lt(scheduleRun.dueAt, new Date(now - runRetentionMilliseconds)))
+    .where(lt(scheduleRun.startedAt, new Date(now - runRetentionMilliseconds)))
     .run();
 }
 

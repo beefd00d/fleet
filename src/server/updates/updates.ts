@@ -39,8 +39,12 @@ export const isUpdateRunning = sql<number>`exists (select 1 from ${setting}
 const readRequest = (database: Pick<Database, 'select' | 'insert'>) =>
   readSavedSetting(database, requestKey, updateRequestSchema);
 
-/** No scheduled task may start then either. */
-export const isUpdating = (database: Database) => readRequest(database)?.isRunning ?? false;
+/** Also true for a change that was started on the machine itself, which leaves no request. No work may start then. */
+export function isUpdating(database: Database, hostDirectory: string | undefined): boolean {
+  const report = readUpdateReport(hostDirectory);
+  const isReportOpen = report?.result === null && Date.now() - Date.parse(report.startedAt) < longestUpdateMilliseconds;
+  return isReportOpen || (readRequest(database)?.isRunning ?? false);
+}
 
 export function getUpdateState(database: Database, hostDirectory: string | undefined): UpdateState {
   const installed = readInstalledVersion(hostDirectory);
@@ -67,7 +71,7 @@ export function getUpdateState(database: Database, hostDirectory: string | undef
   };
 }
 
-const isJobRunning = (database: Pick<Database, 'select'>) =>
+export const isJobRunning = (database: Pick<Database, 'select'>) =>
   Boolean(database.select({ id: job.id }).from(job).where(eq(job.status, 'running')).limit(1).get());
 
 /**
@@ -137,7 +141,8 @@ export function settleUpdate(database: Database, hostDirectory: string | undefin
   let problem: string | null = null;
   if (!answer?.result) {
     const limit = answer ? longestUpdateMilliseconds : updaterReactionMilliseconds;
-    if (now - requestedAt < limit) {
+    // The updater's own start, because going back brings a request from days ago with it.
+    if (now - (answer ? Date.parse(answer.startedAt) : requestedAt) < limit) {
       return;
     }
     problem = answer

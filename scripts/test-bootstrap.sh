@@ -8,7 +8,9 @@ set -euo pipefail
 system=$1
 roles=base,user,sshd,audit
 repository=$(cd "$(dirname "$0")/.." && pwd)
-image=fleet-test-bootstrap:${system//:/-}
+# The system can be given with a digest.
+name=${system%@*}
+image=fleet-test-bootstrap:${name//:/-}
 container=fleet-test-bootstrap-$$
 trap 'docker rm --force "$container" > /dev/null 2>&1 || true' EXIT
 
@@ -63,4 +65,4 @@ run_roles | tee /root/last-run
 grep -q 'changed=0 .*failed=0' /root/last-run
 fleet-audit --section ssh > /dev/null
 SCRIPT
-echo "$system: finished, and a repeated run changed nothing"
+echo "$name: finished, and a repeated run changed nothing"

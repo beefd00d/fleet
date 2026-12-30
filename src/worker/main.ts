@@ -49,9 +49,11 @@ async function work() {
 
     while (!isStopping()) {
       settleUpdate(database, settings.FLEET_HOST_DIRECTORY);
-      if (!isUpdating(database)) {
-        await runDueTasks(database, settings);
+      if (isUpdating(database, settings.FLEET_HOST_DIRECTORY)) {
+        await pause();
+        continue;
       }
+      await runDueTasks(database, settings);
       const job = claimJob(database, Object.keys(jobHandlers));
       if (job) {
         await runJob(database, job, jobHandlers, stopping.signal);

@@ -39,7 +39,8 @@ fleet-updater on the machine -> checks, replaces both containers -> status/updat
 worker (old or new) -> settleUpdate: is there a result? -> clears fleet_update, writes an event
 ```
 
-- While `fleet_update` says that an update is running, `claimJob` returns nothing and no scheduled task starts.
+- While `fleet_update` says that an update is running, `claimJob` returns nothing and no scheduled task starts. The same
+  while the updater's report has no result, for changes started on the machine itself.
 - The page asks `/update-progress` every second, also while Fleet is away. This is a route and not a server function,
   because it is asked by the old page and answered by the new version. **Keep its address and the names of its fields.**
 - The updater is outside the app: `bootstrap/roles/fleet_app/files/fleet`. The two share only files, whose format is in

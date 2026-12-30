@@ -5,6 +5,7 @@ What it does to containers is tested on a real machine: see docs/testing.md.
 
 import contextlib
 import datetime
+import http.server
 import importlib.machinery
 import importlib.util
 import io
@@ -13,6 +14,7 @@ import os
 import pathlib
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -102,7 +104,6 @@ class Actions(unittest.TestCase):
             ("0.10.0", self.state()),
             ("0.9.0", self.state(until=-1)),
             ("0.9.0", {**self.state(), "previous": None}),
-            ("0.11.0", {"current": None, "previous": None, "switching": None}),
         ):
             with self.assertRaises(fleet.FleetError):
                 fleet.choose_action(version, state)
@@ -196,6 +197,103 @@ class Watching(unittest.TestCase):
         ):
             with self.assertRaises(fleet.FleetError):
                 self.watch(counts, healthy)
+
+
+    def test_one_late_answer_at_the_end_is_not_a_failure(self):
+        self.assertGreater(self.watch([0], lambda now: not 118 <= now <= 124), 120)
+
+
+class Interrupted(unittest.TestCase):
+    """What happens after the updater was cut off. Containers and the database are only recorded."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.calls = []
+        self.fails = set()
+
+        def database(*arguments):
+            self.calls.append(arguments)
+            return "manual-2026-12-29T10-00-00.000Z.sqlite"
+
+        def watch(*_, **__):
+            self.calls.append(("watch",))
+            if "watch" in self.fails:
+                raise fleet.FleetError("not healthy")
+
+        patches = mock.patch.multiple(
+            fleet, STATE_FILE=f"{folder.name}/state", REPORT_FILE=f"{folder.name}/report", INSTALLED_FILE=f"{folder.name}/installed",
+            run_database_command=database, watch=watch, compose=lambda *_, **__: None, use_release=lambda _: None,
+            load_release=lambda _: None, start_containers=lambda: True, remove_leftover_commands=lambda: None,
+        )
+        patches.start()
+        self.addCleanup(patches.stop)
+        output = contextlib.redirect_stdout(io.StringIO())
+        output.__enter__()
+        self.addCleanup(output.__exit__, None, None, None)
+        self.state = {
+            "current": {"version": "1.0.0", "name": "1.0.0", "built": False, "installedAt": days_from_now(-9)},
+            "previous": None, "switching": {"from": "1.0.0", "to": "1.1.0", "backup": "before-update-x.sqlite"},
+        }
+
+    def report(self):
+        return fleet.read_json(fleet.REPORT_FILE)
+
+    def test_saves_the_present_database_before_it_goes_back(self):
+        fleet.finish_interrupted_switch(self.state)
+        self.assertEqual(self.calls, [("backup", "before-undo"), ("restore", "before-update-x.sqlite"), ("watch",)])
+        self.assertIsNone(fleet.read_state()["switching"])
+        self.assertEqual(self.report()["result"], "undone")
+
+    def test_never_goes_back_twice(self):
+        self.fails = {"watch"}
+        with self.assertRaises(fleet.FleetError):
+            fleet.finish_interrupted_switch(self.state)
+        self.assertEqual(self.report()["result"], "failed")
+        self.calls.clear()
+        self.fails.clear()
+        state = fleet.read_state()
+        fleet.finish_interrupted_switch(state)
+        self.assertEqual(self.calls, [("watch",)])
+        self.assertIsNone(fleet.read_state()["switching"])
+
+    def test_gives_every_report_a_result(self):
+        self.state["switching"] = None
+        for version, result in (("1.1.0", "refused"), ("1.0.0", "succeeded")):
+            fleet.Report("update", version, "0.9.0").phase("downloading")
+            fleet.finish_interrupted_switch(self.state)
+            self.assertEqual(self.report()["result"], result)
+        self.assertEqual(self.calls, [])
+
+    def test_a_request_before_the_first_installation(self):
+        with self.assertRaisesRegex(fleet.FleetError, "not installed"):
+            fleet.change_version({"current": None, "previous": None, "switching": None}, "1.0.0")
+
+
+class Hostile(unittest.TestCase):
+    def test_the_health_check_does_not_follow_the_app_elsewhere(self):
+        asked = []
+
+        class Server(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                asked.append(self.path)
+                self.send_response(302 if self.path == "/healthz" else 200)
+                self.send_header("Location", "/secret")
+                self.end_headers()
+
+            def log_message(self, *_):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Server)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with mock.patch.object(fleet, "HEALTH_ADDRESS", f"http://127.0.0.1:{server.server_port}/healthz"):
+            self.assertFalse(fleet.answers())
+        self.assertEqual(asked, ["/healthz"])
+
+    def test_text_from_the_app_cannot_control_the_terminal(self):
+        self.assertEqual(fleet.printable("a\x1b[2Jb\nc\u202e"), "a [2Jb\nc ")
 
 
 if __name__ == "__main__":

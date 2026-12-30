@@ -3,7 +3,7 @@ import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
-import { machine } from '../../src/server/database/schema';
+import { job, machine } from '../../src/server/database/schema';
 import { openDatabase } from '../../src/server/database/connection';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
@@ -31,6 +31,15 @@ it('backs up and restores for the updater on the machine', async () => {
   const restored = openDatabase(join(directory, 'fleet.sqlite'));
   expect(restored.select({ name: machine.name }).from(machine).all()).toEqual([{ name: 'atlas' }]);
   restored.$client.close();
+});
+
+it('says whether a job is running', async () => {
+  const directory = createTemporaryDirectory();
+  const database = await createDatabase(directory);
+  await runCommand(directory, 'check-idle');
+  database.insert(job).values({ type: 'example', status: 'running' }).run();
+  database.$client.close();
+  await expect(runCommand(directory, 'check-idle')).rejects.toMatchObject({ code: 1 });
 });
 
 it.each([[], ['backup'], ['restore', '../fleet.sqlite'], ['other', 'value']])(

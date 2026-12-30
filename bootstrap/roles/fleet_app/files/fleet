@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -54,8 +55,11 @@ DOWNLOAD_SECONDS = 30
 DOWNLOAD_ATTEMPTS = 3
 COMMAND_SECONDS = 900
 WATCH_SECONDS = 120
+# For one answer that is late at the very end, when Fleet was healthy before.
+GRACE_SECONDS = 15
 RESTARTS_THAT_MEAN_FAILURE = 3
 GO_BACK_DAYS = 7
+NOT_INSTALLED = "Fleet is not installed yet. Run install.sh"
 
 
 class FleetError(Exception):
@@ -70,8 +74,15 @@ def as_text(moment):
     return moment.isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
+def printable(text):
+    """Without what could control the terminal of the owner, because some of the text comes from the app."""
+    return "".join(character if character.isprintable() or character == "\n" else " " for character in text)
+
+
 def log(message):
-    print(message, flush=True)
+    # A terminal that was closed must not end a change halfway.
+    with contextlib.suppress(OSError):
+        print(printable(message), flush=True)
 
 
 # --- Files
@@ -190,8 +201,6 @@ def take_request(path=REQUEST_FILE):
 def choose_action(version, state):
     """update or go_back. Raises when this version may not be installed."""
     current, previous = state["current"], state["previous"]
-    if not current:
-        raise FleetError("Fleet is not installed yet. Run install.sh")
     if parse_version(version) > parse_version(current["version"]):
         return "update"
     if version == current["version"]:
@@ -390,12 +399,33 @@ def back_up(reason):
     return name
 
 
+def check_that_no_job_runs():
+    """Before Fleet is stopped from the command line. The button has asked already."""
+    # A job that was cut off is still marked as running until the worker starts again, and must not stop a repair.
+    if inspect_containers()["worker"]["running"]:
+        run_database_command("check-idle")
+
+
+def remove_leftover_commands():
+    """A power failure during a backup or restore leaves its container behind."""
+    filters = ("label=com.docker.compose.project=fleet", "label=com.docker.compose.oneoff=True")
+    for identifier in docker("ps", "--all", "--quiet", "--filter", filters[0], "--filter", filters[1]).stdout.split():
+        docker("rm", "--force", identifier)
+
+
 # --- Health
+
+
+class RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    """The app must not choose which address root asks."""
+
+    def redirect_request(self, *_):
+        return None
 
 
 def answers():
     try:
-        with urllib.request.urlopen(HEALTH_ADDRESS, timeout=5) as response:
+        with urllib.request.build_opener(RefuseRedirects).open(HEALTH_ADDRESS, timeout=5) as response:
             return response.status == 200
     except OSError:
         return False
@@ -441,7 +471,7 @@ def watch(seconds, until_healthy):
             restarts_when_healthy = {service: container["restarts"] for service, container in containers.items()}
         if is_healthy and (until_healthy or time.monotonic() >= deadline):
             return
-        if time.monotonic() >= deadline:
+        if time.monotonic() >= deadline + (GRACE_SECONDS if restarts_when_healthy else 0):
             raise FleetError(f"Fleet was not healthy after {seconds} seconds. {describe_failure('web')}")
         time.sleep(1)
 
@@ -452,10 +482,12 @@ def watch(seconds, until_healthy):
 def switch(state, release, report, reason, restored_backup=None, until_healthy=False):
     """Replaces the running version, or undoes everything. Returns the name of the backup from before."""
     check_compose(release)
+    # First, because the worker starts nothing new while a report has no result.
+    report.phase("backing_up")
+    check_that_no_job_runs()
     state["switching"] = {"from": state["current"]["name"], "to": release["version"], "backup": None}
     write_state(state)
     try:
-        report.phase("backing_up")
         compose("stop")
         backup = back_up(reason)
         # On disk before anything changes, because the undo after a power failure starts from it.
@@ -483,6 +515,9 @@ def undo(state, report, reason):
         use_release(load_release(switching["from"]))
         if switching["backup"]:
             run_database_command("restore", switching["backup"])
+            # Fleet may work from here on even if the watch fails. Trying again later must not go back once more.
+            switching["backup"] = None
+            write_state(state)
         start_containers()
         watch(WATCH_SECONDS, until_healthy=True)
     except Exception as error:
@@ -496,11 +531,31 @@ def undo(state, report, reason):
 def finish_interrupted_switch(state):
     """After a power failure or a stopped updater, nobody knows whether the new version works."""
     if state["switching"]:
+        remove_leftover_commands()
+        if state["switching"]["backup"]:
+            # The updater may have been gone for long, and Fleet in use since then.
+            compose("stop")
+            try:
+                back_up("before-undo")
+            except FleetError as error:
+                log(f"The present database could not be saved first: {error}")
         report = Report("update", state["switching"]["to"], state["current"]["version"])
         undo(state, report, "The change was cut off before it was checked.")
+        return
+    values = read_json(REPORT_FILE)
+    if values and values["result"] is None:
+        # Fleet starts no work until there is a result.
+        report = Report(values["action"], values["version"], values["from"])
+        report.values = values
+        if state["current"] and state["current"]["version"] == values["version"]:
+            report.finish("succeeded", f"Fleet {values['version']} is installed.")
+        else:
+            report.finish("refused", "It was cut off before anything was changed. Try again.")
 
 
 def change_version(state, version):
+    if not state["current"]:
+        raise FleetError(NOT_INSTALLED)
     current_version = state["current"]["version"]
     report = Report("update", version, current_version)
     try:
@@ -526,8 +581,8 @@ def change_version(state, version):
     }
     state["switching"] = None
     write_state(state)
-    remove_old_releases(state)
     report.finish("succeeded", f"Fleet {version} is installed.")
+    remove_old_releases(state)
 
 
 def install_first(state, release, built):
@@ -586,7 +641,12 @@ def install_built(path):
     else:
         report = Report("update", release["version"], current["version"])
         # Whoever builds on the machine is there to look, so it is watched only until it works.
-        switch(state, release, report, "before-update", until_healthy=True)
+        try:
+            switch(state, release, report, "before-update", until_healthy=True)
+        except Exception as error:
+            if report.values["result"] is None:
+                report.finish("refused", str(error))
+            raise
         name = save_release(release, built=True)
         state.update(current=describe_installed(release, name, built=True), previous=None, switching=None)
         write_state(state)
@@ -612,7 +672,7 @@ def restore(name):
     state = read_state()
     finish_interrupted_switch(state)
     if not state["current"]:
-        raise FleetError("Fleet is not installed yet. Run install.sh")
+        raise FleetError(NOT_INSTALLED)
     version = state["current"]["version"]
     report = Report("restore", version, version)
     try:
@@ -630,7 +690,7 @@ def show_status():
     state, problems = read_state(), []
     current, previous = state["current"], state["previous"]
     if not current:
-        raise FleetError("Fleet is not installed yet. Run install.sh")
+        raise FleetError(NOT_INSTALLED)
     log(f"Version:      {current['version']}{' (built on this machine)' if current['built'] else ''}")
     if previous:
         log(f"Go back to:   {previous['version']}, until {previous['until']}")
@@ -654,6 +714,12 @@ def show_status():
         sys.exit(1)
 
 
+def stop_in_order(*_):
+    """Lets a change undo itself when the updater is asked to end."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    raise KeyboardInterrupt
+
+
 def main():
     parser = argparse.ArgumentParser(prog="fleet", description="Fleet on this machine")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -667,6 +733,9 @@ def main():
     options = parser.parse_args()
     if os.geteuid() != 0:
         parser.error("run this with sudo")
+    # A lost SSH connection does not stop a change. The programs that this starts inherit it.
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    signal.signal(signal.SIGTERM, stop_in_order)
     try:
         if options.command == "status":
             show_status()
@@ -686,7 +755,7 @@ def main():
             else:
                 handle_request()
     except FleetError as error:
-        sys.exit(f"Error: {error}")
+        sys.exit(printable(f"Error: {error}"))
 
 
 if __name__ == "__main__":

@@ -74,3 +74,18 @@ it('fails runs that were cut off, and removes runs older than 90 days', async ()
   removeOldRuns(database);
   expect(database.select().from(scheduleRun).all()).toMatchObject([{ result: 'failed' }]);
 });
+
+it('backs up once after the machine was off for longer than runs are kept', async () => {
+  const database = await prepareSchedules();
+  const old = new Date(Date.now() - 120 * 24 * hours);
+  database.update(schedule).set({ createdAt: old }).run();
+  database
+    .insert(scheduleRun)
+    .values({ taskKey: 'fleet_backup', dueAt: old, startedAt: old, result: 'succeeded' })
+    .run();
+  const [due] = findDueTasks(database).filter(({ taskKey }) => taskKey === 'fleet_backup');
+  if (!due) throw new Error('Nothing is due');
+  await runScheduledTask(database, due, () => Promise.resolve());
+  removeOldRuns(database);
+  expect(dueKeys(database, new Date())).toEqual(['fleet_release_check']);
+});

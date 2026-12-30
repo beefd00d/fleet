@@ -608,6 +608,7 @@ copies the **whole last commit** to `/opt/fleet-bootstrap/app-source`. Normal ru
 still uses nothing from outside itself.
 
 - Uncommitted changes are not used.
+- The clone's `origin` must still be on GitHub, or `fleet_repository` be set, because Fleet looks there for later releases.
 - The same source gives the same images, so a second run changes nothing.
 - There is no Go back. A backup is still made first.
 - The next release with a higher number replaces the build. For the same number, run `--build` again.

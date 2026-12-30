@@ -128,7 +128,7 @@ describe('startUpdate', () => {
     database.insert(job).values({ type: 'example' }).run();
     expect(startUpdate(database, hostDirectory, { version: newer, actor })).toEqual({ ok: true });
     expect(readFileSync(requestFile, 'utf8')).toBe(newer);
-    expect(isUpdating(database)).toBe(true);
+    expect(isUpdating(database, hostDirectory)).toBe(true);
     expect(claimJob(database, ['example'])).toBeUndefined();
     expect(startUpdate(database, hostDirectory, { version: newer, actor })).toMatchObject({ ok: false });
   });
@@ -139,7 +139,7 @@ describe('startUpdate', () => {
     claimJob(database, ['example']);
     expect(startUpdate(database, hostDirectory, { version: newer, actor })).toMatchObject({ ok: false });
     expect(existsSync(requestFile)).toBe(false);
-    expect(isUpdating(database)).toBe(false);
+    expect(isUpdating(database, hostDirectory)).toBe(false);
   });
 
   it.each([older, '98.0.0', getCurrentVersion()])(
@@ -171,7 +171,7 @@ describe('startUpdate', () => {
     const { database, hostDirectory } = await prepareFleet();
     mkdirSync(join(hostDirectory, 'request/version'));
     expect(startUpdate(database, hostDirectory, { version: newer, actor })).toMatchObject({ ok: false });
-    expect(isUpdating(database)).toBe(false);
+    expect(isUpdating(database, hostDirectory)).toBe(false);
   });
 });
 
@@ -181,13 +181,13 @@ describe('settleUpdate', () => {
     report({ result: 'undone', startedAt: '2026-01-01T00:00:00.000Z' });
     startUpdate(database, hostDirectory, { version: newer, actor });
     settleUpdate(database, hostDirectory);
-    expect(isUpdating(database)).toBe(true);
+    expect(isUpdating(database, hostDirectory)).toBe(true);
     report({});
     settleUpdate(database, hostDirectory);
-    expect(isUpdating(database)).toBe(true);
+    expect(isUpdating(database, hostDirectory)).toBe(true);
     report({ result: 'undone', message: 'It did not start.' });
     settleUpdate(database, hostDirectory);
-    expect(isUpdating(database)).toBe(false);
+    expect(isUpdating(database, hostDirectory)).toBe(false);
     expect(listMessages(database)).toEqual([
       `Asked to update to Fleet ${newer}`,
       `Change to Fleet ${newer}: undone. It did not start.`,
@@ -198,11 +198,32 @@ describe('settleUpdate', () => {
     const { database, hostDirectory, requestFile } = await prepareFleet();
     startUpdate(database, hostDirectory, { version: newer, actor });
     settleUpdate(database, hostDirectory, Date.now() + 59_000);
-    expect(isUpdating(database)).toBe(true);
+    expect(isUpdating(database, hostDirectory)).toBe(true);
     settleUpdate(database, hostDirectory, Date.now() + 61_000);
-    expect(isUpdating(database)).toBe(false);
+    expect(isUpdating(database, hostDirectory)).toBe(false);
     expect(existsSync(requestFile)).toBe(false);
     expect(getUpdateState(database, hostDirectory).request?.problem).toContain('did not react');
+  });
+
+  it('waits for going back, although the request that comes with the old database is days old', async () => {
+    const { database, hostDirectory, report } = await prepareFleet();
+    startUpdate(database, hostDirectory, { version: newer, actor });
+    const later = Date.now() + 5 * 86_400_000;
+    report({ action: 'go_back', version: older, startedAt: new Date(later).toISOString() });
+    settleUpdate(database, hostDirectory, later + 60_000);
+    expect(getUpdateState(database, hostDirectory).request).toMatchObject({ isRunning: true, problem: null });
+    settleUpdate(database, hostDirectory, later + 3_600_000);
+    expect(getUpdateState(database, hostDirectory).request).toMatchObject({ isRunning: false });
+  });
+
+  it('starts no work during a change that was started on the machine', async () => {
+    const { database, hostDirectory, report } = await prepareFleet();
+    report({});
+    expect(isUpdating(database, hostDirectory)).toBe(true);
+    report({ startedAt: new Date(Date.now() - 3_600_000).toISOString() });
+    expect(isUpdating(database, hostDirectory)).toBe(false);
+    report({ result: 'succeeded' });
+    expect(isUpdating(database, hostDirectory)).toBe(false);
   });
 
   it('accepts the newer report of going back, which brings an old request with it', async () => {
