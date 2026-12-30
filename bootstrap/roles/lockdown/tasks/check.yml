@@ -1,4 +1,9 @@
 ---
+- name: Check the ports
+  ansible.builtin.import_role:
+    name: base
+    tasks_from: check-ports
+
 - name: Read the state of the machine
   ansible.builtin.script:
     cmd: "{{ role_path }}/../audit/files/fleet-audit --section {{ item }}"

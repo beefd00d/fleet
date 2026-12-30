@@ -6,7 +6,8 @@
 #   ansible-playbook -i hosts.yml machine.yml --check --diff
 #   ansible-playbook -i hosts.yml machine.yml
 #
-# The first run turns off root login. After it, change ansible_user to your own user and ansible_port to 5822.
+# The first run turns off root login. After it, change ansible_user to your own user and ansible_port to
+# fleet_ssh_port, which is 5822 unless you set it.
 # After lockdown, also change ansible_host to the Tailscale address.
 #
 # The settings are attached to each machine (<<: *shared) on purpose. Under "all: vars:" or in a group they would be ignored

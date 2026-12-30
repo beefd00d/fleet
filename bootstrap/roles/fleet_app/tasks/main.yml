@@ -1,4 +1,9 @@
 ---
+- name: Check the ports
+  ansible.builtin.import_role:
+    name: base
+    tasks_from: check-ports
+
 - name: Compare the version with the installed one
   ansible.builtin.import_tasks: version.yml
 
@@ -39,7 +44,7 @@
 - name: Install Fleet
   ansible.builtin.command: "/usr/local/sbin/fleet {{ fleet_app_install_arguments }}"
   register: fleet_app_installed
-  changed_when: fleet_app_installed.stdout is search('^(Installed Fleet|Started Fleet)', multiline=true)
+  changed_when: fleet_app_installed.stdout is search('^(Installed Fleet|Started Fleet|Repaired Fleet)', multiline=true)
   vars:
     fleet_app_install_arguments: >-
       {{ 'install-built ' ~ fleet_app_updater_folder ~ '/built-release.json' if fleet_build | bool
