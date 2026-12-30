@@ -6,16 +6,30 @@
   loop:
     - /etc/fleet/updater.json
     - "{{ fleet_app_updater_folder }}/state.json"
+    - "{{ fleet_app_shared_folder }}/status/installed.json"
   register: fleet_app_version_files
 
 - name: Read what an earlier run installed
   ansible.builtin.slurp:
     src: "{{ item.item }}"
-  loop: "{{ fleet_app_version_files.results }}"
+  loop: "{{ fleet_app_version_files.results[:2] }}"
   loop_control:
     label: "{{ item.item }}"
   when: item.stat.exists
   register: fleet_app_version_contents
+
+# The updater writes the last two together, and only after the role wrote the first. A missing one must not pass for a machine
+# without Fleet, because the older version would then start without a backup.
+- name: Stop when it is not known what is installed
+  ansible.builtin.assert:
+    that: >-
+      fleet_allow_downgrade | bool
+      or (fleet_app_version_files.results[1].stat.exists or not fleet_app_version_files.results[2].stat.exists)
+      and (fleet_app_version_files.results[0].stat.exists or not fleet_app_version_files.results[1].stat.exists)
+    fail_msg: >-
+      Fleet is installed on this machine, but /etc/fleet/updater.json or {{ fleet_app_updater_folder }}/state.json is missing, so its
+      version is not known. Read "When something is wrong" in docs/operations.md
+    quiet: true
 
 # The button and "Go back" change the version that runs, but not the fleet program, so both are compared.
 - name: Stop before an older version replaces a newer one

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.14.1 |
+| Version | 0.14.2 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 00:48 CST |
+| Last modified | 2026-12-30 01:44 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -176,7 +176,9 @@ machine before anything is copied to it:
 - `--lockdown` checks too, because it copies `bootstrap/` and runs a role. Reconnecting to a run does not: it copies nothing.
 - `tasks/version.yml` of `fleet_app` checks the same, for a playbook without `install.sh`. **There, the roles before `fleet_app`
   have run already** when it stops, unless only that tag is asked for.
-- A machine without Fleet (`--machine-only`) has neither file, so nothing is compared there.
+- A machine without Fleet (`--machine-only`) has neither file, so nothing is compared there. A file that is damaged, or missing
+  while `status/installed.json` shows that Fleet ran, stops the run instead. Otherwise an old clone would pass, and without
+  `state.json` the updater installs over the database without a backup.
 - `sed` reads both files, so `install.sh` relies on one key per line. `tests/test_install_version.py` in the role covers this.
 
 ### How the installer knows a setting

@@ -68,6 +68,7 @@ readonly LOCKDOWN_FACT=/etc/ansible/facts.d/fleet_lockdown.fact
 readonly CONSOLE_PASSWORD_FILE=/run/fleet/console-password
 readonly UPDATER_SETTINGS_FILE=/etc/fleet/updater.json
 readonly UPDATER_STATE_FILE=/var/lib/fleet/updater/state.json
+readonly INSTALLED_FILE=/var/lib/fleet/app/status/installed.json # Written together with the state, for the page in Fleet
 
 # Stricter than the roles, because a hostname cannot end with a hyphen.
 readonly NAME_PATTERN='^[a-z][a-z0-9-]{0,61}[a-z0-9]$'
@@ -589,10 +590,13 @@ is_older() {
 }
 
 # On one line: the version of the setup that installed the fleet program, and the version of Fleet that runs. The button
-# and "Go back" change only the second. 0.0.0 stands for one that is not there.
+# and "Go back" change only the second. 0.0.0 stands for one that was never there, and "unreadable" for one whose file is
+# damaged, or missing although another file shows that Fleet was installed.
 read_installed_versions() {
   read_remote "setup=\$(sed -n 's/.*\"setupVersion\": \"\\([^\"]*\\)\".*/\\1/p' $UPDATER_SETTINGS_FILE 2> /dev/null)
     current=\$(sed -n '/\"current\": {/,/}/s/.*\"version\": \"\\([^\"]*\\)\".*/\\1/p' $UPDATER_STATE_FILE 2> /dev/null)
+    if [ -e $UPDATER_STATE_FILE ] || [ -e $INSTALLED_FILE ]; then current=\${current:-unreadable}; fi
+    if [ -e $UPDATER_SETTINGS_FILE ] || [ -n \"\$current\" ]; then setup=\${setup:-unreadable}; fi
     echo \"\${setup:-0.0.0} \${current:-0.0.0}\""
 }
 
@@ -607,7 +611,7 @@ stop_before_downgrade() {
   installed_versions=$(read_installed_versions)
   setup_version=${installed_versions% *} current_version=${installed_versions#* }
   if ! matches "$setup_version" "$VERSION_PATTERN" || ! matches "$current_version" "$VERSION_PATTERN"; then
-    die "cannot tell which version of Fleet is on the machine. Nothing was changed. --allow-downgrade skips this check"
+    die "cannot tell which version of Fleet is on the machine, because $UPDATER_SETTINGS_FILE or $UPDATER_STATE_FILE is missing or damaged. Nothing was changed. Read \"When something is wrong\" in docs/operations.md"
   fi
   # fleet_version can name a newer release than the one of this clone.
   wanted_version=$own_version
