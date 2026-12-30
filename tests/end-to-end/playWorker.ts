@@ -66,7 +66,7 @@ export const refusePassword: Step = ({ database, job }) => {
 };
 
 function findAccess(database: Database, { parameters }: Job) {
-  const access = readAccess(database, jobParametersSchema.parse(parameters).accessId);
+  const access = readAccess(database, jobParametersSchema.parse(parameters).accessId ?? '');
   if (!access) throw new Error('There is no way in');
   return access;
 }

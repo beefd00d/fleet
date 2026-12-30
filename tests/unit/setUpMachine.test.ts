@@ -15,9 +15,16 @@ import {
   role,
   sshAccess,
 } from '../../src/server/database/schema';
+import { previewMachineNames } from '../../src/server/dns/machineNames';
 import { savePorkbunKeys } from '../../src/server/integrations/porkbunAccess';
 import { readProxmoxToken } from '../../src/server/integrations/proxmoxAccess';
-import { runJobAgain, startHostKeyReading, startLoginTest, startSetup } from '../../src/server/jobs/changeJobs';
+import {
+  queueNamesUpdate,
+  runJobAgain,
+  startHostKeyReading,
+  startLoginTest,
+  startSetup,
+} from '../../src/server/jobs/changeJobs';
 import { claimJob } from '../../src/server/jobs/claimJob';
 import { readJob, readJobLog } from '../../src/server/jobs/readJobs';
 import { readSetupPlan } from '../../src/server/jobs/setupPlan';
@@ -707,6 +714,45 @@ describe('setting up a machine', () => {
     const id = await setUp(passwordLogin);
     expect(stateOf(id).dns).toMatchObject({ state: 'failed', note: expect.stringContaining('192.0.2.99') as string });
     expect(porkbun.records).toHaveLength(1);
+  });
+
+  it('makes the names that the review showed, and stops when a record got in the way since then', async () => {
+    const porkbun = await startFakePorkbun();
+    onTestFinished(() => porkbun.stop());
+    settings = { ...settings, FLEET_PORKBUN_ADDRESS: porkbun.address };
+    await savePorkbunKeys(database, settings, exampleKeys, actor);
+    database.update(machine).set({ identifier: 'app01.nyc', sequence: 1 }).run();
+    const preview = () => previewMachineNames(database, settings, { machineId, newIdentifier: null });
+    const shown = await preview();
+    const planned = shown.state === 'planned' ? shown.records : [];
+    expect(planned.map(({ outcome }) => outcome)).toEqual(['create', 'create']);
+    const id = await setUp(passwordLogin);
+    expect(stateOf(id).dns).toMatchObject({ state: 'succeeded' });
+    expect(porkbun.records.map(({ type, name, content }) => ({ type, name, wanted: content }))).toEqual(
+      planned.map(({ type, name, wanted }) => ({ type, name, wanted })),
+    );
+
+    database.update(machine).set({ identifier: 'app02.nyc', sequence: 2 }).run();
+    database.transaction((transaction) => queueNamesUpdate(transaction, machineId, options()));
+    expect(await preview()).toMatchObject({
+      records: [{ outcome: 'stay' }, { outcome: 'create' }, { outcome: 'remove' }],
+    });
+    const inTheWay = { id: '1', type: 'A', name: 'app02.nyc.example.dev', content: '192.0.2.99', ttl: '600' };
+    porkbun.records.push(inTheWay);
+    const before = structuredClone(porkbun.records);
+    await runNext();
+    const update = database.select().from(job).where(eq(job.type, 'update_names')).get()?.id ?? '';
+    expect(read(update)).toMatchObject({ state: 'failed', needsLogin: false });
+    expect(stateOf(update).dns?.note).toContain('192.0.2.99');
+    expect(porkbun.records).toEqual(before);
+
+    porkbun.records.pop();
+    expect(runJobAgain(database, { jobId: update, login: null, tryAnyway: false }, options())).toMatchObject({
+      ok: true,
+    });
+    await runNext();
+    expect(read(update)?.state).toBe('succeeded');
+    expect(porkbun.records.map(({ name }) => name)).toEqual(['atlas.example.dev', 'app02.nyc.example.dev']);
   });
 
   it('stops before the first change when it cannot find out what the machine is', async () => {

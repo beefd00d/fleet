@@ -19,6 +19,8 @@ import {
 import type { Database, Reader, Transaction } from '../database/connection';
 import { job, jobStep } from '../database/schema';
 import { recordEvent } from '../events/events';
+import { keepsNames } from '../dns/machineNames';
+import type { PorkbunSettings } from '../integrations/porkbunAccess';
 import { readMainRoleCode } from '../machines/mainRole';
 import { eraseQueuedLogin, queueLogin } from '../secrets/queuedLogins';
 import {
@@ -89,6 +91,7 @@ const tailscalePortProblem =
   'For root, port 22 of a Tailscale address is only for Tailscale SSH. Choose that way to log in, or another port';
 const tailscaleSshProblem =
   'Fleet uses Tailscale SSH only as root on port 22 of the Tailscale IPv4 address, and never on a Proxmox node';
+const jobsWithoutLogin: readonly JobType[] = ['read_host_key', 'update_names'];
 const busyProblem = 'Another job for this machine is waiting or running';
 
 function findRefusalProblem(database: Reader, machineId: string, tryAnyway: boolean): string | null {
@@ -220,6 +223,17 @@ export function turnOffFirstLogin(
   });
 }
 
+/** After the identifier of a machine was changed. Waits for a job that runs on the machine, and does nothing without names. */
+export function queueNamesUpdate(
+  transaction: Transaction,
+  machineId: string,
+  { actor, settings }: { actor: string; settings: PorkbunSettings },
+) {
+  if (!keepsNames(transaction, settings, machineId)) return;
+  recordJobEvent(transaction, 'update_names', { machineId, actor });
+  queueJob(transaction, 'update_names', machineId, {});
+}
+
 interface FleetKeyJob {
   machineId: string;
   actor: string;
@@ -339,7 +353,7 @@ export function runJobAgain(
     const type = target.type as JobType;
     const problem =
       findRepetitionProblem(transaction, type, { machineId, parameters: parameters.data, settings }) ??
-      (type === 'read_host_key' ? null : findRefusalProblem(transaction, machineId, tryAnyway));
+      (jobsWithoutLogin.includes(type) ? null : findRefusalProblem(transaction, machineId, tryAnyway));
     if (problem) return { ok: false, problem };
     const access = login && parameters.data.accessId && readAccess(transaction, parameters.data.accessId);
     const loginProblem = access ? findLoginProblem(transaction, access, login) : null;
@@ -378,6 +392,7 @@ function findRepetitionProblem(
   { machineId, parameters, settings }: { machineId: string; parameters: JobParameters; settings: AccessSettings },
 ): string | null {
   if (type === 'read_host_key') return findSetupProblem(database, machineId, settings);
+  if (type === 'update_names') return null;
   if (type === 'lock_down_machine') {
     return (
       findLockdownProblem(database, machineId, settings) ??

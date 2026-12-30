@@ -11,6 +11,7 @@ export const jobTypes = [
   'set_up_proxmox_node',
   'lock_down_machine',
   'turn_off_first_login',
+  'update_names',
 ] as const;
 export const jobTypeSchema = z.enum(jobTypes);
 export type JobType = z.infer<typeof jobTypeSchema>;
@@ -22,6 +23,7 @@ export const jobTitles: Readonly<Record<JobType, string>> = {
   set_up_proxmox_node: 'Set up the Proxmox node',
   lock_down_machine: 'Close public SSH',
   turn_off_first_login: 'Turn off the first login',
+  update_names: 'Update the names in DNS',
 };
 
 /** The steps of each job, in the order in which they run. */
@@ -63,6 +65,7 @@ export const jobStepKeys = {
   ],
   lock_down_machine: ['lockdown'],
   turn_off_first_login: ['turn_off_first_login'],
+  update_names: ['dns'],
 } as const satisfies Record<JobType, readonly string[]>;
 
 /** The jobs that set up a machine from the first login on. The kind of the machine decides which one. */

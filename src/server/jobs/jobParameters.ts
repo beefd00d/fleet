@@ -6,7 +6,8 @@ import { job } from '../database/schema';
 
 /** What `job.parameters` holds for every type. The host, port and user are in the row of `ssh_access`. Never a secret. */
 export const jobParametersSchema = z.object({
-  accessId: idSchema,
+  /** Only for jobs that log in to the machine. */
+  accessId: idSchema.optional(),
   /** The one that the owner confirmed for this job. Reading a fingerprint has none. */
   fingerprint: fingerprintSchema.optional(),
   /** What reading a fingerprint found, when the machine had another host key before. */

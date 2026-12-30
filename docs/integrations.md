@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.18.0 |
+| Version | 0.19.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:24 CST |
+| Last modified | 2026-12-30 08:08 CST |
 
 | Service | Client |
 |---|---|
@@ -102,6 +102,10 @@ How the client behaves:
 - `DnsProviderError.wasRefused` is true only when every attempt was answered with a refusal. False means that the change
   may have been made.
 - The message of an error is for the owner. For an answer in another form it names the field and not the content.
+
+The preview of the names only reads, with `dns/retrieve` from `web`, and gives up after 8 seconds, which includes the repeated attempts.
+**Differs from the spec,** which wants `dryRun` for the review: how Porkbun answers it was never tested, and a preview that is taken for a change would change real records.
+So what only Porkbun knows, such as nameservers that are elsewhere, is seen when the job runs.
 
 Surprises:
 

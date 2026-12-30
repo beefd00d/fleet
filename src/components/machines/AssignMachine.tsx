@@ -8,6 +8,7 @@ import type { MachinePage } from '../../server/machines/readMachine';
 import { isServer, storageRoleCode, type FieldChange } from '../../shared';
 import { useChange, useConfirmChanges } from '../common/useChange';
 import { useHeldPage } from '../connection/heldPage';
+import { NamesPreview } from '../dns/NamesPreview';
 import { LocationSelect } from '../locations/LocationSelect';
 import { locationText } from '../locations/locationText';
 import { IdentifierChoice } from '../naming/IdentifierChoice';
@@ -80,7 +81,19 @@ function AssignmentForm({ machine: current, onDone }: { machine: AssignedMachine
         after: newIdentifier ?? machine.identifier ?? 'none',
       },
     ].filter(({ before, after }) => before !== after);
-    if (!(await confirmChanges(`Change ${machine.name ?? 'this machine'}?`, changes))) return;
+    const hasNames = isServer(machine.details.kind) && newIdentifier !== null && newIdentifier !== machine.identifier;
+    const names = hasNames && (
+      <div className="mt-4">
+        <h3 className="mt-0 mb-2 text-base font-semibold">Names in DNS</h3>
+        <NamesPreview
+          machineId={machine.id}
+          newIdentifier={newIdentifier}
+          consequence="The identifier would change, and the names in DNS would stay as they are."
+          whenPossible="A job makes these changes after you save."
+        />
+      </div>
+    );
+    if (!(await confirmChanges(`Change ${machine.name ?? 'this machine'}?`, changes, names))) return;
     const data = {
       machineId: machine.id,
       seenUpdatedAt: machine.seenUpdatedAt,

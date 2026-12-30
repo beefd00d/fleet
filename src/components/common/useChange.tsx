@@ -1,10 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { App } from 'antd';
+import type { ReactNode } from 'react';
 import type { ChangeResult, FieldChange } from '../../shared';
 import { describeFailure } from '../connection/connection';
 
 /** Of the last success. The next one takes its place, so that quick changes do not pile up. */
 let successCount = 0;
+const detailsWidth = 560;
 const labelKeys = [['identifier'], ['name']];
 
 /** Runs a change, tells the owner how it ended and loads everything on the page again. Null means that it failed. */
@@ -41,12 +43,18 @@ export function useChange() {
 /** Shows exactly what a change does, and asks before it happens. */
 export function useConfirmChanges() {
   const { modal } = App.useApp();
-  return (title: string, changes: FieldChange[]): Promise<boolean> =>
+  return (title: string, changes: FieldChange[], details?: ReactNode): Promise<boolean> =>
     new Promise((resolve) => {
       modal.confirm({
         title,
-        content: <ChangeList changes={changes} />,
+        content: (
+          <>
+            <ChangeList changes={changes} />
+            {details}
+          </>
+        ),
         okText: 'Save',
+        ...(details && { width: detailsWidth }),
         onOk: () => resolve(true),
         onCancel: () => resolve(false),
       });

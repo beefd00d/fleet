@@ -5,7 +5,7 @@ import type { JobContext, Step } from './jobContext';
 import { explainCutOffLockdown, lockDownMachine } from './lockdown/closePublicSsh';
 import { explainCutOffTurnOff, turnOffFirstLogin } from './lockdown/turnOffFirstLogin';
 import { readHostKey } from './readHostKey';
-import { setUpMachine } from './setUpMachine';
+import { publishNames, setUpMachine } from './setUpMachine';
 import { setUpProxmoxNode } from './setUpProxmoxNode';
 import { testLogin } from './testLogin';
 
@@ -33,4 +33,5 @@ export const jobDefinitions: { readonly [Type in JobType]: CompleteDefinition<Ty
     steps: { turn_off_first_login: turnOffFirstLogin },
     end: (transaction, { id }) => explainCutOffTurnOff(transaction, id),
   },
+  update_names: { steps: { dns: publishNames } },
 };

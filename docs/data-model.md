@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.23.0 |
+| Version | 0.24.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:38 CST |
+| Last modified | 2026-12-30 08:08 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -217,7 +217,7 @@ server ask it. `hosting` is chosen when a machine is added. A wrong one can be c
 - A provider is free text. While typing, Fleet offers the names that a machine has now (`listSuggestions`), and a name that
   differs only in capitals becomes the one that exists, so machines can be grouped and filtered by provider. A row of
   `provider` that no machine uses any more is kept but not offered.
-- Fleet does not yet warn about a name that exists in DNS or on the tailnet when it is chosen. One in DNS stops the creation
+- Fleet does not yet warn about a name that exists in DNS or on the tailnet when it is chosen. The review before a setup shows one in DNS, and it stops the creation
   of the machine's records later.
 
 ## Locations
@@ -236,7 +236,7 @@ server ask it. `hosting` is chosen when a machine is added. A wrong one can be c
 Filled only by `publishMachineNames`: see "Names of machines in DNS" in `docs/architecture.md`.
 
 - `domain`: the base domain gets its row, with `managed` on, at the first use. `nameservers_ok` is asked again
-  before a change until it is true.
+  each time a job makes names, until it is true.
 - `dns_record` holds only the records that Fleet created. Others are not stored yet, so `owner` is always `fleet`.
 - `purpose` is `machine_name` for these records. The function touches no others.
 - **The CNAME of the identifier has a `machine_id` too**, and so the mode `primary`, although its content is the machine's name and no
@@ -383,7 +383,7 @@ would fail the jobs of the first.
 
 | Column | Rule |
 |---|---|
-| `job.parameters` | `accessId`, the row of `ssh_access` that the job uses, for a setup or a login test the `fingerprint` that the owner confirmed, for a reading that found another host key `changedHostKey`, and `failureReason` of the last failure. For closing public SSH `mayRestart`, and at home the `homeNetwork` that the owner confirmed. Never a secret |
+| `job.parameters` | `accessId`, the row of `ssh_access` that the job uses (absent for `update_names`, which logs in nowhere), for a setup or a login test the `fingerprint` that the owner confirmed, for a reading that found another host key `changedHostKey`, and `failureReason` of the last failure. For closing public SSH `mayRestart`, and at home the `homeNetwork` that the owner confirmed. Never a secret |
 | `job.status` | `cancelled` while a step is still `running` means that the worker has not let go yet. The machine stays taken |
 | `job_step.output` | Lines, only ever added to. Running a step again adds a line that says so. Secrets are hidden before it is saved |
 | `job_step.error` | The sentence for the owner, also for a `skipped` step |
