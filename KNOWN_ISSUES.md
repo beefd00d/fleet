@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.20.0 |
+| Version | 0.21.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:04 CST |
+| Last modified | 2026-12-30 05:12 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -94,3 +94,6 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 95 | The workflow run on `master` failed once because the runner's ShellCheck was older than the one used locally. ShellCheck is pinned now. `gh run watch --exit-status` reported success for that failed run, so the conclusion must be read with `gh run view` | Read the conclusion, not the exit code |
 | 96 | Security, also in release 0.1.0: after `tailscaled` restarts (also by an upgrade of its package), Tailscale's chain is above `DOCKER-USER`, and every container on the central machine reaches port 22 of machines on the tailnet again. Seen on a test machine; not yet checked after a restart of the machine. A fix that does not depend on the order of the chains is being built | None proven yet. Until the fix, treat every container on the central machine as able to reach SSH on the tailnet |
 | 97 | `fleet install <older version>` without `--allow-downgrade` exits 0 with "Fleet runs already. Nothing changed" instead of saying that it refused the older version | None needed: nothing is changed |
+| 98 | After `fleet-restore-ssh` on a machine, its page keeps saying that SSH is closed until **Check it now** is pressed | Press **Check it now** |
+| 99 | Lockdown from the app: the last fixes after review had unit tests and a run on two droplets, but no isolated review. The browser tests never passed in one full run on the loaded workstation; each failure passed alone | None |
+| 100 | `tests/integration/development.test.ts` can leave its development server running when the test run is cut off, and the next run then fails with "Found another Vite dev process" | Stop the leftover `scripts/dev.ts` process |
