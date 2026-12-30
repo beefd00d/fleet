@@ -1,4 +1,4 @@
-import { CheckSquareOutlined, DashboardOutlined, PlusCircleOutlined, SettingOutlined } from '@ant-design/icons';
+import { DashboardOutlined, PlusCircleOutlined, SettingOutlined } from '@ant-design/icons';
 import { ProLayout } from '@ant-design/pro-components';
 import { Link, useRouterState } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
@@ -7,12 +7,12 @@ import type { ReactNode } from 'react';
 const navigation = [
   { path: '/', name: 'Dashboard', icon: <DashboardOutlined /> },
   { path: '/machines/new', name: 'Add a machine', icon: <PlusCircleOutlined /> },
-  { path: '/setup', name: 'First-run setup', icon: <CheckSquareOutlined /> },
   {
     path: '/settings',
     name: 'Settings',
     icon: <SettingOutlined />,
     routes: [
+      { path: '/settings/setup', name: 'Setup' },
       { path: '/settings/updates', name: 'Updates' },
       { path: '/settings/backups', name: 'Backups' },
       { path: '/settings/integrations', name: 'Integrations' },

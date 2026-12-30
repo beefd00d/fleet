@@ -21,7 +21,7 @@ test('the keys of Porkbun are entered in the setup, tested, replaced and removed
     installer: true,
     environment: { FLEET_PORKBUN_ADDRESS: porkbun.address, FLEET_SECRET_KEY: secretKey },
   });
-  await openPage(page, `${address}/setup`);
+  await openPage(page, `${address}/settings/setup`);
   const card = page.getByTestId('porkbun');
   await expect(card.getByTestId('porkbun-state')).toHaveText('Not set');
   await card.getByLabel('API key', { exact: true }).fill('something else');
