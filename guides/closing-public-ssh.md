@@ -1,8 +1,8 @@
 ---
 title: Closing public SSH and turning off the first login
-version: 1.1.0
+version: 1.2.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 07:46 CST
+modified: 2026-12-30 09:58 CST
 tested:
 tested_versions:
 ---
@@ -83,5 +83,7 @@ The files of the user stay. To turn it on again:
 ```sh On the machine
 sudo usermod --unlock --expiredate '' --shell /bin/bash ubuntu
 ```
+
+For a user with only a key, this prints "unlocking the user's password would result in a passwordless account". The command works all the same, and the user can log in with its key again.
 
 There is no button for `root`, which SSH refuses already, and none on a Proxmox node, which needs its `root`.

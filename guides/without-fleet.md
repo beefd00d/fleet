@@ -1,8 +1,8 @@
 ---
 title: Setting up a machine without Fleet
-version: 1.0.0
+version: 1.1.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 07:22 CST
+modified: 2026-12-30 09:58 CST
 tested:
 tested_versions:
 ---
@@ -19,7 +19,7 @@ For setting up a machine before Fleet exists, or when Fleet is gone. Keep a copy
    ```
    Add `-p` and the port when SSH is not on 22.
 2. **You:** open the link that it prints, to add the machine to your tailnet. Then choose **Disable key expiry** in the menu of the machine in Tailscale's [list of machines](https://login.tailscale.com/admin/machines). Otherwise it leaves the tailnet after about 6 months, and with public SSH closed only the console is left.
-3. **You:** save the console password that it shows once.
+3. **You:** save the console password that it shows once, if you like. Without it, set another with `sudo passwd alex` on the machine, before you need it.
 4. **You:** close public SSH when you can log in over Tailscale:
    ```sh On your computer
    ./bootstrap/install.sh --lockdown atlas
@@ -29,25 +29,30 @@ Do not use this on a Proxmox node. The installer stops there.
 
 ## Several machines at once
 
-1. **You:** install Python 3.12 or newer, then get the tools at the tested versions and make your list of machines:
+1. **You:** install Python 3.12, 3.13 or 3.14. With 3.15, `ansible-galaxy` crashes. Then get the tools at the tested versions, and make your list of machines. Write the number of your version in the second line:
    ```sh On your computer
    cd bootstrap
-   python3 -m venv ~/.venvs/fleet && . ~/.venvs/fleet/bin/activate
+   python3.13 -m venv ~/.venvs/fleet && . ~/.venvs/fleet/bin/activate
    pip install --require-hashes -r requirements.txt
    ansible-galaxy collection install --no-deps -r requirements.yml
    cp hosts.example.yml hosts.yml
    ```
 2. **You:** fill in `hosts.yml`: for each machine its address, port, user, name and roles.
-3. **You:** look at what would change, then do it:
+3. **You:** log in to each machine once, so that your computer knows it. Compare the fingerprint, and answer `yes`:
+   ```sh On your computer
+   ssh root@<ip>
+   ```
+4. **You:** look at what would change, then do it:
    ```sh On your computer
    ansible-playbook -i hosts.yml machine.yml --check --diff
    ansible-playbook -i hosts.yml machine.yml
    ```
-   On a new machine the first one is not complete, because later steps need what earlier ones install. The second one prints a link for each machine. Open it within 15 minutes, to add the machine to your tailnet, and turn off its key expiry as above.
-4. **You:** in `hosts.yml`, change the user to your own and the port to 5822. `root` cannot log in any more.
-5. **You:** log in to each machine and read the console password with `sudo cat /run/fleet/console-password`. It is gone after the next restart.
-6. **You:** close public SSH. In `hosts.yml`, change the address to the Tailscale address of the machine. Then run this for one machine at a time:
+   On a new machine the first one is not complete, because later steps need what earlier ones install. It ends in a red error about the package `tailscale`. That is normal, and nothing was changed. The second one prints a link for each machine. Open it within 15 minutes, to add the machine to your tailnet, and turn off its key expiry as above.
+5. **You:** in `hosts.yml`, change the user to your own and the port to 5822. `root` cannot log in any more.
+6. **You:** if you like, log in to each machine and read the console password with `sudo cat /run/fleet/console-password`. It is gone after the next restart, and `sudo passwd alex` sets another.
+7. **You:** close public SSH. In `hosts.yml`, change the address to the Tailscale address of the machine. Log in once with that address too, because your computer does not know it yet. Then run the second command for one machine at a time:
    ```sh On your computer
+   ssh -p 5822 alex@<tailnet address>
    ansible-playbook -i hosts.yml machine.yml --tags lockdown --limit atlas
    ```
    The machine restarts and opens SSH again after 5 minutes, unless you log in over Tailscale and confirm it before that:
@@ -65,22 +70,34 @@ The lockdown also closes SSH from your home network, unless the machine knows th
 
 ## Building Fleet's own machine again
 
-You need your own copy of three things from the old machine: a backup of the database, the folder `/var/lib/fleet/app/data/keys/` and the file `/opt/fleet/settings.env`. The backups that Fleet makes hold only the first. Without the other two, Fleet makes new SSH keys and cannot log in to the machines it set up before.
+You need your own copy of three things from the old machine: a backup of the database, the folder with Fleet's SSH keys, and the file with the secret that opens them. The backups that Fleet makes hold only the first. Without the other two, Fleet makes new SSH keys and cannot log in to the machines it set up before.
 
-1. **You:** turn the old machine off, so that two of them never run at once, and delete it in Tailscale.
-2. **You:** install Fleet on the new one as in [Installing Fleet](installing-fleet.md).
-3. **You:** put the old files back. Copy the files of the old `keys` folder over the new ones, and in the new `/opt/fleet/settings.env` replace the line with `SECRET_KEY` in its name by the old line. Then give the keys to Fleet:
-   ```sh On the central machine
-   sudo chown -R 1000:1000 /var/lib/fleet/app/data/keys
-   ```
-4. **You:** run the same command of the installer again, so that Fleet starts with them.
-5. **You:** restore the database as below.
-6. **You:** enter the client of Tailscale and the keys of Porkbun again, because the backups do not have them, and give the new machine its tag: [Tailscale](first-run-setup.md#tailscale).
+**Make the copy now, as long as the machine works.** Do it again after you set up more machines. Only `root` can read these files, so `sudo` packs them:
 
-This has not been tried as a whole. To restore the database, put your copy of the database into its folder of backups, under the name that it had, and restore it:
-
-```sh On the central machine
-sudo cp <file> /var/lib/fleet/app/data/backups/
-sudo chown 1000:1000 /var/lib/fleet/app/data/backups/<file>
-sudo fleet restore <file>
+```sh On your computer
+umask 077
+ssh -p 5822 alex@atlas 'sudo fleet backup >&2 && sudo tar -C / -cz var/lib/fleet/app/data/backups var/lib/fleet/app/data/keys opt/fleet/settings.env' > fleet-copy.tar.gz
 ```
+
+**Keep this file like a password.** Whoever has it can log in to all your machines.
+
+1. **You:** turn the old machine off, so that two of them never run at once, and delete it in Tailscale's [list of machines](https://login.tailscale.com/admin/machines).
+2. **You:** install Fleet on the new one as in [Installing Fleet](installing-fleet.md). Give it the same name and location as the old one, because the database has them.
+3. **You:** bring the copy to it:
+   ```sh On your computer
+   ssh -p 5822 alex@atlas 'mkdir -m 700 old && tar -C old -xz' < fleet-copy.tar.gz
+   ```
+4. **You:** put the old keys and the old secret in the place of the new ones:
+   ```sh On the central machine
+   sudo install -o 1000 -g 1000 -m 600 old/var/lib/fleet/app/data/keys/* /var/lib/fleet/app/data/keys/
+   sudo sed -i '/SECRET_KEY=/d' /opt/fleet/settings.env
+   grep 'SECRET_KEY=' old/opt/fleet/settings.env | sudo tee -a /opt/fleet/settings.env > /dev/null
+   ```
+5. **You:** run the same command of the installer again, so that Fleet starts with them.
+6. **You:** restore the newest backup of the copy, and then delete the copy on the machine:
+   ```sh On the central machine
+   ls old/var/lib/fleet/app/data/backups
+   sudo fleet restore old/var/lib/fleet/app/data/backups/<file>
+   rm -r old
+   ```
+7. **You:** enter the client of Tailscale and the keys of Porkbun again, because the backups do not have them, and give the new machine its tag: [Tailscale](first-run-setup.md#tailscale).
