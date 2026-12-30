@@ -1,0 +1,12 @@
+---
+- name: Install fleet-audit
+  ansible.builtin.copy:
+    src: fleet-audit
+    dest: /usr/local/sbin/fleet-audit
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Save the result every hour
+  ansible.builtin.include_tasks: save.yml
+  when: audit_saves_result | bool

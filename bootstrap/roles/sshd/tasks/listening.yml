@@ -1,0 +1,13 @@
+---
+- name: See which ports SSH listens on
+  ansible.builtin.shell:
+    cmd: "{{ sshd_listening_command }}"
+    executable: /bin/bash
+  register: sshd_listening
+  changed_when: false
+  check_mode: false
+  until: ansible_check_mode or sshd_listening.stdout_lines | map('int') | list == sshd_expected_ports
+  retries: 10
+  delay: 1
+  vars:
+    sshd_expected_ports: "{{ [] if sshd_turned_off else sshd_ports | sort }}"

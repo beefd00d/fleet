@@ -1,0 +1,20 @@
+---
+# The versions Dokploy itself asks for, except rclone, where it takes the newest. Dokploy's setup skips a tool that is
+# installed already. When the Dokploy version changes, compare with its packages/server/src/setup/server-setup.ts.
+dokploy_remote_tools:
+  - name: nixpacks
+    version: "1.41.0"
+    url: "https://github.com/railwayapp/nixpacks/releases/download/v1.41.0/nixpacks-v1.41.0-x86_64-unknown-linux-musl.tar.gz"
+    checksum: 0f55de7874507b9cf7502113120bd96f2ab6979f78d10eaf2eb2ade9207b3af6
+  - name: railpack
+    version: "0.15.4"
+    url: "https://github.com/railwayapp/railpack/releases/download/v0.15.4/railpack-v0.15.4-x86_64-unknown-linux-musl.tar.gz"
+    checksum: 459d86f5a9d8698bee8c7be4f224a305f51158fe5f44eb528255dfd568e4eaf1
+  - name: pack
+    version: "0.39.1"
+    url: "https://github.com/buildpacks/pack/releases/download/v0.39.1/pack-v0.39.1-linux.tgz"
+    checksum: 77109791ec8ad73749bc9efc5ecd3905f49175a5071c50e4be59840041ee4b42
+  - name: rclone
+    version: "1.76.1"
+    url: "https://github.com/rclone/rclone/releases/download/v1.76.1/rclone-v1.76.1-linux-amd64.deb"
+    checksum: 4518e2fe43af85d241153f03e85e0fc16f52d89c07425fc500cfa23b8b59d108

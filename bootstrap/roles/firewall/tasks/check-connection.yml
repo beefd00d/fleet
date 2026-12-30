@@ -1,0 +1,32 @@
+---
+# Only the connection this run uses counts. Bots and forgotten sessions also hold connections to port 22.
+# Without become, because sudo drops the variable. It is empty when Ansible runs detached on the machine itself.
+- name: Read the current SSH connection
+  ansible.builtin.command: printenv SSH_CONNECTION
+  become: false
+  register: firewall_connection
+  changed_when: false
+  failed_when: firewall_connection.rc not in [0, 1]
+
+- name: Read the tailnet addresses
+  ansible.builtin.command: ip -o address show dev tailscale0
+  register: firewall_tailnet_addresses
+  changed_when: false
+  failed_when: false
+
+- name: Stop when the current connection would not be allowed again
+  ansible.builtin.fail:
+    msg: >-
+      This run is connected on port {{ connection_port }} of an address outside the tailnet, and the new rules would
+      not allow another connection like it. Nothing was changed. Connect over the tailnet, or on port 22 or
+      {{ fleet_ssh_port }} before lockdown, or allow the port yourself with "ufw allow <port>/tcp".
+  vars:
+    connection_address: "{{ firewall_connection.stdout.split(' ')[2] | regex_replace('^::ffff:', '') }}"
+    connection_port: "{{ firewall_connection.stdout.split(' ')[3] }}"
+    connection_is_fleet_port: "{{ connection_port in ['22', fleet_ssh_port | string] }}"
+    kept_rules: "{{ firewall_added.stdout_lines | reject('search', \"comment 'fleet'$\") | list }}"
+  when:
+    - firewall_connection.stdout | length > 0
+    - firewall_tailnet_addresses.stdout is not search(' ' ~ (connection_address | regex_escape) ~ '/')
+    - not (connection_is_fleet_port and (not fleet_is_locked_down | bool or firewall_allows_home_ssh))
+    - kept_rules | select('match', '^ufw (allow|limit) ' ~ connection_port ~ '(/tcp)?( |$)') | length == 0

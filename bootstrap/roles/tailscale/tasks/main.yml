@@ -1,0 +1,91 @@
+---
+- name: Create the folder for signing keys
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install what apt needs to reach the repository
+  ansible.builtin.apt:
+    name: ca-certificates
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+    lock_timeout: 300
+
+- name: Get Tailscale's signing key
+  ansible.builtin.get_url:
+    url: "https://pkgs.tailscale.com/stable/{{ ansible_facts['distribution'] | lower }}/{{ ansible_facts['distribution_release'] }}.noarmor.gpg"
+    dest: /etc/apt/keyrings/tailscale.gpg
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Add Tailscale's repository
+  ansible.builtin.template:
+    src: tailscale.sources.j2
+    dest: /etc/apt/sources.list.d/tailscale.sources
+    owner: root
+    group: root
+    mode: "0644"
+  register: tailscale_sources
+
+- name: Pin the version
+  ansible.builtin.template:
+    src: preferences.j2
+    dest: /etc/apt/preferences.d/fleet-tailscale
+    owner: root
+    group: root
+    mode: "0644"
+
+# The pin above decides the version. Asking for it by name would fail where a newer one is installed already.
+- name: Install Tailscale # noqa: package-latest
+  ansible.builtin.apt:
+    name: tailscale
+    state: latest
+    update_cache: "{{ tailscale_sources is changed }}"
+    lock_timeout: 300
+
+- name: Start Tailscale now and at boot
+  ansible.builtin.systemd_service:
+    name: tailscaled.service
+    enabled: true
+    state: started
+
+- name: Read whether this machine has joined already
+  ansible.builtin.command: tailscale status --json
+  register: tailscale_status
+  changed_when: false
+  failed_when: tailscale_status.rc not in [0, 1]
+  until: tailscale_status.stdout is search('BackendState') and (tailscale_status.stdout | from_json).BackendState not in ['NoState', 'Starting']
+  retries: 15
+  delay: 2
+
+- name: Join the tailnet
+  ansible.builtin.include_tasks: join.yml
+  when: (tailscale_status.stdout | from_json).BackendState != 'Running'
+
+- name: Read the tailnet addresses
+  ansible.builtin.command: tailscale ip {{ item }}
+  loop: ["-4", "-6"]
+  register: tailscale_addresses
+  changed_when: false
+
+- name: Create the folder for local facts
+  ansible.builtin.file:
+    path: /etc/ansible/facts.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Record the tailnet addresses
+  ansible.builtin.copy:
+    content: |
+      {{ {'ipv4': tailscale_addresses.results[0].stdout, 'ipv6': tailscale_addresses.results[1].stdout} | to_nice_json }}
+    dest: /etc/ansible/facts.d/fleet_tailscale.fact
+    owner: root
+    group: root
+    mode: "0644"

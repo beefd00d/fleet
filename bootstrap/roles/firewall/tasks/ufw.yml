@@ -1,0 +1,52 @@
+---
+- name: Look for other firewalls
+  ansible.builtin.script: find-other-firewalls
+  register: firewall_others
+  changed_when: false
+
+- name: Stop when another firewall is active
+  ansible.builtin.fail:
+    msg:
+      - "Another firewall is active on this machine. Two firewalls must never run together, so nothing was changed."
+      - "{{ firewall_others_found }}"
+      - "Move the rules you need to UFW, turn the other firewall off, then run this again."
+  when: firewall_others_found | length > 0
+  vars:
+    # Over SSH the script runs in a terminal, and sudo sometimes leaves an empty line there.
+    firewall_others_found: "{{ firewall_others.stdout_lines | map('trim') | select | list }}"
+
+- name: Find the interface that leads to the internet
+  ansible.builtin.command: ip -o route show default
+  register: firewall_default_route
+  changed_when: false
+
+# Fleet treats br-* as Docker's own networks. A public bridge with such a name would open every container port.
+- name: Stop when the public interface is named like a Docker network
+  ansible.builtin.assert:
+    that: firewall_default_route.stdout is not search(' dev (br-|docker)')
+    fail_msg: "The interface to the internet is named like a Docker network. Rename it first."
+    quiet: true
+
+- name: Check the home network
+  ansible.builtin.command:
+    argv: [python3, -I, -c, "import ipaddress, sys; ipaddress.ip_network(sys.argv[1])", "{{ fleet_home_network }}"]
+  changed_when: false
+  when: firewall_allows_home_ssh
+
+- name: Install UFW
+  ansible.builtin.apt:
+    name: ufw
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+    lock_timeout: 300
+
+- name: Install the undo tool
+  ansible.builtin.include_tasks: undo-tool.yml
+
+- name: Compare the firewall with what it should be
+  ansible.builtin.include_tasks: compare.yml
+
+- name: Change the firewall
+  ansible.builtin.include_tasks: change.yml
+  when: firewall_needs_change

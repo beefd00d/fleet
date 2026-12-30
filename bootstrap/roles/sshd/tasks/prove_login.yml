@@ -1,0 +1,36 @@
+---
+# sshd -T cannot tell whether a login works: AllowUsers, AuthorizedKeysFile, PAM, an expired account, the owner of the
+# home folder and other sudo rules can all refuse one. So this really logs in, before root is turned off. sshd -i serves
+# one connection over a pipe with the new files, so no port is opened and the running server is not touched.
+- name: Log in with a temporary key
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      umask 077
+      keys="$HOME_FOLDER/.ssh/authorized_keys"
+      folder=$(mktemp -d /run/fleet-login.XXXXXX)
+      trap 'sed -i --follow-symlinks "/ fleet-login-test$/d" "$keys"; rm -rf "$folder"' EXIT
+      ssh-keygen -q -t ed25519 -N '' -C fleet-login-test -f "$folder/key"
+      [ -z "$(tail -c 1 "$keys")" ] || echo >> "$keys"
+      cat "$folder/key.pub" >> "$keys"
+      # No host key check: the other end is the program started here, not a machine on the network.
+      ssh -F /dev/null -i "$folder/key" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o LogLevel=ERROR \
+        -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ProxyCommand='/usr/sbin/sshd -i -e' \
+        "$ADMIN_USER@fleet-login-test" 'sudo -n true'
+      # A power failure soon after root is off could otherwise empty the new files for the keys and sudo.
+      sync
+    executable: /bin/bash
+  environment:
+    ADMIN_USER: "{{ fleet_admin_user }}"
+    HOME_FOLDER: "{{ ansible_facts['getent_passwd'][fleet_admin_user][4] }}"
+  register: sshd_login
+  changed_when: false
+  failed_when: false
+
+- name: Stop if the admin user cannot get in
+  ansible.builtin.assert:
+    that: sshd_login.rc == 0
+    fail_msg: >-
+      {{ fleet_admin_user }} could not log in over SSH and use sudo with the new settings, so root login stays as it is
+      and the running SSH server was not changed. The SSH server and sudo said: {{ sshd_login.stderr }}
+    quiet: true

@@ -1,0 +1,97 @@
+---
+- name: Create the folders for keys and settings
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: [/etc/apt/keyrings, /etc/docker]
+
+- name: Install what apt needs to reach the repository
+  ansible.builtin.apt:
+    name: ca-certificates
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+    lock_timeout: 300
+
+- name: Get Docker's signing key
+  ansible.builtin.get_url:
+    url: "{{ docker_repository }}/gpg"
+    dest: /etc/apt/keyrings/docker.asc
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Add Docker's repository
+  ansible.builtin.template:
+    src: docker.sources.j2
+    dest: /etc/apt/sources.list.d/docker.sources
+    owner: root
+    group: root
+    mode: "0644"
+  register: docker_sources
+
+- name: Pin the versions
+  ansible.builtin.template:
+    src: preferences.j2
+    dest: /etc/apt/preferences.d/fleet-docker
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Look for existing Docker settings
+  ansible.builtin.stat:
+    path: /etc/docker/daemon.json
+  register: docker_settings_file
+
+- name: Read the existing Docker settings
+  ansible.builtin.slurp:
+    src: /etc/docker/daemon.json
+  register: docker_settings_text
+  when: docker_settings_file.stat.exists
+
+# Written before the first start, so no container ever logs elsewhere.
+- name: Write the Docker settings, keeping ones that are not Fleet's
+  ansible.builtin.copy:
+    content: "{{ docker_existing_settings | combine(docker_daemon_settings) | to_nice_json(sort_keys=true) }}\n"
+    dest: /etc/docker/daemon.json
+    owner: root
+    group: root
+    mode: "0644"
+  vars:
+    docker_existing_settings: >-
+      {{ (docker_settings_text.content | b64decode | from_json) if docker_settings_file.stat.exists else {} }}
+
+# The pin above decides the version. Asking for it by name would fail where a newer one is installed already.
+- name: Install Docker # noqa: package-latest
+  ansible.builtin.apt:
+    name: "{{ fleet_docker_versions.keys() | list }}"
+    state: latest
+    update_cache: "{{ docker_sources is changed }}"
+    lock_timeout: 300
+
+- name: Start Docker now and at boot
+  ansible.builtin.systemd_service:
+    name: docker.service
+    enabled: true
+    state: started
+
+# Not a handler: that would run after Dokploy and Fleet were started and checked, and never if the run is cut off.
+- name: Check whether Docker started before its settings were written
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      started=$(systemctl show docker.service --property ActiveEnterTimestamp --value --timestamp=unix)
+      find /etc/docker/daemon.json -newermt "$started"
+    executable: /bin/bash
+  register: docker_settings_newer
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Restart Docker to load its settings
+  ansible.builtin.systemd_service:
+    name: docker.service
+    state: restarted
+  when: docker_settings_newer.stdout | default('') | length > 0

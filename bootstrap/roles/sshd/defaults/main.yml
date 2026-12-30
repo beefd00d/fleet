@@ -1,0 +1,3 @@
+---
+# Set to true by the lockdown role only, which arms the undo before this role may turn the SSH server off.
+sshd_undo_is_armed: false

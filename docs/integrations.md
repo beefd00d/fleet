@@ -1,0 +1,148 @@
+# Fleet: Integrations
+
+| | |
+|---|---|
+| Version | 0.3.0 |
+| Created | 2026-12-29 05:55 CST |
+| Last modified | 2026-12-29 07:43 CST |
+
+Fleet has no integration code yet. This file records what was proven on disposable Ubuntu 24.04 machines on
+2026-12-29, by hand and then with the roles, for whoever writes the clients. Only Tailscale and Dokploy have been
+tested.
+
+## Tailscale
+
+Tested: client 1.106.6 on Linux, API v2.
+
+### Commands and endpoints used
+
+| Purpose | Call |
+|---|---|
+| Join | `tailscale up --auth-key=file:/run/ts.key --ssh --hostname=atlas`. The `file:` form keeps the key out of `ps` |
+| Publish on the machine's own name | `tailscale serve --bg --https=443 http://127.0.0.1:PORT` |
+| Publish as a Service | `tailscale serve --service=svc:fleet --https=443 http://127.0.0.1:PORT` |
+| Stop hosting a Service | `tailscale serve drain svc:fleet`, then `tailscale serve clear svc:fleet` |
+| List, create or change, delete a Service | `GET /tailnet/-/services`, `PUT` and `DELETE /tailnet/-/services/svc:fleet` |
+| Hosts of a Service | `GET /tailnet/-/services/svc:fleet/devices` |
+| Approve a host | `POST /tailnet/-/services/svc:fleet/device/{nodeId}/approved` with `{"approved":true}` |
+| Is HTTPS enabled | `GET /tailnet/-/settings`, field `httpsEnabled`. On a machine: `CertDomains` in `tailscale status --json` |
+
+Create body: `{"name":"svc:fleet","ports":["tcp:443"]}`. On a change, send back both existing `addrs`.
+
+**Permissions.** The API schema asks for OAuth scope `services:read` to list, `services` to change a Service, and
+`services` plus `devices:core` for hosts and approval. The test client had broader scopes, so this minimum is
+from the documentation, not proven.
+
+### What to know
+
+- **HTTPS must be enabled for the tailnet first, by the owner.** While it is off, `tailscale serve --https`
+  prints a link and **waits forever**. Check `CertDomains` before calling it, and set a time limit. The test
+  tailnet had it off, so everything here ran over `--http=80`. HTTPS itself is untested.
+- **A Service works without `autoApprovers`.** One API call approves the host. The order does not matter: the
+  machine may advertise before the Service exists.
+- **The ports in the Service must match what the host serves.** With `tcp:80` and `tcp:443` defined and only 80
+  served, the host stayed `partially-configured`, its address was never routed, and every client timed out.
+  Wait for `configured: ready`, not only for the approval.
+- Clients need no `--accept-routes` (1.94 or newer).
+- **Serve on the machine's own name takes the port from Docker.** `tailscaled` opens a real listener on the
+  Tailscale address. If it holds 443, Docker cannot publish `0.0.0.0:443` ("address already in use"), so Traefik
+  does not start and Dokploy's installer stops. In the other order Serve still answers other tailnet devices,
+  but requests from the machine itself reach Traefik. **A Service opens no listener and does not collide.**
+- To take part as a Service host, a device must have a tag.
+
+## Dokploy
+
+Tested: v0.32.1 on Docker 29.10.2 that was already there, installed by `https://dokploy.com/install.sh` and by the
+`dokploy_panel` role.
+
+| Image | Digest |
+|---|---|
+| `dokploy/dokploy:v0.32.1` | `sha256:3e16e49fa2abc8419c4cf1892df2ee730c642b2e02cff6a85cc42b60fbfd5a44` |
+| `postgres:16` | `sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084` |
+| `traefik:v3.8.3` | `sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09` |
+| `dokploy/agent:latest` | `sha256:5ff1d7498309f5b8f34ad91222f322a40e4a46d95218617bbd2489082a590712` |
+
+### What the installer does
+
+In order: installs Docker 28.5.0 and holds its packages, **only if Docker is missing**; runs
+`docker swarm leave --force`, then `docker swarm init`; creates the attachable overlay network `dokploy-network`;
+makes `/etc/dokploy`; stores two Swarm secrets (`dokploy_postgres_password`, `dokploy_auth_secret`); starts the
+Swarm services `dokploy-postgres` and `dokploy` and the plain container `dokploy-traefik`; adds
+`dokploy-traefik.service` and `.timer`. There is no Redis. It publishes 3000, 80, 443/tcp and 443/udp on every
+address, and Swarm listens on 2377, 7946 and 4789.
+
+The `dokploy_panel` role does these steps itself and never runs the script. `docs/bootstrap.md` says why. Useful to know
+when working on it:
+
+- **Whoever opens a new panel first becomes its admin**, so the firewall comes first. See `docs/security.md`.
+- **The Swarm advertises `127.0.0.1`.** The script's default is the first private address, or else the public one, and
+  Swarm depends on that address later. Localhost is enough for one node, and it survived a restart.
+- Dokploy writes `/etc/dokploy/traefik/traefik.yml` when it starts. Traefik cannot start before that.
+- The health check is `GET /api/health` on port 3000, without a login.
+- **Update** with `docker service update --image dokploy/dokploy:<version>@<digest> dokploy`, which is what the
+  script's own `update` does. Read from the script, not tested.
+
+### Calls
+
+`https://docs.dokploy.com/docs/api`. Header `x-api-key`. Reads are `GET /api/<name>?x=y`, writes are
+`POST /api/<name>` with JSON.
+
+| Purpose | Call |
+|---|---|
+| First admin, no browser needed | `POST auth/sign-up/email` `{email,password,name,lastName}`. Refused once an admin exists |
+| Sign in | `POST auth/sign-in/email`, keep the cookie. `Origin` must match the address used, or it answers 403 |
+| Organization ID | `GET auth/get-session`, field `session.activeOrganizationId` |
+| API key | `POST user.createApiKey` `{name,metadata:{organizationId},rateLimitEnabled:false}`. The key is shown once, in `key` |
+| SSH key | `POST sshKey.generate` `{type:"ed25519"}`, then `POST sshKey.create` `{name,description,privateKey,publicKey,organizationId}` |
+| Add a server | `POST server.create` `{name,description,ipAddress,port:5822,username,sshKeyId,serverType:"deploy",enableDockerCleanup:false}` |
+| Test the connection | `GET server.checkConnection?serverId=` |
+| Set up, read the log, check the result | `POST server.setup` `{serverId}`, `GET server.setupLog?serverId=`, `GET server.validate?serverId=` |
+| Deploy an image | `project.create`, `application.create` (with `environmentId` and `serverId`), `application.saveDockerProvider`, `domain.create`, `application.deploy` |
+| Status | `GET application.one?applicationId=`, field `applicationStatus` |
+
+- **`server.setup` answers `true` even when it failed.** With sudo taken away, the script stopped at its first
+  step and the call still returned `true`, with "Setup Server: ✅" in the log. Decide from `server.validate`:
+  Docker, Traefik, Swarm, network and main directory all present, and `privilegeMode` `sudo` or `root`.
+- `server.setup` answers only when it is done: 36 seconds here with Docker already installed.
+- `enableDockerCleanup` defaults to true, which schedules image cleanup on the machine.
+- The first request after a deploy can get "Bad Gateway" for a second or two.
+
+### Read-only key: differs from the spec
+
+A key with `access:{"type":"readOnly","resources":null}` cannot write, but it also **cannot call `server.all` or
+`server.getServices`** ("You are not allowed to access resource: server"). The spec polls those with a read-only
+key. What such a key can read:
+
+- `server.withSSHKey`: ID, name and address of each server
+- `project.all`: services with their status, without the server
+- `application.one`: includes `serverId`, but also environment variables and build secrets. Drop those at once
+
+So either join through `application.one`, or poll with a full key, which can change everything.
+
+### What server setup does to the remote machine
+
+It works as a **non-root user with passwordless sudo**, although Dokploy's documentation says root is required.
+It works with Docker already installed and the journald log driver, and leaves `daemon.json` alone.
+
+- Installs `unzip`, `git-lfs`, `jq` and similar with apt, and may upgrade `curl`
+- Installs rclone, Nixpacks, Buildpacks (`pack`) and Railpack
+- Starts a **separate one-node Swarm**. It does not join the panel's. It advertises the **public** address, unless
+  a Swarm is already active, in which case it leaves it alone
+- Creates `dokploy-network`, `/etc/dokploy` (owned by the SSH user), and `dokploy-traefik` on 80 and 443
+- Starts `dokploy-agent`, a monitoring service
+- Adds the user to the `docker` group, which is the same as root
+- Leaves UFW rules alone. Docker adds its own rules, so only `DOCKER-USER` keeps 80 and 443 closed
+
+A second run changes nothing it finds in place, except that it restarts `dokploy-agent`. Without preparation, several
+parts are **not pinned**: `dokploy/agent:latest`, the newest rclone, and Railpack. The log says Railpack 0.15.4, but
+0.46.2 was installed, because `sudo` drops the variable that holds the version. The `dokploy_remote` role installs the
+tools and starts the Swarm first, and Dokploy's setup then leaves them alone. Only the agent stays unpinned.
+
+### Connecting over the tailnet
+
+No setup was needed on the panel machine. The container's traffic leaves through the host, and the remote sees
+the panel machine's Tailscale address. 50 MB crossed at 40 MB/s, so the smaller packet size of the tailnet is not
+a problem. **Tailnet names do not resolve inside the container**, so register servers by Tailscale IP.
+
+Do not turn off `AllowStreamLocalForwarding` in the remote's `sshd`. The panel receives monitoring data through a
+forwarded socket on the same SSH connection (read from the source, not tested by turning it off).

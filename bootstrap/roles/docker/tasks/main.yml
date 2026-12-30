@@ -1,0 +1,14 @@
+---
+- name: Look for Proxmox
+  ansible.builtin.stat:
+    path: /etc/pve
+  register: docker_proxmox
+
+- name: Skip Proxmox nodes
+  ansible.builtin.debug:
+    msg: "Skipped: this is a Proxmox node. Docker belongs in a VM or container on it."
+  when: docker_proxmox.stat.exists
+
+- name: Set up Docker
+  ansible.builtin.include_tasks: install.yml
+  when: not docker_proxmox.stat.exists

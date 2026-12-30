@@ -1,0 +1,21 @@
+# Docker sends traffic for published ports past UFW's own chains. DOCKER-USER is the chain Docker checks first
+# and never empties. Loading it here, before Docker is even installed, leaves no moment without protection.
+*filter
+:DOCKER-USER - [0:0]
+{# Tailscale SSH trusts the machine, not the program. A container would get the central machine's root access to every server. #}
+-A DOCKER-USER -o tailscale0 -p tcp -m tcp --dport 22 -m comment --comment fleet -j DROP
+-A DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment fleet -j RETURN
+-A DOCKER-USER -i tailscale0 -m comment --comment fleet -j RETURN
+-A DOCKER-USER -i docker0 -m comment --comment fleet -j RETURN
+-A DOCKER-USER -i docker_gwbridge -m comment --comment fleet -j RETURN
+-A DOCKER-USER -i br-+ -m comment --comment fleet -j RETURN
+{% if firewall_is_web %}
+-A DOCKER-USER -p tcp -m conntrack --ctstate DNAT --ctorigdstport 80 -m comment --comment fleet -j RETURN
+-A DOCKER-USER -p tcp -m conntrack --ctstate DNAT --ctorigdstport 443 -m comment --comment fleet -j RETURN
+-A DOCKER-USER -p udp -m conntrack --ctstate DNAT --ctorigdstport 443 -m comment --comment fleet -j RETURN
+{% endif %}
+-A DOCKER-USER -o docker0 -m comment --comment fleet -j DROP
+-A DOCKER-USER -o docker_gwbridge -m comment --comment fleet -j DROP
+-A DOCKER-USER -o br-+ -m comment --comment fleet -j DROP
+-A DOCKER-USER -m conntrack --ctstate DNAT -m comment --comment fleet -j DROP
+COMMIT

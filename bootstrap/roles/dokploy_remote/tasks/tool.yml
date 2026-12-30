@@ -1,0 +1,43 @@
+---
+- name: Read the installed version of {{ dokploy_remote_tool.name }}
+  ansible.builtin.command: "{{ dokploy_remote_tool.name }} --version"
+  register: dokploy_remote_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Install {{ dokploy_remote_tool.name }}
+  when: dokploy_remote_tool.version not in dokploy_remote_installed.stdout
+  vars:
+    dokploy_remote_file: /var/tmp/{{ dokploy_remote_tool.url | basename }}
+  block:
+    - name: Download it
+      ansible.builtin.get_url:
+        url: "{{ dokploy_remote_tool.url }}"
+        dest: "{{ dokploy_remote_file }}"
+        checksum: "sha256:{{ dokploy_remote_tool.checksum }}"
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Install the package
+      ansible.builtin.apt:
+        deb: "{{ dokploy_remote_file }}"
+        lock_timeout: 300
+      when: dokploy_remote_file.endswith('.deb') and not ansible_check_mode
+
+    - name: Unpack the program
+      ansible.builtin.unarchive:
+        src: "{{ dokploy_remote_file }}"
+        remote_src: true
+        dest: /usr/local/bin
+        include: ["{{ dokploy_remote_tool.name }}"]
+        owner: root
+        group: root
+        mode: "0755"
+      when: not dokploy_remote_file.endswith('.deb') and not ansible_check_mode
+
+    - name: Remove the download
+      ansible.builtin.file:
+        path: "{{ dokploy_remote_file }}"
+        state: absent

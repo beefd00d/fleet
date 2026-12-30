@@ -1,0 +1,79 @@
+---
+- name: Check that the current SSH connection stays allowed
+  ansible.builtin.include_tasks: check-connection.yml
+  when: not fleet_firewall_leave_undo_armed | bool
+
+- name: Keep a copy of the firewall from before Fleet
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      mkdir -p /var/lib/fleet
+      umask 077
+      rm -rf /var/lib/fleet/firewall-before-fleet.partial
+      mkdir /var/lib/fleet/firewall-before-fleet.partial
+      cd /var/lib/fleet/firewall-before-fleet.partial
+      cp -a /etc/ufw etc-ufw
+      cp -a /etc/default/ufw default-ufw
+      iptables-save > iptables.txt
+      ip6tables-save > ip6tables.txt
+      mv /var/lib/fleet/firewall-before-fleet.partial /var/lib/fleet/firewall-before-fleet
+    creates: /var/lib/fleet/firewall-before-fleet
+
+- name: Arm the automatic undo
+  ansible.builtin.command: fleet-rollback arm {{ fleet_rollback_minutes }}
+  changed_when: true
+  # The caller armed it with a wait of its own.
+  when: not (fleet_firewall_leave_undo_armed | bool and (firewall_undo.stdout | from_json).armed)
+
+- name: Add the missing rules
+  community.general.ufw:
+    rule: allow
+    interface: "{{ item.interface | default(omit) }}"
+    direction: "{{ item.direction | default(omit) }}"
+    from_ip: "{{ item.from | default(omit) }}"
+    to_port: "{{ item.port | default(omit) }}"
+    proto: "{{ item.proto | default(omit) }}"
+    comment: fleet
+  loop: "{{ firewall_missing }}"
+  loop_control:
+    label: "{{ item.shown }}"
+
+- name: Write the settings files
+  ansible.builtin.include_tasks: files.yml
+
+- name: Set the default policies
+  community.general.ufw:
+    direction: "{{ item.direction }}"
+    default: "{{ item.policy }}"
+  loop:
+    - { direction: incoming, policy: deny }
+    - { direction: outgoing, policy: allow }
+
+- name: Set the logging level
+  community.general.ufw:
+    logging: low
+
+- name: Remove rules Fleet added and no longer needs
+  ansible.builtin.command: ufw --force delete {{ item }}
+  loop: "{{ firewall_stale }}"
+  changed_when: true
+
+- name: Turn UFW on
+  community.general.ufw:
+    state: enabled
+
+- name: Load the changed files
+  community.general.ufw:
+    state: reloaded
+
+- name: Start UFW at boot
+  ansible.builtin.systemd_service:
+    name: ufw.service
+    enabled: true
+
+- name: Prove that a new connection works, then keep the changes
+  ansible.builtin.include_tasks: "{{ 'confirm-local.yml' if firewall_is_local else 'confirm-remote.yml' }}"
+  vars:
+    firewall_is_local: >-
+      {{ ansible_connection | default(lookup('ansible.builtin.config', 'DEFAULT_TRANSPORT')) == 'local' }}
+  when: not fleet_firewall_leave_undo_armed | bool

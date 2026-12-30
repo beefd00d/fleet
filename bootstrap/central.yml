@@ -1,0 +1,19 @@
+---
+# Sets up the central machine. The firewall role comes before dokploy_panel on purpose:
+# whoever opens a new panel first becomes its admin, so it must never be public, even for a moment.
+- name: Set up the central machine
+  hosts: all
+  become: true
+  roles:
+    - { role: base, tags: [base] }
+    - { role: user, tags: [user] }
+    - { role: sshd, tags: [sshd] }
+    - { role: tailscale, tags: [tailscale] }
+    - { role: firewall, tags: [firewall] }
+    - { role: docker, tags: [docker] }
+    - { role: dokploy_panel, tags: [dokploy_panel] }
+    - { role: fleet_app, tags: [fleet_app] }
+    - { role: pulse_agent, tags: [pulse_agent] }
+    - { role: logs, tags: [logs] }
+    - { role: audit, tags: [audit] }
+    - { role: lockdown, tags: [lockdown, never] }

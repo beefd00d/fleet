@@ -1,0 +1,74 @@
+---
+# Settings of one machine. The installer asks for the first few and writes them to /etc/fleet/bootstrap.yml
+# on the machine, readable by root only. Every setting that is left out keeps the default shown here.
+# To change one later, edit that file and run install.sh again.
+
+# --- Identity
+
+# Permanent name and hostname. Required. Lowercase letters, digits and hyphens.
+fleet_name: "atlas"
+# The last 3 characters of the city's UN/LOCODE. Not used by the roles. Fleet reads it when it registers the machine.
+fleet_location: "nyc"
+# Gives the machine the full name atlas.example.dev in its /etc/hosts. Empty leaves that out.
+fleet_base_domain: "example.dev"
+fleet_timezone: "America/Chicago"
+# Role codes. Only app and prx open ports 80 and 443 to the internet. The central machine has [mgt].
+fleet_roles: [app]
+# provider for a rented machine, home for one behind a home router.
+fleet_hosting: "provider"
+# With fleet_hosting: home, the network that may reach SSH, such as 192.0.2.0/24.
+fleet_home_network: ""
+
+# --- Admin user
+
+# Your user. Required. Gets sudo without a password. Cannot be root, because root login is turned off.
+fleet_admin_user: "alex"
+# Public keys that may log in as that user. At least one is required.
+fleet_admin_ssh_keys:
+  - "ssh-ed25519 AAAA...replace-me alex@laptop"
+# Set by Fleet only: its temporary key, removed again once Tailscale works.
+fleet_setup_ssh_keys: []
+
+# --- SSH server
+
+# Port of the normal SSH server. Port 22 also stays open until lockdown.
+fleet_ssh_port: 5822
+# tailnet: SSH stays on, reachable only over Tailscale after lockdown. off: no SSH server after lockdown, only
+# Tailscale SSH. Change it with install.sh --lockdown on a machine that is locked down already.
+fleet_sshd_mode: "tailnet"
+
+# --- Tailscale
+
+# Empty prints a sign-in link and waits. Better not saved here: install.sh --tailscale-auth-key keeps it apart
+# and removes it after the run.
+fleet_tailscale_auth_key: ""
+# Tags such as ["tag:server"]. Needs an auth key that allows them.
+fleet_tailscale_tags: []
+# Lets Tailscale SSH answer on port 22 of the Tailscale address.
+fleet_tailscale_ssh: true
+
+# --- Lockdown and firewall undo
+
+# Minutes until a firewall or lockdown change undoes itself when nobody confirms it. Lockdown needs at least 5.
+fleet_rollback_minutes: 5
+# Restart once during lockdown, to prove that Tailscale comes back by itself. Use false on machines already in use.
+fleet_lockdown_reboot: true
+
+# --- Services that may not exist yet. Empty skips the step with a note
+
+# Addresses of the VictoriaLogs servers.
+fleet_log_servers: []
+fleet_pulse_url: ""
+# File on the machine that holds the Pulse token.
+fleet_pulse_token_file: ""
+# Dokploy's public SSH key, so that it can log in on port 5822.
+fleet_dokploy_public_key: ""
+
+# --- Central machine only
+
+# Tailscale login that may use Fleet. Empty allows the account that signs the machine in.
+fleet_owner_login: ""
+# Release to install, such as 1.2.3.
+fleet_version: ""
+# Build Fleet on the machine instead of downloading a release. install.sh --build sets this for one run.
+fleet_build: false

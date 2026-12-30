@@ -1,0 +1,17 @@
+---
+# Sets up any machine. Each role runs alone with its tag: --tags firewall
+- name: Set up a machine
+  hosts: all
+  become: true
+  roles:
+    - { role: base, tags: [base] }
+    - { role: user, tags: [user] }
+    - { role: sshd, tags: [sshd] }
+    - { role: tailscale, tags: [tailscale] }
+    - { role: firewall, tags: [firewall] }
+    - { role: docker, tags: [docker] }
+    - { role: pulse_agent, tags: [pulse_agent] }
+    - { role: logs, tags: [logs] }
+    - { role: dokploy_remote, tags: [dokploy_remote] }
+    - { role: audit, tags: [audit] }
+    - { role: lockdown, tags: [lockdown, never] }

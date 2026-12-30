@@ -1,0 +1,19 @@
+# Runs the roles on the VPS itself, so a dropped SSH connection does not matter. It is enabled at boot
+# and does nothing unless a run is pending, so a restart in the middle continues by itself.
+[Unit]
+Description=Fleet machine setup
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/var/lib/fleet/bootstrap/pending
+
+[Service]
+Type=exec
+ExecStart=/bin/bash /opt/fleet-bootstrap/source/remote/run.sh
+StandardOutput=append:/var/log/fleet/bootstrap.log
+StandardError=inherit
+Environment=HOME=/root LANG=C.UTF-8 LC_ALL=C.UTF-8 PYTHONUNBUFFERED=1
+# needrestart would restart this very service in the middle of the package upgrade.
+Environment=NEEDRESTART_SUSPEND=1
+
+[Install]
+WantedBy=multi-user.target

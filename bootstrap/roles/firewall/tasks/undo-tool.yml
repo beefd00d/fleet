@@ -1,0 +1,17 @@
+---
+# Also included by the lockdown role, which needs the current version before the rest of this role runs.
+- name: Install the undo tool
+  ansible.builtin.copy:
+    src: fleet-rollback
+    dest: /usr/local/sbin/fleet-rollback
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Set how long the undo waits
+  ansible.builtin.copy:
+    content: "MINUTES={{ fleet_rollback_minutes }}\n"
+    dest: /etc/default/fleet-rollback
+    owner: root
+    group: root
+    mode: "0644"

@@ -1,0 +1,18 @@
+---
+# Also used by dokploy_remote. Dokploy asks for Traefik by tag, and uses the local image when that tag exists.
+# Giving the pinned image that tag here keeps it pinned when Dokploy itself creates the container.
+- name: Look for the pinned Traefik image
+  ansible.builtin.command: docker image inspect {{ dokploy_panel_traefik_tag }}
+  register: dokploy_panel_traefik_local
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Get the pinned Traefik image
+  ansible.builtin.command:
+    argv: "{{ item }}"
+  loop:
+    - [docker, pull, --quiet, "{{ dokploy_panel_traefik_tag }}@{{ dokploy_panel_traefik_digest }}"]
+    - [docker, tag, "{{ dokploy_panel_traefik_tag }}@{{ dokploy_panel_traefik_digest }}", "{{ dokploy_panel_traefik_tag }}"]
+  when: dokploy_panel_traefik_digest not in dokploy_panel_traefik_local.stdout
+  changed_when: true

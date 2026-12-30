@@ -1,0 +1,25 @@
+---
+- name: Turn on IPv6 in UFW
+  ansible.builtin.lineinfile:
+    path: /etc/default/ufw
+    regexp: ^IPV6=
+    line: IPV6=yes
+  register: firewall_ipv6
+
+- name: Keep the Docker rules in UFW's own files
+  ansible.builtin.blockinfile:
+    path: "/etc/ufw/{{ item }}"
+    marker: "# {mark} fleet"
+    block: "{{ lookup('ansible.builtin.template', 'docker-rules.j2') }}"
+  loop: [after.rules, after6.rules]
+  register: firewall_docker_files
+
+- name: Keep the machine closed while UFW loads its rules
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/ufw/{{ item }}"
+    owner: root
+    group: root
+    mode: "0750"
+  loop: [before.init, after.init]
+  register: firewall_reload_guard

@@ -1,0 +1,113 @@
+---
+- name: Look for socket activation
+  ansible.builtin.stat:
+    path: /usr/lib/systemd/system/ssh.socket
+  register: sshd_socket_unit
+
+- name: Check whether the socket is in use
+  ansible.builtin.stat:
+    path: /etc/systemd/system/sockets.target.wants/ssh.socket
+    follow: false
+  register: sshd_socket_link
+
+- name: Remember how SSH starts
+  ansible.builtin.set_fact:
+    sshd_socket_exists: "{{ sshd_socket_unit.stat.exists }}"
+    sshd_socket_used: "{{ sshd_socket_link.stat.exists }}"
+
+- name: Write and check the settings
+  block:
+    - name: Write the settings
+      ansible.builtin.template:
+        src: 00-fleet.conf.j2
+        dest: /etc/ssh/sshd_config.d/00-fleet.conf
+        owner: root
+        group: root
+        mode: "0600"
+      register: sshd_settings
+
+    - name: Ask the SSH server what it makes of all its files together
+      ansible.builtin.command: sshd -T -C user={{ item }},host=localhost,addr=192.0.2.1
+      loop: # A Match block can give one of them other settings.
+        - "{{ fleet_admin_user }}"
+        - root
+      register: sshd_result
+      changed_when: false
+      check_mode: false
+
+    - name: Check the result
+      ansible.builtin.assert:
+        that:
+          - item.stdout_lines | select('match', '^port ') | map('split', ' ') | map(attribute=1) | map('int') | sort == sshd_ports | sort
+          # A ListenAddress with its own port ignores every Port line.
+          - >-
+            item.stdout_lines | select('match', '^listenaddress ') | map('regex_replace', '^.*:', '') | map('int') | unique | sort
+            == sshd_ports | sort
+          - "'permitrootlogin no' in item.stdout_lines"
+          - "'passwordauthentication no' in item.stdout_lines"
+          - "'kbdinteractiveauthentication no' in item.stdout_lines"
+          - "'pubkeyauthentication yes' in item.stdout_lines"
+          - "'allowstreamlocalforwarding yes' in item.stdout_lines"
+        fail_msg: "Another setting in /etc/ssh overrides 00-fleet.conf for {{ item.item }}. The running SSH server was not changed"
+        quiet: true
+      loop: "{{ sshd_result.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: not ansible_check_mode
+
+    - name: Prove that the admin user can log in with these settings and use sudo
+      ansible.builtin.include_tasks: prove_login.yml
+      when: not ansible_check_mode and not sshd_turned_off
+  rescue:
+    # Otherwise the next restart would load them. Not when they were there before: without them, that restart
+    # would open root and passwords again.
+    - name: Take the new settings back # noqa: no-handler
+      when: sshd_settings is changed
+      block:
+        - name: Remove the settings again
+          ansible.builtin.file:
+            path: /etc/ssh/sshd_config.d/00-fleet.conf
+            state: absent
+
+        - name: Turn the ports set elsewhere on again
+          ansible.builtin.replace:
+            path: "{{ item.path }}"
+            regexp: '^# Set in 00-fleet\.conf: '
+          loop: "{{ sshd_other_port_files }}"
+          loop_control:
+            label: "{{ item.path }}"
+
+    - name: Stop
+      ansible.builtin.fail:
+        msg: "{{ ansible_failed_result.msg | default('The SSH settings are not valid') }}"
+
+# The file is unchanged but not loaded when an earlier run was killed between writing and loading it.
+- name: See which ports SSH listens on before the change
+  ansible.builtin.shell:
+    cmd: "{{ sshd_listening_command }}"
+    executable: /bin/bash
+  register: sshd_listening_before
+  changed_when: false
+  check_mode: false
+
+- name: Load the settings
+  when: >-
+    not sshd_turned_off
+    and (sshd_settings is changed or sshd_listening_before.stdout_lines | map('int') | list != sshd_ports | sort)
+  block:
+    # Ubuntu makes the socket's ports from sshd_config, but only when systemd reloads.
+    - name: Restart the socket on the new ports
+      ansible.builtin.systemd_service:
+        name: ssh.socket
+        daemon_reload: true
+        state: restarted
+      when: sshd_socket_used
+
+    # Enabled before it starts: after fleet_sshd_mode was off, enabling a running service on Debian brings back its
+    # second name sshd.service, and systemd then takes the running server for a stopped one and can no longer stop it.
+    - name: Restart the SSH server
+      ansible.builtin.systemd_service:
+        name: ssh.service
+        masked: "{{ sshd_socket_used | ternary(omit, false) }}"
+        enabled: "{{ sshd_socket_used | ternary(omit, true) }}"
+        state: restarted

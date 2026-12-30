@@ -1,0 +1,12 @@
+---
+- name: Close the current connection
+  ansible.builtin.meta: reset_connection
+
+- name: Open a new connection through the firewall
+  ansible.builtin.wait_for_connection:
+    connect_timeout: 10
+    timeout: 60
+
+- name: Keep the changes
+  ansible.builtin.command: fleet-rollback confirm
+  changed_when: true

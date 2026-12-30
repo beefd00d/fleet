@@ -1,0 +1,138 @@
+---
+- name: See whether SSH runs or starts at boot # noqa: command-instead-of-module
+  ansible.builtin.command: systemctl show --property=UnitFileState,ActiveState ssh.socket ssh.service
+  register: sshd_boot
+  changed_when: false
+  check_mode: false
+  when: sshd_turned_off and not sshd_undo_is_armed | bool
+
+# After lockdown SSH on the tailnet is one of only two ways in, so it goes away only when the other one was just proven.
+- name: Stop when nobody has proven another way in
+  ansible.builtin.assert:
+    that:
+      - "'UnitFileState=enabled' not in sshd_boot.stdout_lines"
+      - "'ActiveState=active' not in sshd_boot.stdout_lines"
+    fail_msg: >-
+      fleet_sshd_mode is off, but the SSH server is still on. Nothing was changed. Turn it off with
+      "install.sh --lockdown {{ fleet_name }}", which first proves that Tailscale SSH works
+    quiet: true
+  when: sshd_turned_off and not sshd_undo_is_armed | bool
+
+- name: Prove that the admin user can log in before root is turned off
+  ansible.builtin.include_tasks: admin_login.yml
+  when: not ansible_check_mode # In a preview of a new machine the user does not exist yet.
+
+- name: Install the SSH server and fail2ban
+  ansible.builtin.apt:
+    name:
+      - openssh-server
+      - fail2ban
+    state: present
+    lock_timeout: 600
+
+- name: Make sure the main settings file reads the folder first
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    line: Include /etc/ssh/sshd_config.d/*.conf
+    insertbefore: BOF
+
+# Every Port line counts, not only the first one, so a forgotten one would keep a port open after lockdown.
+- name: Find ports set elsewhere
+  ansible.builtin.find:
+    paths: /etc/ssh
+    patterns: ["sshd_config", "*.conf"]
+    excludes: ["00-fleet.conf"]
+    contains: '(?i)^\s*Port\s'
+    recurse: true
+  register: sshd_other_ports
+
+- name: Turn off ports set elsewhere
+  ansible.builtin.replace:
+    path: "{{ item.path }}"
+    regexp: '(?i)^([ \t]*Port[ \t])' # Not \s, which also matches the line break of an empty line before it.
+    replace: '# Set in 00-fleet.conf: \1'
+  loop: "{{ sshd_other_port_files }}"
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Apply the settings
+  ansible.builtin.include_tasks: configure.yml
+
+- name: Turn the SSH server off
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: false
+    state: stopped
+  loop: "{{ sshd_socket_exists | ternary(['ssh.socket', 'ssh.service'], ['ssh.service']) }}"
+  when: sshd_turned_off
+
+# On Ubuntu 26.04 cloud-init asks for sshd at every start of the machine, and that starts a disabled service too.
+- name: Keep other services from starting the SSH server
+  ansible.builtin.systemd_service:
+    name: ssh.service
+    masked: true
+  when: sshd_turned_off
+
+# The service makes this folder and takes it away. Without it even "sshd -T" fails, so this role could never run again.
+- name: Keep the folder that sshd needs to check its settings
+  when: sshd_turned_off
+  block:
+    - name: Make it at every start of the machine
+      ansible.builtin.copy:
+        content: "d /run/sshd 0755 root root -\n"
+        dest: /etc/tmpfiles.d/fleet-sshd.conf
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Make it now
+      ansible.builtin.file:
+        path: /run/sshd
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+# Only has work after fleet_sshd_mode was off.
+- name: Turn the SSH server on
+  ansible.builtin.systemd_service:
+    name: ssh.service
+    masked: false
+    enabled: true
+    state: started
+  when: not sshd_turned_off and not sshd_socket_used
+
+- name: Check that SSH listens on the right ports
+  ansible.builtin.include_tasks: listening.yml
+
+- name: Set up fail2ban
+  ansible.builtin.template:
+    src: fail2ban.local.j2
+    dest: /etc/fail2ban/jail.d/fleet.local
+    owner: root
+    group: root
+    mode: "0644"
+  ignore_errors: "{{ ansible_check_mode }}" # In a preview fail2ban may not be installed yet.
+
+- name: Start fail2ban
+  ansible.builtin.systemd_service:
+    name: fail2ban
+    enabled: true
+    state: started
+  ignore_errors: "{{ ansible_check_mode }}"
+
+# Not a handler: a run that is killed or fails before the handlers would leave the settings written but never loaded.
+- name: Check whether the settings are newer than the running fail2ban
+  ansible.builtin.shell:
+    cmd: >-
+      find /etc/fail2ban/jail.d/fleet.local
+      -newermt "$(systemctl show --timestamp=us+utc --property=ActiveEnterTimestamp --value fail2ban.service)"
+  register: sshd_fail2ban_outdated
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Load the settings of fail2ban
+  ansible.builtin.systemd_service:
+    name: fail2ban
+    state: restarted
+  when: sshd_fail2ban_outdated.stdout | default('') | length > 0

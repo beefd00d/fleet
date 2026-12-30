@@ -1,0 +1,113 @@
+---
+- name: Install the way back in from the console
+  ansible.builtin.copy:
+    src: fleet-restore-ssh
+    dest: /usr/local/sbin/fleet-restore-ssh
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the current undo tool
+  ansible.builtin.include_role:
+    name: firewall
+    tasks_from: undo-tool
+
+# The firewall role arms the undo by itself when it has work to do, but the sshd role does not.
+- name: Close it, with the undo armed first
+  vars:
+    lockdown_units: "{{ lockdown_facts.ssh.units.value }}"
+    lockdown_ssh_units: "{{ [lockdown_units.service, lockdown_units.socket] | select | list }}"
+    lockdown_ssh_starts: "{{ lockdown_ssh_units | selectattr('starts_at_boot') | list != [] }}"
+    lockdown_ssh_runs: "{{ lockdown_ssh_units | selectattr('running') | list != [] }}"
+    # Off means both, because another service can start a disabled SSH server.
+    lockdown_ssh_is_right: "{{ not (lockdown_ssh_starts or lockdown_ssh_runs) if lockdown_turns_ssh_off else lockdown_ssh_starts }}"
+    lockdown_ssh_ports: "{{ lockdown_facts.ssh.settings.value.port | default([]) | map('int') | list }}"
+    lockdown_is_done: >-
+      {{ lockdown_facts.recovery.lockdown.value.locked_down
+         and lockdown_ssh_ports == [fleet_ssh_port | int]
+         and lockdown_ssh_is_right }}
+  block:
+    - name: Arm the undo
+      ansible.builtin.include_tasks: arm.yml
+      when: not lockdown_is_done
+
+    - name: Set up SSH for the tailnet only
+      ansible.builtin.include_role:
+        name: sshd
+      vars:
+        fleet_locked_down: true # noqa: var-naming[no-role-prefix]
+        sshd_undo_is_armed: "{{ not lockdown_is_done }}"
+
+    - name: Close SSH in the firewall
+      ansible.builtin.include_role:
+        name: firewall
+      vars:
+        fleet_locked_down: true # noqa: var-naming[no-role-prefix]
+        fleet_firewall_leave_undo_armed: true # noqa: var-naming[no-role-prefix]
+
+    # A rule outside UFW's own list, such as in before6.rules, is not among the ones that check.yml reads.
+    # One for a single interface or source address is still not seen here. Only a look from outside finds that.
+    - name: Prove that SSH is closed to a stranger, over IPv4 and IPv6
+      ansible.builtin.script:
+        cmd: "{{ role_path }}/../firewall/files/probe-ssh-locally closed 22 {{ fleet_ssh_port }}"
+      changed_when: false
+
+    - name: Read whether the undo is armed
+      ansible.builtin.command: fleet-rollback status
+      register: lockdown_status
+      changed_when: false
+
+    - name: Begin the wait for a login
+      ansible.builtin.command: fleet-rollback arm {{ fleet_rollback_minutes }}
+      changed_when: true
+      when: not lockdown_is_done or (lockdown_status.stdout | from_json).armed
+
+    # Someone can run fleet-restore-ssh while this works. The changes made after that would have no undo, or one that
+    # goes back to a state in the middle. Read after arming, which waits for an undo that is running at this moment.
+    - name: Read which state the undo goes back to
+      ansible.builtin.command: fleet-rollback status
+      register: lockdown_status
+      changed_when: false
+
+    - name: Stop when it is not the one from the beginning
+      ansible.builtin.assert:
+        that: (lockdown_status.stdout | from_json).saved_at == (lockdown_armed.stdout | from_json).saved_at
+        fail_msg: The undo was run or cancelled by someone else while lockdown was working
+        quiet: true
+      when: not lockdown_is_done
+  rescue:
+    - name: Put everything back now
+      ansible.builtin.command: fleet-rollback run {{ lockdown_own_state if lockdown_armed.stdout is defined else '' }}
+      register: lockdown_undo
+      changed_when: lockdown_undo.rc == 0
+      failed_when: lockdown_undo.rc not in [0, 3] # 3 means that it was not armed.
+
+    # Otherwise an undo that is still armed would put back its own state later.
+    - name: Cancel the undo
+      ansible.builtin.command: fleet-rollback confirm
+      register: lockdown_cancelled
+      changed_when: lockdown_cancelled.rc == 0
+      failed_when: lockdown_cancelled.rc not in [0, 3]
+
+    - name: Stop
+      ansible.builtin.fail:
+        msg:
+          - "Lockdown failed at \"{{ ansible_failed_task.name }}\". The firewall and SSH are as they were before."
+          - "{{ ansible_failed_result.msg | default('') }}"
+          - "{{ ansible_failed_result.stdout | default('', true) | trim }}"
+
+- name: Finish a change
+  when: (lockdown_status.stdout | from_json).armed
+  block:
+    - name: Say what is left to do
+      ansible.builtin.debug:
+        msg: >-
+          Public SSH is closed, but not confirmed. It opens again in {{ fleet_rollback_minutes }} minutes, unless someone logs in
+          over the tailnet and runs: sudo fleet-rollback confirm lockdown
+
+    # Proves that Tailscale comes back by itself. The undo survives the restart and then begins its wait again.
+    - name: Restart the machine
+      ansible.builtin.include_role:
+        name: base
+        tasks_from: restart
+      when: fleet_lockdown_reboot | bool

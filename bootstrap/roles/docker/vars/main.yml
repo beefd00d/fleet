@@ -1,0 +1,10 @@
+---
+docker_repository: "https://download.docker.com/linux/{{ ansible_facts['distribution'] | lower }}"
+
+# The firewall role protects published ports through the DOCKER-USER chain, which exists only with the
+# iptables backend. Naming the backend here keeps a later Docker release from changing it unnoticed.
+docker_daemon_settings:
+  log-driver: journald
+  firewall-backend: iptables
+  iptables: true
+  ip6tables: true

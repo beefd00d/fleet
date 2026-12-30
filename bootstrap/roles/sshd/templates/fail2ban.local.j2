@@ -1,0 +1,11 @@
+# {{ ansible_managed }}
+[DEFAULT]
+# The tailnet, over IPv4 and IPv6: Fleet, Dokploy and the owner must never be banned.
+ignoreip = 127.0.0.0/8 ::1 100.64.0.0/10 fd7a:115c:a1e0::/48
+
+[sshd]
+enabled = true
+port = 22,{{ fleet_ssh_port }}
+backend = systemd
+maxretry = 5
+bantime = 30m

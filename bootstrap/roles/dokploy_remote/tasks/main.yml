@@ -1,0 +1,11 @@
+---
+- name: Skip without Dokploy's public key
+  ansible.builtin.debug:
+    msg: >-
+      Skipped: fleet_dokploy_public_key is empty, so Dokploy cannot manage this machine yet. Set it to the public SSH
+      key from the Dokploy panel, then run this role again: --tags dokploy_remote
+  when: fleet_dokploy_public_key | trim | length == 0
+
+- name: Prepare for Dokploy
+  ansible.builtin.include_tasks: prepare.yml
+  when: fleet_dokploy_public_key | trim | length > 0

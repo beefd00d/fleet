@@ -1,0 +1,41 @@
+---
+- name: Create the group that may read the result
+  ansible.builtin.group:
+    name: "{{ audit_group }}"
+    system: true
+
+# The installer makes this folder for root alone. The group needs to pass through it, not to list it.
+- name: Let the group reach the folder for the result
+  ansible.builtin.file:
+    path: "{{ audit_folder | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0711"
+
+- name: Create the folder for the result
+  ansible.builtin.file:
+    path: "{{ audit_folder }}"
+    state: directory
+    owner: root
+    group: "{{ audit_group }}"
+    mode: "0750"
+  ignore_errors: "{{ ansible_check_mode }}" # In a preview of a new machine the group does not exist yet.
+
+- name: Install the service and the timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [fleet-audit.service, fleet-audit.timer]
+  notify: Restart the audit timer
+
+- name: Start the timer now and at boot
+  ansible.builtin.systemd_service:
+    name: fleet-audit.timer
+    daemon_reload: true
+    enabled: true
+    state: started
+  ignore_errors: "{{ ansible_check_mode }}" # In a preview of a new machine the timer does not exist yet.

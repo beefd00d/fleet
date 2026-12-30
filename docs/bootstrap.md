@@ -1,0 +1,641 @@
+# Fleet: Bootstrap
+
+| | |
+|---|---|
+| Version | 0.11.0 |
+| Created | 2026-12-29 05:55 CST |
+| Last modified | 2026-12-29 19:34 CST |
+
+Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
+the repository.
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `bootstrap/machine.yml` | Playbook for any machine. Roles in order, one tag per role |
+| `bootstrap/central.yml` | Playbook for the central machine. Same roles, plus `dokploy_panel` and `fleet_app` |
+| `bootstrap/group_vars/all.yml` | Every shared variable with its default. Roles read these names and no others |
+| `bootstrap/roles/<role>/` | One role per setup step |
+
+## Variables
+
+All shared variables start with `fleet_` and are defined once, in
+[`bootstrap/group_vars/all.yml`](../bootstrap/group_vars/all.yml). Settings for one machine come from
+`/etc/fleet/bootstrap.yml` on the machine, or from inventory variables.
+
+## Lockdown is never part of a normal run
+
+The `lockdown` role carries the `never` tag, so it runs only when asked for by name. Closing public SSH is
+safe only when something outside the machine then proves it can still log in over the tailnet, and a plain
+playbook run has nobody to do that. How it works: "Role: lockdown".
+
+## Installer
+
+[`bootstrap/install.sh`](../bootstrap/install.sh) runs on the workstation and needs only `git` and `ssh`. It must
+keep working on macOS's bash 3.2: no associative arrays, no `mapfile`, no `timeout`, and empty arrays only as
+`${list[@]+"${list[@]}"}`. The scripts in [`bootstrap/remote/`](../bootstrap/remote) run on the VPS.
+
+What happens, in order:
+
+| Step | Where | Detail |
+|---|---|---|
+| Connect | Workstation | One shared connection, so a password is typed once. See "A first login whose sudo asks for a password" |
+| Copy | Workstation | `git archive HEAD bootstrap`. Uncommitted and untracked files never reach the VPS, and are listed as a warning |
+| Check | `preflight.sh` | System, memory, disk, not already in use. Suggests a name and looks up the location |
+| Ask | Workstation | Keys, name, location, user, domain, and roles with `--machine-only`: 6 questions at most. Saved in `/etc/fleet/bootstrap.yml` |
+| Prove the key | Workstation | See "Not locking anyone out" |
+| Run | `start.sh`, `run.sh` | `fleet-bootstrap.service` installs Ansible in `/opt/fleet-bootstrap` and runs the playbook |
+| Follow | `follow.sh` | Prints the log from a byte offset, and reconnects as often as needed |
+| Finish | Workstation | New login as the admin user, console password, panel ports closed from outside, login over Tailscale |
+
+### Where things are on the VPS
+
+| Path | What |
+|---|---|
+| `/etc/fleet/bootstrap.yml` (0600) | The answers. While it exists nothing is asked. Edit it to change a setting |
+| `/opt/fleet-bootstrap/` | The copied `source`, the Ansible `venv` and `collections` |
+| `/var/lib/fleet/bootstrap/` (0700) | `pending` (a run has not ended), `playbook` (`central` or `machine`, used again when a later run names neither), `result`, `restart-requested`, the inventory, the Tailscale auth key |
+| `/var/log/fleet/bootstrap.log` (0600) | Output of the current or last run. The one before is `.1` |
+
+The answers are host variables in the inventory, not `-e` variables. Extra variables would beat everything a role
+sets, so the lockdown role could not set `fleet_locked_down` for the roles it includes.
+
+### Runs that survive a dropped connection and a restart
+
+The run is a systemd unit that is installed and enabled, not one from `systemd-run`: a transient unit is gone
+after a restart, and the `base` role often needs one. The unit does nothing unless `pending` exists.
+
+- **Dropped connection:** nothing happens to the run. The installer reconnects, or the same command attaches again.
+- **Restart asked for by `base`:** Ansible cannot restart the machine it runs on. The role writes
+  `restart-requested` and ends the play, `run.sh` restarts, and the unit runs the whole playbook again at boot.
+  This is why every role must be safe to run twice.
+- **Restart or stop from outside:** `pending` stays, so the run continues at the next boot, or with the same command.
+- **Cut off in the middle of a package,** such as by a power failure: apt then refuses everything until
+  `dpkg --configure -a` has run, so `run.sh` does that first when it is needed.
+- **Power failure:** files written in the last seconds come back empty. So everything is written to disk with `sync`
+  before a run starts, after Ansible is installed, and before root is turned off. Without it, an empty `follow.sh`
+  counted as success and an empty sudoers file left the admin user without sudo.
+- **Failure:** `pending` is removed, so the machine does not retry by itself. The same command runs the playbook
+  again from the top, where finished steps change nothing.
+
+Whatever ends the installer, it says at which step. Answers from the VPS are read from the last line only, because some
+providers print a greeting from `.bashrc`, which once made a new machine look like a finished one.
+
+A run can be cut off between any two tasks, so a task that must follow a change cannot rely on `is changed` or on a
+handler: the next run finds the file unchanged and skips it. That left new SSH ports and `fail2ban` settings written but
+never loaded. The `sshd` role now compares the file with what is running.
+
+`NEEDRESTART_SUSPEND` in the unit matters. On Ubuntu, `needrestart` restarts services after an upgrade, and would
+restart this one in the middle of it.
+
+### Not locking anyone out
+
+The run turns off root and passwords, which is often the login the installer came in with.
+
+1. The chosen public keys are added to the first login user's `authorized_keys`, and a new login with a key must
+   work **and** use one of the chosen keys, before the run starts. Otherwise it stops. This also gives a way back
+   after the restart when the first login used a password. The key stays there. For root that is harmless, because root is closed. A first login user that is not root keeps
+   its key login and its sudo. The installer says so at the end and prints the command that turns the account off
+   (`usermod --lock --expiredate 1`). It does not do it by itself. An account with an expiry date is not mentioned again.
+2. The `sshd` role logs in as the admin user for real, and uses sudo, before it turns root off. See "Role: sshd".
+3. When reconnecting, root works until `sshd` has run and the admin user works after `user` has, so at most one
+   login is refused. The installer never repeats a refused login, because `fail2ban` counts them. **One refused root
+   login counts as 3,** because sshd writes three lines about it, so two are enough for a ban.
+4. The final check is a new login as the admin user. The installer remembers that user and the Tailscale address in
+   `~/.local/state/fleet/` on the workstation, so the same `root@<ip>` command works after root is closed. From
+   another workstation, add `--admin-user`. A workstation that does not know the machine tries the admin user on port
+   5822 before root, because that port answers only after Fleet's setup, when root is closed. Trying root first got
+   the workstation banned as soon as someone followed the advice to add `--admin-user`. The machine's name is
+   remembered too, for `--lockdown <name>`. After a lockdown the installer still tries the public address first, and
+   gives up on it after 15 seconds per port.
+5. A machine that does not answer is tried for 3 minutes, because it may be in the middle of its own restart.
+
+All ports and the Tailscale address are checked against one host key name (`HostKeyAlias`). Without it, ssh asks
+about an unknown host again for port 5822.
+
+### A first login whose sudo asks for a password
+
+The first login can be root, or a user with sudo. When `sudo -n` fails, the installer asks for the sudo password once.
+With `--yes` or without a terminal it needs `--sudo-password-file`.
+
+- **It is needed only for the first login user.** The `user` role gives the admin user passwordless sudo, so later runs
+  ask nothing, also when both are the same user. While `install.sh` runs it keeps the password in memory, so a reconnect
+  asks nothing either. Starting the command again asks again only if the admin user cannot log in with sudo yet.
+- `remote_root` sends the password as the first line of the input, and a shell on the machine reads it. **Do not
+  replace this with a plain `sudo -S <command>`:** sudo leaves the line alone when it wants no password, and it would
+  become input of the command, such as the first line of the answers file.
+- That shell runs `sudo -v` with the password and then `sudo -n <command>`. Without a terminal, sudo remembers a login
+  by parent process, so both must have the same parent. The `exit $?` at the end is needed: without it bash replaces
+  itself with the last sudo, whose parent is then sshd. sudo-rs on Ubuntu 26.04 works the same way.
+- **A wrong password is sent once,** and the check comes before anything is copied. With `pam_faillock` it still counts
+  as 2 failures on Debian 13 and Ubuntu 24.04, because sudo asks again by itself and gets no answer. sudo-rs counts 1.
+  No supported system turns `pam_faillock` on by default. Where it is on, the usual limit is 3. When the connection breaks
+  before the whole line has arrived, nothing is sent to sudo. sudo's own message is shown only for this first check.
+- **Not supported:** `timestamp_timeout=0`, where sudo remembers nothing, and `requiretty`. Both stop with an error
+  before anything is changed. With `requiretty` only sudo's message above the error shows the reason. sudo-rs knows no
+  `requiretty`. A second factor for sudo is not supported either, and with `rootpw` or `targetpw` root's password is needed.
+- **`bash -x install.sh` prints the password** and the Tailscale key. Do not share such output.
+- **When the first login user is also the admin user,** a file in `/etc/sudoers.d` that sorts after `90-fleet` and gives
+  that user sudo with a password wins over Fleet's. The `sshd` role then stops before it turns root off. Remove that rule
+  and run again.
+
+### "Already used for something else"
+
+`preflight.sh` refuses a machine when a program other than the SSH server accepts TCP connections on an address
+that is not loopback, when Docker or Podman containers exist, or when it finds Dokploy, Proxmox, Kubernetes or
+Coolify folders. It is checked only while `/etc/fleet/bootstrap.yml` does not exist. There is no override on
+purpose: machines in use are for Phase 6.
+
+### Secrets
+
+- `--tailscale-auth-key` takes a **file**, and refuses a key, because arguments are visible in `ps`.
+  `<(command)` works. The key goes over ssh's input to a 0600 file and is deleted after a successful run. After a
+  failure it stays, so that the next run can continue.
+- `--sudo-password-file` takes a **file** too, refuses one that other users can read, and works with `<(command)`. The
+  password must be on one line. It is never written to the machine. See `docs/security.md`.
+- `--ssh-identity` together with `--admin-key-file` keeps the installer and ssh away from `~/.ssh` completely.
+
+### Ansible and its collections
+
+`requirements.txt` is locked with checksums. ansible-core 2.21 is the newest that runs on Python 3.12 (Ubuntu
+24.04). Collections come from GitHub at a commit hash. Ansible Galaxy was the first choice, but it was down (HTTP
+503) while this was built, and would have stopped every installation. Install them with `--no-deps`: the one
+dependency of `community.general` is only for inventory plugins, and would be fetched from Galaxy.
+
+### Differences from the spec
+
+- Location lookup uses the DB-IP web service from the VPS, because the installer has no database yet. The code is
+  suggested only for the 100 common cities in `remote/locations.txt`. Otherwise the city is shown and typed in.
+- `remote/names.txt` is the spec's word list without reserved words, city names and the 7 three-letter words that
+  its checksum leaves out.
+- `--update` and `--restore` do not exist yet.
+
+### From a workstation with Ansible
+
+`hosts.example.yml` shows the inventory. Read-only commands in the roles have `check_mode: false`, and steps that
+need the user or `fail2ban` ignore errors in check mode only. Without that, `--check --diff` stopped halfway, on
+new and finished machines alike. Keep it that way: the preview is step 3 of guide G22.
+
+`dokploy_panel`, `dokploy_remote` and `fleet_app` cannot be previewed before Docker is installed. They say so and end.
+Only in a preview, the panel's firewall check reports a missing firewall and continues.
+
+## Role: base
+
+Hostname, timezone, `/etc/hosts`, full upgrade, standard packages, security updates and time sync.
+
+- `manage_etc_hosts: false` is set next to `preserve_hostname`, because some images rewrite `/etc/hosts` at every boot.
+  It cannot win against the provider: cloud-init puts vendor data above every file in `cloud.cfg.d`. One tested provider
+  sends `manage_etc_hosts: true`, but runs it once per machine, so a restart changed nothing.
+- It restarts when `/run/reboot-required` exists, or when this run's upgrade brought a newer kernel. The kernel is
+  compared only after an upgrade. Always comparing could restart a machine with an unusual kernel forever.
+- `52fleet-unattended-upgrades` clears the distribution's own list first, because apt adds lists together.
+- Time sync is set up only if the system has none, so an image with chrony keeps it.
+
+## Role: user
+
+The admin user, SSH keys, passwordless sudo and a console password.
+
+- Keys are added, never removed, because `dokploy_remote` adds one to the same user.
+- The password is made by a shell on the machine and never passes through Ansible. It is set only when the user has
+  none. It is kept in `/run/fleet/console-password`, in memory only, until `install.sh` shows and deletes it.
+  Nothing is lost if it disappears: `sudo passwd <user>` sets a new one.
+- Shell code inside a task must not contain `${#`: Jinja reads `{#` as the start of a comment.
+
+## Role: sshd
+
+- Run from a workstation, the role switches Ansible to the admin user **before** it changes anything. If that login
+  fails, the play stops with root still open.
+- `Port` lines add up across files, unlike other settings, so the role turns off every other one. A forgotten
+  `Port 22` would otherwise survive lockdown.
+- `sshd -T` is checked before the restart, for the admin user and for root, because a `Match User root` can leave root
+  open. If another file wins, `00-fleet.conf` is removed again, the other `Port` lines come back, and the running server
+  is not touched. A file that was there before this run stays: without it, the next restart would open root again.
+- [`prove_login.yml`](../bootstrap/roles/sshd/tasks/prove_login.yml) then logs in with a temporary key and runs `sudo`,
+  through `sshd -i`, which reads the new files but opens no port. **Do not replace it with more `sshd -T` checks.** These
+  all passed `sshd -T` and locked everyone out, or left a user without root: `AllowUsers`, `AllowGroups`, `DenyGroups`,
+  another `AuthorizedKeysFile`, `AuthenticationMethods`, an existing user with an expired account or password, with user
+  number 0, or with a home folder that others can write to, `/etc/nologin`, a sudoers file without `sudoers.d`, a later
+  sudo rule that asks for a password, and `requiretty`.
+- The proof sees no client address, so it cannot notice a `Match Address` block.
+- `Port` lines in `ssh_config.d` belong to the ssh client and are left alone.
+- Ubuntu makes the ports of `ssh.socket` from `sshd_config` only when systemd reloads, so a restart of
+  `ssh.service` alone keeps the old port. The role then waits until exactly the expected ports are listening.
+- After lockdown only port 5822 is left. With `fleet_sshd_mode: off` as well, both the service and the
+  socket are stopped and disabled, and the service is masked. Disabled is not enough: cloud-init on Ubuntu 26.04 asks for
+  sshd at every start of the machine.
+- **Only the lockdown role may turn the server off.** On a machine that is locked down already, a normal run with
+  `fleet_sshd_mode: off` stops with an error. Otherwise it would close one of the two ways in without proof that the
+  other works. Back to `tailnet` works in a normal run.
+- With the server off, `/etc/tmpfiles.d/fleet-sshd.conf` keeps `/run/sshd`. The service normally makes that folder, and
+  without it `sshd -T` fails. Then this role could not run again, not even to turn SSH back on.
+- When SSH comes back, `ssh.service` is enabled before it starts. The other way round, systemd on Debian takes the running
+  server for a stopped one (`inactive`, with a main process), and a later lockdown with `off` cannot stop it.
+- `fleet_sshd_mode: off` without quotes is `false` in YAML. The roles and the installer accept both.
+- `AllowStreamLocalForwarding` must stay on, which is sshd's default. Dokploy forwards a socket over SSH to monitor
+  remote servers, and that stops working without it. The role does not set it, but fails if another file turns it off.
+- `fail2ban` also ignores the tailnet's IPv6 range.
+
+## Role: dokploy_panel
+
+Installs the Dokploy panel on the central machine and publishes it on the tailnet, on port 8444 of the machine's own
+name. Needs `tailscale`, `firewall` and `docker` to have run.
+
+### Why Dokploy's install script is not used
+
+[`tasks/install.yml`](../bootstrap/roles/dokploy_panel/tasks/install.yml) does the same steps as the script for
+v0.32.1, each only if its result is missing. Running the script with a fixed checksum was the first plan. It has
+problems that cannot be worked around from outside:
+
+- It starts with `docker swarm leave --force`. If Dokploy is stopped, a second run destroys the installation.
+- Its address always serves the newest script, so a fixed checksum stops every installation on the day Dokploy edits
+  it. It changed three times in December 2026.
+- It pins PostgreSQL and Traefik by tag only, and prints a token that lets machines join the Swarm.
+- It starts Traefik 4 seconds after Dokploy. If Dokploy has not written `traefik.yml` by then, Docker creates a folder
+  with that name, and Traefik never starts. The role waits for the file.
+- It ends with success even when a service could not be created.
+
+The price is that a new Dokploy version may need new steps.
+
+### Changing the Dokploy version
+
+1. Compare `install.sh` in `Dokploy/website` (`apps/website/public/install.sh`) with the one the role follows: commit
+   `217c82ce9133deaa1d2ec7393c5953fb02fd1e12`, SHA-256
+   `03f7cfb2e445f474b22add2df3564cb2f177d4f01fcec1a3a9575b679c803a3a`. Carry over what changed, and update
+   this line.
+2. Take the Traefik version from `traefik-setup.ts` and the tool versions from `server-setup.ts`, both in
+   `packages/server/src/setup/` of `Dokploy/dokploy` at the new tag.
+3. Update the tags and digests in [`vars/main.yml`](../bootstrap/roles/dokploy_panel/vars/main.yml) and the tools in
+   [`dokploy_remote`](../bootstrap/roles/dokploy_remote/vars/main.yml). The digest is the one of the whole image
+   index, not of one processor type.
+4. Repeat the tests in `docs/testing.md` on rebuilt machines.
+
+### What the role refuses, and what it leaves alone
+
+- **No firewall, no panel.** It checks UFW, the loaded `DOCKER-USER` rules for IPv4 and IPv6, and the saved copies in
+  UFW's files. All are needed: IPv6 traffic for a published port reaches Docker's proxy program, where UFW decides,
+  and unsaved rules are gone after a restart. The check accepts exactly two shapes of drop rule: for all forwarded
+  container ports (`--ctstate DNAT`, what the `firewall` role writes), or for the public network interface. If the
+  `firewall` role changes the shape, change `dokploy_panel_drop_rule` too, or no panel can be installed.
+- **An old database without its Swarm.** The database password and the encryption secret live in the Swarm. New ones
+  would not fit the old data, so it stops. See `docs/operations.md`.
+- **A stopped Dokploy** (0 replicas) stays stopped. **Another version** stays as it is. Both give a note.
+- A missing service or Traefik container is created again, with the existing secrets and data.
+
+The pinned Traefik image also gets its plain tag, because Dokploy recreates the container by tag when its settings
+change and then uses the local image.
+
+## Role: dokploy_remote
+
+Prepares a machine that Dokploy will manage. Without `fleet_dokploy_public_key` it prints a note and does nothing.
+It does not register the machine: that needs calls to Dokploy's API, listed in `docs/integrations.md`.
+
+- Adds the key to the admin user, on one line only, because each line would be another login. **Changing the key does
+  not remove the old one.** Take it out of `authorized_keys` by hand.
+- Starts the Swarm on `127.0.0.1`. Dokploy's setup would announce the public address, and leaves a running Swarm alone.
+- Installs Nixpacks, Railpack, `pack` and rclone from their releases, with checksums. Dokploy's setup would run
+  scripts from three websites in a root shell, and check nothing it downloads. It skips tools it finds.
+- Tags the pinned Traefik image, as `dokploy_panel` does.
+- **Not pinned:** `dokploy/agent:latest`, Dokploy's monitoring service. Dokploy always pulls the newest one first.
+- `swarm.yml` and `traefik-image.yml` are shared and live in `dokploy_panel`.
+
+## Role: fleet_app
+
+A placeholder until the app exists. [`compose.yaml`](../bootstrap/roles/fleet_app/templates/compose.yaml.j2) becomes
+`/opt/fleet/compose.yaml`, the only definition of the app on the machine. The page has `/healthz`, and `/whoami`,
+which shows the login that Tailscale reports.
+
+- The container listens on `127.0.0.1:8700` only, and its network `fleet-private` must never get another member. See
+  `docs/security.md` for why.
+- Its DNS is `100.100.100.100`. The role checks from inside the container that a tailnet name and a public name
+  resolve, so MagicDNS must be on.
+- A label holds a checksum of the page and its settings, so that a change to them replaces the container.
+
+### Publishing on the tailnet
+
+[`publish.yml`](../bootstrap/roles/fleet_app/tasks/publish.yml) publishes both Fleet and the panel, and is included by
+`dokploy_panel`.
+
+| Port on the machine's own name | What | Variable |
+|---|---|---|
+| 8443 | Fleet | `fleet_app_serve_port` |
+| 8444 | Dokploy panel | `fleet_dokploy_panel_serve_port` |
+
+- 443 is not used, because Serve would take it from Traefik.
+- `tailscale serve --https` waits forever while HTTPS is off for the tailnet. The role looks at `CertDomains` first,
+  uses HTTP if it is empty, and warns. After HTTPS is turned on, run the role again: it replaces HTTP with HTTPS on
+  the same port. The command also has a limit of 30 seconds.
+- The HTTPS path is tested on a real tailnet with certificates on, and so is the switch from HTTP to HTTPS on a second run.
+
+
+## Role: audit
+
+Installs [`/usr/local/sbin/fleet-audit`](../bootstrap/roles/audit/files/fleet-audit), one Python file that uses only
+the standard library. It prints facts as JSON and judges nothing: what is expected, and how bad a difference is, is
+Fleet's job. It must run as root, because half of the answers would silently be missing otherwise.
+
+Exit code 0 means that the audit ran, whatever it found. 2 is a wrong option or a user other than root, and anything
+else a failure of the script itself. `--section <name>` runs one area, for the hourly SSH and firewall check.
+
+### JSON layout
+
+```
+{"schema_version": 1, "script_version": "...", "generated_at": "...Z", "duration_milliseconds": 257,
+ "sections": {"<section>": {"<check>": <result>}}}
+```
+
+Every result has a `status`:
+
+| Status | Also has | Meaning |
+|---|---|---|
+| `known` | `value` | The whole answer. It says nothing about whether the answer is good |
+| `partial` | `value`, `problems` | Part of it could not be read. Never treat what is missing as absent |
+| `unknown` | `reason`, sometimes `detail` | `not installed`, `not running`, `timed out`, `command failed`, `unreadable` or `unexpected output` |
+
+New sections and checks can be added freely. Raise `SCHEMA_VERSION` when an existing value changes its meaning or
+place, and `SCRIPT_VERSION` on every change.
+
+### What each section reads
+
+| Section | From |
+|---|---|
+| `system` | Running and configured hostname |
+| `network` | `ip`. Scopes: `public`, `private`, `tailnet`, and `reserved` for documentation and test ranges. Loopback, link-local, Docker and temporary addresses are left out |
+| `ssh` | `sshd -T`, `Match` blocks, sshd's start options, units, sockets, and the keys of **every** user, also those who cannot log in. An entry with `user: null` is a trusted certificate authority |
+| `firewall` | UFW's files, the rules loaded in the kernel, the Docker rules in both, and other firewalls |
+| `exposure` | `ss`, and Docker's socket for the ports of containers and Swarm services |
+| `accounts` | `/etc/passwd`, `/etc/shadow` (only whether a password is set), the groups that give root or are named in a sudo rule, and every line of the sudoers files |
+| `tailscale` | `tailscale status`, and one value of `tailscale debug prefs` |
+| `services` | systemd, apt's settings, the clock, where the journal is. Pulse agent, vlagent and journal upload are `not installed` until their roles exist, under unit names that those roles must keep or change here |
+| `recovery` | Checksum, owner and mode of `fleet-restore-ssh` and `fleet-rollback`, whether an undo is armed and how the last one ended, whether the machine is marked as locked down, and the time that `fleet-restore-ssh` goes back to |
+
+How to read some of them:
+
+- `scope: any` with address `*` is IPv4 and IPv6 together. `0.0.0.0` and `::` are one family each.
+- `lan` from the spec is reported as `private`. Only Fleet knows whether a machine is at home.
+- `100.64.0.0/10` counts as `tailnet` only on `tailscale0`, because providers use that range too.
+- `ufw_loaded` is what the kernel does now, with all of UFW's chains; `ufw_settings` and `ufw_rules` are what UFW would load. Compare both.
+- `other_files_sha256` covers the UFW files that hold rules without a comment, such as `before.rules`.
+- `docker_rules.used_by_docker` is `false` until Docker has started once.
+- `key_expires_at: null` is a Tailscale key that never expires.
+- tailscaled listens on two random ports of the tailnet addresses, which change when it restarts.
+- `unit` for a listening program is `container <name>` or `login session` where the real unit has a number that
+  changes. The `user` of a program in a container is a number, because the names inside are different.
+
+### Why it is made this way
+
+- **It never runs `ufw`.** Even `ufw status` opens UFW's lock file for writing and waits for it. The rules come from the
+  `### tuple ###` lines in `user.rules`, where `ufw status` gets them as well. This also shows them while UFW is off.
+- **UFW is active only if its `ufw-user-input` chain exists.** After `ufw disable` the first jumps stay in `INPUT`. The
+  first version looked only at those, and reported a stopped firewall as active.
+- **It reads every table, not only `filter`.** A redirect in `nat` can open a closed SSH port under another number.
+  Rules that Docker and Tailscale write into the built-in chains are recognized by their whole text. A new Docker or
+  Tailscale version may write new ones, which then show up as `other_firewalls.rules`. Check that when raising a version.
+- **Docker is asked only while it runs.** Connecting to its socket would start a stopped Docker.
+- **`sshd -T` leaves out `Match` blocks and the options in `SSHD_OPTS`,** so either could turn passwords on unseen.
+  They are listed separately.
+- **Accounts come from the files,** because asking the system could reach a directory server. If
+  `/etc/nsswitch.conf` names other sources, the result is `partial`.
+- **Command lines of programs are not reported at all.** A secret in the middle of one cannot be told from an
+  ordinary word. Program, path and unit identify it well enough.
+- `hide_secrets` guesses. It runs over text that people write: sudo rules, key options and comments, UFW comments,
+  `Match` settings and error messages. A password that looks like an ordinary word, in a place no pattern knows, stays
+  visible.
+- Lines in `authorized_keys` that are not keys are reported by number only. Someone may have pasted a private key.
+- **Any user can write the files that it reads as root.** So a key file that is a pipe, folder or device is refused
+  before it is opened, text is cut at 1000 characters because the patterns get slow on long text, and names that users
+  choose, such as control groups below their own slice, are not believed. One bad file must never hide the others.
+- `sshd -T` sorts its own listening addresses with a UDP `connect` to `0.0.0.0` and `::`. It shows in `strace`, but
+  sends nothing.
+
+### What it cannot see
+
+- Whether a port answers from outside. Provider firewalls and routers are invisible from inside.
+- Programs that listen inside a container or another network namespace, unless Docker publishes the port. Podman.
+- Tailscale Serve and Funnel settings, and ports that Tailscale answers by itself, such as Tailscale SSH on 22.
+- Rights that come from elsewhere: polkit, setuid programs, cron jobs.
+- Rules added to Docker's own chains, such as `DOCKER`. They change with every container.
+- Foreign nftables tables where the `nft` program is missing. The check is then `partial`. The `base` role installs
+  the `nftables` package for this reason, because Debian 13 has no `nft` until Docker is installed. The package's own
+  service must stay off: an enabled `nftables.service` counts as a second firewall.
+- Anything that a program with root rights hides on purpose. A changed `fleet-audit` can say what it wants.
+
+### On the central machine
+
+Fleet does not log in to its own machine, so `fleet-audit.timer` runs the audit 2 minutes after a start and then every
+hour, and [`fleet-audit.service`](../bootstrap/roles/audit/templates/fleet-audit.service.j2) saves it as
+`/var/lib/fleet/audit/latest.json`. Other machines get only the script.
+
+- The role does this when the play contains the `fleet_app` role (`audit_saves_result`), so also with `--tags audit`.
+- Only root and the group `fleet-audit` can read it. A container needs the **number** of that group
+  (`getent group fleet-audit`), and must mount the folder, not the file: each run replaces the file with a new one, and
+  a mounted file would stay the old one forever.
+- `/var/lib/fleet` becomes 0711, because the installer creates it for root alone. Everything else in it must keep its
+  own 0700.
+- After a failure the old file stays. Look at `generated_at`, and treat an old one as `unknown`.
+- The service can write only to that folder (`ProtectSystem=strict`).
+- systemd refuses more than 5 starts in 10 seconds. That matters only in tests.
+
+The roles themselves are being written. This file is filled in as each one lands.
+
+## Role: tailscale
+
+Files: [`bootstrap/roles/tailscale/`](../bootstrap/roles/tailscale/). Pinned version: `fleet_tailscale_version`
+in its defaults.
+
+- **The key goes in on standard input** (`--auth-key=file:/dev/stdin`), so it is in no process list, file or
+  journal entry. The task has `no_log`, and a second task shows Tailscale's own error with any key removed.
+  Removing `no_log` would write the key to the journal, because Ansible logs every command's arguments there.
+- **Without a key** the role starts `tailscale up` in the background, prints one line that starts with
+  `Open this link to add the machine to your tailnet:`, and waits `fleet_tailscale_sign_in_minutes` (default 15).
+- **Already joined means no change.** A different hostname, tag or SSH setting on a joined machine is left as it is.
+- **Addresses** are recorded in `/etc/ansible/facts.d/fleet_tailscale.fact` as JSON with `ipv4` and `ipv6`. They
+  come from `tailscale ip`, never from looking for a `100.x` address on an interface. Other roles read them as
+  `ansible_local.fleet_tailscale.ipv4`, after facts are gathered again.
+- **Tailscale may update itself past the pin.** When automatic updates are on for the whole tailnet, each new
+  machine turns them on too. The role leaves this alone, and never downgrades a newer version.
+
+## Role: firewall
+
+Files: [`bootstrap/roles/firewall/`](../bootstrap/roles/firewall/). Why each rule exists: `docs/security.md`.
+Needs the collection `community.general` (tested with 14.1.0) for its `ufw` module. Ansible Galaxy, where collections
+are downloaded from, answered 503 during the build, so an installer that depends on it can fail for that reason alone.
+
+Order inside the role:
+
+1. Skip Proxmox nodes (`/etc/pve` exists).
+2. Stop, before changing anything, if another firewall is active: see
+   [`find-other-firewalls`](../bootstrap/roles/firewall/files/find-other-firewalls). Rules of UFW, Docker, Tailscale
+   and fail2ban are known. Without the `nft` command (Debian 13 does not install it), nftables tables are not checked. Anything else in a built-in chain, or another nftables table, is shown and stops the role.
+3. Install UFW and `fleet-rollback`, then compare the machine with the wanted state. If they match, nothing is armed.
+4. Check that the connection this run uses would be allowed again. Keep a copy of the first firewall in
+   `/var/lib/fleet/firewall-before-fleet/`.
+5. Arm the undo, apply, prove a new connection works, confirm.
+
+If step 5 fails, nothing confirms, so the machine undoes the change by itself. An undo that is still armed counts as
+"must change", so running the role again finishes the job instead of letting the timer undo it later.
+
+**What "confirm" means**
+
+| Run from | Proof before confirming |
+|---|---|
+| Another machine | Ansible closes its connection and must open a new one |
+| The machine itself (`ansible_connection` is `local`) | A network namespace on the machine opens new SSH connections through the real rules, as a stranger would. They must work before lockdown, and must fail after it. After lockdown Tailscale must also be connected |
+
+The local run confirms by itself on purpose. Leaving the undo armed for the installer would be worse: if the
+workstation dropped off, the undo would turn UFW off while later roles start Docker and the Dokploy panel. A
+connection to the machine's own address proves nothing, because it uses the loopback interface, which UFW allows.
+
+In that local proof, "open" is tried 5 times, because a busy SSH server drops new connections without a word
+(`MaxStartups`). One try failed a correct setup while a test kept the server busy, as bots can. "Closed" means silence
+only: a refused connection usually has already passed the firewall. So an owner's rule `ufw reject 22/tcp` makes the proof
+fail, although it is safe. Use `ufw deny` instead.
+
+**With the lockdown role:** it sets `fleet_locked_down: true` and `fleet_firewall_leave_undo_armed: true` when including
+this role. The role then skips the connection check and leaves the undo armed. Whoever ran lockdown proves access and
+confirms.
+
+**Rules are recognized by the comment `fleet`.** If the owner already has the same rule without that comment, it stays
+theirs: Fleet does not claim it, and never removes it. So an owner's own `allow 22/tcp` would survive lockdown, and
+the lockdown role refuses to run while there is one.
+- **`before.init` and `after.init` in `/etc/ufw` belong to the role** and replace what was there. They keep the machine
+  closed during `ufw reload`. See `docs/security.md`, "Published container ports". The undo tool restores them with
+  the rest of `/etc/ufw`.
+- **`ufw status` does not tell whether UFW starts at boot.** After a reload that failed or was cut off, the rules can be
+  loaded while `ENABLED=no` is in `ufw.conf`, and the machine would start without a firewall. The role compares that
+  setting too, and also acts when a guard was left behind.
+- **The comparison of the loaded Docker rules is text against text.** The template is written in the form in which
+  `iptables -S` prints a rule. A rule written another way would make every run report a change.
+
+## Role: docker
+
+Files: [`bootstrap/roles/docker/`](../bootstrap/roles/docker/). Skips Proxmox nodes. Existing settings in
+`/etc/docker/daemon.json` are kept, except the ones Fleet sets.
+
+- **`firewall-backend: iptables` must stay.** `DOCKER-USER` exists only with that backend. Docker also has an
+  nftables backend, which ignores the chain, and every published port would be public. iptables is the
+  default today. Naming it stops a later release from changing it unnoticed.
+- Settings are written before the package is installed, because the package starts Docker by itself.
+- **Docker is restarted inside the role, when it started before its settings file was written.** It was a handler
+  first. Handlers run at the end of the play, so a new central machine restarted Dokploy and Fleet after both had been
+  checked, and a run that was cut off never loaded the settings.
+- Versions are pinned with apt preferences instead of in the install task, for Tailscale too. This also keeps
+  `apt upgrade` on them, and a machine with a newer version is left alone instead of failing.
+
+## The undo tool
+
+[`/usr/local/sbin/fleet-rollback`](../bootstrap/roles/firewall/files/fleet-rollback), installed by the firewall role
+and shared with lockdown.
+
+| Command | Effect | Exit code |
+|---|---|---|
+| `arm [minutes]` | Saves the state and starts the timer. Default: `fleet_rollback_minutes`, kept in `/etc/default/fleet-rollback` | 0, or 1 if nothing could be armed. Change nothing then |
+| `confirm` | Cancels the undo and deletes the saved state | 0, or **3 if nothing was armed**: the change may be undone already, so treat it as a failure |
+| `confirm lockdown` | The same, and marks the machine as locked down | The same |
+| `run [directory]` | Restores now. Without a directory, from the armed state | 0, 3 if there is no saved state, 1 if a step failed |
+| `status` | JSON: `armed`, `saved_at`, `seconds_left`, `last_run` | 0 |
+
+- Arming again while armed keeps the first saved state and starts the wait again **with the new time**. Two callers at
+  once can therefore lengthen each other's wait, and one's `confirm` cancels it for both. Run one job per machine.
+- `last_run` stays after an undo, so Fleet can tell that one happened.
+- **After a restart the wait starts again from the beginning.** The timer counts from its own start and does not use
+  the clock. A calendar time would depend on the clock being right, and would wait for time sync, which can need
+  the network that was just cut off.
+- If a step fails, the saved state and timer stay, and the next start of the machine tries again.
+- It takes about 15 seconds to finish once it starts.
+- `confirm` and `run` write everything to disk before and after they delete the saved state. Without it, a power cut
+  right after a lockdown was confirmed brought the undo back, and public SSH opened again 5 minutes later.
+- On a machine marked as locked down, UFW is saved as on even if it was off, so that an undo never opens it.
+- It does not restore Tailscale. It brings back the way in that existed before.
+- Undoing the first run of the firewall role turns UFW off and empties Fleet's Docker rules.
+
+**Saved state**, in `/var/lib/fleet/rollback/` (root only):
+
+| Path | Content |
+|---|---|
+| `saved/complete` | Time of saving, UTC. Written last. Without it the state is not valid and nothing is armed |
+| `saved/files/<original path>` | Copies of `/etc/ufw`, `/etc/default/ufw`, `/etc/ssh/sshd_config`, `/etc/ssh/sshd_config.d`, and `/etc/systemd/system/ssh.service.d` and `ssh.socket.d`. Also the lockdown mark, `/etc/ansible/facts.d/fleet_lockdown.fact`. One that did not exist is missing here, and is removed again on undo |
+| `saved/units` | One line each for `ssh.socket`, `ssh.service` and `ufw.service`: name, `is-enabled`, `is-active` |
+| `last-run.json` | Result of the last undo |
+
+`confirm` deletes `saved/`. The lockdown role keeps a copy of it for `fleet-restore-ssh`, which is
+`fleet-rollback run <that folder>`.
+
+## Role: lockdown
+
+Closes public SSH. Files: [`bootstrap/roles/lockdown/`](../bootstrap/roles/lockdown/). Run it with
+`install.sh --lockdown <name>`, or `--lockdown root@<ip>`. The role never confirms its own work: that takes a login
+from outside.
+
+| Step | Where | Detail |
+|---|---|---|
+| Prove access | Workstation | Two separate new logins over the tailnet, with sudo. The public address is never tried |
+| Check | Role, `check.yml` | Everything below. All problems are shown at once, and nothing is changed |
+| Arm | Role, `arm.yml` | `fleet-rollback arm`, then a copy of the saved state for `fleet-restore-ssh` |
+| Apply | Role, `apply.yml` | Includes `sshd` and `firewall` with `fleet_locked_down: true` |
+| Test | Role, `probe-ssh-locally` | 22 and 5822 must be silent over IPv4 and IPv6. Otherwise the undo runs at once |
+| Restart | Role, `run.sh` | With `fleet_lockdown_reboot`. The undo stays armed |
+| Confirm | Workstation | A new login over the tailnet, then `fleet-rollback confirm lockdown` |
+| Look from outside | Workstation | 22 and 5822 must not answer on the public address |
+
+**It refuses unless** Tailscale is connected and starts at boot, the Tailscale key lasts at least 90 days, the admin
+user has sudo, the firewall role has been applied, no other undo is armed, `fleet_rollback_minutes` is at least 5, and
+no UFW rule without the comment `fleet` lets the internet reach 22 or 5822. That includes port ranges, `OpenSSH`, and
+rules for one source address. At home, rules for a private network are fine. From a workstation with Ansible, the
+connection must be over the tailnet.
+
+These facts come from running `fleet-audit` itself, so there is one place that reads UFW's files and Tailscale.
+
+### If something goes wrong
+
+- **The role fails halfway:** it runs the undo at once.
+- **Someone runs `fleet-restore-ssh` while the role works:** the role notices at its end that the undo is not the one it
+  armed, and goes back to its own copy of the state it began with, `/var/lib/fleet/rollback/lockdown-run`. The same when
+  someone confirms the undo too early. Before this check, public SSH ended closed with no mark and no undo.
+- **The timer cannot be started again:** `fleet-rollback arm` undoes the change at once and exits with 1.
+- **Nobody confirms:** the timer runs the undo. It waits 15 minutes while the role works, because the `sshd` role alone
+  may wait 10 minutes for another program that uses apt, and an undo in the middle would leave the later steps without
+  one. When the role is done the wait begins again with `fleet_rollback_minutes`, and once more after the restart. So 5
+  minutes only has to cover Tailscale's start and one login, never a slow restart.
+- **The installer gives up** `fleet_rollback_minutes` plus 5 minutes after it lost the connection. By then the undo
+  has run, unless the machine needs more than 5 minutes to start.
+- **The installer is stopped:** the same command attaches to a lockdown that is still running. Shortly afterwards it
+  refuses, because the undo is armed. Try again when it has run.
+
+### How the machine remembers it
+
+`fleet-rollback confirm lockdown` writes `/etc/ansible/facts.d/fleet_lockdown.fact`. The roles read
+`fleet_is_locked_down` from `group_vars/all.yml`, which is true when either that fact or `fleet_locked_down` is. So a
+normal run keeps public SSH closed, and a `fleet_locked_down: false` in a settings file cannot open it again. Only
+`fleet-restore-ssh` or an undo can.
+
+- The mark is written by the undo tool, not by a separate step, so there is no moment in which the lockdown is
+  confirmed but not marked. If the tool is stopped halfway, the undo is still armed and removes the mark.
+- The mark is part of the saved state. Every undo, and `fleet-restore-ssh`, puts it back as it was.
+- It is not written before the login from outside. A normal run in that time would see the mark, find the undo armed,
+  and confirm the lockdown by itself.
+
+### fleet-restore-ssh
+
+Restores the firewall and SSH settings from **before the first lockdown**, kept in `/var/lib/fleet/before-lockdown/`.
+A later lockdown run replaces the copy only if the machine was open at that time. Otherwise the copy would hold a closed
+state. UFW rules that were added after the lockdown are lost, and a normal run adds Fleet's again.
+
+### Which login is the proof
+
+The normal SSH server on 5822 with the key, because it does not depend on the SSH rules in the Tailscale policy. With
+`fleet_sshd_mode: off` that server goes away, so the proof is then Tailscale SSH on port 22 of the tailnet address,
+before and after. If the policy uses `"action": "check"`, Tailscale waits for an approval in the browser and the
+installer waits with it.
+
+A second lockdown on a locked machine changes nothing, arms nothing and does not restart. Run it to change
+`fleet_sshd_mode` to `off`.
+
+## Tested versions of the network roles
+
+On Ubuntu 24.04, Ubuntu 26.04 and Debian 13: Tailscale 1.106.6, Docker 29.10.2, containerd 2.4.3, Buildx 0.39.1,
+Compose 5.8.1, all with iptables in its `nf_tables` form. On all three, Docker puts `DOCKER-USER` first in `FORWARD`,
+for IPv4 and IPv6, and leaves its content alone when it restarts.
+
+- Ubuntu starts SSH through `ssh.socket`, and Debian 13 through `ssh.service`. The undo tool restores whichever was on.
+- Debian 13 comes without UFW and `nft`. The role installs UFW.

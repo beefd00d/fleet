@@ -1,0 +1,21 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# Installed by Fleet's firewall role. Takes down the guard from before.init once the rules are loaded again.
+remove_guard() {
+  for program in iptables ip6tables; do
+    while "$program" -t mangle -D PREROUTING -j fleet-reload 2>/dev/null; do :; done
+    "$program" -t mangle -F fleet-reload 2>/dev/null && "$program" -t mangle -X fleet-reload
+  done
+}
+# "ufw reload" is "ufw disable" and "ufw enable" in one, and looks the same from here. Only the command itself, which is
+# the parent of the script that runs this one, tells whether UFW is meant to stay off. After a reload that was cut off,
+# the guard stays.
+is_turned_off_on_purpose() {
+  ufw_process=$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$PPID/status")
+  tr '\0' '\n' < "/proc/$ufw_process/cmdline" | grep -qxE 'disable|reset'
+}
+case "$1" in
+  start) remove_guard ;;
+  stop) if is_turned_off_on_purpose; then remove_guard; fi ;;
+esac
+exit 0
