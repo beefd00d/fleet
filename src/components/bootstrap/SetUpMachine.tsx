@@ -12,6 +12,7 @@ import {
 import type { AddressRow, MachinePage } from '../../server/machines/readMachine';
 import type { MachineAccess, SetupPlan } from '../../shared';
 import { useChange } from '../common/useChange';
+import { useHeldPage } from '../connection/heldPage';
 import { AddressForm } from '../machines/AddressList';
 import { ConnectionForm, type ConnectionAnswers } from './ConnectionForm';
 import { FingerprintStep } from './FingerprintStep';
@@ -54,6 +55,7 @@ export function SetUpMachine({ machine, access, plan }: SetUpMachineProps) {
   const screen = `${step} ${isWithoutSsh} ${ownJobId !== null && isWaiting}`;
   const shownScreen = useRef(screen);
   const change = useChange();
+  useHeldPage(progress.at !== 'connection');
   const startLogin = useLoginStart();
   const addresses = machine.addresses.filter(
     // A machine on the tailnet always has both, and Fleet's containers reach only the IPv4 one.

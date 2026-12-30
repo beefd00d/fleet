@@ -5,6 +5,7 @@ import type { AddressRow, MachinePage } from '../../server/machines/readMachine'
 import type { JoinKey } from '../../shared';
 import { Command } from '../common/Command';
 import { useChange } from '../common/useChange';
+import { useHeldPage } from '../connection/heldPage';
 import { AddressForm } from '../machines/AddressList';
 import { joinCommand, joinCommandsToType } from './setupCommands';
 
@@ -29,6 +30,7 @@ export function JoinTailnet({ machine, canUseTailscale, addresses, onDone, onBac
   const [isCreating, setIsCreating] = useState(false);
   const [isLooking, setIsLooking] = useState(false);
   const change = useChange();
+  useHeldPage(joinKey !== null);
   const picked = addresses.find(({ id }) => id === pickedId) ?? (addresses.length === 1 ? addresses[0] : undefined);
   const isHome = machine.hosting === 'home';
   const joining = { name: machine.name ?? '', hasTailscaleSsh: canUseTailscale };

@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.24.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 06:15 CST |
+| Last modified | 2026-12-30 06:30 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -189,7 +189,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 
 - **Search and filters are in the address of the dashboard**, so they survive going back and can be a bookmark.
 - **Every change answers with a `ChangeResult`.** `common/useChange` runs it, shows the problem or a message, and loads
-  the data of the page again.
+  the data of the page again. A new message of success takes the place of the last one, so quick changes do not pile up.
 - **A field of a machine is edited where it is shown.** See "Editing a field". Role, location and identifier change together in the drawer
   of `AssignMachine`, which always asks with old and new values.
 - **"What is it?" is about the hardware and "What is it for?" about the software.** The first is `machines/KindSelect` wherever a
@@ -511,6 +511,8 @@ identifier. Empty fields are shown as `-` or `Unknown`, because without a place 
 - **An item of `Details` never moves to another row of the table,** because React would then drop a field that is being edited. So
   `ProDescriptions` gets one column, `styles.css` puts the rows beside each other, and items that can appear later come after the fields.
 - While a field is edited, a rule in `styles.css` puts its label above it.
+- **For a machine at home** the provider, console, price, term, renewal date and traffic allowance are hidden while they are empty, with a
+  button that shows them (`useRentalFields` in `MachineOverview.tsx`). They stay in the table and CSS hides their rows, because of the rule about rows above.
 
 ### The dashboard
 
@@ -520,9 +522,35 @@ purpose, roles, provider, location, RAM and disk, in that order (`MachineCards.t
 makes the card tall. Columns in `hiddenAtFirst` are off until the owner turns them on. The search looks at name,
 identifier, purpose and `alsoSearched` (`machineFilters.ts`). Guests that Fleet only found on a node are not on it, but on the page of the node.
 
+### A page that is open while Fleet restarts or is updated
+
+The code for this is in `src/components/connection/`. Three things failed before, and the log had nothing about the first two:
+
+| What the open page did | What it got |
+|---|---|
+| Any request while Fleet restarts | No answer, or 502 from Tailscale Serve |
+| Load a page or part that it had not used yet, after an update | 404: the names of the files change with their content |
+| Call a server function that was renamed or moved, after an update | 500: its address is made from its file and name |
+
+- **Every build has a random id** (`vite.config.ts`). `server.ts` puts it into the header `x-fleet-build` of each page, server function and route, and `renderPage.tsx`
+  into the page. When the two differ, `ConnectionNotice` loads the page again after a second. It is not part of the browser files, because
+  a new name for all of them would then come with each build.
+- **It does not do that while something would be lost:** text in a field, a change that is still running, or a component that called `useHeldPage`. Then it shows a
+  notice with a button. **Call `useHeldPage` in a new form that keeps choices or earlier steps in its state,** because only typed text is noticed by itself.
+- **Once for each build**, and for the error page once after each time that Fleet was away, otherwise at most once a minute (`reloadUnless`, in `sessionStorage`). When the page is still from another build after that, there is only the notice.
+- **All server functions are sent through `fetchFromFleet`** (`serverFns.fetch` in `start.ts`). A `GET` waits until `/healthz` answers and is then
+  repeated. Before a `POST` it asks `/healthz`, so a change that is made during a restart waits too. A `POST` whose answer was lost is **never sent again**,
+  because it may have worked: the owner is told to look.
+- **An answer with status 502, 503 or 504 and without the header** is not from Fleet. `/healthz` itself says 503 when the database is broken.
+- **A missing file** is renamed in `renameMissingFile`. TanStack Router otherwise loads the page again at once, which ends on
+  an empty page while Fleet is away.
+- **The error page** loads itself again when Fleet is back, under the same rule, and not when the owner has gone to another page. It says that the reason is in the log only for what `errorMiddleware` wrote there. Failures in the browser are shown with their
+  text and are not sent to the server.
+- `useUpdateProgress` asks `/update-progress` by itself and does not use any of this.
+
 ### The first picture is the last one
 
-On a computer a page must not move or change color while its scripts start: what the server sends has to look like the
+A page must not move or change color while its scripts start: what the server sends has to look like the
 page after that. `tests/end-to-end/reload.spec.ts` checks it, also with scripts off. The styles of Ant Design are not
 the difficulty: `renderPage.tsx` sends all of them. The trouble is what components find out in the browser after the first
 picture. This keeps both the same:
@@ -534,13 +562,17 @@ picture. This keeps both the same:
 | A sticky table is two tables, and the header gets the widths of the rows after they are measured | Every column in `MachineTable.tsx` has a `width`, and `scroll.x` is their sum. **A column without one makes the header jump** |
 | The padding around a `PageContainer`, the color of an open group in the menu, and the line under an open tab | Rules in `styles.css`, under "The next rules give the page" |
 | The light edge of a table with hidden columns | Switched off in `styles.css`. In dark colors it was a white glow that appeared on each reload |
+| ProLayout shows a menu button on a phone, and no title. The server sends the title for a computer | A button and a title of our own in `headerContentRender` of `AppShell.tsx`, which CSS shows on a phone. The ones of ProLayout are hidden there |
+| The shadow at the end of a row of tabs that does not fit on a phone | Switched off in `styles.css` |
 | The height of a text area with `autoSize` | Also give it `rows`, with the number of lines that its text has |
 
 - Ant Design adds its four elements with variables a second time when the scripts start, because the server and the browser
   number them differently. Their text is the same, so nothing changes. An element that is **removed** is a sign of a
   difference.
-- On a phone the server cannot be right about everything: the menu button and the tabs that do not
-  fit still change once.
+- **One change is left on a phone:** when the open tab does not fit, a script scrolls the row of tabs to it. The server cannot know how
+  wide the tabs are.
+- **Leave the menu uncontrolled** (`defaultCollapsed`, and `onCollapse` as ProLayout passes it on). With `collapsed` from a state of our own the
+  menu opens for a moment at each load on a phone. It then keeps the focus, and the browser draws a line around the whole page, white in dark colors.
 
 ## How to add
 

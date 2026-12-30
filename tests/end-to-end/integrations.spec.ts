@@ -32,10 +32,10 @@ test('the keys of Porkbun are entered in the setup, tested, replaced and removed
   await card.getByLabel('Secret key').fill('sk1_wrong');
   await card.getByRole('button', { name: 'Test and save' }).click();
   await expect(page.getByText('Porkbun does not accept this API key and secret')).toBeVisible();
-  await expect(card.getByText('Done')).toHaveCount(0);
+  await expect(card.getByText('Done', { exact: true })).toHaveCount(0);
   await card.getByLabel('Secret key').fill(exampleKeys.secretKey);
   await card.getByRole('button', { name: 'Test and save' }).click();
-  await expect(card.getByText('Done')).toBeVisible();
+  await expect(card.getByText('Done', { exact: true })).toBeVisible();
 
   await openPage(page, `${address}/settings/integrations`);
   const saved = page.getByTestId('porkbun');
@@ -76,10 +76,11 @@ test('the client of Tailscale is entered in the setup, tested and removed', asyn
   await card.getByRole('button', { name: 'Test and save' }).click();
   await expect(card.getByText('The client may not use tag:server')).toBeVisible();
   await expect(card.getByText('The client may not read devices')).toBeVisible();
-  await expect(card.getByText('To do')).toBeVisible();
+  await expect(card.getByText('To do', { exact: true })).toBeVisible();
   tailscale.hasServerTag = true;
   await card.getByRole('button', { name: 'Test the saved client' }).click();
-  await expect(card.getByText('Done')).toBeVisible();
+  // Exact, because the texts of the card run together: "To do" and "New machines" also contain "done".
+  await expect(card.getByText('Done', { exact: true })).toBeVisible();
 
   await openPage(page, `${address}/settings/integrations`);
   await expect(page.getByTestId('tailscale-state')).toHaveText('Working');

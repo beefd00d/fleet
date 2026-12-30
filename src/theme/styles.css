@@ -85,6 +85,10 @@
     & :is(tr, td) {
       display: block;
     }
+    /* Kept in the table, so that no other field moves when one is hidden. See `Details`. One that is edited stays. */
+    & tr:has(> .empty-rental-detail):not(:has(form)) {
+      display: none;
+    }
   }
   /* While a value is edited its label goes above it, because beside a long one there is no room for the input. */
   .ant-descriptions-item-container:has(> .ant-descriptions-item-content form) {
@@ -129,6 +133,16 @@
        with a menu button once its script runs. Until then it would push the page to the side. */
     .ant-pro-layout > .ant-layout > div:has(+ .ant-pro-sider),
     .ant-pro-layout > .ant-layout > .ant-pro-sider {
+      display: none;
+    }
+    /* `AppShell` has a menu button and a title for phones. These two change when the script runs. */
+    .ant-pro-global-header > .ant-pro-global-header-collapsed-button,
+    .ant-pro-global-header > .ant-pro-global-header-logo {
+      display: none;
+    }
+    /* The same for the shadow at the end of a row of tabs. The tab that is cut off already says that there are more. */
+    .ant-tabs-top > .ant-tabs-nav .ant-tabs-nav-wrap::before,
+    .ant-tabs-top > .ant-tabs-nav .ant-tabs-nav-wrap::after {
       display: none;
     }
     /* Density and columns belong to the table. A phone shows cards. */
