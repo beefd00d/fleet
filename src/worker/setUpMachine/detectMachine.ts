@@ -30,17 +30,23 @@ export function readAudit(output: string): unknown {
   }
 }
 
-/** Runs fleet-audit on the machine and saves what it finds. */
-export async function detectMachine(context: JobContext, wayIn: WayIn) {
-  const { database, settings, job, log } = context;
+/** Runs fleet-audit on the machine and gives its answer. */
+export async function runAudit(context: JobContext, wayIn: WayIn): Promise<unknown> {
   const { output, problems } = await runAsRoot(context, wayIn, {
-    script: auditScript(settings),
+    script: auditScript(context.settings),
     timeoutMilliseconds: auditMilliseconds,
   });
   const audit = readAudit(output);
   if (audit === undefined) {
     throw new StepFailure(`fleet-audit gave no answer on the machine. ${problems.split('\n').at(-1) ?? ''}`);
   }
+  return audit;
+}
+
+/** Saves what fleet-audit finds on the machine. */
+export async function detectMachine(context: JobContext, wayIn: WayIn) {
+  const { database, job, log } = context;
+  const audit = await runAudit(context, wayIn);
   const result = applyDetection(database, { machineId: job.machineId ?? '', audit });
   if (!result.ok) throw new StepFailure(result.problem);
   log('Saved the hardware, the system and the addresses');

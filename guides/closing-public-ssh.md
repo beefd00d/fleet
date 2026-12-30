@@ -1,8 +1,8 @@
 ---
 title: Closing public SSH and turning off the first login
-version: 1.1.0
+version: 1.2.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 07:46 CST
+modified: 2026-12-30 10:24 CST
 tested:
 tested_versions:
 ---
@@ -63,9 +63,11 @@ Fleet cannot do this for its own machine. Your workstation does it.
 ## If it fails
 
 - **Fleet cannot log in over Tailscale:** nothing was changed. Your Tailscale policy must let the central machine reach port 5822 of this one.
-- **It failed after the change:** wait 5 minutes. The machine opens SSH again by itself. Then press **Run again** on the page of the job. For the central machine, run the same command again.
+- **It failed after the change:** wait 5 minutes, or 15 when the machine did not come back after its restart. It opens SSH again by itself. Then press **Run again** on the page of the job. For the central machine, run the same command again.
 - **The Tailscale key expires soon:** in Tailscale's [list of machines](https://login.tailscale.com/admin/machines), turn off the key expiry in the menu of the machine.
 - **Another rule of the firewall lets the internet in:** Fleet does not remove rules that are not its own. The message names it. Remove it, and try again.
+- **SSH listens on another port:** Fleet turns off the ports that are set in the files of the SSH server. The message names one that comes from somewhere else, such as a second SSH server. Turn that off, and try again.
+- **The page says that nobody looked at IPv6 from outside:** SSH is closed as far as the machine itself can tell. Fleet's own machine has no way to IPv6. To be sure, try `ssh -6 -p 5822 alex@<IPv6 address>` from a computer that has IPv6 and is not in your tailnet. It must not answer.
 
 ## Turn off the first login
 

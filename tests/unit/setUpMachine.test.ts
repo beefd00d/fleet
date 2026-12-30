@@ -109,6 +109,12 @@ fi
 echo '{"_event":"v2_playbook_on_stats","stats":{"atlas":{"ok":1,"changed":0}}}'`,
 };
 
+/** What fleet-audit says about SSH on a machine after its lockdown. */
+const closedSsh = {
+  ssh: { listening: { status: 'known', value: [{ address: '0.0.0.0', port: 5822 }] } },
+  firewall: { ssh_openings: { status: 'known', value: [] } },
+};
+
 /** Whether the public ports of the node still answer after its firewall is on. */
 let isStillOpen = false;
 // No test may ask a real port, and this computer can have an SSH server.
@@ -133,7 +139,7 @@ beforeEach(async () => {
     writeFileSync(join(fakes, name), `#!/bin/sh\nhere=$(dirname "$0")\n${script}\n`);
     chmodSync(join(fakes, name), 0o700);
   }
-  writeFileSync(join(fakes, 'audit.json'), '{"schema_version":1,"sections":{}}');
+  writeFileSync(join(fakes, 'audit.json'), JSON.stringify({ schema_version: 1, sections: closedSsh }));
   const directory = createTemporaryDirectory();
   settings = parseWorkerSettings({
     FLEET_DATA_DIRECTORY: directory,
@@ -634,6 +640,7 @@ describe('setting up a machine', () => {
     const audit = JSON.parse(readFileSync('tests/recorded/fleetAudit/debian-13.json', 'utf8')) as {
       sections: { network: Record<string, unknown>; tailscale?: unknown };
     };
+    Object.assign(audit.sections, closedSsh);
     const inAudit = (address: string, scope: string) => ({
       address,
       scope,
@@ -673,7 +680,7 @@ describe('setting up a machine', () => {
         prefix_length: 24,
       }));
       const lockdown = known({ locked_down: isLockedDown, confirmed_at: null });
-      const sections = { network: { addresses: known(value) }, recovery: { lockdown } };
+      const sections = { ...closedSsh, network: { addresses: known(value) }, recovery: { lockdown } };
       writeFileSync(join(fakes, 'audit.json'), JSON.stringify({ schema_version: 1, sections }));
     };
     beforeEach(() => {

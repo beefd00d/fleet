@@ -4,7 +4,7 @@ import { Button, Popconfirm } from 'antd';
 import { useState } from 'react';
 import { publicSshQuery, turnOffFirstLogin } from '../../functions/publicSsh';
 import type { MachinePage } from '../../server/machines/readMachine';
-import { turnOffCommand, turnOnCommand, type PublicSsh as PublicSshState } from '../../shared';
+import { listPorts, turnOffCommand, turnOnCommand, type PublicSsh as PublicSshState } from '../../shared';
 import { CopyableText } from '../common/CopyableText';
 import { useChange } from '../common/useChange';
 import { GuideLink } from '../guides/GuideLink';
@@ -13,7 +13,8 @@ import { ClosePublicSsh } from './ClosePublicSsh';
 
 const stateTexts: Record<PublicSshState['state'], string> = {
   closed: 'SSH is closed to the internet',
-  open: 'SSH is open to the internet, on ports 22 and 5822. Logging in needs a key.',
+  closed_unseen: 'The machine has closed SSH, but Fleet has not seen all of that from outside',
+  open: 'SSH is open to the internet',
   unknown: 'Fleet does not know whether SSH is open to the internet.',
 };
 
@@ -24,16 +25,24 @@ const openAtHomeText =
 export function PublicSsh({ machine }: { machine: MachinePage }) {
   const { data: publicSsh } = useSuspenseQuery(publicSshQuery(machine.id));
   if (!publicSsh) return null;
-  const { state, closedSince, checkedAt, problem, command, firstLogins } = publicSsh;
-  const isClosed = state === 'closed';
+  const { state, closedSince, checkedAt, problem, command, firstLogins, openPorts, finding } = publicSsh;
+  const isClosed = state === 'closed' || state === 'closed_unseen';
   return (
     <section aria-label="Public SSH" className="mb-4">
       <h3 className="mt-0 mb-2 text-base font-semibold">Public SSH</h3>
       <p className="mb-2">
         {state === 'open' && machine.hosting === 'home' ? openAtHomeText : stateTexts[state]}
-        {isClosed && (closedSince ? ` since ${closedSince}.` : '.')}
+        {state === 'open' && machine.hosting !== 'home' && `, on ${listPorts(openPorts)}. Logging in needs a key.`}
+        {isClosed && (closedSince ? `, since ${closedSince}.` : '.')}
         {checkedAt && <span className="text-text-secondary"> Last checked: {checkedAt}.</span>}
       </p>
+      {finding && <p className="mb-2">{finding}</p>}
+      {state === 'unknown' && !finding && !problem && (
+        <p className="mb-2">
+          Close it to find out. That changes nothing that is right already. If a job tried it before, that job says what
+          it found.
+        </p>
+      )}
       {!isClosed && (command ? <CentralCommand command={command} problem={problem} /> : null)}
       {!isClosed && !command && problem && <p className="mb-2 text-text-secondary">{problem}.</p>}
       {!command && !problem && (

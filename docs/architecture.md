@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.31.1 |
+| Version | 0.32.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 08:08 CST |
+| Last modified | 2026-12-30 10:24 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -397,14 +397,14 @@ The step `lockdown` of a setup and the job `lock_down_machine` run the same func
 1. An undo that is still armed, such as after a job that was cut off, runs first. Fleet waits for it, up to 20 minutes.
 2. Two separate new logins over the tailnet, as the admin user on 5822, with sudo. If one fails, nothing is changed.
 3. The role arms the undo on the machine, makes the change, tests it from the inside, and restarts if that is allowed.
-4. A new login over the tailnet. Then Fleet asks 22 and 5822 on each public address. Only silence counts as closed.
+4. A new login over the tailnet. The machine then says on which ports SSH listens and which rules let it in, and Fleet asks each of those ports, 22 and 5822 on each public address. Only silence counts as closed.
 5. `fleet-rollback confirm lockdown`, and a last look at whether the machine remembers it.
 
 - **Nothing is confirmed when any of this fails,** when the job is cancelled or when the worker dies. After a failure Fleet
   waits for the undo and writes when it ran. After a cancel or a dead worker it cannot, so `explainCutOff` adds to the
   output what the machine will do.
-- **An IPv6 address that the central machine has no route to** is not asked from outside. The output says so. The machine has
-  tested it from the inside.
+- **An IPv6 address that the central machine has no route to** is not asked from outside. The lockdown can still be confirmed, because the rules on the machine let nothing in, but the
+  page does not say "closed": see below.
 - **The restart** is part of a setup, except when the machine is active already, because then something may run there. In the
   job of its own it happens only if the owner has ticked it. Without it, nothing shows that Tailscale starts at boot.
 - **Only a confirmation that Fleet sent makes the job succeed.** When someone else confirms on the machine and the proof of
@@ -423,13 +423,17 @@ The step `lockdown` of a setup and the job `lock_down_machine` run the same func
     After a lockdown for another network that was cancelled, cut off or failed, a setup is refused until **Check it now** has succeeded.
   - So the rule does not follow when the home network changes later. **Check it now** on the page puts the new one in, after the owner has confirmed it.
   - Only an IPv4 network counts. SSH over IPv6 from the home network is closed with the rest.
+- **The page has four states** (`describeState` in `publicSsh.ts`): `open`, `closed`, `closed_unseen` and `unknown`. "Closed" needs all of: the mark on the machine, no port of SSH that Fleet does not expect, no rule
+  that lets SSH in, and silence from outside in every family for which the machine has a public address. `closed_unseen` is the same without the last one, and names the family. That is also the best state of the
+  central machine, which cannot look at itself from outside, and of a machine that an older version has closed, until **Check it now**. Without an answer about the ports or the rules it is
+  `unknown`. What was found, and what to do, is in `finding`. The daily look at a machine can only make the state worse. A job that fails never leaves "closed".
 - **Whether a machine is closed** comes from the machine, never from the result of a job: the mark that the undo tool
   writes, also as `recovery.lockdown` in `fleet-audit`. It is kept in `snapshot`, and removed while a change runs, so the
   page says "does not know" after a cut-off one. No schedule reads it again, so the page shows when it was read, and
   **Check it now** starts the same job, which changes nothing on a closed machine, except the rule for a home network that has changed. For the central machine the page reads `latest.json` directly.
 
 **`turn_off_first_login`** turns off a user that a setup began with. Fleet proves its login as the admin user, the machine
-arms a timer of 5 minutes that turns the user on again and survives a restart, and only another login of Fleet stops it.
+arms an undo that turns the user on again within 5 minutes, and only another login of Fleet stops it. Its deadline is a file, as for the undo tool, so neither a reload of systemd nor a restart moves it.
 `listFirstLogins` finds the users in `ssh_access`. root is not among them: see `docs/security.md`.
 
 ### Before a setup starts
