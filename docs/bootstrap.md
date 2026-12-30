@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.15.0 |
+| Version | 0.15.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:35 CST |
+| Last modified | 2026-12-30 02:32 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
