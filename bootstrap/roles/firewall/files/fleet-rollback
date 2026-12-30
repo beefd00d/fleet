@@ -1,20 +1,53 @@
 #!/usr/bin/env bash
 # Automatic undo for firewall and SSH changes. Installed by Fleet's firewall role, and on Proxmox nodes by the roles
 # proxmox_ssh and proxmox_firewall. The firewall is UFW, or Proxmox's own one on a Proxmox node.
-# Interface and saved-state layout: docs/bootstrap.md, "The undo tool".
+# Interface, saved-state layout and why it may need no free space: docs/bootstrap.md, "The undo tool".
 set -uo pipefail
-export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
+# The program that loads UFW's rules is in the last folder.
+export PATH=/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/ufw LC_ALL=C
 
 readonly STATE=/var/lib/fleet/rollback
 readonly SAVED=$STATE/saved
+# The state that fleet-restore-ssh goes back to.
+readonly KEPT=/var/lib/fleet/before-lockdown
+# A second copy of every saved state, on the file system of the files it replaces. Moving one into place needs no space.
+readonly SPARES=/etc/fleet-rollback
+# A link to the state that is being restored. It exists from the first try until everything is back.
+readonly BEGUN=$STATE/begun
 readonly LAST_RUN=$STATE/last-run.json
-readonly TIMER=fleet-rollback.timer
-readonly TIMER_FILE=/etc/systemd/system/$TIMER
-readonly SERVICE_FILE=/etc/systemd/system/fleet-rollback.service
+readonly LAST_RUN_SPARE=$STATE/last-run.spare
+readonly LAST_RUN_BYTES=300
+# When the undo is due. Written when it is armed, and only arming again moves it.
+readonly DEADLINE=$STATE/deadline
+readonly DEADLINE_BYTES=120
+# How often the last tries have failed, and when the next one is. In memory, so a restart tries again at once.
+readonly TRIES=/run/fleet-rollback.tries
 readonly DEFAULTS_FILE=/etc/default/fleet-rollback
 readonly LOCK=/run/lock/fleet-rollback.lock
 readonly LOCKDOWN_FACT=/etc/ansible/facts.d/fleet_lockdown.fact
 readonly EXIT_NOT_ARMED=3
+readonly EXIT_OPENED=4
+
+readonly TIMER=fleet-rollback.timer
+readonly SERVICE=fleet-rollback.service
+readonly UNIT_FOLDER=/etc/systemd/system
+# In memory, so it works on a full disk and is gone after a restart.
+readonly MEMORY_UNIT_FOLDER=/run/systemd/system
+readonly DEFAULT_MINUTES=5
+readonly LOOK_SECONDS=15
+# The undo begins this long before the deadline, so that SSH is open again by then although nobody looks in between.
+readonly EARLY_SECONDS=20
+readonly LONGEST_PAUSE_SECONDS=300
+
+# Left for the changes that follow, so that they do not fill the disk either.
+readonly FREE_KILOBYTES=20480
+# "saved" and the two that the lockdown role keeps, each with its second copy.
+readonly COPIES=6
+# UFW empties a file before it writes it again, so on a full disk it would lose its rules.
+readonly UFW_KILOBYTES=1024
+
+readonly OPENING=fleet-undo
+readonly DEFAULT_SSH_PORTS=22,5822
 
 readonly PROXMOX_FOLDER=/etc/pve
 # Proxmox's firewall turns these on, and leaves them on when it is turned off. Bridged guests then pass iptables.
@@ -30,13 +63,13 @@ else
   firewall_paths=(/etc/ufw /etc/default/ufw)
   firewall_unit=ufw.service
 fi
-# Files and folders restored exactly, including the removal of ones added later.
-readonly PATHS=(
-  "${firewall_paths[@]}"
+readonly SSH_PATHS=(
   /etc/ssh/sshd_config /etc/ssh/sshd_config.d
   /etc/systemd/system/ssh.service.d /etc/systemd/system/ssh.socket.d
   "$LOCKDOWN_FACT"
 )
+# Files and folders restored exactly, including the removal of ones added later.
+readonly PATHS=("${SSH_PATHS[@]}" "${firewall_paths[@]}")
 # ssh.socket comes first because ssh.service cannot give a port back to a running socket.
 readonly UNITS=(ssh.socket ssh.service "$firewall_unit")
 
@@ -45,121 +78,333 @@ failures=0
 usage() {
   cat <<'USAGE'
 Usage: fleet-rollback arm [minutes]     Save the firewall and SSH settings, and undo later changes after that time
+       fleet-rollback extend [minutes]  Start the wait of an armed undo again. Exit code 3 if nothing is armed
        fleet-rollback confirm           Keep the changes. Exit code 3 if nothing is armed, so they may be undone already
        fleet-rollback confirm lockdown  The same, and mark the machine as locked down
-       fleet-rollback run [directory]   Undo now, from the armed state or from a copy of a saved state
+       fleet-rollback run [directory]   Undo now, from the armed state or from a copy of a saved state. Exit code 4 if that
+                                        state is damaged and SSH was opened instead
+       fleet-rollback due               Undo if the time is over. For the timer, which asks every 15 seconds
+       fleet-rollback open              Open SSH without a saved state
+       fleet-rollback keep <directory>  Copy the armed state, for a later "run <directory>"
+       fleet-rollback prepare           Make the state for fleet-restore-ssh from an older version ready for a full disk
        fleet-rollback status            Print the state as JSON
 USAGE
 }
 
-fail() { echo "fleet-rollback: $*" >&2; exit 1; }
+warn() { echo "fleet-rollback: $*" >&2; }
+fail() { warn "$*"; exit 1; }
 
 attempt() {
   "$@" && return
-  echo "fleet-rollback: failed: $*" >&2
+  warn "failed: $*"
   failures=$((failures + 1))
 }
 
+# --- Saved states
+
 # While its service is down, the folder is an empty one on the disk. A file written there would have no effect.
 has_proxmox_settings() { mountpoint -q "$PROXMOX_FOLDER"; }
+is_proxmox_file() { [[ $1 == "$PROXMOX_FOLDER"/* ]]; }
 
-is_armed() { [ -f "$SAVED/complete" ]; }
-
-save_state() {
-  local partial=$STATE/saved.partial path unit
-  ! is_proxmox || has_proxmox_settings || fail "Proxmox's settings in $PROXMOX_FOLDER cannot be read"
-  rm -rf "$partial" "$SAVED"
-  mkdir -p "$partial/files"
-  for path in "${PATHS[@]}"; do
-    if [ -e "$path" ]; then
-      mkdir -p "$partial/files$(dirname "$path")"
-      cp -a "$path" "$partial/files$path" || fail "could not save $path"
-    fi
-  done
-  for unit in "${UNITS[@]}"; do
-    echo "$unit $(systemctl is-enabled "$unit" 2>/dev/null || true) $(systemctl is-active "$unit" 2>/dev/null || true)"
-  done > "$partial/units"
-  if is_proxmox; then
-    sysctl --ignore "${PROXMOX_SWITCHES[@]}" > "$partial/switches" 2>/dev/null
-  else
-    save_ufw_as_on_when_locked "$partial"
-  fi
-  date -u +%FT%TZ > "$partial/complete"
-  sync
-  mv "$partial" "$SAVED" || fail "could not store the saved state"
+# describe <root> <path> [find test...]: type, mode, owner, link and checksum of everything in a path. Nothing if it is not there.
+describe() {
+  local root=$1 path=$2
+  shift 2
+  [ -e "$root$path" ] || [ -L "$root$path" ] || return 0
+  (
+    cd "$root/" || exit 1
+    find ".$path" "$@" -printf '%y %m %U:%G %l %p\n' | sort || exit 1
+    find ".$path" "$@" -type f -exec sha256sum {} + | sort
+  )
 }
 
-save_ufw_as_on_when_locked() {
-  local partial=$1
-  [ -f "$partial/files/etc/ufw/ufw.conf" ] || fail "UFW is not installed, so there is nothing to go back to"
+describe_state() { describe "$1" "" -mindepth 1 ! -path ./manifest ! -path ./complete; }
+
+# is_same <root> <root> <path>
+is_same() {
+  local first second
+  first=$(describe "$1" "$3") && second=$(describe "$2" "$3") && [ "$first" = "$second" ]
+}
+
+# A state from a version before 0.2 has no manifest, and only its most important files can be looked for.
+is_older_state_whole() {
+  local file files=(/etc/ssh/sshd_config)
+  is_proxmox || files+=(/etc/default/ufw /etc/ufw/ufw.conf /etc/ufw/user.rules /etc/ufw/before.rules /etc/ufw/after.rules)
+  for file in "${files[@]}"; do [ -s "$1/files$file" ] || return 1; done
+  [ "$(grep -cE '^(ssh\.socket|ssh\.service|ufw\.service|pve-firewall\.service) ' "$1/units")" -eq "${#UNITS[@]}" ]
+}
+
+is_usable() {
+  local from=$1 found
+  [ -e "$from/complete" ] || return 1
+  if [ ! -e "$from/paths" ] && [ ! -e "$from/manifest" ]; then is_older_state_whole "$from"; return; fi
+  [ -s "$from/manifest" ] && found=$(describe_state "$from") && [ "$found" = "$(cat "$from/manifest")" ]
+}
+
+time_of() {
+  local moment
+  moment=$(head -c 40 "$1/complete" 2>/dev/null | tr -d '\0')
+  if [[ $moment =~ ^[0-9TZ:-]+$ ]]; then echo "$moment"; else echo unknown; fi
+}
+
+list_paths() { cat "$1/paths" 2>/dev/null || printf '%s\n' "${PATHS[@]}"; }
+
+is_locked_down_in() { grep -qs '"locked_down": *true' "$1/files$LOCKDOWN_FACT"; }
+
+# copy <from root> <to root> <path>
+copy() { mkdir -p "$(dirname "$2$3")" && cp -a "$1$3" "$2$3" && is_same "$1" "$2" "$3"; }
+
+spares_of() { echo "$SPARES/$(basename "$1")"; }
+
+make_spares() {
+  local from=$1 spares path
+  spares=$(spares_of "$from")
+  rm -rf "$spares"
+  install -d -m 700 "$SPARES" "$spares" || return 1
+  while read -r path; do
+    is_proxmox_file "$path" || [ ! -e "$from/files$path" ] || copy "$from/files" "$spares" "$path" || return 1
+  done < <(list_paths "$from")
+}
+
+free_kilobytes() { df --output=avail -k "$1" | tail -n 1 | tr -d ' '; }
+
+# The undo has to work on a full disk, so everything it needs is there before the first change.
+require_space() {
+  local folder size needed free
+  size=$(du -skc "${PATHS[@]}" 2>/dev/null | tail -n 1 | cut -f 1)
+  needed=$((FREE_KILOBYTES + COPIES * ${size:-0}))
+  for folder in "$STATE" /etc; do
+    free=$(free_kilobytes "$folder")
+    [ "${free:-0}" -ge "$needed" ] ||
+      fail "the disk is too full: $((${free:-0} / 1024)) MB are free for $folder, and a safe undo needs $((needed / 1024 + 1)) MB. Nothing was changed. Free some space and run this again"
+  done
+}
+
+write_state() {
+  local to=$1 path unit
+  mkdir -p "$to/files" || return 1
+  for path in "${PATHS[@]}"; do
+    [ ! -e "$path" ] || copy "" "$to/files" "$path" || return 1
+  done
+  printf '%s\n' "${PATHS[@]}" > "$to/paths" || return 1
+  for unit in "${UNITS[@]}"; do
+    echo "$unit $(systemctl is-enabled "$unit" 2>/dev/null || true) $(systemctl is-active "$unit" 2>/dev/null || true)" || return 1
+  done > "$to/units"
+  if is_proxmox; then
+    sysctl --ignore "${PROXMOX_SWITCHES[@]}" > "$to/switches" 2>/dev/null
   # UFW can be off on a locked down machine only by accident, such as after a reload that was cut off. Going back to
   # that would open SSH to the internet while the mark still says that it is closed.
-  if grep -qs '"locked_down": *true' "$partial/files$LOCKDOWN_FACT"; then
-    sed -i 's/^ENABLED=.*/ENABLED=yes/' "$partial/files/etc/ufw/ufw.conf" || fail "could not store the saved state"
+  elif is_locked_down_in "$to"; then
+    sed -i 's/^ENABLED=.*/ENABLED=yes/' "$to/files/etc/ufw/ufw.conf" || return 1
+  fi
+  describe_state "$to" > "$to/manifest" && date -u +%FT%TZ > "$to/complete" && is_usable "$to"
+}
+
+remove_saved_state() { rm -rf "$SAVED" "$(spares_of "$SAVED")"; }
+
+save_state() {
+  local partial=$STATE/saved.partial
+  ! is_proxmox || has_proxmox_settings || fail "Proxmox's settings in $PROXMOX_FOLDER cannot be read"
+  is_proxmox || [ -f /etc/ufw/ufw.conf ] || fail "UFW is not installed, so there is nothing to go back to"
+  require_space
+  rm -rf "$partial" "$SAVED"
+  if ! { write_state "$partial" && mv "$partial" "$SAVED" && make_spares "$SAVED" && reserve_last_run && sync; }; then
+    rm -rf "$partial"
+    remove_saved_state
+    fail "could not save the firewall and SSH settings, so nothing is armed. Change nothing. Is the disk full?"
   fi
 }
 
-start_timer() {
-  local minutes=$1
-  cat > "$SERVICE_FILE" <<'UNIT' || return 1
+keep() {
+  local to=${1:-} partial
+  [[ $to == /* ]] || { usage >&2; exit 2; }
+  partial=$to.partial
+  is_usable "$SAVED" || fail "there is no usable saved state to copy"
+  rm -rf "$partial"
+  if ! { cp -a "$SAVED" "$partial" && is_usable "$partial" && sync; }; then
+    rm -rf "$partial"
+    fail "could not copy the saved state to $to. Is the disk full?"
+  fi
+  rm -rf "$to"
+  if ! { mv "$partial" "$to" && make_spares "$to" && sync; }; then fail "could not copy the saved state to $to. Is the disk full?"; fi
+}
+
+prepare() {
+  local path
+  [ -e "$KEPT/complete" ] || return 0
+  if ! is_usable "$KEPT"; then
+    warn "the state in $KEPT is damaged. fleet-restore-ssh then only opens SSH, and puts nothing back"
+    return 0
+  fi
+  install_units || fail "could not write the timer for $KEPT. Is the disk full?"
+  if [ -e "$KEPT/manifest" ]; then
+    while read -r path; do
+      is_proxmox_file "$path" || is_same "$KEPT/files" "$(spares_of "$KEPT")" "$path" || { path=missing; break; }
+    done < <(list_paths "$KEPT")
+    [ "${path:-}" = missing ] || return 0
+  fi
+  require_space
+  if [ ! -e "$KEPT/manifest" ]; then
+    { printf '%s\n' "${PATHS[@]}" > "$KEPT/paths.partial" && mv "$KEPT/paths.partial" "$KEPT/paths" &&
+      describe_state "$KEPT" > "$STATE/manifest.partial" && mv "$STATE/manifest.partial" "$KEPT/manifest"; } ||
+      { rm -f "$KEPT/paths" "$KEPT/paths.partial" "$STATE/manifest.partial"; fail "could not prepare $KEPT. Is the disk full?"; }
+  fi
+  if ! { make_spares "$KEPT" && sync; }; then fail "could not prepare $KEPT. Is the disk full?"; fi
+  echo "Prepared $KEPT"
+}
+
+# --- Timer
+
+# Armed also counts when the saved state is gone but the timer is not, because then the changes were not confirmed.
+is_armed() { [ -e "$SAVED/complete" ] || [ -L "$BEGUN" ] || systemctl is-enabled --quiet "$TIMER" 2>/dev/null; }
+
+default_minutes() {
+  local minutes
+  minutes=$(sed -n 's/^MINUTES=//p' "$DEFAULTS_FILE" 2>/dev/null)
+  echo "${minutes:-$DEFAULT_MINUTES}"
+}
+
+write_unit() {
+  local file=${2:-$UNIT_FOLDER}/$1 content
+  content=$(cat)
+  [ "$content" != "$(cat "$file" 2>/dev/null)" ] || return 0
+  printf '%s\n' "$content" > "$file.partial" && mv "$file.partial" "$file" && return
+  rm -f "$file.partial"
+  return 1
+}
+
+# install_units [folder]. They stay after a confirmation, so that fleet-restore-ssh can use them on a full disk.
+install_units() {
+  local folder=${1:-$UNIT_FOLDER}
+  # After the services that the undo starts and stops, so that it does not get in their way while the machine starts. A step
+  # that hangs is ended, and the timer tries again.
+  write_unit "$SERVICE" "$folder" <<UNIT || return 1
 [Unit]
-Description=Undo unconfirmed firewall and SSH changes
-After=pve-cluster.service
+Description=Undo unconfirmed firewall and SSH changes when their time is over
+After=pve-cluster.service pve-firewall.service ufw.service ssh.socket ssh.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/sbin/fleet-rollback run
+ExecStart=/usr/local/sbin/fleet-rollback due
+TimeoutStartSec=5min
 UNIT
-  # Counts from when the timer starts, so a restart begins the wait again. A calendar time would depend
-  # on the clock being right after the restart, and would wait for time sync, which may need the network.
-  cat > "$TIMER_FILE" <<UNIT || return 1
+  # It only asks. systemd counts OnActiveSec again from every daemon-reload, so a timer for the whole wait could be put off
+  # for ever by programs that reload it, such as apt.
+  write_unit "$TIMER" "$folder" <<UNIT
 [Unit]
-Description=Undo unconfirmed firewall and SSH changes after $minutes minutes
+Description=Look whether unconfirmed firewall and SSH changes have to be undone
 
 [Timer]
-OnActiveSec=${minutes}min
+OnActiveSec=1s
+OnUnitInactiveSec=${LOOK_SECONDS}s
 AccuracySec=1s
 
 [Install]
 WantedBy=timers.target
 UNIT
-  systemctl daemon-reload || return 1
-  systemctl enable --quiet "$TIMER" || return 1
-  systemctl restart "$TIMER" || return 1
-  systemctl is-active --quiet "$TIMER"
 }
 
-stop_timer() {
-  systemctl disable --quiet --now "$TIMER" 2>/dev/null
-  rm -f "$TIMER_FILE" "$SERVICE_FILE"
-  systemctl daemon-reload
+start_timer() { systemctl daemon-reload && systemctl enable --quiet --now "$TIMER" && systemctl is-active --quiet "$TIMER"; }
+stop_timer() { systemctl disable --quiet --now "$TIMER" 2>/dev/null; }
+
+# --- Deadline
+
+wall_seconds() { date +%s; }
+# Counts from the start of the machine, also while it sleeps, and nobody can set it.
+running_seconds() { cut -d. -f1 /proc/uptime; }
+boot_id() { cat /proc/sys/kernel/random/boot_id; }
+
+# In place when the file is there, because arming again has to work on a full disk.
+write_deadline() {
+  local seconds=$(($1 * 60)) text
+  text="$(($(wall_seconds) + seconds)) $(boot_id) $(($(running_seconds) + seconds)) $seconds"
+  printf "%-$((DEADLINE_BYTES - 1))s\n" "$text" | dd of="$DEADLINE" bs="$DEADLINE_BYTES" conv=notrunc,fsync status=none &&
+    [ "$(sed 's/ *$//' "$DEADLINE")" = "$text" ]
+}
+
+# The clock of the machine can be set forward or back, and the other one begins again with every start. The earlier of both
+# readings counts, so the undo can come early but never late. Without a deadline that can be read, it is due.
+seconds_left() {
+  local wall boot running seconds left other
+  read -r wall boot running seconds < "$DEADLINE" 2>/dev/null || { echo 0; return; }
+  [[ $wall =~ ^[0-9]+$ && $running =~ ^[0-9]+$ && $seconds =~ ^[0-9]+$ ]] || { echo 0; return; }
+  left=$((wall - $(wall_seconds)))
+  if [ "$boot" = "$(boot_id)" ]; then
+    other=$((running - $(running_seconds)))
+  else
+    # Armed before this start, so at least the time since then is over.
+    other=$((seconds - $(running_seconds)))
+  fi
+  [ "$other" -ge "$left" ] || left=$other
+  if [ "$left" -lt 0 ]; then echo 0; else echo "$left"; fi
+}
+
+due() {
+  local count next
+  if [ -L "$BEGUN" ]; then
+    # A restart of the machine removes the file, and then the next try is now.
+    if read -r count next < "$TRIES" 2>/dev/null && [ "$(running_seconds)" -lt "$next" ]; then return; fi
+    run
+  elif is_armed; then
+    [ "$(seconds_left)" -gt "$EARLY_SECONDS" ] || run
+  else
+    stop_timer
+  fi
+}
+
+# The pauses between the tries grow from the 15 seconds of the timer to 5 minutes.
+note_failed_try() {
+  local count=0 pause
+  read -r count _ < "$TRIES" 2>/dev/null
+  pause=$((LOOK_SECONDS << count))
+  if [ "$pause" -ge "$LONGEST_PAUSE_SECONDS" ]; then pause=$LONGEST_PAUSE_SECONDS; else count=$((count + 1)); fi
+  echo "$count $(($(running_seconds) + pause - 1))" > "$TRIES"
+}
+
+forget_armed_state() {
+  # A power failure drops what is not on disk yet. Before: the settings, which nothing would undo or restore any more.
+  # After: the removal, or the undo would be armed again at the next start.
+  sync
+  stop_timer
+  rm -f "$BEGUN" "$TRIES" "$DEADLINE"
+  remove_saved_state
+  sync
 }
 
 arm() {
   local minutes=${1:-} was_armed=false
-  if [ -z "$minutes" ]; then
-    minutes=$(sed -n 's/^MINUTES=//p' "$DEFAULTS_FILE" 2>/dev/null)
-    minutes=${minutes:-5}
-  fi
+  [ -n "$minutes" ] || minutes=$(default_minutes)
   [[ $minutes =~ ^[1-9][0-9]{0,3}$ ]] || fail "minutes must be a whole number from 1 to 9999"
+  [ ! -L "$BEGUN" ] || fail "an undo has begun and is not finished. It goes on by itself. Is the disk full? Nothing was changed"
   if is_armed; then
+    if ! is_usable "$SAVED"; then
+      warn "the saved state is damaged, so later changes could not be undone"
+      run
+    fi
     was_armed=true
-    echo "Already armed. Keeping the state saved at $(cat "$SAVED/complete") and starting the wait again."
+    echo "Already armed. Keeping the state saved at $(time_of "$SAVED") and starting the wait again."
+    install_units || warn "could not write the units again. The ones from before still work"
   else
     save_state
+    install_units || { remove_saved_state; fail "could not write the timer, so nothing is armed. Change nothing. Is the disk full?"; }
   fi
-  if ! start_timer "$minutes"; then
+  if ! { write_deadline "$minutes" && start_timer; }; then
     # Changes were made already, and without a timer nothing would ever undo them.
     if [ "$was_armed" = true ]; then
-      echo "fleet-rollback: could not start the timer again. Undoing the changes now" >&2
+      warn "could not start the wait again. Undoing the changes now"
       run
       exit 1
     fi
-    stop_timer
-    rm -rf "$SAVED"
+    forget_armed_state
     fail "could not start the timer, so nothing is armed. Change nothing"
   fi
-  echo "Armed. Changes are undone in $minutes minutes unless confirmed."
+  sync
+  echo "Armed. Changes are undone within $minutes minutes unless confirmed."
+}
+
+extend() {
+  is_armed || { warn "nothing is armed. The changes may already be undone: see fleet-rollback status"; exit "$EXIT_NOT_ARMED"; }
+  arm "$@"
 }
 
 # Later playbook runs read this and keep public SSH closed.
@@ -175,20 +420,106 @@ confirm() {
   local change=${1:-}
   [[ -z $change || $change = lockdown ]] || { usage >&2; exit 2; }
   if ! is_armed; then
-    echo "fleet-rollback: nothing is armed. The changes may already be undone: see fleet-rollback status" >&2
+    warn "nothing is armed. The changes may already be undone: see fleet-rollback status"
     exit "$EXIT_NOT_ARMED"
   fi
-  # Before the undo is cancelled: if this stops in between, the undo removes the mark again.
   if [ "$change" = lockdown ]; then
+    if [ -L "$BEGUN" ]; then
+      warn "too late: the undo has begun and is not finished"
+      exit "$EXIT_NOT_ARMED"
+    fi
+    # Before the undo is cancelled: if this stops in between, the undo removes the mark again.
     mark_locked_down || fail "could not write $LOCKDOWN_FACT, so nothing is confirmed"
   fi
-  # A power failure drops what is not on disk yet. Before: the changes, which nothing would undo any more. After: the
-  # removal, or the undo would be armed again at the next start.
-  sync
-  stop_timer
-  rm -rf "$SAVED"
-  sync
+  forget_armed_state
+  close_opening
   echo "Confirmed. The changes stay."
+}
+
+# --- The way in while the rest is not restored: rules in memory only, before every other one, for the ports of SSH
+
+ssh_ports() {
+  local ports
+  ports=$(sed -n 's/^SSH_PORTS=//p' "$DEFAULTS_FILE" 2>/dev/null)
+  if [[ $ports =~ ^[0-9]+(,[0-9]+)*$ ]]; then echo "$ports"; else echo "$DEFAULT_SSH_PORTS"; fi
+}
+
+firewall_programs() {
+  echo iptables
+  # Missing only when the kernel has no IPv6 at all.
+  [ ! -e /proc/net/if_inet6 ] || echo ip6tables
+}
+
+change_opening() {
+  local program=$1 action=$2 ports
+  ports=$(ssh_ports)
+  # The guard of a reload that was cut off drops new connections in this table already.
+  "$program" -w -t mangle "$action" PREROUTING -p tcp -m multiport --dports "$ports" -m comment --comment "$OPENING" -j ACCEPT &&
+    "$program" -w "$action" INPUT -p tcp -m multiport --dports "$ports" -m comment --comment "$OPENING" -j ACCEPT
+}
+
+close_opening() {
+  local program table chain number
+  for program in iptables ip6tables; do
+    for table in mangle filter; do
+      if [ "$table" = mangle ]; then chain=PREROUTING; else chain=INPUT; fi
+      # By number, because the ports in the settings can be other ones by now.
+      while number=$("$program" -w -t "$table" -S "$chain" 2>/dev/null |
+        awk -v mark="--comment $OPENING " '/^-A/ {count++; if (index($0, mark)) last = count} END {if (!last) exit 1; print last}') &&
+        "$program" -w -t "$table" -D "$chain" "$number"; do :; done
+    done
+  done
+}
+
+does_ssh_listen() {
+  local pattern
+  pattern=$(ssh_ports)
+  # Not "grep -q", which ends early and makes the programs before it fail.
+  ss -Hltn | awk '{print $4}' | grep -E ":(${pattern//,/|})$" > /dev/null
+}
+
+start_ssh() {
+  ! does_ssh_listen || return 0
+  systemctl unmask --quiet ssh.socket ssh.service
+  systemctl start ssh.service && does_ssh_listen
+}
+
+open_ssh() {
+  local program
+  if is_proxmox; then
+    attempt systemctl stop "$firewall_unit"
+  else
+    close_opening
+    for program in $(firewall_programs); do attempt change_opening "$program" -I; done
+  fi
+  attempt start_ssh
+}
+
+keep_ssh_open() {
+  local port
+  systemctl is-enabled --quiet ssh.socket 2>/dev/null || systemctl enable --quiet ssh.service || return 1
+  if is_proxmox; then
+    has_proxmox_settings && pvesh set /cluster/firewall/options --enable 0 && systemctl start "$firewall_unit"
+    return
+  fi
+  [ "$(free_kilobytes /etc)" -ge "$UFW_KILOBYTES" ] || return 1
+  for port in $(ssh_ports | tr , ' '); do ufw allow "$port/tcp" comment fleet || return 1; done
+  # A guard that a reload has left behind would close SSH again. This takes it down.
+  if iptables -t mangle -S fleet-reload >/dev/null 2>&1; then load_ufw; fi
+}
+
+# --- Undo
+
+# On a full disk an existing file can still be written in place, but not made longer or replaced.
+reserve_last_run() { [ -e "$LAST_RUN" ] || printf "%-${LAST_RUN_BYTES}s" ' ' > "$LAST_RUN_SPARE"; }
+
+write_last_run() {
+  local from=$1 result=$2 saved_state=$3 ssh=$4 text
+  [ -e "$LAST_RUN" ] || mv "$LAST_RUN_SPARE" "$LAST_RUN" 2>/dev/null
+  text=$(printf '{"finished_at":"%s","saved_at":"%s","result":"%s","failures":%d,"saved_state":"%s","ssh":"%s"}' \
+    "$(date -u +%FT%TZ)" "$(time_of "$from")" "$result" "$failures" "$saved_state" "$ssh")
+  printf "%-$((LAST_RUN_BYTES - 1))s\n" "$text" | dd of="$LAST_RUN" bs="$LAST_RUN_BYTES" conv=notrunc status=none ||
+    warn "could not write $LAST_RUN: $text"
 }
 
 # Proxmox's folder has its own owners and modes and refuses any change of them, which "cp --no-preserve=all" makes too.
@@ -201,25 +532,38 @@ restore_proxmox_file() {
   fi
 }
 
-restore_path() {
-  local from=$1 path=$2 staged=$2.fleet-restore
-  case $path in "$PROXMOX_FOLDER"/*) restore_proxmox_file "$from" "$path"; return ;; esac
-  rm -rf "$staged"
-  if [ -e "$from/files$path" ]; then
-    mkdir -p "$(dirname "$path")"
-    cp -a "$from/files$path" "$staged" || return 1
-  fi
-  rm -rf "$path"
-  [ ! -e "$staged" ] || mv "$staged" "$path"
-}
-
-is_same_as_saved() {
+is_proxmox_file_restored() {
   local from=$1 path=$2
   if [ -e "$from/files$path" ]; then cmp -s "$from/files$path" "$path"; else [ ! -e "$path" ]; fi
 }
 
+restore_path() {
+  local from=$1 path=$2 spares
+  if is_proxmox_file "$path"; then
+    has_proxmox_settings && restore_proxmox_file "$from" "$path" && is_proxmox_file_restored "$from" "$path"
+    return
+  fi
+  ! is_same "$from/files" "" "$path" || return 0
+  spares=$(spares_of "$from")
+  if [ -e "$from/files$path" ]; then
+    if ! is_same "$from/files" "$spares" "$path"; then
+      rm -rf "${spares:?}$path"
+      copy "$from/files" "$spares" "$path" || return 1
+    fi
+    mkdir -p "$(dirname "$path")" || return 1
+    [ ! -d "$path" ] || rm -rf "$path"
+    mv -fT "$spares$path" "$path" || return 1
+  else
+    rm -rf "$path"
+  fi
+  is_same "$from/files" "" "$path"
+}
+
+is_ssh_path() { [[ " ${SSH_PATHS[*]} " == *" $1 "* ]]; }
+
 restore_enablement() {
   local unit=$1 enabled=$2
+  [ "$(systemctl is-enabled "$unit" 2>/dev/null)" != "$enabled" ] || return 0
   case $enabled in
     masked) systemctl mask --quiet "$unit" ;;
     enabled) systemctl unmask --quiet "$unit" && systemctl enable --quiet "$unit" ;;
@@ -232,51 +576,60 @@ restore_enablement() {
 clear_docker_rules() {
   local program
   for program in iptables ip6tables; do
-    if "$program" -S DOCKER-USER 2>/dev/null | grep -q -- '--comment fleet'; then
+    if "$program" -S DOCKER-USER 2>/dev/null | grep -- '--comment fleet' > /dev/null; then
       attempt "$program" -F DOCKER-USER
     fi
   done
 }
 
+# remove_mangle_chain <chain that sends packets there> <chain>
+remove_mangle_chain() {
+  local program
+  for program in iptables ip6tables; do
+    while "$program" -t mangle -D "$1" -j "$2" 2>/dev/null; do :; done
+    if "$program" -t mangle -S "$2" >/dev/null 2>&1; then
+      attempt "$program" -t mangle -F "$2"
+      attempt "$program" -t mangle -X "$2"
+    fi
+  done
+}
+
+# Not "ufw reload" and "ufw disable": they write UFW's files again, and on a full disk leave them empty.
+load_ufw() { ufw-init force-stop && ufw-init start; }
+unload_ufw() { ufw-init force-stop; }
+
 # It was stopped before the files were restored. Starting it loads what they say.
 restore_proxmox_firewall() {
-  local from=$1 is_restored=$2 name value
+  local from=$1 name value path
+  attempt systemctl daemon-reload
   for name in "${PROXMOX_SWITCHES[@]}"; do
     # Missing until something first uses them, which is the same as off.
     value=$(awk -v name="$name" '$1 == name {print $3}' "$from/switches")
     ! sysctl "$name" >/dev/null 2>&1 || attempt sysctl --quiet --write "$name=${value:-0}"
   done
   # When its files could not be restored, they still say what has to be undone. No firewall is the open side.
-  if [ "$is_restored" = true ] && [ "$(awk -v unit="$firewall_unit" '$1 == unit {print $3}' "$from/units")" = active ]; then
+  while read -r path; do
+    ! is_proxmox_file "$path" || is_proxmox_file_restored "$from" "$path" || return
+  done < <(list_paths "$from")
+  if [ "$(awk -v unit="$firewall_unit" '$1 == unit {print $3}' "$from/units")" = active ]; then
     attempt systemctl start "$firewall_unit"
   fi
 }
 
-clear_tailnet_rules() {
-  local program
-  for program in iptables ip6tables; do
-    while "$program" -t mangle -D FORWARD -j fleet-tailnet 2>/dev/null; do :; done
-    if "$program" -t mangle -S fleet-tailnet >/dev/null 2>&1; then
-      attempt "$program" -t mangle -F fleet-tailnet
-      attempt "$program" -t mangle -X fleet-tailnet
-    fi
-  done
-}
+is_ufw_on_in() { grep -qix 'ENABLED=yes' "$1/files/etc/ufw/ufw.conf"; }
 
-restore_firewall() {
-  local from=$1 are_proxmox_files_restored=$2
-  if is_proxmox; then
-    restore_proxmox_firewall "$from" "$are_proxmox_files_restored"
-    return
-  fi
-  if grep -qix 'ENABLED=yes' "$from/files/etc/ufw/ufw.conf"; then
-    attempt ufw reload
+restore_ufw() {
+  local from=$1
+  if is_ufw_on_in "$from"; then
+    attempt load_ufw
+  else
+    remove_mangle_chain PREROUTING fleet-reload
   fi
   # With files from before the rules for the tailnet, those stay loaded until the next restart. They close nothing but the
   # way of containers to Tailscale SSH, which the older files leave open.
   if ! grep -qs '^:DOCKER-USER ' /etc/ufw/after.rules; then
     clear_docker_rules
-    clear_tailnet_rules
+    remove_mangle_chain FORWARD fleet-tailnet
   fi
 }
 
@@ -296,77 +649,107 @@ restore_ssh() {
   fi
 }
 
-run() {
-  local from=${1:-$SAVED} path unit enabled result are_proxmox_files_restored=true
-  [ -f "$from/complete" ] || { echo "fleet-rollback: no saved state in $from" >&2; exit "$EXIT_NOT_ARMED"; }
-  echo "Restoring the firewall and SSH settings saved at $(cat "$from/complete")"
-
+# SSH comes first, so that a later step that fails or hangs does not keep anybody out.
+restore() {
+  local from=$1 path unit enabled
   # A firewall removes what it added only while its own settings are still in place. UFW stays on when it was on before.
   if is_proxmox; then
     attempt systemctl stop "$firewall_unit"
-  elif ! grep -qix 'ENABLED=yes' "$from/files/etc/ufw/ufw.conf"; then
-    attempt ufw --force disable
+  elif ! is_ufw_on_in "$from"; then
+    attempt unload_ufw
   fi
-  for path in "${PATHS[@]}"; do
-    case $path in "$PROXMOX_FOLDER"/*) has_proxmox_settings || { attempt false; are_proxmox_files_restored=false; continue; } ;; esac
-    attempt restore_path "$from" "$path"
-    case $path in "$PROXMOX_FOLDER"/*) is_same_as_saved "$from" "$path" || are_proxmox_files_restored=false ;; esac
-  done
+  while read -r path; do
+    ! is_ssh_path "$path" || attempt restore_path "$from" "$path"
+  done < <(list_paths "$from")
   while read -r unit enabled _; do
     attempt restore_enablement "$unit" "$enabled"
   done < "$from/units"
   attempt systemctl daemon-reload
-  restore_firewall "$from" "$are_proxmox_files_restored"
   restore_ssh "$from"
+  while read -r path; do
+    is_ssh_path "$path" || attempt restore_path "$from" "$path"
+  done < <(list_paths "$from")
+  if is_proxmox; then restore_proxmox_firewall "$from"; else restore_ufw "$from"; fi
+}
 
-  result=$([ "$failures" -eq 0 ] && echo restored || echo incomplete)
-  printf '{"finished_at":"%s","saved_at":"%s","result":"%s","failures":%d}\n' \
-    "$(date -u +%FT%TZ)" "$(cat "$from/complete")" "$result" "$failures" > "$LAST_RUN"
-  # After a failure the saved state and the timer stay, so the next start of the machine tries again.
-  [ "$failures" -eq 0 ] || fail "$failures steps failed. Fix them and run it again"
-  sync # The restored files, before the only copy goes.
-  if [ "$from" = "$SAVED" ]; then
-    stop_timer
-    rm -rf "$SAVED"
+# From here on the machine finishes this by itself, also after a power failure. The timer is on already when this is the
+# undo of a change, and off when it is fleet-restore-ssh.
+begin() {
+  ln -sfn "$1" "$BEGUN" || warn "could not write $BEGUN"
+  # A machine from before these units stayed does not have them yet.
+  if ! { { install_units || install_units "$MEMORY_UNIT_FOLDER"; } && start_timer; }; then warn "could not turn on the timer"; fi
+}
+
+# open_instead <state that cannot be used>: nothing is deleted, because nobody knows what was there before.
+open_instead() {
+  local from=$1
+  warn "the saved state in $from is missing or damaged, so nothing is put back. Opening SSH on ports $(ssh_ports) instead"
+  open_ssh
+  if [ "$failures" -gt 0 ] || ! keep_ssh_open; then
+    write_last_run "$from" incomplete damaged "open until the next restart"
+    note_failed_try
+    fail "SSH is open until the next restart of the machine. This is tried again by itself until SSH stays open. Is the disk full?"
   fi
-  sync
+  write_last_run "$from" incomplete damaged "open"
+  if [ "$from" = "$SAVED" ] && [ -e "$SAVED" ]; then
+    rm -rf "$STATE/damaged"
+    mv "$SAVED" "$STATE/damaged"
+  fi
+  close_opening
+  forget_armed_state
+  warn "SSH is open. The other settings of the firewall and SSH are as they were"
+  exit "$EXIT_OPENED"
+}
+
+run() {
+  local from=${1:-}
+  if [ -n "$from" ]; then
+    [ -d "$from" ] || { warn "no saved state in $from"; exit "$EXIT_NOT_ARMED"; }
+    from=$(realpath "$from")
+  elif [ -L "$BEGUN" ]; then
+    from=$(readlink "$BEGUN")
+  elif is_armed; then
+    from=$SAVED
+  else
+    warn "no saved state in $SAVED"
+    exit "$EXIT_NOT_ARMED"
+  fi
+  begin "$from"
+  is_usable "$from" || open_instead "$from"
+  echo "Restoring the firewall and SSH settings saved at $(time_of "$from")"
+
+  is_locked_down_in "$from" || open_ssh
+  failures=0
+  restore "$from"
+  if [ "$failures" -gt 0 ]; then
+    # Also when SSH was closed before: nobody knows whether the way in over the tailnet still works.
+    open_ssh
+    write_last_run "$from" incomplete usable "open until the next restart"
+    note_failed_try
+    fail "$failures steps failed. SSH is open meanwhile, and the rest is tried again by itself. Is the disk full?"
+  fi
+  close_opening
+  write_last_run "$from" restored usable "as before"
+  forget_armed_state
+  if [ "$from" = "$KEPT" ]; then make_spares "$KEPT" || warn "no room to prepare $KEPT for another time on a full disk"; fi
   echo "Restored."
 }
 
-status() {
-  local armed=false saved_at=null seconds_left=null last_run=null elapse now
-  if is_armed; then
-    armed=true
-    saved_at="\"$(cat "$SAVED/complete")\""
-    elapse=$(systemctl show "$TIMER" --property=NextElapseUSecMonotonic --value)
-    seconds_left=$(monotonic_seconds "$elapse")
-    if [ "$seconds_left" != null ]; then
-      now=$(cut -d. -f1 /proc/uptime)
-      seconds_left=$((seconds_left - now))
-    fi
-  fi
-  [ ! -s "$LAST_RUN" ] || last_run=$(cat "$LAST_RUN")
-  printf '{"armed":%s,"saved_at":%s,"seconds_left":%s,"last_run":%s}\n' "$armed" "$saved_at" "$seconds_left" "$last_run"
+open() {
+  begin "$KEPT"
+  open_instead "$KEPT"
 }
 
-# systemd prints the elapse time as a duration, such as "1h 2min 3.5s"
-monotonic_seconds() {
-  local duration=$1 total=0 part number
-  [[ -n $duration && $duration != infinity ]] || { echo null; return; }
-  for part in $duration; do
-    number=${part%%[!0-9]*}
-    case $part in
-      *ms | *us) ;;
-      *month) total=$((total + number * 2629800)) ;;
-      *min) total=$((total + number * 60)) ;;
-      *y) total=$((total + number * 31557600)) ;;
-      *w) total=$((total + number * 604800)) ;;
-      *d) total=$((total + number * 86400)) ;;
-      *h) total=$((total + number * 3600)) ;;
-      *s) total=$((total + number)) ;;
-    esac
-  done
-  echo "$total"
+status() {
+  local armed=false saved_at=null left=null last_run=null from=$SAVED
+  if is_armed; then
+    armed=true
+    [ ! -L "$BEGUN" ] || from=$(readlink "$BEGUN")
+    saved_at="\"$(time_of "$from")\""
+    left=$(seconds_left)
+  fi
+  ! grep -qsE '^\{.*\} *$' "$LAST_RUN" || last_run=$(sed 's/ *$//' "$LAST_RUN")
+  printf '{"armed":%s,"saved_at":%s,"seconds_left":%s,"last_run":%s}\n' "$armed" "$saved_at" "$left" "$last_run"
 }
 
 [ "$(id -u)" -eq 0 ] || fail "must run as root"
@@ -375,7 +758,7 @@ command=${1:-}
 [ $# -le 1 ] || { usage >&2; exit 2; }
 
 case $command in
-  arm | confirm | run)
+  arm | extend | confirm | run | due | open | keep | prepare)
     install -d -m 700 "$STATE" || fail "cannot use $STATE"
     exec 9> "$LOCK"
     flock -w 120 9 || fail "another fleet-rollback is still running"

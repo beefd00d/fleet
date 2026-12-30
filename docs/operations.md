@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.20.2 |
+| Version | 0.21.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 09:18 CST |
+| Last modified | 2026-12-30 10:24 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -406,9 +406,9 @@ Tailscale SSH stay possible for people whom your Tailscale policy lets log in as
 
 The owner's version is the guide `guides/locked-out.md`. Change both together.
 
-**During a lockdown:** wait. The machine opens public SSH again by itself 5 minutes after the change, or after its
-restart. Then log in as before, with `ssh -p 5822 alex@<ip>`. If the job or the installer was cut off while it made the
-change, it is 15 minutes. The job page says when the machine went back. **Run again** waits for that by itself.
+**During a lockdown:** wait. The machine opens public SSH again by itself within 5 minutes after the change, or after its
+restart. When it does not come back on the tailnet after the restart, or the job or the installer was cut off while it made the
+change, it is at the latest 15 minutes after that. Then log in as before, with `ssh -p 5822 alex@<ip>`. This works with a full disk too. The job page says when the machine went back. **Run again** waits for that by itself.
 
 **Later, when Tailscale does not work:** open the provider's console, log in as your user with the console password, and
 run:
@@ -417,8 +417,8 @@ run:
 sudo fleet-restore-ssh
 ```
 
-It needs no network. SSH answers on the public address again, on 22 and 5822, with your key. The firewall is as it was
-before the first lockdown, so UFW rules added since then are gone. Repair Tailscale, run `install.sh` again for that machine, because newer rules of Fleet
+It needs no network and no free disk space. SSH answers on the public address again, on 22 and 5822, with your key. The firewall is as it was
+before the first lockdown, so UFW rules added since then are gone. When it says that the saved settings are damaged, SSH is open and everything else is as it was. Repair Tailscale, run `install.sh` again for that machine, because newer rules of Fleet
 are gone too, and then run `--lockdown` again.
 Fleet does not notice this by itself: the page says "closed" until you press **Check it now** and then **Close public SSH**, which also closes it again.
 

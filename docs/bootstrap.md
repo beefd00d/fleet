@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.29.2 |
+| Version | 0.30.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 09:18 CST |
+| Last modified | 2026-12-30 10:24 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -432,7 +432,9 @@ Which ports, and who can reach them: "The SSH ports".
 - Run from a workstation, the role switches Ansible to the admin user **before** it changes anything. If that login
   fails, the play stops with root still open.
 - `Port` lines add up across files, unlike other settings, so the role turns off every other one. A forgotten
-  `Port 22` would otherwise survive lockdown.
+  `Port 22` would otherwise survive lockdown. **The same goes for `ListenStream=` lines of `ssh.socket`,** in its own unit file and in `ssh.socket.d`, on every system. The
+  role comments them out with `# Set in 00-fleet.conf: ` and the task "Say which ports were turned off" names them.
+- **It never accepts another port.** When SSH still listens on one afterwards, such as from a second sshd or a socket of another name, the role fails and names it.
 - `sshd -T` is checked before the restart, for the admin user and for root, because a `Match User root` can leave root
   open. If another file wins, the running server is not touched, and `00-fleet.conf` goes back to what it was: without
   it, the next restart would open root again. On a first run it is removed, and the other `Port` lines come back.
@@ -565,19 +567,47 @@ and shared with lockdown, and with the roles `proxmox_ssh` and `proxmox_firewall
 
 | Command | Effect | Exit code |
 |---|---|---|
-| `arm [minutes]` | Saves the state and starts the timer. Default: `fleet_rollback_minutes`, kept in `/etc/default/fleet-rollback` | 0, or 1 if nothing could be armed. Change nothing then |
+| `arm [minutes]` | Saves the state, checks the copy, and starts the wait. Default: `fleet_rollback_minutes`, kept in `/etc/default/fleet-rollback` | 0, or 1 if nothing could be armed, such as without enough free space. Change nothing then |
+| `extend [minutes]` | Starts the wait of an armed undo again | 0, or 3 if nothing is armed |
 | `confirm` | Cancels the undo and deletes the saved state | 0, or **3 if nothing was armed**: the change may be undone already, so treat it as a failure |
 | `confirm lockdown` | The same, and marks the machine as locked down | The same |
-| `run [directory]` | Restores now. Without a directory, from the armed state | 0, 3 if there is no saved state, 1 if a step failed |
+| `run [directory]` | Restores now. Without a directory, from the armed state | 0, 3 if there is no saved state, 1 if a step failed, **4 if the saved state is damaged and SSH was opened instead** |
+| `open` | Opens SSH on the ports in `/etc/default/fleet-rollback` and puts nothing back | 0, or 1 |
 | `status` | JSON: `armed`, `saved_at`, `seconds_left`, `last_run` | 0 |
+| `due`, `keep <directory>`, `prepare` | For the timer, the lockdown role and the firewall role | |
 
 - Arming again while armed keeps the first saved state and starts the wait again **with the new time**. Two callers at
   once can therefore lengthen each other's wait, and one's `confirm` cancels it for both. Run one job per machine.
 - `last_run` stays after an undo, so Fleet can tell that one happened.
-- **After a restart the wait starts again from the beginning.** The timer counts from its own start and does not use
-  the clock. A calendar time would depend on the clock being right, and would wait for time sync, which can need
-  the network that was just cut off.
-- If a step fails, the saved state and timer stay, and the next start of the machine tries again.
+
+**The time**
+
+- **The deadline is written down when the undo is armed, and only `arm`, `extend` and `confirm` change it.** The timer looks every 15 seconds whether
+  it has passed. systemd counts `OnActiveSec` again from every `daemon-reload`, and package updates reload systemd, so a timer with the
+  whole wait in it could be put off for ever.
+- The undo begins up to 20 seconds before the deadline, so that SSH is open by then.
+- **The earlier of two clocks counts:** the time of day, and the time since the start of the machine. So a clock that jumps ahead makes the undo
+  come early, and one that jumps back does not make it late. A deadline that cannot be read has passed.
+- **A restart does not begin the wait again.** When the deadline passes while the machine is off, the undo runs at its start. When the clock is wrong after the
+  start, the wait is at most the whole time from the start on.
+- `systemctl stop fleet-rollback.timer` by hand stops the undo until the next start of the machine. Only root can do that, and there is no second guard.
+
+**When something is in the way**
+
+- **The undo needs no free space.** Arming writes everything beforehand: the saved state, and a second copy in `/etc/fleet-rollback/`, on the file system of the files that
+  it replaces. The undo moves those into place, which works with 0 bytes free. Results and the deadline are written over files of a fixed size.
+  `arm` refuses when there is not enough space for all that and 20 MB more, before anything is changed.
+- **SSH comes first.** The undo makes sshd listen and lets it through the firewall before it restores the rest, with rules that have the comment
+  `fleet-undo` and exist only in memory. They are removed when everything is back. The exception is a state that was saved on a machine that was locked down already: then
+  nothing opens.
+- **It is tried until it has succeeded.** After a failure the state stays armed, and the tries come after 15, 30, 60, 120 and 240 seconds and then every 5 minutes. A restart tries again at once.
+- **The saved state is checked before anything is touched,** against `manifest`. When it is damaged, nothing is deleted or put back. The undo opens SSH on 22 and `fleet_ssh_port`,
+  leaves everything else as it is, moves the state to `/var/lib/fleet/rollback/damaged`, and says `"saved_state": "damaged"` in `last_run`. That opens SSH also on a machine
+  that was closed before: it is the only way in that is left to offer.
+- A machine that an older version has armed or locked down has a saved state without a manifest. It is restored as before.
+
+**What it restores**
+
 - It takes about 15 seconds to finish once it starts.
 - `confirm` and `run` write everything to disk before and after they delete the saved state. Without it, a power cut
   right after a lockdown was confirmed brought the undo back, and public SSH opened again 5 minutes later.
@@ -595,9 +625,12 @@ and shared with lockdown, and with the roles `proxmox_ssh` and `proxmox_firewall
 | Path | Content |
 |---|---|
 | `saved/complete` | Time of saving, UTC. Written last. Without it the state is not valid and nothing is armed |
+| `saved/manifest` | Size and checksum of every file of the state |
+| `deadline` | When the undo is due, on both clocks, and which start of the machine that was |
+| `begun` | A link to the state that is being restored. While it exists, the undo is armed and tried again |
 | `saved/files/<original path>` | Copies of `/etc/ufw`, `/etc/default/ufw`, `/etc/ssh/sshd_config`, `/etc/ssh/sshd_config.d`, and `/etc/systemd/system/ssh.service.d` and `ssh.socket.d`. Also the lockdown mark, `/etc/ansible/facts.d/fleet_lockdown.fact`. On a Proxmox node its two firewall files and `pve-firewall.service.d` instead of UFW's. One that did not exist is missing here, and is removed again on undo |
 | `saved/units` | One line each for `ssh.socket`, `ssh.service` and `ufw.service`, or `pve-firewall.service` on a Proxmox node: name, `is-enabled`, `is-active` |
-| `last-run.json` | Result of the last undo |
+| `last-run.json` | Result of the last undo: `result` is `restored` or `incomplete`, and `saved_state` and `ssh` say what was done |
 
 `confirm` deletes `saved/`. The lockdown role keeps a copy of it for `fleet-restore-ssh`, which is
 `fleet-rollback run <that folder>`.
@@ -894,6 +927,9 @@ How to read some of them:
 - `ufw_loaded` is what the kernel does now, with all of UFW's chains; `ufw_settings` and `ufw_rules` are what UFW would
   load. Compare both.
 - `other_files_sha256` covers the UFW files that hold rules without a comment, such as `before.rules`.
+- `firewall.ssh_openings` lists every loaded rule, of either family, that can let TCP in to a port of SSH from an interface that is not the tailnet's: `family`, `rule`, `source`
+  and `ports`. It follows the jumps from `INPUT`, so it sees `before.rules`, `before6.rules` and rules added by hand. A rule with a condition that the program does not know counts as
+  an opening. Other tables of nftables are not read for this, because they cannot let in what the `filter` table refuses. It is unknown when `iptables-save` cannot show the table.
 - `docker_rules.used_by_docker` is `false` until Docker has started once. `tailnet_rules_come_first` is `false` when a container
   could use the Tailscale SSH rights of the machine.
 - `key_expires_at: null` is a Tailscale key that never expires.
@@ -1061,6 +1097,7 @@ from outside. Fleet runs the same role and does the steps of the workstation its
 | Arm | Role, `arm.yml` | `fleet-rollback arm`, then a copy of the saved state for `fleet-restore-ssh` |
 | Apply | Role, `apply.yml` | Includes `sshd` and `firewall` with `fleet_locked_down: true` |
 | Test | Role, `probe-ssh-locally` | Those of 22 and `fleet_ssh_port` that something listens on must be silent over IPv4 and IPv6. Otherwise the undo runs at once |
+| Read the rules | Role, `fleet-audit` | No loaded rule may let TCP reach a port of SSH from outside the tailnet, whoever wrote it: `firewall.ssh_openings`. Otherwise the undo runs at once |
 | Restart | Role, `run.sh` | With `fleet_lockdown_reboot`. The undo stays armed |
 | Confirm | Workstation | A new login over the tailnet, then `fleet-rollback confirm lockdown` |
 | Look from outside | Workstation | 22 and `fleet_ssh_port` must not answer on the public address. When this is left out: "Looking from outside" |
@@ -1080,12 +1117,13 @@ These facts come from running `fleet-audit` itself, so there is one place that r
   armed, and goes back to its own copy of the state it began with, `/var/lib/fleet/rollback/lockdown-run`. The same when
   someone confirms the undo too early. Before this check, public SSH ended closed with no mark and no undo.
 - **The timer cannot be started again:** `fleet-rollback arm` undoes the change at once and exits with 1.
-- **Nobody confirms:** the timer runs the undo. It waits 15 minutes while the role works, because the `sshd` role alone
+- **Nobody confirms:** the undo runs. It waits 15 minutes while the role works, because the `sshd` role alone
   may wait 10 minutes for another program that uses apt, and an undo in the middle would leave the later steps without
-  one. When the role is done the wait begins again with `fleet_rollback_minutes`, and once more after the restart. So 5
-  minutes only has to cover Tailscale's start and one login, never a slow restart.
+  one. When the role is done, the wait begins again with `fleet_rollback_minutes`. For a restart it is 15 minutes, and once the machine is back
+  `fleet_rollback_minutes` again. So 5 minutes only have to cover Tailscale's start and one login, never a slow restart. When nobody can begin that wait, because the machine did not
+  come back on the tailnet, it is 15 minutes after the restart began.
 - **The installer gives up** `fleet_rollback_minutes` plus 5 minutes after it lost the connection. By then the undo
-  has run, unless the machine needs more than 5 minutes to start.
+  has run, unless the machine needs more than 5 minutes to start. Then it is 15 minutes after the change.
 - **The installer is stopped:** the same command attaches to a lockdown that is still running. Shortly afterwards it
   refuses, because the undo is armed. Try again when it has run.
 
@@ -1105,6 +1143,8 @@ normal run keeps public SSH closed, and a `fleet_locked_down: false` in a settin
 ### fleet-restore-ssh
 
 Restores the firewall and SSH settings from **before the first lockdown**, kept in `/var/lib/fleet/before-lockdown/`.
+It needs no free space, works without the tailnet, and is tried again by the timer when it could not finish. When the copy is missing or damaged, it opens SSH on 22 and
+`fleet_ssh_port`, changes nothing else, and says so.
 A later lockdown run replaces the copy only if the machine was open at that time. Otherwise the copy would hold a closed
 state. UFW rules that were added after the lockdown are lost, and a normal run adds Fleet's again.
 

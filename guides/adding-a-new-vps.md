@@ -1,8 +1,8 @@
 ---
 title: Adding a new VPS
-version: 1.0.0
+version: 1.1.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 06:45 CST
+modified: 2026-12-30 10:24 CST
 tested:
 tested_versions:
 ---
@@ -94,4 +94,4 @@ Fleet erases every password after the test and again after the setup.
 - **SSH does not work at all:** press **Connect without SSH** and read [A machine whose SSH does not work](machine-without-ssh.md).
 - **A step of the setup fails:** the page of the job says why. Fix that, then press **Run again**. It goes on where it stopped. Early in the setup Fleet asks for the login once more, because it has erased the password.
 - **"Create your user and secure SSH" fails because nothing answers:** port 5822 is closed in the provider's firewall. Open it, then press **Run again**.
-- **Closing public SSH fails:** the machine opens it again by itself after 5 minutes. **Run again** waits for that.
+- **Closing public SSH fails:** the machine opens it again by itself after 5 minutes, or 15 when it did not come back after its restart. **Run again** waits for that.

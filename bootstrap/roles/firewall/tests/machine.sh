@@ -1,0 +1,170 @@
+# shellcheck shell=bash
+# A small machine for test_fleet_rollback.py, inside a mount namespace: /etc and /var/lib are one file system of 64 MB that
+# a test can fill, and the programs that change a real firewall or SSH server are replaced by ones that keep their state in
+# /run/fake. The undo tool itself is the real one.
+set -u
+export PATH=/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
+
+disk=$(mktemp -d /tmp/fleet-disk.XXXXXX)
+mount -t tmpfs -o size=64m,mode=755 fleet-test "$disk"
+mkdir "$disk/etc" "$disk/lib"
+cp "$TOOL" "$RESTORE" "$disk/"
+rmdir_later() { umount -l "$disk" && rmdir "$disk"; }
+trap rmdir_later EXIT
+mount --bind "$disk/etc" /etc
+mount --bind "$disk/lib" /var/lib
+mount -t tmpfs fleet-test /run
+mount -t tmpfs fleet-test /usr/local/sbin
+mkdir -p /run/lock /run/systemd/system /run/fake/iptables /run/fake/units
+cp "$disk/fleet-rollback" "$disk/fleet-restore-ssh" /usr/local/sbin/
+
+cat > /usr/local/sbin/systemctl <<'FAKE'
+#!/bin/bash
+units=/run/fake/units
+[ "$1" = cat ] || echo "systemctl $*" >> /run/fake/log
+command=$1 now=false names=()
+shift
+for word; do case $word in --now) now=true ;; -*) ;; *) names+=("$word") ;; esac; done
+for name in "${names[@]}"; do
+  [ ! -e "/run/fake/broken-$name" ] || [[ $command != start && $command != restart ]] || exit 1
+  case $command in
+    is-enabled) enabled=$(cat "$units/$name.enabled" 2>/dev/null || echo disabled); echo "$enabled"; [ "$enabled" = enabled ] ;;
+    is-active) active=$(cat "$units/$name.active" 2>/dev/null || echo inactive); echo "$active"; [ "$active" = active ] ;;
+    enable) echo enabled > "$units/$name.enabled"; [ $now = false ] || echo active > "$units/$name.active" ;;
+    disable) echo disabled > "$units/$name.enabled"; [ $now = false ] || echo inactive > "$units/$name.active" ;;
+    mask) echo masked > "$units/$name.enabled" ;;
+    unmask) [ "$(cat "$units/$name.enabled")" != masked ] || echo disabled > "$units/$name.enabled" ;;
+    start | restart) echo active > "$units/$name.active" ;;
+    stop) echo inactive > "$units/$name.active" ;;
+    cat | show) ;;
+  esac || exit
+done
+FAKE
+
+# SSH listens on the ports of its settings while a unit of it runs.
+cat > /usr/local/sbin/ss <<'FAKE'
+#!/bin/bash
+grep -qx active /run/fake/units/ssh.service.active /run/fake/units/ssh.socket.active || exit 0
+sed -n 's/^Port \(.*\)/LISTEN 0 128 0.0.0.0:\1 0.0.0.0:*/p' /etc/ssh/sshd_config.d/00-fleet.conf
+FAKE
+
+cat > /usr/local/sbin/iptables <<'FAKE'
+#!/bin/bash
+echo "${0##*/} $*" >> /run/fake/log
+table=filter
+[ "$1" != -w ] || shift
+if [ "$1" = -t ]; then table=$2; shift 2; fi
+action=$1 rules=/run/fake/iptables/${0##*/}-$table-$2
+shift 2
+case $action in
+  -I) echo "-A ${rules##*-} $*" | cat - "$rules" 2>/dev/null > "$rules.new"; mv "$rules.new" "$rules" ;;
+  -D) [[ $1 =~ ^[0-9]+$ ]] && sed -i "${1}d" "$rules" ;;
+  -S) cat "$rules" 2>/dev/null ;;
+  *) exit 1 ;;
+esac
+FAKE
+cp /usr/local/sbin/iptables /usr/local/sbin/ip6tables
+
+# What the kernel holds is what the files said when they were loaded.
+cat > /usr/local/sbin/ufw-init <<'FAKE'
+#!/bin/bash
+echo "ufw-init $*" >> /run/fake/log
+[ ! -e /run/fake/broken-ufw ] || exit 1
+rm -f /run/fake/iptables/*-filter-INPUT /run/fake/loaded
+[ "$1" != start ] || ! grep -qx ENABLED=yes /etc/ufw/ufw.conf || cp /etc/ufw/user.rules /run/fake/loaded
+FAKE
+
+# Like the real one it empties the file first, so on a full disk the rules are lost.
+cat > /usr/local/sbin/ufw <<'FAKE'
+#!/bin/bash
+echo "ufw $*" >> /run/fake/log
+{ cat /etc/ufw/user.rules; echo "$2"; } > /run/fake/rules
+cat /run/fake/rules > /etc/ufw/user.rules && cp /etc/ufw/user.rules /run/fake/loaded
+FAKE
+# The two clocks of the machine and the name of its start, in files of their own.
+cat > /usr/local/sbin/date <<'FAKE'
+#!/bin/bash
+if [ "$*" = +%s ]; then cat /run/fake/wall; else exec /usr/bin/date "$@"; fi
+FAKE
+echo 1000000 > /run/fake/wall
+echo '5000.21 9000.00' > /run/fake/uptime
+echo first-start > /run/fake/boot
+mount --bind /run/fake/uptime /proc/uptime
+mount --bind /run/fake/boot /proc/sys/kernel/random/boot_id
+chmod 755 /usr/local/sbin/*
+
+# --- A machine on which public SSH is open
+
+mkdir -p /etc/ssh/sshd_config.d /etc/ufw /etc/default /etc/systemd/system/ssh.socket.d /etc/ansible/facts.d /var/lib/fleet
+echo 'Include /etc/ssh/sshd_config.d/*.conf' > /etc/ssh/sshd_config
+printf 'Port 22\nPort 5822\n' > /etc/ssh/sshd_config.d/00-fleet.conf
+echo 'ListenStream=22' > /etc/systemd/system/ssh.socket.d/listen.conf
+echo ENABLED=yes > /etc/ufw/ufw.conf
+printf '22/tcp\n5822/tcp\n' > /etc/ufw/user.rules
+for name in before.rules after.rules; do echo ':DOCKER-USER - [0:0]' > "/etc/ufw/$name"; done
+echo IPV6=yes > /etc/default/ufw
+printf 'MINUTES=5\nSSH_PORTS=22,5822\n' > /etc/default/fleet-rollback
+systemctl enable ssh.service
+systemctl start ssh.service
+systemctl enable ufw.service
+systemctl start ufw.service
+ufw-init start
+
+# --- What a test can do with it
+
+undo=fleet-rollback
+kept=/var/lib/fleet/before-lockdown
+own=/var/lib/fleet/rollback/lockdown-run
+
+arm() { "$undo" arm 15 && "$undo" keep "$own" && "$undo" keep "$kept"; }
+
+close_ssh() {
+  echo 'Port 5822' > /etc/ssh/sshd_config.d/00-fleet.conf
+  echo 'new' > /etc/ssh/sshd_config.d/10-added.conf
+  echo 'tailnet only' > /etc/ufw/user.rules
+  rm /etc/systemd/system/ssh.socket.d/listen.conf
+  systemctl restart ssh.service
+  ufw-init force-stop
+  ufw-init start
+}
+
+fill_disk() { cat /dev/zero > /etc/filler 2>/dev/null; [ "$(df --output=avail /etc | tail -n 1)" -eq 0 ] || echo "disk not full"; }
+empty_disk() { rm -f /etc/filler; }
+# pass_time <seconds>: what the timer does meanwhile is up to the test
+pass_time() {
+  echo $(($(cat /run/fake/wall) + $1)) > /run/fake/wall
+  echo "$(($(cut -d. -f1 /run/fake/uptime) + $1)).00 0.00" > /run/fake/uptime
+}
+set_clock() { echo $(($(cat /run/fake/wall) + $1)) > /run/fake/wall; }
+# restart <seconds that it takes>
+restart() {
+  set_clock "$1"
+  echo '20.00 0.00' > /run/fake/uptime
+  echo "start $RANDOM" > /run/fake/boot
+  rm -f /run/fleet-rollback.tries
+}
+# As the service of the timer does it, every 15 seconds.
+ask() { "$undo" due; }
+# When the time is over.
+fire() { pass_time 1000; ask; }
+
+is_let_in() {
+  local program
+  [ -e /run/fake/loaded ] || return 0
+  grep -qx "$1/tcp" /run/fake/loaded && return
+  for program in iptables ip6tables; do
+    grep -qE -- "--dports ([0-9]+,)*$1(,[0-9]+)* .*-j ACCEPT" "/run/fake/iptables/$program-filter-INPUT" 2>/dev/null || return 1
+  done
+}
+# Prints the ports on which a stranger gets an answer.
+show_ssh() {
+  local port ports=""
+  for port in 22 5822; do
+    if ss | grep -q ":$port " && is_let_in "$port"; then ports="$ports $port"; fi
+  done
+  echo "$1:${ports:- none}"
+}
+show_files() { find /etc -type f ! -path '/etc/fleet-rollback/*' ! -path '/etc/systemd/system/fleet-rollback*' ! -name filler | sort | xargs sha256sum | sha256sum; }
+show_left() { echo "$1: $("$undo" status | grep -o '"seconds_left":[0-9a-z]*')"; }
+show_armed() { "$undo" status | grep -o '"armed":[a-z]*'; }
+show_last_run() { "$undo" status | grep -oE '"result":"[a-z]*"|"saved_state":"[a-z]*"' | paste -sd' '; }

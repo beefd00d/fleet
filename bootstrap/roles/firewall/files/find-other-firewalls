@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Prints one line for each firewall that is not UFW, Docker's, Tailscale's or fail2ban's. Changes nothing.
+# Prints one line for each firewall that is not UFW, Docker's, Tailscale's, fail2ban's or of an undo that is not finished.
+# Changes nothing.
 set -uo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 
@@ -16,7 +17,7 @@ if command -v nft >/dev/null; then
     sed 's/^/nftables table: /'
 fi
 
-known='-j (ufw6?-|ts-|DOCKER|f2b-)'
+known='-j (ufw6?-|ts-|DOCKER|f2b-)|--comment fleet-undo '
 # Docker versions before 28 kept their own rules directly in FORWARD.
 docker_forward='^-A FORWARD (-i|-o) (docker0|docker_gwbridge|br-[0-9a-f]{12}) '
 for program in iptables ip6tables; do

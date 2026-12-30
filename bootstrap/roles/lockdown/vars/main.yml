@@ -2,7 +2,7 @@
 # While the changes are made. The sshd role alone may wait 10 minutes for another program that uses apt, and an undo
 # in the middle would leave the rest of the changes without one. Afterwards the wait is fleet_rollback_minutes.
 lockdown_apply_minutes: 15
-# The restart begins the wait again, so this covers Tailscale's start and the new login, not the restart itself.
+# The wait begins again after the restart, so this covers Tailscale's start and the new login, not the restart itself.
 lockdown_minimum_undo_minutes: 5
 lockdown_minimum_key_days: 90
 
