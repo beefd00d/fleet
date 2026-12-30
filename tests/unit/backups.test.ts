@@ -1,6 +1,16 @@
-import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs';
 import { basename, join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, onTestFinished } from 'vitest';
 import { listBackups, removeOldBackups, restoreBackup } from '../../src/server/backups/backups';
 import { openDatabase } from '../../src/server/database/connection';
 import { backUpDatabase } from '../../src/server/database/migrate';
@@ -69,6 +79,41 @@ it('keeps backups for 14 days, and never touches other files', () => {
   expect(removeOldBackups(directory, now).sort()).toEqual(old.sort());
   expect(readdirSync(join(directory, 'backups')).sort()).toEqual(kept.sort());
   expect(listBackups(directory).map(({ reason }) => reason)).toEqual(['scheduled', 'before-update']);
+});
+
+it('gives a copy of a damaged database no name of a backup', async () => {
+  const directory = createTemporaryDirectory();
+  const database = await createDatabase(directory);
+  const { addMachine } = prepareMachines(database);
+  Array.from({ length: 200 }, (_, index) => addMachine({ name: `machine-${index}` }));
+  database.$client.pragma('wal_checkpoint(TRUNCATE)');
+  const damagedFile = join(directory, 'damaged.sqlite');
+  copyFileSync(join(directory, 'fleet.sqlite'), damagedFile);
+  // Only the end, so that the file can still be opened and copied.
+  const damagedBytes = 40_960;
+  const descriptor = openSync(damagedFile, 'r+');
+  writeSync(descriptor, Buffer.alloc(damagedBytes, 0xff), 0, null, statSync(damagedFile).size - damagedBytes);
+  closeSync(descriptor);
+  const damaged = openDatabase(damagedFile);
+  onTestFinished(() => {
+    damaged.$client.close();
+  });
+  await expect(backUpDatabase(damaged.$client, join(directory, 'backups'), 'scheduled')).rejects.toThrow(
+    /damaged|malformed/,
+  );
+  expect(readdirSync(join(directory, 'backups'))).toEqual([]);
+});
+
+it('does not list a backup that was cut off, and removes it after a day', () => {
+  const directory = createTemporaryDirectory();
+  const name = 'scheduled-2026-12-29T08-30-00.000Z.sqlite.unfinished';
+  mkdirSync(join(directory, 'backups'));
+  [name, `${name}-journal`].forEach((file) => writeFileSync(join(directory, 'backups', file), ''));
+  expect(listBackups(directory)).toEqual([]);
+  removeOldBackups(directory);
+  expect(readdirSync(join(directory, 'backups'))).toHaveLength(2);
+  removeOldBackups(directory, Date.now() + 2 * millisecondsPerDay);
+  expect(readdirSync(join(directory, 'backups'))).toEqual([]);
 });
 
 it('has no backups before the first one', () => {

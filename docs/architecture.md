@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.3 |
+| Version | 0.7.4 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:46 CST |
+| Last modified | 2026-12-29 21:47 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -53,7 +53,7 @@ What an update does to work that is running:
 | Work | What happens |
 |---|---|
 | A job | The button is refused, and so are `fleet restore` and an `install.sh` that would change what runs. The updater asks again after the download |
-| A scheduled task | Nobody waits for it. It goes on during the download. Then the worker is told to stop, and Docker kills it after 10 seconds (its default: `compose.yaml` sets no other). The next worker marks the run as `failed`, and it is not repeated before its next time. After Go back or a restore the older database does not know the later runs, so a task can run again at once |
+| A scheduled task | Nobody waits for it. It goes on during the download, but no other one starts. Then the worker is told to stop, and Docker kills it after 10 seconds (its default: `compose.yaml` sets no other). The next worker marks the run as `failed`, and it is not repeated before its next time. After Go back or a restore the older database does not know the later runs, so a task can run again at once |
 | The download of the location database | It is cancelled, and the next worker starts it again from the beginning |
 
 ### The database command
@@ -270,7 +270,7 @@ and commit all of `drizzle/`. What belongs in `docs/data-model.md` is said there
    return without an error, as `fleet_release_check` does.
 4. Extend `tests/unit/schedules.test.ts`. It counts the schedules and lists the due tasks, so a new one changes what
    it expects. It works from today's date, so a monthly task is due there on some days and not on others: look only for the
-   names that the test is about. Test the work itself next to its own code. No test calls `runDueTasks`.
+   names that the test is about. Test the work itself next to its own code.
 5. Add it to `AGENTS.md`, to "Work" in `docs/data-model.md`, and to `docs/operations.md` if the owner sees it.
 
 How it runs:

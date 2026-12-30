@@ -1,11 +1,8 @@
 import {
-  closeSync,
   copyFileSync,
   chmodSync,
   existsSync,
-  fsyncSync,
   mkdirSync,
-  openSync,
   readdirSync,
   renameSync,
   rmSync,
@@ -14,7 +11,8 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import DatabaseDriver from 'better-sqlite3';
-import { hasMigrations } from '../database/migrate';
+import { hasMigrations, unfinishedBackupEnding } from '../database/migrate';
+import { saveToDisk } from '../saveToDisk';
 import { databaseFileIn, backupDirectoryIn } from '../settings';
 
 const retentionDays = 14;
@@ -72,7 +70,17 @@ export function removeOldBackups(dataDirectory: string, now = Date.now()): strin
     rmSync(join(backupDirectoryIn(dataDirectory), name));
     rmSync(join(backupDirectoryIn(dataDirectory), `${name}-wal`), { force: true });
   });
+  removeUnfinishedBackups(backupDirectoryIn(dataDirectory), now);
   return old.map(({ name }) => name);
+}
+
+/** What a backup leaves that was killed, with SQLite's own files beside it. A younger one can still be in the making. */
+function removeUnfinishedBackups(directory: string, now: number) {
+  listFiles(directory)
+    .filter((name) => name.includes(`.sqlite${unfinishedBackupEnding}`))
+    .map((name) => join(directory, name))
+    .filter((file) => now - statSync(file).mtimeMs > millisecondsPerDay)
+    .forEach((file) => rmSync(file));
 }
 
 /** Copies the files as they are, for a rescue by hand. It cannot be restored. Fleet must not be running. */
@@ -140,14 +148,5 @@ function checkBackup(file: string, name: string) {
     }
   } finally {
     copy.close();
-  }
-}
-
-function saveToDisk(path: string) {
-  const descriptor = openSync(path, 'r');
-  try {
-    fsyncSync(descriptor);
-  } finally {
-    closeSync(descriptor);
   }
 }

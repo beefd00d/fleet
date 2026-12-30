@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.2 |
+| Version | 0.7.3 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:46 CST |
+| Last modified | 2026-12-29 21:47 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -33,7 +33,7 @@ without a message until the first has finished, then runs.
 | While this runs | Fleet | Jobs and scheduled tasks | Back up now | `fleet backup`, `fleet restore`, `install.sh` |
 |---|---|---|---|---|
 | `fleet backup` | Runs | Go on | Works | Wait |
-| Update or Go back, during the download | Runs | None starts, except a task that was due together with a running one. A running task goes on. If a job was running before `install.sh` was started, the update is refused after the download | Works | Wait |
+| Update or Go back, during the download | Runs | None starts. A running task goes on. If a job was running before `install.sh` was started, the update is refused after the download | Works | Wait |
 | Update, Go back or restore, after that | Stopped, then watched for 2 minutes | None starts. A task that was running is cut off | Only while Fleet runs. What it saves is lost if the change is undone, but the file stays | Wait |
 
 - **Back up now** and the nightly backup are made by the app and do not take the lock.
@@ -81,7 +81,9 @@ Everything is in `/var/lib/fleet/app/data` on the machine (`/data` in the contai
 | `damaged` | Instead of the one before a restore or undo, when the database cannot be read. For a rescue by hand. `fleet restore` refuses it, because the newest changes can be missing |
 | `before-migration` | By `web`, before it changes the tables of an older database |
 
-- Every copy is made with SQLite's own backup and checked. Never copy `fleet.sqlite` alone while Fleet runs: the newest
+- **A copy gets its name only when it is complete and checked.** One that was cut off ends in `.unfinished`, is not in the list,
+  and is removed by a nightly backup after a day.
+- Every copy is made with SQLite's own backup. Never copy `fleet.sqlite` alone while Fleet runs: the newest
   changes are in `fleet.sqlite-wal`.
 - **Copies older than 14 days are removed after the nightly backup,** and only after it worked. This covers every kind in
   the table, and any other file named `<small letters and hyphens>-<time>.sqlite`. The age comes from the time in the name, not
