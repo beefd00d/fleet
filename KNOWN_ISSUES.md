@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.8.0 |
+| Version | 0.9.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:37 CST |
+| Last modified | 2026-12-29 21:56 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -53,3 +53,13 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 44 | No warning when the backup schedule is switched off, because no screen can switch schedules yet | None now | None needed now |
 | 45 | When the `fleet_app` role repairs a missing `compose.yaml` it reports `changed=0` | A repair is not visible in the run summary | Read the task output |
 | 46 | A local user on the central machine, or a container there with host networking, can reach Fleet's port on the loopback and forge the owner's login. Same cause as 11 | Anyone with a shell on the central machine is the owner. Accepted by the owner for now (decision 50) | Run nothing untrusted on the central machine |
+| 47 | A failed undo is not tried again. If Docker restarts during an undo, the updater ends and Fleet stays stopped | The page is down until someone acts | `sudo systemctl restart fleet-updater` on the central machine |
+| 48 | `install.sh` run from an older clone replaces the `fleet` host program with an older one, although it never installs older images | A fixed fault in the root program could come back | Always run `install.sh` from the newest release |
+| 49 | An update does not wait for a running scheduled task | The nightly backup of that night can be missed. No partial file stays | None needed |
+| 50 | When another change holds the updater's lock for over 60 seconds, the page says the updater did not react and withdraws the request | Confusing message, nothing is installed | Press the button again |
+| 51 | After more than 14 days without power in the middle of an update, the nightly cleanup can delete the backup that the undo needs | The undo cannot run by itself | `sudo fleet restore <file>` with another backup |
+| 52 | Go back does not check that the old images are still on the machine before it stops Fleet | Fleet is down while they are pulled, and a registry fault ends in an undo | None needed |
+| 53 | Setting changes applied by `install.sh` can restart Fleet while a job that started a moment before is running | That job is cut off and marked interrupted | Run `install.sh` when no job runs |
+| 54 | The signer check is case-sensitive, so a repository address with other capitals than GitHub's makes every signature fail | Updates are refused. Safe | Use the address as GitHub writes it |
+| 55 | `release.yml` has one concurrency group for all tags, so a third tag pushed quickly cancels the waiting second release | A release is skipped | Push one tag at a time |
+| 56 | The browser tests fail now and then: a free port can be taken by another process between finding and using it (`tests/startFleet.ts`), and the browser reports a network change when Docker changes interfaces | A test run, also in CI, can fail without a fault | Run again |

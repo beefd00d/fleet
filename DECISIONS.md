@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.18.0 |
+| Version | 0.19.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:37 CST |
+| Last modified | 2026-12-29 21:56 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -106,3 +106,5 @@ Choices made where the spec left room, with the reason. Newest last.
 | 94 | Every kind of backup is kept 14 days, and old ones are removed only after a successful nightly backup. Files the owner put in the folder are not touched | A failing backup must never leave zero backups |
 | 95 | A damaged database is copied aside as `damaged-...` and does not block a restore | The owner may want it for repair |
 | 96 | New dependency `croner` 11.2.1 (MIT) for the schedules | Small, no dependencies of its own, reads cron text with time zones |
+| 97 | When the backup of an unfinished update is unusable, `fleet restore <file>` uses the owner's file for the undo and remembers that choice. The updater restarts itself after an abnormal end, not after a normal failure | Before, the only way out was editing the state file by hand. A restart after a normal failure would make another `before-undo` copy on each try |
+| 98 | A backup gets its final name only when it is complete and checked. A file without Fleet's migrations table, and a `damaged-` copy, are refused before Fleet stops | An empty or partial file must never be restored as a new, empty Fleet |
