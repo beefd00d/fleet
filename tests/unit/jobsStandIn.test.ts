@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import { machineAddress } from '../../src/server/database/schema';
 import { createJobsStandIn, playedPorts, playedRefusedUsername } from '../../src/server/jobs/jobsStandIn';
-import { fingerprintSchema, type SetupStart } from '../../src/shared';
+import { fingerprintSchema, startSetupSchema, type SetupStart } from '../../src/shared';
 import { createDatabase, prepareMachines } from '../testDatabase';
 
 const readingTime = 5000;
@@ -134,5 +134,18 @@ describe('the stand-in for the job engine', () => {
     });
     expect(engine.startHostKeyReading(database, { machineId, connection }).ok).toBe(false);
     expect(engine.createJoinKey(database, machineId).ok).toBe(false);
+  });
+});
+
+describe('an input that is refused', () => {
+  it('is described without the password, because the description goes to the log', () => {
+    const secret = `${password}\nsecond line`;
+    const { success, error } = startSetupSchema.safeParse({
+      machineId: 'no-id',
+      login: { method: 'password', password: secret, sudoPassword: secret, [secret.length]: secret },
+    });
+    expect(success).toBe(false);
+    expect(error?.message).toContain('A password is one line');
+    expect(JSON.stringify(error?.issues)).not.toContain(password);
   });
 });
