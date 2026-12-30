@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.7.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 18:40 CST |
+| Last modified | 2026-12-29 18:52 CST |
 
 ## Standing rules for everyone working on this
 
@@ -62,10 +62,10 @@ Open points:
 
 | Part | State |
 |---|---|
-| Project setup, database schema, shared types, sign-in | Done on the branch `p1-foundation`. Tests pass, both images build and run on a workstation. Not yet tested behind a real Tailscale Serve |
-| Naming, identifiers, reserved labels, locations with IP lookup, seed data | Next |
-| First-run setup, dashboard, detail page, role picker | Next |
-| Releases, images, the update button, backups, `fleet_app` role | Next |
+| Project setup, database schema, shared types, sign-in | Merged into `phase-1`. 177 unit and 24 browser tests pass, both images build and run on a workstation. Not yet tested behind a real Tailscale Serve: part of the releases work |
+| Naming, identifiers, reserved labels, locations with IP lookup, seed data | Waiting for a free agent slot (at most 3 run at once) |
+| First-run setup, dashboard, detail page, role picker, add a machine | In progress, on `p1-screens`, against a stand-in for the naming functions |
+| Releases, images, the update button, backups, `fleet_app` role | In progress, on `p1-releases` |
 
 ## Next
 
