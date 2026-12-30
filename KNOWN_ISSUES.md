@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.35.0 |
+| Version | 0.36.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 09:37 CST |
+| Last modified | 2026-12-30 09:53 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -118,3 +118,4 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 135 | Security, lockdown: when the saved state of the undo is missing or damaged while its mark of completeness is there, and the tailnet is cut, the undo deletes the live files and the machine ends with every port refused. It takes root's hand or a damaged disk. Being fixed | The provider's console |
 | 136 | Found by a tester who followed all nine guides on machines, being fixed: an empty "Password for sudo" is refused although the form says to leave it empty when it is the same; a machine whose SSH server is installed but stopped fails the setup with only "sshd : Stop: One or more items failed"; the join command stops on a fresh Proxmox node without a subscription with "401 Unauthorized"; the folder for backups does not exist on a new central machine, so the restore in "without Fleet" fails at its first command; `ansible-galaxy` crashes with Python 3.15 | Enter the password twice; start SSH at the console (`systemctl enable --now ssh`) and run again; move `/etc/apt/sources.list.d/pve-enterprise.sources` away before the join; `sudo install -d -o 1000 -g 1000 -m 700 /var/lib/fleet/app/data/backups`; use Python 3.12 to 3.14 |
 | 137 | Guides, after the test: none can be marked tested as it is. Never done by a tester, because they need the owner's accounts or a person: approving the Tailscale sign-in link, the policy and tag steps, creating the OAuth client and the Porkbun key, a provider's real console, the rescue system. The Updates page keeps its notice after the setup was run again | None |
+| 138 | Security, lockdown: Fleet never looks at IPv6 from outside, because the worker's container has no IPv6 route, and the machine's own test does not come in through the public interface. On an Ubuntu 26.04 droplet, a rule added by root to `/etc/ufw/before6.rules` opened 5822 on public IPv6; "Check it now" ended as done and the page said closed. A login over IPv6 was not tried. It takes root on the machine. Being fixed | After a change by hand to a firewall, probe the machine's IPv6 address from another machine |
