@@ -93,7 +93,7 @@ class DroppedLogin(Machine):
                 with self.subTest(command=command, answer=answer):
                     code, output, logins, _ = self.run_installer(command, [answer, answer, None])
                     self.assertEqual((code, logins), (0, 3), output)
-                    self.assertEqual(output.count("drops new connections"), 1)
+                    self.assertEqual(output.count("ended before a login"), 1)
 
     def test_is_given_up_after_a_minute(self):
         for command in ("try_login alex 192.0.2.1 5822 key || end 1", "prove_key_login"):
@@ -118,7 +118,7 @@ class RefusedLogin(Machine):
             with self.subTest(command=command, answer=answer):
                 code, output, logins, _ = self.run_installer(command, [answer, None])
                 self.assertEqual((code, logins), (1, 1))
-                self.assertNotIn("drops new connections", output)
+                self.assertNotIn("ended before a login", output)
         _, output, _, _ = self.run_installer("prove_key_login", [REFUSED])
         self.assertIn("none of the chosen SSH keys can log in", output)
 
