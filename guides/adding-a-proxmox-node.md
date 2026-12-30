@@ -31,6 +31,10 @@ tested_versions: Proxmox VE 9.3.1, Tailscale 1.106.6
 5. **You:** open the panel at the new address on the page of the machine, such as `https://atlas.example-tailnet.ts.net:8006`. The old address does not answer any more. The browser warns about the certificate, as before.
 6. **You:** in the panel, turn on two-factor sign-in for `root`, install the updates when it suits you, and set up backups. Fleet does not do these yet.
 
+**When SSH is closed to the internet already**
+
+This is so when Fleet's roles were run on the node by hand. The node must be on your tailnet, listen on port 5822 and have Fleet's key for your user. On the first screen of the setup, choose **SSH does not work on this machine**, then **Find it on the tailnet**. Enter your user, and choose **With Fleet's key**. The setup then changes only what is still missing.
+
 **If something goes wrong**
 
 - The two steps that close something undo themselves when Fleet cannot log in any more. Wait 5 minutes, then use **Run again** on the page of the job.
