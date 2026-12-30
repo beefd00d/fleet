@@ -80,7 +80,7 @@ case $action in
   -C) grep -qxFe "-A ${rules##*-} $*" "$rules" 2>/dev/null ;;
   -D) number=$(grep -nxFe "-A ${rules##*-} $*" "$rules" 2>/dev/null | head -n 1 | cut -d: -f1)
     [ -n "$number" ] && sed -i "${number}d" "$rules" ;;
-  -S) if [ -n "$chain" ]; then cat "$rules" 2>/dev/null; exit; fi
+  -S) if [ -n "$chain" ]; then cat "$rules" 2>/dev/null || [[ $chain == INPUT || $chain == PREROUTING ]]; exit; fi
     if [ "$table" != filter ]; then echo "-P PREROUTING ACCEPT"; cat "${rules}PREROUTING" 2>/dev/null; exit 0; fi
     if [ -e /run/fake/loaded ]; then echo "-P INPUT DROP"; else echo "-P INPUT ACCEPT"; fi
     cat "${rules}INPUT" 2>/dev/null
@@ -100,7 +100,7 @@ echo "ufw-init $*" >> /run/fake/log
 [ ! -e /run/fake/broken-ufw ] || exit 1
 [ -e /run/fake/keep-direct-rules ] || rm -f /run/fake/iptables/*-filter-INPUT
 rm -f /run/fake/loaded /run/fake/loaded-before
-[ "$1" != start ] || ! grep -qx ENABLED=yes /etc/ufw/ufw.conf || { cp /etc/ufw/user.rules /run/fake/loaded; cp /etc/ufw/before.rules /run/fake/loaded-before; }
+[ "$1" != start ] || ! grep -qx ENABLED=yes /etc/ufw/ufw.conf || { cp /etc/ufw/user.rules /run/fake/loaded; { cat /etc/ufw/before.rules; echo "-A ufw-before-input -j ufw-user-input"; } > /run/fake/loaded-before; }
 FAKE
 
 cat > /usr/local/sbin/sync <<'FAKE'
@@ -147,10 +147,8 @@ echo 'ListenStream=22' > /etc/systemd/system/ssh.socket.d/listen.conf
 echo ENABLED=yes > /etc/ufw/ufw.conf
 for port in 22 5822; do echo "-A ufw-user-input -p tcp -m tcp --dport $port -j ACCEPT"; done > /etc/ufw/user.rules
 sed 's/ufw-/ufw6-/' /etc/ufw/user.rules > /etc/ufw/user6.rules
-echo "-A ufw6-before-input -j ufw6-user-input" > /etc/ufw/before6.rules
-touch /etc/ufw/after6.rules
+echo "*filter" | tee /etc/ufw/before6.rules > /etc/ufw/after6.rules
 for name in before.rules after.rules; do echo ':DOCKER-USER - [0:0]' > "/etc/ufw/$name"; done
-echo "-A ufw-before-input -j ufw-user-input" >> /etc/ufw/before.rules
 echo IPV6=yes > /etc/default/ufw
 printf 'MINUTES=5\nSSH_PORTS=22,5822\n' > /etc/default/fleet-rollback
 systemctl enable ssh.service

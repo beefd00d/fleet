@@ -427,6 +427,24 @@ class Firewall(unittest.TestCase):
         self.assertEqual(self.find_boot_ports("mine.socket", "ListenStream=2322\n", mine)[0], {2322})
         self.assertEqual(self.find_boot_ports("cockpit.socket", "ListenStream=9090\n", {"cockpit.service": "ExecStart=/usr/lib/cockpit-tls\n"})[0], set())
 
+    def test_ssh_servers_behind_a_shell_and_variables_are_found(self):
+        shell = "ExecStart=/bin/sh -c 'exec /usr/sbin/sshd -D -p 2323'\n"
+        self.assertEqual(self.find_boot_ports("shell.service", shell)[1], [["-p", "2323"]])
+        self.assertEqual(self.find_boot_ports("dropbear.service", "ExecStart=/usr/sbin/dropbear -p $PORT\n", variables={"PORT": "2200"})[0], {2200})
+        self.assertEqual(self.find_boot_ports("dropbear.service", "ExecStart=/usr/sbin/dropbear -p 127.0.0.1:2200\n")[0], set())
+        self.assertEqual(self.find_boot_ports("keys.service", "ExecStart=/usr/sbin/sshd-keygen\n"), (set(), []))
+        with tempfile.NamedTemporaryFile("w") as file:
+            file.write("OPTS=-p2324\n")
+            file.flush()
+            text = f'Environment="FIRST=a b" OPTS=-p1\nEnvironmentFile=-{file.name}\nEnvironmentFile=-/nowhere\n'
+            self.assertEqual(audit.read_unit_variables(text), {"FIRST": "a b", "OPTS": "-p2324"})
+
+    def test_other_spellings_in_a_file_of_ufw(self):
+        text = "*filter\n[0:0] -A ufw-before-input --protocol tcp --destination-port ssh --jump ACCEPT\n-A ufw-before-input --protocol udp --dport 22 -j ACCEPT\nCOMMIT\n"
+        rules = audit.parse_saved_rules(text)[1]["filter"]
+        self.assertEqual([audit.can_let_in(audit.read_rule_options(rule), 22) for rule in rules], [True, False])
+        self.assertFalse(audit.can_let_in(audit.read_rule_options(rules[0]), 5822))
+
     def test_openings_of_a_real_machine(self):
         for folder in SAMPLES:
             policies, rules = audit.parse_iptables_save((folder / "iptables-save.txt").read_text())

@@ -641,9 +641,25 @@ def find_ports(addresses):
     return ports
 
 
+def expand_variables(command, variables):
+    """As systemd does it, where a variable without a value is empty. Quotes do not matter for the options that count here."""
+    return re.sub(r"['\"]", " ", re.sub(r"\$\{?(\w+)\}?", lambda match: variables.get(match[1], ""), command))
+
+
+def read_unit_variables(text):
+    variables = {}
+    for word in shlex.split(" ".join(split_unit_lines(text, "Environment"))):
+        name, _, value = word.partition("=")
+        variables[name] = value
+    for path in split_unit_lines(text, "EnvironmentFile"):
+        for name in glob.glob(path.removeprefix("-")):
+            variables |= parse_shell_settings(read_text(name))
+    return variables
+
+
 def find_sshd_options(command, variables):
     """The options that decide where sshd listens, of a command line in a unit."""
-    words = shlex.split(re.sub(r"\$\{?(\w+)\}?", lambda match: variables.get(match[1], ""), command))
+    words = expand_variables(command, variables).split()
     options = []
     for index, word in enumerate(words):
         if match := re.match(r"-[46DdeqtT]*([fpo])(.*)", word):
@@ -662,13 +678,15 @@ def find_boot_ports(name, text, read_service, read_sshd_addresses, variables):
             ports |= find_ports(split_unit_lines(text, "ListenStream"))
         return ports
     for command in split_unit_lines(text, "ExecStart"):
-        match = re.match(rf"[-@:+!]*\S*/{SSH_SERVERS}(.*)", command)
+        # Not only at the start, because a shell can start it.
+        match = re.search(r"(?:^|[\s/'\"])(sshd|dropbear|tinysshd)(?![\w.-])(.*)", command)
         if not match or "-i" in match[2].split():
             continue
         if match[1] == "sshd":
             ports |= find_ports(read_sshd_addresses(find_sshd_options(match[2], variables)))
         else:
-            ports |= find_ports(re.findall(r"(?:^|\s)-p\s*(\S+)", match[2])) or {22}
+            values = re.findall(r"(?:^|\s)-p\s*(\S+)", expand_variables(match[2], variables))
+            ports |= find_ports(values) if values else {22}
     return ports
 
 
@@ -684,11 +702,13 @@ def read_ssh_at_next_start():
     listed = run_command([
         "systemctl", "list-unit-files", "--type=service,socket", "--state=enabled,enabled-runtime", "--no-legend", "--plain", "--no-pager",
     ])
-    path = "/etc/default/ssh"
-    variables = {} if is_absent(path) else parse_shell_settings(read_text(path))
     units = []
     for name in sorted({line.split()[0] for line in listed.splitlines() if line.strip()}):
-        ports = find_boot_ports(name, read_service_files([name]), read_service_files, read_sshd_addresses, variables)
+        text = read_service_files([name])
+        ports = find_boot_ports(name, text, read_service_files, read_sshd_addresses, read_unit_variables(text))
+        # Ubuntu makes the ports of the socket at the start, so what systemd shows now can be older than the settings.
+        if name == "ssh.socket" and os.path.exists("/usr/lib/systemd/system-generators/sshd-socket-generator"):
+            ports |= find_ports(read_sshd_addresses([]))
         if ports:
             units.append({"unit": name, "ports": sorted(ports)})
     return units
@@ -882,6 +902,24 @@ def read_ufw_loaded():
     return {family: describe_loaded_ufw(family, *read_loaded_rules(family)) for family in ("ipv4", "ipv6")}
 
 
+# A file for iptables-restore can have the long names, while iptables-save prints the short ones.
+SHORT_OPTIONS = {
+    "--protocol": "-p", "--source": "-s", "--src": "-s", "--destination": "-d", "--dst": "-d", "--in-interface": "-i", "--out-interface": "-o",
+    "--jump": "-j", "--goto": "-g", "--match": "-m", "--destination-port": "--dport", "--destination-ports": "--dports",
+}
+
+
+def find_port_number(text):
+    try:
+        return int(text)
+    except ValueError:
+        pass
+    try:
+        return socket.getservbyname(text, "tcp")
+    except OSError:
+        raise Unknown(UNEXPECTED_OUTPUT, f"a rule of the firewall has an unknown port: {text}") from None
+
+
 def read_rule_options(rule):
     """The options of a rule with their values, and whether a "!" stands before them."""
     options, is_negated, words = {}, False, shlex.split(rule)
@@ -892,7 +930,7 @@ def read_rule_options(rule):
         elif word.startswith("-"):
             # A comment can hold any text, also "-j".
             has_value = bool(words) and (word == "--comment" or not re.match(r"-|!$", words[0]))
-            options[word] = (words.pop(0) if has_value else "", is_negated)
+            options[SHORT_OPTIONS.get(word, word)] = (words.pop(0) if has_value else "", is_negated)
             is_negated = False
     return options
 
@@ -910,7 +948,9 @@ def can_let_in(options, port):
         if name in options:
             value, is_not_port = options[name]
             ranges = [part.partition(":") for part in value.split(",")]
-            has_port = any(int(first or 0) <= port <= int(last or (65535 if colon else first)) for first, colon, last in ranges)
+            has_port = any(
+                find_port_number(first or 0) <= port <= find_port_number(last or (65535 if colon else first)) for first, colon, last in ranges
+            )
             if has_port == is_not_port:
                 return False
     for name in ("--ctstate", "--state"):
@@ -971,7 +1011,7 @@ def find_ssh_openings(policies, rules, ports):
 
 def parse_saved_rules(text):
     """A file for iptables-restore, which also knows other spellings of -A than iptables-save writes."""
-    text = re.sub(r"^\s*(-A|--append|-I|--insert)\s+(\S+)(\s+\d+(?=\s))?", r"-A \2", text, flags=re.MULTILINE)
+    text = re.sub(r"^\s*(?:\[\d+:\d+\]\s*)?(-A|--append|-I|--insert)\s+(\S+)(\s+\d+(?=\s))?", r"-A \2", text, flags=re.MULTILINE)
     return parse_iptables_save(text)
 
 

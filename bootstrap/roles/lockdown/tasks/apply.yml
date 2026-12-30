@@ -139,7 +139,18 @@
         quiet: true
       when: not lockdown_is_done
   rescue:
+    - name: Read who armed the undo
+      ansible.builtin.command: fleet-rollback status
+      register: lockdown_owner
+      changed_when: false
+
+    # When arming failed because of the undo of another role, that one keeps its turn.
+    - name: Remember whether the undo is that of this role
+      ansible.builtin.set_fact:
+        lockdown_has_armed: "{{ lockdown_armed.stdout is defined or (lockdown_owner.stdout | from_json).armed_by == 'lockdown' }}"
+
     - name: Put everything back now
+      when: lockdown_has_armed
       ansible.builtin.command: fleet-rollback run {{ lockdown_own_state if lockdown_armed.stdout is defined else '' }}
       register: lockdown_undo
       changed_when: lockdown_undo.rc in [0, 4]
@@ -148,6 +159,7 @@
 
     # Otherwise an undo that is still armed would put back its own state later.
     - name: Cancel the undo
+      when: lockdown_has_armed
       ansible.builtin.command: fleet-rollback confirm
       register: lockdown_cancelled
       changed_when: lockdown_cancelled.rc == 0
@@ -158,7 +170,7 @@
         msg:
           - >-
             Lockdown failed at "{{ ansible_failed_task.name }}". {{
-              'The saved settings are damaged, so nothing was put back and SSH was opened instead' if lockdown_undo.rc == 4
+              'The saved settings are damaged, so nothing was put back and SSH was opened instead' if lockdown_undo.rc | default(0) == 4
               else 'The firewall and SSH are as they were before' }}.
           - "{{ ansible_failed_result.msg | default('') }}"
           - "{{ ansible_failed_result.stdout | default('', true) | trim }}"

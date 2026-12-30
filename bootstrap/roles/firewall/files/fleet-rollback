@@ -101,6 +101,7 @@ readonly UNITS=(ssh.socket ssh.service "$firewall_unit")
 failures=0
 # The rule that would close SSH again.
 in_the_way=""
+has_opened_beside=false
 # What set_aside has moved, or would have if it had been there.
 replaced=()
 
@@ -651,9 +652,10 @@ confirm() {
     mark_locked_down || fail "could not write $LOCKDOWN_FACT, so nothing is confirmed"
   fi
   sync_disk || fail "the disk is slow or does not answer, so nothing is confirmed and the changes are undone"
+  get_past_iptables_lock
+  close_opening || fail "could not remove the rules in memory that let SSH in, so nothing is confirmed and the changes are undone"
+  rm -f "$BLOCKED"
   forget_armed_state
-  close_opening
-  take_back_opening
   echo "Confirmed. The changes stay."
 }
 
@@ -667,7 +669,7 @@ is_ssh_valid() {
 
 # With ssh.socket it is systemd that listens, also when the server cannot start for a connection.
 does_ssh_answer() {
-  does_ssh_listen && { systemctl is-active --quiet ssh.service || is_ssh_valid; }
+  does_ssh_listen "$@" && { systemctl is-active --quiet ssh.service || is_ssh_valid; }
 }
 
 is_ssh_let_in() {
@@ -683,12 +685,13 @@ describe_ssh() { if does_ssh_answer && is_ssh_let_in; then echo "$1"; else echo 
 write_minimal_ssh() {
   local text
   warn "no settings of SSH are left that work. Writing a small /etc/ssh/sshd_config: logins with a key only"
-  cp /etc/ssh/sshd_config "$STATE/sshd_config.refused" 2>/dev/null
   text=$(
     ssh_ports | tr , '\n' | sed 's/^/Port /'
     printf '%s\n' 'PermitRootLogin prohibit-password' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' \
       'PubkeyAuthentication yes' 'UsePAM yes' 'Subsystem sftp internal-sftp'
   )
+  # Not when this was tried before: the file from before must not be lost.
+  [ "$(cat /etc/ssh/sshd_config)" = "$text" ] || cp /etc/ssh/sshd_config "$STATE/sshd_config.refused" 2>/dev/null
   # In place, because then a full disk has room for it.
   printf '%s\n' "$text" | limited dd of=/etc/ssh/sshd_config conv=notrunc,fsync status=none &&
     truncate -s "$((${#text} + 1))" /etc/ssh/sshd_config && is_ssh_valid
@@ -717,23 +720,25 @@ change_opening() {
 }
 
 close_opening() {
-  local program table chain rule words
+  local program table chain rule words loaded is_done=true
   for program in $(firewall_programs); do
     for table in mangle filter; do
       if [ "$table" = mangle ]; then chain=PREROUTING; else chain=INPUT; fi
       # As they were loaded, because the ports in the settings can be other ones by now. Not by number: another program can
       # add a rule in between, and then the number is that of a rule of somebody else.
+      loaded=$("$program" -t "$table" -S "$chain" 2>/dev/null) || is_done=false
       while read -r rule; do
         read -ra words <<< "${rule#-A }"
-        "$program" -t "$table" -D "${words[@]}"
-      done < <("$program" -t "$table" -S "$chain" 2>/dev/null | grep -- "--comment $OPENING ")
+        "$program" -t "$table" -D "${words[@]}" || is_done=false
+      done < <(grep -- "--comment $OPENING " <<< "$loaded")
     done
   done
+  [ "$is_done" = true ]
 }
 
 does_ssh_listen() {
-  local pattern
-  pattern=$(ssh_ports)
+  local pattern=${1:-}
+  [ -n "$pattern" ] || pattern=$(ssh_ports)
   # Not "grep -q", which ends early and makes the programs before it fail.
   ss -Hltn | awk '{print $4}' | grep -E ":(${pattern//,/|})$" > /dev/null
 }
@@ -744,22 +749,30 @@ start_ssh() {
   systemctl start ssh.service && does_ssh_answer
 }
 
-# Beside another fleet-rollback that is stuck, so it only adds. Whoever has the lock next puts this right.
-open_beside() {
+add_opening() {
   local program
-  echo "$1" > "$BLOCKED"
-  get_past_iptables_lock
   for program in $(firewall_programs); do
     change_opening "$program" -C 2>/dev/null || attempt change_opening "$program" -I
   done
+}
+
+# Beside another fleet-rollback that is stuck, so it only adds. Whoever has the lock next puts this right.
+open_beside() {
+  has_opened_beside=true
+  echo "$1" > "$BLOCKED"
+  get_past_iptables_lock
+  add_opening
   attempt start_ssh
 }
 
 # After a holder of the lock that was not stuck after all, and has confirmed or extended.
 take_back_opening() {
-  [ -e "$BLOCKED" ] || return 0
-  close_opening
-  rm -f "$BLOCKED"
+  # An undo that has begun waits for its next try, and the opening is what lets SSH in meanwhile.
+  [ ! -L "$BEGUN" ] || return 0
+  # The holder can have removed the file while the rules were still being added.
+  [ -e "$BLOCKED" ] || [ "$has_opened_beside" = true ] || return 0
+  get_past_iptables_lock
+  if close_opening; then rm -f "$BLOCKED"; else warn "could not remove the rules in memory that let SSH in"; fi
 }
 
 open_ssh() {
@@ -789,6 +802,11 @@ judge_input() {
     # 0: not for this connection, 1: always, 2: perhaps. Sets target.
     function match_rule(rule, words, count, number, word, value, negated, result) {
       gsub(/--(comment|log-prefix) ("[^"]*"|[^ ]+)/, "", rule)
+      gsub(/ --protocol /, " -p ", rule)
+      gsub(/ --(source|src) /, " -s ", rule)
+      gsub(/ --in-interface /, " -i ", rule)
+      gsub(/ --match /, " -m ", rule)
+      gsub(/ ssh /, " 22 ", rule)
       count = split(rule, words, " ")
       result = 1
       target = ""
@@ -848,6 +866,7 @@ judge_input() {
     /^\*/ { is_other_table = ($1 != "*filter") }
     is_other_table { next }
     $1 == "-P" { policy = $3 }
+    { sub(/^[ \t]*(\[[0-9]+:[0-9]+\][ \t]*)?(-A|--append)[ \t]+/, "-A ") }
     $1 == "-A" && index($0, "--comment " opening " ") == 0 { rules[$2, ++size[$2]] = $0 }
     END {
       start = ("PREROUTING" in size) ? "PREROUTING" : "INPUT"
@@ -864,7 +883,10 @@ list_saved_rules() {
   if [ "$1" = ip6tables ]; then chains=ufw6 suffix=6; fi
   echo "-P INPUT DROP"
   for chain in before-logging before after after-logging reject track; do echo "-A INPUT -j $chains-$chain-input"; done
-  cat "/etc/ufw/before$suffix.rules" "/etc/ufw/user$suffix.rules" "/etc/ufw/after$suffix.rules"
+  cat "/etc/ufw/before$suffix.rules" || return 1
+  # UFW adds this one itself, after those of the file.
+  echo "-A $chains-before-input -j $chains-user-input"
+  cat "/etc/ufw/user$suffix.rules" "/etc/ufw/after$suffix.rules"
 }
 
 listening_ssh_ports() {
@@ -906,7 +928,11 @@ keep_ssh_open() {
   [ "$(free_kilobytes /etc)" -ge "$UFW_KILOBYTES" ] || return 1
   for port in $(ssh_ports | tr , ' '); do ufw allow "$port/tcp" comment fleet || return 1; done
   # A guard that a reload has left behind would close SSH again. This takes it down.
-  if iptables -t mangle -S fleet-reload >/dev/null 2>&1; then load_ufw || return 1; fi
+  if iptables -t mangle -S fleet-reload >/dev/null 2>&1; then
+    attempt load_ufw
+    # UFW empties INPUT when it loads its rules.
+    add_opening
+  fi
   ! is_ssh_kept_open || return 0
   # A rule of the owner that refuses these ports can come first. UFW keeps a rule where it is, so it is made anew.
   for port in $(ssh_ports | tr , ' '); do
@@ -1006,6 +1032,16 @@ put_ssh_back() {
 # The folder stays: a full disk may have no room for a new one.
 forget_replaced() { rm -rf "${REPLACED:?}"/* "$REPLACED_IN_MEMORY"; }
 
+# What is still there belongs to a try that was cut off before SSH was proven. Those files are the ones that worked.
+put_back_after_cut_off() {
+  local file name
+  for file in "$REPLACED"/* "$REPLACED_IN_MEMORY"/*; do
+    name=$(basename "$file")
+    [ ! -e "$file" ] || [ "${name//%//}" = "$LOCKDOWN_FACT" ] || put_back "${name//%//}"
+  done
+  forget_replaced
+}
+
 # refuse_state <state>: SSH does not work with its settings. The ones from before this try come back, and SSH is only opened.
 refuse_state() {
   warn "SSH does not work with the settings saved in $1. Going back to the ones from before this undo"
@@ -1090,7 +1126,7 @@ restore_ufw() {
 }
 
 restore_ssh() {
-  local from=$1 socket_state service_state unit
+  local from=$1 socket_state service_state unit ports
   socket_state=$(awk '$1 == "ssh.socket" {print $3}' "$from/units")
   service_state=$(awk '$1 == "ssh.service" {print $3}' "$from/units")
   # Open sessions survive: the unit has KillMode=process, so only the listener stops.
@@ -1103,7 +1139,9 @@ restore_ssh() {
   if [ "$service_state" = active ]; then
     attempt systemctl start ssh.service
   fi
-  if [ "$socket_state" = active ] || [ "$service_state" = active ]; then does_ssh_answer; fi
+  # The settings from before can have another port than Fleet's.
+  ports=$(sshd -T 2>/dev/null | awk 'tolower($1) == "port" {print $2}' | paste -sd,)
+  if [ "$socket_state" = active ] || [ "$service_state" = active ]; then does_ssh_answer "$(ssh_ports)${ports:+,$ports}"; fi
 }
 
 # SSH comes first, so that a later step that fails or hangs does not keep anybody out.
@@ -1124,6 +1162,7 @@ restore() {
   attempt systemctl daemon-reload
   # Asked before the running server is stopped.
   if ! { is_ssh_valid && restore_ssh "$from"; }; then refuse_state "$from"; fi
+  forget_replaced
   # An older state does not name the mark when it had none.
   if is_older_state "$from" && ! is_locked_down_in "$from"; then rm -f "$LOCKDOWN_FACT"; fi
   while read -r path; do
@@ -1203,7 +1242,7 @@ run() {
   is_locked_down_in "$from" || open_ssh
   keep_trying
   failures=0
-  forget_replaced
+  put_back_after_cut_off
   restore "$from"
   attempt sync_disk
   if [ "$failures" -gt 0 ]; then
@@ -1215,7 +1254,7 @@ run() {
     fail "$failures steps failed. SSH is $ssh, and the rest is tried again by itself. Is the disk full?"
   fi
   # Whoever goes back to the state from before lockdown wants SSH open, also when a rule has come since then that closes it.
-  if [ "$from" = "$KEPT" ] && ! is_locked_down_in "$from" && ! is_ssh_kept_open && ! { keep_ssh_open && sync_disk; }; then
+  if [ "$from" = "$KEPT" ] && ! is_locked_down_in "$from" && [ -n "$(listening_ssh_ports)" ] && ! is_ssh_kept_open && ! { keep_ssh_open && sync_disk; }; then
     open_ssh
     ssh=$(describe_ssh "open until the next restart")
     write_last_run "$from" incomplete usable "$ssh"
