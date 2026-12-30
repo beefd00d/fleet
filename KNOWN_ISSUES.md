@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.19.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:48 CST |
+| Last modified | 2026-12-30 04:46 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -90,3 +90,5 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 91 | Full disk, not proven on a machine: a job running while the disk really fills (above all during "Create your user"), making Fleet's SSH keys after a first start on a full disk, the pages for jobs, disks and integrations after a restart with a full disk, and the button's refusal at 0 bytes. The last merge of the installer and the last full-disk fix had no further review. Dokploy's containers did not always come back after a restart with a full disk | None yet |
 | 92 | Wizard: nothing of it was tried against a real machine. First to prove: the command that opens port 5822 on a machine joined by hand (a mistake could stop SSH), then the join command, adding Fleet's key, `findOnTailnet` in the browser and the unban command. After a reload the form preselects "password" even when Fleet's key worked. `SETUP_GUIDES.md` still has `--ssh` in its join commands, which the screen no longer uses. A machine at home cannot be added yet | None yet |
 | 93 | Browser tests are unstable under load: "stays usable with 50 machines" goes over its 5 s limit in about 1 of 8 runs, and "edits a choice, a switch and lists" failed 1 time in 20 at a load of 36 | Run again, or with `--workers=5` |
+| 94 | Release 0.1.0: on a tailnet without a global nameserver, a new central machine with systemd-resolved fails to install at "Check that names resolve inside the container", unless its provider is one that Tailscale knows (DigitalOcean, Hetzner, AWS, Google Cloud, Azure). Fixed after 0.1.0. A machine updated with the button gets the second resolver only when `install.sh` runs again | Set a global nameserver in Tailscale's DNS settings, or use the next release |
+| 95 | The workflow run on `master` failed once because the runner's ShellCheck was older than the one used locally. ShellCheck is pinned now. `gh run watch --exit-status` reported success for that failed run, so the conclusion must be read with `gh run view` | Read the conclusion, not the exit code |
