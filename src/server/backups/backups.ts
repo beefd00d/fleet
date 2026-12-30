@@ -10,6 +10,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
 import DatabaseDriver from 'better-sqlite3';
@@ -80,7 +81,12 @@ export function copyDamagedDatabase(dataDirectory: string): string {
   const directory = backupDirectoryIn(dataDirectory);
   const name = `${damagedReason}-${new Date().toISOString().replaceAll(':', '-')}.sqlite`;
   mkdirSync(directory, { recursive: true });
-  copyFileSync(databaseFile, join(directory, name));
+  if (existsSync(databaseFile)) {
+    copyFileSync(databaseFile, join(directory, name));
+  } else {
+    // An empty file stands for a missing database, which must not stop a restore either.
+    writeFileSync(join(directory, name), '');
+  }
   chmodSync(join(directory, name), privateFileMode);
   if (existsSync(`${databaseFile}-wal`)) {
     copyFileSync(`${databaseFile}-wal`, join(directory, `${name}-wal`));

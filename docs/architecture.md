@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.7.1 |
+| Version | 0.7.2 |
 | Created | 2026-12-29 05:55 CST |
 | Last modified | 2026-12-29 21:46 CST |
 
@@ -70,7 +70,8 @@ What an update does to work that is running:
 - Exit code 0, or 1 with the reason on stderr, also for wrong arguments. `busy` is exit code 0.
 - Use only small letters and hyphens in `<reason>`, at most 40. The command does not check this, but the list of backups,
   the cleanup and the updater ignore or refuse other names.
-- `backup` and `check-idle` create an empty `fleet.sqlite` when there is none.
+- Without a `fleet.sqlite`, `backup` and `check-idle` end with 1 and create nothing. `copy-damaged` then writes an empty
+  file, so that `fleet restore` also works when the database is gone.
 - **The updater starts it in a new container** (`run_database_command` in `bootstrap/roles/fleet_app/files/fleet`):
   `docker compose run --rm --no-deps -T web node dist/web/database.js <arguments>`. This has the image, user (1000),
   settings and mounts of `web` in `/opt/fleet/compose.yaml`, so `/data` is the real data folder. It takes the last line of
