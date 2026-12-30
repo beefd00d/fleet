@@ -1065,6 +1065,8 @@ The rules are worked out in [`vars/main.yml`](../bootstrap/roles/proxmox_firewal
 - **A name with a hyphen cannot be in a rule,** such as Docker's `br-0a1b2c3d4e5f`. Proxmox leaves such a rule in the file out without a word. The role names these bridges in its output.
 - **`proxmox_firewall_open_ports`** is for runs from a workstation, with the setting in the inventory. Fleet does not pass it, so a setup from the app
   takes these rules away again. There, add the rule under Datacenter > Firewall in the panel. Fleet never removes it.
+- **The decision to change is an include, not a block:** a block asks its condition again for every task in it, which failed while the rules were read a second time, and the
+  undo is one of those tasks. The timer then restored the node.
 - **Rules without the comment `fleet` are the owner's and stay.** What they allow stays open, except for the ports in 2, which exist only when the node is not at home. A `policy_in` that the owner has
   set becomes `DROP`, and the output says so.
 - **A node with the rules of an earlier version** (`policy_in: ACCEPT`): the undo is armed, the new rules are added, then the old ones are
