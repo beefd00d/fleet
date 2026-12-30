@@ -1,4 +1,19 @@
 ---
 fleet_app_folder: /opt/fleet
+fleet_app_shared_folder: /var/lib/fleet/app
+fleet_app_updater_folder: /var/lib/fleet/updater
+# Port 8700 is also in compose.yaml and in the fleet program.
 fleet_app_local_port: 8700
-fleet_app_image: "nginxinc/nginx-unprivileged:1.30.6-alpine-slim@sha256:5d8bb9437d74a600ec5dbf90c035451c724dc33eac8d3a71078f6f8612c345f6"
+# The user "node" in both images.
+fleet_app_container_user: "1000"
+
+fleet_app_cosign_version: v3.1.7
+fleet_app_cosign_checksum: sha256:51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe
+
+fleet_app_wanted_version: "{{ fleet_version | default(lookup('ansible.builtin.file', playbook_dir ~ '/VERSION'), true) }}"
+fleet_app_releases_address: "{{ fleet_releases_address | default('https://github.com/' ~ fleet_repository ~ '/releases/download', true) }}"
+fleet_app_release_list_address: "{{ fleet_release_list_address | default('https://api.github.com/repos/' ~ fleet_repository ~ '/releases', true) }}"
+fleet_app_image_name: "{{ fleet_image_name | default('ghcr.io/' ~ fleet_repository | lower, true) }}"
+
+# The provider gives some machines a private address as the main one.
+fleet_app_private_address: '^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.|f[cd])'

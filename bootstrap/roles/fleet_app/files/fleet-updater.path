@@ -1,0 +1,8 @@
+[Unit]
+Description=Wait until Fleet asks for another version of itself
+
+[Path]
+PathExists=/var/lib/fleet/app/request/version
+
+[Install]
+WantedBy=multi-user.target

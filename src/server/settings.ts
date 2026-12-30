@@ -33,6 +33,9 @@ const sharedSettings = {
   NODE_ENV: z.enum(['production', 'development', 'test']).default('production'),
   FLEET_DATA_DIRECTORY: z.string().min(1).default('.data'),
   FLEET_MIGRATIONS_DIRECTORY: z.string().min(1).default('drizzle'),
+  /** Folders shared with the machine: `request`, `status` and `machine`. Without them there is no updater. */
+  FLEET_HOST_DIRECTORY: z.string().min(1).optional(),
+  FLEET_RELEASES_ADDRESS: z.url({ protocol: /^https?$/ }).optional(),
 };
 
 export const workerSettingsSchema = z.object(sharedSettings);

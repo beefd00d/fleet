@@ -1,11 +1,13 @@
-import { and, asc, eq, inArray, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, not, notInArray, or, sql } from 'drizzle-orm';
 import type { Database } from '../database/connection';
 import { job, jobStep } from '../database/schema';
+import { isUpdateRunning } from '../updates/updates';
 
 export type Job = typeof job.$inferSelect;
 
 /**
- * Takes the oldest queued job of a type the worker knows, or returns undefined. Never two jobs on one machine at once.
+ * Takes the oldest queued job of a type the worker knows, or returns undefined. Never two jobs on one machine at once,
+ * and none while Fleet is being updated.
  * The choice and the change are one statement, so that two workers cannot take the same job.
  */
 export function claimJob(database: Database, knownTypes: readonly string[]): Job | undefined {
@@ -17,6 +19,7 @@ export function claimJob(database: Database, knownTypes: readonly string[]): Job
       and(
         eq(job.status, 'queued'),
         inArray(job.type, [...knownTypes]),
+        not(isUpdateRunning),
         or(isNull(job.machineId), notInArray(job.machineId, busyMachines)),
       ),
     )

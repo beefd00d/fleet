@@ -1,0 +1,51 @@
+---
+- name: Look for the source of the app
+  ansible.builtin.stat:
+    path: "{{ fleet_app_source }}/package.json"
+  register: fleet_app_source_package
+
+- name: Stop without the source of the app
+  ansible.builtin.assert:
+    that: fleet_app_source_package.stat.exists
+    fail_msg: "There is no source in {{ fleet_app_source }}. Use install.sh --build, which copies it"
+    quiet: true
+
+- name: Build the images
+  ansible.builtin.command: docker build --quiet --file docker/{{ item }}.Dockerfile .
+  args:
+    chdir: "{{ fleet_app_source }}"
+  loop: [web, worker]
+  register: fleet_app_build
+  changed_when: false # The next steps decide by the result, which is the same for the same source.
+
+- name: Name the images after their content
+  ansible.builtin.command: "docker tag {{ item.stdout }} {{ fleet_app_built_name }}"
+  loop: "{{ fleet_app_build.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  changed_when: false
+  vars:
+    fleet_app_built_name: "fleet-build:{{ item.item }}-{{ item.stdout | regex_replace('^sha256:', '') | truncate(12, true, '') }}"
+
+- name: Read the version of the source
+  ansible.builtin.slurp:
+    src: "{{ fleet_app_source }}/package.json"
+  register: fleet_app_built_package
+
+- name: Describe the build like a release
+  ansible.builtin.copy:
+    content: "{{ fleet_app_built_release | to_nice_json(sort_keys=true) }}\n"
+    dest: "{{ fleet_app_updater_folder }}/built-release.json"
+    owner: root
+    group: root
+    mode: "0600"
+  vars:
+    fleet_app_built_ids: "{{ fleet_app_build.results | map(attribute='stdout') | map('regex_replace', '^sha256:(.{12}).*$', '\\1') | list }}"
+    fleet_app_built_release:
+      format: 1
+      version: "{{ (fleet_app_built_package.content | b64decode | from_json).version }}"
+      images:
+        web: "fleet-build:web-{{ fleet_app_built_ids[0] }}"
+        worker: "fleet-build:worker-{{ fleet_app_built_ids[1] }}"
+      compose: "{{ lookup('ansible.builtin.file', 'compose.yaml') }}\n"
+      changesMachineSetup: false

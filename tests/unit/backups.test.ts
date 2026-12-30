@@ -1,0 +1,61 @@
+import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { expect, it } from 'vitest';
+import { listBackups, removeOldBackups, restoreBackup } from '../../src/server/backups/backups';
+import { openDatabase } from '../../src/server/database/connection';
+import { backUpDatabase } from '../../src/server/database/migrate';
+import { machine } from '../../src/server/database/schema';
+import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
+
+const millisecondsPerDay = 86_400_000;
+
+it('brings back the database, without the changes that were only in the WAL file', async () => {
+  const directory = createTemporaryDirectory();
+  const database = await createDatabase(directory);
+  const { addMachine } = prepareMachines(database);
+  addMachine({ name: 'atlas' });
+  const backup = basename(await backUpDatabase(database.$client, join(directory, 'backups'), 'manual'));
+  addMachine({ name: 'copper' });
+  // Closing would empty the WAL file, which is what a machine without power does not do.
+  expect(statSync(join(directory, 'fleet.sqlite-wal')).size).toBeGreaterThan(0);
+
+  restoreBackup(directory, backup);
+
+  const restored = openDatabase(join(directory, 'fleet.sqlite'));
+  expect(restored.select({ name: machine.name }).from(machine).all()).toEqual([{ name: 'atlas' }]);
+  restored.$client.close();
+  expect(statSync(join(directory, 'fleet.sqlite')).mode & 0o777).toBe(0o600);
+});
+
+it('refuses a damaged backup and any other file, and leaves the database alone', async () => {
+  const directory = createTemporaryDirectory();
+  const database = await createDatabase(directory);
+  prepareMachines(database).addMachine({ name: 'atlas' });
+  mkdirSync(join(directory, 'backups'));
+  const damaged = 'manual-2026-12-29T10-00-00.000Z.sqlite';
+  writeFileSync(join(directory, 'backups', damaged), 'not a database');
+  expect(() => restoreBackup(directory, damaged)).toThrow();
+  expect(() => restoreBackup(directory, '../fleet.sqlite')).toThrow(/not the name of a backup/);
+  expect(database.select().from(machine).all()).toHaveLength(1);
+});
+
+it('keeps backups for 14 days, and never touches other files', () => {
+  const directory = createTemporaryDirectory();
+  const now = Date.parse('2026-12-29T10:00:00.000Z');
+  const nameAt = (days: number, reason = 'scheduled') =>
+    `${reason}-${new Date(now - days * millisecondsPerDay).toISOString().replaceAll(':', '-')}.sqlite`;
+  mkdirSync(join(directory, 'backups'));
+  const kept = [nameAt(1), nameAt(14, 'before-update'), 'my-own-copy.sqlite'];
+  const old = [nameAt(15), nameAt(400, 'before-migration')];
+  [...kept, ...old].forEach((name) => writeFileSync(join(directory, 'backups', name), ''));
+
+  expect(removeOldBackups(directory, now).sort()).toEqual(old.sort());
+  expect(readdirSync(join(directory, 'backups')).sort()).toEqual(kept.sort());
+  expect(listBackups(directory).map(({ reason }) => reason)).toEqual(['scheduled', 'before-update']);
+});
+
+it('has no backups before the first one', () => {
+  const directory = createTemporaryDirectory();
+  expect(listBackups(directory)).toEqual([]);
+  expect(existsSync(join(directory, 'backups'))).toBe(false);
+});

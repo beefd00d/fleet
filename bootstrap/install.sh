@@ -584,6 +584,23 @@ copy_bootstrap() {
     rmdir $REMOTE_DIR/incoming"
 }
 
+# Only for --build. bootstrap/ itself uses nothing from outside it, so the app's source goes to a folder of its own.
+copy_app_source() {
+  step "Copying the source of the app at commit $(git -C "$repository" rev-parse --short HEAD)"
+  git -C "$repository" archive --format=tar HEAD | remote_root "
+    set -e
+    umask 022
+    rm -rf $REMOTE_DIR/app-source
+    mkdir -p $REMOTE_DIR/app-source
+    tar -x --no-same-owner --no-same-permissions -C $REMOTE_DIR/app-source"
+}
+
+# Fleet's releases come from the repository that this clone comes from. Prints nothing when it is not on GitHub.
+find_repository() {
+  git -C "$repository" remote get-url origin 2> /dev/null |
+    sed -nE 's#^(https://([^/@]*@)?github\.com/|(ssh://)?git@github\.com[:/])([A-Za-z0-9-]+/[A-Za-z0-9._-]+)$#\4#p' | sed 's/\.git$//'
+}
+
 save_answers() {
   remote_root "
     set -e
@@ -931,6 +948,7 @@ main() {
     step "A setup is already running here. Reconnecting to it"
   else
     copy_bootstrap
+    [ "$build" = false ] || copy_app_source
     step "Checking the machine"
     remote_root "bash $REMOTE_SCRIPTS/preflight.sh $playbook" < /dev/null > "$work_dir/suggestions" || die "the machine did not pass the checks above"
     if [ "$machine_state" = new ]; then
@@ -954,7 +972,7 @@ main() {
     remote_root "bash $REMOTE_SCRIPTS/start.sh resume" < /dev/null
   else
     step "Starting the setup. It takes 5 to 20 minutes and continues if this connection drops"
-    printf '%s' "$auth_key" | remote_root "bash $REMOTE_SCRIPTS/start.sh $playbook $build"
+    printf '%s' "$auth_key" | remote_root "bash $REMOTE_SCRIPTS/start.sh $playbook $build $(find_repository)"
   fi
   follow_run
   finish

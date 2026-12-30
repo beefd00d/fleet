@@ -1,0 +1,33 @@
+{% set addresses = [] %}
+{% for address in [ansible_facts['default_ipv4'].address | default(''), ansible_facts['default_ipv6'].address | default('')] | select %}
+{%   set _ = addresses.append({'address': address, 'family': 'ipv6' if ':' in address else 'ipv4', 'scope': 'private' if address is match(fleet_app_private_address) else 'public'}) %}
+{% endfor %}
+{% for address in fleet_app_tailnet_addresses %}
+{%   set _ = addresses.append({'address': address, 'family': 'ipv6' if ':' in address else 'ipv4', 'scope': 'tailnet'}) %}
+{% endfor %}
+{% set scheme = 'https' if fleet_app_has_certificates else 'http' %}
+{{ {
+  'format': 1,
+  'name': fleet_name,
+  'locationCode': fleet_location,
+  'baseDomain': fleet_base_domain,
+  'timezone': fleet_timezone,
+  'adminUser': fleet_admin_user,
+  'roleCodes': fleet_roles,
+  'hosting': fleet_hosting,
+  'sshPort': fleet_ssh_port | int,
+  'addresses': addresses,
+  'tailnetName': fleet_app_tailnet_name,
+  'fleetAddress': scheme ~ '://' ~ fleet_app_tailnet_name ~ ':' ~ fleet_app_serve_port,
+  'dokployAddress': scheme ~ '://' ~ fleet_app_tailnet_name ~ ':' ~ (fleet_dokploy_panel_serve_port | default(8444)),
+  'system': {
+    'name': ansible_facts['distribution'],
+    'version': ansible_facts['distribution_version'],
+    'architecture': ansible_facts['architecture'],
+    'virtualization': ansible_facts['virtualization_type'] if ansible_facts['virtualization_role'] == 'guest' else 'bare_metal',
+    'processor': ansible_facts['processor'][2] | default('') | trim,
+    'threads': ansible_facts['processor_vcpus'],
+    'memoryMegabytes': ansible_facts['memtotal_mb'],
+    'diskGigabytes': (ansible_facts['mounts'] | selectattr('mount', 'equalto', '/') | map(attribute='size_total') | first | default(0) / 1000000000) | round | int,
+  },
+} | to_nice_json }}

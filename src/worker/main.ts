@@ -4,9 +4,12 @@ import { openDatabase } from '../server/database/connection';
 import { countPendingMigrations } from '../server/database/migrate';
 import { claimJob, failInterruptedJobs } from '../server/jobs/claimJob';
 import { describeError, writeLog } from '../server/log';
+import { addMissingSchedules, failInterruptedRuns } from '../server/schedules/schedules';
 import { databaseFileIn, parseWorkerSettings } from '../server/settings';
+import { isUpdating, settleUpdate } from '../server/updates/updates';
 import { jobHandlers } from './jobHandlers';
 import { runJob } from './runJob';
+import { runDueTasks } from './scheduledTasks';
 
 const pollMilliseconds = 1000;
 
@@ -40,9 +43,15 @@ async function work() {
       return;
     }
     const interrupted = failInterruptedJobs(database);
+    failInterruptedRuns(database);
+    addMissingSchedules(database);
     writeLog('info', 'The worker is ready', { interruptedJobs: interrupted, jobTypes: Object.keys(jobHandlers) });
 
     while (!isStopping()) {
+      settleUpdate(database, settings.FLEET_HOST_DIRECTORY);
+      if (!isUpdating(database)) {
+        await runDueTasks(database, settings);
+      }
       const job = claimJob(database, Object.keys(jobHandlers));
       if (job) {
         await runJob(database, job, jobHandlers, stopping.signal);

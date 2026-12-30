@@ -16,3 +16,7 @@
   ansible.builtin.set_fact:
     fleet_app_tailnet_name: "{{ (fleet_app_tailscale_status.stdout | from_json).Self.DNSName | regex_replace('\\.$', '') }}"
     fleet_app_has_certificates: "{{ (fleet_app_tailscale_status.stdout | from_json).CertDomains | default([], true) | length > 0 }}"
+    fleet_app_tailnet_addresses: "{{ (fleet_app_tailscale_status.stdout | from_json).Self.TailscaleIPs | default([], true) }}"
+    fleet_app_tailnet_login: >-
+      {{ ((fleet_app_tailscale_status.stdout | from_json).User | default({}, true))
+         [(fleet_app_tailscale_status.stdout | from_json).Self.UserID | string].LoginName | default('') }}

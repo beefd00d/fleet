@@ -11,6 +11,9 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as HealthzRouteImport } from './routes/healthz'
+import { Route as UpdateProgressRouteImport } from './routes/update-progress'
+import { Route as SettingsBackupsRouteImport } from './routes/settings/backups'
+import { Route as SettingsUpdatesRouteImport } from './routes/settings/updates'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -22,31 +25,74 @@ const HealthzRoute = HealthzRouteImport.update({
   path: '/healthz',
   getParentRoute: () => rootRouteImport,
 } as any)
+const UpdateProgressRoute = UpdateProgressRouteImport.update({
+  id: '/update-progress',
+  path: '/update-progress',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsBackupsRoute = SettingsBackupsRouteImport.update({
+  id: '/settings/backups',
+  path: '/settings/backups',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsUpdatesRoute = SettingsUpdatesRouteImport.update({
+  id: '/settings/updates',
+  path: '/settings/updates',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/healthz': typeof HealthzRoute
+  '/update-progress': typeof UpdateProgressRoute
+  '/settings/backups': typeof SettingsBackupsRoute
+  '/settings/updates': typeof SettingsUpdatesRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/healthz': typeof HealthzRoute
+  '/update-progress': typeof UpdateProgressRoute
+  '/settings/backups': typeof SettingsBackupsRoute
+  '/settings/updates': typeof SettingsUpdatesRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/healthz': typeof HealthzRoute
+  '/update-progress': typeof UpdateProgressRoute
+  '/settings/backups': typeof SettingsBackupsRoute
+  '/settings/updates': typeof SettingsUpdatesRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/healthz'
+  fullPaths:
+    | '/'
+    | '/healthz'
+    | '/update-progress'
+    | '/settings/backups'
+    | '/settings/updates'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/healthz'
-  id: '__root__' | '/' | '/healthz'
+  to:
+    | '/'
+    | '/healthz'
+    | '/update-progress'
+    | '/settings/backups'
+    | '/settings/updates'
+  id:
+    | '__root__'
+    | '/'
+    | '/healthz'
+    | '/update-progress'
+    | '/settings/backups'
+    | '/settings/updates'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   HealthzRoute: typeof HealthzRoute
+  UpdateProgressRoute: typeof UpdateProgressRoute
+  SettingsBackupsRoute: typeof SettingsBackupsRoute
+  SettingsUpdatesRoute: typeof SettingsUpdatesRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -65,12 +111,36 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof HealthzRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/update-progress': {
+      id: '/update-progress'
+      path: '/update-progress'
+      fullPath: '/update-progress'
+      preLoaderRoute: typeof UpdateProgressRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings/backups': {
+      id: '/settings/backups'
+      path: '/settings/backups'
+      fullPath: '/settings/backups'
+      preLoaderRoute: typeof SettingsBackupsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings/updates': {
+      id: '/settings/updates'
+      path: '/settings/updates'
+      fullPath: '/settings/updates'
+      preLoaderRoute: typeof SettingsUpdatesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   HealthzRoute: HealthzRoute,
+  UpdateProgressRoute: UpdateProgressRoute,
+  SettingsBackupsRoute: SettingsBackupsRoute,
+  SettingsUpdatesRoute: SettingsUpdatesRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Starts a run in the background, or continues one that was interrupted.
-#   start.sh central|machine|lockdown true|false   new run; the second word is fleet_build. An auth key may come on stdin
+#   start.sh central|machine|lockdown true|false [repository]   new run. The second word is fleet_build, the third
+#                                                               fleet_repository. An auth key may come on stdin
 #   start.sh resume
 set -euo pipefail
 # shellcheck source=bootstrap/remote/common.sh
@@ -9,6 +10,7 @@ set -euo pipefail
 if [ "$1" != resume ]; then
   playbook=$1
   build=$2
+  repository=${3:-}
   umask 077
   mkdir -p "$INVENTORY_DIR/host_vars/localhost" "$LOG_DIR"
   chmod 700 "$STATE_DIR" "$LOG_DIR"
@@ -26,6 +28,7 @@ all:
       ansible_connection: local
       ansible_python_interpreter: /usr/bin/python3
       fleet_build: $build
+      fleet_repository: "$repository"
 YAML
   ln -sfn "$ANSWERS_FILE" "$INVENTORY_DIR/host_vars/localhost/answers.yml"
   ln -sfn "$AUTH_KEY_FILE" "$INVENTORY_DIR/host_vars/localhost/auth-key.yml"
