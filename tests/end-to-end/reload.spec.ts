@@ -4,11 +4,11 @@ import { expect, isPhone, openPage, test } from './helpers';
 /** Slow enough to have pictures between the first one and the end of the scripts. */
 const slowerProcessor = 4;
 
-/** Pixels at the ends of the line under the open tab, whose width antd rounds. */
+/** Pixels at the ends of the line under the open tab, whose width antd rounds. A phone draws several for each. */
 const edgePixels = 8;
 
 /** What must not change while the scripts of a page start, by the page that shows it. */
-const watchedByPage = {
+const watchedOnComputer = {
   dashboard: ['.ant-pro-sider', '.ant-menu', '.ant-menu-item', '.ant-statistic', '.ant-statistic-content', 'th'],
   machine: [
     '.ant-pro-sider',
@@ -34,13 +34,32 @@ const watchedByPage = {
   settings: ['.ant-pro-sider', '.ant-menu', '.ant-menu-item', '.ant-menu-submenu-title', '.ant-card'],
 } satisfies Record<string, string[]>;
 
-const pageNames = ['dashboard', 'machine', 'disks', 'settings'] as const satisfies (keyof typeof watchedByPage)[];
+/** A phone has a menu button instead of the menu, cards instead of the table, and not every tab fits. */
+const menuOfPhone = ['.ant-pro-global-header', 'button[aria-label="Open the menu"]', '.ant-pro-global-header a'];
+const watchedOnPhone = {
+  dashboard: [...menuOfPhone, '.ant-statistic', '.ant-statistic-content', '[aria-label="Machines"] .ant-card'],
+  machine: [
+    ...menuOfPhone,
+    '.ant-card',
+    '.ant-tabs-nav',
+    '.ant-tabs-tab-btn',
+    '.ant-page-header-heading',
+    'button[aria-label="Edit Purpose"]',
+    'button[aria-label="Edit Notes"]',
+  ],
+  // Without the tabs: a script scrolls to the open one, and the server cannot know how wide they are.
+  disks: [...menuOfPhone, ...watchedOnComputer.disks.filter((selector) => !/sider|tabs-tab/.test(selector))],
+  settings: [...menuOfPhone, '.ant-card'],
+} satisfies typeof watchedOnComputer;
+
+const pageNames = ['dashboard', 'machine', 'disks', 'settings'] as const satisfies (keyof typeof watchedOnComputer)[];
 
 async function findAddress(page: Page, name: (typeof pageNames)[number]) {
   if (name === 'dashboard') return '/';
   if (name === 'settings') return '/settings/updates';
   await openPage(page, '/');
-  const address = await page.locator('.ant-table').getByRole('link', { name: 'atlas' }).getAttribute('href');
+  const link = page.getByRole('link', { name: 'atlas' }).locator('visible=true');
+  const address = await link.getAttribute('href');
   if (!address) throw new Error('The sample data has no machine atlas');
   return name === 'disks' ? `${address}?tab=disks` : address;
 }
@@ -114,42 +133,54 @@ const countDifferentPixels = (page: Page, pictures: Buffer[]) =>
 
 for (const name of pageNames) {
   test(`does not change the ${name} page while its scripts start`, async ({ page }, { project }) => {
-    test.skip(isPhone(project.name), 'A phone gets its menu button from a script');
     const address = await findAddress(page, name);
     await openPage(page, address);
-    await page.addInitScript(watchLoading, watchedByPage[name]);
+    const watched = (isPhone(project.name) ? watchedOnPhone : watchedOnComputer)[name];
+    await page.addInitScript(watchLoading, watched);
     const session = await page.context().newCDPSession(page);
     await session.send('Emulation.setCPUThrottlingRate', { rate: slowerProcessor });
     await page.reload({ waitUntil: 'networkidle' });
     // The scripts are done when React has taken over an element. Then colors and widths may still be moving.
     await page.waitForFunction(() =>
-      Object.keys(document.querySelector('.ant-pro-sider') ?? {}).some((key) => key.startsWith('__react')),
+      Object.keys(document.querySelector('.ant-pro-layout') ?? {}).some((key) => key.startsWith('__react')),
     );
     await page.waitForTimeout(1000);
 
     const { looks, removedStyles } = await page.evaluate(() => (window as unknown as { watch: Watch }).watch);
-    expect(removedStyles).toEqual([]);
-    for (const selector of watchedByPage[name]) {
+    // A phone has no menu at the side, and its styles go with it.
+    if (!isPhone(project.name)) expect(removedStyles).toEqual([]);
+    for (const selector of watched) {
       expect(looks[selector], selector).toHaveLength(1);
       expect(looks[selector]?.[0], selector).not.toContain('missing');
     }
   });
 
   test(`shows the ${name} page without scripts as with them`, async ({ page, browser }, { project }) => {
-    test.skip(isPhone(project.name), 'A phone gets its menu button from a script');
+    test.skip(isPhone(project.name) && name === 'disks', 'On a phone a script scrolls to the open tab');
     const address = await findAddress(page, name);
     await openPage(page, address);
     await page.waitForTimeout(500);
     const withScripts = await page.screenshot({ animations: 'disabled' });
 
-    const { baseURL, viewport, colorScheme } = project.use;
-    const context = await browser.newContext({ baseURL, viewport, colorScheme, javaScriptEnabled: false });
+    const { baseURL, viewport, colorScheme, deviceScaleFactor, isMobile, hasTouch, userAgent } = project.use;
+    const context = await browser.newContext({
+      baseURL,
+      viewport,
+      colorScheme,
+      deviceScaleFactor,
+      isMobile,
+      hasTouch,
+      userAgent,
+      javaScriptEnabled: false,
+    });
     // The server learns the colors from the cookie, which a script has set.
     await context.addCookies(await page.context().cookies());
     const pageWithoutScripts = await context.newPage();
     await openPage(pageWithoutScripts, address);
     const withoutScripts = await pageWithoutScripts.screenshot({ animations: 'disabled' });
     await context.close();
-    expect(await countDifferentPixels(page, [withScripts, withoutScripts])).toBeLessThanOrEqual(edgePixels);
+    expect(await countDifferentPixels(page, [withScripts, withoutScripts])).toBeLessThanOrEqual(
+      edgePixels * (deviceScaleFactor ?? 1) ** 2,
+    );
   });
 }

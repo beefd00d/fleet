@@ -15,3 +15,4 @@ export * from './integrations';
 export * from './jobs';
 export * from './setupPlan';
 export * from './storage';
+export * from './connection';
