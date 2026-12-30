@@ -13,6 +13,7 @@ import {
 import type { Database, Reader } from '../database/connection';
 import { location, machine, role, setting } from '../database/schema';
 import { isPorkbunReady, type PorkbunSettings } from '../integrations/porkbunAccess';
+import { isTailscaleReady, type TailscaleSettings } from '../integrations/tailscaleAccess';
 import { locationColumns } from '../locations/searchLocations';
 import type { WebSettings } from '../settings';
 import { readCentralDetection } from './centralFacts';
@@ -26,7 +27,7 @@ const readSkippedItems = (database: Reader): SetupItem[] => {
   return row ? skippedItemsSchema.parse(row.value) : [];
 };
 
-type SetupSettings = Pick<PorkbunSettings, 'FLEET_DATA_DIRECTORY' | 'FLEET_SECRET_KEY'>;
+type SetupSettings = Pick<PorkbunSettings, 'FLEET_DATA_DIRECTORY' | 'FLEET_SECRET_KEY'> & TailscaleSettings;
 
 /** Which parts of the first-run setup are done. */
 export function readSetupProgress(
@@ -39,6 +40,7 @@ export function readSetupProgress(
       database.select({ id: machine.id }).from(machine).where(eq(machine.isCentral, true)).get(),
     ),
     reserved_names: listReservedNames(database).length > 0,
+    tailscale: isTailscaleReady(database, settings),
     porkbun: isPorkbunReady(database, settings),
   };
   return setupItems.map((item) => ({

@@ -68,8 +68,8 @@ fleet_dokploy_public_key: ""
 
 # Tailscale login that may use Fleet. Empty allows the account that signs the machine in.
 fleet_owner_login: ""
-# OAuth client from the Tailscale admin console, with the scope "Auth Keys: write" and the tag tag:server. With it, Fleet
-# adds new machines to the tailnet by itself. Empty leaves that step out.
+# Optional: the OAuth client with which Fleet adds new machines to the tailnet. It can also be entered in Fleet, under
+# Settings > Integrations, and that one is used first. It needs the scope "Auth Keys: Write" and the tag tag:server.
 fleet_tailscale_client_id: ""
 fleet_tailscale_client_secret: ""
 # GitHub repository that Fleet's releases come from. install.sh sets it to the one it was cloned from.

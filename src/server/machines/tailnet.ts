@@ -3,7 +3,12 @@ import type { ChangeResult, JoinKey, TailnetMachine } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
 import { machine, machineAddress } from '../database/schema';
 import { recordEvent } from '../events/events';
-import { createAuthKey, findTailscaleClient } from '../integrations/tailscale';
+import { connectToTailscale } from '../integrations/tailscale';
+import {
+  describeTailscaleFailure,
+  readTailscaleClient,
+  unreadableClientProblem,
+} from '../integrations/tailscaleAccess';
 import type { TailnetLookup } from '../integrations/tailnetNames';
 import { describeError, writeLog } from '../log';
 import type { WebSettings } from '../settings';
@@ -61,19 +66,17 @@ export async function createJoinKey(
 ): Promise<ChangeResult<JoinKey>> {
   const problem = findSetupProblem(database, machineId, settings);
   if (problem) return { ok: false, problem };
-  const client = findTailscaleClient(settings);
-  if (!client) {
-    return { ok: false, problem: 'Tailscale is not connected to Fleet yet. Run install.sh again with its client' };
+  const saved = readTailscaleClient(settings);
+  if (saved.state === 'missing') {
+    return { ok: false, problem: 'Tailscale is not set up. Enter its client in Settings > Integrations' };
   }
+  if (saved.state === 'unreadable') return { ok: false, problem: unreadableClientProblem };
   try {
-    return {
-      ok: true,
-      authKey: await createAuthKey(client, { validMinutes: joinKeyMinutes }),
-      validMinutes: joinKeyMinutes,
-    };
+    const { FLEET_TAILSCALE_ADDRESS: address } = settings;
+    const tailscale = await connectToTailscale({ address, client: saved.client });
+    return { ok: true, authKey: await tailscale.createServerKey(joinKeyMinutes), validMinutes: joinKeyMinutes };
   } catch (error) {
-    writeLog('warning', 'Tailscale gave no key for a machine', { error: describeError(error) });
-    return { ok: false, problem: `Fleet got no key from Tailscale. ${describeError(error)}` };
+    return describeTailscaleFailure(error);
   }
 }
 

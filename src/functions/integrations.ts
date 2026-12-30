@@ -8,17 +8,28 @@ import {
   savePorkbunKeys,
   testPorkbunKeys,
 } from '../server/integrations/porkbunAccess';
+import {
+  readTailscaleAccess,
+  removeTailscaleClient,
+  saveTailscaleClient,
+  testTailscaleClient,
+} from '../server/integrations/tailscaleAccess';
 import { getWebSettings } from '../server/settings';
 import { actorOf } from '../server/signIn/actorOf';
-import { noInputSchema, porkbunKeysSchema } from '../shared';
+import { noInputSchema, porkbunKeysSchema, tailscaleClientSchema } from '../shared';
 
 export const fetchPorkbunAccess = createServerFn({ method: 'GET' })
   .validator(noInputSchema)
   .handler(() => {
-    const access = readPorkbunAccess(getDatabase(), getWebSettings());
-    const { check } = access;
-    return { ...access, check: check && { ...check, checkedAt: formatMoment(new Date(check.checkedAt)) } };
+    return withShownMoment(readPorkbunAccess(getDatabase(), getWebSettings()));
   });
+
+const withShownMoment = <Check extends { checkedAt: string }, Access extends { check: Check | null }>(
+  access: Access,
+) => ({
+  ...access,
+  check: access.check && { ...access.check, checkedAt: formatMoment(new Date(access.check.checkedAt)) },
+});
 
 export const porkbunQuery = () =>
   queryOptions({ queryKey: ['integrations', 'porkbun'], queryFn: () => fetchPorkbunAccess() });
@@ -34,3 +45,23 @@ export const testKeysOfPorkbun = createServerFn({ method: 'POST' })
 export const removeKeysOfPorkbun = createServerFn({ method: 'POST' })
   .validator(noInputSchema)
   .handler(({ context }) => removePorkbunKeys(getDatabase(), getWebSettings(), actorOf(context)));
+
+/** Never has the secret. */
+export const fetchTailscaleAccess = createServerFn({ method: 'GET' })
+  .validator(noInputSchema)
+  .handler(() => withShownMoment(readTailscaleAccess(getDatabase(), getWebSettings())));
+
+export const tailscaleQuery = () =>
+  queryOptions({ queryKey: ['integrations', 'tailscale'], queryFn: () => fetchTailscaleAccess() });
+
+export const saveClientOfTailscale = createServerFn({ method: 'POST' })
+  .validator(tailscaleClientSchema)
+  .handler(({ data, context }) => saveTailscaleClient(getDatabase(), getWebSettings(), data, actorOf(context)));
+
+export const testClientOfTailscale = createServerFn({ method: 'POST' })
+  .validator(noInputSchema)
+  .handler(() => testTailscaleClient(getDatabase(), getWebSettings()));
+
+export const removeClientOfTailscale = createServerFn({ method: 'POST' })
+  .validator(noInputSchema)
+  .handler(({ context }) => removeTailscaleClient(getDatabase(), getWebSettings(), actorOf(context)));

@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.17.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:22 CST |
+| Last modified | 2026-12-30 02:46 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -611,7 +611,7 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
 - **`FLEET_SECRET_KEY` is made once** and read back from `settings.env` on every later run. It locks Fleet's SSH keys. Without
   the old file a new one is made, and the old keys cannot be opened any more.
 - `fleet_admin_ssh_keys`, `fleet_tailscale_client_id` and `fleet_tailscale_client_secret` are passed on, for setting up
-  other machines. Tasks that handle these are `no_log`.
+  other machines. The Tailscale client is optional: one that is entered in Fleet comes first. Tasks that handle these are `no_log`.
 - `fleet_repository` comes from the `origin` of the clone that runs `install.sh`. A value in `/etc/fleet/bootstrap.yml`
   wins.
 - **For tests only:** `fleet_releases_address`, `fleet_release_list_address`, `fleet_image_name` and

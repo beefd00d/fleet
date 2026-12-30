@@ -1,4 +1,5 @@
 import { exampleKeys, startFakePorkbun, type FakePorkbun } from '../fakePorkbun';
+import { exampleClient, startFakeTailscale, type FakeTailscale } from '../fakeTailscale';
 import {
   expect,
   expectCardsToHoldTheirContent,
@@ -9,10 +10,11 @@ import {
 } from './helpers';
 
 let porkbun: FakePorkbun;
+let tailscale: FakeTailscale;
 test.beforeEach(async () => {
-  porkbun = await startFakePorkbun();
+  [porkbun, tailscale] = await Promise.all([startFakePorkbun(), startFakeTailscale()]);
 });
-test.afterEach(() => porkbun.stop());
+test.afterEach(() => Promise.all([porkbun.stop(), tailscale.stop()]));
 
 const secretKey = 'a'.repeat(64);
 
@@ -39,6 +41,7 @@ test('the keys of Porkbun are entered in the setup, tested, replaced and removed
   await expect(card.getByText('Done')).toBeVisible();
 
   await openPage(page, `${address}/settings/integrations`);
+  const saved = page.getByTestId('porkbun');
   await expect(page.getByTestId('porkbun-state')).toHaveText('Set');
   await expect(page.getByText('192.0.2.10')).toBeVisible();
   // Neither in the fields nor anywhere else in the page.
@@ -47,18 +50,59 @@ test('the keys of Porkbun are entered in the setup, tested, replaced and removed
   await expectNoSidewaysScrolling(page);
   await expectCardsToHoldTheirContent(page);
   await takeScreenshot(page, 'integrations');
-  await page.getByRole('button', { name: 'Test the saved keys' }).click();
+  await saved.getByRole('button', { name: 'Test the saved keys' }).click();
   await expect(page.getByText('Tested', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await saved.getByRole('button', { name: 'Remove', exact: true }).click();
   await page.getByRole('tooltip').getByRole('button', { name: 'Remove' }).click();
   await expect(page.getByTestId('porkbun-state')).toHaveText('Not set');
+});
+
+test('the client of Tailscale is entered in the setup, tested and removed', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet({
+    installer: true,
+    environment: { FLEET_TAILSCALE_ADDRESS: tailscale.address, FLEET_SECRET_KEY: secretKey },
+  });
+  await openPage(page, `${address}/settings/setup`);
+  const card = page.getByTestId('tailscale');
+  await card.getByLabel('Client ID').fill(exampleClient.clientId);
+  await card.getByLabel('Client secret').fill('something else');
+  await card.getByRole('button', { name: 'Test and save' }).click();
+  await expect(card.getByText('Starts with tskey-client-')).toBeVisible();
+  await card.getByLabel('Client secret').fill('tskey-client-wrong');
+  await card.getByRole('button', { name: 'Test and save' }).click();
+  await expect(page.getByText('Tailscale does not accept this client ID and secret')).toBeVisible();
+  await expect(card.getByTestId('tailscale-state')).toHaveText('Not set');
+  tailscale.hasServerTag = false;
+  tailscale.hasDevicesScope = false;
+  await card.getByLabel('Client secret').fill(exampleClient.clientSecret);
+  await card.getByRole('button', { name: 'Test and save' }).click();
+  await expect(card.getByTestId('tailscale-state')).toHaveText('Set');
+  await expect(card.getByText('The client may not use tag:server')).toBeVisible();
+  await expect(card.getByText('The client may not read devices')).toBeVisible();
+  await expect(card.getByText('To do')).toBeVisible();
+  tailscale.hasServerTag = true;
+  await card.getByRole('button', { name: 'Test the saved client' }).click();
+  await expect(card.getByText('Fleet can add new machines to your tailnet')).toBeVisible();
+  await expect(card.getByText('Done')).toBeVisible();
+
+  await openPage(page, `${address}/settings/integrations`);
+  await expect(page.getByText(exampleClient.clientId)).toBeVisible();
+  await expect(page.getByLabel('Client secret')).toHaveValue('');
+  expect(await page.content()).not.toContain(exampleClient.clientSecret);
+  await expectNoSidewaysScrolling(page);
+  await expectCardsToHoldTheirContent(page);
+  await takeScreenshot(page, 'integrations-tailscale');
+  await page.getByTestId('tailscale').getByRole('button', { name: 'Remove' }).click();
+  await page.getByRole('tooltip').getByRole('button', { name: 'Remove' }).click();
+  await expect(page.getByTestId('tailscale-state')).toHaveText('Not set');
 });
 
 test('says what is missing when the machine has no key for secrets', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({ environment: { FLEET_PORKBUN_ADDRESS: porkbun.address } });
   await openPage(page, `${address}/settings/integrations`);
-  await page.getByLabel('API key', { exact: true }).fill(exampleKeys.apiKey);
-  await page.getByLabel('Secret key').fill(exampleKeys.secretKey);
-  await page.getByRole('button', { name: 'Test and save' }).click();
+  const card = page.getByTestId('porkbun');
+  await card.getByLabel('API key', { exact: true }).fill(exampleKeys.apiKey);
+  await card.getByLabel('Secret key').fill(exampleKeys.secretKey);
+  await card.getByRole('button', { name: 'Test and save' }).click();
   await expect(page.getByText('Fleet has no key to lock secrets with')).toBeVisible();
 });

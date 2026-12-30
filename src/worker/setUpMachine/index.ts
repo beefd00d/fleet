@@ -51,13 +51,8 @@ const work: Record<SetupStepKey, Step> = {
   preflight: async (context) => {
     const wayIn = await logInFirst(context);
     await checkMachine(context, wayIn);
-    try {
-      // Already here, because the names in DNS need the public addresses.
-      await detectMachine(context, wayIn);
-    } catch (error) {
-      if (!(error instanceof StepFailure)) throw error;
-      context.log(`${error.message}. Fleet tries again near the end of the setup`);
-    }
+    // Already here, because the names in DNS need the public addresses.
+    await detectMachine(context, wayIn);
     return succeeded;
   },
   dns: publishNames,

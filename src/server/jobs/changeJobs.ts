@@ -1,5 +1,6 @@
 import { and, eq, inArray, notInArray, or } from 'drizzle-orm';
 import {
+  defaultSshPort,
   jobStepKeys,
   jobTitles,
   refusedLoginMinutes,
@@ -17,6 +18,7 @@ import {
 import type { Database, Reader, Transaction } from '../database/connection';
 import { job, jobStep } from '../database/schema';
 import { recordEvent } from '../events/events';
+import { describeAddress } from '../machines/addressScope';
 import { eraseQueuedLogin, queueLogin } from '../secrets/queuedLogins';
 import {
   canLogInAlone,
@@ -26,6 +28,7 @@ import {
   findHostKey,
   findSetupProblem,
   findWayIn,
+  fleetSshPort,
   forgetOtherAccess,
   isUsable,
   readShownHostKey,
@@ -73,6 +76,10 @@ const hasRunningStep = (database: Reader, condition: ReturnType<typeof eq>) =>
       .get(),
   );
 
+// The central machine drops this traffic from every container: see "Tailscale SSH" in docs/security.md.
+const blockedPortProblem =
+  `Fleet cannot use port ${defaultSshPort} over Tailscale. Let the SSH server of the machine listen on port ` +
+  `${fleetSshPort} too, and enter that one`;
 const busyProblem = 'Another job for this machine is waiting or running';
 
 function findRefusalProblem(database: Reader, machineId: string, tryAnyway: boolean): string | null {
@@ -97,6 +104,9 @@ export function startHostKeyReading(
       if (problem) return { ok: false, problem };
       const known = findKnownWay(transaction, machineId, connection);
       if (!known) return { ok: false, problem: 'This address is no longer on the list' };
+      if (known.way.port === defaultSshPort && describeAddress(known.way.host).scope === 'tailnet') {
+        return { ok: false, problem: blockedPortProblem };
+      }
       const { way, access } = known;
       const { id: accessId } = saveAccess(transaction, way, {
         method: access?.method ?? 'fleet_key',

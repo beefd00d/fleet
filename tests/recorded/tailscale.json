@@ -1,0 +1,49 @@
+{
+  "about": "Answers of the API v2 of Tailscale on 2026-12-30, with invented IDs and keys",
+  "token": {
+    "access_token": "tskey-api-kExample1CNTRL-abc",
+    "token_type": "Bearer",
+    "expires_in": 3600,
+    "scope": "auth_keys devices:core:read"
+  },
+  "wrongSecret": {
+    "status": 401,
+    "body": {
+      "message": "API token invalid"
+    }
+  },
+  "wrongTag": {
+    "status": 400,
+    "body": {
+      "message": "requested tags [tag:server] are invalid or not permitted"
+    }
+  },
+  "missingScope": {
+    "status": 404,
+    "body": {
+      "message": "not found"
+    }
+  },
+  "key": {
+    "id": "kExample2CNTRL",
+    "keyType": "auth",
+    "key": "tskey-auth-kExample2CNTRL-abcdefgh",
+    "expirySeconds": 1,
+    "created": "2026-12-30T08:21:15Z",
+    "expires": "2026-12-30T08:21:16Z",
+    "description": "Fleet test",
+    "capabilities": {
+      "devices": {
+        "create": {
+          "reusable": false,
+          "ephemeral": true,
+          "preauthorized": true,
+          "tags": ["tag:server"]
+        }
+      }
+    }
+  },
+  "devices": {
+    "devices": []
+  }
+}

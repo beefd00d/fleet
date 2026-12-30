@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.13.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:22 CST |
+| Last modified | 2026-12-30 02:46 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -153,18 +153,24 @@ otherwise. The installed version stays the same. What exactly is checked is unde
 (`sudo chown 1000:1000`), then restore it. If the time in its name is more than 14 days ago, the next nightly backup deletes
 it from the folder, so keep the original.
 
-**On a new machine:** install Fleet there first, then do the same, and enter the keys of Porkbun again, because backups do
-not have them. This has not been tested as a whole. The spec's
+**On a new machine:** install Fleet there first, then do the same, and enter the client of Tailscale and the keys of Porkbun
+again, because backups do not have them. This has not been tested as a whole. The spec's
 `install.sh --restore` does not exist yet.
 
 ## Setting up other machines
 
-Give a machine an address, open its page and press **Set up**. Fleet needs these settings on the central machine:
+Give a machine an address, open its page and press **Set up**.
+
+**For joining the tailnet, enter an OAuth client in Settings > Integrations.** Create it in the Tailscale admin console with the
+scope "Auth Keys: Write" and the tag `tag:server`. "Devices, Core: Read" is optional and needed later for monitoring. **Test**
+says what is missing. Without a client the step is skipped, and **Run again** joins the machine later.
+
+Fleet also needs these settings on the central machine:
 
 | Setting in `/etc/fleet/bootstrap.yml` | For |
 |---|---|
 | `fleet_admin_user`, `fleet_admin_ssh_keys` | Your user on every machine. The installer has asked for them |
-| `fleet_tailscale_client_id`, `fleet_tailscale_client_secret` | Joining the tailnet. Create an OAuth client in the Tailscale admin console with the scope "Auth Keys: write" and `tag:server`. Without it that step is skipped |
+| `fleet_tailscale_client_id`, `fleet_tailscale_client_secret` | Optional. The same client, for who prefers a file. One that was entered in Fleet is used instead |
 
 Run `install.sh` again after a change. **A Fleet from before this feature also needs that once,** because the button does not
 write new settings.
@@ -208,7 +214,7 @@ backups have neither the keys nor this line.
 | `migrations were skipped` | The new version has a migration dated before one that is applied. A mistake in the release |
 | `rows that refer to missing rows` | The database is damaged. Restore a backup |
 | `A server function failed` | Has the reason that the browser does not show |
-| The keys of Porkbun "cannot be opened" | `FLEET_SECRET_KEY` is missing or has changed, or the file was damaged. Enter the keys again in **Settings > Integrations** |
+| The keys of Porkbun or the client of Tailscale "cannot be opened" | `FLEET_SECRET_KEY` is missing or has changed, or the file was damaged. Enter them again in **Settings > Integrations** |
 | "was changed outside Fleet" | Somebody changed a record of Fleet at Porkbun. Change it back or delete it there, then try again. Fleet creates a deleted one again |
 | "already exists with the value ..., and Fleet does not keep it for this machine" | Another record has the machine's name. Remove it at Porkbun or give the machine another name |
 | `Refused a request`, `untrusted_proxy` | The request did not come through Tailscale Serve, or `FLEET_TRUSTED_PROXIES` is wrong |

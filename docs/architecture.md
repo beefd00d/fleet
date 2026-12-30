@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.14.0 |
+| Version | 0.16.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:22 CST |
+| Last modified | 2026-12-30 02:46 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -243,11 +243,14 @@ Server functions for the pages, in `src/functions/jobs.ts`:
   sends it back with `startSetup`. `test_login` can come in between. It leaves nothing on the machine, not even Fleet's key.
 - **`JobPage.failureReason`** is a code from `failureReasons` for advice on a page. It is null when a failure has no code. The
   note of the step has the sentence.
-- **The plan and the job cannot disagree about skipped steps:** both ask `findStepSkip` in `src/server/jobs/setupPlan.ts`.
+- **The plan and the job skip the same steps:** both ask `findStepSkip` in `src/server/jobs/setupPlan.ts`. Its rules depend on
+  settings and on what the owner entered, never on what the job finds out.
   Only what nobody knows before the first login is left to the job: a machine without a public address gets no names.
 - **Tailscale SSH is no way in for Fleet.** It answers on port 22 of the Tailscale address when it is on, and Fleet logs in
   only with a password or its own key at a normal SSH server. A command that joins a machine by hand must not have `--ssh`.
   The setup turns it on later, when Fleet uses port 5822.
+- **Over the tailnet, Fleet reaches no port 22.** The central machine blocks it for containers (`docs/security.md`), so
+  `startHostKeyReading` refuses it at once. A machine that joined by hand needs its SSH server on 5822 too before Fleet can go on.
 - A step ends as `succeeded`, as `skipped` with a note, or throws. Skipped never fails the job. After a failure the later
   steps stay `pending`, and running it again starts with the first step that has not succeeded. Skipped steps are tried
   again too.
@@ -282,11 +285,11 @@ copy in `/app/bootstrap`.
 
 | Step | Does |
 |---|---|
-| `preflight` | Waits up to 10 minutes for the port, logs in, adds Fleet's key when the login was a password or the RSA key, checks the system. Changes nothing else. Then detects the machine, because `dns` needs its public addresses. A failure of that is only logged |
+| `preflight` | Waits up to 10 minutes for the port, logs in, adds Fleet's key when the login was a password or the RSA key, checks the system. Changes nothing else. Then detects the machine, because `dns` needs its public addresses |
 | `dns` | `publishMachineNames`. Skipped without the keys of Porkbun, at home, and without a public address |
 | `base`, `firewall`, `docker` | The roles with these names |
 | `users` | `user` and `sshd`, then proves a login as the admin user on port 5822 |
-| `tailscale` | Asks Tailscale for a key that works once, joins, saves the tailnet addresses. Skipped without a Tailscale client |
+| `tailscale` | Asks Tailscale for a key that works once, joins, saves the tailnet addresses. Skipped without a Tailscale client, also on a machine that is on the tailnet already |
 | `verify_tailnet` | Logs in over the tailnet. Later steps use that way |
 | `facts` | Installs `fleet-audit` and detects the machine again, now with its full name on the tailnet |
 | `finalize` | Makes the machine active |

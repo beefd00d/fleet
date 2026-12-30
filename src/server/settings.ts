@@ -88,7 +88,9 @@ const sharedSettings = {
     .optional(),
   FLEET_ADMIN_SSH_KEYS: publicKeysSchema.default([]),
   FLEET_TIMEZONE: timezoneSchema.default(defaultTimezone),
-  // Without this OAuth client, new machines cannot join the tailnet by themselves.
+  /** Only the tests change it. */
+  FLEET_TAILSCALE_ADDRESS: z.url({ protocol: /^https?$/ }).default('https://api.tailscale.com/api/v2'),
+  // From the installer. A client that was entered in Fleet comes first: `readTailscaleClient`.
   FLEET_TAILSCALE_CLIENT_ID: z.string().min(1).optional(),
   FLEET_TAILSCALE_CLIENT_SECRET: z.string().min(1).optional(),
 };

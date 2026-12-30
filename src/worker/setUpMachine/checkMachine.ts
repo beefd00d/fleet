@@ -23,7 +23,7 @@ ssh_ports=" $(sshd -T 2> /dev/null | awk '$1 == "port" {printf "%s ", $2}')"
 ss -Hltnp | while read -r listener; do
   address=$(echo "$listener" | awk '{print $4}')
   case "$address" in 127.* | '[::1]'* | '[::ffff:127.'* | *%lo:*) continue ;; esac
-  case "$listener" in *'users:(("systemd-resolve"'*) continue ;; esac
+  case "$listener" in *'users:(("systemd-resolve"'* | *'users:(("tailscaled"'*) continue ;; esac
   case "$ssh_ports" in *" \${address##*:} "*) continue ;; esac
   echo "used=something listens on port \${address##*:}"
 done

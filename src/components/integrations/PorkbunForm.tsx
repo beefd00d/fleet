@@ -2,16 +2,11 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { Alert, Button, Form, Input, Popconfirm, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { porkbunQuery, removeKeysOfPorkbun, saveKeysOfPorkbun, testKeysOfPorkbun } from '../../functions/integrations';
-import { porkbunKeysSchema, type PorkbunKeys, type SavedKeysState } from '../../shared';
+import { porkbunKeysSchema, type PorkbunKeys } from '../../shared';
 import { useChange } from '../common/useChange';
+import { fieldRule, stateTags } from './savedKeys';
 
 const keysPage = 'https://porkbun.com/account/api';
-
-const stateTags: Record<SavedKeysState, { color: string; text: string }> = {
-  missing: { color: 'default', text: 'Not set' },
-  unreadable: { color: 'error', text: 'Cannot be opened' },
-  set: { color: 'success', text: 'Set' },
-};
 
 const fields = [
   { name: 'apiKey', label: 'API key', placeholder: 'pk1_...' },
@@ -75,16 +70,7 @@ export function PorkbunForm() {
             name={name}
             label={label}
             validateTrigger="onBlur"
-            rules={[
-              {
-                validator: (_rule, value: unknown) => {
-                  const result = porkbunKeysSchema.shape[name].safeParse(value ?? '');
-                  return result.success
-                    ? Promise.resolve()
-                    : Promise.reject(new Error(result.error.issues[0]?.message));
-                },
-              },
-            ]}
+            rules={[fieldRule(porkbunKeysSchema.shape[name])]}
           >
             <Input.Password placeholder={placeholder} autoComplete="new-password" visibilityToggle={false} />
           </Form.Item>

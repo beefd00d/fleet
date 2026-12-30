@@ -2,9 +2,9 @@ import { and, eq } from 'drizzle-orm';
 import { setTimeout as wait } from 'node:timers/promises';
 import { z } from 'zod';
 import { machineAddress } from '../../server/database/schema';
-import { createAuthKey, findTailscaleClient } from '../../server/integrations/tailscale';
+import { connectToTailscale, TailscaleError } from '../../server/integrations/tailscale';
+import { readTailscaleClient, unreadableClientProblem } from '../../server/integrations/tailscaleAccess';
 import { noTailscaleNote } from '../../server/jobs/setupPlan';
-import { describeError } from '../../server/log';
 import { saveTailnetMembership } from '../../server/machines/tailnet';
 import { fleetSshPort } from '../../server/ssh/access';
 import { runPlaybook } from '../ansible';
@@ -42,14 +42,18 @@ export const joinTailnet: Step = async (context) => {
   const wayIn = openWayIn(context);
   let authKey = '';
   if (!(await readTailnet(context, wayIn))) {
-    const client = findTailscaleClient(settings);
-    if (!client) return skipped(noTailscaleNote);
-    protectSecret(client.clientSecret);
+    const saved = readTailscaleClient(settings);
+    if (saved.state === 'missing') return skipped(noTailscaleNote);
+    if (saved.state === 'unreadable') throw new StepFailure(unreadableClientProblem);
+    protectSecret(saved.client.clientSecret);
     log('Asking Tailscale for a key that works once');
     try {
-      authKey = await createAuthKey(client, { validMinutes: authKeyMinutes, signal });
+      const { FLEET_TAILSCALE_ADDRESS: address } = settings;
+      const tailscale = await connectToTailscale({ address, client: saved.client, signal });
+      authKey = await tailscale.createServerKey(authKeyMinutes);
     } catch (error) {
-      throw new StepFailure(`Fleet got no key for the machine from Tailscale. ${describeError(error)}`);
+      if (!(error instanceof TailscaleError)) throw error;
+      throw new StepFailure(`Fleet got no key for the machine. ${error.message}`);
     }
     protectSecret(authKey);
   }

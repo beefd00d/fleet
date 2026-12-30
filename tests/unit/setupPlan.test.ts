@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { machine, machineAddress } from '../../src/server/database/schema';
+import { machine } from '../../src/server/database/schema';
 import { readSetupPlan, type PlanSettings } from '../../src/server/jobs/setupPlan';
 import { parseWorkerSettings } from '../../src/server/settings';
 import { jobStepKeys } from '../../src/shared';
@@ -50,21 +50,11 @@ describe('readSetupPlan', () => {
     expect(readStep('firewall')?.effect).not.toContain('443');
   });
 
-  it('needs no Tailscale client for a machine that has joined already', () => {
-    expect(readStep('tailscale')?.skipped).toContain('not connected');
-    expect(readStep('verify_tailnet')?.skipped).toContain('not on the tailnet');
+  it('says where to enter the client of Tailscale, and uses the one of the installer', () => {
+    expect(readStep('tailscale')?.skipped).toContain('Settings > Integrations');
+    expect(readStep('verify_tailnet')?.skipped).toContain('Tailscale is not set up');
     expect(readStep('lockdown')?.skipped).toContain('the only way in');
-    database
-      .insert(machineAddress)
-      .values({
-        machineId,
-        address: '100.64.0.9',
-        family: 'ipv4',
-        scope: 'tailnet',
-        source: 'entered',
-        firstSeenAt: new Date(),
-      })
-      .run();
+    settings = { ...settings, FLEET_TAILSCALE_CLIENT_ID: 'client', FLEET_TAILSCALE_CLIENT_SECRET: 'secret' };
     expect(readStep('tailscale')?.skipped).toBeNull();
     expect(readStep('verify_tailnet')?.skipped).toBeNull();
     expect(readStep('lockdown')?.skipped).toBeNull();
