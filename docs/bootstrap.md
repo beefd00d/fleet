@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.24.0 |
+| Version | 0.27.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 06:07 CST |
+| Last modified | 2026-12-30 06:47 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -50,7 +50,8 @@ Settings that the installer, Fleet or more than one role use start with `fleet_`
 [`bootstrap/group_vars/all.yml`](../bootstrap/group_vars/all.yml), so a role can read them without `default()`.
 
 - **What belongs to one role stays in that role**, also when its name starts with `fleet_`: `fleet_tailscale_version` and
-  `fleet_tailscale_sign_in_minutes`, `fleet_docker_versions`, and `fleet_firewall_leave_undo_armed`, which only the lockdown role sets.
+  `fleet_tailscale_sign_in_minutes`, `fleet_docker_versions`, `fleet_firewall_leave_undo_armed`, which only the lockdown role sets,
+  `fleet_firewall_allows_worker_ssh`, which only `central.yml` sets, and `fleet_sshd_keeps_first_user`, which only Fleet sets.
 - **Settings for one machine** come from `/etc/fleet/bootstrap.yml` on the machine, or from inventory variables. They
   win over `group_vars/all.yml` and over a role's `defaults/`, but not over a role's `vars/`.
 - **In an inventory, set them on the host,** as `hosts.example.yml` does. In a group they lose to `group_vars/all.yml`
@@ -96,7 +97,7 @@ sshd listens on every address, IPv4 and IPv6, and **UFW alone decides who reache
 | Proof on the machine | `firewall/files/probe-ssh-locally <open or closed> <port>...`, called by `confirm-local.yml` and by lockdown's `apply.yml` | 22 and `fleet_ssh_port`. One call has one expectation for all its ports |
 | Is lockdown done already | `lockdown_is_done` in lockdown's `apply.yml` | `sshd -T` must show `fleet_ssh_port` and no other, and the server must start at boot, or with `fleet_sshd_mode: off` neither start nor run |
 | Rules of the owner that stop lockdown | `lockdown_foreign_ssh_rules` in `lockdown/vars/main.yml` | Any that lets the internet reach 22 or `fleet_ssh_port` |
-| Containers to other machines | First rule in `firewall/templates/docker-rules.j2` | Only 22 through `tailscale0` is blocked |
+| Containers to other machines | The chain `fleet-tailnet` in `firewall/templates/docker-rules.j2` | Only 22 through `tailscale0` is blocked, and not for the worker of Fleet on the central machine |
 | **The installer** | `fleet_ssh_port` and `fleet_ssh_ports` in `install.sh` | `fleet_ssh_port`. See "Another SSH port" |
 | `fleet-audit` | | Reports whatever ports it finds. It knows no expected ones |
 
@@ -490,6 +491,20 @@ In that local proof, "open" is tried 5 times, because a busy SSH server drops ne
 only: a refused connection usually has already passed the firewall. So an owner's rule `ufw reject 22/tcp` makes the proof
 fail, although it is safe. Use `ufw deny` instead.
 
+### The exception for Fleet's worker
+
+Containers cannot reach port 22 on the tailnet. On the central machine `fleet_firewall_allows_worker_ssh` puts one rule before
+that, for the bridge `br-fleet-worker` and IPv4 only. `docs/security.md` says what it opens.
+
+- **The name of the bridge is in two places:** `firewall_worker_bridge` in `roles/firewall/vars/main.yml` and
+  `roles/fleet_app/files/compose.yaml`. A test of `fleet_app` compares them.
+- `central.yml` sets it for the whole play, because `lockdown` applies the role `firewall` too, and would take the rule away.
+  `run.sh` therefore uses `central.yml` for a lockdown of the central machine.
+- **A central machine cannot be turned back.** `install.sh --machine-only` on it takes the rule away, until the next run
+  without that option.
+- **An update with the button does not change the firewall.** After one from a version without the exception, run `install.sh` again.
+  Until then only the login through Tailscale SSH fails, and Fleet says why.
+
 ### Called by the lockdown role
 
 Lockdown sets `fleet_locked_down: true` and `fleet_firewall_leave_undo_armed: true` when including
@@ -648,8 +663,8 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
 | `request` | `/host/request` | `version`, the only request that the machine accepts. Owned by user 1000 |
 | `status` | `/host/status`, read-only | `installed.json` and `update.json`, for the page |
 
-- Fleet listens on `127.0.0.1:8700` only, and its network `fleet-private` must never get another member. See
-  `docs/security.md` for why.
+- Fleet listens on `127.0.0.1:8700` only. Its networks `fleet-private` (`web`) and `fleet-worker` (`worker`) must never get
+  another member. See `docs/security.md` for why.
 - **Its DNS is `100.100.100.100` first, then the resolver that the machine uses itself** (`FLEET_MACHINE_RESOLVER` in
   `settings.env`). On a machine with `systemd-resolved`, Tailscale's resolver answers public names only when the tailnet has a
   global nameserver, and without one it says SERVFAIL. Without `systemd-resolved` it passes them on to the machine's old
@@ -951,7 +966,7 @@ The key of the run must be in `fleet_admin_ssh_keys` or `fleet_setup_ssh_keys`, 
 
 - **Port 22 and root with a key stay.** Nodes of a cluster log in to each other that way (`PVE::SSHInfo`). `/etc/ssh/sshd_config`
   and the files in `/etc/pve` are not changed. Fleet's settings are in `00-fleet-port.conf` and `00-fleet.conf` in `/etc/ssh/sshd_config.d/`.
-- **5822 is for Fleet,** which reaches no port 22 over the tailnet: see "The SSH ports". Until `proxmox_ssh` has run, it accepts
+- **5822 is for Fleet after the setup,** as on every machine. Until `proxmox_ssh` has run, it accepts
   whatever 22 accepts.
 - **No `Match LocalPort` in these files.** With one, a plain `sshd -T` fails, and `fleet-audit` and the roles use it.
 - `/root/.ssh/authorized_keys` is a link into `/etc/pve`. Ansible's module would put a file in its place, so lines are only added.

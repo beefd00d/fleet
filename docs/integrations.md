@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.14.0 |
+| Version | 0.17.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:31 CST |
+| Last modified | 2026-12-30 06:47 CST |
 
 | Service | Client |
 |---|---|
@@ -157,7 +157,33 @@ Tested: client 1.106.6 on Linux, API v2.
 | Is HTTPS enabled | `GET /tailnet/-/settings`, field `httpsEnabled`. On a machine: `CertDomains` in `tailscale status --json` |
 | Test of the client | The token, then a key with `ephemeral: true` and `expirySeconds: 1`, `DELETE /tailnet/-/keys/{id}`, and `GET /tailnet/-/devices` |
 
-**What a refusal looks like** (tested on 2026-12-30, recorded in `tests/recorded/tailscale.json`):
+### The rule for Tailscale SSH
+
+For a machine that joined by hand, Fleet logs in the first time through Tailscale SSH. The owner adds this to `ssh` in the policy
+file. Fleet never changes the policy, and shows the rule in Settings and after a refused login. The text is `tailscaleSshRule`
+in `src/shared/integrations.ts`:
+
+```json
+{
+  "action": "accept",
+  "src":    ["tag:fleet"],
+  "dst":    ["tag:server"],
+  "users":  ["root"],
+},
+```
+
+- The central machine needs `tag:fleet`. The new machine needs `tag:server`: the key in the command brings it, and the commands to
+  type ask for it with `--advertise-tags`, which works only for an owner of the tag in the policy.
+- The network rules of the policy (`grants` or `acls`) must also let `tag:fleet` reach `tag:server`.
+- **`accept`, not `check`.** With `check`, Tailscale waits until somebody approves the login in a browser.
+- The login uses the SSH method `none`, so plain `ssh` works, and `ssh-keyscan` reads the host key of the machine.
+- Traffic of a container is rewritten to the address of the central machine, so Tailscale sees that machine and its tag.
+- Without the rule: `tailscale: tailnet policy does not permit you to SSH to this node`, and ssh ends with 255.
+- When `tailscaled` starts again, the connection ends, but a command that runs on the machine goes on.
+
+### What a refusal of the API looks like
+
+Tested on 2026-12-30, recorded in `tests/recorded/tailscale.json`:
 
 | Wrong | Answer |
 |---|---|

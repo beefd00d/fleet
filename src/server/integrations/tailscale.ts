@@ -1,10 +1,8 @@
 import { z } from 'zod';
-import type { TailscaleClient } from '../../shared';
+import { serverTag, type TailscaleClient } from '../../shared';
 
 const answerMilliseconds = 30_000;
 const secondsPerMinute = 60;
-/** The tag of every server that Fleet sets up. The Tailscale policy decides by it who may reach the machine. */
-export const serverTag = 'tag:server';
 /** How the admin console calls what Fleet needs. In the API they are `auth_keys` and `devices:core:read`. */
 const keysScope = '"Auth Keys: Write"';
 const devicesScope = '"Devices, Core: Read"';

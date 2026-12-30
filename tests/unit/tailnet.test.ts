@@ -98,7 +98,10 @@ describe('finding a machine on the tailnet by its name', () => {
   });
 
   it('says so when there is none, when nobody answers, and when the name of the tailnet is not known', async () => {
-    expect(await find()).toMatchObject({ ok: false, problem: expect.stringContaining('yet') as string });
+    expect(await find()).toMatchObject({
+      ok: false,
+      problem: expect.stringContaining('sees no machine called') as string,
+    });
     const lookUp = () => Promise.reject(new Error('ETIMEOUT'));
     expect(await findOnTailnet(database, { machineId, actor, lookUp })).toMatchObject({ ok: false });
     database.update(machine).set({ tailnetName: 'harbor' }).where(eq(machine.id, centralId)).run();

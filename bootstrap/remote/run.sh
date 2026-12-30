@@ -61,7 +61,12 @@ case "$run" in
     echo "=== $(date -u +%FT%TZ) The machine has restarted"
     exit 0
     ;;
-  lockdown) playbook_arguments=(machine.yml --tags lockdown) ;;
+  lockdown)
+    # central.yml has settings of its own for the firewall, which lockdown applies too.
+    playbook=machine
+    if [ "$(cat "$PLAYBOOK_FILE" 2> /dev/null)" = central ]; then playbook=central; fi
+    playbook_arguments=("$playbook.yml" --tags lockdown)
+    ;;
   *) playbook_arguments=("$run.yml") ;;
 esac
 echo "=== $(date -u +%FT%TZ) Fleet machine setup: ${playbook_arguments[*]}"

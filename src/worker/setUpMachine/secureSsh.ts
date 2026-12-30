@@ -1,5 +1,6 @@
 import {
   findAccess,
+  isTailscaleSsh,
   isUsable,
   listAccess,
   readAccess,
@@ -7,7 +8,7 @@ import {
   saveAccess,
   setAccessStatus,
 } from '../../server/ssh/access';
-import { fleetSshPort } from '../../shared';
+import { fleetSshPort, type SshAccessStatus } from '../../shared';
 import { succeeded, type JobContext, type Step } from '../jobContext';
 import { saveFinding } from '../saveFinding';
 import { probePort, waitForPort } from '../ssh';
@@ -75,11 +76,17 @@ export const secureSsh: Step = async (context) => {
     throw error;
   }
   // Every way as root, because an earlier try can have ended before it could note this.
-  await saveFinding(context, (transaction) =>
-    listAccess(transaction, adminWay.machineId)
-      .filter(({ username }) => username === rootUser)
-      .forEach((access) => setAccessStatus(transaction, access.id, 'refused')),
-  );
+  const rootWays = listAccess(context.database, adminWay.machineId).filter(({ username }) => username === rootUser);
+  const setRootStatus = (isTailscale: boolean, status: SshAccessStatus) =>
+    saveFinding(context, (transaction) =>
+      rootWays
+        .filter((access) => isTailscaleSsh(transaction, access) === isTailscale)
+        .forEach((access) => setAccessStatus(transaction, access.id, status)),
+    );
+  await setRootStatus(false, 'refused');
   await proveAdminLogin(context, wayIn, adminWay);
+  // Tailscale SSH still lets root in. But from now on Fleet comes with its own key, and does not need the rule in the
+  // Tailscale policy.
+  await setRootStatus(true, 'untested');
   return succeeded;
 };

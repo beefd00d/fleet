@@ -9,7 +9,7 @@ import type { JobDefinition } from '../jobDefinitions';
 import { explainCutOffLockdown, lockDownNewMachine } from '../lockdown/closePublicSsh';
 import { checkMachine } from './checkMachine';
 import { detectMachine } from './detectMachine';
-import { logInFirst } from './login';
+import { keepHostKeys, logInFirst } from './login';
 import { runRoles } from './runRoles';
 import { secureSsh } from './secureSsh';
 import { joinTailnet, verifyTailnet } from './tailnet';
@@ -58,6 +58,7 @@ const work: Record<SetupStepKey, Step> = {
   preflight: async (context) => {
     const wayIn = await logInFirst(context);
     await checkMachine(context, wayIn);
+    await keepHostKeys(context, wayIn);
     // Already here, because the names in DNS need the public addresses.
     await detectMachine(context, wayIn);
     return succeeded;

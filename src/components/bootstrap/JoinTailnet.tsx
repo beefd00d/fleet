@@ -2,20 +2,19 @@ import { Alert, Button, Radio, Space } from 'antd';
 import { useState } from 'react';
 import { createJoinKey, findOnTailnet } from '../../functions/jobs';
 import type { AddressRow, MachinePage } from '../../server/machines/readMachine';
-import { defaultSshPort, fleetSshPort, type JoinKey } from '../../shared';
+import type { JoinKey } from '../../shared';
 import { Command } from '../common/Command';
 import { useChange } from '../common/useChange';
 import { useHeldPage } from '../connection/heldPage';
 import { AddressForm } from '../machines/AddressList';
-import type { PublicKeys } from './PublicKey';
-import { addKeyCommand, joinCommand, joinCommandsToType, openFleetPortCommand } from './setupCommands';
+import { joinCommand, joinCommandsToType } from './setupCommands';
 
 const minutesPerHour = 60;
 const validityText = (minutes: number) => (minutes === minutesPerHour ? 'an hour' : `${minutes} minutes`);
 
 interface JoinTailnetProps {
   machine: MachinePage;
-  publicKeys: PublicKeys;
+  canUseTailscale: boolean;
   /** The Tailscale addresses that Fleet knows. After a reinstall an old one can still be there. */
   addresses: AddressRow[];
   onDone: (addressId: string) => void;
@@ -23,8 +22,8 @@ interface JoinTailnetProps {
   onBack: (() => void) | null;
 }
 
-/** The way in without public SSH: the owner runs commands on the machine, and Fleet continues over Tailscale. */
-export function JoinTailnet({ machine, publicKeys, addresses, onDone, onBack }: JoinTailnetProps) {
+/** The way in without public SSH: the owner runs one command on the machine, and Fleet continues over Tailscale. */
+export function JoinTailnet({ machine, canUseTailscale, addresses, onDone, onBack }: JoinTailnetProps) {
   // Only here, so that it is gone when the owner leaves the page.
   const [joinKey, setJoinKey] = useState<JoinKey | null>(null);
   const [pickedId, setPickedId] = useState<string | null>(null);
@@ -34,7 +33,7 @@ export function JoinTailnet({ machine, publicKeys, addresses, onDone, onBack }: 
   useHeldPage(joinKey !== null);
   const picked = addresses.find(({ id }) => id === pickedId) ?? (addresses.length === 1 ? addresses[0] : undefined);
   const isHome = machine.hosting === 'home';
-  const name = machine.name ?? '';
+  const joining = { name: machine.name ?? '', hasTailscaleSsh: canUseTailscale };
   const where = isHome ? 'On the machine itself' : "In the provider's console";
   const consoleUrl = machine.details.consoleUrl;
   const data = { machineId: machine.id };
@@ -57,8 +56,8 @@ export function JoinTailnet({ machine, publicKeys, addresses, onDone, onBack }: 
     <>
       <p className="mb-4">
         {isHome
-          ? 'Fleet runs outside your home and cannot reach this machine by itself. Run these commands on it, and Fleet does the rest over Tailscale.'
-          : "Open the console of the provider, often called VNC, noVNC or KVM, and log in with the provider's user and password. Fleet then continues over Tailscale."}
+          ? 'Fleet runs outside your home and cannot reach this machine by itself. Run one command on it, and Fleet does the rest over Tailscale.'
+          : "Open the console of the provider, often called VNC, noVNC or KVM, and log in with the provider's user and password. Run one command there, and Fleet continues over Tailscale."}
       </p>
       {!isHome && consoleUrl && (
         <p className="mb-4">
@@ -71,7 +70,7 @@ export function JoinTailnet({ machine, publicKeys, addresses, onDone, onBack }: 
         <h3 className="mt-0 mb-2 text-base font-semibold">1. Join your tailnet</h3>
         {joinKey && (
           <>
-            <Command where={where} text={joinCommand(name, joinKey.authKey)} />
+            <Command where={where} text={joinCommand(joining, joinKey.authKey)} />
             <Alert
               className="mb-4"
               type="info"
@@ -93,7 +92,7 @@ export function JoinTailnet({ machine, publicKeys, addresses, onDone, onBack }: 
           <div className="pt-3">
             <p className="mb-2">Type these two instead, without sudo when you are root. The second one prints a link. Open it on your own
               computer. When curl is missing, install it first with apt-get install curl.</p>
-            {joinCommandsToType(name).map((text) => (
+            {joinCommandsToType(joining).map((text) => (
               <Command key={text} where={where} text={text} />
             ))}
             <p className="mb-2">
@@ -103,19 +102,8 @@ export function JoinTailnet({ machine, publicKeys, addresses, onDone, onBack }: 
           </div>
         </details>
       </section>
-      <section aria-label="Let Fleet log in" className="mb-6">
-        <h3 className="mt-0 mb-2 text-base font-semibold">2. Let Fleet log in</h3>
-        <p className="mb-2">
-          Fleet cannot use port {defaultSshPort} over Tailscale. The SSH server of the machine must listen on port{' '}
-          {fleetSshPort} too.
-          {!isHome && ' Without that, Fleet can log in only over the public address.'}
-        </p>
-        <Command where={where} text={openFleetPortCommand} />
-        <p className="mb-2">Unless SSH accepts a password there, add Fleet&apos;s key for the user that runs this:</p>
-        <Command where={where} text={addKeyCommand(publicKeys.ed25519)} />
-      </section>
       <section aria-label="Find the machine" className="mb-6">
-        <h3 className="mt-0 mb-2 text-base font-semibold">3. Find the machine</h3>
+        <h3 className="mt-0 mb-2 text-base font-semibold">2. Find the machine</h3>
         <Button type="primary" className="mb-4" loading={isLooking} onClick={() => void find()}>
           Find it on the tailnet
         </Button>

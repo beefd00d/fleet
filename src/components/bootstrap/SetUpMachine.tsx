@@ -58,9 +58,11 @@ export function SetUpMachine({ machine, access, plan }: SetUpMachineProps) {
   useHeldPage(progress.at !== 'connection');
   const startLogin = useLoginStart();
   const addresses = machine.addresses.filter(
-    ({ scope, status }) => status === 'active' && reachableScopes.includes(scope),
+    // A machine on the tailnet always has both, and Fleet's containers reach only the IPv4 one.
+    ({ scope, status, family }) =>
+      status === 'active' && reachableScopes.includes(scope) && (scope !== 'tailnet' || family === 'ipv4'),
   );
-  const tailnetAddresses = addresses.filter(({ scope, family }) => scope === 'tailnet' && family === 'ipv4');
+  const tailnetAddresses = addresses.filter(({ scope }) => scope === 'tailnet');
   const otherJob = jobs.find((job) => job.id !== ownJobId && isUnfinished(job));
 
   // The button that was pressed is gone, and a keyboard or a screen reader would start again at the top of the page.
@@ -125,6 +127,7 @@ export function SetUpMachine({ machine, access, plan }: SetUpMachineProps) {
             <ConnectionForm
               // The form reads where it starts only once.
               key={joined?.count}
+              canUseTailscale={access.canUseTailscaleSsh}
               addresses={addresses}
               chosenAddressId={joined?.addressId ?? null}
               ways={access.ways}
@@ -146,7 +149,7 @@ export function SetUpMachine({ machine, access, plan }: SetUpMachineProps) {
         {progress.at === 'connection' && isWithoutSsh && (
           <JoinTailnet
             machine={machine}
-            publicKeys={publicKeys}
+            canUseTailscale={access.canUseTailscaleSsh}
             addresses={tailnetAddresses}
             onDone={(addressId) => {
               // Counted, so that the form also starts again with an address that was chosen before.

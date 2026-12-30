@@ -5,12 +5,18 @@ import { useState } from 'react';
 import { rolesQuery } from '../../functions/catalog';
 import { startSetup } from '../../functions/jobs';
 import type { MachinePage } from '../../server/machines/readMachine';
-import type { SetupPlan } from '../../shared';
+import type { Login, SetupPlan } from '../../shared';
 import type { ConnectionAnswers } from './ConnectionForm';
 import { useLoginStart } from './useLoginStart';
 
 const serverWarning =
   'The setup changes the firewall, SSH, the packages and Docker, and restarts the machine. Whatever runs there now can stop working.';
+
+const loginTexts: Record<Login['method'], string> = {
+  password: 'with the password you entered',
+  fleet_key: "with Fleet's key",
+  tailscale_ssh: 'through Tailscale SSH',
+};
 
 interface ReviewStepProps {
   machine: MachinePage;
@@ -27,7 +33,6 @@ export function ReviewStep({ machine, plan, answers, fingerprint, onBack }: Revi
   const navigate = useNavigate();
   const startLogin = useLoginStart();
   const { connection, login, address } = answers;
-  const loginText = login.method === 'password' ? 'with the password you entered' : "with Fleet's key";
 
   const start = async () => {
     setIsStarting(true);
@@ -58,7 +63,7 @@ export function ReviewStep({ machine, plan, answers, fingerprint, onBack }: Revi
           { key: 'role', label: 'Role', children: roles.find(({ id }) => id === machine.primaryRoleId)?.name ?? '-' },
           { key: 'location', label: 'Location', children: machine.city ?? '-' },
           { key: 'address', label: 'Connects to', children: `${address.address}, port ${connection.port}` },
-          { key: 'login', label: 'Logs in as', children: `${connection.username}, ${loginText}` },
+          { key: 'login', label: 'Logs in as', children: `${connection.username}, ${loginTexts[login.method]}` },
           {
             key: 'fingerprint',
             label: 'Fingerprint',
