@@ -1,3 +1,7 @@
 ---
 # Set to true by the lockdown role only, which arms the undo before this role may turn the SSH server off.
 sshd_undo_is_armed: false
+
+# Fleet sets it for its first run over Tailscale SSH. That is not the SSH server that this role changes: it keeps letting
+# root in, and the Tailscale policy may allow nobody else. Fleet proves the login of the admin user afterwards.
+fleet_sshd_keeps_first_user: false # noqa: var-naming[no-role-prefix]

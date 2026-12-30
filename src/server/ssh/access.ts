@@ -1,6 +1,8 @@
 import { and, desc, eq, gt, ne, sql } from 'drizzle-orm';
 import {
+  defaultSshPort,
   fleetSshPort,
+  isProxmoxNode,
   isTrueNas,
   refusedLoginMinutes,
   type AddressFamily,
@@ -13,6 +15,7 @@ import { event, job, machine, machineAddress, role, sshAccess } from '../databas
 import { recordEvent } from '../events/events';
 import { jobParametersSchema } from '../jobs/jobParameters';
 import { describeAddress } from '../machines/addressScope';
+import { readMainRoleCode } from '../machines/mainRole';
 import type { SecretSettings } from '../secrets/queuedLogins';
 import { fingerprintOf } from './fingerprint';
 import { readFleetPublicKeys } from './fleetKeys';
@@ -98,8 +101,10 @@ export function readMachineAccess(
     refusedLogins: countRefusedLogins(database, machineId),
     publicKeys: readFleetPublicKeys(database),
     fleetAddresses: { ipv4: findFleetAddress(database, 'ipv4'), ipv6: findFleetAddress(database, 'ipv6') },
+    canUseTailscaleSsh: canUseTailscaleSsh(database, machineId),
     ways: listAccess(database, machineId).map((access) => {
-      const { host, port, username, method, hostKey, status } = access;
+      const { host, port, username, hostKey, status } = access;
+      const method = isTailscaleSsh(database, access) ? 'tailscale_ssh' : access.method;
       const shownKey = readShownHostKey(database, access);
       return {
         host,
@@ -169,6 +174,20 @@ export const findHostKey = (database: Reader, { machineId, host, port }: Way): s
   return (known.find((access) => access.host === host && access.port === port) ?? known[0])?.hostKey ?? null;
 };
 
+const canUseTailscaleSsh = (database: Reader, machineId: string) =>
+  !isProxmoxNode(readMainRoleCode(database, machineId));
+
+/**
+ * Whether Tailscale answers there and not the SSH server of the machine, as far as Fleet can know without asking: it
+ * takes port 22 of the tailnet address when it is on. Only IPv4, because the firewall of the central machine lets no more
+ * through. No other login is accepted there, so that this answer is the same for every job.
+ */
+export function isTailscaleSsh(database: Reader, { machineId, host, port, username }: Way): boolean {
+  const { scope, family } = describeAddress(host);
+  if (port !== defaultSshPort || username !== rootUser || scope !== 'tailnet' || family !== 'ipv4') return false;
+  return canUseTailscaleSsh(database, machineId);
+}
+
 export const readAccess = (database: Reader, accessId: string) =>
   database.select().from(sshAccess).where(eq(sshAccess.id, accessId)).get();
 
@@ -180,6 +199,7 @@ interface Way {
 }
 
 interface WayResult {
+  /** `fleet_key` also for Tailscale SSH: Fleet gets in without anything from the owner. See `isTailscaleSsh`. */
   method: SshMethod;
   status: SshAccessStatus;
   hostKey: string | null;
@@ -222,7 +242,7 @@ export const forgetOtherAccess = (database: Pick<Database, 'delete'>, { id, mach
 
 const usableStatuses: readonly SshAccessStatus[] = ['working', 'unreachable'];
 
-/** Whether Fleet's key has worked there, as far as is known. */
+/** Whether Fleet got in there by itself, as far as is known. */
 export const isUsable = ({ method, status }: Access) => method === 'fleet_key' && usableStatuses.includes(status);
 
 /** Whether the user can become root without a password: root, or the admin user on the port that only Fleet opens. */

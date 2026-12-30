@@ -5,8 +5,6 @@ name: fleet
 
 x-both: &both
   restart: unless-stopped
-  networks:
-    - private
   # Tailscale's resolver first, so that the names of other machines work inside the container. In many tailnets it answers
   # only those, and Docker then asks the next one. The resolver of the machine is unknown until the role has run again.
   dns:
@@ -51,6 +49,8 @@ services:
   web:
     <<: *both
     image: ${FLEET_WEB_IMAGE:?}
+    networks:
+      - private
     # Localhost only: Fleet trusts the identity headers that Tailscale Serve adds, so nothing may go around Serve.
     ports:
       - "127.0.0.1:8700:8080"
@@ -66,6 +66,8 @@ services:
   worker:
     <<: *both
     image: ${FLEET_WORKER_IMAGE:?}
+    networks:
+      - worker
     environment: *environment
     # ssh leaves processes behind that only a real init cleans up.
     init: true
@@ -75,3 +77,9 @@ networks:
   # No other container may join. Fleet refuses requests from inside, but nothing else needs to be there.
   private:
     name: fleet-private
+  # Whatever is on this network can become root on every server through Tailscale SSH: the firewall role lets this
+  # bridge through by its name. So the worker is alone here, without web.
+  worker:
+    name: fleet-worker
+    driver_opts:
+      com.docker.network.bridge.name: br-fleet-worker

@@ -13,6 +13,7 @@ import { GuideLink } from '../guides/GuideLink';
 import { guideLinks } from '../guides/guideLinks';
 import { IntegrationCard } from './IntegrationCard';
 import { describeStatus, fieldRule } from './savedKeys';
+import { TailscaleRule } from './TailscaleRule';
 
 const clientsPage = 'https://login.tailscale.com/admin/settings/oauth';
 
@@ -117,6 +118,7 @@ export function TailscaleForm() {
           )}
         </Space>
       </Form>
+      <TailscaleRule />
     </div>
   );
 }

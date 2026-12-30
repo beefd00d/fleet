@@ -25,7 +25,7 @@ import { PublicKey, type PublicKeys } from './PublicKey';
 import { copyKeyCommand } from './setupCommands';
 
 /** `copied_key` is Fleet's key too. Only the way in which it gets to the machine is another one. */
-type WayIn = 'password' | 'fleet_key' | 'copied_key';
+type WayIn = Login['method'] | 'copied_key';
 
 export interface ConnectionAnswers {
   connection: Connection;
@@ -42,9 +42,6 @@ interface FormValues extends Connection {
 }
 
 const rootUsername = 'root';
-/** Fleet reaches no port 22 over the tailnet. See "Jobs" in `docs/architecture.md`. */
-const usualPortOf = (address: AddressRow | undefined) =>
-  address?.scope === 'tailnet' ? fleetSshPort : defaultSshPort;
 const usualPorts: readonly unknown[] = [defaultSshPort, fleetSshPort];
 const [passwordLoginSchema] = loginSchema.options;
 const passwordRule = schemaRule(
@@ -52,7 +49,6 @@ const passwordRule = schemaRule(
   'Enter the password',
   'This is too long, or has more than one line',
 );
-// Before a login was tried, the saved method is not one that the owner chose.
 const triedStatuses: readonly MachineAccess['ways'][number]['status'][] = ['working', 'refused'];
 /** An empty field means that sudo asks for no other password. */
 const sudoPasswordRule = {
@@ -62,6 +58,8 @@ const sudoPasswordRule = {
 
 interface ConnectionFormProps {
   addresses: AddressRow[];
+  /** False for a kind of machine that must not have Tailscale SSH. */
+  canUseTailscale: boolean;
   /** Chosen on the screen before this one, for a machine that has just joined the tailnet. */
   chosenAddressId: string | null;
   ways: MachineAccess['ways'];
@@ -74,7 +72,7 @@ interface ConnectionFormProps {
 
 /** Asks how Fleet gets in the first time. Sends nothing by itself. */
 export function ConnectionForm(props: ConnectionFormProps) {
-  const { addresses, chosenAddressId, ways, publicKeys, isBusy, onDone, onNoSsh } = props;
+  const { addresses, canUseTailscale, chosenAddressId, ways, publicKeys, isBusy, onDone, onNoSsh } = props;
   const [form] = Form.useForm<FormValues>();
   const chosenWay = Form.useWatch('way', form);
   const findAddress = (addressId: string | undefined) => addresses.find(({ id }) => id === addressId);
@@ -85,22 +83,44 @@ export function ConnectionForm(props: ConnectionFormProps) {
     findAddress(chosenAddressId ?? undefined) ??
     addresses.find(({ address }) => address === known?.host) ??
     addresses[0];
-  const knownMethod = known && triedStatuses.includes(known.status) ? known.method : 'password';
+  const offersTailscale = (address: AddressRow | undefined) => canUseTailscale && address?.scope === 'tailnet';
+  /** Where Tailscale SSH takes port 22, the SSH server of a machine that Fleet set up has a port of its own. */
+  const usualPortOf = (address: AddressRow | undefined, way: WayIn) =>
+    offersTailscale(address) && way !== 'tailscale_ssh' ? fleetSshPort : defaultSshPort;
+  const usualWayOf = (address: AddressRow | undefined): WayIn => {
+    if (offersTailscale(address)) return 'tailscale_ssh';
+    return address?.scope === 'tailnet' ? 'fleet_key' : 'password';
+  };
+  // Before a login was tried, the saved way is not one that the owner chose. Only Tailscale SSH is known from its port.
+  const isChosen = known && (known.method === 'tailscale_ssh' || triedStatuses.includes(known.status));
+  const firstOtherWay = first?.scope === 'tailnet' ? 'fleet_key' : 'password';
+  const firstWay = isChosen ? known.method : known ? firstOtherWay : usualWayOf(first);
+  const chosenAddress = findAddress(Form.useWatch('addressId', form)) ?? first;
+  const isTailscale = (chosenWay ?? firstWay) === 'tailscale_ssh';
   return (
     <ProForm<FormValues>
       form={form}
       name="connection"
       initialValues={{
-        // The screen before this one has the command that adds the key.
-        way: chosenAddressId ? 'fleet_key' : knownMethod,
+        way: firstWay,
         keyType: 'ed25519',
         addressId: first?.id,
-        port: known?.port ?? usualPortOf(first),
+        port: known?.port ?? usualPortOf(first, firstWay),
         username: known?.username ?? rootUsername,
       }}
-      onValuesChange={({ addressId }: Partial<FormValues>) => {
-        if (addressId && usualPorts.includes(form.getFieldValue('port'))) {
-          form.setFieldValue('port', usualPortOf(findAddress(addressId)));
+      onValuesChange={({ addressId, way }: Partial<FormValues>, values: FormValues) => {
+        if (!addressId && !way) return;
+        const address = findAddress(values.addressId);
+        // Between two addresses of the same kind, what the owner chose stays.
+        const mustChangeWay =
+          addressId &&
+          address?.scope !== chosenAddress?.scope &&
+          (offersTailscale(address) || values.way === 'tailscale_ssh');
+        const nextWay = mustChangeWay ? usualWayOf(address) : values.way;
+        form.setFieldValue('way', nextWay);
+        if (nextWay === 'tailscale_ssh') form.setFieldValue('username', rootUsername);
+        if (nextWay === 'tailscale_ssh' || usualPorts.includes(values.port)) {
+          form.setFieldValue('port', usualPortOf(address, nextWay));
         }
       }}
       submitter={{
@@ -116,11 +136,12 @@ export function ConnectionForm(props: ConnectionFormProps) {
         if (!address) return;
         // Root needs no sudo. A password typed before the user was changed must not be sent.
         const neededSudoPassword = (connection.username !== rootUsername && sudoPassword) || null;
-        const login: Login =
-          way === 'password'
-            ? { method: 'password', password: password ?? '', sudoPassword: neededSudoPassword }
-            : { method: 'fleet_key', keyType, sudoPassword: neededSudoPassword };
-        await onDone({ connection, login, address });
+        const logins: Record<Login['method'], Login> = {
+          password: { method: 'password', password: password ?? '', sudoPassword: neededSudoPassword },
+          fleet_key: { method: 'fleet_key', keyType, sudoPassword: neededSudoPassword },
+          tailscale_ssh: { method: 'tailscale_ssh', sudoPassword: null },
+        };
+        await onDone({ connection, login: logins[way === 'copied_key' ? 'fleet_key' : way], address });
       }}
     >
       <ProFormSelect
@@ -136,14 +157,28 @@ export function ConnectionForm(props: ConnectionFormProps) {
       <ProFormDigit
         name="port"
         label="SSH port"
-        extra={`${defaultSshPort}, unless the provider says something else. Over Tailscale ${fleetSshPort}, because Fleet cannot use ${defaultSshPort} there.`}
+        extra={`${defaultSshPort}, unless the provider says something else.${canUseTailscale ? ` Over Tailscale ${fleetSshPort} for a normal login, because ${defaultSshPort} belongs to Tailscale SSH there.` : ''}`}
+        disabled={isTailscale}
         fieldProps={{ precision: 0, controls: false }}
-        rules={[schemaRule(connectionSchema.shape.port, 'Enter a port from 1 to 65535')]}
+        rules={[
+          schemaRule(connectionSchema.shape.port, 'Enter a port from 1 to 65535'),
+          ({ getFieldsValue }) => ({
+            validator: (_, port: unknown) => {
+              const { addressId, username, way } = getFieldsValue() as FormValues;
+              const isTaken =
+                offersTailscale(findAddress(addressId)) && username === rootUsername && way !== 'tailscale_ssh';
+              return isTaken && port === defaultSshPort
+                ? Promise.reject(new Error(`Port ${defaultSshPort} belongs to Tailscale SSH here. Choose that way to log in, or another port`))
+                : Promise.resolve();
+            },
+          }),
+        ]}
       />
       <ProFormText
         name="username"
         label="User"
         extra="Most providers use root. Some use ubuntu or debian."
+        disabled={isTailscale}
         fieldProps={{ autoComplete: 'off', autoCapitalize: 'none', spellCheck: false }}
         rules={[schemaRule(connectionSchema.shape.username, 'Enter the name of a Linux user')]}
       />
@@ -152,6 +187,9 @@ export function ConnectionForm(props: ConnectionFormProps) {
         label="How does this user log in?"
         fieldProps={{ name: 'way', className: 'flex flex-col gap-2' }}
         options={[
+          ...(offersTailscale(chosenAddress)
+            ? [{ value: 'tailscale_ssh', label: 'Through Tailscale SSH, without a password or a key' }]
+            : []),
           { value: 'password', label: 'With a password' },
           { value: 'fleet_key', label: "With Fleet's key, which the machine already has or I add at the provider" },
           { value: 'copied_key', label: 'With my own SSH key. I can log in from my computer' },
@@ -172,7 +210,7 @@ export function ConnectionForm(props: ConnectionFormProps) {
                   rules={[passwordRule]}
                 />
               )}
-              {way !== 'password' && (
+              {(way === 'fleet_key' || way === 'copied_key') && (
                 <Form.Item name="keyType" noStyle>
                   <PublicKey keys={publicKeys} />
                 </Form.Item>

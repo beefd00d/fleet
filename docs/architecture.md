@@ -283,11 +283,19 @@ Server functions for the pages, in `src/functions/jobs.ts`:
 - **The plan and the job skip the same steps:** both ask `findStepSkip` in `src/server/jobs/setupPlan.ts`. Its rules depend on
   settings and on what the owner entered, never on what the job finds out.
   Only what nobody knows before the first login is left to the job: a machine without a public address gets no names.
-- **Tailscale SSH is no way in for Fleet.** It answers on port 22 of the Tailscale address when it is on, and Fleet logs in
-  only with a password or its own key at a normal SSH server. A command that joins a machine by hand must not have `--ssh`.
-  The setup turns it on later, when Fleet uses port 5822.
-- **Over the tailnet, Fleet reaches no port 22.** The central machine blocks it for containers (`docs/security.md`), so
-  `startHostKeyReading` refuses it at once. A machine that joined by hand needs its SSH server on 5822 too before Fleet can go on.
+- **Tailscale SSH (`tailscale_ssh`) is only for the first login,** as root on port 22 of the tailnet address. Nothing is entered:
+  the Tailscale policy decides. The fingerprint is confirmed as for every other login.
+  - It is not in the database. `isTailscaleSsh` in `src/server/ssh/access.ts` knows it from address, port, user and kind of
+    machine, and its row has the method `fleet_key`, which means that Fleet gets in without the owner.
+  - The step `users` proves the login of the admin user on port 5822 and then puts the row on `untested`. Later jobs use the
+    key, and do not need the rule in the policy.
+  - Tailscale SSH stays on afterwards, for the owner.
+  - The rule in the policy names only root, so the role `sshd` does not switch to the admin user while it runs over Tailscale
+    SSH (`fleet_sshd_keeps_first_user`).
+  - No other login is accepted for root on that port, and tailnet IPv6 addresses are not offered: the worker reaches only IPv4.
+  - A Proxmox node never has it (`canUseTailscaleSsh`), because it takes port 22 of the tailnet address from the node.
+  - A machine without an SSH server has only the host keys that Tailscale made. `keepHostKeys` copies them to `/etc/ssh` after the system was checked, so
+    the SSH server that is installed later keeps the fingerprint.
 - A step ends as `succeeded`, as `skipped` with a note, or throws. Skipped never fails the job. After a failure the later
   steps stay `pending`, and running it again starts with the first step that has not succeeded. Skipped steps are tried
   again too.
@@ -323,7 +331,7 @@ copy in `/app/bootstrap`.
 
 | Step | Does |
 |---|---|
-| `preflight` | Waits up to 10 minutes for the port, logs in, adds Fleet's key when the login was a password or the RSA key, checks the system. Changes nothing else. Then detects the machine, because `dns` needs its public addresses |
+| `preflight` | Waits up to 10 minutes for the port (2 for Tailscale SSH), logs in, adds Fleet's key when the login was a password or the RSA key, checks the system. Changes nothing else, except the host keys of a machine without an SSH server. Then detects the machine, because `dns` needs its public addresses |
 | `dns` | `publishMachineNames`. Skipped without the keys of Porkbun, at home, and without a public address |
 | `base`, `firewall`, `docker` | The roles with these names |
 | `users` | `user` and `sshd`, then proves a login as the admin user on port 5822 |
@@ -395,8 +403,8 @@ up, and always for a draft or a failed setup: the screens then say what is missi
 
 | Step | Component in `src/components/bootstrap/` | What happens |
 |---|---|---|
-| Connection | `ConnectionForm` | Address, port, user, and a password or Fleet's key. Checked with the schemas of the contract |
-| Connection, without SSH | `JoinTailnet` | Commands for the provider's console, or for a machine at home. It starts here when `hosting` is `home` |
+| Connection | `ConnectionForm` | Address, port, user, and a password, Fleet's key or Tailscale SSH. Checked with the schemas of the contract |
+| Connection, without SSH | `JoinTailnet` | The command for the provider's console, or for a machine at home. It starts here when `hosting` is `home` |
 | Fingerprint | `FingerprintStep` | Follows the job `read_host_key` and shows the result |
 | Login | `JobWait`, `JobFailure` | Follows the job `test_login`. A success opens the review by itself |
 | Review | `ReviewStep` | Every step, what is skipped and why, and what cannot be undone. Its button calls `startSetup` |
@@ -412,12 +420,11 @@ up, and always for a draft or a failed setup: the screens then say what is missi
 - **What to do after a failure** is in `JobProgress.tsx`, by `failureReason`. No answer or a refused connection after refused logins
   can be a ban, and the commands that end it have the address in `fleetAddresses`. Over the tailnet the owner fills it in,
   because Fleet comes from another address there.
-- **A machine that joins by hand** needs three things: Tailscale without `--ssh`, its SSH server on 5822 too, and
-  a login that works there. `JoinTailnet` has a command for each. The one for the port writes `00-fleet.conf`, the file that the
-  role `sshd` replaces later. A second file with a `Port` line would add a port to the ones of Fleet. It leaves a file that is
-  there alone, because that one also refuses root and passwords.
-- `findOnTailnet` then finds the machine, and the form opens with its address and port 5822. When it cannot, the owner enters the
-  address. One from before a reinstall may still be on the list.
+- **A machine that joins by hand** needs one command, which turns on Tailscale SSH. For a Proxmox node the command leaves it off.
+- `findOnTailnet` then finds the machine, and the form opens with its address and "Through Tailscale SSH", which fixes port 22 and
+  root. When it cannot, the owner enters the address. One from before a reinstall may still be on the list.
+- **Why Tailscale SSH fails** is in `src/worker/ssh.ts`: `tailscale_ssh_refused` (the page shows the rule for the policy),
+  `tailscale_ssh_off`, `tailscale_ssh_blocked` (an install from before the exception in the firewall) and `not_on_tailnet`.
 - Private addresses are not offered, because Fleet is outside those networks.
 - A machine at home cannot be added in Fleet yet: no screen sets `hosting`.
 
