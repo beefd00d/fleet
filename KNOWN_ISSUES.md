@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.19.0 |
+| Version | 0.20.0 |
 | Created | 2026-12-29 05:55 CST |
 | Last modified | 2026-12-30 05:04 CST |
 
@@ -92,5 +92,5 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 93 | Browser tests are unstable under load: "stays usable with 50 machines" goes over its 5 s limit in about 1 of 8 runs, and "edits a choice, a switch and lists" failed 1 time in 20 at a load of 36 | Run again, or with `--workers=5` |
 | 94 | Release 0.1.0: on a tailnet without a global nameserver, a new central machine with systemd-resolved fails to install at "Check that names resolve inside the container", unless its provider is one that Tailscale knows (DigitalOcean, Hetzner, AWS, Google Cloud, Azure). Fixed after 0.1.0. A machine updated with the button gets the second resolver only when `install.sh` runs again | Set a global nameserver in Tailscale's DNS settings, or use the next release |
 | 95 | The workflow run on `master` failed once because the runner's ShellCheck was older than the one used locally. ShellCheck is pinned now. `gh run watch --exit-status` reported success for that failed run, so the conclusion must be read with `gh run view` | Read the conclusion, not the exit code |
-| 96 | Security, also in release 0.1.0: after `tailscaled` restarts (also by an upgrade of its package), Tailscale's chain is above `DOCKER-USER`, and every container on the central machine reaches port 22 of machines on the tailnet again. Seen on a test machine; not yet checked after a restart of the machine. A fix that does not depend on the order of the chains is being built | Run `install.sh --tags firewall` after Tailscale was restarted or upgraded |
+| 96 | Security, also in release 0.1.0: after `tailscaled` restarts (also by an upgrade of its package), Tailscale's chain is above `DOCKER-USER`, and every container on the central machine reaches port 22 of machines on the tailnet again. Seen on a test machine; not yet checked after a restart of the machine. A fix that does not depend on the order of the chains is being built | None proven yet. Until the fix, treat every container on the central machine as able to reach SSH on the tailnet |
 | 97 | `fleet install <older version>` without `--allow-downgrade` exits 0 with "Fleet runs already. Nothing changed" instead of saying that it refused the older version | None needed: nothing is changed |
