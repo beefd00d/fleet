@@ -1,6 +1,14 @@
 import type { Locator } from '@playwright/test';
 import { sampleRoles } from '../../scripts/sampleCatalog';
-import { expect, expectNoSidewaysScrolling, openPage, isPhone, takeScreenshot, test } from './helpers';
+import {
+  expect,
+  expectCardsToHoldTheirContent,
+  expectNoSidewaysScrolling,
+  openPage,
+  isPhone,
+  takeScreenshot,
+  test,
+} from './helpers';
 
 const rolesToChoose = sampleRoles.filter(({ code }) => code !== 'mgt');
 
@@ -28,6 +36,7 @@ test('every role shows its hints where it is chosen', async ({ page }, { project
     const popover = page.getByRole('tooltip').filter({ hasText: role.hintStartingPoint });
     await expectHints(popover, role);
     await expectNoSidewaysScrolling(page);
+    await expectCardsToHoldTheirContent(page);
     if (role.code === 'app') await takeScreenshot(page, 'role-hints');
     // Away from it, so that the next one is alone.
     if (isPhone(project.name)) {
@@ -49,6 +58,7 @@ test('the buying guide opens over the page', async ({ page }, { project }) => {
   await expect(guide.getByRole('table')).toBeVisible();
   await expect(guide.getByText('Full virtualization (KVM).')).toBeVisible();
   await expectNoSidewaysScrolling(page);
+  await expectCardsToHoldTheirContent(page);
   await takeScreenshot(page, 'buying-guide');
 });
 
@@ -74,6 +84,7 @@ test('every role shows its hints on the order card', async ({ page, startOwnFlee
     // The identifier can change, so it must not end up as a hostname.
     await expect(card.getByText(`${role.code}01.lon`)).toHaveCount(0);
     await expectNoSidewaysScrolling(page);
+    await expectCardsToHoldTheirContent(page);
     if (role.code === 'app') await takeScreenshot(page, 'order-card');
   }
 });

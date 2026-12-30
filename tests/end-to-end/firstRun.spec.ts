@@ -1,4 +1,11 @@
-import { expect, expectNoSidewaysScrolling, openPage, takeScreenshot, test } from './helpers';
+import {
+  expect,
+  expectCardsToHoldTheirContent,
+  expectNoSidewaysScrolling,
+  openPage,
+  takeScreenshot,
+  test,
+} from './helpers';
 
 test('from an empty database to the first new machine', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({ installer: true });
@@ -13,6 +20,7 @@ test('from an empty database to the first new machine', async ({ page, startOwnF
   await expect(central.getByText('192.0.2.10')).toBeVisible();
   await expect(central.getByTestId('identifier')).toHaveText('mgt01.nyc');
   await expectNoSidewaysScrolling(page);
+  await expectCardsToHoldTheirContent(page);
   await takeScreenshot(page, 'setup-open');
   await central.getByRole('button', { name: 'Register' }).click();
   await expect(central.getByText('Registered as atlas (mgt01.nyc)')).toBeVisible();
@@ -35,12 +43,14 @@ test('from an empty database to the first new machine', async ({ page, startOwnF
   await expect(page.getByText('10.0.0.5 is a private address')).toBeVisible();
   await page.getByLabel('IP address', { exact: true }).fill('198.51.100.20');
   await expectNoSidewaysScrolling(page);
+  await expectCardsToHoldTheirContent(page);
   await takeScreenshot(page, 'add-machine-1-machine');
   await page.getByRole('button', { name: 'Continue' }).click();
 
   // The suggestion is there, and nothing goes on until the owner confirms it.
   await expect(page.getByText('Detected from IP: Frankfurt am Main, Hesse, DE')).toBeVisible();
   await expectNoSidewaysScrolling(page);
+  await expectCardsToHoldTheirContent(page);
   await takeScreenshot(page, 'add-machine-2-location');
   await page.getByRole('combobox', { name: 'Where is it?' }).fill('New Y');
   await page.getByTitle('New York, NY, US (nyc)').last().click();
@@ -60,6 +70,7 @@ test('from an empty database to the first new machine', async ({ page, startOwnF
   // The first number is on the list of reserved names.
   await expect(page.getByTestId('identifier')).toHaveText('app02.nyc');
   await expectNoSidewaysScrolling(page);
+  await expectCardsToHoldTheirContent(page);
   await takeScreenshot(page, 'add-machine-3-name');
   await page.getByRole('button', { name: 'Add this machine' }).click();
 

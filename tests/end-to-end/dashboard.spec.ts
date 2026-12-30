@@ -113,6 +113,12 @@ test('keeps the choice of columns and the density', async ({ page }, { project }
   await expect(page.getByRole('columnheader', { name: 'Identifier' })).toBeVisible();
 });
 
+test('has no table settings above the cards of a phone', async ({ page }, { project }) => {
+  await openPage(page, '/');
+  const settings = page.locator('.ant-pro-table-list-toolbar-setting-items');
+  await expect(settings).toBeVisible({ visible: !isPhone(project.name) });
+});
+
 test('gives Tailwind the last word over Ant Design', async ({ page }) => {
   await openPage(page, '/');
   const layers = await page.evaluate(() => {
@@ -122,9 +128,11 @@ test('gives Tailwind the last word over Ant Design', async ({ page }) => {
         return rule instanceof CSSLayerBlockRule ? [rule.name] : [];
       }),
     );
-    return [...new Set(names)].filter((name) => ['theme', 'base', 'antd', 'components', 'utilities'].includes(name));
+    return [...new Set(names)].filter((name) =>
+      ['theme', 'base', 'antd', 'antd-pro', 'components', 'utilities'].includes(name),
+    );
   });
-  expect(layers).toEqual(['theme', 'base', 'antd', 'components', 'utilities']);
+  expect(layers).toEqual(['theme', 'base', 'antd', 'antd-pro', 'components', 'utilities']);
 });
 
 test.describe('without scripts', () => {

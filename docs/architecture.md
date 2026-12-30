@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.3.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:42 CST |
+| Last modified | 2026-12-29 19:45 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -111,7 +111,8 @@ for in the browser files.
 - **Tailwind and Ant Design share one set of colors.** `src/theme/theme.ts` sets the tokens, Ant Design turns them into
   CSS variables, and `styles.css` hands those to Tailwind. Set a color in one place only: the theme.
 - **Styles are in layers**, and Tailwind's utilities come last, so `className` wins over Ant Design without `!important`.
-  The order is in the first line of `styles.css`.
+  The order is in the first line of `styles.css`. Pro Components have a layer of their own, `antd-pro`. A layer that is
+  missing there comes last and wins over everything.
 - **The server cannot know the width of the screen.** A list that is a table on a computer and cards on a phone renders
   both, and CSS hides one. ProLayout decides in the browser instead, so `styles.css` hides its menu on phones until then.
 - **The server waits for the whole page** (`src/server/renderPage.tsx`). Fields of Pro Components load their code on first

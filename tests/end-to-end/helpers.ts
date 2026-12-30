@@ -32,6 +32,16 @@ export async function expectNoSidewaysScrolling(page: Page) {
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
+/** Nothing sticks out of the cards, which the page itself does not notice. */
+export async function expectCardsToHoldTheirContent(page: Page) {
+  const tooWide = await page
+    .locator('.ant-card-body')
+    .evaluateAll((bodies) =>
+      bodies.filter((body) => body.scrollWidth > body.clientWidth).map((body) => body.textContent.slice(0, 80)),
+    );
+  expect(tooWide).toEqual([]);
+}
+
 interface Fixtures {
   /** Fails the test when the browser complains, such as about a page that differs from what the server sent. */
   noProblems: undefined;

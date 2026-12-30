@@ -1,4 +1,4 @@
-@layer theme, base, antd, components, utilities;
+@layer theme, base, antd, antd-pro, components, utilities;
 
 @import 'tailwindcss';
 
@@ -86,6 +86,11 @@
     }
     .ant-pro-layout .ant-pro-layout-content {
       padding: 16px;
+    }
+    /* A page with a title has a margin of its own, which a phone has no room for. */
+    .ant-pro-page-container .ant-pro-page-container-warp-page-header,
+    .ant-pro-page-container .ant-pro-page-container-children-container {
+      padding-inline: 0;
     }
   }
 }

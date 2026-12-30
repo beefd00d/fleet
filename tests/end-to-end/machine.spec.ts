@@ -1,5 +1,12 @@
 import type { Page } from '@playwright/test';
-import { expect, expectNoSidewaysScrolling, openPage, takeScreenshot, test } from './helpers';
+import {
+  expect,
+  expectCardsToHoldTheirContent,
+  expectNoSidewaysScrolling,
+  openPage,
+  takeScreenshot,
+  test,
+} from './helpers';
 import { addManyMachines } from './manyMachines';
 
 async function openMachine(page: Page, name: string) {
@@ -14,6 +21,7 @@ test('shows a machine and saves only what the owner confirmed', async ({ page, s
   await expect(page.getByText('No monitoring is connected yet')).toBeVisible();
   await expect(page.getByText('ssh alex@machine-01')).toBeVisible();
   await expectNoSidewaysScrolling(page);
+  await expectCardsToHoldTheirContent(page);
   await takeScreenshot(page, 'machine-overview');
 
   await page.getByRole('button', { name: 'Edit details' }).click();
@@ -122,6 +130,7 @@ test('keeps the addresses in order', async ({ page, startOwnFleet }) => {
   await expect(await add('203.0.113.200')).toBeHidden();
   await expect(item('203.0.113.200').getByText('Primary', { exact: true })).toHaveCount(0);
   await expectNoSidewaysScrolling(page);
+  await expectCardsToHoldTheirContent(page);
   await takeScreenshot(page, 'machine-addresses');
 
   await item('203.0.113.200').getByRole('button', { name: 'Make primary' }).click();
