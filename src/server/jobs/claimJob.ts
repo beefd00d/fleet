@@ -1,9 +1,13 @@
 import { and, asc, eq, inArray, isNotNull, isNull, not, notInArray, or, sql } from 'drizzle-orm';
-import type { Database } from '../database/connection';
+import type { Database, Reader, Transaction } from '../database/connection';
 import { job, jobStep } from '../database/schema';
 import { isUpdateRunning } from '../updates/updates';
+import { isHeldByWorker } from './runningJobs';
 
 export type Job = typeof job.$inferSelect;
+
+/** The note of a step that ended because the worker did. A page shows such a step and its job as interrupted. */
+export const interruptedNote = "Fleet's worker stopped before this step had finished. Run it again to continue";
 
 /**
  * Takes the oldest queued job of a type the worker knows, or returns undefined. Never two jobs on one machine at once,
@@ -11,7 +15,10 @@ export type Job = typeof job.$inferSelect;
  * The choice and the change are one statement, so that two workers cannot take the same job.
  */
 export function claimJob(database: Database, knownTypes: readonly string[]): Job | undefined {
-  const busyMachines = database.select({ machineId: job.machineId }).from(job).where(isRunningOnMachine());
+  const busyMachines = database
+    .select({ machineId: job.machineId })
+    .from(job)
+    .where(and(isHeldByWorker(database), isNotNull(job.machineId)));
   const next = database
     .select({ id: job.id })
     .from(job)
@@ -34,26 +41,48 @@ export function claimJob(database: Database, knownTypes: readonly string[]): Job
 }
 
 /**
- * Marks jobs that were running when the last worker stopped. Only for the start of the worker: there is one worker,
- * so nothing can be running yet. Without this, such a job would block its machine for ever.
+ * Ends what was running when the last worker stopped, and calls `onEnd` for each job. Only for the start of the
+ * worker: there is one worker, so nothing can be running yet. Without this, such a job would block its machine for ever.
  */
-export function failInterruptedJobs(database: Database): number {
-  const finishedAt = new Date();
-  return database.transaction((transaction) => {
-    const interrupted = transaction
-      .update(job)
-      .set({ status: 'failed', finishedAt })
-      .where(eq(job.status, 'running'))
-      .returning({ id: job.id })
-      .all()
-      .map(({ id }) => id);
-    transaction
-      .update(jobStep)
-      .set({ status: 'failed', finishedAt, error: 'The worker stopped while this step was running' })
-      .where(and(eq(jobStep.status, 'running'), inArray(jobStep.jobId, interrupted)))
-      .run();
-    return interrupted.length;
-  });
+export function endInterruptedJobs(database: Database, onEnd: (transaction: Transaction, ended: Job) => void): number {
+  return database.transaction(
+    (transaction) => {
+      const interrupted = transaction.select().from(job).where(isHeldByWorker(transaction)).all();
+      transaction
+        .update(jobStep)
+        .set({ status: 'failed', finishedAt: new Date(), error: interruptedNote })
+        .where(eq(jobStep.status, 'running'))
+        .run();
+      for (const row of interrupted) {
+        // A job that was cancelled stays cancelled.
+        onEnd(transaction, row.status === 'running' ? endInterruptedJob(transaction, row.id) : row);
+      }
+      return interrupted.length;
+    },
+    { behavior: 'immediate' },
+  );
 }
 
-const isRunningOnMachine = () => and(eq(job.status, 'running'), isNotNull(job.machineId));
+/** Also marks the next step when the worker stopped between two steps, so that the page can say why the job ended. */
+export function endInterruptedJob(database: Transaction, jobId: string): Job {
+  const steps = database.select().from(jobStep).where(eq(jobStep.jobId, jobId)).orderBy(asc(jobStep.order)).all();
+  const next = steps.find(({ status }) => status === 'pending');
+  if (next && !steps.some(({ status }) => status === 'failed')) {
+    database.update(jobStep).set({ status: 'failed', error: interruptedNote }).where(eq(jobStep.id, next.id)).run();
+  }
+  const isFinished = steps.length > 0 && steps.every(({ status }) => status === 'succeeded' || status === 'skipped');
+  return database
+    .update(job)
+    .set({ status: isFinished ? 'succeeded' : 'failed', finishedAt: new Date() })
+    .where(eq(job.id, jobId))
+    .returning()
+    .get();
+}
+
+export const listQueuedJobs = (database: Reader): string[] =>
+  database
+    .select({ id: job.id })
+    .from(job)
+    .where(eq(job.status, 'queued'))
+    .all()
+    .map(({ id }) => id);

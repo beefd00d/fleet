@@ -1,0 +1,150 @@
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import {
+  jobStepTitles,
+  jobTitles,
+  jobTypes,
+  type JobLog,
+  type JobPage,
+  type JobStepKey,
+  type JobStepState,
+  type JobSummary,
+  type JobType,
+} from '../../shared';
+import type { Database, Reader } from '../database/connection';
+import { job, jobStep, machine } from '../database/schema';
+import { formatMoment } from '../formatMoment';
+import { countRefusedLogins } from '../ssh/access';
+import { needsLogin } from './changeJobs';
+import { interruptedNote, type Job } from './claimJob';
+import { jobParametersSchema } from './jobParameters';
+
+const jobsShown = 50;
+
+type Step = Pick<typeof jobStep.$inferSelect, 'key' | 'status' | 'error' | 'startedAt' | 'finishedAt'>;
+
+const stateOfStep = ({ status, error }: Step): JobStepState =>
+  status === 'failed' && error === interruptedNote ? 'interrupted' : status;
+
+function summarize({ id, type, status, createdAt, finishedAt }: Job, isInterrupted: boolean): JobSummary {
+  return {
+    id,
+    type: type as JobType,
+    title: jobTitles[type as JobType],
+    state: status === 'failed' && isInterrupted ? 'interrupted' : status,
+    createdAt: formatMoment(createdAt),
+    finishedAt: finishedAt && formatMoment(finishedAt),
+  };
+}
+
+const isKnownType = ({ type }: Job) => (jobTypes as readonly string[]).includes(type);
+
+export function listMachineJobs(database: Database, machineId: string): JobSummary[] {
+  const jobs = database
+    .select()
+    .from(job)
+    .where(eq(job.machineId, machineId))
+    .orderBy(desc(job.createdAt))
+    .limit(jobsShown)
+    .all()
+    .filter(isKnownType);
+  const interrupted = database
+    .select({ jobId: jobStep.jobId })
+    .from(jobStep)
+    .where(
+      and(
+        eq(jobStep.error, interruptedNote),
+        inArray(
+          jobStep.jobId,
+          jobs.map(({ id }) => id),
+        ),
+      ),
+    )
+    .all()
+    .map(({ jobId }) => jobId);
+  return jobs.map((row) => summarize(row, interrupted.includes(row.id)));
+}
+
+const readSteps = (database: Reader, jobId: string) =>
+  database
+    .select({
+      key: jobStep.key,
+      status: jobStep.status,
+      error: jobStep.error,
+      startedAt: jobStep.startedAt,
+      finishedAt: jobStep.finishedAt,
+    })
+    .from(jobStep)
+    .where(eq(jobStep.jobId, jobId))
+    .orderBy(asc(jobStep.order))
+    .all();
+
+export function readJob(database: Database, jobId: string, adminUser: string | undefined): JobPage | null {
+  // One moment for all of it, so that the page never sees a job that ended with a step that still runs.
+  return database.transaction((transaction) => {
+    const row = transaction
+      .select({ job, machineName: machine.name })
+      .from(job)
+      .leftJoin(machine, eq(job.machineId, machine.id))
+      .where(eq(job.id, jobId))
+      .get();
+    if (!row || !isKnownType(row.job)) return null;
+    const { status, machineId, parameters } = row.job;
+    const steps = readSteps(transaction, jobId);
+    const isWaitingOrRunning = status === 'queued' || status === 'running';
+    const isActive = isWaitingOrRunning || steps.some((step) => step.status === 'running');
+    return {
+      ...summarize(
+        row.job,
+        steps.some((step) => stateOfStep(step) === 'interrupted'),
+      ),
+      machineId,
+      machineName: row.machineName,
+      steps: steps.map((step) => ({
+        key: step.key,
+        title: step.key in jobStepTitles ? jobStepTitles[step.key as JobStepKey] : step.key,
+        state: stateOfStep(step),
+        note: step.error,
+        startedAt: step.startedAt && formatMoment(step.startedAt),
+        finishedAt: step.finishedAt && formatMoment(step.finishedAt),
+      })),
+      isActive,
+      canCancel: isWaitingOrRunning,
+      canRunAgain: !isActive,
+      failureReason:
+        status === 'failed' ? (jobParametersSchema.safeParse(parameters).data?.failureReason ?? null) : null,
+      needsLogin: needsLogin(transaction, row.job, adminUser),
+      refusedLogins: machineId ? countRefusedLogins(transaction, machineId) : 0,
+    };
+  });
+}
+
+const cursorSeparator = '.';
+
+/**
+ * The lines after a cursor, which holds how much of each step was read. The steps are counted one by one, because a
+ * job that runs again adds to a step that was read already.
+ */
+export function readJobLog(database: Database, jobId: string, after: string | null): JobLog {
+  const alreadyRead = (after ?? '').split(cursorSeparator).map(Number);
+  // SQLite counts characters in another way than JavaScript, so only SQLite counts and cuts.
+  const offset = sql<number>`(select value from json_each(${JSON.stringify(alreadyRead)}) where key = ${jobStep.order})`;
+  const steps = database
+    .select({
+      key: jobStep.key,
+      length: sql<number>`length(${jobStep.output})`,
+      text: sql<string>`substr(${jobStep.output}, coalesce(${offset}, 0) + 1)`,
+    })
+    .from(jobStep)
+    .where(eq(jobStep.jobId, jobId))
+    .orderBy(asc(jobStep.order))
+    .all();
+  return {
+    lines: steps.flatMap(({ key, text }) =>
+      text
+        .split('\n')
+        .slice(0, -1)
+        .map((line) => ({ stepKey: key, text: line })),
+    ),
+    cursor: steps.map(({ length }) => length).join(cursorSeparator) || '0',
+  };
+}

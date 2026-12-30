@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as HealthzRouteImport } from './routes/healthz'
 import { Route as UpdateProgressRouteImport } from './routes/update-progress'
+import { Route as JobsJobIdRouteImport } from './routes/jobs.$jobId'
 import { Route as MachinesMachineIdRouteImport } from './routes/machines.$machineId'
 import { Route as MachinesNewRouteImport } from './routes/machines.new'
 import { Route as SettingsBackupsRouteImport } from './routes/settings/backups'
@@ -32,6 +33,11 @@ const HealthzRoute = HealthzRouteImport.update({
 const UpdateProgressRoute = UpdateProgressRouteImport.update({
   id: '/update-progress',
   path: '/update-progress',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const JobsJobIdRoute = JobsJobIdRouteImport.update({
+  id: '/jobs/$jobId',
+  path: '/jobs/$jobId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MachinesMachineIdRoute = MachinesMachineIdRouteImport.update({
@@ -69,6 +75,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/healthz': typeof HealthzRoute
   '/update-progress': typeof UpdateProgressRoute
+  '/jobs/$jobId': typeof JobsJobIdRoute
   '/machines/$machineId': typeof MachinesMachineIdRoute
   '/machines/new': typeof MachinesNewRoute
   '/settings/backups': typeof SettingsBackupsRoute
@@ -80,6 +87,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/healthz': typeof HealthzRoute
   '/update-progress': typeof UpdateProgressRoute
+  '/jobs/$jobId': typeof JobsJobIdRoute
   '/machines/$machineId': typeof MachinesMachineIdRoute
   '/machines/new': typeof MachinesNewRoute
   '/settings/backups': typeof SettingsBackupsRoute
@@ -92,6 +100,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/healthz': typeof HealthzRoute
   '/update-progress': typeof UpdateProgressRoute
+  '/jobs/$jobId': typeof JobsJobIdRoute
   '/machines/$machineId': typeof MachinesMachineIdRoute
   '/machines/new': typeof MachinesNewRoute
   '/settings/backups': typeof SettingsBackupsRoute
@@ -105,6 +114,7 @@ export interface FileRouteTypes {
     | '/'
     | '/healthz'
     | '/update-progress'
+    | '/jobs/$jobId'
     | '/machines/$machineId'
     | '/machines/new'
     | '/settings/backups'
@@ -116,6 +126,7 @@ export interface FileRouteTypes {
     | '/'
     | '/healthz'
     | '/update-progress'
+    | '/jobs/$jobId'
     | '/machines/$machineId'
     | '/machines/new'
     | '/settings/backups'
@@ -127,6 +138,7 @@ export interface FileRouteTypes {
     | '/'
     | '/healthz'
     | '/update-progress'
+    | '/jobs/$jobId'
     | '/machines/$machineId'
     | '/machines/new'
     | '/settings/backups'
@@ -139,6 +151,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   HealthzRoute: typeof HealthzRoute
   UpdateProgressRoute: typeof UpdateProgressRoute
+  JobsJobIdRoute: typeof JobsJobIdRoute
   MachinesMachineIdRoute: typeof MachinesMachineIdRoute
   MachinesNewRoute: typeof MachinesNewRoute
   SettingsBackupsRoute: typeof SettingsBackupsRoute
@@ -168,6 +181,13 @@ declare module '@tanstack/react-router' {
       path: '/update-progress'
       fullPath: '/update-progress'
       preLoaderRoute: typeof UpdateProgressRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/jobs/$jobId': {
+      id: '/jobs/$jobId'
+      path: '/jobs/$jobId'
+      fullPath: '/jobs/$jobId'
+      preLoaderRoute: typeof JobsJobIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/machines/$machineId': {
@@ -219,6 +239,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   HealthzRoute: HealthzRoute,
   UpdateProgressRoute: UpdateProgressRoute,
+  JobsJobIdRoute: JobsJobIdRoute,
   MachinesMachineIdRoute: MachinesMachineIdRoute,
   MachinesNewRoute: MachinesNewRoute,
   SettingsBackupsRoute: SettingsBackupsRoute,

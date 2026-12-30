@@ -1,0 +1,24 @@
+import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { failureReasonSchema, fingerprintSchema, idSchema } from '../../shared';
+import type { Transaction } from '../database/connection';
+import { job } from '../database/schema';
+
+/** What `job.parameters` holds for every type. The host, port and user are in the row of `ssh_access`. Never a secret. */
+export const jobParametersSchema = z.object({
+  accessId: idSchema,
+  /** The one that the owner confirmed for this job. Reading a fingerprint has none. */
+  fingerprint: fingerprintSchema.optional(),
+  /** What reading a fingerprint found, when the machine had another host key before. */
+  changedHostKey: z.string().optional(),
+  /** Of the last failure. */
+  failureReason: failureReasonSchema.optional(),
+});
+export type JobParameters = z.infer<typeof jobParametersSchema>;
+
+/** Adds to what the job has now. */
+export function saveJobParameters(transaction: Transaction, jobId: string, added: Partial<JobParameters>) {
+  const row = transaction.select({ parameters: job.parameters }).from(job).where(eq(job.id, jobId)).get();
+  const parameters = { ...jobParametersSchema.parse(row?.parameters), ...added };
+  transaction.update(job).set({ parameters }).where(eq(job.id, jobId)).run();
+}

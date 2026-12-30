@@ -515,6 +515,11 @@ class Downgrades(unittest.TestCase):
         self.assertEqual(self.calls, [])
         self.assertEqual(fleet.read_json(fleet.REPORT_FILE)["result"], "refused")
 
+    def test_an_empty_backup_name_is_not_the_present_data(self):
+        with self.assertRaisesRegex(fleet.FleetError, "Give the name of a file"):
+            fleet.install("0.9.0", allow_downgrade=True, backup="")
+        self.assertEqual(self.calls, [])
+
     def test_a_backup_does_not_replace_the_flag(self):
         with self.assertRaisesRegex(fleet.FleetError, "add --allow-downgrade"):
             fleet.install("0.9.0", backup=self.backup)

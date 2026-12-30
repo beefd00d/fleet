@@ -2,8 +2,8 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import { job, jobStep } from '../../src/server/database/schema';
-import { claimJob, failInterruptedJobs } from '../../src/server/jobs/claimJob';
-import { runJob } from '../../src/worker/runJob';
+import { claimJob, endInterruptedJobs, interruptedNote } from '../../src/server/jobs/claimJob';
+import { isJobRunning } from '../../src/server/jobs/runningJobs';
 import { createDatabase, prepareMachines } from '../testDatabase';
 
 const knownTypes = ['example'];
@@ -59,51 +59,61 @@ describe('claimJob', () => {
   });
 });
 
-describe('failInterruptedJobs', () => {
+describe('endInterruptedJobs', () => {
+  const addSteps = (jobId: string, statuses: (typeof jobStep.$inferInsert)['status'][]) =>
+    database
+      .insert(jobStep)
+      .values(statuses.map((status, order) => ({ jobId, order, key: `step-${order}`, status })))
+      .run();
+  const stepsOf = (jobId: string) =>
+    database.select().from(jobStep).where(eq(jobStep.jobId, jobId)).orderBy(jobStep.order).all();
+  const end = () => {
+    const ended: string[] = [];
+    endInterruptedJobs(database, (_, { id }) => ended.push(id));
+    return ended;
+  };
+
   it('ends what the last worker left, with its running step', () => {
     const { id } = queue({ machineId: machineIds[0] });
     const waiting = queue({ machineId: machineIds[0] });
     claimJob(database, knownTypes);
-    database
-      .insert(jobStep)
-      .values([
-        { jobId: id, order: 1, key: 'preflight', status: 'succeeded' },
-        { jobId: id, order: 2, key: 'base', status: 'running' },
-      ])
-      .run();
-    expect(failInterruptedJobs(database)).toBe(1);
+    addSteps(id, ['succeeded', 'running', 'pending']);
+    expect(end()).toEqual([id]);
     expect(statusOf(id)).toBe('failed');
     expect(statusOf(waiting.id)).toBe('queued');
-    expect(database.select().from(jobStep).orderBy(jobStep.order).all()).toMatchObject([
+    expect(stepsOf(id)).toMatchObject([
       { status: 'succeeded', error: null },
-      { status: 'failed', error: expect.stringContaining('worker stopped') as string },
+      { status: 'failed', error: interruptedNote },
+      { status: 'pending', error: null },
     ]);
-    expect(failInterruptedJobs(database)).toBe(0);
-  });
-});
-
-describe('runJob', () => {
-  const claimNext = () => {
-    const claimed = claimJob(database, knownTypes);
-    if (!claimed) throw new Error('There is no job');
-    return claimed;
-  };
-  const { signal } = new AbortController();
-
-  it('saves that a job succeeded or failed', async () => {
-    const [good, bad] = [queue(), queue()];
-    await runJob(database, claimNext(), { example: () => Promise.resolve() }, signal);
-    await runJob(database, claimNext(), { example: () => Promise.reject(new Error('No')) }, signal);
-    expect([statusOf(good.id), statusOf(bad.id)]).toEqual(['succeeded', 'failed']);
+    expect(end()).toEqual([]);
   });
 
-  it('does not overwrite a job that was cancelled while it ran', async () => {
+  it('marks the next step when the worker stopped between two', () => {
     const { id } = queue();
-    const cancel = () => {
-      database.update(job).set({ status: 'cancelled' }).where(eq(job.id, id)).run();
-      return Promise.resolve();
-    };
-    await runJob(database, claimNext(), { example: cancel }, signal);
+    claimJob(database, knownTypes);
+    addSteps(id, ['succeeded', 'pending']);
+    end();
+    expect(stepsOf(id)[1]).toMatchObject({ status: 'failed', error: interruptedNote });
+  });
+
+  it('finishes a job whose steps had all ended', () => {
+    const { id } = queue();
+    claimJob(database, knownTypes);
+    addSteps(id, ['succeeded', 'skipped']);
+    end();
+    expect(statusOf(id)).toBe('succeeded');
+  });
+
+  it('keeps a job cancelled that the last worker had not let go of', () => {
+    const { id } = queue({ machineId: machineIds[0], status: 'cancelled' });
+    addSteps(id, ['running']);
+    expect(isJobRunning(database)).toBe(true);
+    const waiting = queue({ machineId: machineIds[0] });
+    expect(claimJob(database, knownTypes)).toBeUndefined();
+    expect(end()).toEqual([id]);
     expect(statusOf(id)).toBe('cancelled');
+    expect(isJobRunning(database)).toBe(false);
+    expect(claimJob(database, knownTypes)?.id).toBe(waiting.id);
   });
 });

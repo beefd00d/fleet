@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.12.0 |
+| Version | 0.15.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:02 CST |
+| Last modified | 2026-12-30 02:35 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -91,7 +91,7 @@ gateway. The list above still applies to them.
 Fleet will have root on every machine, so a bad update would reach all of them. The rule: **someone who took over the app
 can at most install a real, newer release, or go back to the one from before.**
 
-- The app has no Docker socket, no SSH access to its own machine and no root. It can write one file for the machine, in a
+- The app has no Docker socket, no key for its own machine and no root there. It can write one file for the machine, in a
   folder that holds nothing else.
 - **The updater reads at most 33 bytes of it and accepts only `X.Y.Z`.** It removes the file before it does anything. It
   does not follow a link, wait for a pipe or repeat in its log what it found. The app owns that folder, so everything in it
@@ -115,18 +115,18 @@ With `--build` there is no signature. Root made the images on the same machine.
 
 ## Keys of outside services
 
-The keys of Porkbun are entered in the app and saved in `integrations/porkbun` in the data folder.
+The keys of Porkbun and the client of Tailscale are entered in the app and saved in `integrations/porkbun` and
+`integrations/tailscale` in the data folder.
 
 - **Locked with `FLEET_SECRET_KEY`** (AES-256-GCM), which is outside that folder. So neither the folder nor a copy of it is enough.
   Backups of Fleet hold only the database, which never has the keys.
-- **The installer does not set `FLEET_SECRET_KEY` on a machine yet**, and passes `FLEET_BASE_DOMAIN` only to `web`. Until it does, the
-  page refuses to save keys there and says why.
 - Someone who took over the app has both and can read them. Limit the key at Porkbun to DNS, to the domains of
   Fleet and to the address of the machine. The page shows that address.
 - **They go to the server once and never come back.** The page knows only: not set, set, or cannot be opened.
+  Of the Tailscale client it also gets the ID, which is no secret. The database has an HMAC of the ID, made with the secret, to know which client was tested.
 - They are never logged. An error names the problem and not the request. The form accepts only letters, digits and `_` after the start,
   because Node repeats a header with a wrong character in its error message.
-- The client follows no redirect, which would take the keys to another address.
+- The clients follow no redirect, which would take the keys to another address.
 
 ## Who can reach what
 
@@ -135,9 +135,10 @@ The keys of Porkbun are entered in the app and saved in `integrations/porkbun` i
 | Tailnet (`tailscale0`) | Every port, including container ports. The rule is `ufw allow in on tailscale0` | The Tailscale policy decides who gets this far |
 | Internet, before lockdown | 22 and `fleet_ssh_port` | A mistake during setup must not cut off the first connection |
 | Internet, after lockdown | Nothing for SSH | Two ways in are left, both only on the tailnet, except at home: Tailscale SSH on 22, and the normal server on `fleet_ssh_port`, unless `fleet_sshd_mode` is off |
-| Internet, roles `app` and `prx` | 80/tcp, 443/tcp and 443/udp (HTTP/3) | Only these machines serve public sites |
+| Internet, roles `app` and `prx`, but never with `fleet_hosting: home` | 80/tcp, 443/tcp and 443/udp (HTTP/3) | Only these machines serve public sites. A service at home is published through a `prx` machine |
 | Home network, with `fleet_hosting: home` | 22 and `fleet_ssh_port` | A way back in without the tailnet |
 | Containers | The internet and each other as Docker allows | |
+| Fleet's `worker` | Other machines: the port of the first login, and `fleet_ssh_port`, over the public address until the machine is on the tailnet. The Tailscale API | It sets them up. Port 22 on the tailnet stays closed to it like to any container |
 
 Rules match the **interface** a packet arrives on, never a private or `100.x` source address. Some providers put a
 second, private IPv4 address on the public interface, and other customers may share that network.
@@ -216,5 +217,50 @@ key. The first `DOCKER-USER` rule drops traffic from containers to port 22 that 
 - **This does not stop a local user of the central machine**, or a container with `--network host`. Only the admin
   user should have an account there.
 - `fleet_ssh_port` on servers is not blocked for containers. It needs a key.
-- **A worker of Fleet that runs Ansible from a container will need an exception**: give its network a fixed bridge
-  name and add a rule for it before the drop rule.
+- **Fleet's worker has no exception.** It logs in to `fleet_ssh_port` with its own key, so no container gets the rights of
+  the machine's tag.
+
+## Fleet's SSH keys
+
+With its key, Fleet can become root on every machine that it set up. **Whoever has the data folder and
+`/opt/fleet/settings.env` has all of them.** So does whoever controls the worker.
+
+| What | Where |
+|---|---|
+| Private keys, ed25519 and RSA 4096 | `/data/keys/`, mode 0600 in a folder with 0700, locked with AES-256-GCM. The worker makes them at its first start |
+| `FLEET_SECRET_KEY`, which opens them | `/opt/fleet/settings.env`, only for root. The role makes it once and keeps it |
+| Unlocked, during a job | In a folder for that job in the worker's `/tmp`, which is in memory. Deleted at the end |
+
+- **Neither place is enough alone.** Copies of the database have no private key, and the data folder does not have the
+  secret key.
+- `web` gets `FLEET_SECRET_KEY` too, because it locks the passwords below. It has no reason to open the SSH keys, but could.
+- The key stays on each machine after the setup, for the admin user, who has sudo without a password.
+- Every machine has the same key. Replacing it is not built.
+
+### The first login
+
+- **The owner confirms the fingerprint first.** Fleet reads it without a login. A changed fingerprint stays marked, and
+  both are kept, until the owner starts a setup with the new one. The job keeps that
+  fingerprint and accepts no other one, also when it is read again later, for every address of the machine, and stops before it sends anything when another one answers.
+- **A password is never in the database, a log or the arguments of a program.** `web` locks it into a file in
+  `/data/queued-logins`. The worker hands it to `sshpass` through a pipe, adds Fleet's key to the machine and then erases it.
+  A sudo password stays until the job ends. Both are gone after a cancel, and a new start of the worker removes what was left.
+- One attempt with one method, never several keys. See "Setting up a machine" in `docs/architecture.md`.
+
+### The Tailscale client
+
+The owner enters it in Settings > Integrations, and it is kept like the keys of Porkbun: see "Keys of outside services". The
+installer can bring one too, as `FLEET_TAILSCALE_CLIENT_ID` and `_SECRET` in `settings.env`. **What was entered in Fleet comes first,**
+also when it cannot be opened. It needs the scope `auth_keys` with `tag:server`. `devices:core:read` is optional. Whoever has it can add machines with that tag to the tailnet. Fleet makes a key for each machine that works once
+and for 15 minutes.
+
+**The test makes a real key:** ephemeral, for one use and one second, and deletes it at once.
+
+`web` uses the client for the command with which the owner joins a machine by hand. That key works once, for an hour, and is in one
+answer to the signed-in owner. Fleet does not save or log it. **An accepted
+risk:** whoever takes over `web` can open the client and add devices with `tag:server` from anywhere, until the client is
+revoked at Tailscale. The form is in `web`, so it needs the client anyway, and a job that hands the key back would have to store it.
+
+**A machine is found on the tailnet by its name,** through the resolver of the central machine, so the client needs no right to list
+devices. A name proves nothing: the owner still confirms the fingerprint, and Fleet never takes over an address that it knows
+from another machine.

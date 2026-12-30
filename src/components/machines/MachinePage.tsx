@@ -1,7 +1,11 @@
 import { PageContainer } from '@ant-design/pro-components';
 import { Card, Space, Tabs, Tag, Timeline } from 'antd';
+import type { MouseEvent } from 'react';
 import type { MachineEvent } from '../../server/events/events';
 import type { MachinePage as MachinePageData } from '../../server/machines/readMachine';
+import type { JobSummary } from '../../shared';
+import { JobList } from '../jobs/JobList';
+import { SetUpMachine } from '../jobs/SetUpMachine';
 import { AddressList } from './AddressList';
 import { AssignMachine } from './AssignMachine';
 import { DiskList } from './DiskList';
@@ -14,12 +18,21 @@ import { StatusText } from './StatusText';
 interface MachinePageProps {
   machine: MachinePageData;
   events: MachineEvent[];
+  jobs: JobSummary[];
   tab?: MachineTab;
   onTab: (tab: MachineTab) => void;
 }
 
+/**
+ * Ant Design scrolls a tab into view when it gets the focus, which a mouse or finger gives before its click. On a phone the
+ * click then lands beside the tab and opens nothing. The keyboard still moves the focus.
+ */
+function keepTabsInPlace(event: MouseEvent) {
+  if ((event.target as Element).closest('[role="tab"]')) event.preventDefault();
+}
+
 /** Everything Fleet knows about one machine. */
-export function MachinePage({ machine, events, tab = 'overview', onTab }: MachinePageProps) {
+export function MachinePage({ machine, events, jobs, tab = 'overview', onTab }: MachinePageProps) {
   return (
     <PageContainer
       title={machineTitle(machine)}
@@ -27,6 +40,7 @@ export function MachinePage({ machine, events, tab = 'overview', onTab }: Machin
       tags={machine.isCentral ? <Tag>Central</Tag> : undefined}
       extra={
         <Space wrap>
+          <SetUpMachine machine={machine} />
           {machine.primaryRoleId && machine.locationId && (
             <AssignMachine
               machine={{ ...machine, primaryRoleId: machine.primaryRoleId, locationId: machine.locationId }}
@@ -44,6 +58,7 @@ export function MachinePage({ machine, events, tab = 'overview', onTab }: Machin
       {machine.lifecycle === 'awaiting_ip' && <OrderCard machine={machine} />}
       <Card size="small">
         <Tabs
+          onMouseDown={keepTabsInPlace}
           activeKey={tab}
           onChange={(key) => isMachineTab(key) && onTab(key)}
           items={[
@@ -51,6 +66,7 @@ export function MachinePage({ machine, events, tab = 'overview', onTab }: Machin
             { key: 'costs', label: 'Costs and traffic', children: <MachineCosts machine={machine} /> },
             { key: 'addresses', label: 'Addresses', children: <AddressList machine={machine} /> },
             { key: 'disks', label: 'Disks', children: <DiskList machine={machine} /> },
+            { key: 'jobs', label: 'Jobs', children: <JobList jobs={jobs} /> },
             { key: 'events', label: 'Events', children: <EventList events={events} /> },
           ]}
         />

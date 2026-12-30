@@ -37,13 +37,16 @@ class Check(unittest.TestCase):
         (self.folder / "updater.json").write_text(json.dumps({"repository": "example/fleet", "setupVersion": setup}, indent=4))
         entries = {name: {"version": version, "name": version} if version else None
                    for name, version in (("current", current), ("previous", previous))}
-        (self.folder / "state.json").write_text(json.dumps({**entries, "switching": None}, indent=2))
+        # As on a machine: the updater writes this file only after Fleet has worked once.
+        if current:
+            (self.folder / "state.json").write_text(json.dumps({**entries, "switching": None}, indent=2))
 
     def check(self, own_version, allow_downgrade="false", saved_version=""):
         """What install.sh says when it stops, or an empty text when it goes on."""
         script = f"""set -euo pipefail
             {VERSION_PATTERN}
             UPDATER_SETTINGS_FILE={self.folder}/updater.json UPDATER_STATE_FILE={self.folder}/state.json
+            INSTALLED_FILE={self.folder}/installed.json
             repository=/ allow_downgrade={allow_downgrade}
             git() {{ echo {own_version}; }}
             read_remote() {{ bash -c "$1" | tail -n 1; }}
@@ -62,6 +65,8 @@ class Check(unittest.TestCase):
 
     def test_an_installation_that_was_cut_off_before_fleet_ran(self):
         self.install(setup="0.1.0")
+        self.assertEqual(self.check("0.1.0"), "")
+        (self.folder / "updater.json").write_text("")
         self.assertEqual(self.check("0.1.0"), "")
 
     def test_the_same_or_a_newer_version(self):
@@ -91,6 +96,17 @@ class Check(unittest.TestCase):
     def test_a_version_that_cannot_be_read(self):
         self.install(setup="0.9.0", current="unknown")
         self.assertIn("cannot tell", self.check("0.9.0"))
+
+    def test_a_damaged_or_missing_file_is_not_a_machine_without_fleet(self):
+        for name in ("updater.json", "state.json"):
+            for content in ("", "\0" * 100, '{\n  "current": {\n    "na', None):
+                with self.subTest(name=name, content=content):
+                    self.install(setup="0.9.0", current="0.10.0")
+                    (self.folder / "installed.json").write_text('{\n  "version": "0.10.0"\n}\n')
+                    file = self.folder / name
+                    file.unlink() if content is None else file.write_text(content)
+                    # 0.10.0 is the newest, so nothing but the unreadable file can stop it.
+                    self.assertIn("cannot tell", self.check("0.10.0"))
 
 
 if __name__ == "__main__":

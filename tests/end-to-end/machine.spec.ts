@@ -381,6 +381,13 @@ test('shows what was detected, and where it comes from', async ({ page }) => {
   await expect(group('Public addresses')).toContainText([/192\.0\.2\.10.*Primary/, /2001:db8::10.*Primary/]);
   await expect(group('Public addresses').first()).toContainText('Reverse DNS: atlas.example.dev');
   await expect(group('Public addresses').last()).toContainText('In the range 2001:db8::/64');
+  await expect(group('Public addresses').first()).not.toContainText('looked up');
+  await group('Public addresses')
+    .first()
+    .getByText(/Reverse DNS/)
+    .locator('span')
+    .hover();
+  await expect(page.getByRole('tooltip')).toContainText('Last looked up');
   await expect(group('Public addresses').last()).toContainText('Reverse DNS: none');
   const [network, anchor] = [group('Private addresses').first(), group('Private addresses').last()];
   await expect(network).toContainText("The provider's private network on eth1");

@@ -32,6 +32,17 @@ x-environment: &environment
   TZ: ${FLEET_TIMEZONE:?}
   FLEET_HOST_DIRECTORY: /host
   FLEET_RELEASES_ADDRESS: ${FLEET_RELEASES_ADDRESS:?}
+  FLEET_TIMEZONE: ${FLEET_TIMEZONE:?}
+  # Where the first-run setup starts, and what a new machine gets too.
+  FLEET_ADMIN_USER: ${FLEET_ADMIN_USER:-}
+  FLEET_BASE_DOMAIN: ${FLEET_BASE_DOMAIN:-}
+  # Without these two, Fleet runs but cannot set up machines.
+  FLEET_ADMIN_SSH_KEYS: ${FLEET_ADMIN_SSH_KEYS:-}
+  FLEET_SECRET_KEY: ${FLEET_SECRET_KEY:-}
+  # Without this client, new machines do not join the tailnet by themselves. The worker uses it in a setup, and the web
+  # process for the command that joins a machine by hand.
+  FLEET_TAILSCALE_CLIENT_ID: ${FLEET_TAILSCALE_CLIENT_ID:-}
+  FLEET_TAILSCALE_CLIENT_SECRET: ${FLEET_TAILSCALE_CLIENT_SECRET:-}
   FLEET_AUDIT_DIRECTORY: /host/audit
 
 services:
@@ -46,10 +57,6 @@ services:
       FLEET_OWNER_LOGINS: ${FLEET_OWNER_LOGINS:?}
       # Requests to a published port come from the router of the network. Any other address is another container.
       FLEET_TRUSTED_PROXIES: gateway
-      FLEET_TIMEZONE: ${FLEET_TIMEZONE:?}
-      # Where the first-run setup starts.
-      FLEET_ADMIN_USER: ${FLEET_ADMIN_USER:-}
-      FLEET_BASE_DOMAIN: ${FLEET_BASE_DOMAIN:-}
       FLEET_CENTRAL_NAME: ${FLEET_CENTRAL_NAME:-}
       FLEET_CENTRAL_LOCATION: ${FLEET_CENTRAL_LOCATION:-}
     mem_limit: 512m
@@ -57,8 +64,9 @@ services:
   worker:
     <<: *both
     image: ${FLEET_WORKER_IMAGE:?}
-    environment:
-      <<: *environment
+    environment: *environment
+    # ssh leaves processes behind that only a real init cleans up.
+    init: true
     mem_limit: 1g
 
 networks:

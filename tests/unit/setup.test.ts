@@ -61,7 +61,10 @@ describe('readCentralDetection', () => {
 
 describe('the first-run setup', () => {
   let database: Database;
-  const dataSettings = { FLEET_DATA_DIRECTORY: 'does-not-exist' };
+  const dataSettings = {
+    FLEET_DATA_DIRECTORY: 'does-not-exist',
+    FLEET_TAILSCALE_ADDRESS: 'http://127.0.0.1:1',
+  };
   const statuses = () => readSetup(database, dataSettings).progress.map(({ status }) => status);
 
   beforeEach(async () => {
@@ -70,12 +73,12 @@ describe('the first-run setup', () => {
   });
 
   it('knows what is open, skipped and done', () => {
-    expect(statuses()).toEqual(['open', 'open', 'open']);
+    expect(statuses()).toEqual(['open', 'open', 'open', 'open']);
     skipSetupItem(database, 'reserved_names');
     skipSetupItem(database, 'reserved_names');
-    expect(statuses()).toEqual(['open', 'skipped', 'open']);
+    expect(statuses()).toEqual(['open', 'skipped', 'open', 'open']);
     expect(saveReservedNames(database, { text: 'marble', seen: '' }, actor)).toEqual({ ok: true, count: 1 });
-    expect(statuses()).toEqual(['open', 'done', 'open']);
+    expect(statuses()).toEqual(['open', 'done', 'open', 'open']);
   });
 
   it('never drops a reserved name that the owner did not see', () => {

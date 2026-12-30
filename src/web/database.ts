@@ -3,9 +3,9 @@ import { basename } from 'node:path';
 import { copyDamagedDatabase, restoreBackup } from '../server/backups/backups';
 import { openDatabase } from '../server/database/connection';
 import { backUpDatabase } from '../server/database/migrate';
+import { isJobRunning } from '../server/jobs/runningJobs';
 import { describeError } from '../server/log';
 import { backupDirectoryIn, databaseFileIn, parseWorkerSettings } from '../server/settings';
-import { isJobRunning } from '../server/updates/updates';
 
 // For the `fleet` command on the machine, which runs this in a container of its own:
 //   node dist/web/database.js backup <reason>   prints the name of the backup
