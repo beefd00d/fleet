@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.45.0 |
+| Version | 0.46.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 08:26 CST |
+| Last modified | 2026-12-30 09:28 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -196,3 +196,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 184 | Deviation from the spec: the review does not use Porkbun's `dryRun`. It reads the records and compares | `dryRun` was never tested, and if Porkbun took it for a real change, opening a page would change records |
 | 185 | A new identifier queues the job `update_names` when Fleet already made names for the machine: it creates the new alias first, then removes the old one | DNS stayed as it was until the next setup before |
 | 186 | The nameserver check runs before the plan is made, until it has passed once | It also has to run in jobs that change nothing |
+| 187 | The updater removes every stopped, dead or leftover container of Fleet by id and lets Compose make them again, before a start and in an undo. Amends 97 and 139: an unfinished undo also ends with code 75 and is tried 3 times, 30 seconds apart | Compose does not repair what a cut leaves; the containers hold no state. The log of a stopped container is lost |
+| 188 | A Fleet that was stopped by hand starts again at the next boot or run of the updater | The updater cannot tell it from a broken one |
+| 189 | Two commands for running the setup again: `install.sh root@<ip>` on the workstation that set the machine up, `install.sh --admin-user <user> root@<Tailscale address>` on any other. The repair by hand removes all containers of the project, not one by name | Shown on locked-down guests; after real power cuts the unusable container was sometimes `web` and the error another one |
+| 190 | `v0.1.3` with the fix of the updater: `Machine setup: changed`, as for 0.1.2 | The button does not replace the updater |
