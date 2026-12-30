@@ -42,7 +42,7 @@
       Nothing was changed. Turn off key expiry for it in the Tailscale admin console and run this again
     quiet: true
 
-- name: Read whether Tailscale starts at boot
+- name: Read whether Tailscale starts at boot # noqa: command-instead-of-module
   ansible.builtin.command: systemctl is-enabled tailscaled.service
   register: proxmox_way_in_boot
   changed_when: false
