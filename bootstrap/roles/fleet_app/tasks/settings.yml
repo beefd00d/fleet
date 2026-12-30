@@ -51,7 +51,9 @@
 # Made once and then kept: another one would not open Fleet's SSH keys any more.
 - name: Choose the key that locks Fleet's secrets
   ansible.builtin.set_fact:
-    fleet_app_secret_key: "{{ fleet_app_earlier_key | default(lookup('community.general.random_string', length=64, base64=false, override_all='0123456789abcdef'), true) }}"
+    fleet_app_secret_key: >-
+      {{ fleet_app_earlier_key
+         | default(lookup('community.general.random_string', length=64, base64=false, override_all='0123456789abcdef'), true) }}
   vars:
     fleet_app_earlier_key: >-
       {{ (fleet_app_earlier_content.content | default('') | b64decode
