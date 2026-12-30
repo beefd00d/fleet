@@ -92,20 +92,23 @@
     group: root
     mode: "0755"
 
+- name: Look for the program that makes the ports of the socket from the settings of SSH
+  ansible.builtin.stat:
+    path: /usr/lib/systemd/system-generators/sshd-socket-generator
+  register: sshd_socket_generator
+
 # With socket activation systemd opens the ports, and a file of its own can add more. sshd -T does not show those.
 - name: Find ports that systemd opens for SSH elsewhere
   ansible.builtin.find:
     paths: [/etc/systemd/system/ssh.socket.d, /etc/systemd/system]
     patterns: ["*.conf", ssh.socket]
-    # A file with only the ports that SSH should have stays. On Debian nothing else gives them to the socket, so without it
-    # the next start of the machine would open port 22 alone.
-    contains: '^\s*ListenStream\s*=\s*(?!(\S*:)?({{ sshd_ports | join("|") }})\s*$)\S'
+    contains: '^[ \t]*ListenStream[ \t]*={{ sshd_socket_line_end }}'
   register: sshd_socket_ports
 
 - name: Turn off ports that systemd opens for SSH elsewhere
   ansible.builtin.replace:
     path: "{{ item.path }}"
-    regexp: '^([ \t]*ListenStream[ \t]*=)'
+    regexp: '^([ \t]*ListenStream[ \t]*=){{ sshd_socket_line_end }}'
     replace: '# Set in 00-fleet.conf: \1'
   loop: "{{ sshd_socket_ports.files }}"
   loop_control:

@@ -10,3 +10,8 @@ sshd_listening_command: |
 # The other settings files with a Port line. ssh_config.d belongs to the ssh client, where Port means something else.
 sshd_other_port_files: "{{ sshd_other_ports.files | selectattr('path', 'match', '/etc/ssh/sshd_config($|\\.d/)') }}"
 sshd_expected_ports: "{{ [] if sshd_turned_off else sshd_ports | sort }}"
+# Which ListenStream lines are turned off: all of them on Ubuntu, where a generator gives the socket its ports. On Debian
+# nothing else does, so lines with the right ports stay, and so does an empty one, which removes the ports of the package.
+sshd_socket_line_end: >-
+  {{ '' if sshd_socket_generator.stat.exists
+     else '(?![ \t]*(\S*:)?(' ~ sshd_ports | join('|') ~ ')[ \t]*$)(?=[ \t]*\S)' }}

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.29.0 |
+| Version | 0.30.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 14:56 CST |
+| Last modified | 2026-12-30 15:13 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -442,8 +442,8 @@ Which ports, and who can reach them: "The SSH ports".
   fails, the play stops with root still open.
 - `Port` lines add up across files, unlike other settings, so the role turns off every other one. A forgotten
   `Port 22` would otherwise survive lockdown. **The same goes for `ListenStream=` lines of `ssh.socket`,** in its own unit file and in `ssh.socket.d`, on every system. The
-  role comments them out with `# Set in 00-fleet.conf: ` and the task "Say which ports were turned off" names them. A socket file that has
-  only the expected ports stays: on Debian nothing makes the socket's ports from `sshd_config`, so without the file port 5822 would be gone after the next restart.
+  role comments them out with `# Set in 00-fleet.conf: ` and the task "Say which ports were turned off" names them. On Debian
+  only lines with other ports: nothing there makes the socket's ports from `sshd_config`, so without its own lines port 5822 would be gone after the next restart.
 - **It never accepts another port.** When SSH still listens on one afterwards, such as from a second sshd or a socket of another name, the role fails and names it.
 - `sshd -T` is checked before the restart, for the admin user and for root, because a `Match User root` can leave root
   open. If another file wins, the running server is not touched, and `00-fleet.conf` goes back to what it was: without
