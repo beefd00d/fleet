@@ -43,7 +43,7 @@ export const errorMiddleware = createMiddleware({ type: 'function' }).server(asy
     }
     writeLog('error', 'A server function failed', { name: serverFnMeta.name, error: describeError(error) });
     // Without the cause, because the error is sent to the browser.
-    // eslint-disable-next-line preserve-caught-error
+    // oxlint-disable-next-line preserve-caught-error
     throw new Error('Fleet could not do this. The reason is in its log.');
   }
 });
