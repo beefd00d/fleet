@@ -81,9 +81,7 @@ export function saveDetection(transaction: Transaction, target: Machine, detecti
     problems.push(...outcome.problems);
   }
   if (detection.proxmox) {
-    const outcome = saveProxmox(transaction, target, detection.proxmox, seenAt);
-    changes.push(...outcome.changes);
-    problems.push(...outcome.problems);
+    changes.push(...saveProxmox(transaction, target.id, detection.proxmox, seenAt));
   }
   if (changes.length > 0) {
     recordEvent(transaction, {
@@ -197,7 +195,7 @@ function listDiskChanges(before: Disk[] | null, after: Disk[] | null): string[] 
   ];
 }
 
-export function saveSpecs(transaction: Transaction, target: Machine, detected: DetectedSpecs, seenAt: Date): string[] {
+function saveSpecs(transaction: Transaction, target: Machine, detected: DetectedSpecs, seenAt: Date): string[] {
   if (Object.keys(detected).length === 0) return [];
   const found = { ...detected };
   // The old value stays, so that many small steps are noticed once they add up.
@@ -227,7 +225,7 @@ function saveTailnetName(transaction: Transaction, target: Machine, tailnetName:
   return before?.includes('.') ? [`Name on the tailnet: ${before} → ${tailnetName}`] : [];
 }
 
-export function saveAddresses(
+function saveAddresses(
   transaction: Transaction,
   { id: machineId, name, hosting }: Machine,
   { found, completeFamilies, isProviderDataUnread }: NonNullable<Detection['addresses']>,
@@ -301,7 +299,7 @@ export function saveAddresses(
 }
 
 /** Whether the machine was not seen with the address for so long that another one can have it. A typed address stays. */
-export const hasLost = ({ lastSeenAt }: Pick<Address, 'lastSeenAt'>, now: Date) =>
+const hasLost = ({ lastSeenAt }: Pick<Address, 'lastSeenAt'>, now: Date) =>
   lastSeenAt !== null && now.getTime() - lastSeenAt.getTime() > longestAbsenceMilliseconds;
 
 const keepProviderEvidence = (row: Address | undefined) =>

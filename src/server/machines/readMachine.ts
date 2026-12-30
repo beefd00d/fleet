@@ -1,5 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, or } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/sqlite-core';
+import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import {
   describeAddressPlace,
   diskSectionSchema,
@@ -31,7 +30,7 @@ import { listPossibleKinds } from './changeMachine';
 import { describeStorage } from './describeStorage';
 import { describeStatus } from './health';
 import { readMainRoleCode } from './mainRole';
-import { readProxmoxFacts } from './proxmoxFacts';
+import { listGuests, readProxmoxFacts } from './proxmoxFacts';
 
 /** The fields that the owner edits, as the form shows them. */
 export function readDetails(database: Reader, machineId: string): MachineDetails | undefined {
@@ -95,7 +94,6 @@ function findRoleNote({ isNode, hasProxmox, wasRead }: { isNode: boolean; hasPro
 
 /** Everything the page of one machine shows. */
 export function readMachine(database: Database, machineId: string) {
-  const parent = alias(machine, 'parent');
   const row = database
     .select({
       target: machine,
@@ -124,12 +122,9 @@ export function readMachine(database: Database, machineId: string) {
       locationId: machine.locationId,
       city: location.city,
       country: location.country,
-      parentId: machine.parentId,
-      parentName: parent.name,
     })
     .from(machine)
     .leftJoin(location, eq(machine.locationId, location.id))
-    .leftJoin(parent, eq(machine.parentId, parent.id))
     .where(eq(machine.id, machineId))
     .get();
   const details = readDetails(database, machineId);
@@ -138,29 +133,12 @@ export function readMachine(database: Database, machineId: string) {
   const { target, updatedAt, specsDetectedAt, disks, ...values } = row;
   const filesystemSection = readSection(database, machineId, 'filesystems', filesystemSectionSchema);
   const proxmox = readProxmoxFacts(database, machineId);
-  // A guest that the owner had added as a machine has no parent.
-  const isInside = or(
-    eq(machine.parentId, machineId),
-    inArray(machine.id, proxmox?.guests.map((guest) => guest.machineId) ?? []),
-  );
-  const addressesOf = new Map<string, string[]>();
-  for (const { childId, address } of database
-    .select({ childId: machine.id, address: machineAddress.address })
-    .from(machineAddress)
-    .innerJoin(machine, eq(machineAddress.machineId, machine.id))
-    .where(and(isInside, eq(machineAddress.status, 'active')))
-    .orderBy(asc(machineAddress.family), asc(machineAddress.address))
-    .all()) {
-    addressesOf.set(childId, [...(addressesOf.get(childId) ?? []), address]);
-  }
   const mainRoleCode = readMainRoleCode(database, machineId);
   const isNode = isProxmoxNode(mainRoleCode);
-  const isGuestOnly = row.lifecycle === 'unassigned' && row.parentId !== null;
   const { FLEET_BASE_DOMAIN: baseDomain, FLEET_ADMIN_USER: adminUser } = getWebSettings();
   return {
     ...values,
     ...describeStatus(row.lifecycle),
-    ...(isGuestOnly && { reasons: ['Found on its Proxmox node. Fleet only shows it, and never logs in to it'] }),
     details,
     possibleKinds: listPossibleKinds(database, target),
     /** Why "Is it rented or at home?" cannot be corrected, or null. */
@@ -179,6 +157,8 @@ export function readMachine(database: Database, machineId: string) {
       : null,
     kernel: readKernel(database, machineId),
     proxmox,
+    /** Null for a machine that is no Proxmox node. */
+    guests: isNode ? listGuests(database, machineId) : null,
     roleNote: findRoleNote({ isNode, hasProxmox: proxmox !== null, wasRead: specsDetectedAt !== null }),
     // Only over the tailnet, because that is the only way in that stays open.
     sshCommand: row.tailnetName && adminUser ? `ssh ${adminUser}@${row.tailnetName}` : null,
@@ -234,21 +214,6 @@ export function readMachine(database: Database, machineId: string) {
         reverseLookedUpAt: reverseLookedUpAt && formatMoment(reverseLookedUpAt),
         lastSeenAt: lastSeenAt && formatMoment(lastSeenAt),
       })),
-    children: database
-      .select({
-        id: machine.id,
-        name: machine.name,
-        identifier: machine.identifier,
-        providerLabel: machine.providerLabel,
-        threads: machine.threads,
-        ramMb: machine.ramMb,
-        diskTotalGb: machine.diskTotalGb,
-      })
-      .from(machine)
-      .where(isInside)
-      .orderBy(asc(machine.name), asc(machine.providerLabel))
-      .all()
-      .map((child) => ({ ...child, addresses: addressesOf.get(child.id) ?? [] })),
   };
 }
 

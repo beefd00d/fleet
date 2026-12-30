@@ -3,7 +3,7 @@ import { location, machine, machineRole, role } from '../../server/database/sche
 import { findNetworkForRoles, unknownHomeNetworkProblem } from '../../server/machines/homeNetwork';
 import { isTailscaleSsh, type Access } from '../../server/ssh/access';
 import { readFleetPublicKeys } from '../../server/ssh/fleetKeys';
-import { serverTag } from '../../shared';
+import { isProxmoxNode, serverTag } from '../../shared';
 import type { Variables } from '../ansible';
 import { StepFailure, type JobContext } from '../jobContext';
 
@@ -19,7 +19,8 @@ export function readVariables({ database, settings, job }: JobContext, access: A
   const fleetKey = readFleetPublicKeys(database)?.ed25519;
   if (!target?.name || !target.role || !fleetKey) throw new StepFailure('The machine has no name or role any more');
   const home = target.hosting === 'home' ? findNetworkForRoles(database, target.id) : null;
-  if (home && !home.isSafe) throw new StepFailure(unknownHomeNetworkProblem);
+  // No role of a Proxmox node uses it.
+  if (home && !home.isSafe && !isProxmoxNode(target.role)) throw new StepFailure(unknownHomeNetworkProblem);
   const additionalRoles = database
     .select({ code: role.code })
     .from(machineRole)

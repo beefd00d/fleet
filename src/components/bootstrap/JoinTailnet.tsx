@@ -5,6 +5,8 @@ import type { AddressRow, MachinePage } from '../../server/machines/readMachine'
 import type { JoinKey } from '../../shared';
 import { Command } from '../common/Command';
 import { useChange } from '../common/useChange';
+import { GuideLink } from '../guides/GuideLink';
+import { guideLinks } from '../guides/guideLinks';
 import { useHeldPage } from '../connection/heldPage';
 import { AddressForm } from '../machines/AddressList';
 import { joinCommand, joinCommandsToType } from './setupCommands';
@@ -66,6 +68,9 @@ export function JoinTailnet({ machine, canUseTailscale, addresses, onDone, onBac
           </a>
         </p>
       )}
+      <div className="mb-4">
+        <GuideLink to={guideLinks.withoutSsh}>Guide for a machine without SSH</GuideLink>
+      </div>
       <section aria-label="Join your tailnet" className="mb-6">
         <h3 className="mt-0 mb-2 text-base font-semibold">1. Join your tailnet</h3>
         {joinKey && (

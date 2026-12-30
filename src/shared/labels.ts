@@ -15,8 +15,6 @@ export const machineKindLabels: Record<MachineKind, string> = {
   dedicated: 'Dedicated server',
   network_device: 'Network device',
   sftp: 'SFTP storage',
-  vm: 'Virtual machine',
-  lxc: 'LXC container',
   other: 'Other',
 };
 

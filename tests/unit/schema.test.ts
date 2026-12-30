@@ -159,43 +159,6 @@ describe('a machine', () => {
   });
 });
 
-describe('a parent', () => {
-  it('must be a Proxmox node or a TrueNAS system, and stay one', () => {
-    const vps = prepared.addMachine();
-    const node = prepared.addNode();
-    expect(() => prepared.addMachine({ kind: 'vm', parentId: vps.id })).toThrow(/parent must be/);
-    prepared.addMachine({ kind: 'vm', parentId: node.id });
-    const change = (id: string, values: Partial<typeof machine.$inferInsert>) =>
-      database.update(machine).set(values).where(eq(machine.id, id)).run();
-    const { id: applications } = prepared.applications;
-    expect(() => change(node.id, { primaryRoleId: applications })).toThrow(/must stay/);
-    expect(() => change(node.id, { primaryRoleId: null })).toThrow(/must stay/);
-    expect(() => change(node.id, { kind: 'vps' })).not.toThrow();
-    expect(() => change(node.id, { primaryRoleId: prepared.trueNas.id })).not.toThrow();
-    expect(() => change(node.id, { primaryRoleId: applications })).toThrow(/must stay/);
-    expect(() => database.delete(machine).where(eq(machine.id, node.id)).run()).toThrow(/FOREIGN KEY/);
-  });
-
-  it('cannot be the machine itself or one of its children', () => {
-    const outer = prepared.addNode();
-    const inner = prepared.addNode({ parentId: outer.id });
-    const innermost = prepared.addMachine({ primaryRoleId: prepared.trueNas.id, parentId: inner.id });
-    const setParent = (id: string, parentId: string) =>
-      database.update(machine).set({ parentId }).where(eq(machine.id, id)).run();
-    expect(() => setParent(outer.id, outer.id)).toThrow();
-    expect(() => setParent(outer.id, inner.id)).toThrow(/own ancestor/);
-    expect(() => setParent(outer.id, innermost.id)).toThrow(/own ancestor/);
-  });
-
-  it('decides where its virtual machines are hosted', () => {
-    const node = prepared.addNode({ hosting: 'home' });
-    expect(() => prepared.addMachine({ kind: 'vm', parentId: node.id, hosting: 'provider' })).toThrow(/hosted where/);
-    const guest = prepared.addMachine({ kind: 'vm', parentId: node.id, hosting: 'home' });
-    database.update(machine).set({ hosting: 'provider' }).where(eq(machine.id, node.id)).run();
-    expect(database.select().from(machine).where(eq(machine.id, guest.id)).get()?.hosting).toBe('provider');
-  });
-});
-
 describe('a location', () => {
   it('shares its code with others only while one of them is in use', () => {
     const other = { country: 'XX', code: 'nyc', city: 'Elsewhere' };

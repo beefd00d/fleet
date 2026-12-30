@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.35.0 |
+| Version | 0.37.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:29 CST |
+| Last modified | 2026-12-30 07:38 CST |
 
 ## The web app
 
@@ -88,7 +88,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/integration/worker.test.ts` | The built worker starts, makes Fleet's keys, leaves a job of an unknown type alone and stops cleanly |
 | `tests/unit/runJob.test.ts` | Steps in order, skip, failure, run again, cancel, interruption, hidden secrets, a full disk, and `runCommand` |
 | `tests/unit/setUpMachine.test.ts` | All three jobs from start to end. Small scripts stand in for `ssh`, `sshpass`, `ssh-keyscan` and `ansible-playbook`, and keep what they were given |
-| `tests/unit/proxmox.test.ts` | Guests, storage and addresses of a node. Its job is in the file above |
+| `tests/unit/proxmox.test.ts` | Guests and storage of a node: new, gone, replaced, removed. Its job and the look every 5 minutes are in the file above |
 | `tests/unit/setupPlan.test.ts` | What the owner reads before a setup. That the job skips the same steps is in `setUpMachine.test.ts` |
 | `tests/unit/tailscaleAccess.test.ts` | Entering, testing and removing the client of Tailscale. `tests/fakeTailscale.ts` plays its API with recorded answers |
 | `tests/unit/tailnet.test.ts` | The key for joining by hand, finding a machine by its name, Fleet's own address |
@@ -361,7 +361,7 @@ else is the same code. Never sign a test with cosign's defaults, because that wr
 | Full while Fleet runs | Every page loads with the notice. Saving gives the plain message. After space is free, saving works and the containers were not restarted |
 | Restart of the machine with a full disk | The same, from a copy of the database |
 | Update, Go back, `fleet restore`, `fleet backup` on a full disk | Refused, the containers were not restarted |
-| Full while a job sets up a machine, also during "Create your user" | Once there is space the job goes on, or it failed in plain words and **Run again** works. Fleet still gets into the machine, unless the worker was stopped before there was space |
+| Full while a job sets up a machine, also during "Create your user" | Once there is space the job goes on, or it failed in plain words and **Run again** works. Fleet still gets into the machine, also when the worker was stopped meanwhile |
 | Full in the middle of an update, several times and in each phase | Fleet runs, every row is there, and the same update works when there is space |
 
 `scripts/test-bootstrap.sh debian:13` runs the roles that need no tailnet in a container with systemd. The container is

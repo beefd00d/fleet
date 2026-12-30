@@ -7,6 +7,7 @@ Installed by Fleet's audit role. The JSON layout and what it cannot see: docs/bo
 import argparse
 import base64
 import binascii
+import concurrent.futures
 import datetime
 import functools
 import glob
@@ -25,11 +26,14 @@ import time
 import traceback
 
 SCHEMA_VERSION = 1
-SCRIPT_VERSION = "1.4.1"
+SCRIPT_VERSION = "1.5.0"
 
 COMMAND_TIMEOUT_SECONDS = 10
 # Asks every storage and guest, and loads all of Proxmox first, which takes seconds on a slow machine.
 PROXMOX_TIMEOUT_SECONDS = 30
+GUEST_AGENT_TIMEOUT_SECONDS = 10
+GUEST_AGENTS_AT_ONCE = 4
+ALL_GUEST_AGENTS_TIMEOUT_SECONDS = 60
 MAXIMUM_FILE_BYTES = 1024 * 1024
 MAXIMUM_INCLUDE_DEPTH = 16
 MAXIMUM_DETAIL_LENGTH = 300
@@ -1967,8 +1971,8 @@ def find_proxmox_node():
         raise Unknown(NOT_RUNNING, f"{PROXMOX_FOLDER} is empty, so pve-cluster.service does not run") from None
 
 
-def ask_proxmox(path):
-    output = run_command(["pvesh", "get", path, "--output-format", "json"], timeout=PROXMOX_TIMEOUT_SECONDS)
+def ask_proxmox(path, timeout=PROXMOX_TIMEOUT_SECONDS):
+    output = run_command(["pvesh", "get", path, "--output-format", "json"], timeout=timeout)
     return json.loads(output)
 
 
@@ -2073,7 +2077,7 @@ def list_guest_addresses(texts, source):
 
 
 def describe_guest_networks(settings, running=None):
-    """`running` has the addresses in use by hardware address, for a container that runs."""
+    """`running` has the addresses in use by hardware address, when they are known."""
     networks = []
     for name in sorted(settings, key=lambda name: (len(name), name)):
         number = PROXMOX_NETWORK.fullmatch(name)
@@ -2123,6 +2127,34 @@ def read_container_addresses(process):
     )
 
 
+def has_guest_agent(settings):
+    options = parse_guest_options(settings.get("agent", ""))
+    return options.get("enabled", options.get("")) == "1"
+
+
+def parse_agent_addresses(answer):
+    addresses = {}
+    for interface in answer["result"]:
+        hardware_address = interface.get("hardware-address", "").lower()
+        # A bridge inside the guest has the hardware address of the card that is in it, and the addresses.
+        addresses.setdefault(hardware_address, []).extend(
+            f"{address['ip-address']}/{address['prefix']}" for address in interface.get("ip-addresses", [])
+        )
+    return addresses
+
+
+def read_agent_addresses(node, number, deadline):
+    """None when the agent does not answer, which is no fault: it may not be installed, or the guest still starts."""
+    if time.monotonic() > deadline:  # Many that do not answer must not cost the whole reading.
+        return None
+    try:
+        return parse_agent_addresses(
+            ask_proxmox(f"/nodes/{node}/qemu/{number}/agent/network-get-interfaces", GUEST_AGENT_TIMEOUT_SECONDS)
+        )
+    except Exception:  # Its agent can answer anything, and must not cost the other guests.
+        return None
+
+
 def describe_guest(kind, listed, settings, running=None):
     is_container = kind == "lxc"
     cores = settings.get("cores")
@@ -2145,9 +2177,9 @@ def describe_guest(kind, listed, settings, running=None):
 
 
 def read_proxmox_guests():
-    """From files where possible, because each question to Proxmox takes seconds. Guests are not asked anything."""
+    """From files where possible, because each question to Proxmox takes seconds. Of a guest, only its agent is asked."""
     node = find_proxmox_node()
-    guests, problems = [], []
+    entries, problems = [], []
     for kind, path, folder in [("vm", "qemu", "qemu-server"), ("lxc", "lxc", "lxc")]:
         for listed in ask_proxmox(f"/nodes/{node}/{path}"):
             number = int(listed["vmid"])
@@ -2162,7 +2194,18 @@ def read_proxmox_guests():
                     running = read_container_addresses(int(listed["pid"]))
                 except Unknown as failure:
                     problems.append(f"addresses of guest {number}: {failure.detail}")
-            guests.append(describe_guest(kind, listed, settings, running))
+            entries.append((kind, listed, settings, running))
+    deadline = time.monotonic() + ALL_GUEST_AGENTS_TIMEOUT_SECONDS
+    with concurrent.futures.ThreadPoolExecutor(GUEST_AGENTS_AT_ONCE) as pool:
+        agents = {
+            int(listed["vmid"]): pool.submit(read_agent_addresses, node, int(listed["vmid"]), deadline)
+            for kind, listed, settings, _ in entries
+            if kind == "vm" and listed["status"] == "running" and has_guest_agent(settings)
+        }
+    guests = []
+    for kind, listed, settings, running in entries:
+        agent = agents.get(int(listed["vmid"]))
+        guests.append(describe_guest(kind, listed, settings, agent.result() if agent else running))
     guests.sort(key=lambda guest: guest["id"])
     return Partial(guests, problems) if problems else guests
 

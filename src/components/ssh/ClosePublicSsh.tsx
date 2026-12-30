@@ -5,6 +5,8 @@ import { startLockdown } from '../../functions/publicSsh';
 import type { MachinePage } from '../../server/machines/readMachine';
 import { fleetSshPort, type HomeNetwork } from '../../shared';
 import { useChange } from '../common/useChange';
+import { GuideLink } from '../guides/GuideLink';
+import { guideLinks } from '../guides/guideLinks';
 
 interface ClosePublicSshProperties {
   machine: MachinePage;
@@ -103,6 +105,9 @@ function Review({ machine, adminUser, homeNetwork, onBack }: ClosePublicSshPrope
             : []),
         ]}
       />
+      <p className="mb-4">
+        <GuideLink to={guideLinks.closeSsh}>Guide for closing public SSH</GuideLink>
+      </p>
       <h4 className="mt-0 mb-2 text-sm font-semibold">What Fleet will do</h4>
       <ol className="m-0 mb-6 flex list-decimal flex-col gap-2 ps-5" aria-label="Steps">
         {steps.map((text) => (
@@ -128,6 +133,10 @@ function Review({ machine, adminUser, homeNetwork, onBack }: ClosePublicSshPrope
             {homeNetwork ? 'of the machine' : 'of the provider'}, log in as {adminUser} with the console password and
             run <code>sudo fleet-restore-ssh</code>. Set that password now if you do not have it:{' '}
             <code>sudo passwd {adminUser}</code>
+          </li>
+          <li>
+            <GuideLink to={guideLinks.lockedOut}>What to do when you are locked out</GuideLink>. Keep a copy outside
+            Fleet.
           </li>
         </ul>
       </section>

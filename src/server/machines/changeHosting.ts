@@ -3,7 +3,6 @@ import {
   describeHosting,
   detailLabel,
   hostingKindLabels,
-  kindsWithParent,
   listKindsAt,
   machineKindLabels,
   needsPublicAddress,
@@ -14,7 +13,7 @@ import {
 import type { Database, Reader, Transaction } from '../database/connection';
 import { dnsRecord, job, machine, machineAddress } from '../database/schema';
 import { recordEvent } from '../events/events';
-import { applyAssignment, describeChanges, findKindChangeProblem, findUnchanged, hasChildren } from './changeMachine';
+import { applyAssignment, describeChanges, findKindChangeProblem, findUnchanged } from './changeMachine';
 import { readMainRoleCode } from './mainRole';
 
 type Machine = typeof machine.$inferSelect;
@@ -30,14 +29,11 @@ export function findHostingChangeProblem(database: Reader, target: Machine): str
   const { id: machineId, lifecycle, isCentral, tailnetName } = target;
   const place = describeHosting(target).toLowerCase();
   if (isCentral) return 'Fleet runs on this machine, and only the settings of its installer decide how it is treated';
-  if (target.parentId !== null || kindsWithParent.includes(target.kind)) {
-    return 'This is a virtual machine or container, and it is where its host is';
-  }
   if (lifecycle === 'awaiting_ip') {
     return 'This is the order of a rented machine. Cancel it, and then add the machine at home';
   }
   const hasJob = database.select({ id: job.id }).from(job).where(eq(job.machineId, machineId)).get();
-  if (hasJob || hasChildren(database, machineId) || (lifecycle !== 'draft' && lifecycle !== 'active')) {
+  if (hasJob || (lifecycle !== 'draft' && lifecycle !== 'active')) {
     return `Fleet has already worked on this machine as one that is ${place}. ${startAgain}`;
   }
   const hasNames = database

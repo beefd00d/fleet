@@ -13,8 +13,8 @@ export interface KindAndPlace {
 }
 
 /**
- * The answers to "What is it?", in this order. Virtual machines and containers are never entered by hand. "Other" can be
- * saved and is shown, and no screen offers it.
+ * The answers to "What is it?", in this order. What runs inside a Proxmox node is no machine but a `guest`, which nobody
+ * enters. "Other" can be saved and is shown, and no screen offers it.
  */
 export const kindsToAdd = ['vps', 'dedicated', 'sftp', 'network_device'] as const;
 export type KindToAdd = (typeof kindsToAdd)[number];

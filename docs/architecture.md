@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.28.0 |
+| Version | 0.29.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:37 CST |
+| Last modified | 2026-12-30 07:38 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -158,7 +158,7 @@ No test runs two versions together. Check a change to one of these by hand in bo
 | `src/web/`, `src/worker/` | The start of each process | **No** |
 | `src/server/integrations/` | One client for each outside service, with a Zod schema for its answers | **No** |
 | `data/` | What a new database and the suggested names start from: words, reserved words and locations. In the image of `web` | |
-| `guides/` | Guides as Markdown, with lines about version and testing on top. The build puts them into the pages that use them | Yes |
+| `guides/` | Guides as Markdown, with lines about version and testing on top. The build puts all of them into the main script. A page with a `GuideLink` can so open them while Fleet is away, but `/guides` may not | Yes |
 | `drizzle/` | Migrations | |
 | `scripts/` | Development and build tools, not in the images | |
 | `docker/` | One Dockerfile per process | |
@@ -179,6 +179,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/machines/<id>` | `machines.$machineId.tsx` | `machines/MachinePage`: order card while it waits for an address, then the tabs. See "The page of a machine" | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
 | `/machines/<id>/setup` | `machines.$machineId_.setup.tsx` | `bootstrap/SetUpMachine`: connection, fingerprint, login, review. See "Before a setup starts" | `jobs.ts`, `machines.ts` |
 | `/jobs/<id>` | `jobs.$jobId.tsx` | `jobs/JobPage`: steps, output, cancel, run again | `jobs.ts` |
+| `/guides`, `/guides/<name>` | `guides/index.tsx`, `guides/$guide.tsx` | `guides/GuideList`: search, and **Download all guides** as one Markdown file. `guides/GuideText` shows one guide, here and in the drawer of `GuideLink` | None |
 | `/settings/setup` (Settings > Setup) | `settings/setup.tsx` | `setup/SetupChecklist`, with one form for each part | `setup.ts`, `locations.ts`, `catalog.ts` |
 | `/settings/updates` | `settings/updates.tsx` | `updates/UpdatePage`, which follows an update with `useUpdateProgress` | `updates.ts`, and the route `update-progress.ts` |
 | `/settings/backups` | `settings/backups.tsx` | `backups/BackupPage`: the list, and **Back up now** | `backups.ts` |
@@ -333,7 +334,7 @@ copy in `/app/bootstrap`.
 | `preflight` | Waits up to 10 minutes for the port (2 for Tailscale SSH), logs in, adds Fleet's key when the login was a password or the RSA key, checks the system. Changes nothing else, except the host keys of a machine without an SSH server. Then detects the machine, because `dns` needs its public addresses |
 | `dns` | `publishMachineNames`. Skipped without the keys of Porkbun, at home, and without a public address |
 | `base`, `firewall`, `docker` | The roles with these names |
-| `users` | `user` and `sshd`, then proves a login as the admin user on port 5822 |
+| `users` | `user`, saves the login as the admin user on port 5822, `sshd`, then proves that login |
 | `tailscale` | Asks Tailscale for a key that works once, joins, saves the tailnet addresses. Skipped without a Tailscale client, also on a machine that is on the tailnet already |
 | `verify_tailnet` | Logs in over the tailnet. Later steps use that way |
 | `facts` | Installs `fleet-audit` and detects the machine again, now with its full name on the tailnet |
@@ -361,6 +362,11 @@ machine, and the pages start and show both in the same way. `defineSetup` in `se
   uses it.
 - **The inventory is a file for one job,** made from the database. Every text in it is marked `!unsafe`, so Ansible never
   reads a template in it. Ansible gets no settings of the worker.
+- **The login as the admin user is saved before `sshd` closes root,** because the job can be cut off at any moment after that. The
+  role opens 5822 and closes root in one change. So when the step runs again and 5822 answers, it goes on as the admin user. When
+  that port refuses the connection while the port of the first login answers, root is still open and it goes on as root. In every
+  other case the SSH server can be down, or a firewall or a ban can hide the port, so the step waits up to 10 minutes for it and
+  keeps the saved login. A first login that is not root is asked for again.
 - **After two refused logins in 30 minutes** the owner must tick "Try anyway", because servers ban an address after a few.
   A step makes one attempt with one method.
 
@@ -390,7 +396,7 @@ The step `lockdown` of a setup and the job `lock_down_machine` run the same func
   private IPv4 address that was detected on the machine: the primary one, or the only network there is. Nothing is stored for it. Every run of the roles
   gets it as `fleet_home_network` (`readVariables`), and the review of a setup and of this job show it. The owner chooses another one with **Make primary**.
   - While it is not known, the job is refused. A setup is refused only when the machine is locked down or Fleet does not know that it is not,
-    because the role would take the rule away.
+    because the role would take the rule away. The setup of a Proxmox node is never refused for it: none of its roles uses the network.
   - The owner confirms the network with `startLockdown`, and `job.parameters` keeps it. The job looks at the machine again
     before it changes anything, and stops when the network is another one by then, or when it cannot read the addresses.
   - Unless Fleet knows that the machine is open, the roles get the network of the last lockdown that succeeded and not the one detected since
@@ -482,7 +488,18 @@ task fails. After a start the worker tries again every 5 minutes until there is 
 
 Another machine is read while it is set up: `detectMachine` in `src/worker/setUpMachine/detectMachine.ts` sends the program
 through the SSH connection and runs it as root, so it needs nothing installed but Python. The reverse names of new addresses
-follow within seconds, from the loop of the worker. After the setup nothing reads the machine again yet.
+follow within seconds, from the loop of the worker. After the setup nothing reads the machine again yet, except a Proxmox node.
+
+### Reading Proxmox nodes
+
+The task `proxmox_refresh` runs `readProxmoxNodes` (`src/worker/readProxmoxNodes.ts`) every 5 minutes. The interval is `guestReadSeconds` in
+`schedules.ts`, and the row of `schedule` counts once it exists. It asks each machine with the main role `pve` that is `active`, all at the same time.
+
+- **It runs `fleet-audit --section proxmox` over SSH,** with the best login that Fleet has, as `detectMachine` does. The read-only token could give
+  the same, but then two programs would have to understand the settings of a guest, and Fleet would have to know the certificate of the panel.
+- **A failure changes nothing about the login,** unlike in a job: `runSsh` and not `runOnMachine`. A node that restarts must not
+  look like one that has to be set up again. The run becomes `failed`, and the log of `worker` names the node and the reason.
+- After 15 minutes without a list of guests (`oldestReadMilliseconds`) the tab Guests says since when.
 
 ### The page of a machine
 
@@ -490,11 +507,12 @@ follow within seconds, from the loop of the worker. After the setup nothing read
 
 | Tab | Component | Parts |
 |---|---|---|
-| Overview | `MachineOverview` in `MachineOverview.tsx` | Inventory, login command, Hardware, Notes, Machines inside. A Proxmox node also has the address of its panel on the tailnet and its storage (`ProxmoxNode.tsx`) |
+| Overview | `MachineOverview` in `MachineOverview.tsx` | Inventory, login command, Hardware, Notes. A Proxmox node also has the address of its panel on the tailnet and its storage (`ProxmoxStorage.tsx`) |
 | Costs and traffic | `MachineCosts` in the same file | Costs, Network |
 | Addresses | `AddressList.tsx` | One group for each scope. In it IPv4 first, then the primary one. The order comes from `readMachine` |
 | Jobs | `jobs/JobList.tsx` | All jobs of the machine, newest first |
 | Disks | `DiskList.tsx` | One entry for each disk, then one for each array, pool and volume group, then filesystems that belong to none of them. The words come from `describeStorage` in `src/server/machines/describeStorage.ts` |
+| Guests | `GuestList.tsx` | Only for a Proxmox node. Its virtual machines and containers. A row opens the details in place, and there is no page for a guest |
 | Events | `EventList` in `MachinePage.tsx` | The latest 100 |
 
 **The open tab is in the address** (`?tab=disks`, `machineTabs.ts`), so a link can point to it and a reload stays there. Overview
@@ -535,7 +553,7 @@ The table and the cards for phones show the same rows of `listMachines`, and bot
 of them (`MachineTable.tsx`, from Tailwind's `md` up). A card has the name, identifier, status with its reasons,
 purpose, roles, provider, location, RAM and disk, in that order (`MachineCards.tsx`). It cuts no text, so a long one
 makes the card tall. Columns in `hiddenAtFirst` are off until the owner turns them on. The search looks at name,
-identifier, purpose and `alsoSearched` (`machineFilters.ts`). Guests that Fleet only found on a node are not on it, but on the page of the node.
+identifier, purpose and `alsoSearched` (`machineFilters.ts`). The guests of a Proxmox node are no machines, and are only on the page of the node.
 
 ### A page that is open while Fleet restarts or is updated
 
@@ -629,8 +647,17 @@ error goes to the log and the browser gets a general message, so return what the
 **A part of the first-run setup.** Add it to `setupItems` in `src/shared/setup.ts`, say in `readSetup.ts` when it is done,
 and give it a form in `SetupChecklist.tsx`.
 
-**A guide.** Add a file to `guides/` with the lines that `readGuide.ts` expects. Leave `tested` empty until somebody has
-followed it: the page then says so.
+**A guide.** Add a file to `guides/` with the lines that `readGuide.ts` expects, and write its parts as `##` headings. Leave `tested` empty until
+somebody has followed it: the page then says so. For something that Fleet leaves out on purpose, `unavailable` says why.
+
+- **A command** is a block whose first line says where to run it, such as ` ```sh On your computer `. The page shows it with a copy button.
+- **A link to another guide** is `locked-out.md#a-proxmox-node`, and `#afterwards` in the same one.
+- **To open it from a screen,** add the place to `guideLinks.ts` and put a `GuideLink` on the screen. It opens the guide over the page
+  at that heading, so nothing that was typed is lost.
+- **Bold text is a button or field of Fleet,** unless it ends in a colon or a period. `tests/unit/guides.test.ts` looks for it in the
+  source of the screens. It also checks every link and heading, the options of `install.sh`, the `fleet` commands, the port of each `ssh -p`, and that the commands which a screen
+  shows too are the same. When it fails after a change of a screen, change the guide. A label of another website belongs in `labelsElsewhere`.
+- **It cannot check the order of steps** or what a button does. For that, somebody has to follow the guide on a machine.
 
 **Keys for an outside service.** Follow `porkbunAccess.ts` in `src/server/integrations/`: test the keys, then save them with
 `writeSealedFile` in `integrationKeysDirectoryIn`. The browser gets only whether they are set. Read the file at each use, so that
@@ -687,15 +714,17 @@ How it runs:
   rare one would run again at once.
 
 **Keep a task to a few seconds.** Tasks run in the loop of `src/worker/main.ts`, one after the other. Jobs run beside it. While
-a task runs, no job starts, no other task starts, and the result of an update is not noticed. A task gets no signal to stop, and an
+a task runs, no job starts, no other task starts, and the result of an update is not noticed. An
 update cuts it off: see "Updating Fleet".
 
-**Work that takes minutes runs beside the loop,** as the download of the location database does. That is no scheduled task
-and leaves no `schedule_run`. `work` in `src/worker/main.ts` starts `fetchMissingLocationDatabase` (`src/worker/locationDatabase.ts`)
+**A task that waits for other machines runs beside the loop.** Add its name to `tasksBesideLoop` in `scheduledTasks.ts`, as for
+`proxmox_refresh`. It never runs twice at once, however long it takes. Give the `signal`, the third argument of every task, to
+everything that waits: the worker waits for the task when it stops.
+
+**The download of the location database** is no scheduled task and leaves no `schedule_run`. `work` in `src/worker/main.ts` starts `fetchMissingLocationDatabase` (`src/worker/locationDatabase.ts`)
 once, without waiting for it. It calls `downloadLocationDatabase` (`src/server/integrations/dbIpCityLite.ts`), which may take
 10 minutes and ends when its `signal` says that the worker stops. A task that waited for that function would keep
-new jobs from starting for as long. **The scheduler cannot start work beside the loop today:** a task counts as finished when its function
-returns, and it gets no signal. Work that is both long and scheduled needs a change to `scheduledTasks.ts` and `main.ts` first.
+new jobs from starting for as long.
 Never run two downloads at once, because both write `dbip-city-lite.mmdb.new`.
 
 **A command of the `fleet` host program.** The program is one Python file without packages,

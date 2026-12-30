@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.27.0 |
+| Version | 0.29.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:18 CST |
+| Last modified | 2026-12-30 07:38 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -368,7 +368,7 @@ dependency of `community.general` is only for inventory plugins, and would be fe
 
 `hosts.example.yml` shows the inventory. Read-only commands in the roles have `check_mode: false`, and steps that
 need the user or `fail2ban` ignore errors in check mode only. Without that, `--check --diff` stopped halfway, on
-new and finished machines alike. Keep it that way: the preview is step 3 of guide G22.
+new and finished machines alike. Keep it that way: the preview is a step of `guides/without-fleet.md`.
 
 `dokploy_panel`, `dokploy_remote` and `fleet_app` cannot be previewed before Docker is installed. They say so and end.
 Only in a preview, the panel's firewall check reports a missing firewall and continues.
@@ -382,6 +382,8 @@ Fleet shows times and when its schedules run. When it is not a timezone, the rol
 - `manage_etc_hosts: false` is set next to `preserve_hostname`, because some images rewrite `/etc/hosts` at every boot.
   It cannot win against the provider: cloud-init puts vendor data above every file in `cloud.cfg.d`. One tested provider
   sends `manage_etc_hosts: true`, but runs it once per machine, so a restart changed nothing.
+  A virtual machine that Proxmox made with cloud-init gets the same as user data, and there it runs at every start. The next run of
+  the role then changes that line again. Until then only the full name of the machine is missing in it.
 - It restarts when `/run/reboot-required` exists, or when this run's upgrade brought a newer kernel. The kernel is
   compared only after an upgrade. Always comparing could restart a machine with an unusual kernel forever.
 - `52fleet-unattended-upgrades` clears the distribution's own list first, because apt adds lists together.
@@ -667,11 +669,11 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
   another member. See `docs/security.md` for why.
 - **Its DNS is `100.100.100.100` first, then the resolver that the machine uses itself** (`FLEET_MACHINE_RESOLVER` in
   `settings.env`). On a machine with `systemd-resolved`, Tailscale's resolver answers public names only when the tailnet has a
-  global nameserver, and without one it says SERVFAIL. Without `systemd-resolved` it passes them on to the machine's old resolver. On DigitalOcean, Hetzner, AWS, Google Cloud and Azure it hides this by asking the provider's
-  resolver, so tests there cannot find the fault. The order counts: Docker asks one after the other and goes on only after no
-  answer, SERVFAIL or REFUSED. "No such name" from Tailscale is final, so nobody else answers for a tailnet name while Tailscale runs.
-- The role checks from inside the container that a tailnet name and a public name resolve, so MagicDNS must be on. A machine whose
-  only resolver is on itself, such as `127.0.0.1`, needs a global nameserver in the tailnet.
+  global nameserver, and without one it says SERVFAIL. Without `systemd-resolved` it passes them on to the machine's old
+  resolver. On DigitalOcean, Hetzner, AWS, Google Cloud and Azure it hides this by asking the provider's resolver, so tests
+  there cannot find the fault. The order counts: Docker asks one after the other and goes on only after no answer, SERVFAIL or REFUSED. "No such name" from Tailscale is final, so nobody else answers for a tailnet name while Tailscale runs.
+- The role checks from inside the container that a tailnet name and a public name resolve, so MagicDNS must be on. A machine that has
+  no resolver with an IPv4 address outside itself, such as only `127.0.0.1`, needs a global nameserver in the tailnet.
 - **The role installs an older version only with `fleet_allow_downgrade`.** `bootstrap/VERSION` names the release that belongs to
   this clone, and `fleet_version` overrides it. An older clone stops the role at its first tasks: see "An older clone".
   A `fleet_version` older than what runs does not stop it. The role then keeps what runs and only uses changed settings.
@@ -810,7 +812,7 @@ place, and `SCRIPT_VERSION` on every change.
 | `accounts` | `/etc/passwd`, `/etc/shadow` (only whether a password is set), the groups that give root or are named in a sudo rule, and every line of the sudoers files |
 | `tailscale` | `tailscale status`, and one value of `tailscale debug prefs`. `name` has `full_name`, such as `atlas.example-tailnet.ts.net`, without a dot at the end. It is `unknown` while Tailscale is off or MagicDNS is |
 | `services` | systemd, apt's settings, the clock, where the journal is. Pulse agent, vlagent and journal upload are `not installed` until their roles exist, under unit names that those roles must keep or change here |
-| `proxmox` | `pveversion`, `/etc/pve` and `pvesh`: `node`, `storage` with sizes in bytes, and `guests` with their state, processors, memory, disks, bridges and set addresses |
+| `proxmox` | `pveversion`, `/etc/pve` and `pvesh`: `node`, `storage` with sizes in bytes, and `guests` with their state, processors, memory, disks, bridges and addresses |
 | `recovery` | Checksum, owner and mode of `fleet-restore-ssh` and `fleet-rollback`, whether an undo is armed and how the last one ended, whether the machine is marked as locked down, and the time that `fleet-restore-ssh` goes back to |
 
 How to read some of them:
@@ -838,8 +840,9 @@ How to read some of them:
   addresses are taken from the file. See "What the provider says about addresses".
 - `tailscale.name` can differ from the hostname: Tailscale adds `-1` when the name is taken.
 - `scope: any` with address `*` is IPv4 and IPv6 together. `0.0.0.0` and `::` are one family each.
-- `proxmox` is there only on a Proxmox node. Nothing is asked in a guest. For a container that runs, the addresses are those in use, read with
-  `nsenter` from its network. For all others they are those in its settings, and `complete_families` leaves out each family for which the guest uses DHCP, or all when it has no address there.
+- `proxmox` is there only on a Proxmox node. For a container that runs, the addresses are those in use, read with
+  `nsenter` from its network. For a VM that runs with the option for the guest agent, its agent is asked, which is the only question to a guest. Without an answer within 10 seconds, or 60 for all of them,
+  and for all others, they are those in its settings, and `complete_families` leaves out each family for which the guest uses DHCP, or all when it has no address there.
 - `lan` from the spec is reported as `private`. Only Fleet knows whether a machine is at home.
 - `100.64.0.0/10` counts as `tailnet` only on `tailscale0`, because providers use that range too.
 - `ufw_loaded` is what the kernel does now, with all of UFW's chains; `ufw_settings` and `ufw_rules` are what UFW would
@@ -965,7 +968,8 @@ The key of the run must be in `fleet_admin_ssh_keys` or `fleet_setup_ssh_keys`, 
 ### SSH on a node
 
 - **Port 22 and root with a key stay.** Nodes of a cluster log in to each other that way (`PVE::SSHInfo`). `/etc/ssh/sshd_config`
-  and the files in `/etc/pve` are not changed. Fleet's settings are in `00-fleet-port.conf` and `00-fleet.conf` in `/etc/ssh/sshd_config.d/`.
+  and the files in `/etc/pve` are not changed. Fleet's settings are in `00-fleet-port.conf` and `00-fleet.conf` in `/etc/ssh/sshd_config.d/`. The command that the app shows
+  for a machine without SSH puts both ports into the second one, so until `proxmox_ssh` replaces it the ports are named twice. SSH logs an error for that and opens each once.
 - **5822 is for Fleet after the setup,** as on every machine. Until `proxmox_ssh` has run, it accepts
   whatever 22 accepts.
 - **No `Match LocalPort` in these files.** With one, a plain `sshd -T` fails, and `fleet-audit` and the roles use it.

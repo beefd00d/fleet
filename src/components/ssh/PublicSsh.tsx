@@ -7,6 +7,8 @@ import type { MachinePage } from '../../server/machines/readMachine';
 import { turnOffCommand, turnOnCommand, type PublicSsh as PublicSshState } from '../../shared';
 import { CopyableText } from '../common/CopyableText';
 import { useChange } from '../common/useChange';
+import { GuideLink } from '../guides/GuideLink';
+import { guideLinks } from '../guides/guideLinks';
 import { ClosePublicSsh } from './ClosePublicSsh';
 
 const stateTexts: Record<PublicSshState['state'], string> = {
@@ -68,6 +70,7 @@ function CentralCommand({ command, problem }: { command: string; problem: string
         It proves a login over Tailscale before and after, and the machine undoes everything if that fails. The machine
         restarts once, so Fleet is away for about 2 minutes. This page shows the result a few minutes later.
       </p>
+      <GuideLink to={guideLinks.closeCentralSsh}>Guide for the central machine</GuideLink>
     </>
   );
 }
@@ -101,6 +104,9 @@ function FirstLogin({ machineId, username, adminUser }: FirstLoginProperties) {
       <p className="mb-2 text-text-secondary">
         SFTP and port forwarding through Tailscale SSH stay possible for people whom your Tailscale policy lets log in
         as {username}. Only deleting the user ends that. To turn it on again: <code>{turnOnCommand(username)}</code>
+      </p>
+      <p className="mb-2">
+        <GuideLink to={guideLinks.firstLogin}>Guide for turning off this user</GuideLink>
       </p>
       <Popconfirm
         title={`Turn off ${username}?`}

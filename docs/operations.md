@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.18.0 |
+| Version | 0.19.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:37 CST |
+| Last modified | 2026-12-30 07:38 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -51,7 +51,7 @@ Fleet looks for a new release once a day. **Settings > Updates** shows what chan
 3. stops Fleet, makes a backup, starts the new version and watches it for 2 minutes.
 4. puts back the old version **and the backup** when that fails, and says why on the page.
 
-Fleet is away for a few seconds. The page connects again by itself.
+Fleet is away for less than a minute. The page connects again by itself.
 
 A release marked **Also changes this machine's setup** needs one more step, from your clone of Fleet on the workstation:
 
@@ -185,8 +185,10 @@ write new settings.
 - **A machine that asks for a new password at the first login** cannot be set up with that password. Log in once yourself,
   choose another, and enter that one.
 - **The console password** of your user is on the new machine until its next restart: `sudo cat /run/fleet/console-password`.
-- **When Fleet's logins are all refused,** or an active machine was installed again, press **Set up** on its page and start from
-  the beginning. After a setup that got past "Create your user", log in as your admin user on port 5822 with Fleet's key.
+- **When Fleet's logins are all refused,** press **Set up** on its page and start from the beginning. An active machine that was
+  installed again gets that button when its last setup has failed because a login did not answer or the fingerprint changed: use
+  **Run again** first, and wait until it gives up, which takes up to 10 minutes. In the first screen, choose the address from the
+  provider, not the old one of Tailscale. After a setup that got past "Create your user", log in as your admin user on port 5822 with Fleet's key.
 - **A Proxmox node** has its own steps, and the guide `guides/adding-a-proxmox-node.md`. From then on its panel answers only on the tailnet.
 - **Names in DNS** need the keys of Porkbun in **Settings > Integrations**. Without them that step is skipped, and **Run again**
   creates the names later.
@@ -219,6 +221,8 @@ find what is large: `sudo du -xh --max-depth=2 / | sort -h | tail`. Often it is 
 
 What does not work:
 
+- **Dokploy after a restart of the machine on a full disk.** It stays stopped when there is space again, until
+  `sudo systemctl restart docker`: see "Dokploy lost its Swarm". Fleet itself comes back.
 - **Many restarts of the machine on a full disk.** Each can use up 64 of the 256 MB that are kept for it. After about four,
   Docker does not start until there is space.
 - **A program that writes without a pause** takes the space that Fleet needs to start its containers. If that happens in the
@@ -361,6 +365,8 @@ Tailscale SSH stay possible for people whom your Tailscale policy lets log in as
 
 ## Locked out
 
+The owner's version is the guide `guides/locked-out.md`. Change both together.
+
 **During a lockdown:** wait. The machine opens public SSH again by itself 5 minutes after the change, or after its
 restart. Then log in as before, with `ssh -p 5822 alex@<ip>`. If the job or the installer was cut off while it made the
 change, it is 15 minutes. The job page says when the machine went back. **Run again** waits for that by itself.
@@ -375,7 +381,7 @@ sudo fleet-restore-ssh
 It needs no network. SSH answers on the public address again, on 22 and 5822, with your key. The firewall is as it was
 before the first lockdown, so UFW rules added since then are gone. Repair Tailscale, run `install.sh` again for that machine, because newer rules of Fleet
 are gone too, and then run `--lockdown` again.
-Fleet does not notice this by itself: the page says "closed" until you press **Check it now**, which also closes it again.
+Fleet does not notice this by itself: the page says "closed" until you press **Check it now** and then **Close public SSH**, which also closes it again.
 
 **A Proxmox node** has no `fleet-restore-ssh`. In the provider's console, log in as root with its password and run this. It opens the panel and SSH
 to the internet again, and passwords over SSH:
@@ -427,6 +433,10 @@ The role does not update an installed Dokploy. It only says that the version dif
 update yet. Use the panel's own update button, after a backup of its database.
 
 ## Dokploy lost its Swarm
+
+**First look whether it is only stopped.** When the machine started with a full disk, Docker could not start the Swarm and does not
+try again by itself. `sudo docker info` then shows `Swarm: error` with "no space left on device". Free some space and run
+`sudo systemctl restart docker`. Dokploy comes back with its data, and nothing below is needed.
 
 The role stops with this message when the volume `dokploy-postgres` exists but the Swarm secrets do not. The secrets
 cannot be recovered from the machine: one is the database password, the other encrypts sign-in data.

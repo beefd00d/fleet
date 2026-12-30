@@ -9,7 +9,6 @@ import {
   isSameDetail,
   isServer,
   kindsToAdd,
-  kindsWithParent,
   listChanges,
   machineDetailsSchema,
   machineKindLabels,
@@ -65,9 +64,6 @@ export function updateMachine(database: Database, input: MachineUpdate, actor: s
       if (!before || listChanges(before, wanted).length === 0) return { ok: true };
       const details = resetHiddenFlags(target, wanted);
 
-      if (details.kind !== target.kind && [details.kind, target.kind].some((kind) => kindsWithParent.includes(kind))) {
-        return { ok: false, problem: 'A virtual machine or container cannot become something else, or the other way' };
-      }
       const mainRole = readRole(transaction, target.primaryRoleId);
       const problem =
         (details.kind === target.kind
@@ -151,7 +147,6 @@ export function findKindChangeProblem(
 
 /** The answers to "What is it?" that `updateMachine` accepts for this machine, with the one that it has. */
 export function listPossibleKinds(database: Reader, target: Machine): MachineDetails['kind'][] {
-  if (kindsWithParent.includes(target.kind)) return [target.kind];
   const mainRoleCode = readRole(database, target.primaryRoleId)?.code;
   const possible = kindsToAdd.filter(
     (kind) => kind === target.kind || findKindChangeProblem(database, target, mainRoleCode, kind) === null,
@@ -215,9 +210,6 @@ function findNextLifecycle(
 
 const readRole = (database: Reader, id: string | null) =>
   id === null ? undefined : database.select().from(role).where(eq(role.id, id)).get();
-
-export const hasChildren = (database: Reader, machineId: string) =>
-  Boolean(database.select({ id: machine.id }).from(machine).where(eq(machine.parentId, machineId)).get());
 
 function findAdditionalRoles(
   database: Reader,
@@ -304,11 +296,6 @@ export function applyAssignment(
   }
   if (newRole?.id === oldRole?.id && newLocation.id === oldLocation.id) {
     return { problem: 'Neither the role nor the location is different' };
-  }
-  if (newRole?.id !== oldRole?.id && !isHostRole(newRole?.code) && hasChildren(transaction, machineId)) {
-    return {
-      problem: 'There are machines inside this one, so its main role can only be Proxmox node or TrueNAS',
-    };
   }
   const problem =
     findLocationProblem(transaction, newLocation) ??

@@ -2,6 +2,8 @@ import { PageContainer } from '@ant-design/pro-components';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, Link, notFound } from '@tanstack/react-router';
 import { SetUpMachine } from '../components/bootstrap/SetUpMachine';
+import { GuideLink } from '../components/guides/GuideLink';
+import { connectionLinkOf } from '../components/guides/guideLinks';
 import { machineTitle } from '../components/machines/machineText';
 import { rolesQuery } from '../functions/catalog';
 import { machineAccessQuery, machineJobsQuery, setupPlanQuery } from '../functions/jobs';
@@ -28,15 +30,20 @@ function SetUp() {
   const { data: machine } = useSuspenseQuery(machineQuery(machineId));
   const { data: access } = useSuspenseQuery(machineAccessQuery(machineId));
   const { data: plan } = useSuspenseQuery(setupPlanQuery(machineId));
+  const { data: roles } = useSuspenseQuery(rolesQuery());
   if (!machine || !access || !plan) return null;
+  const mainRole = roles.find(({ id }) => id === machine.primaryRoleId);
   return (
     <PageContainer
       title={`Set up ${machineTitle(machine)}`}
       subTitle={machine.identifier}
       content={
-        <Link to="/machines/$machineId" params={{ machineId }}>
-          Back to the machine
-        </Link>
+        <div className="flex flex-wrap gap-x-4">
+          <Link to="/machines/$machineId" params={{ machineId }}>
+            Back to the machine
+          </Link>
+          <GuideLink to={connectionLinkOf(machine.hosting, mainRole?.code)}>Guide for this setup</GuideLink>
+        </div>
       }
     >
       <SetUpMachine machine={machine} access={access} plan={plan} />

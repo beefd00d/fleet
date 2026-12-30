@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.16.0 |
+| Version | 0.18.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 06:01 CST |
+| Last modified | 2026-12-30 07:24 CST |
 
 | Service | Client |
 |---|---|
@@ -218,12 +218,13 @@ from the documentation, not proven.
   but requests from the machine itself reach Traefik. **A Service opens no listener and does not collide.**
 - To take part as a Service host, a device must have a tag.
 - **`100.100.100.100` answers SERVFAIL for public names on a machine with `systemd-resolved` when the tailnet has no global
-  nameserver,** except on clouds that Tailscale recognizes (`cloudHostFallback` in its source, 1.106.6). Seen on a virtual machine on Proxmox on 2026-12-30.
+  nameserver,** except on clouds that Tailscale recognizes (`cloudHostFallback` in its source, 1.106.6). Seen on a virtual
+  machine on Proxmox on 2026-12-30.
 
 ## Proxmox
 
 Tested: Proxmox VE 9.3.1. No client in the app yet. The setup of a node makes an account for reading, over SSH with `pveum`
-(`src/worker/setUpProxmoxNode/apiToken.ts`), for Pulse and for later.
+(`src/worker/setUpProxmoxNode/apiToken.ts`), for Pulse and for later. Fleet itself reads the node over SSH: see "Reading Proxmox nodes" in `docs/architecture.md`.
 
 | | |
 |---|---|

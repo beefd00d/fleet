@@ -13,8 +13,7 @@ export const findPublicOwner = (database: Reader, address: string) =>
   database
     .select({
       machineId: machine.id,
-      // A guest that Fleet only shows has the name that it has in Proxmox.
-      name: sql<string | null>`coalesce(${machine.name}, ${machine.providerLabel})`,
+      name: machine.name,
       addressId: machineAddress.id,
       lastSeenAt: machineAddress.lastSeenAt,
     })
