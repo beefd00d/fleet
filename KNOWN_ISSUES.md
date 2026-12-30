@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.22.0 |
+| Version | 0.23.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:33 CST |
+| Last modified | 2026-12-30 05:43 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -97,7 +97,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 98 | After `fleet-restore-ssh` on a machine, its page keeps saying that SSH is closed until **Check it now** is pressed | Press **Check it now** |
 | 99 | Lockdown from the app: the last fixes after review had unit tests and a run on two droplets, but no isolated review. The browser tests never passed in one full run on the loaded workstation; each failure passed alone | None |
 | 100 | `tests/integration/development.test.ts` can leave its development server running when the test run is cut off, and the next run then fails with "Found another Vite dev process" | Stop the leftover `scripts/dev.ts` process |
-| 101 | The preview (`--check`) of the firewall role stops at "Stop when another firewall is active", although `docs/testing.md` says that it reaches the end | Run the role without `--check`; the automatic undo protects the change |
 | 102 | "Add a machine" asks a network device for a role, and none fits a router. It also requires a public address, so a router or a server at home with only a private address cannot be added | None yet; the screen for a machine at home is not built |
 | 103 | Kinds: the central machine's inline Kind field still offers SFTP storage and Network device. Dashboard links that filter on the former kinds Proxmox node and TrueNAS match nothing. The migration of the kinds ran only on test databases and the live machine; the fixes after its review were not reviewed again | None needed |
 | 104 | The page does not yet say when Proxmox is detected on a machine whose main role is not Proxmox node, or the reverse. It comes with the setup of Proxmox nodes | None |
+| 105 | The preview (`--check`) of the firewall role stopped at "Stop when another firewall is active". The task that looks for other firewalls now runs in a preview too; the preview was not run to its end on a machine after that | Run the role without `--check`; the automatic undo protects the change |
