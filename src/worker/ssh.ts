@@ -97,6 +97,9 @@ async function tryPort(host: string, port: number, signal: AbortSignal): Promise
 /** `no_route` when this machine cannot even try, such as an IPv6 address without IPv6 here. Only a timeout is silence. */
 export type PortAnswer = 'open' | 'refused' | 'silent' | 'no_route';
 
+/** A refusal shows as well that the connections of Fleet get there. */
+export const hasAnswered = (answer: PortAnswer) => answer === 'open' || answer === 'refused';
+
 /** Asks a port once, without a login. */
 export function probePort(host: string, port: number, signal: AbortSignal): Promise<PortAnswer> {
   signal.throwIfAborted();

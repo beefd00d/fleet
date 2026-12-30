@@ -4,11 +4,13 @@ import { machine } from '../../server/database/schema';
 import {
   listPublicAddresses,
   readLockdownState,
+  saveAnswers,
   saveLockdownState,
+  type PublicPort,
   type PublicTcpPort,
 } from '../../server/ssh/lockdownState';
 import { defaultSshPort, fleetSshPort } from '../../shared';
-import { probePort, probeSshBanner } from '../ssh';
+import { hasAnswered, probePort, probeSshBanner } from '../ssh';
 
 /** Of the ports that are open for another service, those on which an SSH server answers. */
 export async function findSshBehind(
@@ -36,13 +38,17 @@ export async function lookAtLockedMachines(database: Database, signal: AbortSign
       if (!before?.isLockedDown) return;
       const addresses = listPublicAddresses(database, target);
       const openPorts = new Set((await findSshBehind(addresses, before.publicPorts, signal)).map(({ port }) => port));
+      const answered: PublicPort[] = [];
       await Promise.all(
-        addresses.flatMap(({ address }) =>
+        addresses.flatMap(({ address: host }) =>
           [defaultSshPort, fleetSshPort].map(async (port) => {
-            if ((await probePort(address, port, signal)) === 'open') openPorts.add(port);
+            const answer = await probePort(host, port, signal);
+            if (answer === 'open') openPorts.add(port);
+            if (hasAnswered(answer)) answered.push({ host, port });
           }),
         ),
       );
+      saveAnswers(database, target.id, { answered, lost: [] });
       const { seenAt, ...state } = before;
       // A job can have begun meanwhile, and what it finds is newer.
       if (openPorts.size === 0 || readLockdownState(database, target.id)?.seenAt.getTime() !== seenAt.getTime()) return;

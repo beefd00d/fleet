@@ -338,7 +338,7 @@ export const listPorts = (ports: readonly number[]) => `port${ports.length === 1
 /** Whether SSH answers the internet, and who can still log in. For the page of a machine. */
 export interface PublicSsh {
   /**
-   * `closed` only when Fleet has seen it from outside, over IPv4 and IPv6 where the machine has both. `closed_unseen` when the
+   * `closed` only when Fleet has seen it from outside, over IPv4 and IPv6 where the machine has both, on ports that had answered it before. `closed_unseen` when the
    * machine has closed it and nothing on it speaks against that, but Fleet has not seen all of it from outside.
    */
   state: 'open' | 'closed' | 'closed_unseen' | 'unknown';

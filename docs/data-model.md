@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.25.0 |
+| Version | 0.25.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 15:06 CST |
+| Last modified | 2026-12-30 17:26 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -69,7 +69,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `sftp_endpoint` | Storage reached over SFTP, at most one per machine | `machine` |
 | `guest` | A virtual machine or container of a Proxmox node. See "Proxmox nodes and their guests" | the node, a `machine` |
 | `integration_link` | A machine's id in another system. Nothing uses it yet | `machine` |
-| `snapshot` | Latest answer of an integration, overwritten. `lockdown` is what the machine says about its public SSH | `machine` |
+| `snapshot` | Latest answer of an integration, overwritten. `lockdown` is what the machine says about its public SSH, and `public_ssh_answers` when its ports of SSH last answered Fleet from outside | `machine` |
 | `discovered_item` | Things an integration found that are not in Fleet | |
 | `traffic_period`, `traffic_counter` | Traffic per billing period, and the last counter read | `machine` |
 | `guide_progress` | Steps of a guide that are done or overridden | `machine` |

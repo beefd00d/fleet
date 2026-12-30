@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.34.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 16:41 CST |
+| Last modified | 2026-12-30 17:26 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -193,6 +193,7 @@ second, private IPv4 address on the public interface, and other customers may sh
   - over IPv4 within a day: once a day it asks 22, 5822 and every TCP port that UFW's rules let everybody reach at the last check (at most 500, those of single rules first), without a login. On other ports than those two, only an SSH server's greeting counts;
   - over IPv6 not before the next "Check it now", because the worker has no IPv6;
   - on a port that was opened after the last check, also not before the next one.
+- **Silence alone proves nothing.** Fleet calls an address closed only when the same ports had answered it earlier. When its own network breaks after that, on a machine that is closed already, silence looks the same. The log of the job says when a port last answered.
 - **What no check sees:** an SSH server that greets only some clients or only after a knock, one that is reached over UDP, and one in a container.
 - **No schedule logs in to a locked machine to repeat the check.** It would find such a change over IPv6 within a day, but Fleet would then log in with sudo everywhere every day, without anybody asking.
 

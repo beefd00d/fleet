@@ -143,7 +143,8 @@ function describeCentralLockdown({ isLockedDown, since, configuredPorts, ...evid
   const state: LockdownState = {
     isLockedDown,
     since,
-    seenAddresses: [],
+    closedAddresses: [],
+    unprovenAddresses: [],
     openPorts: [],
     unexpectedPorts: [],
     openings: [],
@@ -181,7 +182,7 @@ function describeState(
     return { state: 'unknown', openPorts: [], finding };
   }
   if (!lockdown.isLockedDown) return { state: 'open', openPorts: [defaultSshPort, fleetSshPort], finding: null };
-  const { openPorts, seenAddresses, hasCheckFinished, failure } = lockdown;
+  const { openPorts, closedAddresses, unprovenAddresses, hasCheckFinished, failure } = lockdown;
   const problem = explainOpenings(lockdown);
   if (openPorts.length > 0) {
     return {
@@ -207,17 +208,26 @@ function describeState(
     );
   }
   const addresses = listPublicAddresses(database, target);
-  const isSeen = ({ address }: { address: string }) => seenAddresses.includes(address);
-  const unseen = addresses.filter((one) => !isSeen(one));
+  const isSeen = ({ address }: { address: string }) => closedAddresses.includes(address);
+  const unproven = addresses.filter(({ address }) => unprovenAddresses.includes(address));
+  const unseen = addresses.filter((one) => !isSeen(one) && !unproven.includes(one));
   if (isCentral) {
     reasons.push('Fleet cannot look from outside at the machine that it runs on.');
-  } else if (unseen.length > 0) {
+  } else if (unseen.length + unproven.length > 0) {
     const seen = addresses.filter(isSeen);
-    const families = [...new Set(unseen.map(({ family }) => addressFamilyLabels[family]))].join(' and ');
-    reasons.push(
-      (seen.length > 0 ? `From outside, Fleet has seen it closed over ${describeAddresses(seen)}. ` : '') +
-        `Nobody has looked from outside over ${describeAddresses(unseen)}. To be sure, try it from another computer that has ${families}.`,
+    const families = [...new Set([...unseen, ...unproven].map(({ family }) => addressFamilyLabels[family]))].join(
+      ' and ',
     );
+    if (seen.length > 0) reasons.push(`From outside, Fleet has seen it closed over ${describeAddresses(seen)}.`);
+    if (unseen.length > 0) reasons.push(`Nobody has looked from outside over ${describeAddresses(unseen)}.`);
+    if (unproven.length > 0) {
+      reasons.push(
+        `Fleet's connections to ${describeAddresses(unproven)} get no answer, but there is no earlier answer from every port ` +
+          "of SSH there either. So the silence does not show that SSH is closed: the network of Fleet's machine can be the " +
+          'reason, or SSH was closed there before Fleet first looked.',
+      );
+    }
+    reasons.push(`To be sure, try it from another computer that has ${families}.`);
   } else if (addresses.length === 0 && hosting !== 'home') {
     reasons.push('Fleet knows no public address of this machine, so it has not looked from outside.');
   }

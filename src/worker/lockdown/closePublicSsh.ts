@@ -14,10 +14,14 @@ import {
   findOpenings,
   hiddenRuleAdvice,
   listPublicAddresses,
+  readLastAnswers,
+  saveAnswers,
   saveLockdownState,
   saveUnfinishedCheck,
   type Found,
+  type LockdownState,
   type NewLockdownState,
+  type PublicPort,
   type PublicTcpPort,
 } from '../../server/ssh/lockdownState';
 import { findHomeNetworkProblem, findLockdownProblem, findTailnetAccess } from '../../server/ssh/publicSsh';
@@ -35,7 +39,7 @@ import { readFromMachine, type WayIn } from '../setUpMachine/login';
 import { proveTailnetLogin } from '../setUpMachine/tailnet';
 import { readVariables } from '../setUpMachine/variables';
 import { saveFinding } from '../saveFinding';
-import { probePort, writeSshFiles, type PortAnswer } from '../ssh';
+import { hasAnswered, probePort, writeSshFiles, type PortAnswer } from '../ssh';
 import { explainCutOff } from './explainCutOff';
 import { findSshBehind } from './lookFromOutside';
 import {
@@ -130,12 +134,18 @@ async function closePublicSsh(
   await proveTailnetLogin(context, wayIn, host);
   await proveTailnetLogin(context, wayIn, host);
   const answersBefore = await askPorts(context, listPublicPorts(context));
+  const notAnswered = answersBefore.filter(({ answer }) => !hasAnswered(answer));
+  saveAnswers(database, machineId, {
+    answered: answersBefore.filter(({ answer }) => hasAnswered(answer)),
+    // On a machine that is locked down already, no answer is what has to be.
+    lost: before.lockdown.isLockedDown ? [] : notAnswered,
+  });
   explainPlan(context, mayRestart);
   // With a full disk this fails, and nothing was changed yet. To wait for space here would make the proofs above old.
   saveUnfinishedCheck(database, machineId, stoppedCheck);
 
   let lockdown: LockdownMark;
-  let seenAddresses: string[] = [];
+  let silence: Silence = { closedAddresses: [], unprovenAddresses: [] };
   let found = nothingFound;
   let hasSentConfirmation = false;
   try {
@@ -155,7 +165,7 @@ async function closePublicSsh(
     if (state.isArmed) log(`The undo is armed. Without the confirmation of Fleet it runs ${describeWait(state)}`);
     found = await expectNoOpening(context, wayIn);
     // Again, because the machine has just said which addresses it has.
-    seenAddresses = await expectSilence(context, listPublicPorts(context), answersBefore);
+    silence = await expectSilence(context, listPublicPorts(context), answersBefore);
     await expectNoSshBehind(context, found.publicPorts);
     if (state.isArmed) {
       log('Sending the confirmation');
@@ -175,7 +185,7 @@ async function closePublicSsh(
     log('The confirmation had reached the machine after all');
     lockdown = outcome.confirmed;
   }
-  await saveClosed(context, { ...lockdown, ...found, seenAddresses }, before.lockdown);
+  await saveClosed(context, { ...lockdown, ...found, ...silence }, before.lockdown);
 }
 
 /** An undo that waits belongs to a change that was cut off. It has to run first, because two changes cannot share one. */
@@ -286,6 +296,7 @@ async function followUndo(
       lockdown,
       evidence && findOpenings(evidence, readTarget(context).hosting),
       answers,
+      judgeSilence(context, answers),
     );
     await saveFinding(context, (transaction) => {
       if (seen) saveLockdownState(transaction, machineId, { ...seen, failure });
@@ -339,18 +350,19 @@ function judgeLockedMachine(
   lockdown: LockdownMark,
   found: Found | null,
   answers: AskedPort[],
+  silence: Silence,
 ): { seen: NewLockdownState | null; problem: string | null } {
   const openPorts = [...new Set(answers.filter(({ answer }) => answer === 'open').map(({ port }) => port))];
   const openings = found ?? nothingFound;
   const seen = {
     ...lockdown,
-    seenAddresses: listSilentAddresses(answers),
+    ...silence,
     openPorts,
     ...openings,
   };
   const remembers = 'The machine remembers that it is locked down, but';
   const reason = explainOpenings(openings);
-  const answering = answers.filter(isReachable);
+  const answering = answers.filter(({ answer }) => hasAnswered(answer));
   if (answering.length > 0) {
     return {
       seen: openPorts.length > 0 || reason ? seen : null,
@@ -413,66 +425,72 @@ async function expectNoSshBehind(context: JobContext, publicPorts: PublicTcpPort
   }
 }
 
-interface PublicPort {
-  host: string;
-  family: AddressFamily;
-  port: number;
-}
-type AskedPort = PublicPort & { answer: PortAnswer };
+type FamilyPort = PublicPort & { family: AddressFamily };
+type AskedPort = FamilyPort & { answer: PortAnswer };
+type Silence = Pick<LockdownState, 'closedAddresses' | 'unprovenAddresses'>;
 
 /** What a stranger would try. */
-const listPublicPorts = (context: JobContext, sshPorts: number[] = []): PublicPort[] =>
+const listPublicPorts = (context: JobContext, sshPorts: number[] = []): FamilyPort[] =>
   listPublicAddresses(context.database, readTarget(context)).flatMap(({ address: host, family }) =>
     [...new Set([defaultSshPort, fleetSshPort, ...sshPorts])].map((port) => ({ host, family, port })),
   );
 
-const askPorts = ({ signal }: JobContext, ports: PublicPort[]): Promise<AskedPort[]> =>
+const askPorts = ({ signal }: JobContext, ports: FamilyPort[]): Promise<AskedPort[]> =>
   Promise.all(ports.map(async (port) => ({ ...port, answer: await probePort(port.host, port.port, signal) })));
 
-const describePort = ({ host, port }: Pick<PublicPort, 'host' | 'port'>) => `port ${port} of ${host}`;
+const describePort = ({ host, port }: PublicPort) => `port ${port} of ${host}`;
 
 /** A refused connection has passed the firewall, so only silence counts as closed. */
-const isReachable = ({ answer }: AskedPort) => answer === 'open' || answer === 'refused';
-
-/** Gives the addresses that Fleet has seen closed. */
-async function expectSilence(context: JobContext, ports: PublicPort[], before: AskedPort[]): Promise<string[]> {
-  const { log } = context;
+async function expectSilence(context: JobContext, ports: FamilyPort[], before: AskedPort[]): Promise<Silence> {
+  const { database, job, log } = context;
+  const readLastAnswer = readLastAnswers(database, job.machineId ?? '');
   if (ports.length === 0) {
     log(
       'Fleet did not look from outside: at home the public IPv4 address is that of the router, and it knows no other one',
     );
   }
   const asked = await askPorts(context, ports);
-  const answering = asked.filter(isReachable);
+  const answering = asked.filter(({ answer }) => hasAnswered(answer));
   if (answering.length > 0) {
     throw new StepFailure(`The internet still reaches ${answering.map(describePort).join(' and ')}`);
   }
   for (const { answer, ...port } of asked) {
-    const couldAnswer = before.some(
-      (earlier) => earlier.host === port.host && earlier.port === port.port && earlier.answer === 'open',
+    const hasAnsweredBefore = before.some(
+      (earlier) => earlier.host === port.host && earlier.port === port.port && hasAnswered(earlier.answer),
     );
+    const lastAnswer = readLastAnswer(port);
     if (answer === 'no_route') {
       log(`Fleet's machine has no way to ask ${describePort(port)}, so nobody has seen from outside that it is closed`);
-    } else log(`From the internet, ${describePort(port)} does not answer${couldAnswer ? ' any more' : ', as before'}`);
+    } else if (hasAnsweredBefore) log(`From the internet, ${describePort(port)} does not answer any more`);
+    else if (lastAnswer) log(`From the internet, ${describePort(port)} does not answer. It last did at ${lastAnswer}`);
+    else {
+      log(
+        `Fleet's connection to ${describePort(port)} gets no answer, and no earlier one is known. So this does not show that it is closed`,
+      );
+    }
   }
-  return listSilentAddresses(asked);
+  return judgeSilence(context, asked);
 }
 
-/** Those of which every port was asked and stayed silent. */
-const listSilentAddresses = (asked: AskedPort[]): string[] =>
-  [...new Set(asked.map(({ host }) => host))].filter((host) =>
-    asked.every((port) => port.host !== host || port.answer === 'silent'),
+/** The addresses of which every port was asked and stayed silent. Only an earlier answer of each port makes that a proof. */
+function judgeSilence({ database, job }: JobContext, asked: AskedPort[]): Silence {
+  const readLastAnswer = readLastAnswers(database, job.machineId ?? '');
+  const ofHost = (host: string) => asked.filter((port) => port.host === host);
+  const silent = [...new Set(asked.map(({ host }) => host))].filter((host) =>
+    ofHost(host).every(({ answer }) => answer === 'silent'),
   );
+  const isProven = (host: string) => ofHost(host).every((port) => readLastAnswer(port) !== null);
+  return {
+    closedAddresses: silent.filter(isProven),
+    unprovenAddresses: silent.filter((host) => !isProven(host)),
+  };
+}
 
-function saveClosed(
-  context: JobContext,
-  lockdown: LockdownMark & Found & { seenAddresses: string[] },
-  before: LockdownMark,
-) {
+function saveClosed(context: JobContext, lockdown: LockdownMark & Found & Silence, before: LockdownMark) {
   const { id: machineId, hosting } = readTarget(context);
   const ports = listPublicPorts(context);
   const unseen = new Set(
-    ports.filter(({ host }) => !lockdown.seenAddresses.includes(host)).map(({ family }) => family),
+    ports.filter(({ host }) => !lockdown.closedAddresses.includes(host)).map(({ family }) => family),
   );
   const isSeen = unseen.size === 0 && (ports.length > 0 || hosting === 'home');
   const over = unseen.size > 0 ? ` over ${[...unseen].map((family) => addressFamilyLabels[family]).join(' and ')}` : '';

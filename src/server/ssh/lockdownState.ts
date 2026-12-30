@@ -18,8 +18,10 @@ const lockdownStateSchema = z.object({
   /** The mark on the machine. Alone it does not make public SSH closed. */
   isLockedDown: z.boolean(),
   since: z.iso.datetime().nullable(),
-  /** The public addresses that were silent when Fleet asked them. An older version of Fleet did not keep this. */
-  seenAddresses: z.array(z.string()).default([]),
+  /** The public addresses that Fleet has seen closed: silent on ports that have answered it before. */
+  closedAddresses: z.array(z.string()).default([]),
+  /** The public addresses that were silent, where a port has never answered Fleet. That can be the network of Fleet's machine. */
+  unprovenAddresses: z.array(z.string()).default([]),
   /** Ports that answered from outside although the machine is locked down. */
   openPorts: z.array(z.number().int()).default([]),
   /** Ports on which SSH listens and that the roles have not opened. */
@@ -155,6 +157,51 @@ export function readLockdownState(database: Reader, machineId: string): (Lockdow
 
 export const forgetLockdownState = (database: Pick<Database, 'delete'>, machineId: string) =>
   database.delete(snapshot).where(ofMachine(machineId)).run();
+
+/** The row of `snapshot` that says when each port of SSH last answered Fleet from outside. It outlives every state above. */
+const answersKey = 'public_ssh_answers';
+const answersSchema = z.record(z.string(), z.iso.datetime());
+
+export interface PublicPort {
+  host: string;
+  port: number;
+}
+const nameOfPort = ({ host, port }: PublicPort) => `${host} ${port}`;
+
+/** When a port last answered Fleet, also with a refusal, or null when it never has. Only after that does silence say anything. */
+export function readLastAnswers(database: Reader, machineId: string): (port: PublicPort) => string | null {
+  const row = database
+    .select({ payload: snapshot.payload })
+    .from(snapshot)
+    .where(and(eq(snapshot.machineId, machineId), eq(snapshot.integration, answersKey)))
+    .get();
+  const answers = answersSchema.safeParse(row?.payload).data ?? {};
+  return (port) => answers[nameOfPort(port)] ?? null;
+}
+
+/** `lost` are the ports that did not answer although nothing had closed them: Fleet cannot see those any more. */
+export function saveAnswers(
+  database: Reader & Pick<Database, 'insert'>,
+  machineId: string,
+  { answered, lost }: { answered: PublicPort[]; lost: PublicPort[] },
+) {
+  if (answered.length + lost.length === 0) return;
+  const fetchedAt = new Date();
+  const row = database
+    .select({ payload: snapshot.payload })
+    .from(snapshot)
+    .where(and(eq(snapshot.machineId, machineId), eq(snapshot.integration, answersKey)))
+    .get();
+  const answers = new Map(Object.entries(answersSchema.safeParse(row?.payload).data ?? {}));
+  answered.forEach((port) => answers.set(nameOfPort(port), fetchedAt.toISOString()));
+  lost.forEach((port) => answers.delete(nameOfPort(port)));
+  const values = { payload: Object.fromEntries(answers), fetchedAt };
+  database
+    .insert(snapshot)
+    .values({ machineId, integration: answersKey, ...values })
+    .onConflictDoUpdate({ target: [snapshot.machineId, snapshot.integration], set: values })
+    .run();
+}
 
 /** Until a check gets to its end, nothing that the machine says about itself makes it closed again. */
 export const saveUnfinishedCheck = (database: Pick<Database, 'insert'>, machineId: string, failure: string) =>

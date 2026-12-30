@@ -565,6 +565,67 @@ describe('closing public SSH', () => {
       },
     );
 
+    const unproven = `connections to IPv6 (${publicIpv6}) get no answer`;
+    const probeWithIpv6 = (ipv6: (isClosed: boolean) => PortAnswer) => {
+      answers.probe = (host) => {
+        const isClosed = has('armed') || has('mark');
+        if (host === publicIpv6) return ipv6(isClosed);
+        return host === tailnetAddress || !isClosed ? 'open' : 'silent';
+      };
+    };
+
+    it('does not take silence for closed on an address that was silent before too', async () => {
+      addPublicAddress(publicIpv6, 'ipv6');
+      probeWithIpv6(() => 'silent');
+      const { state, output } = stepOf(await lockDown());
+      expect(state).toBe('succeeded');
+      expect(output).toContain(`port 22 of ${publicIpv6} gets no answer, and no earlier one is known`);
+      expect(output).toContain(`port 22 of ${publicAddress} does not answer any more`);
+      const unseen = { state: 'closed_unseen', finding: expect.stringContaining(unproven) as string };
+      expect(publicSsh()).toMatchObject(unseen);
+      expect(publicSsh()?.finding).toContain(`seen it closed over IPv4 (${publicAddress})`);
+      const [closed] = database.select().from(event).where(eq(event.type, 'public_ssh_closed')).all();
+      expect(closed?.message).toContain('could not see that from outside over IPv6');
+      // Neither a day nor another check makes the same silence a proof.
+      await lookAtLockedMachines(database, new AbortController().signal);
+      await lockDown();
+      expect(publicSsh()).toMatchObject(unseen);
+    });
+
+    it('takes a refusal before the lockdown for an answer', async () => {
+      addPublicAddress(publicIpv6, 'ipv6');
+      probeWithIpv6((isClosed) => (isClosed ? 'silent' : 'refused'));
+      await lockDown();
+      expect(publicSsh()?.state).toBe('closed');
+    });
+
+    it('needs an earlier answer of each port, because a provider can drop one of them', async () => {
+      const { probe } = answers;
+      answers.probe = (host, port) => (host !== tailnetAddress && port === 22 ? 'silent' : probe(host, port));
+      await lockDown();
+      expect(publicSsh()?.state).toBe('closed_unseen');
+    });
+
+    it('stays closed when the machine is checked again, and not after an open machine was silent', async () => {
+      await lockDown();
+      const { output } = stepOf(await lockDown());
+      expect(output).toMatch(/port 22 of 192\.0\.2\.10 does not answer\. It last did at 20/);
+      expect(publicSsh()?.state).toBe('closed');
+      rmSync(join(fakes, 'mark'));
+      answers.probe = (host) => (host === tailnetAddress ? 'open' : 'silent');
+      await lockDown();
+      expect(publicSsh()?.state).toBe('closed_unseen');
+    });
+
+    it('does not know about a machine that was closed before Fleet first looked', async () => {
+      set('mark', '{"locked_down": true, "confirmed_at": "2026-12-30T07:10:00Z"}');
+      expect(stepOf(await lockDown()).state).toBe('succeeded');
+      expect(publicSsh()).toMatchObject({
+        state: 'closed_unseen',
+        finding: expect.stringContaining('closed there before Fleet first looked') as string,
+      });
+    });
+
     it('is not closed any more when the machine gets an address in a family that nobody has asked', async () => {
       await lockDown();
       expect(publicSsh()?.state).toBe('closed');
