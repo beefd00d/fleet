@@ -2,7 +2,7 @@
 # While the changes are made. The sshd role alone may wait 10 minutes for another program that uses apt, and an undo
 # in the middle would leave the rest of the changes without one. Afterwards the wait is fleet_rollback_minutes.
 lockdown_apply_minutes: 15
-# The restart begins the wait again, so this covers Tailscale's start and the new login, not the restart itself.
+# The wait begins again after the restart, so this covers Tailscale's start and the new login, not the restart itself.
 lockdown_minimum_undo_minutes: 5
 lockdown_minimum_key_days: 90
 
@@ -12,6 +12,8 @@ lockdown_own_state: /var/lib/fleet/rollback/lockdown-run
 lockdown_turns_ssh_off: "{{ fleet_sshd_mode in ['off', false] }}"
 
 lockdown_private_address: '(10|192\.168|172\.(1[6-9]|2[0-9]|3[01])|f[cd][0-9a-f]{2})[.:]'
+# Where SSH may stay open to, besides the tailnet: at home the private networks, and else nothing.
+lockdown_open_source: "{{ lockdown_private_address if fleet_hosting == 'home' else '(?!)' }}"
 
 # One line per rule that lets the internet reach SSH and that the firewall role will not remove, because it is not Fleet's.
 # At home a rule for a private network is the owner's way in from there.

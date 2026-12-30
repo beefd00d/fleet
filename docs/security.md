@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.27.0 |
+| Version | 0.27.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 11:44 CST |
+| Last modified | 2026-12-30 13:51 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -163,14 +163,20 @@ second, private IPv4 address on the public interface, and other customers may sh
 
 - **Only a login from outside can confirm it.** The machine cannot tell whether someone can reach it. A local check that
   Tailscale is connected does not cover a wrong Tailscale policy, a missing key or a workstation that left the tailnet.
-- **The undo is armed before the first change** and survives a restart. It needs no network.
+- **The undo is armed before the first change** and survives a restart. It needs no network and no free disk space, is tried until it has succeeded, and opens SSH
+  before it does anything else. Neither a reload of systemd, nor a restart, nor the clock can put it off: "The undo tool" in `docs/bootstrap.md`.
+- **A damaged saved state opens SSH** and changes nothing else. The keys and the other settings of sshd still protect it, and the alternative is a machine without a way in.
 - **It stops for rules that are not Fleet's.** Fleet never removes them, so SSH would stay public after a lockdown that
   says it worked. This includes a rule for a single source address.
 - **It stops when the Tailscale key expires within 90 days.** After lockdown an expired key cuts off both ways in. A
   machine with a tag has no expiry. For others, turn it off in the Tailscale admin console.
 - **The machine also tests itself, over IPv4 and IPv6,** before it waits for the login. The workstation often has no IPv6,
-  and a rule written into `before6.rules` by hand is not in UFW's own list. Not seen by this test: a rule for one
-  interface or one source address in those files.
+  and a rule written into `before6.rules` by hand is not in UFW's own list. This test does not come in through the public interface, so
+  the machine also reads its loaded rules: one that lets SSH in from outside the tailnet makes the lockdown fail.
+- **"Closed" needs two witnesses.** The machine has to report that SSH listens only on the expected ports and that no rule lets it in, and every one of those ports has to be silent from outside, at each
+  public address that the machine says it has. When Fleet cannot reach IPv6, the page says that nobody looked at it from outside. A failed check never leaves "closed" on the page.
+- **The worker has no IPv6 route,** and does not get one: the exception in the firewall for its container is IPv4 only on purpose, Docker would need IPv6 with address translation, and the central machine
+  itself may have no IPv6.
 - **Fleet proves it the same way as the installer.** Its worker logs in to `fleet_ssh_port` over the tailnet, twice before the
   change and once after it, and also asks the public ports. The confirmation is a command that only follows after all of that,
   so a worker that dies confirms nothing.

@@ -13,6 +13,9 @@ import { explainCutOff } from './explainCutOff';
 import { openWayIn, proveAdminLogin, readFromMachine, type WayIn } from '../setUpMachine/login';
 
 const undoMinutes = 5;
+const undoLookSeconds = 15;
+/** The undo begins this long before its time, so that it is done by then although the timer asks only now and then. */
+const undoEarlySeconds = 20;
 
 /** Runs the rest of the input as root, with the name from the first line as `$1`. The name is never part of a command. */
 const asRootAbout = `sh -c 'IFS= read -r user && exec sudo -n sh -s -- "$user"'`;
@@ -24,6 +27,12 @@ unit=fleet-login-undo-$user
 units=/etc/systemd/system
 script=/var/lib/fleet/login-undo/$user
 had_lingering=$script.had-lingering
+deadline=$script.deadline
+start_wait() {
+  seconds=${undoMinutes * 60}
+  running=$(cut -d. -f1 /proc/uptime)
+  printf '%s %s %s\\n' "$(($(date +%s) + seconds))" "$(cat /proc/sys/kernel/random/boot_id)" "$((running + seconds))" > "$deadline"
+}
 is_off() {
   expiry=$(getent shadow "$user" | cut -d: -f8)
   shell=$(getent passwd "$user" | cut -d: -f7)
@@ -41,7 +50,10 @@ if ! getent passwd "$user" > /dev/null; then echo result=missing; exit 0; fi
 if [ "$(id -u "$user")" = 0 ] || [ "$(id -u "$user")" = "$(id -u "$SUDO_USER")" ]; then echo result=needed; exit 0; fi
 if is_off; then
   if [ -e "$script" ] && [ -e "$units/$unit.timer" ]; then
+    start_wait
+    systemctl enable --quiet "$unit.timer"
     systemctl restart "$unit.timer"
+    sync
     echo result=armed
   else echo result=off; fi
   exit 0
@@ -50,14 +62,25 @@ unlock=--unlock
 rm -f "$had_lingering"
 case "$(getent shadow "$user" | cut -d: -f2)" in '!'*) unlock= ;; esac
 mkdir -p "$(dirname "$script")"
+start_wait
+# systemd counts the time of a timer again from every daemon-reload, so the timer only asks whether the time is over. The
+# clock can be set, and the other one begins again with every start, so the earlier of both counts.
 cat > "$script" << END
 set -e
+early=${undoEarlySeconds}
+wall= boot= running=
+read -r wall boot running < $deadline || true
+case "\\$wall\\$running" in '' | *[!0-9]*) wall=0 running=0 ;; esac
+now=\\$(cut -d. -f1 /proc/uptime)
+[ "\\$boot" = "\\$(cat /proc/sys/kernel/random/boot_id)" ] || running=${undoMinutes * 60}
+if [ "\\$((\\$(date +%s) + early))" -lt "\\$wall" ] && [ "\\$((now + early))" -lt "\\$running" ]; then exit 0; fi
 usermod $unlock --expiredate '$expiry' --shell '$shell' $user
 systemctl disable $unit.timer
-rm -f $units/$unit.timer $units/$unit.service $script
+rm -f $units/$unit.timer $units/$unit.service $script $deadline
+systemctl stop $unit.timer
 END
 printf '[Service]\\nType=oneshot\\nExecStart=/bin/sh %s\\n' "$script" > "$units/$unit.service"
-printf '[Timer]\\nOnActiveSec=${undoMinutes}min\\nAccuracySec=1s\\n[Install]\\nWantedBy=timers.target\\n' > "$units/$unit.timer"
+printf '[Timer]\\nOnActiveSec=1s\\nOnUnitInactiveSec=${undoLookSeconds}s\\nAccuracySec=1s\\n[Install]\\nWantedBy=timers.target\\n' > "$units/$unit.timer"
 systemctl daemon-reload
 systemctl enable --quiet "$unit.timer"
 systemctl restart "$unit.timer"
@@ -72,10 +95,15 @@ const keepOff = `
 set -eu${undoOf}
 if [ -e "$units/$unit.timer" ]; then systemctl disable --quiet "$unit.timer"; fi
 if systemctl is-active --quiet "$unit.timer"; then systemctl stop "$unit.timer"; fi
-# An undo that runs is "activating", because it ends by itself.
-case "$(systemctl show -p ActiveState --value "$unit.service")" in inactive | failed) ;; *) exit 1 ;; esac
+# The service is "activating" while it asks or undoes, because it ends by itself.
+tries=0
+until case "$(systemctl show -p ActiveState --value "$unit.service")" in inactive | failed) true ;; *) false ;; esac; do
+  [ "$tries" -lt 10 ] || exit 1
+  tries=$((tries + 1))
+  sleep 1
+done
 if ! is_off; then echo result=on; exit 0; fi
-rm -f "$units/$unit.timer" "$units/$unit.service" "$script"
+rm -f "$units/$unit.timer" "$units/$unit.service" "$script" "$deadline"
 systemctl daemon-reload
 sync
 echo result=off
@@ -129,7 +157,7 @@ echo result=stopped
 
 const cutOffText =
   'Fleet stopped in the middle. If the user was turned off, either the machine turns it on again by itself, at the latest ' +
-  `${undoMinutes} minutes after the change or a restart, or it stays off for good, because the login of Fleet worked. ` +
+  `${undoMinutes} minutes after the change, or it stays off for good, because the login of Fleet worked. ` +
   'Run the job again to finish\n';
 
 export const explainCutOffTurnOff = (transaction: Transaction, jobId: string) =>
@@ -208,7 +236,7 @@ async function keepTurnedOff(
     const isFull = isDiskFull(error);
     if (!isUndoArmed || !(isFull || error instanceof StepFailure)) throw error;
     throw new StepFailure(
-      `${isFull ? jobDiskFullProblem : `${describeError(error)}.`} Fleet has confirmed nothing, so the machine turns ${username} on again within ${undoMinutes} minutes, or that long after a restart`,
+      `${isFull ? jobDiskFullProblem : `${describeError(error)}.`} Fleet has confirmed nothing, so the machine turns ${username} on again within ${undoMinutes} minutes`,
     );
   }
   const { result, problems } = await runAbout(context, wayIn, username, keepOff).catch((error: unknown) =>

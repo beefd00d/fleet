@@ -94,9 +94,8 @@ async function tryPort(host: string, port: number, signal: AbortSignal): Promise
   return answer === 'refused' ? refusedConnection : 'does not answer';
 }
 
-/** `no_route` when this machine cannot even try, such as an IPv6 address without IPv6 here. */
+/** `no_route` when this machine cannot even try, such as an IPv6 address without IPv6 here. Only a timeout is silence. */
 export type PortAnswer = 'open' | 'refused' | 'silent' | 'no_route';
-const noRouteCodes: readonly (string | undefined)[] = ['ENETUNREACH', 'EADDRNOTAVAIL', 'EAFNOSUPPORT'];
 
 /** Asks a port once, without a login. */
 export function probePort(host: string, port: number, signal: AbortSignal): Promise<PortAnswer> {
@@ -111,7 +110,7 @@ export function probePort(host: string, port: number, signal: AbortSignal): Prom
     socket.once('timeout', () => finish('silent'));
     socket.once('error', ({ code }: NodeJS.ErrnoException) => {
       if (code === 'ECONNREFUSED') finish('refused');
-      else finish(noRouteCodes.includes(code) ? 'no_route' : 'silent');
+      else finish(code === 'ETIMEDOUT' ? 'silent' : 'no_route');
     });
   });
 }

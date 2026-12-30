@@ -16,6 +16,7 @@ import {
 } from '../../shared';
 import type { guest, machine } from '../database/schema';
 import { normalizeAddress } from '../machines/addressScope';
+import type { DetectedLockdown, SshEvidence } from '../ssh/lockdownState';
 
 const knownSchemaVersion = 1;
 const longestText = 200;
@@ -187,6 +188,9 @@ const checks = {
     }),
   ),
   'recovery.lockdown': z.object({ locked_down: z.boolean(), confirmed_at: z.iso.datetime().nullable() }),
+  'ssh.listening': z.array(z.object({ address: text, port: count })),
+  'firewall.ssh_openings': z.array(z.object({ family: addressFamilySchema, rule: cutText, source: text.nullable() })),
+  'ssh.settings': z.object({ port: z.array(count) }),
 } as const;
 type CheckName = keyof typeof checks;
 
@@ -257,8 +261,9 @@ export interface Detection {
   tailnetName: string | null;
   /** Null when the machine is not a Proxmox node. */
   proxmox: DetectedProxmox | null;
+  ssh: SshEvidence;
   /** Whether public SSH was closed, and when. Null when it is not known. */
-  lockdown: { isLockedDown: boolean; since: string | null } | null;
+  lockdown: DetectedLockdown | null;
   /** The checks that gave no usable answer, for the log. */
   unread: string[];
 }
@@ -303,6 +308,12 @@ export function describeAudit(audit: unknown): Detection | null {
   const addresses = read('network.addresses');
   const providerData = read('network.cloud_init')?.value;
   const lockdown = read('recovery.lockdown')?.value;
+  const sshSockets = read('ssh.listening');
+  const openings = read('firewall.ssh_openings');
+  const ssh: SshEvidence = {
+    sshPorts: sshSockets?.isComplete ? listOpenPorts(sshSockets.value) : null,
+    openings: openings?.isComplete ? openings.value : null,
+  };
 
   const node = read('proxmox.node')?.value;
   const storage =
@@ -427,10 +438,23 @@ export function describeAudit(audit: unknown): Detection | null {
     proxmox: node
       ? { node: { name: node.name, version: node.version, inCluster: node.in_cluster }, storage, guests }
       : null,
-    lockdown: lockdown ? { isLockedDown: lockdown.locked_down, since: lockdown.confirmed_at } : null,
+    ssh,
+    lockdown: lockdown
+      ? {
+          ...ssh,
+          isLockedDown: lockdown.locked_down,
+          since: lockdown.confirmed_at,
+          configuredPorts: read('ssh.settings')?.value.port ?? [],
+        }
+      : null,
     unread,
   };
 }
+
+/** Without the ones that only programs on the machine reach, such as a forwarded port of a login. */
+const listOpenPorts = (sockets: { address: string; port: number }[]): number[] => [
+  ...new Set(sockets.filter(({ address }) => !/^(127\.|::1$)/.test(address)).map(({ port }) => port)),
+];
 
 const toGigabytes = (bytes: number) => Math.round(bytes / bytesPerGigabyte);
 const toMegabytes = (kilobytes: number) => Math.round(kilobytes / kilobytesPerMegabyte);
