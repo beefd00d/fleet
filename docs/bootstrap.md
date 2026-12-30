@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.36.2 |
+| Version | 0.37.2 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 11:44 CST |
+| Last modified | 2026-12-30 13:23 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -372,7 +372,8 @@ With `--yes` or without a terminal it needs `--sudo-password-file`.
 
 `preflight.sh` refuses a machine when a program other than the SSH server accepts TCP connections on an address
 that is not loopback, when Docker or Podman containers exist, or when it finds Dokploy, Proxmox, Kubernetes or
-Coolify folders. It is checked only while `/etc/fleet/bootstrap.yml` does not exist. There is no override on
+Coolify folders. The ports of the SSH server and what Tailscale listens on do not count, and the SSH server may be stopped or
+missing. It is checked only while `/etc/fleet/bootstrap.yml` does not exist. There is no override on
 purpose: machines in use are for Phase 6.
 
 ### Secrets
