@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.0 |
+| Version | 0.8.0 |
 | Created | 2026-12-29 12:58 CST |
-| Last modified | 2026-12-30 00:30 CST |
+| Last modified | 2026-12-30 00:35 CST |
 
 Two lists that only the owner can clear. Whoever works on Fleet adds to them and removes an entry once the owner
 has dealt with it. Decisions already made are in `DECISIONS.md`.
@@ -14,7 +14,6 @@ has dealt with it. Decisions already made are in `DECISIONS.md`.
 | # | Added | What | Why it needs you |
 |---|---|---|---|
 | 1 | 2026-12-29 | Delete the image tag `setup-check` from the `fleet` package in the repository's package settings | It is left over from the setup check. The build's token cannot delete packages |
-| 5 | 2026-12-29 | Protect the branch `master` and the tags `v*` in the repository settings (a ruleset that lets only you push them) | Every central machine installs what `release.yml` signs at a `v*` tag. Whoever can push such a tag can release to all of them. Nothing is protected now |
 
 ## Decisions needed
 
