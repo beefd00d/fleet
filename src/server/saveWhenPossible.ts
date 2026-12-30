@@ -2,13 +2,17 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { isDiskFull } from './disk';
 import { writeLog } from './log';
 
-const retryMilliseconds = 10_000;
+const defaultRetryMilliseconds = 10_000;
 
 /**
  * For the worker. Repeats what must be saved until the disk has room for it. Undefined when the worker is asked to stop
  * before that.
  */
-export async function saveWhenPossible<Result>(save: () => Result, signal: AbortSignal): Promise<Result | undefined> {
+export async function saveWhenPossible<Result>(
+  save: () => Result,
+  signal: AbortSignal,
+  retryMilliseconds = defaultRetryMilliseconds,
+): Promise<Result | undefined> {
   for (let attempt = 1; ; attempt += 1) {
     try {
       return save();

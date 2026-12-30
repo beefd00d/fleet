@@ -8,6 +8,7 @@ docs/security.md, "The update button". Only an owner on the machine can use the 
 import argparse
 import contextlib
 import datetime
+import errno
 import fcntl
 import hashlib
 import json
@@ -33,10 +34,17 @@ UPDATER_FOLDER = "/var/lib/fleet/updater"
 STATE_FILE = f"{UPDATER_FOLDER}/state.json"
 LOCK_FILE = f"{UPDATER_FOLDER}/lock"
 SHARED_FOLDER = "/var/lib/fleet/app"
+DATABASE_FILES = (f"{SHARED_FOLDER}/data/fleet.sqlite", f"{SHARED_FOLDER}/data/fleet.sqlite-wal")
 BACKUP_FOLDER = f"{SHARED_FOLDER}/data/backups"
 REQUEST_FILE = f"{SHARED_FOLDER}/request/version"
 REPORT_FILE = f"{SHARED_FOLDER}/status/update.json"
 INSTALLED_FILE = f"{SHARED_FOLDER}/status/installed.json"
+RESERVE_FILE = f"{UPDATER_FOLDER}/reserve"
+# In memory, so that they can also be written when the disk is full.
+RELEASED_FILE = "/run/fleet-reserve-released"
+UNSAVED_REPORT_FILE = "/run/fleet-unsaved-report.json"
+# Where Docker keeps the images.
+IMAGE_FOLDER = "/var/lib/containerd"
 HEALTH_ADDRESS = "http://127.0.0.1:8700/healthz"
 
 SERVICES = ("web", "worker")
@@ -57,9 +65,29 @@ COMMAND_SECONDS = 900
 WATCH_SECONDS = 120
 # For one answer that is late at the very end, when Fleet was healthy before.
 GRACE_SECONDS = 15
+START_SECONDS = 30
 RESTARTS_THAT_MEAN_FAILURE = 3
 LEFTOVER_ATTEMPTS = 30
 GO_BACK_DAYS = 7
+MEGABYTE = 1_000_000
+# What Docker needs to stop and start the containers of the machine, many times over.
+RESERVE_BYTES = 64 * MEGABYTE
+RESERVE_STEP_BYTES = 4 * MEGABYTE
+# How long the other containers have to start before the reserve is taken back.
+RESERVE_RELEASED_SECONDS = 60
+# For what every change needs besides the database and images: containers, logs, small files.
+SPARE_BYTES = 200 * MEGABYTE
+# The backup, the restored copy, and one that a migration writes.
+DATABASE_COPIES_OF_A_CHANGE = 3
+FIRST_IMAGES_BYTES = 1000 * MEGABYTE
+DISK_FULL_ERRORS = (errno.ENOSPC, errno.EDQUOT)
+# The words of Linux and Docker, of SQLite, and of the app.
+DISK_FULL_PATTERN = re.compile(
+    "no space left on device|disk quota exceeded|database or disk is full|disk of the central machine is full", re.IGNORECASE,
+)
+DISK_FULL = "The disk of this machine is full. Free some space, then try again"
+# fleet-updater.service starts the program again when it ends with this.
+TRY_AGAIN_STATUS = 75
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT)
 STOPPED = "It was stopped by hand."
 NOT_INSTALLED = "Fleet is not installed yet. Run install.sh"
@@ -67,6 +95,24 @@ NOT_INSTALLED = "Fleet is not installed yet. Run install.sh"
 
 class FleetError(Exception):
     """Something the owner should read. The message says it in plain words."""
+
+
+class DiskFullError(FleetError):
+    """Goes away by itself when there is space, so the service tries again."""
+
+    def __init__(self, message=DISK_FULL):
+        super().__init__(message)
+
+
+def is_disk_full(error):
+    return isinstance(error, DiskFullError) or (isinstance(error, OSError) and error.errno in DISK_FULL_ERRORS)
+
+
+def explain(error):
+    """What the owner reads. The error of a full disk is only a number and a path."""
+    if isinstance(error, OSError) and is_disk_full(error):
+        return DISK_FULL
+    return str(error) or STOPPED
 
 
 def now():
@@ -93,7 +139,21 @@ def save_report(values):
     try:
         write_json(REPORT_FILE, values, 0o644)
     except OSError as error:
-        log(f"The report for the page could not be saved: {error}")
+        log(f"The report for the page could not be saved yet: {explain(error)}")
+        if values["result"]:
+            with contextlib.suppress(OSError):
+                write_json(UNSAVED_REPORT_FILE, values)
+        return
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(UNSAVED_REPORT_FILE)
+
+
+def deliver_report():
+    """Gives the page a result that the disk had no room for. True when there was one."""
+    values = read_json(UNSAVED_REPORT_FILE)
+    if values:
+        save_report(values)
+    return bool(values)
 
 
 # --- Files
@@ -105,12 +165,16 @@ def write_file(path, content, mode):
     with contextlib.suppress(FileNotFoundError):
         os.unlink(temporary)
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as file:
-        os.fchmod(file.fileno(), mode)
-        file.write(content)
-        file.flush()
-        os.fsync(file.fileno())
-    os.replace(temporary, path)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+            os.fchmod(file.fileno(), mode)
+            file.write(content)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temporary, path)
+    except OSError:
+        os.unlink(temporary)
+        raise
     folder = os.open(os.path.dirname(path), os.O_RDONLY)
     try:
         os.fsync(folder)
@@ -148,6 +212,84 @@ def write_state(state):
         "previous": {"version": previous["version"], "until": previous["until"]} if previous else None,
     } if current else None
     write_json(INSTALLED_FILE, installed, 0o644)
+
+
+# --- Room on the disk
+
+
+def count_free_bytes(folder):
+    """What users other than root can still use. Fleet's own user is one of them."""
+    values = os.statvfs(folder)
+    return values.f_bavail * values.f_frsize
+
+
+def count_database_bytes():
+    # lstat, because the app owns this folder and could put a link there.
+    return sum(os.lstat(path).st_size for path in DATABASE_FILES if os.path.lexists(path))
+
+
+def count_image_bytes():
+    """What the images of a release take, judged by the installed ones. They share layers, so this is on the safe side."""
+    current = read_state()["current"]
+    images = load_release(current["name"])["images"].values() if current else ()
+    sizes = [docker("image", "inspect", "--format", "{{.Size}}", image, check=False).stdout.strip() for image in images]
+    return sum(int(size) for size in sizes) if sizes and all(size.isdigit() for size in sizes) else FIRST_IMAGES_BYTES
+
+
+def check_room(database_copies, with_images=False):
+    """Refuses a change before it touches Fleet, when the disk could become full in the middle of it."""
+    needs = {SHARED_FOLDER: SPARE_BYTES + database_copies * count_database_bytes()}
+    if with_images:
+        is_same_disk = os.stat(SHARED_FOLDER).st_dev == os.stat(IMAGE_FOLDER).st_dev
+        folder = SHARED_FOLDER if is_same_disk else IMAGE_FOLDER
+        needs[folder] = needs.get(folder, 0) + count_image_bytes()
+    for folder, needed in needs.items():
+        free = count_free_bytes(folder)
+        if free < needed:
+            raise FleetError(
+                f"The disk of this machine is too full: this needs {needed // MEGABYTE} MB and {free // MEGABYTE} MB are free. "
+                "Nothing was changed. Free some space, then try again"
+            )
+
+
+def release_reserve():
+    """Gives Docker and this program the space that was kept for them, when there is no other.
+
+    Without any space, Docker forgets its containers when it starts, and cannot start one.
+    """
+    # Tried, because the numbers of the file system count blocks that even root cannot use.
+    probe = f"{RESERVE_FILE}.probe"
+    try:
+        with open(probe, "wb") as file:
+            os.posix_fallocate(file.fileno(), 0, RESERVE_BYTES)
+    except OSError as error:
+        if not is_disk_full(error):
+            raise
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(RESERVE_FILE)
+            write_file(RELEASED_FILE, "", 0o600)
+            log("The disk is full. Used the space that was kept for Docker")
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(probe)
+
+
+def keep_reserve():
+    """Sets space aside for a full disk, as much as there is. True when it is complete."""
+    with contextlib.suppress(FileNotFoundError):
+        if time.time() - os.stat(RELEASED_FILE).st_mtime < RESERVE_RELEASED_SECONDS:
+            return False
+    try:
+        with open(RESERVE_FILE, "ab") as file:
+            size = os.fstat(file.fileno()).st_size
+            while size < RESERVE_BYTES:
+                os.posix_fallocate(file.fileno(), size, RESERVE_STEP_BYTES)
+                size += RESERVE_STEP_BYTES
+    except OSError as error:
+        if not is_disk_full(error):
+            raise
+        return False
+    return True
 
 
 class Report:
@@ -299,9 +441,13 @@ def fetch_release(settings, version, report):
     finally:
         shutil.rmtree(folder, ignore_errors=True)
     report.values["changesMachineSetup"] = release["changesMachineSetup"]
-    for service, image in release["images"].items():
-        run_cosign(["verify", *signer, image], f"the image for {service}")
-        docker("pull", "--quiet", image)
+    try:
+        for service, image in release["images"].items():
+            run_cosign(["verify", *signer, image], f"the image for {service}")
+            docker("pull", "--quiet", image)
+    except DiskFullError:
+        remove_images(set(release["images"].values()) - list_kept_images(read_state()))
+        raise
     # Docker does not wait for the disk. After a power failure the image would be there with empty files, and Docker would
     # not download it again, so the same update would fail until somebody removes the image.
     os.sync()
@@ -330,13 +476,24 @@ def describe_installed(release, name, built):
     return {"version": release["version"], "name": name, "built": built, "installedAt": as_text(now())}
 
 
+def list_kept_releases(state):
+    return {entry["name"] for entry in (state["current"], state["previous"]) if entry}
+
+
+def list_kept_images(state):
+    return {image for name in list_kept_releases(state) for image in load_release(name)["images"].values()}
+
+
+def remove_images(images):
+    for image in images:
+        docker("image", "rm", image, check=False)
+
+
 def remove_old_releases(state):
-    kept = {entry["name"] for entry in (state["current"], state["previous"]) if entry}
-    kept_images = {image for name in kept for image in load_release(name)["images"].values()}
-    for name in set(os.listdir(RELEASES_FOLDER)) - kept:
+    kept_images = list_kept_images(state)
+    for name in set(os.listdir(RELEASES_FOLDER)) - list_kept_releases(state):
         images = read_json(f"{RELEASES_FOLDER}/{name}/{RELEASE_FILE}", {"images": {}})["images"].values()
-        for image in set(images) - kept_images:
-            docker("image", "rm", image, check=False)
+        remove_images(set(images) - kept_images)
         shutil.rmtree(f"{RELEASES_FOLDER}/{name}", ignore_errors=True)
 
 
@@ -354,6 +511,8 @@ def run(*command, check=True, extra_environment=None):
         raise FleetError(f"{os.path.basename(command[0])} {command[1]} took longer than {COMMAND_SECONDS} seconds") from error
     if check and result.returncode != 0:
         log(result.stderr.strip())
+        if DISK_FULL_PATTERN.search(result.stderr):
+            raise DiskFullError
         reason = (result.stderr.strip().splitlines() or ["no reason given"])[-1][:LARGEST_REASON_LENGTH]
         raise FleetError(f"{os.path.basename(command[0])} {command[1]} failed: {reason}")
     return result
@@ -392,8 +551,24 @@ def use_release(release):
     write_file(ENVIRONMENT_FILE, describe_environment(release), 0o600)
 
 
+def remove_forgotten_containers():
+    """Removes a stopped container that Docker lists as running, or does not list at all.
+
+    Docker keeps a list beside the containers, and a full disk stops it from changing that list. Compose believes the list,
+    so it would start nothing, also after there is space again. Nothing is kept in the container itself.
+    """
+    for service in SERVICES:
+        name = f"fleet-{service}-1"
+        result = docker("container", "inspect", "--format", "{{.State.Running}}", name, check=False)
+        listed = docker("ps", "--all", "--filter", f"name=^/{name}$", "--format", "{{.State}}").stdout.strip()
+        if result.returncode == 0 and result.stdout.strip() == "false" and listed in ("", "running"):
+            log(f"Docker lost track of {name}, so it is made again")
+            docker("rm", "--force", name, check=False)
+
+
 def start_containers():
     """True when a container was made, started or removed."""
+    remove_forgotten_containers()
     result = compose("up", "--detach", "--remove-orphans")
     return bool(re.search(r"(Created|Recreated|Started|Removed)\s*$", result.stderr, re.MULTILINE))
 
@@ -418,6 +593,8 @@ def back_up_even_if_damaged(reason):
     """Returns the name, and whether it can be restored. A damaged database is copied as it is, for a later rescue."""
     try:
         return back_up(reason), True
+    except DiskFullError:
+        raise
     except FleetError as error:
         log(f"The database cannot be backed up in the usual way: {error}")
         return run_database_command("copy-damaged"), False
@@ -539,6 +716,7 @@ def switch(state, release, report, reason, complete, restored_backup=None, until
 
     complete gets the name of the backup from before and returns what changes in the state.
     """
+    check_room(DATABASE_COPIES_OF_A_CHANGE)
     check_compose(release)
     # First, because the worker starts nothing new while a report has no result.
     report.phase("backing_up")
@@ -570,7 +748,7 @@ def switch(state, release, report, reason, complete, restored_backup=None, until
     except (Exception, KeyboardInterrupt) as error:
         # Nothing to undo when the signal came just after the change was completed.
         if state["switching"]:
-            undo(state, report, str(error) or STOPPED)
+            undo(state, report, explain(error))
             raise
 
 
@@ -579,8 +757,9 @@ def undo(state, report, reason):
     with uninterruptible() as received:
         switching, version = state["switching"], state["current"]["version"]
         reason = reason.rstrip(". ") + "."
-        report.phase("undoing")
         try:
+            release_reserve()
+            report.phase("undoing")
             # A restore that was cut off goes on in its container, and would replace the data that is put back here.
             remove_leftover_commands()
             compose("stop", check=False)
@@ -593,7 +772,7 @@ def undo(state, report, reason):
             write_state(state)
             watch(WATCH_SECONDS, until_healthy=True)
         except Exception as error:
-            report.finish("failed", f"{reason} Putting back Fleet {version} failed too: {error}")
+            report.finish("failed", f"{reason} Putting back Fleet {version} failed too: {explain(error)}")
             raise
         if switching.get("chosenByOwner"):
             data = f"The database is the one from {switching['backup']}."
@@ -603,6 +782,21 @@ def undo(state, report, reason):
             data = "It has its data from before."
         report.finish("undone", f"{reason} Fleet {version} runs again. {data}")
     return received
+
+
+def check_room_to_undo():
+    """Leaves Fleet as it is while it answers and the disk has no room to keep what was saved in it since the change."""
+    try:
+        check_room(DATABASE_COPIES_OF_A_CHANGE)
+    except FleetError as error:
+        # After a start of the machine it needs a moment.
+        for _ in range(START_SECONDS):
+            if answers():
+                raise DiskFullError(
+                    "A change was cut off, and the disk is too full to undo it without losing what was saved since then. "
+                    "Fleet runs as it is. Free some space. The updater then continues by itself"
+                ) from error
+            time.sleep(1)
 
 
 def finish_interrupted_switch(state):
@@ -615,6 +809,9 @@ def finish_interrupted_switch(state):
                 f"A change was cut off, and its backup {switching['backup']} is gone. Fleet was left as it is. "
                 "Choose another backup with: sudo fleet restore <file>"
             )
+        release_reserve()
+        if switching["backup"]:
+            check_room_to_undo()
         with uninterruptible() as received:
             remove_leftover_commands()
             # The files can be half those of the new version, which Docker refuses to work with.
@@ -630,6 +827,8 @@ def finish_interrupted_switch(state):
         if received:
             # Fleet is in order again, and what was asked for next must not start.
             raise KeyboardInterrupt
+        return
+    if deliver_report():
         return
     values = read_json(REPORT_FILE)
     if values and values["result"] is None:
@@ -656,6 +855,7 @@ def change_version(state, version):
         action = report.values["action"] = choose_action(version, state)
         previous = state["previous"]
         if action == "update":
+            check_room(DATABASE_COPIES_OF_A_CHANGE, with_images=True)
             release = fetch_release(read_json(SETTINGS_FILE), version, report)
             release_name, built = version, False
         else:
@@ -691,6 +891,7 @@ def downgrade(state, version, backup):
     try:
         if backup:
             check_backup_name(backup)
+        check_room(DATABASE_COPIES_OF_A_CHANGE, with_images=True)
         release = fetch_release(read_json(SETTINGS_FILE), version, report)
         switch(
             state, release, report, "before-go-back", restored_backup=backup,
@@ -712,7 +913,7 @@ def downgrade(state, version, backup):
 def refuse(report, error):
     """Gives a change that ended early a result, unless its undo did."""
     if report.values["result"] is None:
-        report.finish("refused", str(error) or STOPPED)
+        report.finish("refused", explain(error))
 
 
 def install_first(state, release, built):
@@ -752,9 +953,10 @@ def install(version, allow_downgrade=False, backup=None):
     elif not current:
         report = Report("update", version, None)
         try:
+            check_room(DATABASE_COPIES_OF_A_CHANGE, with_images=True)
             install_first(state, fetch_release(read_json(SETTINGS_FILE), version, report), built=False)
         except (Exception, KeyboardInterrupt) as error:
-            report.finish("failed", str(error) or STOPPED)
+            report.finish("failed", explain(error))
             raise
         report.finish("succeeded", f"Fleet {version} is installed.")
     elif parse_version(version) > parse_version(current["version"]):
@@ -805,6 +1007,7 @@ def apply_settings(state):
     """Uses changed settings of the machine, and starts what is stopped."""
     release = load_release(state["current"]["name"])
     if read_if_present(COMPOSE_FILE) != release["compose"] or read_if_present(ENVIRONMENT_FILE) != describe_environment(release):
+        check_room(database_copies=0)
         check_that_no_job_runs()
         use_release(release)
     has_changed = start_containers()
@@ -828,7 +1031,7 @@ def restore(name):
     try:
         finish_interrupted_switch(state)
     except FleetError as error:
-        if not state["switching"]:
+        if not state["switching"] or is_disk_full(error):
             raise
         # The backup of that change is missing or damaged. Without this, no command could ever repair Fleet again.
         log(f"The change that was cut off cannot be undone with its own backup {state['switching']['backup']}: {error}")
@@ -851,6 +1054,13 @@ def restore(name):
         refuse(report, error)
         raise
     report.finish("succeeded", f"The database is the one from {name}. The one from before is {replaced[0]}.")
+
+
+def is_done():
+    """False while something waits for space on the disk and needs nothing else."""
+    deliver_report()
+    is_reserve_complete = keep_reserve()
+    return is_reserve_complete and not os.path.exists(UNSAVED_REPORT_FILE)
 
 
 def is_changing():
@@ -876,11 +1086,15 @@ def show_status():
             problems.append(f"{service} is not running. {describe_failure(service)}")
     if not answers():
         problems.append("Fleet does not answer")
+    free = count_free_bytes(SHARED_FOLDER)
+    log(f"Free space:   {free // MEGABYTE} MB")
+    if free < SPARE_BYTES:
+        problems.append("The disk is full or nearly full. Fleet can be read, but updates, restores and backups are refused. Free some space")
     names = os.listdir(BACKUP_FOLDER) if os.path.isdir(BACKUP_FOLDER) else []
     backups = [name for name in names if BACKUP_PATTERN.fullmatch(name) and not name.startswith("damaged-")]
     newest = max(backups, key=lambda name: os.lstat(f"{BACKUP_FOLDER}/{name}").st_mtime, default="none yet")
     log(f"Last backup:  {newest}")
-    report = read_json(REPORT_FILE)
+    report = read_json(UNSAVED_REPORT_FILE) or read_json(REPORT_FILE)
     if report:
         log(f"Last change:  {report['action']} to {report['version']}: {report['result'] or report['phase']}. {report['message']}")
     if state["switching"] or (report and report["result"] is None):
@@ -914,6 +1128,7 @@ def main():
     install_command.add_argument("--backup", metavar="FILE", help="with a downgrade: file name of the backup to start with")
     commands.add_parser("install-built").add_argument("release_file")
     commands.add_parser("handle-request")
+    commands.add_parser("make-room")
     options = parser.parse_args()
     if os.geteuid() != 0:
         parser.error("run this with sudo")
@@ -921,28 +1136,50 @@ def main():
     signal.signal(signal.SIGHUP, signal.SIG_IGN)
     for number in STOP_SIGNALS:
         signal.signal(number, stop_in_order)
+    must_try_again = False
+    status = 0
     try:
         if options.command == "status":
             show_status()
             return
+        if options.command == "make-room":
+            release_reserve()
+            return
         with open(LOCK_FILE, "w", encoding="ascii") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            if options.command == "backup":
-                log(f"Saved {BACKUP_FOLDER}/{back_up('manual')}")
-            elif options.command == "restore":
-                restore(options.name)
-            elif options.command == "install":
-                if not parse_version(options.version):
-                    raise FleetError("Give a version such as 1.2.3")
-                install(options.version, options.allow_downgrade, options.backup)
-            elif options.command == "install-built":
-                install_built(options.release_file)
-            else:
-                handle_request()
-    except FleetError as error:
-        sys.exit(printable(f"Error: {error}"))
+            try:
+                run_command(options)
+            finally:
+                must_try_again = not is_done()
+    except (FleetError, OSError) as error:
+        if isinstance(error, OSError) and not is_disk_full(error):
+            raise
+        print(printable(f"Error: {explain(error)}"), file=sys.stderr)
+        must_try_again = must_try_again or is_disk_full(error)
+        status = 1
     except KeyboardInterrupt:
         sys.exit(STOPPED)
+    if must_try_again and options.command == "handle-request":
+        sys.exit(TRY_AGAIN_STATUS)
+    if must_try_again:
+        run("systemctl", "start", "--no-block", "fleet-updater.service", check=False)
+    sys.exit(status)
+
+
+def run_command(options):
+    if options.command == "backup":
+        check_room(database_copies=1)
+        log(f"Saved {BACKUP_FOLDER}/{back_up('manual')}")
+    elif options.command == "restore":
+        restore(options.name)
+    elif options.command == "install":
+        if not parse_version(options.version):
+            raise FleetError("Give a version such as 1.2.3")
+        install(options.version, options.allow_downgrade, options.backup)
+    elif options.command == "install-built":
+        install_built(options.release_file)
+    else:
+        handle_request()
 
 
 if __name__ == "__main__":

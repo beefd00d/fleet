@@ -16,6 +16,8 @@ TimeoutStopSec=15min
 # next boot, with everything that was saved since then. An ordinary error does not start it again.
 Restart=on-abnormal
 RestartSec=30
+# It ends with this when something waits for space on the disk, and continues by itself once there is some.
+RestartForceExitStatus=75
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectHome=yes

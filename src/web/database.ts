@@ -3,9 +3,11 @@ import { basename } from 'node:path';
 import { copyDamagedDatabase, restoreBackup } from '../server/backups/backups';
 import { openDatabase } from '../server/database/connection';
 import { backUpDatabase } from '../server/database/migrate';
+import { isDiskFull } from '../server/disk';
 import { describeError } from '../server/log';
 import { backupDirectoryIn, databaseFileIn, parseWorkerSettings } from '../server/settings';
 import { isJobRunning } from '../server/updates/updates';
+import { diskFullProblem } from '../shared';
 
 // For the `fleet` command on the machine, which runs this in a container of its own:
 //   node dist/web/database.js backup <reason>   prints the name of the backup
@@ -47,6 +49,6 @@ async function run([command, value]: string[]) {
 }
 
 run(process.argv.slice(2)).catch((error: unknown) => {
-  console.error(describeError(error));
+  console.error(isDiskFull(error) ? diskFullProblem : describeError(error));
   process.exitCode = 1;
 });
