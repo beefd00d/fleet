@@ -21,7 +21,7 @@ export interface RunningFleet extends RunningProcess {
 
 export async function startFleet(environment: Record<string, string> = {}): Promise<RunningFleet> {
   const dataDirectory = environment.FLEET_DATA_DIRECTORY ?? mkdtempSync(join(tmpdir(), 'fleet-test-'));
-  const port = await findFreePort();
+  const port = environment.FLEET_PORT ?? (await findFreePort());
   const running = await startProcess(
     'dist/web/main.js',
     {
