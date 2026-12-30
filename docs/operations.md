@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.16.0 |
+| Version | 0.17.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 11:39 CST |
+| Last modified | 2026-12-30 14:30 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -330,8 +330,10 @@ It asks nothing, takes about 2 minutes and restarts the machine once. For a mach
 
 ## Locked out
 
-**During a lockdown:** wait. The machine opens public SSH again by itself 5 minutes after the change, or after its
-restart. Then log in as before, with `ssh -p 5822 alex@<ip>`.
+**During a lockdown:** wait. The machine opens public SSH again by itself within 5 minutes after the change, or after its
+restart. When it does not come back on the tailnet after the restart, or the installer was cut off while it made the
+change, it is at the latest 15 minutes after that. Then log in as before, with `ssh -p 5822 alex@<ip>`. This works with a
+full disk too.
 
 **Later, when Tailscale does not work:** open the provider's console, log in as your user with the console password, and
 run:
@@ -340,8 +342,9 @@ run:
 sudo fleet-restore-ssh
 ```
 
-It needs no network. SSH answers on the public address again, on 22 and 5822, with your key. The firewall is as it was
-before the first lockdown, so UFW rules added since then are gone. Repair Tailscale, run `install.sh` again for that
+It needs no network and no free disk space. SSH answers on the public address again, on 22 and 5822, with your key. The
+firewall is as it was before the first lockdown, so UFW rules added since then are gone. When it says that the saved
+settings are damaged, SSH is open and everything else is as it was. Repair Tailscale, run `install.sh` again for that
 machine, because newer rules of Fleet are gone too, and then run `--lockdown` again.
 
 Without a console password, start the machine in the provider's rescue system and set one for your user. **Set it

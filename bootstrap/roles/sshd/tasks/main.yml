@@ -92,6 +92,30 @@
     group: root
     mode: "0755"
 
+# With socket activation systemd opens the ports, and a file of its own can add more. sshd -T does not show those.
+- name: Find ports that systemd opens for SSH elsewhere
+  ansible.builtin.find:
+    paths: [/etc/systemd/system/ssh.socket.d, /etc/systemd/system]
+    patterns: ["*.conf", ssh.socket]
+    contains: '^\s*ListenStream\s*='
+  register: sshd_socket_ports
+
+- name: Turn off ports that systemd opens for SSH elsewhere
+  ansible.builtin.replace:
+    path: "{{ item.path }}"
+    regexp: '^([ \t]*ListenStream[ \t]*=)'
+    replace: '# Set in 00-fleet.conf: \1'
+  loop: "{{ sshd_socket_ports.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Say which ports were turned off
+  ansible.builtin.debug:
+    msg: >-
+      Something else than Fleet had set ports for SSH. Fleet has turned those lines off, with a # before them, in
+      {{ (sshd_other_port_files + sshd_socket_ports.files) | map(attribute='path') | join(', ') }}
+  when: (sshd_other_port_files + sshd_socket_ports.files) | length > 0
+
 - name: Apply the settings
   ansible.builtin.include_tasks: configure.yml
 

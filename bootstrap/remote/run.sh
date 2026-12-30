@@ -59,6 +59,8 @@ case "$run" in
   "$LOCKDOWN_RESTARTED")
     # The role must not run twice. Only the login from outside is left, which install.sh does.
     echo "=== $(date -u +%FT%TZ) The machine has restarted"
+    # install.sh sees it when the undo has run already.
+    fleet-rollback extend || true
     exit 0
     ;;
   lockdown) playbook_arguments=(machine.yml --tags lockdown) ;;

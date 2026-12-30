@@ -25,7 +25,7 @@ import time
 import traceback
 
 SCHEMA_VERSION = 1
-SCRIPT_VERSION = "1.1.1"
+SCRIPT_VERSION = "1.2.0"
 
 COMMAND_TIMEOUT_SECONDS = 10
 MAXIMUM_FILE_BYTES = 1024 * 1024
@@ -535,14 +535,35 @@ def read_ssh_units():
     return {"service": states["ssh.service"], "socket": states["ssh.socket"]}
 
 
+SSH_SERVERS = r"(sshd|dropbear|tinysshd)\b"
+
+
+def find_ssh_socket_ports(sockets, read_service):
+    """Ports of the socket units that start an SSH server, whatever the unit is called."""
+    ports = set()
+    for unit in sockets.split("\n\n"):
+        settings = dict(line.split("=", 1) for line in unit.splitlines() if "=" in line)
+        name = settings.get("Id", "").removesuffix(".socket")
+        found = {int(port) for port in re.findall(r":(\d+) \(Stream\)", unit)}
+        # A socket that starts one program for each connection has no service of its own name.
+        if found and (name == "ssh" or re.search(SSH_SERVERS, read_service([f"{name}.service", f"{name}@.service"]))):
+            ports |= found
+    return ports
+
+
+def read_service_files(names):
+    return "".join(run_command(["systemctl", "cat", name], accepted_codes=(0, 1)) for name in names)
+
+
 def read_ssh_listening():
-    """Sockets held by sshd, or by systemd on its behalf."""
-    output = run_command(["systemctl", "show", "--property=Listen", "--value", "ssh.socket"])
-    socket_ports = {int(port) for port in re.findall(r":(\d+) \(Stream\)", output)}
+    """Sockets held by any SSH server, or by systemd on its behalf. A container's own server, and a program with another
+    name, are not recognized."""
+    output = run_command(["systemctl", "show", "--type=socket", "--property=Id,Listen", "*.socket"])
+    socket_ports = find_ssh_socket_ports(output, read_service_files)
     return describe_sockets([
         entry for entry in read_listening_sockets()
         if any(
-            name.startswith("sshd") or (process_id == 1 and entry["port"] in socket_ports)
+            re.match(SSH_SERVERS[:-2], name) or (process_id == 1 and entry["port"] in socket_ports)
             for name, process_id in entry["processes"]
         )
     ])
@@ -708,7 +729,11 @@ def parse_iptables_save(output):
 @functools.cache
 def read_loaded_rules(family):
     # iptables-save only reads. "ufw status" writes to UFW's lock file and waits for it.
-    return parse_iptables_save(run_command(["iptables-save" if family == "ipv4" else "ip6tables-save"]))
+    output = run_command(["iptables-save" if family == "ipv4" else "ip6tables-save"])
+    # It leaves out a table with rules that only nft can show, and still ends without an error.
+    if re.search(r"^# Table `filter' is incompatible", output, re.MULTILINE):
+        raise Unknown(UNEXPECTED_OUTPUT, f"{family}: the filter table has rules that only nft can show")
+    return parse_iptables_save(output)
 
 
 def describe_loaded_ufw(family, policies, rules_by_table):
@@ -730,6 +755,102 @@ def require_ufw():
 def read_ufw_loaded():
     require_ufw()
     return {family: describe_loaded_ufw(family, *read_loaded_rules(family)) for family in ("ipv4", "ipv6")}
+
+
+def read_rule_options(rule):
+    """The options of a rule with their values, and whether a "!" stands before them."""
+    options, is_negated, words = {}, False, shlex.split(rule)
+    while words:
+        word = words.pop(0)
+        if word == "!":
+            is_negated = True
+        elif word.startswith("-"):
+            # A comment can hold any text, also "-j".
+            has_value = bool(words) and (word == "--comment" or not re.match(r"-|!$", words[0]))
+            options[word] = (words.pop(0) if has_value else "", is_negated)
+            is_negated = False
+    return options
+
+
+def can_let_in(options, port):
+    """Whether a new TCP connection to this port can match, from anywhere but this machine, the tailnet and containers.
+    What is not understood counts as a match, so that a rule is rather named too often than overlooked."""
+    interface, is_not_interface = options.get("-i", ("", True))
+    if not is_not_interface and re.fullmatch(rf"lo|tailscale0|{DOCKER_NETWORK}", interface):
+        return False
+    protocol, is_not_protocol = options.get("-p", ("tcp", False))
+    if (protocol in ("tcp", "all")) == is_not_protocol:
+        return False
+    for name in ("--dport", "--dports"):
+        if name in options:
+            value, is_not_port = options[name]
+            ranges = [part.partition(":") for part in value.split(",")]
+            has_port = any(int(first or 0) <= port <= int(last or (65535 if colon else first)) for first, colon, last in ranges)
+            if has_port == is_not_port:
+                return False
+    for name in ("--ctstate", "--state"):
+        if name in options:
+            states, is_not_state = options[name]
+            words = set(states.split(","))
+            # A connection that a redirect brings here has a state of its own, DNAT, and one without tracking has UNTRACKED.
+            if ("NEW" in words) if is_not_state else words <= {"RELATED", "ESTABLISHED", "INVALID"}:
+                return False
+    return True
+
+
+RECENT_ACTIONS = {"--set", "--rcheck", "--update", "--remove"}
+
+
+def find_ssh_openings(policies, rules, ports):
+    """Rules with which the firewall can accept a connection to SSH that does not come over the tailnet, whoever wrote them.
+    Rules of other nftables tables are not looked at: they can refuse what these accept, and never the other way round."""
+    openings = {}
+
+    def add(rule, source, port):
+        opening = openings.setdefault((rule, source), {"rule": hide_secrets(rule), "source": source, "ports": []})
+        if port not in opening["ports"]:
+            opening["ports"].append(port)
+
+    def follow(chain, port, path, source):
+        for rule in rules:
+            words = rule.split()
+            if words[1] != chain:
+                continue
+            options = read_rule_options(rule)
+            if not can_let_in(options, port):
+                continue
+            target = options.get("-j", options.get("-g", ("", False)))[0]
+            address, is_not_address = options.get("-s", (None, False))
+            rule_source = address if address and not is_not_address else source
+            # A plain jump to a chain says nothing about what is let in.
+            rule_path = path if len(words) == 4 and target not in ("ACCEPT", "NFQUEUE") else [*path, rule]
+            if not target:
+                # A list of addresses that were seen, as "ufw limit" makes one, only takes notes.
+                if options.keys() & RECENT_ACTIONS:
+                    continue
+                # iptables shows some rules of nft without their end.
+                raise Unknown(UNEXPECTED_OUTPUT, f"a rule without a target, which can be one that only nft can show: {hide_secrets(rule)}")
+            # A program decides about what is in a queue.
+            if target in ("ACCEPT", "NFQUEUE"):
+                add(", then ".join(rule_path), rule_source, port)
+            elif target in policies and target not in BUILT_IN_CHAINS:
+                follow(target, port, rule_path, rule_source)
+
+    for port in ports:
+        # Without the table nothing is refused either.
+        if policies.get("INPUT", "ACCEPT") == "ACCEPT":
+            add("-P INPUT ACCEPT", None, port)
+        follow("INPUT", port, [], None)
+    return list(openings.values())
+
+
+def read_ssh_openings():
+    ports = sorted({entry["port"] for entry in read_ssh_listening() if entry["scope"] != "loopback"})
+    return [
+        {"family": family, **opening}
+        for family in ("ipv4", "ipv6")
+        for opening in find_ssh_openings(read_loaded_rules(family)[0], read_loaded_rules(family)[1]["filter"], ports)
+    ]
 
 
 def parse_shell_settings(text):
@@ -1178,7 +1299,8 @@ def read_json_file(path):
 def read_undo(folder="/var/lib/fleet/rollback"):
     saved_at = read_time_of_saved_state(os.path.join(folder, "saved"))
     return {
-        "armed": saved_at is not None,
+        # The link is there while an undo that has begun is not finished, also one without a saved state of its own.
+        "armed": saved_at is not None or os.path.islink(os.path.join(folder, "begun")),
         "saved_at": saved_at,
         "last_run": read_json_file(os.path.join(folder, "last-run.json")),
     }
@@ -1210,6 +1332,7 @@ SECTIONS = {
         "ufw_loaded": read_ufw_loaded,
         "ufw_settings": read_ufw_settings,
         "ufw_rules": read_ufw_rules,
+        "ssh_openings": read_ssh_openings,
         "docker_rules": read_docker_rules,
         "other_firewalls": read_other_firewalls,
     },
