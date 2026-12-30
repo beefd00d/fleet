@@ -232,7 +232,13 @@ function findOrAddTag(transaction: Transaction, name: string): string {
 }
 
 /** Changes the main role or the location, and the identifier only when the owner took the new one. */
-export function assignMachine(database: Database, input: MachineAssignment, actor: string): ChangeResult {
+/** `onNewIdentifier` is part of the same change. */
+export function assignMachine(
+  database: Database,
+  input: MachineAssignment,
+  actor: string,
+  onNewIdentifier: (transaction: Transaction) => void = () => undefined,
+): ChangeResult {
   const { machineId, primaryRoleId, locationId } = input;
   return database.transaction(
     (transaction) => {
@@ -306,6 +312,7 @@ export function assignMachine(database: Database, input: MachineAssignment, acto
         { label: 'Identifier', before: oldIdentifier, after: newIdentifier ?? oldIdentifier },
       ].filter(({ before, after }) => before !== after);
       recordEvent(transaction, { machineId, type: 'machine_changed', message: describeChanges(changes), actor });
+      if (newIdentifier) onNewIdentifier(transaction);
       return { ok: true };
     },
     { behavior: 'immediate' },

@@ -23,6 +23,8 @@ export interface FakePorkbun {
   preflight: typeof recorded.preflight;
   /** Sentences that come with every change. */
   warnings: string[];
+  /** How long every answer takes. */
+  delayMilliseconds: number;
   /** Called after a change was made and before its answer is sent. Throw to lose the answer. */
   beforeAnswer: () => void;
   stop: () => Promise<void>;
@@ -39,6 +41,7 @@ export async function startFakePorkbun(): Promise<FakePorkbun> {
     changes: [],
     preflight: recorded.preflight,
     warnings: [],
+    delayMilliseconds: 0,
     beforeAnswer: () => undefined,
     stop: () =>
       new Promise((resolve) => {
@@ -101,8 +104,10 @@ export async function startFakePorkbun(): Promise<FakePorkbun> {
         request.socket.destroy();
         return;
       }
-      response.writeHead(content.status === 'ERROR' ? 400 : 200, { 'Content-Type': 'application/json' });
-      response.end(JSON.stringify(content));
+      setTimeout(() => {
+        response.writeHead(content.status === 'ERROR' ? 400 : 200, { 'Content-Type': 'application/json' });
+        response.end(JSON.stringify(content));
+      }, fake.delayMilliseconds);
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

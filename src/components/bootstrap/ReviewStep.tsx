@@ -6,6 +6,7 @@ import { rolesQuery } from '../../functions/catalog';
 import { startSetup } from '../../functions/jobs';
 import type { MachinePage } from '../../server/machines/readMachine';
 import type { Login, SetupPlan } from '../../shared';
+import { NamesPreview } from '../dns/NamesPreview';
 import type { ConnectionAnswers } from './ConnectionForm';
 import { useLoginStart } from './useLoginStart';
 
@@ -86,6 +87,18 @@ export function ReviewStep({ machine, plan, answers, fingerprint, onBack }: Revi
             <div className="min-w-0 break-words">
               <strong>{title}</strong> {skipped && <Tag>Skipped</Tag>}
               <div className="text-text-secondary">{skipped ?? effect}</div>
+              {key === 'dns' && !skipped && (
+                <div className="mt-3">
+                  <NamesPreview
+                    machineId={machine.id}
+                    newIdentifier={null}
+                    consequence="The setup would stop at this step."
+                  />
+                  <div className="mt-3 text-text-secondary">
+                    The setup reads the public addresses of the machine first. When it finds others, the records follow them.
+                  </div>
+                </div>
+              )}
             </div>
           </li>
         ))}

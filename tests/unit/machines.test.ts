@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import {
   event,
@@ -101,13 +101,16 @@ describe('addMachine', () => {
 
   it('never gives out an identifier that a machine had before', () => {
     const id = add();
+    const onNewIdentifier = vi.fn();
     expect(
       assignMachine(
         database,
         { ...seen(id), primaryRoleId: roleId('sto'), locationId: placeId('New York'), newIdentifier: 'sto01.nyc' },
         actor,
+        onNewIdentifier,
       ),
     ).toEqual({ ok: true });
+    expect(onNewIdentifier).toHaveBeenCalledOnce();
     expect(database.select().from(identifierHistory).all()).toMatchObject([{ identifier: 'app01.nyc' }]);
     expect(addMachine(database, order({ name: 'harbor', address: '203.0.113.11' }), origin)).toMatchObject({
       ok: false,

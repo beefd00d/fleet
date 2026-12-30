@@ -38,4 +38,5 @@ export const failedJobLinks: Readonly<Record<JobType, GuidePlace | null>> = {
   set_up_proxmox_node: guideLinks.nodeProblems,
   lock_down_machine: guideLinks.closeSshProblems,
   turn_off_first_login: null,
+  update_names: null,
 };

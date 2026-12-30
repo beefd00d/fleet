@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.27.0 |
+| Version | 0.28.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:38 CST |
+| Last modified | 2026-12-30 07:58 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -215,8 +215,8 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 ## Names of machines in DNS
 
 `publishMachineNames(database, settings, { machineId, actor, signal })` in `src/server/dns/machineNames.ts` gives a machine its
-names under `FLEET_BASE_DOMAIN`. **Every change to these records goes through it.** The `dns` step of
-the job that sets up a machine calls it.
+names under `FLEET_BASE_DOMAIN`. **Every change to these records goes through it.** The step `dns` calls it: in the jobs that set up
+a machine, and in `update_names`.
 
 | Record | Value |
 |---|---|
@@ -226,7 +226,7 @@ the job that sets up a machine calls it.
 | Answer | When | What a step does with it |
 |---|---|---|
 | `succeeded` with `lines` | The records are right. `lines` is empty when nothing changed | Log the lines |
-| `skipped` with `note` | No keys, no base domain, a machine at home, no public address, or a domain with `managed` off | End as skipped with the note |
+| `skipped` with `note` | No keys, no base domain, a machine at home, SFTP storage, a network device, no public address, or a domain with `managed` off | End as skipped with the note |
 | `failed` with `problem` and `lines` | A record is in the way or was changed outside Fleet, or Porkbun refused or is away | Log the lines, fail with the problem |
 
 It throws only when `signal` is aborted, and for a fault in Fleet or its database.
@@ -234,6 +234,7 @@ It throws only when `signal` is aborted, and for a fault in Fleet or its databas
 1. It reads all records of the domain at Porkbun.
 2. It settles changes that an earlier call sent and never saw the answer of. They are `pending` in `dns_change`.
 3. `planRecords.ts` compares three things: what Fleet wants, what it saved, and what is there. One conflict, and nothing is changed.
+   Steps 2 and 3 are decided by `planNames`, which writes nothing.
 4. New and changed records come first, then the ones that are no longer needed go.
 
 | Found | What happens |
@@ -245,6 +246,22 @@ It throws only when `signal` is aborted, and for a fault in Fleet or its databas
 | Fleet's record, deleted outside | Created again, with a line that says so. This overwrites nothing |
 | Another TTL | Kept |
 | The machine's primary address has the status `missing` | Its record stays as it is |
+
+**The preview** (`previewMachineNames`, through `fetchNamesPreview` in `src/functions/dns.ts`) reads the records and calls the same
+`planNames`. The job makes exactly the `change` of each `PlannedRecord`, and the preview shows the same list, so a new rule belongs in
+`planRecords.ts` and nowhere else. In `tests/unit/machineNames.test.ts` every call of the job is compared with the preview before it.
+
+- **The job does not get the plan that the owner saw.** It plans again, because a setup reads the addresses of the machine in between,
+  and somebody can change a record at Porkbun. A record that Fleet did not make is then a conflict, and nothing is changed. The review says
+  that the records follow the addresses that the setup finds.
+- It has 8 seconds. `unknown` means that Porkbun is away or slow, and `refused` that the job would fail too.
+- `components/dns/NamesPreview` asks each time it opens, and never through the loader of a route. The query is `static`, because `useChange`
+  waits for all others to load again, and the start of a setup would then wait for Porkbun.
+
+**A new identifier** changes the names after it was saved. `assignMachine` queues the job `update_names` in the same transaction, only when
+Fleet has made names for the machine (`keepsNames`): the first ones come from a setup. The new CNAME is made first, then the old one is
+deleted. The old identifier stays in `identifier_history`. When the job fails, the identifier is changed and the names are not, and
+**Run again** on the job goes on.
 
 Never run two calls for one machine at once: the second would settle the open changes of the first. The worker never runs two
 jobs for one machine.
@@ -265,6 +282,7 @@ Server functions for the pages, in `src/functions/jobs.ts`:
 | `startSetup` | POST | `startSetupSchema` | `ChangeResult<{ jobId }>` |
 | `startLoginTest` | POST | `startSetupSchema` | `ChangeResult<{ jobId }>`. Tries the login of a setup and checks the machine |
 | `fetchSetupPlan` | GET | `machineIdSchema` | `SetupPlan` or null: every step, with the reason when it will be skipped |
+| `fetchNamesPreview`, in `dns.ts` | GET | `previewNamesSchema` | `NamesPreview`: what happens to the names in DNS. Asks Porkbun, so it can take seconds |
 | `createJoinKey` | POST | `machineIdSchema` | `ChangeResult<JoinKey>`. Works once, for an hour. Never through a query, which would keep it |
 | `findOnTailnet` | POST | `machineIdSchema` | `ChangeResult<TailnetMachine>`. Saves the Tailscale addresses of the machine |
 | `fetchJob` | GET | `jobIdSchema` | `JobPage` or null |
@@ -412,7 +430,7 @@ up, and always for a draft or a failed setup: the screens then say what is missi
 | Connection, without SSH | `JoinTailnet` | The command for the provider's console, or for a machine at home. It starts here when `hosting` is `home` |
 | Fingerprint | `FingerprintStep` | Follows the job `read_host_key` and shows the result |
 | Login | `JobWait`, `JobFailure` | Follows the job `test_login`. A success opens the review by itself |
-| Review | `ReviewStep` | Every step, what is skipped and why, and what cannot be undone. Its button calls `startSetup` |
+| Review | `ReviewStep` | Every step, what is skipped and why, each record in DNS (`dns/NamesPreview`), and what cannot be undone. Its button calls `startSetup` |
 
 - **The texts of the review come from the server,** from `readSetupPlan`. A new step of the job needs a text there, and
   `pnpm typecheck` says so. `SetupPlan.warning` is optional and replaces the sentence about what can stop working, for a
@@ -442,7 +460,7 @@ up, and always for a draft or a failed setup: the screens then say what is missi
 | Their names and how a value is written | `descriptions` in `src/shared/machineChanges.ts`. `detailLabel` gives the name |
 | Read them | `readDetails` in `src/server/machines/readMachine.ts`. `readMachine` there adds what only the page shows |
 | Save them | `saveMachine` in `src/functions/machines.ts`, then `updateMachine` in `src/server/machines/changeMachine.ts` |
-| Change role, location and identifier | `saveAssignment`, then `assignMachine`, in the same two files |
+| Change role, location and identifier | `saveAssignment`, then `assignMachine`, in the same two files. The question before it shows the names in DNS |
 | Read the dashboard | `fetchMachines`, then `listMachines` in `src/server/machines/listMachines.ts` |
 | Read and write events | `src/server/events/events.ts` |
 | Save what was detected | `applyDetection` in `src/server/detection/applyDetection.ts`. See "Detecting specs and addresses" |

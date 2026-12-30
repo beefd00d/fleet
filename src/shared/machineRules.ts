@@ -35,6 +35,13 @@ export function findSetupExclusion(kind: MachineKind, mainRoleCode: string | nul
   return null;
 }
 
+/** Why such a machine never gets names in public DNS, or null. */
+export function findNamesExclusion({ kind, hosting }: KindAndPlace): string | null {
+  if (kind === 'network_device') return 'A network device gets no names in DNS';
+  if (kind === 'sftp') return 'SFTP storage gets no names in DNS';
+  return hosting === 'home' ? 'Machines at home get no names in public DNS. Use the Tailscale name' : null;
+}
+
 /** Why a machine at this place cannot be of this kind, or null. */
 export function findKindProblem({ kind, hosting, isCentral = false }: KindAndPlace & { isCentral?: boolean }) {
   if (isCentral && !centralKinds.includes(kind)) {

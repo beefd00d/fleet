@@ -13,7 +13,7 @@ const scanMilliseconds = 60_000;
 /** The way in that the job is about. */
 export function readJobAccess({ database, job }: JobContext) {
   const parameters = jobParametersSchema.safeParse(job.parameters);
-  const access = parameters.success ? readAccess(database, parameters.data.accessId) : undefined;
+  const access = parameters.data?.accessId ? readAccess(database, parameters.data.accessId) : undefined;
   if (!access) throw new StepFailure('The login for this job is no longer known. Start a new setup');
   return access;
 }

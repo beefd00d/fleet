@@ -2,6 +2,7 @@ import { queryOptions } from '@tanstack/react-query';
 import { createServerFn } from '@tanstack/react-start';
 import { getDatabase } from '../server/database';
 import { listEvents } from '../server/events/events';
+import { queueNamesUpdate } from '../server/jobs/changeJobs';
 import {
   addAddress,
   findAddressProblem,
@@ -13,6 +14,7 @@ import { addMachine, cancelOrder } from '../server/machines/addMachine';
 import { assignMachine, updateMachine } from '../server/machines/changeMachine';
 import { listMachines } from '../server/machines/listMachines';
 import { readMachine } from '../server/machines/readMachine';
+import { getWebSettings } from '../server/settings';
 import { actorOf } from '../server/signIn/actorOf';
 import {
   addAddressSchema,
@@ -93,7 +95,12 @@ export const saveMachine = createServerFn({ method: 'POST' })
 
 export const saveAssignment = createServerFn({ method: 'POST' })
   .validator(assignMachineSchema)
-  .handler(({ data, context }) => assignMachine(getDatabase(), data, actorOf(context)));
+  .handler(({ data, context }) => {
+    const actor = actorOf(context);
+    return assignMachine(getDatabase(), data, actor, (transaction) =>
+      queueNamesUpdate(transaction, data.machineId, { actor, settings: getWebSettings() }),
+    );
+  });
 
 export const addMachineAddress = createServerFn({ method: 'POST' })
   .validator(addAddressSchema)

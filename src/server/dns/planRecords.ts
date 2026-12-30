@@ -1,3 +1,4 @@
+import type { RecordOutcome } from '../../shared';
 import type { dnsRecord } from '../database/schema';
 import type { DnsRecordValues, PresentDnsRecord } from '../integrations/dnsProvider';
 import { describeAddress } from '../machines/addressScope';
@@ -9,14 +10,72 @@ export type RecordChange =
   | { action: 'edit'; record: ManagedRecord; after: DnsRecordValues }
   | { action: 'delete'; record: ManagedRecord };
 
+/** What happens to one record. The preview shows it, and the job makes `change`, so both always agree. */
+export interface PlannedRecord extends DnsRecordValues {
+  outcome: RecordOutcome;
+  /** The value that is there now. `content` is the one that the record is about. */
+  present: string | null;
+  wanted: string | null;
+  change: RecordChange | null;
+  /** For the preview, which shows the name and the values itself. */
+  explanation: string | null;
+  /** The same as a whole sentence, for the output of a job. */
+  message: string | null;
+}
+
 export interface RecordPlan {
-  /** In the order in which they are made. Old names go last, so that a machine always has one. */
-  changes: RecordChange[];
+  /** Changes are in the order in which they are made. Old names go last, so that a machine always has one. */
+  records: PlannedRecord[];
   /** Changed outside Fleet to just what Fleet wants, so only Fleet's own copy is behind. */
   alreadyRight: { record: ManagedRecord; after: DnsRecordValues }[];
-  notes: string[];
-  /** Why nothing may be changed. */
-  conflicts: string[];
+}
+
+/** A change that was sent, and whose answer never came. */
+export interface UnfinishedChange {
+  changeId: string;
+  actor: string;
+  record: ManagedRecord;
+  after: DnsRecordValues | null;
+}
+
+export interface SettledChange extends UnfinishedChange {
+  wasMade: boolean;
+  externalId: string | null;
+}
+
+/** What Fleet's own records are, after a look at the provider. */
+export interface CurrentRecords {
+  managed: ManagedRecord[];
+  settled: SettledChange[];
+  /** Deleted outside Fleet. */
+  lost: ManagedRecord[];
+}
+
+/** Kept with the record at the provider, so that Fleet knows it again when the answer with its ID was lost. */
+export const noteOf = ({ id }: ManagedRecord) => `Created by Fleet (${id})`;
+
+/** Finds out from the provider's records which unfinished changes were made, and which records are gone. */
+export function findCurrentRecords(
+  saved: readonly ManagedRecord[],
+  unfinished: readonly UnfinishedChange[],
+  present: readonly PresentDnsRecord[],
+): CurrentRecords {
+  const settled = unfinished.map((change): SettledChange => {
+    const { record, after } = change;
+    const found = present.find((candidate) =>
+      record.externalId === null ? candidate.note === noteOf(record) : candidate.externalId === record.externalId,
+    );
+    const wasMade = after === null ? !found : found !== undefined && isSameRecord(found, after);
+    return { ...change, wasMade, externalId: found?.externalId ?? record.externalId };
+  });
+  const known = saved.flatMap((record): ManagedRecord[] => {
+    const change = settled.find((candidate) => candidate.record.id === record.id);
+    if (!change) return [record];
+    if (!change.wasMade) return record.externalId === null ? [] : [record];
+    return change.after ? [{ ...record, ...change.after, externalId: change.externalId }] : [];
+  });
+  const isPresent = (record: ManagedRecord) => present.some(({ externalId }) => externalId === record.externalId);
+  return { managed: known.filter(isPresent), settled, lost: known.filter((record) => !isPresent(record)) };
 }
 
 const addressTypes: readonly string[] = ['A', 'AAAA'];
@@ -33,8 +92,10 @@ export const isSameName = (first: DnsRecordValues, second: DnsRecordValues) =>
 export const isSameRecord = (first: DnsRecordValues, second: DnsRecordValues) =>
   isSameName(first, second) && contentOf(first) === contentOf(second);
 
-export const describeRecord = (domain: string, { type, name }: DnsRecordValues) =>
-  `${type} ${[name, domain].filter(Boolean).join('.')}`;
+export const wholeName = (domain: string, { name }: DnsRecordValues) => [name, domain].filter(Boolean).join('.');
+
+export const describeRecord = (domain: string, record: DnsRecordValues) =>
+  `${record.type} ${wholeName(domain, record)}`;
 
 interface PlanInput {
   domain: string;
@@ -46,69 +107,107 @@ interface PlanInput {
   untouchedTypes: readonly string[];
 }
 
-/** Decides what to change. Records that Fleet did not make, or that were changed outside Fleet, are never in `changes`. */
+/** Decides what to change. No `change` is ever about a record that Fleet did not make or that was changed outside Fleet. */
 export function planRecords({ domain, wanted, managed, present, untouchedTypes }: PlanInput): RecordPlan {
-  const plan: RecordPlan = { changes: [], alreadyRight: [], notes: [], conflicts: [] };
+  const records: PlannedRecord[] = [];
+  const alreadyRight: RecordPlan['alreadyRight'] = [];
   const describe = (record: DnsRecordValues) => describeRecord(domain, record);
+  const add = (
+    { type, name, content }: DnsRecordValues,
+    planned: Pick<PlannedRecord, 'outcome' | 'present' | 'wanted'> & Partial<PlannedRecord>,
+  ) => records.push({ type, name, content, change: null, explanation: null, message: null, ...planned });
   // One of Fleet's records that got another name outside Fleet is in the way there like any other.
   const isInPlace = (found: PresentDnsRecord) =>
     managed.some((record) => record.externalId === found.externalId && isSameName(record, found));
   const foreign = present.filter((record) => !isInPlace(record));
 
-  foreign
+  const blocking = foreign
     .filter((record) => !wanted.some((target) => isSameRecord(target, record)))
     .filter((record) =>
       wanted.some(
         ({ type, name }) => name === record.name && (type === 'CNAME' || pointingTypes.includes(record.type)),
       ),
-    )
-    .forEach((record) =>
-      plan.conflicts.push(
-        `${describe(record)} already exists with the value ${record.content}, and Fleet does not keep it for this machine. ` +
-          'Remove it at Porkbun, or give the machine another name',
-      ),
     );
+  for (const record of blocking) {
+    const explanation =
+      'Fleet does not keep it for this machine. Remove it at Porkbun, or give the machine another name';
+    add(record, {
+      outcome: 'conflict',
+      present: record.content,
+      wanted: wanted.find((target) => isSameName(target, record))?.content ?? null,
+      explanation,
+      message: `${describe(record)} already exists with the value ${record.content}, and ${explanation}`,
+    });
+  }
 
   for (const target of wanted) {
-    const isThereAlready = foreign.some((candidate) => isSameRecord(candidate, target));
-    const noteRightValue = () =>
-      plan.notes.push(`${describe(target)} already has the right value from outside Fleet. Fleet will not change it`);
+    const same = foreign.find((candidate) => isSameRecord(candidate, target));
+    const leaveToOthers = (value: string) =>
+      add(target, {
+        outcome: 'stay',
+        present: value,
+        wanted: target.content,
+        explanation: 'Has the right value already and was not made by Fleet, so Fleet never changes it',
+        message: `${describe(target)} already has the right value from outside Fleet. Fleet will not change it`,
+      });
     const record = managed.find((candidate) => isSameName(candidate, target));
     const found = record && present.find(({ externalId }) => externalId === record.externalId);
     if (!record || !found) {
-      if (isThereAlready) {
-        noteRightValue();
-      } else {
-        plan.changes.push({ action: 'create', after: target });
+      if (same) {
+        leaveToOthers(same.content);
+      } else if (!blocking.some((candidate) => isSameName(candidate, target))) {
+        const change = { action: 'create', after: target } as const;
+        add(target, { outcome: 'create', present: null, wanted: target.content, change });
       }
     } else if (isSameRecord(found, target)) {
-      if (!isSameRecord(record, target)) plan.alreadyRight.push({ record, after: target });
+      add(target, { outcome: 'stay', present: found.content, wanted: target.content });
+      if (!isSameRecord(record, target)) alreadyRight.push({ record, after: target });
     } else if (!isSameRecord(found, record)) {
-      plan.conflicts.push(
-        `${describe(record)} was changed outside Fleet: Fleet saved ${record.content}, and now it is ` +
-          `${describe(found)} with the value ${found.content}. Fleet wants ${target.content}. ` +
-          'Change it back or delete it at Porkbun, then try again',
-      );
-    } else if (isThereAlready) {
+      const advice = 'Change it back or delete it at Porkbun';
+      const renamed = isSameName(found, record) ? '' : `. It is ${describe(found)} now`;
+      add(record, {
+        outcome: 'conflict',
+        present: found.content,
+        wanted: target.content,
+        explanation: `It was changed outside Fleet, which saved ${record.content}${renamed}. ${advice}`,
+        message:
+          `${describe(record)} was changed outside Fleet: Fleet saved ${record.content}, and now it is ` +
+          `${describe(found)} with the value ${found.content}. Fleet wants ${target.content}. ${advice}, then try again`,
+      });
+    } else if (same) {
       // Two records with the same value are refused, and the other one is enough.
-      noteRightValue();
-      plan.changes.push({ action: 'delete', record });
+      leaveToOthers(same.content);
+      const change = { action: 'delete', record } as const;
+      add(record, { outcome: 'remove', present: found.content, wanted: null, change });
     } else {
-      plan.changes.push({ action: 'edit', record, after: target });
+      const change = { action: 'edit', record, after: target } as const;
+      add(target, { outcome: 'change', present: found.content, wanted: target.content, change });
     }
   }
 
   for (const record of managed.filter((candidate) => !wanted.some((target) => isSameName(candidate, target)))) {
     const found = present.find(({ externalId }) => externalId === record.externalId);
+    const value = found?.content ?? null;
     if (untouchedTypes.includes(record.type)) {
-      plan.notes.push(`${describe(record)} stays, although ${record.content} was not found on the machine lately`);
+      add(record, {
+        outcome: 'stay',
+        present: value,
+        wanted: record.content,
+        explanation: 'It stays, although the address was not found on the machine lately',
+        message: `${describe(record)} stays, although ${record.content} was not found on the machine lately`,
+      });
     } else if (found && isSameRecord(found, record)) {
-      plan.changes.push({ action: 'delete', record });
+      const change = { action: 'delete', record } as const;
+      add(record, { outcome: 'remove', present: value, wanted: null, change });
     } else {
-      plan.notes.push(
-        `${describe(record)} is no longer needed, but was changed outside Fleet, so Fleet leaves it alone`,
-      );
+      add(record, {
+        outcome: 'stay',
+        present: value,
+        wanted: null,
+        explanation: 'No longer needed, but it was changed outside Fleet, so Fleet leaves it alone',
+        message: `${describe(record)} is no longer needed, but was changed outside Fleet, so Fleet leaves it alone`,
+      });
     }
   }
-  return plan;
+  return { records, alreadyRight };
 }

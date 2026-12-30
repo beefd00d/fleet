@@ -1,8 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { dnsChange, dnsRecord, domain, event, machine, machineAddress } from '../../src/server/database/schema';
-import { publishMachineNames } from '../../src/server/dns/machineNames';
+import { dnsChange, dnsRecord, domain, event, job, machine, machineAddress } from '../../src/server/database/schema';
+import { previewMachineNames, publishMachineNames } from '../../src/server/dns/machineNames';
+import { queueNamesUpdate } from '../../src/server/jobs/changeJobs';
 import { savePorkbunKeys, type PorkbunSettings } from '../../src/server/integrations/porkbunAccess';
 import { addAddressTo, makeAddressPrimary } from '../../src/server/machines/addresses';
 import { exampleKeys, startFakePorkbun, type FakePorkbun } from '../fakePorkbun';
@@ -42,8 +43,40 @@ const addAddress = (address: string) =>
   database.transaction((transaction) =>
     addAddressTo(transaction, { machineId, address, label: null, hosting: 'provider' }),
   );
-const publish = (signal?: AbortSignal) =>
-  publishMachineNames(database, settings, { machineId, actor, ...(signal && { signal }) });
+const preview = (newIdentifier: string | null = null) =>
+  previewMachineNames(database, settings, { machineId, newIdentifier });
+const saved = () => [domain, dnsRecord, dnsChange, event].map((table) => database.select().from(table).all());
+const sortedValues = () => porkbun.records.map(({ type, name, content }) => `${type} ${name} ${content}`).toSorted();
+
+/** Every test of this file also proves that the job does just what the preview had said, and that the preview only reads. */
+async function publish(signal?: AbortSignal) {
+  const [savedBefore, before, changesBefore] = [saved(), sortedValues(), porkbun.changes.length];
+  const previewed = await preview();
+  expect(saved()).toEqual(savedBefore);
+  expect(porkbun.changes).toHaveLength(changesBefore);
+
+  const result = await publishMachineNames(database, settings, { machineId, actor, ...(signal && { signal }) });
+  if (result.status === 'skipped') expect(previewed).toEqual({ state: 'none', reason: result.note });
+  if (previewed.state !== 'planned') {
+    expect(sortedValues()).toEqual(before);
+    if (previewed.state !== 'none') expect(result).toMatchObject({ status: 'failed', problem: previewed.problem });
+    return result;
+  }
+  if (previewed.records.some(({ outcome }) => outcome === 'conflict')) {
+    expect(result.status).toBe('failed');
+    expect(sortedValues()).toEqual(before);
+  } else if (result.status === 'succeeded') {
+    const after = [...before];
+    for (const { outcome, type, name, present, wanted } of previewed.records) {
+      if (outcome === 'change' || outcome === 'remove') after.splice(after.indexOf(`${type} ${name} ${present}`), 1);
+      if (outcome === 'change' || outcome === 'create') after.push(`${type} ${name} ${wanted}`);
+      // What stays is really there.
+      if (outcome === 'stay' && present !== null) expect(before).toContain(`${type} ${name} ${present}`);
+    }
+    expect(sortedValues()).toEqual(after.toSorted());
+  }
+  return result;
+}
 const shown = () => porkbun.records.map(({ type, name, content }) => `${type} ${name} ${content}`);
 const addForeign = (type: string, name: string, content: string) =>
   porkbun.records.push({ id: `9${porkbun.records.length}`, type, name: `${name}.example.dev`, content, ttl: '300' });
@@ -369,5 +402,143 @@ describe('the names of a machine in DNS', () => {
     expect(database.select().from(domain).all()).toEqual([]);
     await porkbun.stop();
     expect(await publish()).toEqual({ status: 'failed', problem: 'Porkbun cannot be reached', lines: [] });
+  });
+});
+
+describe('the preview of the names', () => {
+  const rows = async (newIdentifier: string | null = null) => {
+    const found = await preview(newIdentifier);
+    return found.state === 'planned'
+      ? found.records.map(({ outcome, type, name, present, wanted }) => [outcome, type, name, present, wanted])
+      : found;
+  };
+
+  it('shows what is new, what stays, what changes and what goes', async () => {
+    expect(await rows()).toEqual([
+      ['create', 'A', 'harbor.example.dev', null, '192.0.2.20'],
+      ['create', 'AAAA', 'harbor.example.dev', null, '2001:db8::20'],
+      ['create', 'CNAME', 'app01.nyc.example.dev', null, 'harbor.example.dev'],
+    ]);
+    await publish();
+    addAddress('192.0.2.21');
+    makePrimary('192.0.2.21');
+    database.delete(machineAddress).where(eq(machineAddress.family, 'ipv6')).run();
+    expect(await rows()).toEqual([
+      ['change', 'A', 'harbor.example.dev', '192.0.2.20', '192.0.2.21'],
+      ['stay', 'CNAME', 'app01.nyc.example.dev', 'harbor.example.dev', 'harbor.example.dev'],
+      ['remove', 'AAAA', 'harbor.example.dev', '2001:db8::20', null],
+    ]);
+  });
+
+  it('shows a record in the way with both values, and one from outside that is right already', async () => {
+    addForeign('A', 'harbor', '203.0.113.7');
+    addForeign('AAAA', 'harbor', '2001:db8::20');
+    expect(await rows()).toEqual([
+      ['conflict', 'A', 'harbor.example.dev', '203.0.113.7', '192.0.2.20'],
+      ['stay', 'AAAA', 'harbor.example.dev', '2001:db8::20', '2001:db8::20'],
+      ['create', 'CNAME', 'app01.nyc.example.dev', null, 'harbor.example.dev'],
+    ]);
+  });
+
+  it('says that a record was deleted outside Fleet and comes back', async () => {
+    await publish();
+    porkbun.records.splice(0, 1);
+    expect(await preview()).toMatchObject({
+      state: 'planned',
+      notes: ['A harbor.example.dev was deleted outside Fleet'],
+      records: [{ outcome: 'create', type: 'A' }, { outcome: 'stay' }, { outcome: 'stay' }],
+    });
+  });
+
+  it('counts a change whose answer was lost, without settling it', async () => {
+    const stopping = new AbortController();
+    porkbun.beforeAnswer = () => {
+      stopping.abort(new Error('stopped'));
+      throw new Error('The answer is lost');
+    };
+    await expect(publish(stopping.signal)).rejects.toThrow('stopped');
+    expect(await rows()).toEqual([
+      ['stay', 'A', 'harbor.example.dev', '192.0.2.20', '192.0.2.20'],
+      ['create', 'AAAA', 'harbor.example.dev', null, '2001:db8::20'],
+      ['create', 'CNAME', 'app01.nyc.example.dev', null, 'harbor.example.dev'],
+    ]);
+    expect(database.select().from(dnsChange).where(eq(dnsChange.result, 'pending')).all()).toHaveLength(1);
+  });
+
+  it('shows what a new identifier does, only for a machine that has names', async () => {
+    expect(await rows('sto01.nyc')).toEqual({ state: 'none', reason: expect.stringContaining('no names') as string });
+    await publish();
+    expect(await rows('sto01.nyc')).toEqual([
+      ['stay', 'A', 'harbor.example.dev', '192.0.2.20', '192.0.2.20'],
+      ['stay', 'AAAA', 'harbor.example.dev', '2001:db8::20', '2001:db8::20'],
+      ['create', 'CNAME', 'sto01.nyc.example.dev', null, 'harbor.example.dev'],
+      ['remove', 'CNAME', 'app01.nyc.example.dev', 'harbor.example.dev', null],
+    ]);
+    recordAt(2).content = 'elsewhere.example.com';
+    addForeign('A', 'sto01.nyc', '203.0.113.7');
+    expect(await rows('sto01.nyc')).toEqual([
+      ['conflict', 'A', 'sto01.nyc.example.dev', '203.0.113.7', null],
+      ['stay', 'A', 'harbor.example.dev', '192.0.2.20', '192.0.2.20'],
+      ['stay', 'AAAA', 'harbor.example.dev', '2001:db8::20', '2001:db8::20'],
+      ['create', 'CNAME', 'sto01.nyc.example.dev', null, 'harbor.example.dev'],
+      ['stay', 'CNAME', 'app01.nyc.example.dev', 'elsewhere.example.com', null],
+    ]);
+  });
+
+  it.each([
+    ['network_device', 'provider', 'A network device gets no names in DNS'],
+    ['sftp', 'provider', 'SFTP storage gets no names in DNS'],
+    ['dedicated', 'home', 'Machines at home get no names in public DNS. Use the Tailscale name'],
+  ] as const)('gives the reason why there are none: %s, %s', async (kind, hosting, reason) => {
+    database.update(machine).set({ kind, hosting }).run();
+    expect(await preview()).toEqual({ state: 'none', reason });
+  });
+
+  it('tells a machine with only private addresses from one without any', async () => {
+    database.delete(machineAddress).where(eq(machineAddress.scope, 'public')).run();
+    expect(await preview()).toEqual({
+      state: 'none',
+      reason: 'This machine has no public address, only private ones, so Fleet creates no names',
+    });
+    database.delete(machineAddress).run();
+    expect(await preview()).toEqual({
+      state: 'none',
+      reason: 'This machine has no public address, so Fleet creates no names',
+    });
+  });
+
+  it('tells a refusal from a provider that is away or slow', async () => {
+    const complete = settings;
+    settings = { ...complete, FLEET_BASE_DOMAIN: 'example.com' };
+    expect(await preview()).toEqual({
+      state: 'refused',
+      problem: 'This key may not be used for the domain. Add the domain to the key at Porkbun',
+    });
+    settings = { ...complete, FLEET_SECRET_KEY: 'b'.repeat(64) };
+    expect(await preview()).toMatchObject({ state: 'refused', problem: expect.stringContaining('opened') as string });
+    settings = complete;
+    porkbun.delayMilliseconds = 5000;
+    const limitMilliseconds = 50;
+    expect(
+      await previewMachineNames(database, settings, { machineId, newIdentifier: null }, limitMilliseconds),
+    ).toEqual({ state: 'unknown', problem: 'Porkbun does not answer' });
+    await porkbun.stop();
+    expect(await preview()).toEqual({ state: 'unknown', problem: 'Porkbun cannot be reached' });
+  });
+});
+
+describe('queueNamesUpdate', () => {
+  const queue = () => {
+    database.transaction((transaction) => queueNamesUpdate(transaction, machineId, { actor, settings }));
+    return database.select({ type: job.type, status: job.status, machineId: job.machineId }).from(job).all();
+  };
+
+  it('queues a job only for a machine whose names Fleet keeps', async () => {
+    expect(queue()).toEqual([]);
+    await publish();
+    database.update(machine).set({ hosting: 'home' }).run();
+    expect(queue()).toEqual([]);
+    database.update(machine).set({ hosting: 'provider' }).run();
+    expect(queue()).toEqual([{ type: 'update_names', status: 'queued', machineId }]);
   });
 });

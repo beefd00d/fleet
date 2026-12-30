@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import type { AddressFamily } from '../../shared';
+import { findNamesExclusion, type AddressFamily, type NamesPreview, type PorkbunKeys } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
 import { dnsChange, dnsRecord, domain, machine, machineAddress } from '../database/schema';
 import { recordEvent } from '../events/events';
@@ -15,11 +15,25 @@ import {
 } from '../integrations/dnsProvider';
 import { connectToPorkbun } from '../integrations/porkbun';
 import { readPorkbunKeys, type PorkbunSettings } from '../integrations/porkbunAccess';
-import { describeRecord, isSameRecord, planRecords, type ManagedRecord, type RecordChange } from './planRecords';
+import {
+  describeRecord,
+  findCurrentRecords,
+  noteOf,
+  planRecords,
+  wholeName,
+  type CurrentRecords,
+  type ManagedRecord,
+  type RecordChange,
+  type RecordPlan,
+  type SettledChange,
+  type UnfinishedChange,
+} from './planRecords';
 
 const recordTtlSeconds = 600;
 /** Marks the records of this file in `dns_record.purpose`. */
 const machineNamePurpose = 'machine_name';
+/** The owner waits for the preview. The job has the longer limits of the client. */
+const previewLimitMilliseconds = 8000;
 const typeOfFamily = { ipv4: 'A', ipv6: 'AAAA' } as const satisfies Record<AddressFamily, string>;
 
 /** Every text is a sentence for the owner. `lines` are what was done, and what there is to know. */
@@ -37,29 +51,142 @@ interface Request {
 
 type Machine = typeof machine.$inferSelect;
 
-const skipped = (note: string): MachineNamesResult => ({ status: 'skipped', note });
-const failed = (problem: string, lines: string[] = []): MachineNamesResult => ({ status: 'failed', problem, lines });
+const noNameProblem = 'This machine has no name yet, or no longer exists';
+const skipped = (note: string) => ({ status: 'skipped', note }) as const;
+const failed = (problem: string, lines: string[] = []) => ({ status: 'failed', problem, lines }) as const;
 
 /**
  * Why Fleet creates no names for this machine, as far as it is known before the machine was looked at, or null. Asks
  * nobody.
  */
 export function findNamesSkip(database: Reader, settings: PorkbunSettings, machineId: string): string | null {
+  const target = findMachine(database, machineId);
+  const reason = findSkipReason(database, settings, target);
+  return reason && target && hasRecords(database, target)
+    ? `${reason}. Names that Fleet created before are still there`
+    : reason;
+}
+
+function findSkipReason(database: Reader, settings: PorkbunSettings, target: Machine | undefined): string | null {
   const { FLEET_BASE_DOMAIN: baseDomain } = settings;
-  const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
-  if (target?.hosting === 'home') {
-    return (
-      'Machines at home get no names in public DNS. Use the Tailscale name' +
-      (hasRecords(database, target) ? '. Names that Fleet created before are still there' : '')
-    );
-  }
+  const exclusion = target && findNamesExclusion(target);
+  if (exclusion) return exclusion;
   if (readPorkbunKeys(settings).state === 'missing') {
     return 'Porkbun is not set up, so Fleet creates no names. Enter its keys in Settings > Integrations';
   }
   if (!baseDomain) return 'Fleet does not know the domain of your machines, so it creates no names';
-  const domainRow = database.select().from(domain).where(eq(domain.name, baseDomain)).get();
+  const domainRow = findDomain(database, baseDomain);
   return domainRow && !domainRow.managed ? `${baseDomain} is not managed by Fleet, so Fleet creates no names` : null;
 }
+
+/** Whether the names in DNS have to follow when the machine gets another identifier. A setup makes the first ones. */
+export function keepsNames(database: Reader, settings: PorkbunSettings, machineId: string): boolean {
+  const target = findMachine(database, machineId);
+  return Boolean(target && hasRecords(database, target)) && findNamesSkip(database, settings, machineId) === null;
+}
+
+interface NamesAccess {
+  status: 'ready';
+  address: string;
+  keys: PorkbunKeys;
+  baseDomain: string;
+}
+
+/** Everything that has to be right before the provider is asked. */
+function prepareNames(
+  database: Reader,
+  settings: PorkbunSettings,
+  machineId: string,
+): NamesAccess | Exclude<MachineNamesResult, { status: 'succeeded' }> {
+  const saved = readPorkbunKeys(settings);
+  const { FLEET_BASE_DOMAIN: baseDomain, FLEET_PORKBUN_ADDRESS: address } = settings;
+  const note = findNamesSkip(database, settings, machineId);
+  if (note) return skipped(note);
+  if (saved.state === 'missing' || !baseDomain) return failed('The settings for names in DNS were just removed');
+  if (saved.state === 'unreadable') {
+    return failed('The keys of Porkbun cannot be opened. Enter them again in Settings > Integrations');
+  }
+  const target = findMachine(database, machineId);
+  if (!target?.name) return failed(noNameProblem);
+  const { wanted, untouchedTypes } = findWantedRecords(database, target, target.name, baseDomain);
+  if (wanted.length === 0 && untouchedTypes.length === 0 && !hasRecords(database, target)) {
+    return skipped(`${describeMissingAddress(database, target)}, so Fleet creates no names`);
+  }
+  return { status: 'ready', address, keys: saved.keys, baseDomain };
+}
+
+function describeMissingAddress(database: Reader, { id }: Machine): string {
+  const other = database
+    .select({ id: machineAddress.id })
+    .from(machineAddress)
+    .where(and(eq(machineAddress.machineId, id), eq(machineAddress.status, 'active')))
+    .get();
+  return `This machine has no public address${other ? ', only private ones' : ''}`;
+}
+
+interface NamesPlan extends CurrentRecords, RecordPlan {}
+
+/**
+ * What happens to the names of a machine, from what is at the provider now. Changes nothing. The preview and the job
+ * both come from here.
+ */
+function planNames(
+  database: Reader,
+  target: Machine & { name: string },
+  { baseDomain, present }: { baseDomain: string; present: PresentDnsRecord[] },
+): NamesPlan {
+  const domainId = findDomain(database, baseDomain)?.id;
+  const saved = domainId === undefined ? [] : listManaged(database, target, domainId);
+  const unfinished = domainId === undefined ? [] : listUnfinishedChanges(database, target, domainId);
+  const current = findCurrentRecords(saved, unfinished, present);
+  const names = findWantedRecords(database, target, target.name, baseDomain);
+  return { ...current, ...planRecords({ domain: baseDomain, managed: current.managed, present, ...names }) };
+}
+
+/** What the next call of `publishMachineNames` will do. With a new identifier, what it will do after that was saved. */
+export async function previewMachineNames(
+  database: Reader,
+  settings: PorkbunSettings,
+  { machineId, newIdentifier }: { machineId: string; newIdentifier: string | null },
+  limitMilliseconds = previewLimitMilliseconds,
+): Promise<NamesPreview> {
+  const access = prepareNames(database, settings, machineId);
+  if (access.status === 'skipped') return { state: 'none', reason: access.note };
+  if (access.status === 'failed') return { state: 'refused', problem: access.problem };
+  if (newIdentifier !== null && !keepsNames(database, settings, machineId)) {
+    return { state: 'none', reason: 'Fleet has made no names in DNS for this machine, so nothing changes there' };
+  }
+  const { address, keys, baseDomain } = access;
+  const signal = AbortSignal.timeout(limitMilliseconds);
+  let present: PresentDnsRecord[];
+  try {
+    present = await connectToPorkbun({ address, keys, signal }).list(baseDomain);
+  } catch (error) {
+    if (signal.aborted) return { state: 'unknown', problem: 'Porkbun does not answer' };
+    if (!(error instanceof DnsProviderError)) throw error;
+    logProviderFailure('The names in DNS could not be previewed', error);
+    return { state: error.isTemporary ? 'unknown' : 'refused', problem: error.message };
+  }
+  const target = findMachine(database, machineId);
+  if (!target?.name) return { state: 'refused', problem: noNameProblem };
+  const wantedMachine = { ...target, name: target.name, identifier: newIdentifier ?? target.identifier };
+  const { records, lost } = planNames(database, wantedMachine, { baseDomain, present });
+  return {
+    state: 'planned',
+    records: records.map((record) => ({
+      outcome: record.outcome,
+      type: record.type,
+      name: wholeName(baseDomain, record),
+      present: record.present,
+      wanted: record.wanted,
+      explanation: record.explanation,
+    })),
+    notes: lost.map((record) => describeLoss(baseDomain, record)),
+  };
+}
+
+const describeLoss = (baseDomain: string, record: ManagedRecord) =>
+  `${describeRecord(baseDomain, record)} was deleted outside Fleet`;
 
 /**
  * Gives a machine its names in DNS: A and AAAA for its name, and a CNAME for its identifier. Safe to call again. Reads
@@ -71,41 +198,38 @@ export async function publishMachineNames(
   settings: PorkbunSettings,
   { machineId, actor, signal }: Request,
 ): Promise<MachineNamesResult> {
-  const saved = readPorkbunKeys(settings);
-  const { FLEET_BASE_DOMAIN: baseDomain, FLEET_PORKBUN_ADDRESS: address } = settings;
-  const note = findNamesSkip(database, settings, machineId);
-  if (note) return skipped(note);
-  if (saved.state === 'missing' || !baseDomain) return failed('The settings for names in DNS were just removed');
-  if (saved.state === 'unreadable') {
-    return failed('The keys of Porkbun cannot be opened. Enter them again in Settings > Integrations');
-  }
-
-  const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
-  if (!target?.name) return failed('This machine has no name yet, or no longer exists');
-  const names = findWantedRecords(database, target, target.name, baseDomain);
-  if (names.wanted.length === 0 && names.untouchedTypes.length === 0 && !hasRecords(database, target)) {
-    return skipped('This machine has no public address, so Fleet creates no names');
-  }
-
+  const access = prepareNames(database, settings, machineId);
+  if (access.status !== 'ready') return access;
+  const { address, keys, baseDomain } = access;
   const lines: string[] = [];
   try {
-    const provider = connectToPorkbun({ address, keys: saved.keys, signal });
+    const provider = connectToPorkbun({ address, keys, signal });
     const present = await provider.list(baseDomain);
+    // Read again, because the owner can have changed the machine while Porkbun was asked.
+    const target = findMachine(database, machineId);
+    if (!target?.name) return failed(noNameProblem);
     const { id: domainId, nameserversOk } = findOrAddBaseDomain(database, baseDomain, provider.key);
     const zone: Zone = { database, provider, domainId, domainName: baseDomain, target, actor, lines };
-    updateFromProvider(zone, present);
+    const { managed, records, alreadyRight } = database.transaction(
+      (transaction) => {
+        const plan = planNames(transaction, { ...target, name: target.name ?? '' }, { baseDomain, present });
+        saveCurrentRecords(transaction, zone, plan, present);
+        return plan;
+      },
+      { behavior: 'immediate' },
+    );
 
-    const managed = listManaged(database, target, domainId);
-    const plan = planRecords({ domain: baseDomain, managed, present, ...names });
-    lines.push(...plan.notes);
-    if (plan.conflicts.length > 0) return failed(plan.conflicts.join('. '), lines);
-    for (const { record, after } of plan.alreadyRight) {
+    const conflicts = records.filter(({ outcome }) => outcome === 'conflict');
+    lines.push(...records.flatMap(({ outcome, message }) => (message && outcome !== 'conflict' ? [message] : [])));
+    if (conflicts.length > 0) return failed(conflicts.map(({ message }) => message).join('. '), lines);
+    for (const { record, after } of alreadyRight) {
       noteOutsideChange(zone, record, after);
     }
-    if (plan.changes.length > 0 && !nameserversOk) await checkBeforeFirstChange(zone);
+    const changes = records.flatMap(({ change }) => change ?? []);
+    if (changes.length > 0 && !nameserversOk) await checkBeforeFirstChange(zone);
 
     const groupId = managed.find((record) => record.groupId)?.groupId ?? randomUUID();
-    for (const change of plan.changes) {
+    for (const change of changes) {
       await makeChange(zone, change, groupId);
     }
     return { status: 'succeeded', lines: [...new Set(lines)] };
@@ -115,6 +239,12 @@ export async function publishMachineNames(
     return failed(error.message, lines);
   }
 }
+
+const findMachine = (database: Reader, machineId: string): Machine | undefined =>
+  database.select().from(machine).where(eq(machine.id, machineId)).get();
+
+const findDomain = (database: Reader, name: string) =>
+  database.select().from(domain).where(eq(domain.name, name)).get();
 
 /** What a call works with. */
 interface Zone {
@@ -172,7 +302,7 @@ const listManaged = (database: Reader, target: Machine, domainId: string): Manag
 const findOrAddBaseDomain = (database: Database, name: string, provider: string) =>
   database.transaction(
     (transaction) => {
-      const known = transaction.select().from(domain).where(eq(domain.name, name)).get();
+      const known = findDomain(transaction, name);
       if (known?.isBase) return known;
       transaction.update(domain).set({ isBase: false }).where(eq(domain.isBase, true)).run();
       if (known) {
@@ -183,63 +313,48 @@ const findOrAddBaseDomain = (database: Database, name: string, provider: string)
     { behavior: 'immediate' },
   );
 
-/** Settles what an earlier call left open, then notes what is at the provider now. */
-function updateFromProvider(zone: Zone, present: PresentDnsRecord[]) {
-  const { database, domainId, target, lines, domainName } = zone;
-  const now = new Date();
-  database.transaction(
-    (transaction) => {
-      settleUnfinishedChanges(transaction, zone, present);
-      for (const record of listManaged(transaction, target, domainId)) {
-        const found = present.find(({ externalId }) => externalId === record.externalId);
-        if (found) {
-          // The TTL is the owner's to change at the provider. It is not a reason to stop.
-          transaction
-            .update(dnsRecord)
-            .set({ ttl: found.ttl, lastSyncedAt: now })
-            .where(eq(dnsRecord.id, record.id))
-            .run();
-        } else {
-          transaction.delete(dnsRecord).where(eq(dnsRecord.id, record.id)).run();
-          const message = `${describeRecord(domainName, record)} was deleted outside Fleet`;
-          recordEvent(transaction, { machineId: target.id, type: 'dns_changed', message, actor: zone.provider.key });
-          lines.push(message);
-        }
-      }
-      transaction.update(domain).set({ lastSyncedAt: now }).where(eq(domain.id, domainId)).run();
-    },
-    { behavior: 'immediate' },
-  );
-}
-
 const recordValuesSchema = z.object({ type: z.string(), name: z.string(), content: z.string() });
 
-/** A change that was cut off after it was sent. Only the provider's records say whether it was made. */
-function settleUnfinishedChanges(transaction: Transaction, zone: Zone, present: PresentDnsRecord[]) {
-  const unfinished = transaction
+/** Changes that were cut off after they were sent. Only the provider's records say whether they were made. */
+const listUnfinishedChanges = (database: Reader, target: Machine, domainId: string): UnfinishedChange[] =>
+  database
     .select({ change: dnsChange, record: dnsRecord })
     .from(dnsChange)
     .innerJoin(dnsRecord, eq(dnsChange.dnsRecordId, dnsRecord.id))
-    .where(and(eq(dnsChange.result, 'pending'), eq(dnsChange.domainId, zone.domainId), isOfMachine(zone.target)))
-    .all();
-  for (const { change, record } of unfinished) {
-    const after = change.after === null ? null : recordValuesSchema.parse(change.after);
-    const found = present.find((candidate) =>
-      record.externalId === null ? candidate.note === noteOf(record) : candidate.externalId === record.externalId,
-    );
-    const wasMade = after === null ? !found : found !== undefined && isSameRecord(found, after);
-    if (wasMade) {
-      finishChange(transaction, zone, {
-        changeId: change.id,
-        record,
-        after,
-        externalId: found?.externalId ?? record.externalId,
-        actor: change.actor,
-      });
-    } else {
-      undoChange(transaction, change.id, record);
-    }
+    .where(and(eq(dnsChange.result, 'pending'), eq(dnsChange.domainId, domainId), isOfMachine(target)))
+    .all()
+    .map(({ change, record }) => ({
+      changeId: change.id,
+      actor: change.actor,
+      record,
+      after: change.after === null ? null : recordValuesSchema.parse(change.after),
+    }));
+
+/** Settles what an earlier call left open, then notes what is at the provider now. */
+function saveCurrentRecords(
+  transaction: Transaction,
+  zone: Zone,
+  { managed, settled, lost }: CurrentRecords,
+  present: PresentDnsRecord[],
+) {
+  const { domainId, target, lines, domainName } = zone;
+  const now = new Date();
+  for (const change of settled) {
+    if (change.wasMade) finishChange(transaction, zone, change);
+    else undoChange(transaction, change.changeId, change.record);
   }
+  for (const record of managed) {
+    // The TTL is the owner's to change at the provider. It is not a reason to stop.
+    const ttl = present.find(({ externalId }) => externalId === record.externalId)?.ttl ?? record.ttl;
+    transaction.update(dnsRecord).set({ ttl, lastSyncedAt: now }).where(eq(dnsRecord.id, record.id)).run();
+  }
+  for (const record of lost) {
+    transaction.delete(dnsRecord).where(eq(dnsRecord.id, record.id)).run();
+    const message = describeLoss(domainName, record);
+    recordEvent(transaction, { machineId: target.id, type: 'dns_changed', message, actor: zone.provider.key });
+    lines.push(message);
+  }
+  transaction.update(domain).set({ lastSyncedAt: now }).where(eq(domain.id, domainId)).run();
 }
 
 /** Follows a change that somebody else made. It is in the history like one of Fleet's own. */
@@ -320,9 +435,6 @@ function savedIdOf({ externalId }: ManagedRecord): string {
   return externalId;
 }
 
-/** Kept with the record at the provider, so that Fleet knows it again when the answer with its ID was lost. */
-const noteOf = ({ id }: ManagedRecord) => `Created by Fleet (${id})`;
-
 const valuesOf = ({ type, name, content }: DnsRecordValues) => ({ type, name, content });
 
 const beginChange = ({ database, domainId, target, actor }: Zone, change: RecordChange, groupId: string) =>
@@ -365,14 +477,7 @@ const beginChange = ({ database, domainId, target, actor }: Zone, change: Record
     { behavior: 'immediate' },
   );
 
-interface FinishedChange {
-  changeId: string;
-  /** As it was before the change. */
-  record: ManagedRecord;
-  after: DnsRecordValues | null;
-  externalId: string | null;
-  actor: string;
-}
+type FinishedChange = Omit<SettledChange, 'wasMade'>;
 
 function finishChange(transaction: Transaction, zone: Zone, finished: FinishedChange) {
   const { changeId, record, after, externalId, actor } = finished;

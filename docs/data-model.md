@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.21.0 |
+| Version | 0.22.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:24 CST |
+| Last modified | 2026-12-30 07:58 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -209,7 +209,7 @@ server ask it. `hosting` is chosen when a machine is added, and nothing changes 
 - A provider is free text. While typing, Fleet offers the names that a machine has now (`listSuggestions`), and a name that
   differs only in capitals becomes the one that exists, so machines can be grouped and filtered by provider. A row of
   `provider` that no machine uses any more is kept but not offered.
-- Fleet does not yet warn about a name that exists in DNS or on the tailnet when it is chosen. One in DNS stops the creation
+- Fleet does not yet warn about a name that exists in DNS or on the tailnet when it is chosen. The review before a setup shows one in DNS, and it stops the creation
   of the machine's records later.
 
 ## Locations
