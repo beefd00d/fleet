@@ -88,17 +88,22 @@ export const findTailnetHost = ({ database, job }: Pick<JobContext, 'database' |
     .get()?.host;
 
 export const verifyTailnet: Step = async (context) => {
-  const { log, signal } = context;
   const host = findTailnetHost(context);
   if (!host) return skipped('The machine is not on the tailnet, so there is no login to test');
-  const wayIn = openWayIn(context);
+  await proveTailnetLogin(context, openWayIn(context), host);
+  return succeeded;
+};
+
+/** A new login over the tailnet as the admin user, with sudo. */
+export async function proveTailnetLogin(context: JobContext, wayIn: WayIn, host: string) {
+  const { log, signal } = context;
   let problem: unknown;
   // The rest of the tailnet hears about a new machine a moment later. A refused login is never tried again.
   for (const pause of waitsBetweenLogins) {
     await wait(pause, undefined, { signal });
     try {
       await proveAdminLogin(context, wayIn, { host, port: fleetSshPort });
-      return succeeded;
+      return;
     } catch (error) {
       if (!(error instanceof StepFailure) || !error.message.includes('could not connect')) throw error;
       problem = error;
@@ -106,4 +111,4 @@ export const verifyTailnet: Step = async (context) => {
     }
   }
   throw problem;
-};
+}

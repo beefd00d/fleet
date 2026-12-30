@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.15.0 |
+| Version | 0.16.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 04:46 CST |
+| Last modified | 2026-12-30 05:12 CST |
 
 ## Standing rules for everyone working on this
 
@@ -80,7 +80,7 @@ Open points:
 | Job engine | Merged: Ansible in the worker, sealed keys, three jobs at once, host key reading, login test, setup. The Tailscale client is entered in Settings > Integrations |
 | Wizard to add and set up a machine | Merged on the real engine: connection, fingerprint, login test, review. A tester set up Ubuntu 24.04, Ubuntu 26.04 and Debian 13 at once through it on test VMs; the other login kinds and failure cases are being tested |
 | Full disk with jobs, inline editing of details | Merged |
-| Lockdown from the app, first-login user | Built and shown on droplets, with the undo after a tailnet cut, a killed worker and a forced restart. Being merged onto the current branch |
+| Lockdown from the app, first-login user | Merged. Shown on droplets from the page: closed on IPv4 and IPv6, and the undo came back by itself after a tailnet cut, a killed worker and a forced restart |
 | Proxmox nodes | Roles shown on a test node and used by hand on the owner's server. The job from the app ran once on the test node. In review |
 | Tailscale SSH for the first login (one join command) | Started by the owner's decision of 2026-12-30 |
 | Guides, a machine at home, DNS preview on the review screen | Not started |

@@ -11,7 +11,7 @@ import { logInFirst, openWayIn, proveAdminLogin } from '../setUpMachine/login';
 import { findTailnetHost, joinTailnet, verifyTailnet } from '../setUpMachine/tailnet';
 import { readVariables } from '../setUpMachine/variables';
 import { saveFinding } from '../saveFinding';
-import { findPortProblem } from '../ssh';
+import { probePort } from '../ssh';
 import { createApiToken } from './apiToken';
 import { checkNode } from './checkNode';
 
@@ -74,7 +74,7 @@ async function proveClosed(context: JobContext) {
     .map(({ address }) => address);
   for (const address of new Set([...ownAddresses, ...loginAddresses])) {
     for (const port of [defaultSshPort, fleetSshPort, proxmoxPanelPort]) {
-      if (!(await findPortProblem(address, port, signal))) {
+      if ((await probePort(address, port, signal)) === 'open') {
         throw new StepFailure(
           `The firewall is on, but port ${port} of ${address} still answers. Look at Firewall in the panel of the node`,
         );

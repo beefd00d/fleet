@@ -26,7 +26,7 @@ const expiredPassword = /password change required|password has expired/i;
 /** Waits until something accepts connections, without trying to log in. A new server may still be starting. */
 export async function waitForPort({ database, log, signal }: JobContext, { id, host, port }: Access) {
   const until = Date.now() + longestPortWaitMilliseconds;
-  let problem = await findPortProblem(host, port, signal);
+  let problem = await tryPort(host, port, signal);
   while (problem) {
     if (Date.now() + portWaitMilliseconds > until) {
       const advice =
@@ -39,24 +39,36 @@ export async function waitForPort({ database, log, signal }: JobContext, { id, h
     }
     log(`Port ${port} of ${host} ${problem}. Fleet tries again in 30 seconds, for up to 10 minutes`);
     await wait(portWaitMilliseconds, undefined, { signal });
-    problem = await findPortProblem(host, port, signal);
+    problem = await tryPort(host, port, signal);
   }
 }
 
-/** Why nothing accepts connections there. Null when something does. */
-export function findPortProblem(host: string, port: number, signal: AbortSignal): Promise<string | null> {
+/** Null when it answers. */
+async function tryPort(host: string, port: number, signal: AbortSignal): Promise<string | null> {
+  const answer = await probePort(host, port, signal);
+  if (answer === 'open') return null;
+  return answer === 'refused' ? refusedConnection : 'does not answer';
+}
+
+/** `no_route` when this machine cannot even try, such as an IPv6 address without IPv6 here. */
+export type PortAnswer = 'open' | 'refused' | 'silent' | 'no_route';
+const noRouteCodes: readonly (string | undefined)[] = ['ENETUNREACH', 'EADDRNOTAVAIL', 'EAFNOSUPPORT'];
+
+/** Asks a port once, without a login. */
+export function probePort(host: string, port: number, signal: AbortSignal): Promise<PortAnswer> {
   signal.throwIfAborted();
   return new Promise((resolve) => {
     const socket = connect({ host, port, timeout: portAnswerMilliseconds });
-    const finish = (problem: string | null) => {
+    const finish = (answer: PortAnswer) => {
       socket.destroy();
-      resolve(problem);
+      resolve(answer);
     };
-    socket.once('connect', () => finish(null));
-    socket.once('timeout', () => finish('does not answer'));
-    socket.once('error', ({ code }: NodeJS.ErrnoException) =>
-      finish(code === 'ECONNREFUSED' ? refusedConnection : 'does not answer'),
-    );
+    socket.once('connect', () => finish('open'));
+    socket.once('timeout', () => finish('silent'));
+    socket.once('error', ({ code }: NodeJS.ErrnoException) => {
+      if (code === 'ECONNREFUSED') finish('refused');
+      else finish(noRouteCodes.includes(code) ? 'no_route' : 'silent');
+    });
   });
 }
 

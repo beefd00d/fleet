@@ -187,6 +187,7 @@ const checks = {
       ),
     }),
   ),
+  'recovery.lockdown': z.object({ locked_down: z.boolean(), confirmed_at: z.iso.datetime().nullable() }),
 } as const;
 type CheckName = keyof typeof checks;
 
@@ -261,6 +262,8 @@ export interface Detection {
   tailnetName: string | null;
   /** Null when the machine is not a Proxmox node. */
   proxmox: DetectedProxmox | null;
+  /** Whether public SSH was closed, and when. Null when it is not known. */
+  lockdown: { isLockedDown: boolean; since: string | null } | null;
   /** The checks that gave no usable answer, for the log. */
   unread: string[];
 }
@@ -304,6 +307,7 @@ export function describeAudit(audit: unknown): Detection | null {
   const filesystems = read('hardware.filesystems');
   const addresses = read('network.addresses');
   const providerData = read('network.cloud_init')?.value;
+  const lockdown = read('recovery.lockdown')?.value;
 
   const node = read('proxmox.node')?.value;
   const storage =
@@ -428,6 +432,7 @@ export function describeAudit(audit: unknown): Detection | null {
     proxmox: node
       ? { node: { name: node.name, version: node.version, inCluster: node.in_cluster }, storage, guests }
       : null,
+    lockdown: lockdown ? { isLockedDown: lockdown.locked_down, since: lockdown.confirmed_at } : null,
     unread,
   };
 }

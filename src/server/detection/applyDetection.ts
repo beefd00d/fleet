@@ -17,6 +17,7 @@ import { recordEvent } from '../events/events';
 import { findPublicOwner } from '../machines/addresses';
 import { scopeAt } from '../machines/addressScope';
 import { saveProxmox } from './saveProxmox';
+import { saveLockdownState } from '../ssh/lockdownState';
 import { describeAudit, type DetectedAddress, type DetectedSpecs, type Detection } from './describeAudit';
 
 type Machine = typeof machine.$inferSelect;
@@ -64,9 +65,10 @@ export function applyDetection(
 export function saveDetection(transaction: Transaction, target: Machine, detection: Detection, answeredAt: Date) {
   // The clock of a machine can be wrong. A moment in the future would stay the latest one until it has passed.
   const seenAt = new Date(Math.min(answeredAt.getTime(), Date.now()));
-  const { system, hardware, disks, filesystems, addresses } = detection;
+  const { system, hardware, disks, filesystems, addresses, lockdown } = detection;
   if (system) saveSection(transaction, target.id, 'system', { ...system }, seenAt);
   if (hardware) saveSection(transaction, target.id, 'hardware', { ...hardware }, seenAt);
+  if (lockdown) saveLockdownState(transaction, target.id, lockdown, seenAt);
   if (disks) saveSection(transaction, target.id, 'disks', disks, seenAt);
   if (filesystems) saveSection(transaction, target.id, 'filesystems', filesystems, seenAt);
   const changes = saveSpecs(transaction, target, detection.specs, seenAt);

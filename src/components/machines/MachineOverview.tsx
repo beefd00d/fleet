@@ -18,6 +18,7 @@ import {
   type DetailField,
 } from '../../shared';
 import { Markdown } from '../common/Markdown';
+import { PublicSsh } from '../ssh/PublicSsh';
 import { EditableDetail } from './EditableDetail';
 import { Guests, ProxmoxStorage } from './ProxmoxNode';
 import { diskText, memoryText, threadsText, unknownText } from './machineText';
@@ -160,6 +161,7 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
           </Typography.Text>
         </p>
       )}
+      <PublicSsh machine={machine} />
       {machine.specsSource === 'none' ? (
         <Details title="Hardware" items={[{ label: 'CPU, RAM and disk', children: notDetectedText }]} />
       ) : (

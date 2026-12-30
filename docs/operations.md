@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.15.0 |
+| Version | 0.16.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:00 CST |
+| Last modified | 2026-12-30 05:35 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -312,14 +312,23 @@ lets through to the machine can do it. The panel also answers on port 3000 over 
 
 ## Closing public SSH
 
-From the workstation that set the machine up, on the tailnet:
+**A machine that Fleet set up** is closed at the end of its setup, except at home and without Tailscale. For one that is still
+open, press **Close public SSH** on its page. The screen before it says what is closed and how you get back in. Tick
+**Restart the machine once** if nothing important runs there: only that shows that Tailscale comes back by itself.
+
+**The central machine,** and one that was set up without Fleet, is closed from the workstation that set it up, on the tailnet.
+Close another machine from Fleet first, to see that it works with your Tailscale policy. Then wait until no job runs, because
+the restart would cut it off, and run the command that the page of the central machine shows:
 
 ```
 ./bootstrap/install.sh --lockdown atlas
 ```
 
 It asks nothing, takes about 2 minutes and restarts the machine once. For a machine in use, set
-`fleet_lockdown_reboot: false` in `/etc/fleet/bootstrap.yml` on it first. Afterwards:
+`fleet_lockdown_reboot: false` in `/etc/fleet/bootstrap.yml` on it first. The page shows the result a few minutes
+after the restart, when `fleet-audit` has run again. Without a restart that can take an hour.
+
+Afterwards:
 
 | Way in | Command |
 |---|---|
@@ -329,10 +338,23 @@ It asks nothing, takes about 2 minutes and restarts the machine once. For a mach
 5822 here and below is the default of `fleet_ssh_port`. The Serve ports above can be changed too: see "Another SSH port" and
 "Publishing on the tailnet" in `docs/bootstrap.md`.
 
+## Turning off the first login
+
+If a setup started with a user such as `ubuntu`, that user can still log in. First log in as your own user once. Then press
+**Turn off ubuntu** on the page of the machine, or run this on it:
+
+```
+sudo usermod --lock --expiredate 1 --shell /usr/sbin/nologin ubuntu
+```
+
+To turn it on again: `sudo usermod --unlock --expiredate '' --shell /bin/bash ubuntu`. SFTP and port forwarding through
+Tailscale SSH stay possible for people whom your Tailscale policy lets log in as that user. To end that, delete the user.
+
 ## Locked out
 
 **During a lockdown:** wait. The machine opens public SSH again by itself 5 minutes after the change, or after its
-restart. Then log in as before, with `ssh -p 5822 alex@<ip>`.
+restart. Then log in as before, with `ssh -p 5822 alex@<ip>`. If the job or the installer was cut off while it made the
+change, it is 15 minutes. The job page says when the machine went back. **Run again** waits for that by itself.
 
 **Later, when Tailscale does not work:** open the provider's console, log in as your user with the console password, and
 run:
@@ -343,6 +365,7 @@ sudo fleet-restore-ssh
 
 It needs no network. SSH answers on the public address again, on 22 and 5822, with your key. The firewall is as it was
 before the first lockdown, so UFW rules added since then are gone. Repair Tailscale, then run `--lockdown` again.
+Fleet does not notice this by itself: the page says "closed" until you press **Check it now**, which also closes it again.
 
 **A Proxmox node** has no `fleet-restore-ssh`. In the provider's console, log in as root with its password and run this. It opens the panel and SSH
 to the internet again, and passwords over SSH:

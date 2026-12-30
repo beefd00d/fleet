@@ -2,6 +2,8 @@ import type { Transaction } from '../server/database/connection';
 import type { Job } from '../server/jobs/claimJob';
 import type { JobStepKey, JobType } from '../shared';
 import type { JobContext, Step } from './jobContext';
+import { explainCutOffLockdown, lockDownMachine } from './lockdown/closePublicSsh';
+import { explainCutOffTurnOff, turnOffFirstLogin } from './lockdown/turnOffFirstLogin';
 import { readHostKey } from './readHostKey';
 import { setUpMachine } from './setUpMachine';
 import { setUpProxmoxNode } from './setUpProxmoxNode';
@@ -23,4 +25,12 @@ export const jobDefinitions: { readonly [Type in JobType]: CompleteDefinition<Ty
   test_login: { steps: { test_login: testLogin } },
   set_up_machine: setUpMachine,
   set_up_proxmox_node: setUpProxmoxNode,
+  lock_down_machine: {
+    steps: { lockdown: lockDownMachine },
+    end: (transaction, { id }) => explainCutOffLockdown(transaction, id),
+  },
+  turn_off_first_login: {
+    steps: { turn_off_first_login: turnOffFirstLogin },
+    end: (transaction, { id }) => explainCutOffTurnOff(transaction, id),
+  },
 };
