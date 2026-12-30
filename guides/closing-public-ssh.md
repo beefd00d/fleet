@@ -2,7 +2,7 @@
 title: Closing public SSH and turning off the first login
 version: 1.6.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 17:26 CST
+modified: 2026-12-30 17:33 CST
 tested:
 tested_versions:
 ---
@@ -69,7 +69,7 @@ Fleet cannot do this for its own machine. Your workstation does it.
 - **A rule or an SSH server only shows after the next restart:** Fleet also reads what the machine would load then. The message says so, and names the file or the unit. Remove the rule, or turn that server off, and try again.
 - **SSH listens on another port:** Fleet turns off the ports that are set in the files of the SSH server. The message names one that comes from somewhere else, such as a second SSH server. Turn that off, and try again.
 - **The page says that nobody looked at IPv6 from outside:** SSH is closed as far as the machine itself can tell. Fleet's own machine has no way to IPv6. To be sure, try `ssh -6 -p 5822 alex@<IPv6 address>` from a computer that has IPv6 and is not in your tailnet. It must not answer.
-- **The page says that Fleet's connections get no answer, and that there is no earlier one:** the address did not answer before SSH was closed either. That can be the network of Fleet's machine, or SSH was closed there already. To be sure, try `ssh -p 5822 alex@<address>` from a computer that is not in your tailnet. It must not answer.
+- **The page says that Fleet's connections get no answer, and that there is no earlier one:** Fleet cannot tell a closed port from a network that does not work. That can be the network of Fleet's machine, or SSH was closed there before Fleet first looked. The page says so until SSH was open once and is closed again. You do not have to do that. To be sure, try `ssh -p 5822 alex@<address>` from a computer that is not in your tailnet. It must not answer.
 
 ## What "closed" means
 

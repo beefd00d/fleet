@@ -198,7 +198,7 @@ function describeState(
   if (problem)
     return { state: 'unknown', openPorts, finding: `The machine is locked down, but that is not enough. ${problem}` };
   if (failure) {
-    const finding = `The last check did not get to its end, so Fleet does not know whether SSH is closed. ${failure}`;
+    const finding = `The last check did not show that SSH is closed. ${failure}`;
     return { state: 'unknown', openPorts, finding };
   }
   const reasons: string[] = [];
@@ -228,8 +228,12 @@ function describeState(
       );
     }
     reasons.push(`To be sure, try it from another computer that has ${families}.`);
-  } else if (addresses.length === 0 && hosting !== 'home') {
-    reasons.push('Fleet knows no public address of this machine, so it has not looked from outside.');
+  } else if (addresses.length === 0) {
+    reasons.push(
+      hosting === 'home'
+        ? 'Fleet has not looked from outside: at home the public IPv4 address is that of the router, and it knows no other one.'
+        : 'Fleet knows no public address of this machine, so it has not looked from outside.',
+    );
   }
   const state = reasons.length === 0 ? 'closed' : 'closed_unseen';
   reasons.push(

@@ -302,7 +302,7 @@ describe('closing public SSH', () => {
     const seen: string[] = [];
     answers.probe = (host) => {
       seen.push(host);
-      return host === tailnetAddress || seen.length < 8 ? 'silent' : 'open';
+      return host === tailnetAddress || seen.length < 12 ? 'silent' : 'open';
     };
     const id = await lockDown();
     const { state, note, output } = stepOf(id);
@@ -590,6 +590,37 @@ describe('closing public SSH', () => {
       await lookAtLockedMachines(database, new AbortController().signal);
       await lockDown();
       expect(publicSsh()).toMatchObject(unseen);
+    });
+
+    it('asks more than once before it takes a port for one that it cannot see', async () => {
+      const { probe } = answers;
+      let lost = 2;
+      answers.probe = (host, port) =>
+        host === publicAddress && port === 22 && lost-- > 0 ? 'silent' : probe(host, port);
+      await lockDown();
+      expect(publicSsh()?.state).toBe('closed');
+    });
+
+    it('asks a new address of the machine while it is still open', async () => {
+      const other = { address: publicIpv6, family: 'ipv6', interface: 'eth0', scope: 'public', prefix_length: 64 };
+      const id = start();
+      const network = { addresses: known([...listKnownAddresses(), other]) };
+      set('audit.json', JSON.stringify(auditOf({ ...sshSections(), network })));
+      await runNext();
+      expect(stepOf(id).output).toContain(`port 22 of ${publicIpv6} does not answer any more`);
+      expect(publicSsh()?.state).toBe('closed');
+    });
+
+    it('is not closed any more when a refusal shows once a day that the firewall lets in', async () => {
+      await lockDown();
+      answers.probe = () => 'refused';
+      await lookAtLockedMachines(database, new AbortController().signal);
+      expect(publicSsh()).toMatchObject({
+        state: 'unknown',
+        finding: expect.stringContaining(
+          `port 22 of ${publicAddress} and port 5822 of ${publicAddress} are refused`,
+        ) as string,
+      });
     });
 
     it('takes a refusal before the lockdown for an answer', async () => {
@@ -1130,7 +1161,11 @@ describe('closing public SSH', () => {
     it('is not closed because the machine alone says so', async () => {
       addHomeAddress('192.168.1.77', true);
       await closeAtHome();
-      expect(publicSsh()?.state).toBe('closed');
+      expect(publicSsh()).toMatchObject({
+        state: 'closed_unseen',
+        finding: expect.stringContaining('the public IPv4 address is that of the router') as string,
+      });
+      expect(publicSsh()?.finding).not.toContain('No check of Fleet has got to its end');
       forgetLockdownState(database, machineId);
       const lockdown = known({ locked_down: true, confirmed_at: '2026-12-30T08:10:00Z' });
       const audit = auditOf({ ...sshSections(), recovery: { lockdown } });

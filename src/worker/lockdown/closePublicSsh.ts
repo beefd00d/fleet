@@ -60,6 +60,7 @@ const longestUndoMinutes = 15;
 const watchMilliseconds = (longestUndoMinutes + undoMinutes) * 60_000;
 const lookAgainMilliseconds = 15_000;
 const secondsPerMinute = 60;
+const mostTries = 3;
 const noTailnetLogin = 'Fleet has no login over Tailscale on this machine';
 
 /** The step of a setup. `findStepSkip` leaves it out where public SSH has to stay. */
@@ -82,17 +83,15 @@ export const lockDownMachine: Step = async (context) => {
   if (problem || !access) throw new StepFailure(problem ?? noTailnetLogin);
   const { mayRestart = false, homeNetwork = null } = jobParametersSchema.parse(job.parameters);
   saveUnfinishedCheck(database, machineId, stoppedCheck);
-  if (readTarget(context).hosting === 'home') {
-    context.log('Looking at the machine for its home network, because it can have moved since the last time');
-    const wayIn = { access, files: writeSshFiles(context, access), sudoPassword: null };
-    const { areAddressesRead } = await detectMachine(context, wayIn);
-    // The machine has just said that it is locked down, and the check has not begun yet.
-    saveUnfinishedCheck(database, machineId, stoppedCheck);
-    if (!areAddressesRead) {
-      throw new StepFailure(
-        'Fleet could not read the addresses of the machine, so it cannot tell its home network. Nothing was changed',
-      );
-    }
+  context.log('Looking at the machine for its addresses, because they can have changed since the last time');
+  const wayIn = { access, files: writeSshFiles(context, access), sudoPassword: null };
+  const { areAddressesRead } = await detectMachine(context, wayIn);
+  // The machine has just said that it is locked down, and the check has not begun yet.
+  saveUnfinishedCheck(database, machineId, stoppedCheck);
+  if (!areAddressesRead && readTarget(context).hosting === 'home') {
+    throw new StepFailure(
+      'Fleet could not read the addresses of the machine, so it cannot tell its home network. Nothing was changed',
+    );
   }
   const networkProblem = findHomeNetworkProblem(database, machineId, homeNetwork);
   if (networkProblem) throw new StepFailure(`${networkProblem}. Nothing was changed`);
@@ -133,11 +132,11 @@ async function closePublicSsh(
   log('Two separate new logins over Tailscale have to work before anything is changed');
   await proveTailnetLogin(context, wayIn, host);
   await proveTailnetLogin(context, wayIn, host);
-  const answersBefore = await askPorts(context, listPublicPorts(context));
+  const answersBefore = await askPortsAgain(context, listPublicPorts(context));
   const notAnswered = answersBefore.filter(({ answer }) => !hasAnswered(answer));
   saveAnswers(database, machineId, {
     answered: answersBefore.filter(({ answer }) => hasAnswered(answer)),
-    // On a machine that is locked down already, no answer is what has to be.
+    // On a machine that is locked down already, no answer is what has to be. On another one, Fleet cannot see that port.
     lost: before.lockdown.isLockedDown ? [] : notAnswered,
   });
   explainPlan(context, mayRestart);
@@ -438,6 +437,19 @@ const listPublicPorts = (context: JobContext, sshPorts: number[] = []): FamilyPo
 const askPorts = ({ signal }: JobContext, ports: FamilyPort[]): Promise<AskedPort[]> =>
   Promise.all(ports.map(async (port) => ({ ...port, answer: await probePort(port.host, port.port, signal) })));
 
+/** One lost packet must not count as a port that Fleet cannot see. */
+async function askPortsAgain(context: JobContext, ports: FamilyPort[]): Promise<AskedPort[]> {
+  let asked = await askPorts(context, ports);
+  for (let tries = 1; tries < mostTries && asked.some(({ answer }) => answer === 'silent'); tries += 1) {
+    asked = await Promise.all(
+      asked.map(async (port) =>
+        port.answer === 'silent' ? { ...port, answer: await probePort(port.host, port.port, context.signal) } : port,
+      ),
+    );
+  }
+  return asked;
+}
+
 const describePort = ({ host, port }: PublicPort) => `port ${port} of ${host}`;
 
 /** A refused connection has passed the firewall, so only silence counts as closed. */
@@ -487,12 +499,12 @@ function judgeSilence({ database, job }: JobContext, asked: AskedPort[]): Silenc
 }
 
 function saveClosed(context: JobContext, lockdown: LockdownMark & Found & Silence, before: LockdownMark) {
-  const { id: machineId, hosting } = readTarget(context);
+  const { id: machineId } = readTarget(context);
   const ports = listPublicPorts(context);
   const unseen = new Set(
     ports.filter(({ host }) => !lockdown.closedAddresses.includes(host)).map(({ family }) => family),
   );
-  const isSeen = unseen.size === 0 && (ports.length > 0 || hosting === 'home');
+  const isSeen = unseen.size === 0 && ports.length > 0;
   const over = unseen.size > 0 ? ` over ${[...unseen].map((family) => addressFamilyLabels[family]).join(' and ')}` : '';
   return saveFinding(context, (transaction) => {
     saveLockdownState(transaction, machineId, { ...lockdown, hasCheckFinished: true });
