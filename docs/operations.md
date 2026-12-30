@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.1 |
+| Version | 0.7.2 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:45 CST |
+| Last modified | 2026-12-29 21:46 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -78,7 +78,7 @@ Everything is in `/var/lib/fleet/app/data` on the machine (`/data` in the contai
 | `manual` | With **Back up now** in Settings > Backups, or `sudo fleet backup` |
 | `before-update`, `before-go-back`, `before-restore` | By the updater, after Fleet has stopped |
 | `before-undo` | By the updater, before it undoes a change that was cut off. Has what was saved since then |
-| `damaged` | Instead of the one before a restore or undo, when the database cannot be read. For a rescue by hand. Do not restore it: `fleet restore` usually refuses it, and otherwise the newest changes are missing |
+| `damaged` | Instead of the one before a restore or undo, when the database cannot be read. For a rescue by hand. `fleet restore` refuses it, because the newest changes can be missing |
 | `before-migration` | By `web`, before it changes the tables of an older database |
 
 - Every copy is made with SQLite's own backup and checked. Never copy `fleet.sqlite` alone while Fleet runs: the newest

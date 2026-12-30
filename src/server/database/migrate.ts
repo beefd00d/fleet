@@ -107,7 +107,7 @@ export async function backUpDatabase(connection: Connection, backupDirectory: st
   return backupFile;
 }
 
-function hasMigrations(connection: Connection): boolean {
+export function hasMigrations(connection: Connection): boolean {
   return Boolean(
     connection.prepare(`select 1 from sqlite_master where type = 'table' and name = ?`).get(migrationsTable),
   );

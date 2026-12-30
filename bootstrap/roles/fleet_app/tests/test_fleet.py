@@ -295,6 +295,11 @@ class Interrupted(unittest.TestCase):
         self.assertEqual(self.report()["result"], "undone")
         self.assertIn(f"The database is the one from {chosen}", self.report()["message"])
 
+    def test_refuses_a_copy_of_a_damaged_database_before_fleet_stops(self):
+        with self.assertRaisesRegex(fleet.FleetError, "damaged database"):
+            fleet.restore("damaged-2026-12-29T10-00-00.000Z.sqlite")
+        self.assertEqual(self.calls, [])
+
     def test_the_owner_can_choose_another_backup_when_the_one_of_the_change_is_gone(self):
         self.state["switching"]["backup"] = "before-update-y.sqlite"
         self.restore_after_a_cut_off_change()

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.0 |
+| Version | 0.7.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:45 CST |
+| Last modified | 2026-12-29 21:46 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -78,15 +78,16 @@ What an update does to work that is running:
 
 What `restore` checks, in this order, before it replaces anything:
 
-1. The name has the form `<reason>-<time>.sqlite`. A path is refused.
-2. The file can be copied and opened, and SQLite's `integrity_check` says `ok`. A `damaged-` copy usually fails here. If it passes, what was only in
-   its `-wal` file is missing, because that file is not used.
+1. The name has the form `<reason>-<time>.sqlite`. A path is refused, and so is every `damaged-` copy, because what was only
+   in its `-wal` file would be missing.
+2. The file can be copied and opened, and SQLite's `integrity_check` says `ok`.
+3. It has the table in which Fleet notes its migrations. SQLite takes an empty file for a good database, and it would become a
+   new, empty Fleet.
 
-It does **not** check that the file is from Fleet or from which version. That shows when `web` starts: an older database is
+It does **not** check from which version the file is. That shows when `web` starts: an older database is
 migrated, and one with a migration that this version does not know stops both processes with "The database was made by a
 newer or different version of Fleet". `fleet restore` watches the start and then undoes the restore. A backup from a
-newer version that added no migration works. **An empty file passes every check and becomes a new, empty Fleet,** and the
-restore counts as a success. The data from before is then in the `before-restore` backup.
+newer version that added no migration works.
 
 The checks and the replacing are one function, `restoreBackup` in `src/server/backups/backups.ts`. Nothing checks a backup
 without restoring it.

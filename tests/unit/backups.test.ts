@@ -39,6 +39,23 @@ it('refuses a damaged backup and any other file, and leaves the database alone',
   expect(database.select().from(machine).all()).toHaveLength(1);
 });
 
+it.each([
+  ['an empty file', '', 'manual', /not a database of Fleet/],
+  ['a file that is no database', 'not a database', 'manual', /not a database/],
+  ['a copy of a damaged database', '', 'damaged', /damaged/],
+])('refuses %s, and leaves nothing behind', async (_, content, reason, problem) => {
+  const directory = createTemporaryDirectory();
+  const database = await createDatabase(directory);
+  prepareMachines(database).addMachine({ name: 'atlas' });
+  const name = `${reason}-2026-12-29T10-00-00.000Z.sqlite`;
+  mkdirSync(join(directory, 'backups'));
+  writeFileSync(join(directory, 'backups', name), content);
+  const files = readdirSync(directory);
+  expect(() => restoreBackup(directory, name)).toThrow(problem);
+  expect(readdirSync(directory)).toEqual(files);
+  expect(database.select().from(machine).all()).toHaveLength(1);
+});
+
 it('keeps backups for 14 days, and never touches other files', () => {
   const directory = createTemporaryDirectory();
   const now = Date.parse('2026-12-29T10:00:00.000Z');

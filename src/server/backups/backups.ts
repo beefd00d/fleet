@@ -13,6 +13,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import DatabaseDriver from 'better-sqlite3';
+import { hasMigrations } from '../database/migrate';
 import { databaseFileIn, backupDirectoryIn } from '../settings';
 
 const retentionDays = 14;
@@ -20,6 +21,7 @@ const retentionDays = 14;
 const millisecondsPerDay = 86_400_000;
 const privateFileMode = 0o600;
 /** The names that `backUpDatabase` gives. The colons of the time are replaced by hyphens. */
+const damagedReason = 'damaged';
 const backupName = /^([a-z-]+)-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2}\.\d{3})Z\.sqlite$/;
 
 export interface Backup {
@@ -76,7 +78,7 @@ export function removeOldBackups(dataDirectory: string, now = Date.now()): strin
 export function copyDamagedDatabase(dataDirectory: string): string {
   const databaseFile = databaseFileIn(dataDirectory);
   const directory = backupDirectoryIn(dataDirectory);
-  const name = `damaged-${new Date().toISOString().replaceAll(':', '-')}.sqlite`;
+  const name = `${damagedReason}-${new Date().toISOString().replaceAll(':', '-')}.sqlite`;
   mkdirSync(directory, { recursive: true });
   copyFileSync(databaseFile, join(directory, name));
   chmodSync(join(directory, name), privateFileMode);
@@ -92,28 +94,47 @@ export function copyDamagedDatabase(dataDirectory: string): string {
 
 /** Puts a backup in the place of the database. Fleet must not be running: only the updater on the machine calls this. */
 export function restoreBackup(dataDirectory: string, name: string) {
-  if (!backupName.test(name)) {
+  const reason = backupName.exec(name)?.[1];
+  if (!reason) {
     throw new Error(`${name} is not the name of a backup`);
+  }
+  if (reason === damagedReason) {
+    throw new Error(`${name} is a copy of a damaged database, without its newest changes`);
   }
   const databaseFile = databaseFileIn(dataDirectory);
   const temporaryFile = `${databaseFile}.restored`;
-  copyFileSync(join(backupDirectoryIn(dataDirectory), name), temporaryFile);
-  chmodSync(temporaryFile, privateFileMode);
-  const copy = new DatabaseDriver(temporaryFile, { readonly: true });
+  try {
+    copyFileSync(join(backupDirectoryIn(dataDirectory), name), temporaryFile);
+    chmodSync(temporaryFile, privateFileMode);
+    checkBackup(temporaryFile, name);
+    saveToDisk(temporaryFile);
+    // SQLite would mix the changes in these into the restored database.
+    rmSync(`${databaseFile}-wal`, { force: true });
+    rmSync(`${databaseFile}-shm`, { force: true });
+    renameSync(temporaryFile, databaseFile);
+    saveToDisk(dataDirectory);
+  } finally {
+    // SQLite makes the other two for a copy from elsewhere that is in WAL mode.
+    for (const ending of ['', '-wal', '-shm']) {
+      rmSync(`${temporaryFile}${ending}`, { force: true });
+    }
+  }
+}
+
+function checkBackup(file: string, name: string) {
+  const copy = new DatabaseDriver(file, { readonly: true });
   try {
     const [result] = copy.pragma('integrity_check') as { integrity_check: string }[];
     if (result?.integrity_check !== 'ok') {
       throw new Error(`The backup ${name} is damaged: ${result?.integrity_check ?? 'no result'}`);
     }
+    // SQLite takes an empty file for a good database, and Fleet would start as if it were new.
+    if (!hasMigrations(copy)) {
+      throw new Error(`${name} is not a database of Fleet`);
+    }
   } finally {
     copy.close();
   }
-  saveToDisk(temporaryFile);
-  // SQLite would mix the changes in these into the restored database.
-  rmSync(`${databaseFile}-wal`, { force: true });
-  rmSync(`${databaseFile}-shm`, { force: true });
-  renameSync(temporaryFile, databaseFile);
-  saveToDisk(dataDirectory);
 }
 
 function saveToDisk(path: string) {
