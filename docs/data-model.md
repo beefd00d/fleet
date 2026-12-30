@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.1 |
+| Version | 0.8.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:46 CST |
+| Last modified | 2026-12-30 01:13 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -53,6 +53,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `fleet_releases` | Known releases, when they were asked for, and why that failed |
 | `fleet_update` | The last version that was asked for. While `isRunning` is true, no job and no scheduled task starts. For the exception see "Updating Fleet" in `docs/architecture.md` |
 | `setup_skipped_items` | The skipped parts of the first-run setup |
+| `porkbun_check` | What the last test of the keys of Porkbun found. The keys are in a file: see `docs/security.md` |
 
 ### Machines (`machines.ts`)
 
@@ -148,7 +149,8 @@ database.** That needs a migration.
   reservation with its name is its own. An identifier reserved with it that it does not get goes into its history.
 - Words in `data/reserved-words.txt`, and the names of roles and of common or used cities, are only left out of the
   suggestions. The owner may type them.
-- Fleet does not yet warn about a name that exists in DNS or on the tailnet, because it reads neither.
+- Fleet does not yet warn about a name that exists in DNS or on the tailnet when it is chosen. One in DNS stops the creation
+  of the machine's records later.
 
 ## Locations
 
@@ -160,6 +162,20 @@ database.** That needs a migration.
 - `in_use` stays on while any identifier has the code, so the code of such a place cannot change.
 - A few cities have another name in the lookup, listed by UN/LOCODE in `placeNames.ts`. After the owner renames a
   city, the lookup no longer finds it, and says that it disagrees when the owner chooses it.
+
+## DNS records
+
+Filled only by `publishMachineNames`: see "Names of machines in DNS" in `docs/architecture.md`.
+
+- `domain`: the base domain gets its row, with `managed` on, at the first use. `nameservers_ok` is asked again
+  before a change until it is true.
+- `dns_record` holds only the records that Fleet created. Others are not stored yet, so `owner` is always `fleet`.
+- `purpose` is `machine_name` for these records. The function touches no others.
+- **The CNAME of the identifier has a `machine_id` too**, and so the mode `primary`, although its content is the machine's name and no
+  address. Look at `type` before working out `content` from an address.
+- A and AAAA of a machine share a `group_id`. The CNAME has none.
+- `external_id` is null, and the `dns_change` is `pending`, from before a request until its answer. The next call settles it.
+- `dns_change.before` and `after` are `{type, name, content}`, or null for a record that is created or deleted.
 
 ## Rules that code must keep
 

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.8.0 |
+| Version | 0.9.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 00:43 CST |
+| Last modified | 2026-12-30 01:13 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -152,6 +152,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/setup` | `setup.tsx` | `setup/SetupChecklist`, with one form for each part | `setup.ts`, `locations.ts`, `catalog.ts` |
 | `/settings/updates` | `settings/updates.tsx` | `updates/UpdatePage`, which follows an update with `useUpdateProgress` | `updates.ts`, and the route `update-progress.ts` |
 | `/settings/backups` | `settings/backups.tsx` | `backups/BackupPage`: the list, and **Back up now** | `backups.ts` |
+| `/settings/integrations` | `settings/integrations.tsx` | `integrations/PorkbunForm`, which `/setup` shows too | `integrations.ts` |
 
 `/settings` itself has no page. Two addresses are for programs: `/healthz` (`healthz.ts`) and `/update-progress`
 (`update-progress.ts`).
@@ -171,6 +172,41 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 - **The machine that Fleet runs on** is registered from what the installer passes on: settings that start with
   `FLEET_CENTRAL_`, and `latest.json` of fleet-audit in `FLEET_AUDIT_DIRECTORY`. All are optional. Without them the owner
   types the name and adds addresses later.
+
+## Names of machines in DNS
+
+`publishMachineNames(database, settings, { machineId, actor, signal })` in `src/server/dns/machineNames.ts` gives a machine its
+names under `FLEET_BASE_DOMAIN`. **Every change to these records goes through it. Nothing calls it yet:** it is meant for the `dns`
+step of the job that sets up a machine.
+
+| Record | Value |
+|---|---|
+| A and AAAA for the name, such as `atlas.example.dev` | The primary public address of each family |
+| CNAME for the identifier, such as `app01.nyc.example.dev` | The name |
+
+| Answer | When | What a step does with it |
+|---|---|---|
+| `succeeded` with `lines` | The records are right. `lines` is empty when nothing changed | Log the lines |
+| `skipped` with `note` | No keys, no base domain, a machine at home, no public address, or a domain with `managed` off | End as skipped with the note |
+| `failed` with `problem` and `lines` | A record is in the way or was changed outside Fleet, or Porkbun refused or is away | Log the lines, fail with the problem |
+
+It throws only when `signal` is aborted, and for a fault in Fleet or its database.
+
+1. It reads all records of the domain at Porkbun.
+2. It settles changes that an earlier call sent and never saw the answer of. They are `pending` in `dns_change`.
+3. `planRecords.ts` compares three things: what Fleet wants, what it saved, and what is there. One conflict, and nothing is changed.
+4. New and changed records come first, then the ones that are no longer needed go.
+
+| Found | What happens |
+|---|---|
+| A record that Fleet did not create, with another value | Conflict |
+| The same with the right value | Left alone and never taken over |
+| Fleet's record, changed outside | Conflict with both values. **The way out for the owner** is to change it back or delete it at Porkbun |
+| Fleet's record, deleted outside | Created again, with a line that says so. This overwrites nothing |
+| Another TTL | Kept |
+| The machine's primary address has the status `missing` | Its record stays as it is |
+
+Call it for one machine at a time. Two calls at once would settle each other's open changes.
 
 ## Reading and changing a machine
 
@@ -249,6 +285,10 @@ and give it a form in `SetupChecklist.tsx`.
 
 **A guide.** Add a file to `guides/` with the lines that `readGuide.ts` expects. Leave `tested` empty until somebody has
 followed it: the page then says so.
+
+**Keys for an outside service.** Follow `porkbunAccess.ts` in `src/server/integrations/`: test the keys, then save them with
+`writeSealedFile` in `integrationKeysDirectoryIn`. The browser gets only whether they are set. Read the file at each use, so that
+new keys work in both processes at once.
 
 **An address for programs, or a stream.** A route with `server.handlers`, as in `src/routes/healthz.ts`. Validate its
 input with Zod by hand. The test for server functions does not see it.
