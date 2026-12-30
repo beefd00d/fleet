@@ -2,6 +2,7 @@ import {
   copyFileSync,
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   renameSync,
@@ -30,19 +31,23 @@ export interface Backup {
   sizeBytes: number;
 }
 
-/** The copies of the database, newest first. Files with other names are not Fleet's and are left out. */
+/**
+ * The copies of the database, newest first. Files with other names are not Fleet's and are left out. So are folders and
+ * links, because one that cannot be read or removed would stop the page and the cleanup of every other copy.
+ */
 export function listBackups(dataDirectory: string): Backup[] {
   const directory = backupDirectoryIn(dataDirectory);
   return listFiles(directory)
     .flatMap((name) => {
       const [, reason, day, hours, minutes, seconds] = backupName.exec(name) ?? [];
-      return reason
+      const file = lstatSync(join(directory, name), { throwIfNoEntry: false });
+      return reason && file?.isFile()
         ? [
             {
               name,
               reason,
               createdAt: `${day}T${hours}:${minutes}:${seconds}Z`,
-              sizeBytes: statSync(join(directory, name)).size,
+              sizeBytes: file.size,
             },
           ]
         : [];

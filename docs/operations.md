@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.5 |
+| Version | 0.7.6 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 23:13 CST |
+| Last modified | 2026-12-29 23:43 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -87,7 +87,7 @@ Everything is in `/var/lib/fleet/app/data` on the machine (`/data` in the contai
   changes are in `fleet.sqlite-wal`.
 - **Copies older than 14 days are removed after the nightly backup,** and only after it worked. This covers every kind in
   the table, and any other file named `<small letters and hyphens>-<time>.sqlite`. The age comes from the time in the name, not
-  from the date of the file. Files with other names stay.
+  from the date of the file. Files with other names stay. So do folders and links, which are not listed either.
 - **The time in a name is UTC,** so the backup of 02:30 in Chicago has `T08-30` in winter. The Backups page shows
   `fleet_timezone`.
 - **They are on the same disk as Fleet.** They help after a mistake or a bad update, not after a lost disk. Point restic
