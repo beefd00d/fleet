@@ -1,0 +1,6 @@
+---
+# The address of the node that this run is connected to.
+proxmox_way_in_address: "{{ proxmox_way_in_connection.stdout.split(' ')[2] | regex_replace('^::ffff:', '') }}"
+
+# For a login that proves something: a connection that is shared with earlier tasks was let in before the change.
+proxmox_way_in_new_connection: -o ControlMaster=no -o ControlPath=none

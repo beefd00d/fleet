@@ -4,6 +4,7 @@
   hosts: all
   become: true
   roles:
+    - { role: not_proxmox, tags: [always] }
     - { role: base, tags: [base] }
     - { role: user, tags: [user] }
     - { role: sshd, tags: [sshd] }

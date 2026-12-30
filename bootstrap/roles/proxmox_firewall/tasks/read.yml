@@ -1,0 +1,11 @@
+---
+- name: Read the settings and rules of the firewall
+  ansible.builtin.command: pvesh get {{ item }} --output-format json
+  loop:
+    - /cluster/firewall/options
+    - /cluster/firewall/rules
+    - "/nodes/{{ proxmox_node_name }}/firewall/options"
+    - "/nodes/{{ proxmox_node_name }}/firewall/rules"
+  register: proxmox_firewall_answers
+  changed_when: false
+  check_mode: false
