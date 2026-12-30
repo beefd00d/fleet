@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.18.1 |
+| Version | 0.19.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 06:23 CST |
+| Last modified | 2026-12-30 07:39 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -657,7 +657,8 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
   only resolvers are on itself, such as `127.0.0.1`, or have IPv6 addresses, needs a global nameserver in the tailnet.
 - **The role installs an older version only with `fleet_allow_downgrade`.** `bootstrap/VERSION` names the release that belongs to
   this clone, and `fleet_version` overrides it. An older clone stops the role at its first tasks: see "An older clone".
-  A `fleet_version` older than what runs does not stop it. The role then keeps what runs and only uses changed settings.
+  A `fleet_version` older than what runs does not stop it. The role then keeps what runs and only uses changed settings: it adds
+  `--keep-newer`, without which `fleet install` refuses an older version.
 - **`fleet_allow_downgrade` is for one run.** `install.sh --allow-downgrade` sets it, and for a playbook
   `-e fleet_allow_downgrade=true` does. In `/etc/fleet/bootstrap.yml` it would turn the role's check off for good, and a
   `fleet_version` there would undo every update made with the button.
@@ -680,14 +681,33 @@ What the owner sees is in `docs/operations.md`. This is why the updater does wha
   It makes the file again as far as that leaves room for a backup and 20 MB for the app, and not while an undo waits.
 - **Only root can use what the file frees,** when root filled the disk. Fleet's own user cannot, so the app does not count on it.
 - **Docker's list of containers can be wrong after a full disk.** It could not save that a container stopped, still lists it
-  as running, and `docker compose up` then starts nothing, also when there is space again. `remove_forgotten_containers`
-  compares the list with `docker inspect` and removes such a container.
+  as running, and `docker compose up` then starts nothing, also when there is space again. So the containers are also looked up by name:
+  see "Containers that are left over".
 - **A result that cannot be saved** waits in `/run/fleet-unsaved-report.json`. A restart of the machine loses it.
 - **An undo that is tried again** restores and saves the data once: `isDataBack` and `isDataSaved` in `state.json`. `wasUsed` says that
   Fleet worked since the change was cut off. Its data is then never replaced without a copy, unless the owner chooses a
   backup with `fleet restore` after a copy failed for another reason than a full disk.
-- **Exit code 75** means that something waits for space. `fleet-updater.service` then starts again after 30 seconds. After
-  exit code 1, an ordinary refusal, it does not.
+- **Exit code 75** means that something waits for space, or that an undo is not finished. `fleet-updater.service` then starts again after
+  30 seconds. After exit code 1, an ordinary refusal, it does not.
+
+### Containers that are left over
+
+- **Compose does not repair its own interrupted work.** To replace a container it makes `<12 hex digits>_fleet-web-1`, removes the old one
+  and renames the new one. Cut off in between, the next `docker compose up` removes the new one and does **not** start the old one, and
+  ends with 0. After a power failure Docker can also keep the old one as `dead`, which no `up` and no restart gets rid of.
+- **So the updater never leaves the repair to Compose.** Before `up` it removes, by ID, every container of the project that does not run, has
+  another name than `fleet-<service>-1`, or is missing in Docker's list (`list_unusable_containers`). An undo stops Fleet and removes all of
+  them, so that nothing uses the database while it is replaced. This loses only the log of the removed container. **Never keep data in a
+  container of Fleet**, or make the file system of one writable. Containers of a running backup or restore, and those without the label
+  of the project, are not touched. One that fails and is started again by Docker is left alone, because its log has the reason.
+- **After `up` it checks that both services were started.** Until then `switching` stays in `state.json`, so the undo can be repeated.
+  When both run and Fleet is not healthy, `switching` is cleared: another try would do the same, and it would block every other change.
+- **An undo that failed is tried 3 times** (`UNDO_ATTEMPTS`, counted as `failures` in `state.json`), then at each start of the machine or
+  of the service. A full disk is waited for without an end. An updater that is killed starts again each time, and this is not counted.
+- **`runningFiles` in `state.json`** are the settings files of the version that worked after the cut. If its data cannot be saved, they are
+  put back and it goes on. They are noted before the undo writes the old ones, because a second try could not read them any more.
+- **The service also starts a Fleet that is stopped without a change to undo,** such as after `install.sh` was killed while it used other
+  settings. It cannot tell this from a Fleet that somebody stopped on purpose.
 
 ### What the first-run setup knows
 

@@ -47,7 +47,13 @@ UNSAVED_REPORT_FILE = "/run/fleet-unsaved-report.json"
 IMAGE_FOLDER = "/var/lib/containerd"
 HEALTH_ADDRESS = "http://127.0.0.1:8700/healthz"
 
+PROJECT = "fleet"
+PROJECT_LABEL = "com.docker.compose.project"
 SERVICES = ("web", "worker")
+# The names of the containers that Compose starts.
+CONTAINERS = {service: f"{PROJECT}-{service}-1" for service in SERVICES}
+# What Docker calls a container that needs nobody to start it. "restarting" is one that fails and that Docker starts again.
+STARTED_STATES = ("running", "restarting")
 RELEASE_FORMAT = 1
 RELEASE_FILE = "fleet-release.json"
 SIGNATURE_FILE = "fleet-release.json.sigstore.json"
@@ -68,6 +74,8 @@ GRACE_SECONDS = 15
 START_SECONDS = 30
 RESTARTS_THAT_MEAN_FAILURE = 3
 LEFTOVER_ATTEMPTS = 30
+# How often the service tries an undo that failed for another reason than a full disk. After that somebody has to look.
+UNDO_ATTEMPTS = 3
 GO_BACK_DAYS = 7
 MEGABYTE = 1_000_000
 # What Docker needs to stop and start the containers of the machine, many times over.
@@ -98,6 +106,8 @@ WAITS_TO_UNDO = (
 )
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT)
 STOPPED = "It was stopped by hand."
+STOPPED_WITH_MACHINE = "The machine was shut down or restarted before this was finished."
+REPAIR = "sudo systemctl restart fleet-updater"
 NOT_INSTALLED = "Fleet is not installed yet. Run install.sh"
 
 
@@ -110,6 +120,10 @@ class DiskFullError(FleetError):
 
     def __init__(self, message=DISK_FULL):
         super().__init__(message)
+
+
+class UnfinishedUndoError(FleetError):
+    """An undo that another try can still finish."""
 
 
 def is_disk_full(error):
@@ -566,26 +580,77 @@ def use_release(release):
     write_file(ENVIRONMENT_FILE, describe_environment(release), 0o600)
 
 
-def remove_forgotten_containers():
-    """Removes a stopped container that Docker lists as running, or does not list at all.
+def list_fleet_containers():
+    """What Docker knows about each container of Fleet, without those of a backup or restore.
 
-    Docker keeps a list beside the containers, and a full disk stops it from changing that list. Compose believes the list,
-    so it would start nothing, also after there is space again. Nothing is kept in the container itself.
+    Docker keeps a list beside the containers, and a full disk or a power failure can leave the two different. Compose
+    believes the list. So the containers are also looked up by name, and "isListed" says whether Compose can see them.
     """
-    for service in SERVICES:
-        name = f"fleet-{service}-1"
-        result = docker("container", "inspect", "--format", "{{.State.Running}}", name, check=False)
-        listed = docker("ps", "--all", "--filter", f"name=^/{name}$", "--format", "{{.State}}").stdout.strip()
-        if result.returncode == 0 and result.stdout.strip() == "false" and listed in ("", "running"):
-            log(f"Docker lost track of {name}, so it is made again")
-            docker("rm", "--force", name, check=False)
+    filters = (f"label={PROJECT_LABEL}={PROJECT}", "label=com.docker.compose.oneoff=False")
+    listed = docker("ps", "--all", "--quiet", "--no-trunc", "--filter", filters[0], "--filter", filters[1]).stdout.split()
+    # Fails when one of them does not exist, and still describes the others.
+    described = json.loads(docker("container", "inspect", *listed, *CONTAINERS.values(), check=False).stdout or "[]")
+    containers = {}
+    for details in described:
+        labels = details["Config"]["Labels"] or {}
+        # The name alone could belong to a container of somebody else.
+        if labels.get(PROJECT_LABEL) == PROJECT:
+            containers[details["Id"]] = {
+                "id": details["Id"], "name": details["Name"].removeprefix("/"), "service": labels.get("com.docker.compose.service"),
+                "state": details["State"]["Status"], "restarts": details["RestartCount"], "isListed": details["Id"] in listed,
+            }
+    return list(containers.values())
+
+
+def list_unusable_containers():
+    """Those that Compose would not start, or could not.
+
+    While Compose replaces a container there are two, and the new one has a name such as 0123456789ab_fleet-web-1. Cut off
+    there, the next "up" removes one and does not start the other. After a power failure one can also be "dead", which
+    nothing can start.
+    """
+    return [
+        container for container in list_fleet_containers()
+        if container["name"] not in CONTAINERS.values() or container["state"] not in STARTED_STATES or not container["isListed"]
+    ]
+
+
+def is_started_completely():
+    return all(container["started"] for container in inspect_containers().values()) and not list_unusable_containers()
+
+
+def remove_containers(list_containers):
+    """True when there was one. Nothing is kept in a container itself: the data is in a folder of the machine."""
+    for attempt in range(LEFTOVER_ATTEMPTS):
+        containers = list_containers()
+        if not containers:
+            return attempt > 0
+        for container in containers:
+            if attempt == 0:
+                log(f"Removing the container {container['name']} ({container['state']}). It is made again")
+            # Fails for one that Docker is removing already, so they are listed again.
+            docker("rm", "--force", container["id"], check=False)
+        if attempt > 0:
+            time.sleep(1)
+    names = ", ".join(container["name"] for container in containers)
+    raise FleetError(f"Docker cannot remove {names}. Restart the machine")
 
 
 def start_containers():
     """True when a container was made, started or removed."""
-    remove_forgotten_containers()
+    has_removed = remove_containers(list_unusable_containers)
     result = compose("up", "--detach", "--remove-orphans")
-    return bool(re.search(r"(Created|Recreated|Started|Removed)\s*$", result.stderr, re.MULTILINE))
+    # Compose can end without an error and without having started everything.
+    stopped = [service for service, container in inspect_containers().items() if not container["started"]]
+    if stopped:
+        raise FleetError(f"Docker did not start {' and '.join(stopped)}")
+    return has_removed or bool(re.search(r"(Created|Recreated|Started|Removed)\s*$", result.stderr, re.MULTILINE))
+
+
+def stop_containers():
+    """Leaves none behind, so that nothing can use the database while it is replaced, whatever state they were in."""
+    compose("stop", check=False)
+    remove_containers(list_fleet_containers)
 
 
 def run_database_command(*arguments):
@@ -630,7 +695,7 @@ def check_that_no_job_runs():
 
 def remove_leftover_commands():
     """A power failure during a backup or restore leaves its container behind."""
-    filters = ("label=com.docker.compose.project=fleet", "label=com.docker.compose.oneoff=True")
+    filters = (f"label={PROJECT_LABEL}={PROJECT}", "label=com.docker.compose.oneoff=True")
     for _ in range(LEFTOVER_ATTEMPTS):
         identifiers = docker("ps", "--all", "--quiet", "--filter", filters[0], "--filter", filters[1]).stdout.split()
         if not identifiers:
@@ -661,21 +726,18 @@ def answers():
 
 
 def inspect_containers():
-    """Restarts and whether it runs, for each service."""
+    """Restarts, whether it was started and whether it runs, for each service."""
+    found = list_fleet_containers()
     containers = {}
     for service in SERVICES:
-        # "docker compose ps --all" would also name the container of a backup or restore that runs at the same time.
-        labels = (f"service={service}", "project=fleet", "oneoff=False")
-        filters = [part for label in labels for part in ("--filter", f"label=com.docker.compose.{label}")]
-        identifiers = docker("ps", "--all", "--quiet", *filters).stdout.split()
-        if not identifiers:
-            containers[service] = {"restarts": 0, "running": False}
-            continue
-        # The newest is first. There are two for a moment while one replaces the other.
-        details = json.loads(docker("inspect", identifiers[0]).stdout)[0]
-        # Docker calls a container that it is about to start again "running" too.
-        is_running = details["State"]["Running"] and not details["State"]["Restarting"]
-        containers[service] = {"restarts": details["RestartCount"], "running": is_running}
+        # There are two for a moment while one replaces the other. The one that runs is the one that counts.
+        candidates = [container for container in found if container["service"] == service]
+        container = max(candidates, key=lambda candidate: candidate["state"] in STARTED_STATES, default=None)
+        containers[service] = {
+            "restarts": container["restarts"] if container else 0,
+            "started": bool(container) and container["state"] in STARTED_STATES,
+            "running": bool(container) and container["state"] == "running",
+        }
     return containers
 
 
@@ -718,7 +780,7 @@ def watch(seconds, until_healthy):
 def uninterruptible():
     """Stopping here would leave Fleet stopped, or undo a version that works. Gives the signals that came meanwhile."""
     received = []
-    handlers = {number: signal.signal(number, lambda *_: received.append(True)) for number in STOP_SIGNALS}
+    handlers = {number: signal.signal(number, lambda number, _: received.append(number)) for number in STOP_SIGNALS}
     try:
         yield received
     finally:
@@ -767,30 +829,52 @@ def switch(state, release, report, reason, complete, restored_backup=None, until
             raise
 
 
+@contextlib.contextmanager
+def counting_failures(state):
+    """Lets the service try again what Docker did not finish, but not for ever."""
+    try:
+        yield
+    except FleetError as error:
+        switching = state["switching"]
+        if not switching or is_disk_full(error):
+            raise
+        switching["failures"] = switching.get("failures", 0) + 1
+        write_state(state)
+        if switching["failures"] < UNDO_ATTEMPTS:
+            raise UnfinishedUndoError(f"{explain(error).rstrip('. ')}. The updater tries again by itself") from error
+        raise
+
+
+def report_failed_undo(state, report, reason, error):
+    report.finish("failed", f"{reason} Putting back Fleet {state['current']['version']} failed too: {explain(error)}")
+
+
 def undo(state, report, reason):
     """Returns the signals that came meanwhile."""
     with uninterruptible() as received:
         switching, version = state["switching"], state["current"]["version"]
         reason = reason.rstrip(". ") + "."
         try:
-            release_reserve()
-            report.phase("undoing")
-            # A restore that was cut off goes on in its container, and would replace the data that is put back here.
-            remove_leftover_commands()
-            compose("stop", check=False)
-            use_release(load_release(switching["from"]))
-            # Another try must not restore again, because Fleet can have been in use since then.
-            if switching["backup"] and not switching.get("isDataBack"):
-                run_database_command("restore", switching["backup"])
-                switching["isDataBack"] = True
+            with counting_failures(state):
+                release_reserve()
+                report.phase("undoing")
+                # A restore that was cut off goes on in its container, and would replace the data that is put back here.
+                remove_leftover_commands()
+                stop_containers()
+                use_release(load_release(switching["from"]))
+                # Another try must not restore again, because Fleet can have been in use since then.
+                if switching["backup"] and not switching.get("isDataBack"):
+                    run_database_command("restore", switching["backup"])
+                    switching["isDataBack"] = True
+                    write_state(state)
+                start_containers()
+                # Everything is back and started. If Fleet does not work now, it did not before, and only another change can
+                # repair it.
+                state["switching"] = None
                 write_state(state)
-            start_containers()
-            # Everything is back. If Fleet does not work now, it did not before, and only another change can repair it.
-            state["switching"] = None
-            write_state(state)
             watch(WATCH_SECONDS, until_healthy=True)
         except Exception as error:
-            report.finish("failed", f"{reason} Putting back Fleet {version} failed too: {explain(error)}")
+            report_failed_undo(state, report, reason, error)
             raise
         if switching.get("chosenByOwner"):
             data = f"The database is the one from {switching['backup']}."
@@ -807,7 +891,7 @@ def wait_for_answer():
     for _ in range(START_SECONDS):
         if answers():
             return True
-        if docker("container", "inspect", "--format", "{{.State.Running}}", "fleet-web-1", check=False).stdout.strip() != "true":
+        if docker("container", "inspect", "--format", "{{.State.Running}}", CONTAINERS["web"], check=False).stdout.strip() != "true":
             return False
         time.sleep(1)
     return False
@@ -816,9 +900,10 @@ def wait_for_answer():
 def note_that_fleet_was_used(state):
     """From here on, what is in Fleet is never replaced without a copy, and an earlier copy is not enough."""
     switching = state["switching"]
-    if switching.get("wasUsed") and not switching.get("isDataSaved"):
+    if switching.get("wasUsed") and not switching.get("isDataSaved") and "runningFiles" in switching:
         return
-    switching.update(wasUsed=True, isDataSaved=False)
+    # What answers now was started with these. The undo replaces them, and another try of it could not read them any more.
+    switching.update(wasUsed=True, isDataSaved=False, runningFiles=read_running_files())
     try:
         write_state(state)
     except OSError as error:
@@ -828,7 +913,7 @@ def note_that_fleet_was_used(state):
         write_state(state)
 
 
-def keep_data_before_undo(state, running_files):
+def keep_data_before_undo(state):
     """Saves what is in Fleet now. When that fails, Fleet goes on as it was if somebody may have worked with it."""
     switching = state["switching"]
     if switching.get("isDataBack") or switching.get("isDataSaved"):
@@ -836,15 +921,22 @@ def keep_data_before_undo(state, running_files):
     try:
         back_up_even_if_damaged("before-undo")
         switching["isDataSaved"] = True
+        # From an earlier try that could not.
+        switching.pop("loss", None)
     except FleetError as error:
         is_full = isinstance(error, DiskFullError)
         # The owner who chose another backup has read the reason, and nothing else would help.
         if switching.get("wasUsed") and (is_full or not switching.get("chosenByOwner")):
-            for path, (content, mode) in running_files.items():
+            for path, (content, mode) in switching.get("runningFiles", {}).items():
                 write_file(path, content, mode)
-            start_containers()
             if is_full:
+                try:
+                    start_containers()
+                except FleetError as start_error:
+                    log(f"Fleet cannot be started either: {start_error}")
                 raise DiskFullError(WAITS_TO_UNDO) from error
+            with counting_failures(state):
+                start_containers()
             raise FleetError(
                 f"A change was cut off, and what was saved in Fleet since then could not be kept: {error}. Fleet was left as it is. "
                 "To go back to a backup without keeping it: sudo fleet restore <file>"
@@ -879,20 +971,25 @@ def finish_interrupted_switch(state):
             except FleetError as error:
                 raise DiskFullError(WAITS_TO_UNDO) from error
         release_reserve()
-        running_files = read_running_files()
+        report = Report(switching["action"], switching["to"], state["current"]["version"])
         with uninterruptible() as received:
-            remove_leftover_commands()
-            # The files can be half those of the new version, which Docker refuses to work with.
-            use_release(load_release(switching["from"]))
+            try:
+                with counting_failures(state):
+                    remove_leftover_commands()
+                    # The files can be half those of the new version, which Docker refuses to work with.
+                    use_release(load_release(switching["from"]))
+                    stop_containers()
+            except Exception as error:
+                report_failed_undo(state, report, reason, error)
+                raise
             if switching["backup"]:
                 # The updater may have been gone for long, and Fleet in use since then.
-                compose("stop")
-                keep_data_before_undo(state, running_files)
+                keep_data_before_undo(state)
                 reason += switching.get("loss", "")
-            received += undo(state, Report(switching["action"], switching["to"], state["current"]["version"]), reason)
+            received += undo(state, report, reason)
         if received:
             # Fleet is in order again, and what was asked for next must not start.
-            raise KeyboardInterrupt
+            raise KeyboardInterrupt(describe_stop(received[0]))
         return
     if deliver_report():
         return
@@ -1001,18 +1098,41 @@ def handle_request():
     state = read_state()
     finish_interrupted_switch(state)
     if version:
-        change_version(state, version)
+        try:
+            change_version(state, version)
+        except FleetError:
+            # A refusal leaves Fleet as it was, which can be stopped. Its worker has to read the refusal.
+            start_what_is_stopped(state)
+            raise
+    else:
+        start_what_is_stopped(state)
 
 
-def install(version, allow_downgrade=False, backup=None):
-    """For install.sh. Goes to an older version only when that was asked for, so it cannot undo an update by accident."""
+def start_what_is_stopped(state):
+    """Repairs what was cut off without a change to undo, such as install.sh while it used other settings."""
+    if not state["current"] or state["switching"]:
+        return
+    if not is_started_completely():
+        apply_settings(state)
+    # Not watched for longer: a full disk can start this every 30 seconds, and other commands wait for the lock.
+    elif not wait_for_answer():
+        raise FleetError(f"Fleet does not answer. {describe_failure('web')}")
+    elif not inspect_containers()["worker"]["running"]:
+        raise FleetError(f"worker does not keep running. {describe_failure('worker')}")
+
+
+def install(version, allow_downgrade=False, backup=None, keep_newer=False):
+    """Goes to an older version only when that was asked for, so it cannot undo an update by accident."""
     state = read_state()
     finish_interrupted_switch(state)
     current = state["current"]
     is_older = bool(current) and parse_version(version) < parse_version(current["version"])
     is_downgrade = is_older and allow_downgrade
-    if backup is not None and is_older and not allow_downgrade:
-        raise FleetError(f"Fleet {version} is older than the installed {current['version']}. To install it anyway, add --allow-downgrade")
+    if is_older and not allow_downgrade and (backup is not None or not keep_newer):
+        raise FleetError(
+            f"Fleet {version} is older than the installed {current['version']}, so it was refused and nothing was changed. "
+            "To install it anyway, add --allow-downgrade"
+        )
     if backup is not None and not is_older:
         raise FleetError("--backup is only for a downgrade. To keep the version, use: sudo fleet restore <file>")
     if is_downgrade:
@@ -1077,7 +1197,9 @@ def apply_settings(state):
         read_if_present(COMPOSE_FILE) == release["compose"] and read_if_present(ENVIRONMENT_FILE) == describe_environment(release)
     )
     if not are_files_right:
-        check_room(database_copies=0)
+        # A Fleet that is stopped has nothing to lose, and must start again also with little space.
+        if is_started_completely():
+            check_room(database_copies=0)
         check_that_no_job_runs()
         use_release(release)
     has_changed = start_containers()
@@ -1110,7 +1232,7 @@ def restore(name):
             raise
         # The backup of that change is missing or damaged. Without this, no command could ever repair Fleet again.
         log(f"The change that was cut off cannot be undone with its own backup {state['switching']['backup']}: {error}")
-        state["switching"].update(backup=name, chosenByOwner=True, isDataBack=False, loss="")
+        state["switching"].update(backup=name, chosenByOwner=True, isDataBack=False, loss="", failures=0)
         # A power failure from here on must not bring back the backup that the owner gave up.
         write_state(state)
         finish_interrupted_switch(state)
@@ -1149,6 +1271,8 @@ def is_changing():
 
 
 def show_status():
+    # Asked before and after the rest is read, so that a change that starts or ends meanwhile is not taken for a cut off one.
+    is_busy = is_changing()
     state, problems = read_state(), []
     current, previous = state["current"], state["previous"]
     if not current:
@@ -1156,8 +1280,10 @@ def show_status():
     log(f"Version:      {current['version']}{' (built on this machine)' if current['built'] else ''}")
     if previous:
         log(f"Go back to:   {previous['version']}, until {previous['until']}")
-    for service, container in inspect_containers().items():
-        log(f"{service + ':':<13} {'running' if container['running'] else 'stopped'}, {container['restarts']} restarts")
+    containers = inspect_containers()
+    for service, container in containers.items():
+        condition = "running" if container["running"] else "failing" if container["started"] else "stopped"
+        log(f"{service + ':':<13} {condition}, {container['restarts']} restarts")
         if not container["running"]:
             problems.append(f"{service} is not running. {describe_failure(service)}")
     if not answers():
@@ -1173,22 +1299,32 @@ def show_status():
     report = read_json(UNSAVED_REPORT_FILE) or read_json(REPORT_FILE)
     if report:
         log(f"Last change:  {report['action']} to {report['version']}: {report['result'] or report['phase']}. {report['message']}")
-    if state["switching"] or (report and report["result"] is None):
-        if is_changing():
-            log("Now:          a change is running. Wait until it has finished")
-        else:
-            problems.append("A change was cut off. To put things in order: sudo systemctl restart fleet-updater")
+    is_cut_off = state["switching"] or (report and report["result"] is None)
+    is_in_order = is_started_completely()
+    if (is_busy or is_changing()) and (is_cut_off or not is_in_order):
+        log("Now:          the updater or another command is working. Wait until it has finished")
+    elif is_cut_off:
+        problems.append(f"A change was cut off. To put things in order: {REPAIR}")
+    elif not is_in_order:
+        problems.append(f"Fleet is not started completely. To start it again: {REPAIR}")
     for problem in problems:
         log(f"Problem:      {problem}")
     if problems:
         sys.exit(1)
 
 
-def stop_in_order(*_):
+def describe_stop(number):
+    """systemd sends the same signal for "systemctl stop" and before the machine restarts, so it is asked which it was."""
+    if number == signal.SIGTERM and run("systemctl", "is-system-running", check=False).stdout.strip() == "stopping":
+        return STOPPED_WITH_MACHINE
+    return STOPPED
+
+
+def stop_in_order(number, _):
     """Lets a change undo itself when the updater is asked to end. Asking twice does not cut off the undo."""
-    for number in STOP_SIGNALS:
-        signal.signal(number, signal.SIG_IGN)
-    raise KeyboardInterrupt
+    for other in STOP_SIGNALS:
+        signal.signal(other, signal.SIG_IGN)
+    raise KeyboardInterrupt(describe_stop(number))
 
 
 def main():
@@ -1202,6 +1338,7 @@ def main():
     install_command.add_argument("version")
     install_command.add_argument("--allow-downgrade", action="store_true", help="accept an older version than the installed one")
     install_command.add_argument("--backup", metavar="FILE", help="with a downgrade: file name of the backup to start with")
+    install_command.add_argument("--keep-newer", action="store_true", help="when a newer version is installed, only use the settings")
     commands.add_parser("install-built").add_argument("release_file")
     commands.add_parser("handle-request")
     commands.add_parser("make-room")
@@ -1234,10 +1371,10 @@ def main():
         if isinstance(error, OSError) and not is_disk_full(error):
             raise
         print(printable(f"Error: {explain(error)}"), file=sys.stderr)
-        must_try_again = must_try_again or is_disk_full(error)
+        must_try_again = must_try_again or is_disk_full(error) or isinstance(error, UnfinishedUndoError)
         status = 1
-    except KeyboardInterrupt:
-        sys.exit(STOPPED)
+    except KeyboardInterrupt as error:
+        sys.exit(explain(error))
     if must_try_again and options.command == "handle-request":
         sys.exit(TRY_AGAIN_STATUS)
     if must_try_again:
@@ -1254,7 +1391,7 @@ def run_command(options):
     elif options.command == "install":
         if not parse_version(options.version):
             raise FleetError("Give a version such as 1.2.3")
-        install(options.version, options.allow_downgrade, options.backup)
+        install(options.version, options.allow_downgrade, options.backup, options.keep_newer)
     elif options.command == "install-built":
         install_built(options.release_file)
     else:
