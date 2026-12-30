@@ -128,6 +128,24 @@ close_ssh() {
   ufw-init start
 }
 
+# From here on the machine is a Proxmox node, with its settings in a folder that is full when the disk is.
+become_proxmox() {
+  printf '#!/bin/bash\n' > /run/fake/pveversion
+  printf '#!/bin/bash\n[[ $* == *"--enable 0" ]] && sed -i "s/^enable: 1/enable: 0/" /etc/pve/firewall/cluster.fw\n' > /usr/local/sbin/pvesh
+  chmod 755 /run/fake/pveversion /usr/local/sbin/pvesh
+  sed -i 's|/usr/bin/pveversion|/run/fake/pveversion|' /usr/local/sbin/fleet-rollback
+  mkdir -p /etc/pve
+  mount --bind /etc/pve /etc/pve
+  mkdir -p /etc/pve/firewall /etc/pve/local
+  printf 'enable: 1\n22/tcp\n5822/tcp\n' > /etc/pve/firewall/cluster.fw
+  systemctl stop ufw.service
+  systemctl enable pve-firewall.service
+  systemctl start pve-firewall.service
+}
+close_proxmox() {
+  printf 'enable: 1\ntailnet only\n' > /etc/pve/firewall/cluster.fw
+  echo 'host' > /etc/pve/local/host.fw
+}
 fill_disk() { cat /dev/zero > /etc/filler 2>/dev/null; [ "$(df --output=avail /etc | tail -n 1)" -eq 0 ] || echo "disk not full"; }
 empty_disk() { rm -f /etc/filler; }
 # pass_time <seconds>: what the timer does meanwhile is up to the test
@@ -150,6 +168,11 @@ fire() { pass_time 1000; ask; }
 
 is_let_in() {
   local program
+  if [ -e /run/fake/pveversion ]; then
+    ! systemctl is-active pve-firewall.service > /dev/null || ! grep -qx 'enable: 1' /etc/pve/firewall/cluster.fw ||
+      grep -qx "$1/tcp" /etc/pve/firewall/cluster.fw
+    return
+  fi
   [ -e /run/fake/loaded ] || return 0
   grep -qx "$1/tcp" /run/fake/loaded && return
   for program in iptables ip6tables; do

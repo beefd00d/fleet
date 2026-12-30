@@ -231,5 +231,32 @@ class Undo(unittest.TestCase):
         self.assertIn("code 0\nundone: 22 5822", output)
 
 
+    # --- A Proxmox node
+
+    def test_proxmox_node_is_put_back(self):
+        self.expect(
+            "become_proxmox > /dev/null 2>&1\nshow_files > /run/before\n$undo arm 5\nclose_proxmox\nshow_ssh closed\npass_time 270\nask\n"
+            "show_ssh waiting\npass_time 15\nask\necho code $?\nshow_ssh undone\nshow_files | cmp - /run/before && echo same\n"
+            "systemctl is-active pve-firewall.service\nshow_armed",
+            "closed: none", "waiting: none", "code 0", "undone: 22 5822", "same", "active", '"armed":false',
+        )
+
+    def test_proxmox_node_is_open_while_its_disk_is_full(self):
+        # Proxmox keeps its settings in a database on the disk, so they cannot be put back before there is space.
+        self.expect(
+            "become_proxmox > /dev/null 2>&1\nshow_files > /run/before\n$undo arm 5\nclose_proxmox\nfill_disk\nfire\necho code $?\nshow_ssh full\n"
+            "show_armed\nshow_last_run\nempty_disk\npass_time 15\nask\necho code $?\nshow_ssh undone\n"
+            "show_files | cmp - /run/before && echo same\nshow_armed",
+            "code 1", "full: 22 5822", '"armed":true', '"incomplete"', "code 0", "undone: 22 5822", "same", '"armed":false',
+        )
+
+    def test_proxmox_node_with_a_damaged_state_is_only_opened(self):
+        self.expect(
+            "become_proxmox > /dev/null 2>&1\n$undo arm 5\nclose_proxmox\necho x >> /var/lib/fleet/rollback/saved/files/etc/pve/firewall/cluster.fw\n"
+            "fire\necho code $?\nshow_ssh opened\ncat /etc/pve/local/host.fw\nshow_last_run",
+            "code 4", "opened: 22 5822", "host", '"damaged"',
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
