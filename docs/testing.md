@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.36.0 |
+| Version | 0.37.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:24 CST |
+| Last modified | 2026-12-30 07:38 CST |
 
 ## The web app
 
@@ -54,6 +54,7 @@
 | `tests/end-to-end/disks.spec.ts` | The Disks tab with those machines, and with nothing detected |
 | `tests/end-to-end/machine.spec.ts` | What was detected, and the groups of addresses. Edits fields in place: text, choice, switch, lists, numbers and a date, by keyboard and by click, a refused value, the question, emptied fields, two open fields, a change from elsewhere, the event after it, the hidden fields of a machine at home |
 | `tests/end-to-end/addMachine.spec.ts` | Adding a server at home, a network device and SFTP storage, and what their pages leave out. A rented server and an order are in `roles.spec.ts` |
+| `tests/unit/changeHosting.test.ts`, `tests/end-to-end/changeHosting.spec.ts` | Correcting whether a machine is rented or at home, and every reason against it. That the page offers exactly the kinds that the server accepts. The warning about a private address that two machines have |
 | `tests/end-to-end/dashboard.spec.ts` | Table and cards, search, filters, columns, the menu of a phone |
 | `tests/end-to-end/reload.spec.ts` | That nothing moves or changes color during a reload: it looks at every picture of a slowed browser, and compares a page without scripts to the finished one. Add an element to `watchedOnComputer` and `watchedOnPhone` when a page gets a new part. Why it can fail: "The first picture is the last one" in `docs/architecture.md` |
 | `tests/end-to-end/restart.spec.ts` | A page that is open while Fleet restarts, and while another build takes its place. It makes that build itself, from a copy of `src/` with two server functions renamed and every component changed, so it runs in one project only |

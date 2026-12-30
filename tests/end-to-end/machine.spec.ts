@@ -112,10 +112,10 @@ test('edits a choice, a switch and lists', async ({ page, startOwnFleet }) => {
   await page.keyboard.press('Escape');
   await expect(kind).toBeHidden();
   await edit(page, 'Kind');
+  // Without SFTP storage, which the server refuses for a machine with another main role.
   await expect(page.locator('.ant-select-item-option .ant-select-item-option-content')).toHaveText([
     'VPS',
     /^Dedicated server/,
-    'SFTP storage',
     /^Network device/,
   ]);
   await takeScreenshot(page, 'machine-edit-kind');

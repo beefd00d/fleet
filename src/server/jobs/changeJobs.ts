@@ -42,7 +42,12 @@ import {
   type AccessSettings,
 } from '../ssh/access';
 import { fingerprintOf } from '../ssh/fingerprint';
-import { findFirstLoginProblem, findLockdownProblem, findTailnetAccess } from '../ssh/publicSsh';
+import {
+  findFirstLoginProblem,
+  findHomeNetworkProblem,
+  findLockdownProblem,
+  findTailnetAccess,
+} from '../ssh/publicSsh';
 import { jobParametersSchema, type JobParameters } from './jobParameters';
 import type { Job } from './claimJob';
 import { setupJobTypeOf } from './setupPlan';
@@ -190,14 +195,16 @@ function startWithLogin(
 
 export function startLockdown(
   database: Database,
-  { machineId, mayRestart }: LockdownStart,
+  { machineId, mayRestart, homeNetwork }: LockdownStart,
   { actor, settings }: { actor: string; settings: AccessSettings },
 ): JobStarted {
   return startWithFleetKey(database, 'lock_down_machine', {
     machineId,
     actor,
-    parameters: { mayRestart },
-    findProblem: (transaction) => findLockdownProblem(transaction, machineId, settings),
+    parameters: { mayRestart, homeNetwork },
+    findProblem: (transaction) =>
+      findLockdownProblem(transaction, machineId, settings) ??
+      findHomeNetworkProblem(transaction, machineId, homeNetwork),
     findAccess: (transaction) => findTailnetAccess(transaction, machineId, settings.FLEET_ADMIN_USER),
   });
 }
@@ -386,7 +393,12 @@ function findRepetitionProblem(
 ): string | null {
   if (type === 'read_host_key') return findSetupProblem(database, machineId, settings);
   if (type === 'update_names') return null;
-  if (type === 'lock_down_machine') return findLockdownProblem(database, machineId, settings);
+  if (type === 'lock_down_machine') {
+    return (
+      findLockdownProblem(database, machineId, settings) ??
+      findHomeNetworkProblem(database, machineId, parameters.homeNetwork ?? null)
+    );
+  }
   if (type === 'turn_off_first_login') {
     return findFirstLoginProblem(database, { machineId, username: parameters.firstLogin ?? '' }, settings);
   }

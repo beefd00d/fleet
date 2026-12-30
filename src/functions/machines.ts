@@ -6,11 +6,13 @@ import { queueNamesUpdate } from '../server/jobs/changeJobs';
 import {
   addAddress,
   findAddressProblem,
+  listPrivateOwners,
   labelAddress,
   makeAddressPrimary,
   removeAddress,
 } from '../server/machines/addresses';
 import { addMachine, cancelOrder } from '../server/machines/addMachine';
+import { changeHosting } from '../server/machines/changeHosting';
 import { assignMachine, updateMachine } from '../server/machines/changeMachine';
 import { listMachines } from '../server/machines/listMachines';
 import { readMachine } from '../server/machines/readMachine';
@@ -22,8 +24,10 @@ import {
   addressIdSchema,
   checkAddressSchema,
   assignMachineSchema,
+  changeHostingSchema,
   labelAddressSchema,
   machineIdSchema,
+  findSameAddressSchema,
   needsPublicAddress,
   noInputSchema,
   updateMachineSchema,
@@ -85,6 +89,11 @@ export const checkNewAddress = createServerFn({ method: 'GET' })
     problem: findAddressProblem(getDatabase(), address, { mustBePublic: needsPublicAddress(machine) }),
   }));
 
+/** The names of the other machines with the same private address. */
+export const fetchSameAddress = createServerFn({ method: 'GET' })
+  .validator(findSameAddressSchema)
+  .handler(({ data }) => listPrivateOwners(getDatabase(), data.address, data.machineId));
+
 export const cancelMachineOrder = createServerFn({ method: 'POST' })
   .validator(machineIdSchema)
   .handler(({ data, context }) => cancelOrder(getDatabase(), data.machineId, actorOf(context)));
@@ -101,6 +110,10 @@ export const saveAssignment = createServerFn({ method: 'POST' })
       queueNamesUpdate(transaction, data.machineId, { actor, settings: getWebSettings() }),
     );
   });
+
+export const saveHosting = createServerFn({ method: 'POST' })
+  .validator(changeHostingSchema)
+  .handler(({ data, context }) => changeHosting(getDatabase(), data, actorOf(context)));
 
 export const addMachineAddress = createServerFn({ method: 'POST' })
   .validator(addAddressSchema)

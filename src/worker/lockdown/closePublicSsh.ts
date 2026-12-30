@@ -9,10 +9,11 @@ import { describeError } from '../../server/log';
 import { describeAddress } from '../../server/machines/addressScope';
 import { listAccess, markUnreachable, type Access } from '../../server/ssh/access';
 import { forgetLockdownState, saveLockdownState, type LockdownState } from '../../server/ssh/lockdownState';
-import { findLockdownProblem, findTailnetAccess } from '../../server/ssh/publicSsh';
+import { findHomeNetworkProblem, findLockdownProblem, findTailnetAccess } from '../../server/ssh/publicSsh';
 import { defaultSshPort, fleetSshPort, jobDiskFullProblem } from '../../shared';
 import { runPlaybook } from '../ansible';
 import { StepFailure, succeeded, type JobContext, type Step } from '../jobContext';
+import { detectMachine } from '../setUpMachine/detectMachine';
 import { readFromMachine, type WayIn } from '../setUpMachine/login';
 import { proveTailnetLogin } from '../setUpMachine/tailnet';
 import { readVariables } from '../setUpMachine/variables';
@@ -38,7 +39,8 @@ export const lockDownNewMachine: Step = async (context) => {
   const access = findTailnetAccess(database, job.machineId ?? '', settings.FLEET_ADMIN_USER);
   if (!access) throw new StepFailure(noTailnetLogin);
   // A machine that was active before may have work on it, and only the owner can allow a restart then.
-  await closePublicSsh(context, access, { mayRestart: readTarget(context).lifecycle === 'bootstrapping' });
+  const mayRestart = readTarget(context).lifecycle === 'bootstrapping';
+  await closePublicSsh(context, access, { mayRestart, homeNetwork: null });
   return succeeded;
 };
 
@@ -49,8 +51,21 @@ export const lockDownMachine: Step = async (context) => {
   const problem = findLockdownProblem(database, machineId, settings);
   const access = findTailnetAccess(database, machineId, settings.FLEET_ADMIN_USER);
   if (problem || !access) throw new StepFailure(problem ?? noTailnetLogin);
-  const { mayRestart = false } = jobParametersSchema.parse(job.parameters);
-  await closePublicSsh(context, access, { mayRestart });
+  const { mayRestart = false, homeNetwork = null } = jobParametersSchema.parse(job.parameters);
+  if (readTarget(context).hosting === 'home') {
+    context.log('Looking at the machine for its home network, because it can have moved since the last time');
+    const wayIn = { access, files: writeSshFiles(context, access), sudoPassword: null };
+    const { areAddressesRead } = await detectMachine(context, wayIn);
+    if (!areAddressesRead) {
+      throw new StepFailure(
+        'Fleet could not read the addresses of the machine, so it cannot tell its home network. Nothing was changed',
+      );
+    }
+  }
+  const networkProblem = findHomeNetworkProblem(database, machineId, homeNetwork);
+  if (networkProblem) throw new StepFailure(`${networkProblem}. Nothing was changed`);
+  if (homeNetwork) context.log(`SSH stays open from the home network ${homeNetwork}, on port ${fleetSshPort}`);
+  await closePublicSsh(context, access, { mayRestart, homeNetwork });
   return succeeded;
 };
 
@@ -69,7 +84,11 @@ function readTarget({ database, job }: JobContext) {
  * machine, the change, another login, and only then the confirmation. Whatever fails or stops before that, nothing is
  * confirmed, and the machine goes back by itself.
  */
-async function closePublicSsh(context: JobContext, access: Access, { mayRestart }: { mayRestart: boolean }) {
+async function closePublicSsh(
+  context: JobContext,
+  access: Access,
+  { mayRestart, homeNetwork }: { mayRestart: boolean; homeNetwork: string | null },
+) {
   const { database, log } = context;
   const { machineId, host } = access;
   const wayIn: WayIn = { access, files: writeSshFiles(context, access), sudoPassword: null };
@@ -88,7 +107,8 @@ async function closePublicSsh(context: JobContext, access: Access, { mayRestart 
   let hasSentConfirmation = false;
   try {
     const variables = {
-      ...readVariables(context, access),
+      // The network that was checked, because the primary address can have changed while Fleet waited for an earlier undo.
+      ...readVariables(context, access, homeNetwork),
       fleet_lockdown_reboot: mayRestart,
       fleet_rollback_minutes: undoMinutes,
     };

@@ -3,7 +3,7 @@ import { calendarDateSchema, idSchema, machineIdentifierSchema, machineNameSchem
 import { hostingKindLabels } from './labels';
 import type { DetailField } from './machineChanges';
 import { addressSchema, isTrueNas, machineDetailFields } from './machines';
-import { hostingKindSchema, type HostingKind, type MachineKind } from './values';
+import { hostingKindSchema, machineKindSchema, type HostingKind, type MachineKind } from './values';
 
 // What is asked, shown and accepted for each kind of machine and each place. The browser and the server both ask this file.
 
@@ -26,6 +26,9 @@ export const isServer = (kind: MachineKind) => kind !== 'sftp' && kind !== 'netw
 
 /** SFTP storage always has this main role, which makes its identifier. The code must therefore not be changed. */
 export const storageRoleCode = 'sto';
+
+/** The only roles whose machines may answer the internet on the web ports: `firewall_is_web` in `bootstrap/`. Never at home. */
+export const publicWebRoles: readonly string[] = ['app', 'prx'];
 
 /** Why Fleet never sets up what this machine is, or null. */
 export function findSetupExclusion(kind: MachineKind, mainRoleCode: string | null): string | null {
@@ -52,6 +55,10 @@ export function findKindProblem({ kind, hosting, isCentral = false }: KindAndPla
 
 export const listKinds = (place: { hosting: HostingKind; isCentral?: boolean }) =>
   kindsToAdd.filter((kind) => findKindProblem({ ...place, kind }) === null);
+
+/** What a machine can be once the owner says that it is at another place. A server stays a server, and a device a device. */
+export const listKindsAt = (hosting: HostingKind, kind: MachineKind): MachineKind[] =>
+  isServer(kind) ? listKinds({ hosting }).filter(isServer) : [kind];
 
 const serverFields: readonly DetailField[] = [
   'additionalRoleCodes',
@@ -131,6 +138,21 @@ export type NewServer = z.infer<typeof newServerSchema>;
 
 /** One that does not exist yet. At home there is nothing to order from a provider. */
 export const isOrder = (machine: NewMachine) => needsPublicAddress(machine) && 'address' in machine && !machine.address;
+
+/** Corrects "Is it rented or at home?". What else has to change with it is in the same request. */
+export const changeHostingSchema = z.strictObject({
+  machineId: idSchema,
+  seenUpdatedAt: z.number().int(),
+  hosting: hostingKindSchema,
+  kind: machineKindSchema,
+  locationId: idSchema,
+  // Null keeps the identifier that the machine has.
+  newIdentifier: machineIdentifierSchema.nullable(),
+});
+export type HostingChange = z.infer<typeof changeHostingSchema>;
+
+/** The machine is null for one that does not exist yet. */
+export const findSameAddressSchema = z.strictObject({ address: addressSchema, machineId: idSchema.nullable() });
 
 export const checkAddressSchema = z.strictObject({
   address: addressSchema,

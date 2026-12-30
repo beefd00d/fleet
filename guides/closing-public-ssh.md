@@ -1,8 +1,8 @@
 ---
 title: Closing public SSH and turning off the first login
-version: 1.0.0
+version: 1.1.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 06:45 CST
+modified: 2026-12-30 07:46 CST
 tested:
 tested_versions:
 ---
@@ -25,20 +25,22 @@ Afterwards SSH answers only over Tailscale. The machine undoes the change by its
 
 ## A machine that Fleet set up
 
-The setup of a new machine does this at its end. You need it only when public SSH is still open, as it stays on a machine at home. There, SSH in your home network is a way back in, and closing it takes that away.
+The setup of a new machine does this at its end. You need it only when public SSH is still open, as it stays on a machine at home. There, SSH in your home network is a way back in. It stays open after closing, on port 5822 and only over IPv4.
 
 **When it was skipped because there was no Tailscale:** the button is not there. Enter the client in **Settings > Integrations**, then open the last setup under **Jobs** and press **Run again**. That closes public SSH too.
 
-1. **You:** press **Close public SSH** on the page of the machine, and read what happens.
+1. **You:** press **Close public SSH** on the page of the machine, and read what happens. For a machine at home it shows your home network. If that is not the right one, go back and press **Make primary** at the address in the right one.
 2. **You:** tick **Restart the machine once** when nothing important runs there. Only a restart shows that Tailscale comes back by itself. Services stop for about a minute.
 3. **You:** press **Close public SSH**.
-4. **Fleet:** logs in twice over Tailscale, starts a timer on the machine that undoes everything, closes ports 22 and 5822, and logs in once more. Only then does it stop the timer.
+4. **Fleet:** logs in twice over Tailscale, starts a timer on the machine that undoes everything, closes ports 22 and 5822 to everything but Tailscale and your home network, and logs in once more. Only then does it stop the timer.
 
-To look again later, press **Check it now** on the same page, and then **Close public SSH**. That closes it when it is open, and otherwise changes nothing.
+To look again later, press **Check it now** on the same page, and then **Close public SSH**. That closes it when it is open. Otherwise it changes nothing, except at home when your home network is another one now: then SSH stays open from the new one.
 
 ## The central machine
 
 Fleet cannot do this for its own machine. Your workstation does it.
+
+**If it is at home, you:** first set `fleet_hosting: home` and `fleet_home_network`, such as `192.0.2.0/24`, in `/etc/fleet/bootstrap.yml` on it. Without them, SSH from your home network is closed too.
 
 1. **You:** close another machine from Fleet first. That shows that it works with your Tailscale policy.
 2. **You:** wait until no job runs. The restart would cut it off.
@@ -55,6 +57,7 @@ Fleet cannot do this for its own machine. Your workstation does it.
 |---|---|
 | Your key, over Tailscale | `ssh -p 5822 alex@atlas` |
 | Tailscale SSH, when your Tailscale policy allows it | `ssh alex@atlas` |
+| At home, without Tailscale: your key, with the address of the machine there | `ssh -p 5822 alex@192.0.2.10` |
 | Without Tailscale | The provider's console, then `sudo fleet-restore-ssh` |
 
 ## If it fails

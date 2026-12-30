@@ -6,7 +6,6 @@ import type { MachinePage } from '../../server/machines/readMachine';
 import {
   centralRoleCode,
   isHostRole,
-  listKinds,
   trafficCountingLabels,
   trafficCountingMethods,
   type DetailField,
@@ -22,7 +21,7 @@ const listPlacement = 'topLeft';
 interface DetailInputProps {
   field: DetailField;
   /** What the choices depend on. A machine that is being added has none yet. */
-  machine?: Pick<MachinePage, 'primaryRoleId' | 'hosting' | 'isCentral' | 'details'>;
+  machine?: Pick<MachinePage, 'primaryRoleId' | 'possibleKinds'>;
   /** The details with what the owner has entered so far. */
   draft: Partial<MachineDetails>;
   /** Everything that saving this field changes, and not only what is different since the last call. */
@@ -94,8 +93,7 @@ export function DetailInput({ field, machine, draft, onChange, isReadOnly, input
           placement={listPlacement}
           defaultOpen
           value={draft.kind}
-          // With the one that it has, which may be a kind that is not offered.
-          kinds={machine && [...new Set([...listKinds(machine), machine.details.kind])]}
+          kinds={machine?.possibleKinds}
           onChange={(kind) => onChange({ kind })}
         />
       );

@@ -36,7 +36,14 @@ export function PublicSsh({ machine }: { machine: MachinePage }) {
       </p>
       {!isClosed && (command ? <CentralCommand command={command} problem={problem} /> : null)}
       {!isClosed && !command && problem && <p className="mb-2 text-text-secondary">{problem}.</p>}
-      {!command && !problem && <ClosePublicSsh machine={machine} adminUser={publicSsh.adminUser} isClosed={isClosed} />}
+      {!command && !problem && (
+        <ClosePublicSsh
+          machine={machine}
+          adminUser={publicSsh.adminUser}
+          homeNetwork={publicSsh.homeNetwork}
+          isClosed={isClosed}
+        />
+      )}
       {firstLogins.map((username) => (
         <FirstLogin key={username} machineId={machine.id} username={username} adminUser={publicSsh.adminUser} />
       ))}
@@ -54,6 +61,10 @@ function CentralCommand({ command, problem }: { command: string; problem: string
       </p>
       <p className="mb-2">
         <CopyableText text={command} />
+      </p>
+      <p className="mb-2">
+        If this machine is at home, first set <code>fleet_hosting: home</code> and <code>fleet_home_network</code> in{' '}
+        <code>/etc/fleet/bootstrap.yml</code> on it. Without them, SSH from your home network is closed too.
       </p>
       <p className="mb-2 text-text-secondary">
         It proves a login over Tailscale before and after, and the machine undoes everything if that fails. The machine

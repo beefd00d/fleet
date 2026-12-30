@@ -42,11 +42,12 @@ interface AuditOfMachine {
 /**
  * Saves what `fleet-audit` found on a machine: its specs, its addresses, and which system it runs. Changes nothing that
  * the owner entered, and is safe to repeat. `problems` are for a log: parts that could not be read keep their old value.
+ * `areAddressesRead` says whether the IPv4 addresses that are saved now are the ones that the machine has.
  */
 export function applyDetection(
   database: Database,
   { machineId, audit, seenAt = new Date() }: AuditOfMachine,
-): ChangeResult<{ changes: string[]; problems: string[] }> {
+): ChangeResult<{ changes: string[]; problems: string[]; areAddressesRead: boolean }> {
   const detection = describeAudit(audit);
   if (!detection) {
     return { ok: false, problem: 'The answer of fleet-audit has a form that this version of Fleet does not know' };
@@ -90,7 +91,7 @@ export function saveDetection(transaction: Transaction, target: Machine, detecti
       actor: detectionActor,
     });
   }
-  return { changes, problems };
+  return { changes, problems, areAddressesRead: addresses?.completeFamilies.includes('ipv4') ?? false };
 }
 
 /** Used and free space change all the time, and are no new version. */

@@ -23,6 +23,7 @@ import {
 import { RolePicker } from '../roles/RolePicker';
 import { DetailInput } from './DetailInput';
 import { KindSelect } from './KindSelect';
+import { useConfirmSameAddress } from './useConfirmSameAddress';
 
 type OptionalAnswers = Partial<
   Pick<MachineDetails, 'providerName' | 'productName' | 'priceCents' | 'termMonths' | 'renewalDate' | 'notes'>
@@ -52,6 +53,7 @@ const askedAddress = ({ hosting, kind, hasAddress, address }: FormValues) => {
 
 export function NewMachineForm({ onDone }: { onDone: (answers: FirstAnswers) => void }) {
   const form = useRef<ProFormInstance<FormValues>>(undefined);
+  const confirmSameAddress = useConfirmSameAddress();
   return (
     <ProForm<FormValues>
       formRef={form}
@@ -75,6 +77,7 @@ export function NewMachineForm({ onDone }: { onDone: (answers: FirstAnswers) => 
             form.current?.setFields([{ name: 'address', errors: [problem] }]);
             return false;
           }
+          if (!(await confirmSameAddress(address, null))) return false;
         }
         onDone({ ...values, address });
         return true;
