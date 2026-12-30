@@ -14,6 +14,7 @@ export class StepLog {
   private waiting = '';
   private written = 0;
   private isCut = false;
+  private lastProblem: string | undefined;
   private readonly timer: NodeJS.Timeout;
 
   constructor(
@@ -36,7 +37,8 @@ export class StepLog {
     }
   };
 
-  private save() {
+  /** Throws when it cannot be saved, and then keeps it. */
+  save() {
     if (!this.waiting) return;
     this.database
       .update(jobStep)
@@ -46,7 +48,7 @@ export class StepLog {
     this.waiting = '';
   }
 
-  /** Must be called once, whatever happens to the step. */
+  /** Must be called once, whatever happens to the step. `save` can still be called for what did not fit. */
   close() {
     clearInterval(this.timer);
     this.trySave();
@@ -57,7 +59,10 @@ export class StepLog {
     try {
       this.save();
     } catch (error) {
-      writeLog('warning', 'The output of a step could not be saved', { error: describeError(error) });
+      const problem = describeError(error);
+      if (problem !== this.lastProblem)
+        writeLog('warning', 'The output of a step could not be saved', { error: problem });
+      this.lastProblem = problem;
     }
   }
 }

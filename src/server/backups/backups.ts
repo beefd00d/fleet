@@ -1,18 +1,25 @@
 import {
+  closeSync,
   copyFileSync,
   chmodSync,
   existsSync,
+  fsyncSync,
+  ftruncateSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
+  readFileSync,
   renameSync,
   rmSync,
   statSync,
   writeFileSync,
+  writeSync,
 } from 'node:fs';
 import { join } from 'node:path';
 import DatabaseDriver from 'better-sqlite3';
 import { hasMigrations, unfinishedBackupEnding } from '../database/migrate';
+import { isDiskFull } from '../disk';
 import { saveToDisk } from '../saveToDisk';
 import { databaseFileIn, backupDirectoryIn } from '../settings';
 
@@ -94,19 +101,26 @@ export function copyDamagedDatabase(dataDirectory: string): string {
   const directory = backupDirectoryIn(dataDirectory);
   const name = `${damagedReason}-${new Date().toISOString().replaceAll(':', '-')}.sqlite`;
   mkdirSync(directory, { recursive: true });
-  if (existsSync(databaseFile)) {
-    copyFileSync(databaseFile, join(directory, name));
-  } else {
-    // An empty file stands for a missing database, which must not stop a restore either.
-    writeFileSync(join(directory, name), '');
+  try {
+    if (existsSync(databaseFile)) {
+      copyFileSync(databaseFile, join(directory, name));
+    } else {
+      // An empty file stands for a missing database, which must not stop a restore either.
+      writeFileSync(join(directory, name), '');
+    }
+    chmodSync(join(directory, name), privateFileMode);
+    if (existsSync(`${databaseFile}-wal`)) {
+      copyFileSync(`${databaseFile}-wal`, join(directory, `${name}-wal`));
+      chmodSync(join(directory, `${name}-wal`), privateFileMode);
+      saveToDisk(join(directory, `${name}-wal`));
+    }
+    saveToDisk(join(directory, name));
+  } catch (error) {
+    // Half a copy would look like a whole one.
+    rmSync(join(directory, name), { force: true });
+    rmSync(join(directory, `${name}-wal`), { force: true });
+    throw error;
   }
-  chmodSync(join(directory, name), privateFileMode);
-  if (existsSync(`${databaseFile}-wal`)) {
-    copyFileSync(`${databaseFile}-wal`, join(directory, `${name}-wal`));
-    chmodSync(join(directory, `${name}-wal`), privateFileMode);
-    saveToDisk(join(directory, `${name}-wal`));
-  }
-  saveToDisk(join(directory, name));
   saveToDisk(directory);
   return name;
 }
@@ -122,8 +136,9 @@ export function restoreBackup(dataDirectory: string, name: string) {
   }
   const databaseFile = databaseFileIn(dataDirectory);
   const temporaryFile = `${databaseFile}.restored`;
+  const backupFile = join(backupDirectoryIn(dataDirectory), name);
   try {
-    copyFileSync(join(backupDirectoryIn(dataDirectory), name), temporaryFile);
+    copyFileSync(backupFile, temporaryFile);
     chmodSync(temporaryFile, privateFileMode);
     checkBackup(temporaryFile, name);
     saveToDisk(temporaryFile);
@@ -132,11 +147,40 @@ export function restoreBackup(dataDirectory: string, name: string) {
     rmSync(`${databaseFile}-shm`, { force: true });
     renameSync(temporaryFile, databaseFile);
     saveToDisk(dataDirectory);
+  } catch (error) {
+    if (!isDiskFull(error)) throw error;
+    overwriteDatabase(databaseFile, backupFile, name, error);
   } finally {
     // SQLite makes the other two for a copy from elsewhere that is in WAL mode.
     for (const ending of ['', '-wal', '-shm']) {
       rmSync(`${temporaryFile}${ending}`, { force: true });
     }
+  }
+}
+
+/**
+ * For a disk without room for a second file: uses the space that the database has already. When this is cut off, the
+ * database is damaged, but the backup is still there and the updater restores it again at its next start.
+ */
+function overwriteDatabase(databaseFile: string, backupFile: string, name: string, diskFullError: unknown) {
+  checkBackup(backupFile, name);
+  const content = readFileSync(backupFile);
+  if (!existsSync(databaseFile) || statSync(databaseFile).size < content.length) {
+    // The cause tells the updater to try again when there is space.
+    throw new Error(`There is no room for the backup ${name}`, { cause: diskFullError });
+  }
+  rmSync(`${databaseFile}-wal`, { force: true });
+  rmSync(`${databaseFile}-shm`, { force: true });
+  const descriptor = openSync(databaseFile, 'r+');
+  try {
+    // One call may write only a part.
+    for (let written = 0; written < content.length;) {
+      written += writeSync(descriptor, content, written, content.length - written, written);
+    }
+    ftruncateSync(descriptor, content.length);
+    fsyncSync(descriptor);
+  } finally {
+    closeSync(descriptor);
   }
 }
 

@@ -100,20 +100,29 @@ const triggers: Record<string, string> = {
   end`,
 };
 
+/** Writes only when something differs, so that Fleet also starts when the disk is full. */
 export function installTriggers(connection: Connection) {
+  // SQLite keeps the text of a trigger as it was given, except for these two words.
+  const wanted = Object.entries(triggers).map(
+    ([name, definition]) => `CREATE TRIGGER ${triggerPrefix}${name} ${definition}`,
+  );
+  const installed = new Set(listTriggers(connection).map(({ sql }) => sql));
+  if (installed.size === wanted.length && wanted.every((sql) => installed.has(sql))) return;
   connection.transaction(() => {
     removeTriggers(connection);
-    for (const [name, definition] of Object.entries(triggers)) {
-      connection.exec(`create trigger ${triggerPrefix}${name} ${definition}`);
-    }
+    wanted.forEach((sql) => connection.exec(sql));
   })();
 }
 
 export function removeTriggers(connection: Connection) {
-  const installed = connection
-    .prepare<[string], { name: string }>(`select name from sqlite_master where type = 'trigger' and name glob ?`)
-    .all(`${triggerPrefix}*`);
-  for (const { name } of installed) {
+  for (const { name } of listTriggers(connection)) {
     connection.exec(`drop trigger "${name}"`);
   }
 }
+
+const listTriggers = (connection: Connection) =>
+  connection
+    .prepare<[string], { name: string; sql: string }>(
+      `select name, sql from sqlite_master where type = 'trigger' and name glob ?`,
+    )
+    .all(`${triggerPrefix}*`);

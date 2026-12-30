@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import { job, jobStep, setting } from '../../src/server/database/schema';
 import { cancelJob, runJobAgain } from '../../src/server/jobs/changeJobs';
@@ -13,6 +13,7 @@ import type { JobDefinition } from '../../src/worker/jobDefinitions';
 import { runCommand } from '../../src/worker/runCommand';
 import { runJob } from '../../src/worker/runJob';
 import { saveAccess } from '../../src/server/ssh/access';
+import { jobDiskFullProblem } from '../../src/shared';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
 const type = 'set_up_machine';
@@ -40,13 +41,18 @@ function queue(keys: string[]) {
   return id;
 }
 
-function run(steps: Record<string, Step>, options: { stopping?: AbortSignal; end?: JobDefinition['end'] } = {}) {
+function run(
+  steps: Record<string, Step>,
+  options: { stopping?: AbortSignal } & Pick<JobDefinition, 'begin' | 'end'> = {},
+) {
   const claimed = claimJob(database, [type]);
   if (!claimed) throw new Error('There is no job');
   return runJob(claimed, {
     database,
     settings,
-    definitions: { [type]: { steps, ...(options.end && { end: options.end }) } },
+    definitions: {
+      [type]: { steps, ...(options.begin && { begin: options.begin }), ...(options.end && { end: options.end }) },
+    },
     stopping: options.stopping ?? new AbortController().signal,
   });
 }
@@ -176,6 +182,49 @@ describe('runJob', () => {
     database.$client.exec('drop trigger full_disk');
     await running;
     expect(read(id).state).toBe('succeeded');
+  });
+
+  it('fails in plain words when a step finds the disk full, and saves all of it once there is space', async () => {
+    const log = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    onTestFinished(() => log.mockRestore());
+    const id = queue(['first', 'second']);
+    const connection = database.$client;
+    const second = vi.fn(() => Promise.resolve(succeeded));
+    const fillDisk: Step = (context) => {
+      context.log('x'.repeat(1500).concat('\n').repeat(100));
+      // SQLite's own limit gives the error of a full disk.
+      connection.pragma(`max_page_count = ${connection.pragma('page_count', { simple: true }) as number}`);
+      for (let count = 0; ; count += 1) {
+        database
+          .insert(setting)
+          .values({ key: `filler-${count}`, value: 'x'.repeat(500) })
+          .run();
+      }
+    };
+    const running = run({ first: fillDisk, second });
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect(read(id)).toMatchObject({ state: 'running', steps: [{ state: 'running' }, { state: 'pending' }] });
+    expect(readJobLog(database, id, null).lines).toEqual([]);
+    const problems = log.mock.calls.filter(([line]) => String(line).includes('could not be saved'));
+    expect(problems).toHaveLength(2);
+
+    connection.pragma('max_page_count = 1000000');
+    await running;
+    expect(read(id)).toMatchObject({ state: 'failed', canRunAgain: true });
+    expect(read(id).steps[0]).toMatchObject({ state: 'failed', note: jobDiskFullProblem });
+    expect(readJobLog(database, id, null).lines.length).toBeGreaterThan(100);
+    expect(second).not.toHaveBeenCalled();
+  });
+
+  it('fails in plain words when the disk is full before the first step', async () => {
+    const id = queue(['first']);
+    const first = vi.fn(() => Promise.resolve(succeeded));
+    const begin = () => {
+      throw Object.assign(new Error('database or disk is full'), { code: 'SQLITE_FULL' });
+    };
+    await run({ first }, { begin });
+    expect(read(id)).toMatchObject({ state: 'failed', steps: [{ state: 'failed', note: jobDiskFullProblem }] });
+    expect(first).not.toHaveBeenCalled();
   });
 });
 

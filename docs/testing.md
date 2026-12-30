@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.26.0 |
+| Version | 0.27.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:20 CST |
+| Last modified | 2026-12-30 03:25 CST |
 
 ## The web app
 
@@ -97,6 +97,8 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/porkbunAccess.test.ts` | Saving, testing and removing the keys, and that they are nowhere else |
 | `tests/unit/machineNames.test.ts` | The names of a machine in DNS: conflicts, changes outside Fleet, answers that were lost |
 | `tests/end-to-end/integrations.spec.ts` | The keys in the first-run setup and in Settings |
+| `tests/unit/pagesFromCopy.test.ts` | On a full disk the pages of jobs, integrations, disks and ways into a machine read the same from the copy |
+| `tests/unit/fullDisk.test.ts` | What the app does with the errors of a full disk: reading from a copy, restoring in place, the worker that waits. The errors are made up, the disk is not full |
 | `bootstrap/roles/fleet_app/tests/test_install_ports.py` | How `install.sh` learns and checks the ports, whether an address is on the tailnet, that its defaults are those of the roles, and the files that `start.sh` writes for `--build` and `--allow-downgrade` |
 | `tests/unit/version.test.ts` | The same version in `package.json` and `bootstrap/VERSION`, with notes |
 
@@ -312,6 +314,23 @@ else is the same code. Never sign a test with cosign's defaults, because that wr
 | `install.sh --build`, twice | Second time `changed=0` |
 | The same with `fleet_build: false` in `/etc/fleet/bootstrap.yml` and a changed commit | The new images run |
 | Delete `/opt/fleet/compose.yaml`, then run | `changed=1`, the file is back, same container start times. Then `changed=0` |
+
+`tests/integration/worker.test.ts` starts the real worker with `tests/fakeFreeSpace.mjs`, which makes up the free space.
+
+**A full disk** needs a real machine too. Use a disposable one: Docker and the system also suffer.
+
+- Fill it with `fallocate`, then with `dd` until not one byte fits. ext4 keeps 5 % for root, so filling it as an ordinary
+  user is another case than filling it as root. Test both.
+- The system frees some space during a restart. To have none when Docker starts, fill the disk in a service with
+  `Before=fleet-reserve.service`.
+
+| Test | Expected |
+|---|---|
+| Full while Fleet runs | Every page loads with the notice. Saving gives the plain message. After space is free, saving works and the containers were not restarted |
+| Restart of the machine with a full disk | The same, from a copy of the database |
+| Update, Go back, `fleet restore`, `fleet backup` on a full disk | Refused, the containers were not restarted |
+| Full while a job runs | The job fails in plain words once there is space, and **Run again** works |
+| Full in the middle of an update, several times and in each phase | Fleet runs, every row is there, and the same update works when there is space |
 
 `scripts/test-bootstrap.sh debian:13` runs the roles that need no tailnet in a container with systemd. The container is
 privileged, so run it on a disposable machine. GitHub Actions runs it for each supported system. To check the workflows:

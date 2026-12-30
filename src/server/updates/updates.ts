@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   compareVersions,
+  diskFullProblem,
   updateRequestSchema,
   versionSchema,
   type ChangeResult,
@@ -12,6 +13,7 @@ import {
 } from '../../shared';
 import type { Database } from '../database/connection';
 import { setting } from '../database/schema';
+import { isDiskFull } from '../disk';
 import { recordEvent } from '../events/events';
 import { formatMoment } from '../formatMoment';
 import { isJobRunning } from '../jobs/runningJobs';
@@ -119,7 +121,7 @@ export function startUpdate(
     writeUpdateRequest(hostDirectory, version);
   } catch (error) {
     writeLog('error', 'Could not ask the updater', { error: describeError(error) });
-    const problem = 'Fleet could not write the request for the updater.';
+    const problem = isDiskFull(error) ? diskFullProblem : 'Fleet could not write the request for the updater.';
     writeSavedSetting(database, requestKey, { ...request, isRunning: false, problem });
     return { ok: false, problem };
   }

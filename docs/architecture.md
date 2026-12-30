@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.17.0 |
+| Version | 0.18.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:14 CST |
+| Last modified | 2026-12-30 03:25 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -116,6 +116,27 @@ Each side must therefore keep working with the other:
 | Health and logs | `/healthz` on `127.0.0.1:8700` answers 200. Each line of the log is JSON with `level`, `message` and `error` |
 
 No test runs two versions together. Check a change to one of these by hand in both directions.
+
+### A full disk in the app
+
+`src/server/disk.ts` decides what a full disk is: `isDiskFull` for an error, `readDiskState` for the notice in
+`src/components/disk/DiskNotice.tsx`.
+
+- **SQLite cannot open the database without free space,** not even to read, because it needs a `-shm` file beside it. So
+  `openDatabaseOrCopy` in `connection.ts` copies the database to `/tmp`, which is memory, and opens that one for reading.
+  `getDatabase` tries the real one again at each call. A connection that is already open keeps reading.
+- **The start of `web` writes nothing when nothing changed.** Keep it so: `installTriggers` compares before it writes.
+  When a migration is needed on a full disk, `web` does not start and says why.
+- **A write that fails** throws `diskFullProblem` from `errorMiddleware`, and `useChange` shows it. Each change is one
+  transaction, so nothing is half saved. A locked file that belongs to it is replaced or removed after the database has
+  saved its part: see `saveRest` of `writeSealedFile`.
+- **The worker** starts no job and no task while a backup of the database would not fit, and does not download the location
+  database below 3 GB. The end of a task goes through `saveWhenPossible`, which tries again every 10 seconds. Fleet's SSH
+  keys are made the same way when they are missing.
+- **A job that runs** goes on, because its files are in `/tmp`. A step that must save something fails with
+  `jobDiskFullProblem`. Its output waits in memory and is saved together with its end: see "Jobs".
+- **A restore without room for a second file** writes over the database in place, after the backup was checked. The space
+  of the database is the only space that Fleet's user is sure to have.
 
 ## Where things live
 
@@ -273,8 +294,9 @@ Server functions for the pages, in `src/functions/jobs.ts`:
 - **A worker that stops** marks its jobs as interrupted, or its next start does. The owner runs them again by hand.
 - **Output** passes `hideSecrets` line by line before it is saved: values that the step gave to `protectSecret`, and
   anything that looks like a secret. The page asks for new output with a cursor.
-- **With a full disk** the end of a job is saved again and again until it works, because a job that stays `running` would
-  block its machine and every update.
+- **With a full disk** the end of a job is saved again and again until it works (`saveUntilItWorks`), because a job that
+  stays `running` would block its machine and every update. The log says so once. When the worker stops before that, its
+  next start marks the job as interrupted, and the output that waited is lost.
 
 ### Setting up a machine
 
