@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.23.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:52 CST |
+| Last modified | 2026-12-30 06:07 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -333,6 +333,20 @@ copy in `/app/bootstrap`.
 | `lockdown` | Closes public SSH and restarts once. See "Closing public SSH". Skipped at home and without the tailnet |
 | `pulse`, `logs`, `dokploy` | Always skipped with a note. Not built yet |
 
+**A Proxmox node has its own job,** `set_up_proxmox_node`, with the playbook `proxmox.yml`. `setupJobTypeOf` chooses it by the main role of the
+machine, and the pages start and show both in the same way. `defineSetup` in `setUpMachine/index.ts` has what they share.
+
+| Step | Does |
+|---|---|
+| `preflight` | As above, but `checkNode` asks for Proxmox VE 9 with readable settings. Guests are no reason to stop |
+| `proxmox_repositories`, `proxmox_clock`, `proxmox_users` | The roles with these names |
+| `tailscale`, `verify_tailnet`, `dns`, `finalize` | As above |
+| `proxmox_ssh`, `proxmox_firewall` | A new login over the tailnet, then the role over it. After the firewall the worker checks that 22, 5822 and 8006 of the node's public IPv4 addresses do not answer it. The firewall step also runs the SSH role again, because the owner may have used the console after a failure and a job does not repeat a step that succeeded |
+| `proxmox_api` | Makes the account that can only look, see "Proxmox" in `docs/integrations.md` |
+| `facts` | The role `audit`, then the hardware, storage and guests |
+
+- **A role can skip itself.** A task that prints `Skipped: <reason>` makes the step `skipped` with that reason (`ansible.ts`).
+- **`SetupPlan.warning`** is the sentence for the top of a review: what this setup changes, and for a node also what it does not.
 - **The way in gets better during the setup:** first login, then the admin user on 5822, then the same over the tailnet.
   `findWayIn` picks the best one that worked, and then one that did not
   answer the last time. A login that the owner sends with **Run again** repeats the first step too, because only that one
@@ -366,7 +380,7 @@ The step `lockdown` of a setup and the job `lock_down_machine` run the same func
   job of its own it happens only if the owner has ticked it. Without it, nothing shows that Tailscale starts at boot.
 - **Only a confirmation that Fleet sent makes the job succeed.** When someone else confirms on the machine and the proof of
   Fleet fails, the job fails and says that SSH is closed.
-- **Who may be closed:** `findLockdownProblem` in `src/server/ssh/publicSsh.ts`. Not the central machine, not a Proxmox node or
+- **Who may be closed:** `findLockdownProblem` in `src/server/ssh/publicSsh.ts`. Not the central machine, not a Proxmox node (its setup closes SSH, and its page has no part about it) or
   a TrueNAS system (by the main role), not another kind that Fleet does not set up, and not a machine that Fleet never reached over the tailnet.
 - **Whether a machine is closed** comes from the machine, never from the result of a job: the mark that the undo tool
   writes, also as `recovery.lockdown` in `fleet-audit`. It is kept in `snapshot`, and removed while a change runs, so the
@@ -460,7 +474,7 @@ follow within seconds, from the loop of the worker. After the setup nothing read
 
 | Tab | Component | Parts |
 |---|---|---|
-| Overview | `MachineOverview` in `MachineOverview.tsx` | Inventory, login command, Hardware, Notes, Machines inside |
+| Overview | `MachineOverview` in `MachineOverview.tsx` | Inventory, login command, Hardware, Notes, Machines inside. A Proxmox node also has the address of its panel on the tailnet and its storage (`ProxmoxNode.tsx`) |
 | Costs and traffic | `MachineCosts` in the same file | Costs, Network |
 | Addresses | `AddressList.tsx` | One group for each scope. In it IPv4 first, then the primary one. The order comes from `readMachine` |
 | Jobs | `jobs/JobList.tsx` | All jobs of the machine, newest first |
@@ -501,7 +515,7 @@ The table and the cards for phones show the same rows of `listMachines`, and bot
 of them (`MachineTable.tsx`, from Tailwind's `md` up). A card has the name, identifier, status with its reasons,
 purpose, roles, provider, location, RAM and disk, in that order (`MachineCards.tsx`). It cuts no text, so a long one
 makes the card tall. Columns in `hiddenAtFirst` are off until the owner turns them on. The search looks at name,
-identifier, purpose and `alsoSearched` (`machineFilters.ts`).
+identifier, purpose and `alsoSearched` (`machineFilters.ts`). Guests that Fleet only found on a node are not on it, but on the page of the node.
 
 ### The first picture is the last one
 

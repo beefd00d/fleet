@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.16.0 |
+| Version | 0.17.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:52 CST |
+| Last modified | 2026-12-30 06:07 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -187,6 +187,7 @@ write new settings.
   installed again gets that button when its last setup has failed because a login did not answer or the fingerprint changed: use
   **Run again** first, and wait until it gives up, which takes up to 10 minutes. In the first screen, choose the address from the
   provider, not the old one of Tailscale. After a setup that got past "Create your user", log in as your admin user on port 5822 with Fleet's key.
+- **A Proxmox node** has its own steps, and the guide `guides/adding-a-proxmox-node.md`. From then on its panel answers only on the tailnet.
 - **Names in DNS** need the keys of Porkbun in **Settings > Integrations**. Without them that step is skipped, and **Run again**
   creates the names later.
 - **After a failure** use **Run again** on the page of the job. It goes on where it stopped.
@@ -368,6 +369,19 @@ It needs no network. SSH answers on the public address again, on 22 and 5822, wi
 before the first lockdown, so UFW rules added since then are gone. Repair Tailscale, run `install.sh` again for that machine, because newer rules of Fleet
 are gone too, and then run `--lockdown` again.
 Fleet does not notice this by itself: the page says "closed" until you press **Check it now**, which also closes it again.
+
+**A Proxmox node** has no `fleet-restore-ssh`. In the provider's console, log in as root with its password and run this. It opens the panel and SSH
+to the internet again, and passwords over SSH:
+
+```
+pvesh set /cluster/firewall/options --enable 0
+rm /etc/ssh/sshd_config.d/00-fleet.conf && systemctl reload ssh
+```
+
+Repair Tailscale, then press **Run again** on the job.
+
+When the node has left your tailnet, such as after its key expired, **Run again** fails after 10 minutes, because Fleet still looks for it there. Then
+press **Set up** on the page of the machine and log in on the public address. Fleet joins it again and closes everything again.
 
 Without a console password, start the machine in the provider's rescue system and set one for your user. **Set it
 before you need it:** `sudo passwd <user>`. The installer shows one only once.

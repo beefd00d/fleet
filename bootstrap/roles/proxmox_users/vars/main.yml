@@ -1,0 +1,5 @@
+---
+proxmox_users_port_file: /etc/ssh/sshd_config.d/00-fleet-port.conf
+proxmox_users_ports: >-
+  {{ (proxmox_users_sshd.stdout_lines | select('match', '^port ') | map('regex_replace', '^port ', '') | map('int') | list
+      + [fleet_ssh_port | int]) | unique | sort }}

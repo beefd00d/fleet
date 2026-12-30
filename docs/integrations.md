@@ -195,6 +195,24 @@ from the documentation, not proven.
   nameserver,** except on clouds that Tailscale recognizes (`cloudHostFallback` in its source, 1.106.6). Seen on a virtual
   machine on Proxmox on 2026-12-30.
 
+## Proxmox
+
+Tested: Proxmox VE 9.3.1. No client in the app yet. The setup of a node makes an account for reading, over SSH with `pveum`
+(`src/worker/setUpProxmoxNode/apiToken.ts`), for Pulse and for later.
+
+| | |
+|---|---|
+| Account | `fleet@pve`, without a password, with the comment "Read-only account of Fleet". The step stops when the account exists with another comment |
+| Token | `fleet@pve!fleet-<node>`, with privilege separation. Nodes of a cluster share the account, and each has its own secret in Fleet |
+| Permissions on `/`, for both | The role `PVEAuditor`, and `FleetMonitor` with `Sys.Audit`, `VM.GuestAgent.Audit` and `Datastore.Audit` |
+
+The permissions are those of Pulse's own setup script, version 6.11.1 of `rcourtman/Pulse`, looked up on 2026-12-30, without what only backups need.
+
+- **The secret is shown once, by Proxmox.** It is locked into `proxmox-<id of the machine>`, beside the other keys of outside services. When it is lost or refused, the next run
+  makes a new token.
+- **The step reads its own permissions back** and fails when one does not end in `.Audit`.
+- With privilege separation a token has only what both it and its account have, so both get the roles.
+
 ## Dokploy
 
 Tested: v0.32.1 on Docker 29.10.2 that was already there, installed by `https://dokploy.com/install.sh` and by the

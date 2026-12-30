@@ -1,0 +1,103 @@
+---
+- name: Check that the firewall service runs and starts at boot # noqa: command-instead-of-module
+  ansible.builtin.command: systemctl {{ item }} pve-firewall.service
+  loop: [is-active, is-enabled]
+  changed_when: false
+  check_mode: false
+
+- name: Arm the automatic undo
+  ansible.builtin.command: fleet-rollback arm {{ fleet_rollback_minutes }}
+  changed_when: true
+
+- name: Change the firewall, and keep it only when the node can still be reached
+  when: not ansible_check_mode
+  block:
+    - name: Create the folder for additions to the firewall service
+      ansible.builtin.file:
+        path: /etc/systemd/system/pve-firewall.service.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Keep guests behind address translation online
+      ansible.builtin.copy:
+        src: pve-firewall-fleet.conf
+        dest: /etc/systemd/system/pve-firewall.service.d/fleet.conf
+        owner: root
+        group: root
+        mode: "0644"
+      register: proxmox_firewall_addition
+
+    - name: Load the addition # noqa: no-handler
+      ansible.builtin.systemd_service:
+        name: pve-firewall.service
+        daemon_reload: true
+        state: restarted
+      when: proxmox_firewall_addition is changed
+
+    - name: Remove rules Fleet added and no longer needs
+      ansible.builtin.command: pvesh delete /nodes/{{ proxmox_node_name }}/firewall/rules/{{ item }}
+      loop: "{{ proxmox_firewall_stale | sort(reverse=true) }}" # Each removal moves the later ones up.
+      changed_when: true
+
+    - name: Add the missing rules
+      ansible.builtin.command: >-
+        pvesh create /nodes/{{ proxmox_node_name }}/firewall/rules --type in --action {{ item.action }} --iface {{ item.iface }}
+        {{ '--proto ' ~ item.proto ~ ' --dport ' ~ item.dport if item.proto else '' }}
+        --enable 1 --comment {{ proxmox_firewall_mark }}
+      loop: "{{ proxmox_firewall_missing | reverse }}" # Proxmox puts each new one on top.
+      loop_control:
+        label: "{{ item.action }} {{ item.iface }} {{ item.proto }} {{ item.dport }}"
+      changed_when: true
+
+    # The first setting is about forwarded traffic only. Without it Proxmox drops packets of guests that take another way
+    # back than they came, which worked before.
+    - name: Turn the firewall on for this node
+      ansible.builtin.command: pvesh set /nodes/{{ proxmox_node_name }}/firewall/options --nf_conntrack_allow_invalid 1 --enable 1
+      changed_when: true
+      when: not proxmox_firewall_is_on
+
+    # Everything that no rule names stays as it was. Proxmox's own default would close every other port too, and so cut
+    # off guests from what the node does for them, such as DHCP and DNS.
+    - name: Turn the firewall on
+      ansible.builtin.command: >-
+        pvesh set /cluster/firewall/options --enable 1
+        {{ '' if 'policy_in' in proxmox_firewall_cluster_options else '--policy_in ACCEPT' }}
+      changed_when: true
+      when: not proxmox_firewall_is_on
+
+    # The service looks at its files every 10 seconds. Until then a login would prove nothing.
+    - name: Wait until the rules are loaded
+      ansible.builtin.command: "{{ item }} -S PVEFW-HOST-IN"
+      loop: [iptables, ip6tables]
+      register: proxmox_firewall_loaded
+      changed_when: false
+      until: >-
+        proxmox_firewall_loaded.rc == 0
+        and proxmox_firewall_public | reject('in', proxmox_firewall_loaded.stdout | regex_findall('-i (\S+) -p tcp .*-j DROP'))
+            | list | length == 0
+      retries: 30
+      delay: 2
+
+    - name: Log in with a new connection over the tailnet
+      ansible.builtin.wait_for_connection:
+        connect_timeout: 10
+        timeout: 60
+      vars:
+        ansible_ssh_args: "{{ proxmox_way_in_new_connection }}"
+
+    - name: Keep the changes
+      ansible.builtin.command: fleet-rollback confirm
+      changed_when: true
+  rescue:
+    # When the node cannot be reached any more, its timer does this.
+    - name: Undo the changes now
+      ansible.builtin.command: fleet-rollback run
+      changed_when: true
+
+    - name: Stop
+      ansible.builtin.fail:
+        msg: >-
+          The firewall is as it was, because this failed and was undone:
+          {{ ansible_failed_result.msg | default('a login through the new firewall') }}

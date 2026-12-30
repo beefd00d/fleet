@@ -1,9 +1,9 @@
-import { and, desc, eq, gt, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, ne, sql } from 'drizzle-orm';
 import {
   fleetSshPort,
-  isProxmoxNode,
   isTrueNas,
   refusedLoginMinutes,
+  setupJobTypes,
   type AddressFamily,
   type MachineAccess,
   type SshAccessStatus,
@@ -35,7 +35,7 @@ const findLastSetup = (database: Reader, machineId: string) =>
   database
     .select({ status: job.status })
     .from(job)
-    .where(and(eq(job.machineId, machineId), eq(job.type, 'set_up_machine')))
+    .where(and(eq(job.machineId, machineId), inArray(job.type, setupJobTypes)))
     .orderBy(desc(job.createdAt))
     .get();
 
@@ -51,11 +51,10 @@ function isLostToFleet(database: Reader, machineId: string, ways: Access[]) {
   return hasLostLogin && findLastSetup(database, machineId)?.status === 'failed';
 }
 
-/** Why the normal setup must not touch what this machine is, or null. */
+/** Why Fleet never sets up what this machine is, or null. */
 function findSystemProblem(kind: string, mainRoleCode: string | null): string | null {
   if (!kindsToSetUp.includes(kind)) return 'Fleet cannot set up this kind of machine';
   if (isTrueNas(mainRoleCode)) return 'Fleet only watches a TrueNAS system, and never sets it up';
-  if (isProxmoxNode(mainRoleCode)) return 'Fleet cannot set up a Proxmox node yet';
   return null;
 }
 

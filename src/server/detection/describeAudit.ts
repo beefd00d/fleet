@@ -21,6 +21,7 @@ const longestText = 200;
 // What fleet-audit says about something that the machine does not have, which is nothing to report.
 const absentReason = 'not installed';
 const kilobytesPerMegabyte = 1024;
+const megabytesPerGigabyte = 1024;
 const bytesPerGigabyte = 1024 ** 3;
 const megahertzPerGigahertz = 1000;
 // A provider hands its settings to a virtual machine on a tiny disk, which stores nothing for the owner.
@@ -147,6 +148,45 @@ const checks = {
   }),
   // Becomes part of a command that the owner copies, so it must be nothing but a hostname.
   'tailscale.name': z.object({ full_name: z.hostname() }),
+  'proxmox.node': z.object({ name: text, version: text, in_cluster: z.boolean() }),
+  'proxmox.storage': z.array(
+    z.object({
+      name: text,
+      type: text,
+      enabled: z.boolean(),
+      active: z.boolean(),
+      size_bytes: count.nullable(),
+      used_bytes: count.nullable(),
+    }),
+  ),
+  'proxmox.guests': z.array(
+    z.object({
+      id: count.positive(),
+      kind: z.enum(['vm', 'lxc']),
+      name: text.nullable(),
+      state: text,
+      is_template: z.boolean(),
+      cores: count.nullable(),
+      memory_bytes: count.nullable(),
+      disks: z.array(z.object({ name: text, size_bytes: count.nullable() })),
+      networks: z.array(
+        z.object({
+          name: text,
+          bridge: text.nullable(),
+          // Of the others, neither the settings nor the running container say all addresses.
+          complete_families: z.array(addressFamilySchema),
+          addresses: z.array(
+            z.object({
+              address: z.union([z.ipv4(), z.ipv6()]),
+              family: addressFamilySchema,
+              prefix_length: count,
+              scope: z.string(),
+            }),
+          ),
+        }),
+      ),
+    }),
+  ),
   'recovery.lockdown': z.object({ locked_down: z.boolean(), confirmed_at: z.iso.datetime().nullable() }),
 } as const;
 type CheckName = keyof typeof checks;
@@ -187,6 +227,27 @@ export interface HardwareFacts {
   swapMb: number;
 }
 
+/** A virtual machine or container, as its node describes it. Nothing inside it was asked. */
+export interface DetectedGuest {
+  /** The number that Proxmox gave it. */
+  id: number;
+  kind: 'vm' | 'lxc';
+  name: string | null;
+  state: string;
+  isTemplate: boolean;
+  bridges: string[];
+  specs: DetectedSpecs;
+  addresses: { found: DetectedAddress[]; completeFamilies: AddressFamily[] };
+}
+
+export interface DetectedProxmox {
+  node: { name: string; version: string; inCluster: boolean };
+  /** Null when they could not be read. */
+  storage: { name: string; type: string; isActive: boolean; sizeGb: number | null; usedGb: number | null }[] | null;
+  /** With `isComplete` false, a guest that is not here may still exist. */
+  guests: { found: DetectedGuest[]; isComplete: boolean } | null;
+}
+
 export interface Detection {
   specs: DetectedSpecs;
   /** Null when a part of it could not be read, because that would look like a change. */
@@ -195,10 +256,12 @@ export interface Detection {
   /** Everything about the disks. `specs.disks` is the short form, and all that an older fleet-audit gives. */
   disks: DiskSection | null;
   filesystems: FilesystemSection | null;
-  /** Null when they could not be read. With `isComplete` false, an address that is not here may still exist. */
-  addresses: { found: DetectedAddress[]; isComplete: boolean; isProviderDataUnread: boolean } | null;
+  /** Null when they could not be read. Of a family that is not complete, an address that is not here may still exist. */
+  addresses: { found: DetectedAddress[]; completeFamilies: AddressFamily[]; isProviderDataUnread: boolean } | null;
   /** The full name on the tailnet. Null when it is not known. */
   tailnetName: string | null;
+  /** Null when the machine is not a Proxmox node. */
+  proxmox: DetectedProxmox | null;
   /** Whether public SSH was closed, and when. Null when it is not known. */
   lockdown: { isLockedDown: boolean; since: string | null } | null;
   /** The checks that gave no usable answer, for the log. */
@@ -245,6 +308,20 @@ export function describeAudit(audit: unknown): Detection | null {
   const addresses = read('network.addresses');
   const providerData = read('network.cloud_init')?.value;
   const lockdown = read('recovery.lockdown')?.value;
+
+  const node = read('proxmox.node')?.value;
+  const storage =
+    read('proxmox.storage')?.value.map(({ name, type, active, size_bytes: size, used_bytes: used }) => ({
+      name,
+      type,
+      isActive: active,
+      sizeGb: size === null ? null : toGigabytes(size),
+      usedGb: used === null ? null : toGigabytes(used),
+    })) ?? null;
+  const reportedGuests = read('proxmox.guests');
+  const guests = reportedGuests
+    ? { found: reportedGuests.value.map(describeGuest), isComplete: reportedGuests.isComplete }
+    : null;
 
   const virtualizationKind = virtualization && (virtualizationKindOf[virtualization.type] ?? 'other');
   const specs: DetectedSpecs = {
@@ -347,16 +424,20 @@ export function describeAudit(audit: unknown): Detection | null {
             providerNames: providerData?.addresses ?? [],
             isVirtual: virtualizationKind !== undefined && virtualizationKind !== 'bare_metal',
           }),
-          isComplete: addresses.isComplete,
+          completeFamilies: addresses.isComplete ? [...addressFamilies] : [],
           isProviderDataUnread: unread.some((line) => line.startsWith('network.cloud_init:')),
         }
       : null,
     tailnetName: read('tailscale.name')?.value.full_name ?? null,
+    proxmox: node
+      ? { node: { name: node.name, version: node.version, inCluster: node.in_cluster }, storage, guests }
+      : null,
     lockdown: lockdown ? { isLockedDown: lockdown.locked_down, since: lockdown.confirmed_at } : null,
     unread,
   };
 }
 
+const toGigabytes = (bytes: number) => Math.round(bytes / bytesPerGigabyte);
 const toMegabytes = (kilobytes: number) => Math.round(kilobytes / kilobytesPerMegabyte);
 const isRealDisk = ({ size_bytes: size }: { size_bytes: number }) => size >= smallestDiskBytes;
 
@@ -387,6 +468,66 @@ function findDiskType(
   if (virtualization !== 'bare_metal') return 'virtual';
   if (name.startsWith('nvme')) return 'nvme';
   return rotational ? 'hdd' : 'ssd';
+}
+
+function describeGuest({
+  id,
+  kind,
+  name,
+  state,
+  is_template: isTemplate,
+  cores,
+  memory_bytes: memory,
+  disks,
+  networks,
+}: z.infer<(typeof checks)['proxmox.guests']>[number]): DetectedGuest {
+  const sizes = disks.map(({ size_bytes: size }) => size);
+  return {
+    id,
+    kind,
+    name,
+    state,
+    isTemplate,
+    bridges: [...new Set(networks.flatMap(({ bridge }) => bridge ?? []))],
+    specs: {
+      virtualization: kind === 'vm' ? 'kvm' : 'lxc',
+      threads: cores,
+      ramMb: memory === null ? null : Math.round((memory / bytesPerGigabyte) * megabytesPerGigabyte),
+      disks: disks.map(({ name: device, size_bytes: size }) => ({
+        device,
+        sizeGb: size === null ? null : toGigabytes(size),
+        type: 'virtual',
+        mounts: [],
+        raidMembership: null,
+      })),
+      // A sum without one of them would be wrong.
+      diskTotalGb: sizes.includes(null)
+        ? null
+        : toGigabytes(sizes.reduce<number>((total, size) => total + (size ?? 0), 0)),
+    },
+    addresses: {
+      found: networks.flatMap(({ name: networkInterface, addresses }) =>
+        addresses.flatMap(({ address, family, prefix_length: prefix, scope }) =>
+          isReadScope(scope)
+            ? [
+                {
+                  address: normalizeAddress(address),
+                  family,
+                  scope,
+                  interface: networkInterface,
+                  prefix,
+                  isOutgoing: false,
+                  evidence: null,
+                },
+              ]
+            : [],
+        ),
+      ),
+      completeFamilies: addressFamilies.filter((family) =>
+        networks.every(({ complete_families: complete }) => complete.includes(family)),
+      ),
+    },
+  };
 }
 
 interface NetworkEvidence {

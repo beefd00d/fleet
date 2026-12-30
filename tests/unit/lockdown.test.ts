@@ -425,8 +425,13 @@ describe('closing public SSH', () => {
     expect(database.select().from(job).all()).toEqual([]);
   });
 
+  it('shows nothing about it for a Proxmox node, whose setup closes SSH in its own way', () => {
+    changeMachine({ primaryRoleId: database.select().from(role).where(eq(role.code, 'pve')).get()?.id });
+    expect(publicSsh()).toBeNull();
+  });
+
   it.each([
-    ['pve', 'Proxmox cluster need SSH'],
+    ['pve', 'closes SSH to the internet itself'],
     ['nas', 'only watches a TrueNAS system'],
   ])('refuses a machine with the main role %s', (code, problem) => {
     changeMachine({ primaryRoleId: database.select().from(role).where(eq(role.code, code)).get()?.id });

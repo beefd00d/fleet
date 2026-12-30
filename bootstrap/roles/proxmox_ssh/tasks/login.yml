@@ -1,0 +1,17 @@
+---
+# A shared connection would still work when a new login does not, so none is used here.
+- name: Check a login with a key
+  vars:
+    ansible_user: "{{ proxmox_ssh_user }}"
+    ansible_ssh_args: "{{ proxmox_way_in_new_connection }}"
+  block:
+    - name: Log in with a new connection as {{ proxmox_ssh_user }}
+      ansible.builtin.wait_for_connection:
+        connect_timeout: 10
+        timeout: 60
+
+    - name: Become root as {{ proxmox_ssh_user }}
+      ansible.builtin.command: id -u
+      register: proxmox_ssh_identity
+      changed_when: false
+      failed_when: proxmox_ssh_identity.stdout != '0'

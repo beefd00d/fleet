@@ -1,0 +1,25 @@
+---
+- name: Read the state of the undo tool
+  ansible.builtin.command: fleet-rollback status
+  register: proxmox_ssh_undo
+  changed_when: false
+  check_mode: false
+  failed_when: false # In a preview of a new node it is not installed yet.
+
+- name: Compare the settings
+  ansible.builtin.template:
+    src: 00-fleet.conf.j2
+    dest: /etc/ssh/sshd_config.d/00-fleet.conf
+    owner: root
+    group: root
+    mode: "0600"
+  check_mode: true
+  diff: false
+  register: proxmox_ssh_file
+
+- name: Read the settings in use
+  ansible.builtin.include_tasks: read.yml
+
+- name: Turn off password logins
+  ansible.builtin.include_tasks: change.yml
+  when: proxmox_ssh_file is changed or not proxmox_ssh_is_right or proxmox_ssh_is_armed

@@ -1,0 +1,21 @@
+---
+# Sets up a Proxmox node. Never use machine.yml for one: it would upgrade and restart the node, and install UFW and Docker.
+# The order matters: nothing closes a way in before this run comes over the tailnet. So the first run, over the public
+# address, ends after Tailscale, and the rest needs the tailnet address. See "Proxmox nodes" in docs/bootstrap.md.
+- name: Set up a Proxmox node
+  hosts: all
+  become: true
+  vars:
+    # Tailscale's own SSH server would take port 22 of the tailnet address away from the one that Proxmox uses.
+    fleet_tailscale_ssh: false
+    fleet_tailscale_accept_dns: false
+  roles:
+    - { role: proxmox_node, tags: [always] }
+    - { role: proxmox_repositories, tags: [proxmox_repositories] }
+    - { role: proxmox_clock, tags: [proxmox_clock] }
+    - { role: proxmox_users, tags: [proxmox_users] }
+    - { role: tailscale, tags: [tailscale] }
+    - { role: proxmox_dns, tags: [tailscale, proxmox_dns] }
+    - { role: audit, tags: [audit] }
+    - { role: proxmox_ssh, tags: [proxmox_ssh, never] }
+    - { role: proxmox_firewall, tags: [proxmox_firewall, never] }
