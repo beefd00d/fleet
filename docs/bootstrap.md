@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.12.0 |
+| Version | 0.12.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:56 CST |
+| Last modified | 2026-12-29 19:59 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -28,7 +28,7 @@ The role sections below are in the order in which the roles run.
 |---|---|---|---|---|
 | 1 | `base` | Yes | Yes | It upgrades the system and may end the play for a restart, so nothing else has begun by then |
 | 2 | `user` | Yes | Yes | The admin user must exist before `sshd` turns root off |
-| 3 | `sshd` | Yes | Yes | |
+| 3 | `sshd` | Yes | Yes | Before `firewall`, which allows only 22 and `fleet_ssh_port`. A machine that starts with SSH on another port must listen on those first |
 | 4 | `tailscale` | Yes | Yes | Before `firewall`, whose check on a locked machine needs a connected Tailscale |
 | 5 | `firewall` | Yes | Yes | Before anything that starts Docker, so that no container port is public even for a moment |
 | 6 | `docker` | Yes | Yes | |
@@ -39,9 +39,10 @@ The role sections below are in the order in which the roles run.
 | 11 | `audit` | Yes | Yes | |
 | 12 | `lockdown` | Only by name | Only by name | See "Lockdown is never part of a normal run" |
 
-**On the first run, every port that `sshd` opens is public until `firewall` has run.** UFW is not on yet, and `tailscale` in
-between can wait 15 minutes for the owner to open the sign-in link. For 22 and `fleet_ssh_port` that is intended. A port
-that must never be public cannot simply be added to the `sshd` role. On later runs UFW is already on.
+**On the first run, every port that `sshd` opens is public until `firewall` has run.** UFW is not on yet, and
+`tailscale` in between can wait 15 minutes for the owner to open the sign-in link. For 22 and `fleet_ssh_port` that is
+intended. A port that must never be public may be opened only after `firewall` has run. Nothing in the roles does that
+yet: it needs a step of its own after `firewall`. On later runs UFW is already on.
 
 ## Variables
 
@@ -55,14 +56,15 @@ Settings that the installer, Fleet or more than one role use start with `fleet_`
   win over `group_vars/all.yml` and over a role's `defaults/`, but not over a role's `vars/`.
 - **In an inventory, set them on the host,** as `hosts.example.yml` does. In a group they lose to `group_vars/all.yml`
   without a word.
-- **Nothing checks the settings as a whole.** A misspelled name is ignored. Each role checks what it needs with
-  `ansible.builtin.assert` before it changes anything, as the first task of `base` and `user` does. `fleet_ssh_port` is
-  checked nowhere.
+- **Nothing checks the settings as a whole.** A misspelled name is ignored. Several roles check what they need with
+  `ansible.builtin.assert` before they change anything, as the first task of `base` and `user` does. Others do not:
+  `fleet_ssh_port` is checked nowhere.
 - **`fleet_is_locked_down` is what roles read,** never `fleet_locked_down`. See "How the machine remembers it".
 
 ### Adding a shared setting
 
-1. Add it with its default and a short comment to `group_vars/all.yml`, and with an explanation to `bootstrap.example.yml`.
+1. Add it with its default and a short comment to `group_vars/all.yml` (`""` or `[]` for one that is off by default),
+   and with an explanation to `bootstrap.example.yml`.
 2. Use it in the roles. Put a value that is worked out from it in the role's `vars/main.yml`, as `sshd_ports` is.
 3. Check it with an `assert` in the first role that uses it. Every role can run alone, so a role that would do harm with a
    wrong value needs the check itself.
@@ -84,12 +86,12 @@ sshd listens on every address, IPv4 and IPv6, and **UFW alone decides who reache
 | Check of `sshd -T` and of the listening ports | `configure.yml` and `listening.yml` of the `sshd` role | Exactly `sshd_ports`, nothing more |
 | `fail2ban` | `sshd/templates/fail2ban.local.j2` | 22 and `fleet_ssh_port`, also after lockdown |
 | UFW, from the internet | `firewall_rules_public_ssh` in [`firewall/vars/main.yml`](../bootstrap/roles/firewall/vars/main.yml) | 22 and `fleet_ssh_port`. After lockdown none |
-| UFW, from the home network | `firewall_rules_home_ssh` there, with `fleet_hosting: home` and `fleet_home_network` | 22 and `fleet_ssh_port`, also after lockdown |
+| UFW, from the home network | `firewall_rules_home_ssh` there, with `fleet_hosting: home` and `fleet_home_network` | 22 and `fleet_ssh_port`, also after lockdown. Nothing listens on 22 then |
 | UFW, from the tailnet | `firewall_rules_tailnet` there | Every port. See below |
 | Guard during a reload | `firewall/templates/before.init.j2` | Lets in 22 and `fleet_ssh_port` before lockdown, none after it |
 | Check of the connection of the run | `firewall/tasks/check-connection.yml` | 22 and `fleet_ssh_port`, or any port over the tailnet |
-| Proof on the machine | `probe-ssh-locally`, called by `confirm-local.yml` and by lockdown's `apply.yml` | 22 and `fleet_ssh_port` |
-| Is lockdown done already | `lockdown_is_done` in lockdown's `apply.yml` | `sshd -T` must show `fleet_ssh_port` and no other |
+| Proof on the machine | `firewall/files/probe-ssh-locally <open or closed> <port>...`, called by `confirm-local.yml` and by lockdown's `apply.yml` | 22 and `fleet_ssh_port`. One call has one expectation for all its ports |
+| Is lockdown done already | `lockdown_is_done` in lockdown's `apply.yml` | `sshd -T` must show `fleet_ssh_port` and no other, and the server must start at boot, or with `fleet_sshd_mode: off` neither start nor run |
 | Rules of the owner that stop lockdown | `lockdown_foreign_ssh_rules` in `lockdown/vars/main.yml` | Any that lets the internet reach 22 or `fleet_ssh_port` |
 | Containers to other machines | First rule in `firewall/templates/docker-rules.j2` | Only 22 through `tailscale0` is blocked |
 | **The installer** | `FLEET_SSH_PORT` in `install.sh` | **Always 5822.** It does not read `fleet_ssh_port` |
@@ -98,8 +100,9 @@ sshd listens on every address, IPv4 and IPv6, and **UFW alone decides who reache
 **The tailnet rule** is `ufw allow in on tailscale0 comment 'fleet'`. It names no port, protocol or address, so
 everything that arrives on `tailscale0` is allowed, over IPv4 and IPv6, before and after lockdown. A port that is meant
 only for the tailnet needs no UFW rule. It must stay out of `firewall_rules_public_ssh`, of the guard and of the "open"
-proof in `confirm-local.yml`, and belongs in `sshd_ports`, `fail2ban`, `lockdown_is_done`, `lockdown_foreign_ssh_rules`
-and the "closed" proof.
+proof in `confirm-local.yml`, and belongs in `lockdown_is_done`, `lockdown_foreign_ssh_rules` and the "closed" proof. In
+`sshd_ports` alone it would be public during the first run: see "Order of the roles". `fail2ban` never bans tailnet
+addresses, so it does nothing for such a port.
 
 **`fleet_ssh_port` other than 5822 works in the roles but not with the installer.** Before lockdown it gets in on 22. Its
 `--lockdown` proves the login on 5822, so it refuses and changes nothing. Keep 5822 for machines that `install.sh` sets up.
@@ -122,8 +125,10 @@ look the same from inside.
 
 - The first two use `is_port_open`, try each port for 5 seconds, and look only at the address that was given on the command
   line. So the other IP version is not checked.
-- **A normal run never checks that SSH is closed,** also not on a locked machine, and on a `--machine-only` machine it
-  looks at no port at all. It only logs in.
+- **A normal run never checks from outside that SSH is closed,** also not on a locked machine, and on a `--machine-only`
+  machine it looks at no port at all. It only logs in.
+- `finish` leaves nothing out. **On the central machine, give it the public address:** with the Tailscale one, the ports
+  that are meant to answer there count as open, and the run ends with an error.
 - `confirm_lockdown` leaves its check out when the address given is the Tailscale one or a name, and at home with
   `fleet_home_network` set.
 
@@ -362,7 +367,7 @@ Which ports, and who can reach them: "The SSH ports".
 - `fleet_sshd_mode: off` without quotes is `false` in YAML. The roles and the installer accept both.
 - `AllowStreamLocalForwarding` must stay on, which is sshd's default. Dokploy forwards a socket over SSH to monitor
   remote servers, and that stops working without it. The role does not set it, but fails if another file turns it off.
-- `fail2ban` also ignores the tailnet's IPv6 range.
+- `fail2ban` ignores the tailnet, over IPv4 and IPv6.
 
 ## Role: tailscale
 
@@ -708,7 +713,7 @@ from outside.
 | Check | Role, `check.yml` | Everything below. All problems are shown at once, and nothing is changed |
 | Arm | Role, `arm.yml` | `fleet-rollback arm`, then a copy of the saved state for `fleet-restore-ssh` |
 | Apply | Role, `apply.yml` | Includes `sshd` and `firewall` with `fleet_locked_down: true` |
-| Test | Role, `probe-ssh-locally` | 22 and `fleet_ssh_port` must be silent over IPv4 and IPv6. Otherwise the undo runs at once |
+| Test | Role, `probe-ssh-locally` | Those of 22 and `fleet_ssh_port` that something listens on must be silent over IPv4 and IPv6. Otherwise the undo runs at once |
 | Restart | Role, `run.sh` | With `fleet_lockdown_reboot`. The undo stays armed |
 | Confirm | Workstation | A new login over the tailnet, then `fleet-rollback confirm lockdown` |
 | Look from outside | Workstation | 22 and 5822 must not answer on the public address. When this is left out: "Looking from outside" |

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.8.0 |
+| Version | 0.8.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:56 CST |
+| Last modified | 2026-12-29 19:59 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -88,7 +88,7 @@ gateway. The list above still applies to them.
 |---|---|---|
 | Tailnet (`tailscale0`) | Every port, including container ports. The rule is `ufw allow in on tailscale0` | The Tailscale policy decides who gets this far |
 | Internet, before lockdown | 22 and `fleet_ssh_port` | A mistake during setup must not cut off the first connection |
-| Internet, after lockdown | Nothing for SSH | Two ways in are left, both only on the tailnet: Tailscale SSH on 22, and the normal server on `fleet_ssh_port` |
+| Internet, after lockdown | Nothing for SSH | Two ways in are left, both only on the tailnet, except at home: Tailscale SSH on 22, and the normal server on `fleet_ssh_port`, unless `fleet_sshd_mode` is off |
 | Internet, roles `app` and `prx` | 80/tcp, 443/tcp and 443/udp (HTTP/3) | Only these machines serve public sites |
 | Home network, with `fleet_hosting: home` | 22 and `fleet_ssh_port` | A way back in without the tailnet |
 | Containers | The internet and each other as Docker allows | |
@@ -140,15 +140,15 @@ are in `DOCKER-USER`, which Docker checks first and never empties. They are kept
 - `ufw disable` leaves the IPv4 Docker rules in place until the next restart. Container ports on IPv6 and Swarm's 2377
   are public at once, and after the restart every published port is.
 - **A reload must not open the machine.** `ufw reload` removes every rule and loads them again, and for 0.6 to 1.1
-  seconds every port answered from the internet, container ports too. A connection made then stayed open afterwards.
-  A single probe after the reload does not see this: probe every 25 ms while it runs. The role installs
+  seconds every port answered from the internet, container ports too. A connection made then stayed open afterwards. A
+  single probe after the reload does not see this: probe every 25 ms while it runs. The role installs
   `/etc/ufw/before.init` and `after.init`. The first puts a guard in the `mangle` table before UFW stops, which drops
-  new connections that do not come from the inside interfaces, or to SSH while the machine is not locked down. The
-  second takes it down when the rules are loaded, or at once when the command was `ufw disable` or `ufw reset`. It reads
-  the command from the process that started it, because a reload looks the same as those two from inside the hook.
-  After a reload that was cut off the guard stays: closed, not open. An earlier version waited 10 seconds and then
-  opened the machine if UFW was off, which is also how a reload that was cut off looks.
-  Ports 80 and 443 on an `app` machine do not accept new connections for that second.
+  new connections. It lets through those from the inside interfaces and, until lockdown, those to SSH. The second takes
+  it down when the rules are loaded, or at once when the command was `ufw disable` or `ufw reset`. It reads the command
+  from the process that started it, because a reload looks the same as those two from inside the hook. After a reload
+  that was cut off the guard stays: closed, not open. An earlier version waited 10 seconds and then opened the machine
+  if UFW was off, which is also how a reload that was cut off looks. Ports 80 and 443 on an `app` machine do not accept
+  new connections for that second.
 - **The loaded rules are compared in full and in order** with the template. A rule put in front of Fleet's by hand,
   such as `-I DOCKER-USER 1 -j RETURN`, opened every container port while the role reported no change.
 

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.4.0 |
+| Version | 0.4.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:56 CST |
+| Last modified | 2026-12-29 19:59 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -107,9 +107,11 @@ that are often empty are shown only when they have a value, others as `-` or `Un
 
 ### The dashboard
 
-The table and the cards for phones show the same rows of `listMachines`, and both are always in the page. CSS shows one of
-them (`MachineTable.tsx`, from Tailwind's `md` up). Columns in `hiddenAtFirst` are off until the owner turns them on.
-The search looks at name, identifier, purpose and `alsoSearched` (`machineFilters.ts`).
+The table and the cards for phones show the same rows of `listMachines`, and both are always in the page. CSS shows one
+of them (`MachineTable.tsx`, from Tailwind's `md` up). A card has the name, identifier, status with its reasons,
+purpose, roles, provider, location, RAM and disk, in that order (`MachineCards.tsx`). It cuts no text, so a long one
+makes the card tall. Columns in `hiddenAtFirst` are off until the owner turns them on. The search looks at name,
+identifier, purpose and `alsoSearched` (`machineFilters.ts`).
 
 ## How to add
 
@@ -124,19 +126,21 @@ error goes to the log and the browser gets a general message, so return what the
 
 **A field that the owner edits.** For a text on a machine:
 
-1. Add the column to `machine` in `src/server/database/schema/machines.ts`, without `notNull()`, because null means unknown.
-   The migration is made last: see "A table or column" below.
-2. Add the field with the same name to `machineDetailsSchema`. `optionalText(<limit>)` trims, limits the length and
-   turns empty text into null. Give the limit a name next to `longestLine`. This is the only place that checks it, for
-   the form and the server.
+1. Add the column to `machine` in `src/server/database/schema/machines.ts`, without `notNull()`, because null means
+   unknown. The migration is made when the schema is final, before the database tests, which need it: see "A table or
+   column".
+2. Add the field with the same name to `machineDetailsSchema`. `optionalText(<limit>)` trims, limits the length, turns
+   empty text into null and keeps line breaks. Give the limit a name next to `longestLine`. This is the only place that
+   checks it, for the form and the server.
 3. Add its name and format to `descriptions`. Their order is the order in the question and in the event.
 4. Add it to `readDetails`. `updateMachine`, `saveMachine`, the sign-in and the event need no change.
-5. Add an input to `EditMachine.tsx`, with the name of the field and `detailLabel`. **Nothing fails without it:** the
-   field then just keeps its old value. A value that the form holds in another way is converted in `save` there, as the
-   price is.
-6. Show it in `MachineOverview.tsx`. For the dashboard, add it to the `select` in `listMachines`, then to
-   `MachineCards.tsx` for phones and to `columns` in `MachineTable.tsx` for computers. To search it without showing it,
-   add it to `alsoSearched`.
+5. Add an input to `EditMachine.tsx`, with the name of the field and `detailLabel`: `ProFormText` for one line,
+   `ProFormTextArea` for more, as `placementNotes` has. **Nothing fails without it:** the field then just keeps its old
+   value. A value that the form holds in another way is converted in `save` there, as the price is.
+6. Show it in `MachineOverview.tsx`. One that is often empty goes in like `placementNotes` there. `AddMachine` asks only
+   for what a new machine needs and has a schema of its own. For the dashboard, add it to the `select` in
+   `listMachines`, then to `MachineCards.tsx` for phones and to `columns` in `MachineTable.tsx` for computers. To search
+   it without showing it, add it to `alsoSearched`.
 7. Extend the tests, listed under "Tests of the machine screens" in `docs/testing.md`. `pnpm typecheck` finds steps 3
    and 4 and the sample in `tests/unit/sharedText.test.ts`.
 

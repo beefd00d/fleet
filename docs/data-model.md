@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.3.0 |
+| Version | 0.3.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:56 CST |
+| Last modified | 2026-12-29 19:59 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet.
@@ -23,6 +23,7 @@ here only when the schema does not show something:
 
 - Every table has `id` (UUID), `created_at` and `updated_at`. Drizzle fills them, so plain SQL has to do it itself.
 - A moment is milliseconds since 1970 in UTC. A day without a time is `YYYY-MM-DD`.
+- A column is `camelCase` in the schema and `snake_case` in SQL. Drizzle converts the name.
 - Null means unknown. For yes-or-no values too: `disk_health.smart_ok` null is not a failure.
 - Money is in cents (`machine.price_cents`). The spec calls it `price_amount`.
 - **The length of a text is limited only in the Zod schema** (`src/shared/`), not in the database. Checks in the
@@ -130,7 +131,7 @@ The database does not check these.
 - Do not change the code of a role in use. Identifiers would keep the old one.
 - Store IPv6 addresses in one spelling (RFC 5952), or the same address can be there twice.
 - Do not list the main role in `machine_role`.
-- A machine named by a DNS record cannot be deleted. Change or remove the record first.
+
 - Old rows are not removed yet: `monitor_result` (7 days), `monitor_result_hour` (1 year), `schedule_run` (90 days).
 
 ## Jobs

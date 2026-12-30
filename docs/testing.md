@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.12.0 |
+| Version | 0.12.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:56 CST |
+| Last modified | 2026-12-29 19:59 CST |
 
 ## The web app
 
@@ -63,7 +63,7 @@ and phone, each light and dark. A test takes `{ project }` as its second argumen
 |---|---|
 | `scripts/sampleCatalog.ts` | Roles and places, for everything below |
 | `scripts/sampleData.ts` | Three machines, for `pnpm dev` and for browser tests that open `/` without an address. Added only to a database without machines: delete `.data/` to get a changed sample |
-| `tests/end-to-end/manyMachines.ts` | Fifty machines, for tests with `startOwnFleet({ prepare: addManyMachines })` |
+| `tests/end-to-end/manyMachines.ts` | Fifty machines, for tests with `startOwnFleet({ prepare: addManyMachines })`. `prepare` gets the migrated `Database` with the sample catalog in it, so a test can also insert its own rows |
 
 The four projects share the server with the three machines, so a test that changes something starts its own Fleet.
 
@@ -93,6 +93,7 @@ ansible-lint --offline --profile production central.yml machine.yml
 shellcheck -x -P .. install.sh remote/*.sh roles/firewall/files/* roles/lockdown/files/*
 ```
 
+These, the tests of `fleet-audit` and real servers are all there is: the roles and `install.sh` have no automated tests.
 The two playbooks bring in every role. The scripts of the roles have no file ending, so a search for `*.sh` misses them.
 Not checked: `before.init.j2` and `after.init.j2` of the firewall role, because they are templates.
 
@@ -185,8 +186,8 @@ Trigger the sabotage from a unit started with `systemd-run`, because a login may
 
 ### dokploy_panel, dokploy_remote and fleet_app
 
-Needs a central machine with 4 GB and a second machine with 2 GB, both on the tailnet, with UFW, the `DOCKER-USER`
-rules and Docker in place. IPv6 is polled from the second machine if the workstation has none.
+Needs a central machine with 4 GB and a second machine with 2 GB, both on the tailnet, with UFW, the `DOCKER-USER` rules
+and Docker in place. IPv6 is polled from the second machine if the workstation has none. In `bootstrap/`:
 
 ```
 ansible-playbook -i <inventory> central.yml --tags dokploy_panel,fleet_app
@@ -206,7 +207,6 @@ ansible-playbook -i <inventory> machine.yml --tags dokploy_remote
 | Restart both machines | All of the above still holds |
 | Register the second machine through the API and read `server.validate` | Docker, Swarm, network, Traefik and tools present, with the versions of the role |
 
-
 ### fleet-audit on a VM
 
 The unit tests did not find that UFW was reported as active after `ufw disable`, so repeat these on a real machine:
@@ -220,7 +220,6 @@ The unit tests did not find that UFW was reported as active after `ufw disable`,
   local sockets.
 - On a machine set up with `central.yml`, replace the script with one that prints half a line and fails. After
   `systemctl start fleet-audit`, `latest.json` must be unchanged.
-
 
 ### Tailscale, firewall, Docker and the undo
 
