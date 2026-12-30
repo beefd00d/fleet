@@ -770,6 +770,7 @@ class Firewall(unittest.TestCase):
                 "-A POSTROUTING -s 172.17.0.0/16 ! -o docker0 -j MASQUERADE",
             ],
             "raw": ["-A PREROUTING -d 172.17.0.2/32 ! -i docker0 -j DROP"],
+            "mangle": ["-A FORWARD -j fleet-tailnet", "-A fleet-tailnet -o tailscale0 -m comment --comment fleet -j DROP"],
         }
         foreign = [
             ("filter", "-A INPUT -p tcp -m tcp --dport 9100 -j ACCEPT"),
@@ -777,6 +778,7 @@ class Firewall(unittest.TestCase):
             ("filter", "-A DOCKER-USER -m comment --comment fleet-not -j ACCEPT"),
             ("filter", "-A FORWARD -o docker0 -j ACCEPT"),
             ("nat", "-A PREROUTING -p tcp -m tcp --dport 2222 -j REDIRECT --to-ports 22"),
+            ("mangle", "-A fleet-tailnet -j ACCEPT"),
         ]
         rules = {table: list(entries) for table, entries in known.items()}
         for table, rule in foreign:
