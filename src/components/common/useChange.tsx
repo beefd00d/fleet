@@ -3,8 +3,8 @@ import { App } from 'antd';
 import type { ChangeResult, FieldChange } from '../../shared';
 import { describeFailure } from '../connection/connection';
 
-/** One message for all, so that several quick changes do not pile up. */
-const successKey = 'change-succeeded';
+/** Of the last success. The next one takes its place, so that quick changes do not pile up. */
+let successCount = 0;
 const labelKeys = [['identifier'], ['name']];
 
 /** Runs a change, tells the owner how it ended and loads everything on the page again. Null means that it failed. */
@@ -26,7 +26,10 @@ export function useChange() {
         return null;
       }
       await queryClient.invalidateQueries();
-      message.success({ key: successKey, content: success });
+      // Not the same key again: antd would keep the time of the old message, and the new one could vanish at once.
+      message.destroy(successCount);
+      successCount += 1;
+      message.success({ key: successCount, content: success });
       return result;
     } catch (error) {
       message.error(describeFailure(error));

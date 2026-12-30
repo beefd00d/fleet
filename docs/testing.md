@@ -28,7 +28,7 @@
   what the installer passes on.
 - Pick from a list of Ant Design with `pick`. While a list opens it takes no clicks, and Playwright then scrolls the page to try again. The list
   jumps to the other side of its field, sometimes between the press and the release of the button, and nothing is picked.
-- **A limit in seconds** needs several measurements, of which the fastest counts, as in "stays usable with 50 machines". One
+- **A limit in seconds** needs several measurements, of which the fastest counts, as in "opens quickly with 50 machines". One
   measurement mostly tells how busy the computer is.
 - To see whether a test is stable, repeat it on a busy computer: `stress-ng --cpu 32` beside `pnpm test:e2e --repeat-each=30 --workers=16 -g '<title>'`.
 - Open pages there with `openPage`. It waits for the scripts of the page. A click before that is lost.

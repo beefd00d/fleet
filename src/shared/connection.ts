@@ -1,4 +1,4 @@
-/** Every answer of Fleet names the build that runs, and every page the build that made it. */
+/** Every answer of a page, server function or route names the build that runs, and every page the build that made it. */
 export const buildHeader = 'x-fleet-build';
 export const buildMetaName = 'fleet-build';
 

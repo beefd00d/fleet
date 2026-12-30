@@ -24,16 +24,18 @@ export function isPageHeld(): boolean {
   return holds > 0 || [...typedFields].some(({ value }) => value !== '');
 }
 
+/** Keeps the page until the function that it returns is called. */
+export function holdPage() {
+  holds += 1;
+  return () => {
+    holds -= 1;
+  };
+}
+
 /**
  * Keeps an update of Fleet from loading the page again by itself. Text in a field does that without it, so this is for
  * what no field shows, such as a choice or the earlier steps of a form.
  */
 export function useHeldPage(isHeld = true) {
-  useEffect(() => {
-    if (!isHeld) return undefined;
-    holds += 1;
-    return () => {
-      holds -= 1;
-    };
-  }, [isHeld]);
+  useEffect(() => (isHeld ? holdPage() : undefined), [isHeld]);
 }

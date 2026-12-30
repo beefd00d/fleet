@@ -81,7 +81,7 @@ function Details({ title, items }: { title: string; items: Item[] }) {
         title: label,
         key: label,
         render: () => children,
-        className: isHidden ? 'hidden' : undefined,
+        className: isHidden ? 'empty-rental-detail' : undefined,
       }))}
     />
   );

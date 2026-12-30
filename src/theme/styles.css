@@ -85,8 +85,8 @@
     & :is(tr, td) {
       display: block;
     }
-    /* Kept in the table, so that no other field moves when one is hidden. See `Details`. */
-    & tr:has(> .hidden) {
+    /* Kept in the table, so that no other field moves when one is hidden. See `Details`. One that is edited stays. */
+    & tr:has(> .empty-rental-detail):not(:has(form)) {
       display: none;
     }
   }

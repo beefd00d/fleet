@@ -1,6 +1,6 @@
 import { App, Button } from 'antd';
 import { useEffect } from 'react';
-import { reloadOnce, useConnection, wasReloadedForUpdate, watchMissingFiles } from './connection';
+import { reloadForUpdate, useConnection, wasReloadedForUpdate, watchMissingFiles } from './connection';
 import { isPageHeld, watchTypedFields } from './heldPage';
 
 const awayKey = 'fleet-is-away';
@@ -39,7 +39,7 @@ export function ConnectionNotice() {
     if (otherBuild === null || isAway) return undefined;
     // Not at once, so that the answer which brought the news can still close its form or open another page.
     const timer = setInterval(() => {
-      if (!isPageHeld() && reloadOnce(otherBuild)) {
+      if (!isPageHeld() && reloadForUpdate(otherBuild)) {
         clearInterval(timer);
         return;
       }
@@ -47,7 +47,7 @@ export function ConnectionNotice() {
         key: updatedKey,
         title: 'Fleet was updated',
         description: isPageHeld()
-          ? 'Reload to continue. What you have entered on this page is then gone.'
+          ? 'Reload to continue. What you have entered here and not saved is then gone.'
           : 'Reload to continue.',
         duration: false,
         closable: false,

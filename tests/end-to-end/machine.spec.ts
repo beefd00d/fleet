@@ -337,16 +337,16 @@ test('says only once that several quick changes are saved', async ({ page, start
   await openPage(page, address);
   await openMachine(page, 'machine-01');
   const messages = page.locator('.ant-message').getByText('Saved');
-  let mostMessages = 0;
   for (const label of ['Purpose', "Label in the provider's dashboard", 'Placement notes']) {
     const editor = await edit(page, label);
     await editor.getByRole('textbox', { name: label }).fill('Changed');
     await editor.getByRole('button', { name: 'Save' }).click();
     await expect(editor).toBeHidden();
-    await expect(messages.first()).toBeVisible();
-    mostMessages = Math.max(mostMessages, await messages.count());
+    await expect(messages).toHaveCount(1);
+    // Most of the time that a message is shown, so the last one must have started its time again.
+    await page.waitForTimeout(2000);
+    await expect(messages).toHaveCount(1);
   }
-  expect(mostMessages).toBe(1);
 });
 
 test('notices a change from elsewhere', async ({ page, startOwnFleet }) => {

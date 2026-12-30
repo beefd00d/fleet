@@ -162,7 +162,7 @@ test('keeps what was typed when Fleet was updated, and says what to do', async (
   await fleet.update();
   const count = countLoads(page);
   await page.getByRole('form', { name: 'Edit Notes' }).getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Fleet was updated. Reload this page, then try again.')).toBeVisible();
+  await expect(page.getByText('Fleet was updated. Reload this page, and look whether this was done')).toBeVisible();
   await expect(page.getByText('Reload to continue.')).toBeVisible();
   await page.waitForTimeout(settleMilliseconds);
   expect(count.loads).toBe(0);
@@ -197,6 +197,20 @@ test('waits for Fleet while it restarts, and then goes on', async ({ page, fleet
   await expect(page.getByText('This page is waiting for Fleet')).toBeVisible();
   await fleet.start();
   await expect(page.getByText("Fleet's version")).toBeVisible();
+});
+
+test('does not load the page again before a change has its answer', async ({ page, fleet }) => {
+  await openPage(page, `${fleet.address}/settings/backups`);
+  await page.route('**/_serverFn/**', async (route) => {
+    if (route.request().method() === 'POST') await new Promise((answer) => setTimeout(answer, settleMilliseconds));
+    await route.continue();
+  });
+  await fleet.update();
+  const count = countLoads(page);
+  await page.getByRole('button', { name: 'Back up now' }).click();
+  await expect(page.getByText('The backup is made')).toBeVisible();
+  expect(count.loads).toBe(0);
+  await expect.poll(() => count.loads).toBe(1);
 });
 
 test('makes a change once, after the restart', async ({ page, fleet }) => {

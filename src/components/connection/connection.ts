@@ -1,16 +1,21 @@
 import { useSyncExternalStore } from 'react';
 import { buildHeader, buildMetaName, diskFullProblem, serverProblem } from '../../shared';
+import { holdPage } from './heldPage';
 
 const healthAddress = '/healthz';
 const pollMilliseconds = 1000;
 const answerLimitMilliseconds = 5000;
 const mostAttempts = 3;
-const reloadedForKey = 'fleet-reloaded-for';
+const lastReloadKey = 'fleet-last-reload';
+/** The same file can be missing again at a later restart. */
+const fileReloadPauseMilliseconds = 60_000;
+/** Until the page has done something with the answer to a change. */
+const answerUseMilliseconds = 1000;
 
 /** What Tailscale Serve answers while Fleet is away. */
 const gatewayStatuses: readonly number[] = [502, 503, 504];
 
-const updatedProblem = 'Fleet was updated. Reload this page, then try again.';
+const updatedProblem = 'Fleet was updated. Reload this page, and look whether this was done before you try again.';
 const cutOffProblem = 'Fleet stopped answering. Look whether this was done before you try again.';
 const unreachableProblem = 'Fleet did not answer. Try again.';
 const missingFileText = 'A part of this page could not be loaded: ';
@@ -88,8 +93,17 @@ export const waitForFleet = (): Promise<void> =>
  * while Fleet is away, but never sent twice: when the answer is missing, nobody knows whether it was done.
  */
 export const fetchFromFleet: typeof fetch = async (input, options) => {
-  const canRepeat = (options?.method ?? 'GET') === 'GET';
-  if (!canRepeat) await waitForFleet();
+  if ((options?.method ?? 'GET') === 'GET') return send(input, options, true);
+  const releasePage = holdPage();
+  try {
+    await waitForFleet();
+    return await send(input, options, false);
+  } finally {
+    setTimeout(releasePage, answerUseMilliseconds);
+  }
+};
+
+async function send(...[input, options, canRepeat]: [...Parameters<typeof fetch>, boolean]): Promise<Response> {
   for (let attempt = 1; ; attempt += 1) {
     const response = await fetch(input, options).catch((error: unknown) => {
       if (options?.signal?.aborted) throw error;
@@ -111,13 +125,20 @@ export const fetchFromFleet: typeof fetch = async (input, options) => {
     if (attempt === mostAttempts) throw new ConnectionProblem(unreachableProblem);
     await waitForFleet();
   }
-};
+}
+
+/** The build that loaded the page again, or the file that was missing, and when. */
+function readLastReload(): { reason: string; at: number } | null {
+  const saved = sessionStorage.getItem(lastReloadKey);
+  return saved === null ? null : (JSON.parse(saved) as { reason: string; at: number });
+}
 
 /** Loads the page again, but only once for the same reason, so that it never goes round in circles. */
-export function reloadOnce(reason: string): boolean {
+function reloadOnce(reason: string, forgetAfterMilliseconds = Infinity): boolean {
   try {
-    if (sessionStorage.getItem(reloadedForKey) === reason) return false;
-    sessionStorage.setItem(reloadedForKey, reason);
+    const last = readLastReload();
+    if (last?.reason === reason && Date.now() - last.at < forgetAfterMilliseconds) return false;
+    sessionStorage.setItem(lastReloadKey, JSON.stringify({ reason, at: Date.now() }));
   } catch {
     // Without a memory it could not know that it did this already.
     return false;
@@ -126,11 +147,13 @@ export function reloadOnce(reason: string): boolean {
   return true;
 }
 
+export const reloadForUpdate = (otherBuild: string) => reloadOnce(otherBuild);
+
 /** Says once whether this page was loaded again because Fleet was updated. */
 export function wasReloadedForUpdate(): boolean {
   try {
-    if (sessionStorage.getItem(reloadedForKey) !== findPageBuild()) return false;
-    sessionStorage.removeItem(reloadedForKey);
+    if (readLastReload()?.reason !== findPageBuild()) return false;
+    sessionStorage.removeItem(lastReloadKey);
     return true;
   } catch {
     return false;
@@ -155,10 +178,10 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 
 export const isMissingFile = (error: unknown) => messageOf(error).startsWith(missingFileText);
 
-/** The page asks for the file again only when it is loaded again. After an update `ConnectionNotice` does that. */
-export async function reloadForMissingFile(error: unknown) {
+/** For the error page, which asks for nothing by itself. After an update `ConnectionNotice` loads it again. */
+export async function reloadWhenFleetAnswers(error: unknown) {
   await waitForFleet();
-  if (connection.otherBuild === null) reloadOnce(messageOf(error));
+  if (connection.otherBuild === null) reloadOnce(messageOf(error), fileReloadPauseMilliseconds);
 }
 
 /** Why something did not work, for the owner. The same text on the server and in the browser. */

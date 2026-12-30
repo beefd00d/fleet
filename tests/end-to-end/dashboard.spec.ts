@@ -1,8 +1,14 @@
+import type { Page } from '@playwright/test';
 import { expect, expectNoSidewaysScrolling, openPage, isDark, isPhone, pick, takeScreenshot, test } from './helpers';
 import { addManyMachines, manyMachines } from './manyMachines';
 
 const measuredLoads = 3;
 const usableMilliseconds = 5000;
+
+const machineRows = (page: Page, projectName: string) =>
+  isPhone(projectName)
+    ? page.getByRole('list', { name: 'Machines' }).getByRole('listitem')
+    : page.locator('.ant-table-row');
 
 /** How light a color is, from 0 to 255. */
 const brightness = (color: string) => {
@@ -79,11 +85,9 @@ test('keeps the numbers in line and inside their cards at every width', async ({
   }
 });
 
-test('stays usable with 50 machines', async ({ page, startOwnFleet }, { project }) => {
+test('opens quickly with 50 machines', async ({ page, startOwnFleet }, { project }) => {
   const { address } = await startOwnFleet({ prepare: addManyMachines });
-  const rows = isPhone(project.name)
-    ? page.getByRole('list', { name: 'Machines' }).getByRole('listitem')
-    : page.locator('.ant-table-row');
+  const rows = machineRows(page, project.name);
   // The first answer also waits until a new process has loaded its code, and a busy computer can hold up any single
   // one. A page that is slow because of its machines is slow every time.
   await openPage(page, address);
@@ -95,6 +99,13 @@ test('stays usable with 50 machines', async ({ page, startOwnFleet }, { project 
     milliseconds.push(Date.now() - startedAt);
   }
   expect(Math.min(...milliseconds)).toBeLessThan(usableMilliseconds);
+});
+
+test('stays usable with 50 machines', async ({ page, startOwnFleet }, { project }) => {
+  const { address } = await startOwnFleet({ prepare: addManyMachines });
+  const rows = machineRows(page, project.name);
+  await openPage(page, address);
+  await expect(rows).toHaveCount(manyMachines);
   await expectNoSidewaysScrolling(page);
   await takeScreenshot(page, 'dashboard-50');
   const tooWide = await page.locator('.ant-table-cell .ant-tag').evaluateAll(

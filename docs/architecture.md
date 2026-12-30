@@ -465,12 +465,12 @@ The code for this is in `src/components/connection/`. Three things failed before
 | Load a page or part that it had not used yet, after an update | 404: the names of the files change with their content |
 | Call a server function that was renamed or moved, after an update | 500: its address is made from its file and name |
 
-- **Every build has a random id** (`vite.config.ts`). `server.ts` puts it into the header `x-fleet-build` of each answer, and `renderPage.tsx`
+- **Every build has a random id** (`vite.config.ts`). `server.ts` puts it into the header `x-fleet-build` of each page, server function and route, and `renderPage.tsx`
   into the page. When the two differ, `ConnectionNotice` loads the page again after a second. It is not part of the browser files, because
   a new name for all of them would then come with each build.
-- **It does not do that while something would be lost:** text in a field, or a component that called `useHeldPage`. Then it shows a
+- **It does not do that while something would be lost:** text in a field, a change that is still running, or a component that called `useHeldPage`. Then it shows a
   notice with a button. **Call `useHeldPage` in a new form that keeps choices or earlier steps in its state,** because only typed text is noticed by itself.
-- **Once for each build** (`reloadOnce`, in `sessionStorage`). When the page is still from another build after that, there is only the notice.
+- **Once for each build**, and once a minute for a missing file (`reloadOnce`, in `sessionStorage`). When the page is still from another build after that, there is only the notice.
 - **All server functions are sent through `fetchFromFleet`** (`serverFns.fetch` in `start.ts`). A `GET` waits until `/healthz` answers and is then
   repeated. Before a `POST` it asks `/healthz`, so a change that is made during a restart waits too. A `POST` whose answer was lost is **never sent again**,
   because it may have worked: the owner is told to look.
