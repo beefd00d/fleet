@@ -156,7 +156,7 @@ Example addresses count as `reserved`, never `public`, so scopes are tested sepa
 read them. They are from before `fleet-audit` reported partitions, so they also test an older version.
 
 **No physical machine, container, RAID, LVM, ZFS or Btrfs was recorded.** `bootstrap/roles/audit/tests/storage/` has made-up output of
-each program, written after its documentation, for five machines. The files `disks-*.json` in `tests/recorded/fleetAudit/` are what
+each program, written by hand and compared with no real machine, for five machines. The files `disks-*.json` in `tests/recorded/fleetAudit/` are what
 `fleet-audit` made of it, with made-up sizes of the filesystems. After a change of the format, change both. On the first real machine with
 one of these, compare the Disks tab with `lsblk`, `cat /proc/mdstat`, `zpool status`, `pvs` and `btrfs filesystem show`.
 
