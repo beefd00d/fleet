@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.40.0 |
+| Version | 0.41.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 06:46 CST |
+| Last modified | 2026-12-30 07:07 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -177,3 +177,6 @@ Choices made where the spec left room, with the reason. Newest last.
 | 165 | Tailscale SSH stays on after the setup, for the owner; Fleet uses its key on 5822 from then on. A Proxmox node never gets this way in | Its join command has no `--ssh` |
 | 166 | A lockdown of the central machine uses `central.yml` | With `machine.yml` it would remove the worker's exception |
 | 167 | `v0.1.2` was published on 2026-12-30 with the firewall fix, before the fix of the updater's undo | The firewall fault was open on every restart |
+| 168 | "Add a machine" asks first whether it is rented or at home, then what it is. A VPS cannot be at home. A machine at home may have a private address or none, and its rental fields are hidden | Spec and the table in `SETUP_GUIDES.md` |
+| 169 | A network device has no role and no identifier, and its brand is stored as the product name. SFTP storage gets the role `sto`, because its identifier needs one. What Fleet never sets up is active from the start | The spec is silent on the first and third |
+| 170 | The home gateway is chosen on the machine's page after it joined, not when it is added; the server asks for always on, a tailnet address and no other gateway | Spec: "If it is always on, the owner can make it the home gateway" |

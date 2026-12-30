@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.26.0 |
+| Version | 0.27.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 06:46 CST |
+| Last modified | 2026-12-30 07:07 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -90,8 +90,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 98 | After `fleet-restore-ssh` on a machine, its page keeps saying that SSH is closed until **Check it now** is pressed | Press **Check it now** |
 | 99 | Lockdown from the app: the last fixes after review had unit tests and a run on two droplets, but no isolated review. The browser tests never passed in one full run on the loaded workstation; each failure passed alone | None |
 | 100 | `tests/integration/development.test.ts` can leave its development server running when the test run is cut off, and the next run then fails with "Found another Vite dev process" | Stop the leftover `scripts/dev.ts` process |
-| 102 | "Add a machine" asks a network device for a role, and none fits a router. It also requires a public address, so a router or a server at home with only a private address cannot be added | None yet; the screen for a machine at home is not built |
-| 103 | Kinds: the central machine's inline Kind field still offers SFTP storage and Network device. Dashboard links that filter on the former kinds Proxmox node and TrueNAS match nothing. The migration of the kinds ran only on test databases and the live machine; the fixes after its review were not reviewed again | None needed |
+| 103 | Kinds: Dashboard links that filter on the former kinds Proxmox node and TrueNAS match nothing. The migration of the kinds ran only on test databases and the live machine; the fixes after its review were not reviewed again | None needed |
 | 105 | The preview (`--check`) of the firewall role stopped at "Stop when another firewall is active". The task that looks for other firewalls now runs in a preview too; the preview was not run to its end on a machine after that | Run the role without `--check`; the automatic undo protects the change |
 | 106 | Proxmox nodes: guests are still stored as hidden machines until they get a table of their own. Until then a VM cannot be added as a machine after its node was read, and a machine of the owner can be confused with a guest when a VM number is reused or its public address changes. Nothing reads a node again on a schedule | Do not add guests as machines for now |
 | 107 | Proxmox node setup is not tested on a cluster, a node with a subscription, real hardware, a node at home or with KVM guests. The proofs ran on a droplet with Proxmox VE 9. The browser tests had no fully green run on the final commit on the loaded workstation | None |
@@ -103,3 +102,5 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 113 | On guests whose cloud-init has `manage_etc_hosts: true`, `/etc/hosts` is rewritten at each restart, and the next run of the `base` role reports one change | None needed |
 | 114 | The updater: a power cut or a kill of the updater while Compose replaces the containers often breaks its undo (6 of 9 cuts aimed at that moment). Usually one container stays stopped and the undo ends as failed. Once Docker kept the worker as a dead container and Fleet was down until it was removed by hand. No data was lost. In every release up to 0.1.2 | `fleet install <running version>`; if that fails, `docker rm -f fleet-worker-1`, then `systemctl restart fleet-updater` |
 | 115 | The browser test "loads the page again only once" in `restart.spec.ts` failed once in a full run after a merge and passed 4 of 4 alone | Run again |
+| 116 | Machines at home: the setup never passes the home network to the roles, so closing public SSH on a home machine would close SSH from the home network too, against the spec. A wrong answer to "Is it rented or at home?" cannot be corrected, and a home server entered as rented gets public names in DNS, lockdown and open web ports. Two machines can have the same private address without a warning. Being fixed | Do not close public SSH on a machine at home yet; check the answer before saving |
+| 117 | Machines at home: nothing connects through the home gateway yet, so every home machine must join the tailnet itself. Not tested on a real home machine, router or SFTP account. The fixes after the review of these screens were not reviewed again | None |
