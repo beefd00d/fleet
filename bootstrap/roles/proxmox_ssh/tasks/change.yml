@@ -6,9 +6,10 @@
     loop_var: proxmox_ssh_user
   when: not ansible_check_mode
 
+# Once each: the file that is replaced below may name some that another file names too. See port.yml in proxmox_users.
 - name: Remember the ports
   ansible.builtin.set_fact:
-    proxmox_ssh_ports: "{{ proxmox_ssh_settings.results[0].stdout_lines | select('match', '^port ') | list }}"
+    proxmox_ssh_ports: "{{ proxmox_ssh_settings.results[0].stdout_lines | select('match', '^port ') | unique | sort }}"
 
 - name: Arm the automatic undo
   ansible.builtin.command: fleet-rollback arm {{ fleet_rollback_minutes }}
@@ -32,7 +33,7 @@
       ansible.builtin.assert:
         that:
           - proxmox_ssh_is_right
-          - proxmox_ssh_settings.results[0].stdout_lines | select('match', '^port ') | list == proxmox_ssh_ports
+          - proxmox_ssh_settings.results[0].stdout_lines | select('match', '^port ') | unique | sort == proxmox_ssh_ports
         fail_msg: "/etc/ssh/sshd_config overrides 00-fleet.conf or does not read it"
         quiet: true
 

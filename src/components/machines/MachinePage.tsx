@@ -9,6 +9,7 @@ import { JobList } from '../jobs/JobList';
 import { AddressList } from './AddressList';
 import { AssignMachine } from './AssignMachine';
 import { DiskList } from './DiskList';
+import { GuestList } from './GuestList';
 import { MachineCosts, MachineOverview } from './MachineOverview';
 import { isMachineTab, type MachineTab } from './machineTabs';
 import { machineTitle } from './machineText';
@@ -45,13 +46,14 @@ export function MachinePage({ machine, events, jobs, tab = 'overview', onTab }: 
       isHidden: kind === 'sftp' && machine.addresses.length === 0,
     },
     { key: 'disks', label: 'Disks', children: <DiskList machine={machine} />, isHidden: !server },
+    { key: 'guests', label: 'Guests', children: <GuestList machine={machine} />, isHidden: !machine.guests },
     { key: 'jobs', label: 'Jobs', children: <JobList jobs={jobs} />, isHidden: !server },
     { key: 'events', label: 'Events', children: <EventList events={events} /> },
   ];
   const shownTabs = tabs.filter(({ isHidden }) => !isHidden);
   return (
     <PageContainer
-      title={machineTitle({ name: machine.name, providerLabel: machine.details.providerLabel })}
+      title={machineTitle(machine)}
       subTitle={machine.identifier}
       tags={machine.isCentral ? <Tag>Central</Tag> : undefined}
       extra={

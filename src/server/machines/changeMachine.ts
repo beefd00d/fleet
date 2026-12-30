@@ -8,7 +8,6 @@ import {
   isHostRole,
   isSameDetail,
   isServer,
-  kindsWithParent,
   listChanges,
   machineDetailsSchema,
   machineKindLabels,
@@ -64,9 +63,6 @@ export function updateMachine(database: Database, input: MachineUpdate, actor: s
       if (!before || listChanges(before, wanted).length === 0) return { ok: true };
       const details = resetHiddenFlags(target, wanted);
 
-      if (details.kind !== target.kind && [details.kind, target.kind].some((kind) => kindsWithParent.includes(kind))) {
-        return { ok: false, problem: 'A virtual machine or container cannot become something else, or the other way' };
-      }
       const mainRole = readRole(transaction, target.primaryRoleId);
       const problem =
         (details.kind === target.kind
@@ -205,9 +201,6 @@ function findNextLifecycle(
 const readRole = (database: Reader, id: string | null) =>
   id === null ? undefined : database.select().from(role).where(eq(role.id, id)).get();
 
-const hasChildren = (database: Reader, machineId: string) =>
-  Boolean(database.select({ id: machine.id }).from(machine).where(eq(machine.parentId, machineId)).get());
-
 function findAdditionalRoles(
   database: Reader,
   primaryRoleId: string | null,
@@ -274,12 +267,6 @@ export function assignMachine(database: Database, input: MachineAssignment, acto
       }
       if (newRole?.id === oldRole?.id && newLocation.id === oldLocation.id) {
         return { ok: false, problem: 'Neither the role nor the location is different' };
-      }
-      if (newRole?.id !== oldRole?.id && !isHostRole(newRole?.code) && hasChildren(transaction, machineId)) {
-        return {
-          ok: false,
-          problem: 'There are machines inside this one, so its main role can only be Proxmox node or TrueNAS',
-        };
       }
       const problem =
         findLocationProblem(transaction, newLocation) ??

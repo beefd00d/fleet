@@ -15,9 +15,6 @@ export type ChangeResult<Value = unknown> = ({ ok: true } & Value) | { ok: false
 /** The role of the one machine that Fleet runs on. No other machine may have it. */
 export const centralRoleCode = 'mgt';
 
-/** A machine inside another one keeps its kind, because its parent and hosting depend on it. */
-export const kindsWithParent: readonly string[] = ['vm', 'lxc'];
-
 const proxmoxRoleCode = 'pve';
 const trueNasRoleCode = 'nas';
 
@@ -28,10 +25,7 @@ const trueNasRoleCode = 'nas';
 export const isProxmoxNode = (mainRoleCode: string | null | undefined) => mainRoleCode === proxmoxRoleCode;
 export const isTrueNas = (mainRoleCode: string | null | undefined) => mainRoleCode === trueNasRoleCode;
 
-/** For the rules in the database. Everything else asks `isHostRole`. */
-export const hostRoleCodes: readonly string[] = [proxmoxRoleCode, trueNasRoleCode];
-
-/** A role that is the whole system of a machine. Only such a machine has others inside, and it is never an additional role. */
+/** A role that is the whole system of a machine. It is never an additional role. */
 export const isHostRole = (roleCode: string | null | undefined) => isProxmoxNode(roleCode) || isTrueNas(roleCode);
 
 const longestLine = 200;

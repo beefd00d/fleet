@@ -47,7 +47,7 @@ echo done
  * Runs what follows the first line of the input as root. The first line is the sudo password, or empty. sudo gets it
  * from a pipe and remembers the login for the shell that asked, so the second sudo needs none.
  */
-const asRoot = [
+export const asRoot = [
   `sh -c 'IFS= read -r password`,
   `if [ "$(id -u)" = 0 ]; then sh -s`,
   `elif ! command -v sudo > /dev/null; then echo sudo=missing`,
