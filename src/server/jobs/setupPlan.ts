@@ -25,7 +25,7 @@ const skipRules: Partial<Record<SetupStepKey, SkipRule>> = {
   dns: findNamesSkip,
   tailscale: findTailnetSkip,
   verify_tailnet: (...input) =>
-    findTailnetSkip(...input) && 'The machine is not on the tailnet, so there is no login to test',
+    findTailnetSkip(...input) && 'Tailscale is not set up, so Fleet does not log in over the tailnet',
   pulse: () => 'Pulse is not connected to Fleet yet',
   logs: () => 'There are no log servers yet',
   dokploy: () => 'Dokploy is not connected to Fleet yet',

@@ -41,7 +41,7 @@ export const tailscaleClientSchema = z.strictObject({
 export type TailscaleClient = z.infer<typeof tailscaleClientSchema>;
 
 export const tailscaleCheckSchema = z.object({
-  /** A hash of the ID of the client that was tested. */
+  /** Tells whether the ID and secret are still the ones that were tested. Neither can be read from it. */
   client: z.string(),
   checkedAt: z.iso.datetime(),
   /** Sentences for the owner. Empty when new machines can join the tailnet. */

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -62,8 +62,9 @@ export function readTailscaleClient(settings: TailscaleSettings): SavedClient {
   }
 }
 
-/** A result is only about the client that was tested. The installer can bring another one at any time. */
-const markOf = ({ clientId }: TailscaleClient) => createHash('sha256').update(clientId).digest('hex');
+/** A result is only about the ID and secret that were tested. The installer can bring other ones at any time. */
+const markOf = ({ clientId, clientSecret }: TailscaleClient) =>
+  createHmac('sha256', clientSecret).update(clientId).digest('hex');
 
 function readCheck(database: Reader, client: TailscaleClient): TailscaleCheck | null {
   const check = readSavedSetting(database, checkKey, tailscaleCheckSchema);
@@ -78,7 +79,8 @@ export function readTailscaleAccess(database: Reader, settings: TailscaleSetting
   const check = readCheck(database, client);
   return {
     state,
-    clientId: client.clientId,
+    // The installer's settings can have the secret in the wrong place.
+    clientId: tailscaleClientSchema.shape.clientId.safeParse(client.clientId).data ?? null,
     source,
     check: check && { checkedAt: check.checkedAt, problems: check.problems, notes: check.notes },
   };
@@ -94,14 +96,20 @@ export function isTailscaleReady(database: Reader, settings: TailscaleSettings):
 async function checkClient(client: TailscaleClient, settings: TailscaleSettings): Promise<TailscaleCheck> {
   const tailscale = await connectToTailscale({ address: settings.FLEET_TAILSCALE_ADDRESS, client });
   const problems: string[] = [];
+  const notes: (string | null)[] = [];
   try {
-    await tailscale.tryServerKey();
+    notes.push(await tailscale.tryServerKey());
   } catch (error) {
     if (!(error instanceof TailscaleError) || !error.wasRefused) throw error;
     problems.push(error.message);
   }
-  const note = await tailscale.findDevicesProblem();
-  return { client: markOf(client), checkedAt: new Date().toISOString(), problems, notes: note ? [note] : [] };
+  notes.push(await tailscale.findDevicesProblem());
+  return {
+    client: markOf(client),
+    checkedAt: new Date().toISOString(),
+    problems,
+    notes: notes.filter((note) => note !== null),
+  };
 }
 
 /** Saves the client when Tailscale accepts it. What else is wrong is shown and does not keep it from being saved. */

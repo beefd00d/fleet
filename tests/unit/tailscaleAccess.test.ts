@@ -112,6 +112,24 @@ describe('the client of Tailscale', () => {
     expect(isTailscaleReady(database, settings)).toBe(true);
   });
 
+  it('is ready when only the key of the test could not be deleted, with a note', async () => {
+    tailscale.canDeleteKeys = false;
+    await save();
+    expect(read().check).toMatchObject({ problems: [], notes: [expect.stringContaining('did not delete')] });
+    expect(isTailscaleReady(database, settings)).toBe(true);
+  });
+
+  it('of the installer is tested again after its secret changed, and never shows a secret in the place of the ID', async () => {
+    const { clientId: FLEET_TAILSCALE_CLIENT_ID, clientSecret } = exampleClient;
+    settings = { ...settings, FLEET_TAILSCALE_CLIENT_ID, FLEET_TAILSCALE_CLIENT_SECRET: 'tskey-client-typo' };
+    await testTailscaleClient(database, settings);
+    expect(read().check?.problems).toHaveLength(1);
+    settings = { ...settings, FLEET_TAILSCALE_CLIENT_SECRET: clientSecret };
+    expect(read().check).toBeNull();
+    settings = { ...settings, FLEET_TAILSCALE_CLIENT_ID: clientSecret };
+    expect(JSON.stringify(read())).not.toContain(clientSecret);
+  });
+
   it('keeps the earlier result when Tailscale is away', async () => {
     await save();
     await tailscale.stop();

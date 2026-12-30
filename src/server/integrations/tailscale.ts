@@ -53,7 +53,7 @@ export async function connectToTailscale({ address, client, signal }: Connection
         signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(answerMilliseconds)]),
       });
       // Never the text of a refusal, because it could repeat what was sent.
-      if (response.ok) return await response.json().catch(() => null);
+      if (response.ok) return parseJson(await response.text());
     } catch (error) {
       signal?.throwIfAborted();
       throw new TailscaleError('Tailscale cannot be reached', null, { cause: error });
@@ -94,12 +94,16 @@ export async function connectToTailscale({ address, client, signal }: Connection
     /** Makes a key with which one server can join the tailnet once. */
     createServerKey: async (validMinutes: number) =>
       (await createKey(false, validMinutes * secondsPerMinute, 'Fleet machine setup')).key,
-    /** Makes a key like that for one second and deletes it. */
-    tryServerKey: async () => {
+    /** Makes a key like that for one second and deletes it. Null, or what is left to know when it could not be deleted. */
+    tryServerKey: async (): Promise<string | null> => {
       const { id } = await createKey(true, 1, 'Fleet test');
-      await ask(`/tailnet/-/keys/${id}`, { method: 'DELETE', headers }).catch(
-        explain(() => 'Tailscale did not delete the key that Fleet made for this test. It expired after one second'),
-      );
+      try {
+        await ask(`/tailnet/-/keys/${id}`, { method: 'DELETE', headers });
+        return null;
+      } catch (error) {
+        if (!(error instanceof TailscaleError)) throw error;
+        return 'Tailscale did not delete the key that Fleet made for this test. It worked for one second only';
+      }
     },
     /** Null when the client may read devices, else what is missing. */
     findDevicesProblem: async (): Promise<string | null> => {
@@ -112,6 +116,15 @@ export async function connectToTailscale({ address, client, signal }: Connection
       }
     },
   };
+}
+
+/** Null for anything else, which no schema here accepts. */
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
 }
 
 /** Puts a sentence for the owner in the place of a refusal, when `describe` knows one. */

@@ -123,7 +123,7 @@ The keys of Porkbun and the client of Tailscale are entered in the app and saved
 - Someone who took over the app has both and can read them. Limit the key at Porkbun to DNS, to the domains of
   Fleet and to the address of the machine. The page shows that address.
 - **They go to the server once and never come back.** The page knows only: not set, set, or cannot be opened.
-  Of the Tailscale client it also gets the ID, which is no secret. The database has a hash of it, to know which client was tested.
+  Of the Tailscale client it also gets the ID, which is no secret. The database has an HMAC of the ID, made with the secret, to know which client was tested.
 - They are never logged. An error names the problem and not the request. The form accepts only letters, digits and `_` after the start,
   because Node repeats a header with a wrong character in its error message.
 - The clients follow no redirect, which would take the keys to another address.

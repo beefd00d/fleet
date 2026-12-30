@@ -54,7 +54,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `fleet_update` | The last version that was asked for. While `isRunning` is true, no job and no scheduled task starts. For the exception see "Updating Fleet" in `docs/architecture.md` |
 | `setup_skipped_items` | The skipped parts of the first-run setup |
 | `porkbun_check` | What the last test of the keys of Porkbun found. The keys are in a file: see `docs/security.md` |
-| `tailscale_check` | What the last test of the client of Tailscale found, with a hash of the client's ID. A result for another client is ignored |
+| `tailscale_check` | What the last test of the client of Tailscale found, with an HMAC of its ID and secret. A result for another client is ignored |
 
 ### Machines (`machines.ts`)
 

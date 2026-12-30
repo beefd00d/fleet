@@ -11,6 +11,7 @@ export interface FakeTailscale {
   hasKeysScope: boolean;
   hasServerTag: boolean;
   hasDevicesScope: boolean;
+  canDeleteKeys: boolean;
   /** The bodies with which keys were asked for. */
   created: unknown[];
   /** The keys that exist now. */
@@ -25,6 +26,7 @@ export async function startFakeTailscale(): Promise<FakeTailscale> {
     hasKeysScope: true,
     hasServerTag: true,
     hasDevicesScope: true,
+    canDeleteKeys: true,
     created: [],
     keys: [],
     stop: () =>
@@ -52,7 +54,7 @@ export async function startFakeTailscale(): Promise<FakeTailscale> {
       return good(recorded.key);
     }
     const index = fake.keys.findIndex((id) => request === `DELETE /tailnet/-/keys/${id}`);
-    if (index < 0) return recorded.missingScope;
+    if (index < 0 || !fake.canDeleteKeys) return recorded.missingScope;
     fake.keys.splice(index, 1);
     return good(null);
   };
