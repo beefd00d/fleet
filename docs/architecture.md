@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.19.2 |
+| Version | 0.22.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:11 CST |
+| Last modified | 2026-12-30 05:31 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -137,6 +137,10 @@ No test runs two versions together. Check a change to one of these by hand in bo
   `jobDiskFullProblem`. Its output waits in memory and is saved together with its end: see "Jobs".
 - **A login that was refused, or that a role has changed,** is saved through `saveFinding`, which waits for space. The role
   `sshd` has then closed root and passwords, so a step that failed there would leave Fleet with only a login that is refused.
+  What the machine says after a lockdown, and a first login that was turned off, are saved the same way. Just before a
+  lockdown changes anything a full disk makes the step fail instead, because the logins that it has proven would be old.
+  While an undo waits on the machine, a login that worked does not wait for space either: the job fails and the machine goes
+  back. A login that failed is still saved first. That can take longer than the undo, which runs meanwhile.
 - **A restore without room for a second file** writes over the database in place, after the backup was checked. The space
   of the database is the only space that Fleet's user is sure to have.
 
@@ -259,6 +263,9 @@ Server functions for the pages, in `src/functions/jobs.ts`:
 | `fetchMachineJobs` | GET | `machineIdSchema` | `JobSummary[]`, newest first |
 | `fetchJobLog` | GET | `readJobLogSchema` | `JobLog`: the lines after a cursor |
 | `cancelJob` | POST | `jobIdSchema` | `ChangeResult` |
+| `fetchPublicSsh`, in `publicSsh.ts` | GET | `machineIdSchema` | `PublicSsh`, or null for a machine that is not set up |
+| `startLockdown`, in `publicSsh.ts` | POST | `startLockdownSchema` | `JobStarted` |
+| `turnOffFirstLogin`, in `publicSsh.ts` | POST | `turnOffFirstLoginSchema` | `JobStarted` |
 | `runJobAgain` | POST | `runJobAgainSchema` | `ChangeResult<{ jobId }>`. A new job when the old one had succeeded, else the same one |
 
 - **Setting up a machine takes three jobs.** `read_host_key` reads the fingerprint without a login. The owner sees it, and
@@ -284,7 +291,7 @@ Server functions for the pages, in `src/functions/jobs.ts`:
 | Reading for the pages | `src/server/jobs/readJobs.ts` |
 | Running the steps, saving output and result | `src/worker/runJob.ts`, `stepLog.ts` |
 | What a step gets | `JobContext` in `src/worker/jobContext.ts` |
-| Which function runs which step | `src/worker/jobDefinitions.ts`, `src/worker/setUpMachine/` |
+| Which function runs which step | `src/worker/jobDefinitions.ts`, `src/worker/setUpMachine/`, `src/worker/lockdown/` |
 | Logging in with `ssh`, and explaining a failure | `src/worker/ssh.ts` |
 | Running the roles, and turning Ansible's events into lines | `src/worker/ansible.ts` |
 | Which steps are skipped, and the plan before the setup | `src/server/jobs/setupPlan.ts` |
@@ -316,7 +323,8 @@ copy in `/app/bootstrap`.
 | `verify_tailnet` | Logs in over the tailnet. Later steps use that way |
 | `facts` | Installs `fleet-audit` and detects the machine again, now with its full name on the tailnet |
 | `finalize` | Makes the machine active |
-| `pulse`, `logs`, `dokploy`, `lockdown` | Always skipped with a note. Not built yet |
+| `lockdown` | Closes public SSH and restarts once. See "Closing public SSH". Skipped at home and without the tailnet |
+| `pulse`, `logs`, `dokploy` | Always skipped with a note. Not built yet |
 
 - **The way in gets better during the setup:** first login, then the admin user on 5822, then the same over the tailnet.
   `findWayIn` picks the best one that worked, and then one that did not
@@ -329,6 +337,37 @@ copy in `/app/bootstrap`.
   only the port of the first login answers, it goes on as root, or asks for a login if root was refused.
 - **After two refused logins in 30 minutes** the owner must tick "Try anyway", because servers ban an address after a few.
   A step makes one attempt with one method.
+
+### Closing public SSH
+
+The step `lockdown` of a setup and the job `lock_down_machine` run the same function, `closePublicSsh` in
+`src/worker/lockdown/`. What the role does on the machine, and how the undo works: "Role: lockdown" in `docs/bootstrap.md`.
+
+1. An undo that is still armed, such as after a job that was cut off, runs first. Fleet waits for it, up to 20 minutes.
+2. Two separate new logins over the tailnet, as the admin user on 5822, with sudo. If one fails, nothing is changed.
+3. The role arms the undo on the machine, makes the change, tests it from the inside, and restarts if that is allowed.
+4. A new login over the tailnet. Then Fleet asks 22 and 5822 on each public address. Only silence counts as closed.
+5. `fleet-rollback confirm lockdown`, and a last look at whether the machine remembers it.
+
+- **Nothing is confirmed when any of this fails,** when the job is cancelled or when the worker dies. After a failure Fleet
+  waits for the undo and writes when it ran. After a cancel or a dead worker it cannot, so `explainCutOff` adds to the
+  output what the machine will do.
+- **An IPv6 address that the central machine has no route to** is not asked from outside. The output says so. The machine has
+  tested it from the inside.
+- **The restart** is part of a setup, except when the machine is active already, because then something may run there. In the
+  job of its own it happens only if the owner has ticked it. Without it, nothing shows that Tailscale starts at boot.
+- **Only a confirmation that Fleet sent makes the job succeed.** When someone else confirms on the machine and the proof of
+  Fleet fails, the job fails and says that SSH is closed.
+- **Who may be closed:** `findLockdownProblem` in `src/server/ssh/publicSsh.ts`. Not the central machine, not a Proxmox node or
+  another system that Fleet does not set up, and not a machine that Fleet never reached over the tailnet.
+- **Whether a machine is closed** comes from the machine, never from the result of a job: the mark that the undo tool
+  writes, also as `recovery.lockdown` in `fleet-audit`. It is kept in `snapshot`, and removed while a change runs, so the
+  page says "does not know" after a cut-off one. No schedule reads it again, so the page shows when it was read, and
+  **Check it now** starts the same job, which changes nothing on a closed machine. For the central machine the page reads `latest.json` directly.
+
+**`turn_off_first_login`** turns off a user that a setup began with. Fleet proves its login as the admin user, the machine
+arms a timer of 5 minutes that turns the user on again and survives a restart, and only another login of Fleet stops it.
+`listFirstLogins` finds the users in `ssh_access`. root is not among them: see `docs/security.md`.
 
 ### Before a setup starts
 
@@ -532,8 +571,8 @@ input with Zod by hand. The test for server functions does not see it.
 and commit all of `drizzle/`. What belongs in `docs/data-model.md` is said there, under "What this file holds". See
 "Migrations" there before two branches do this at once.
 
-**A step of a job.** Replace its `isSkipped(...)` in `src/worker/setUpMachine/index.ts` with a function that gets the
-`JobContext`. For a new one, add its key to `jobStepKeys` and a title to `jobStepTitles` in `src/shared/jobs.ts` too. Then:
+**A step of a job.** Replace its `isNotBuilt` in `src/worker/setUpMachine/index.ts` with a function that gets the
+`JobContext`, and remove its reason from `skipRules` in `src/server/jobs/setupPlan.ts`. For a new one, add its key to `jobStepKeys` and a title to `jobStepTitles` in `src/shared/jobs.ts` too. Then:
 
 1. It must be safe to run twice, and change nothing the second time.
 2. Give every secret to `protectSecret` before the first line of `log`.

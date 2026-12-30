@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.34.0 |
+| Version | 0.36.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:48 CST |
+| Last modified | 2026-12-30 05:12 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -151,3 +151,12 @@ Choices made where the spec left room, with the reason. Newest last.
 | 139 | Full disk: a notice below 3 GB free, "full" at 10 MB. `web` then serves a read-only copy held in memory and switches back by itself. The updater keeps a reserve of 256 MB and checks for room before it stops Fleet. No backup is ever deleted to make room. Exit code 75 of the updater means "waiting for space" | SQLite cannot open a WAL database even for reading without space, and Docker loses containers when it starts with 0 bytes |
 | 140 | On a full disk the worker starts no job and no task while a backup would not fit, and a changed or refused login waits for space instead of failing the step | Otherwise a role could close root while Fleet still knew only root |
 | 141 | The wizard has four steps: connection, fingerprint, login test, review. A password is sent twice, for the test and for the setup, and stays in page memory in between. A question before a save only when it also changes a second field. Owner, 2026-12-30: the question for every billing field was annoying | The login is proven before anything changes |
+| 142 | Kind is hardware, role is software. Owner, 2026-12-30. "What is it?" offers VPS, Dedicated server, SFTP storage and Network device. Proxmox node and TrueNAS are roles, not kinds: the main role `pve` makes a machine a Proxmox node. This deviates from the spec, which lists `proxmox_node` and `truenas` as kinds | The add screen asked the same thing twice, and the two answers could contradict each other |
+| 143 | VMs and containers on a Proxmox node are never entered by hand. Fleet reads them from the node and shows them only on the node's page, not in the machine list. Owner, 2026-12-30. This deviates from the spec's tree rows in the dashboard | Guests come and go, and the node knows them |
+| 144 | A name on the list of reserved names can be given to the existing machine that has it, after an explicit confirmation, which releases the reservation. Spec, section 5; the app refused it before | The list is for names the owner already uses |
+| 145 | Fleet may use Tailscale SSH for the first login to a machine that was joined by hand with one command, as the guide says. Owner, 2026-12-30. It needs a firewall exception on the central machine for Fleet's worker only, and an SSH rule in the Tailscale policy that the owner adds | Joining by hand needed three commands otherwise |
+| 146 | `v0.1.0` was published from `master` on 2026-12-30. ShellCheck is pinned as an image in the workflow | The runner's older version failed on findings the current one does not report |
+| 147 | The app never locks down the machine it runs on; that stays with `install.sh` | A fault there would cut off the app that has to undo it |
+| 148 | During lockdown from the app, the setup restarts a machine only if it was not active before | A restart of a machine in use is the owner's choice |
+| 149 | The first-login user is turned off only by a button and a job that never offer root, and the page says "closed" only from what the machine itself reports | Fleet must not claim a state it did not see |
+| 150 | The review of a lockdown opens in place on the machine's page, not in a drawer | Same reason as inline editing |

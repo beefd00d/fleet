@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.14.0 |
+| Version | 0.16.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:09 CST |
+| Last modified | 2026-12-30 05:12 CST |
 
 ## Standing rules for everyone working on this
 
@@ -60,7 +60,7 @@ Open points:
 - Web app, when machines exist in it: a button that turns off a first login user that is neither root nor the admin user (`DECISIONS.md` 51).
 - The installer's notice about such a user is written but not yet run on a droplet.
 
-## Phase 1: Core inventory (in progress, started by the owner's decision before Phase 0 closed)
+## Phase 1: Core inventory (released as 0.1.0; the update test is running)
 
 | Part | State |
 |---|---|
@@ -68,8 +68,25 @@ Open points:
 | Naming, identifiers, reserved labels, locations with IP lookup, seed data | Merged, and the screens use it. 631 unit and 86 browser tests pass. Not done: the monthly refresh of the lookup file (needs the scheduler from the releases work), a warning for names that exist in DNS or on the tailnet |
 | First-run setup, dashboard, detail page, role picker, add a machine | Merged. 527 unit and 78 browser tests pass at computer and phone size, light and dark. Not built yet: retiring or deleting a machine (a draft added by mistake cannot be removed), tree view, edit table, CSV |
 | Releases, images, the update button, backups, `fleet_app` role | Merged into `phase-1`, with the fixes of a code review and of a second agent who tried to break sign-in, updates and backups on droplets (no way past sign-in found; fresh install on a plain image twice, second run `changed=0`). 761 unit and 98 browser tests pass. Open: known issues 42 to 64. Not done: the first real release, the flag for a downgrade (decision 100) |
+| Full disk, downgrade flag, installer faults | Merged. Each was shown on a real machine by a tester: Fleet runs and recovers with 0 bytes free, an older version stops without `--allow-downgrade`, and the seven open installer entries are fixed |
+| First release | `v0.1.0` published on 2026-12-30 by `release.yml` from `master`: two signed images and a signed `fleet-release.json`. A tester is installing from it on a fresh machine and trying to break the update button; `0.1.1` is being prepared for the update test |
 - **Live machine (owner's request, 2026-12-29):** one extra droplet, outside the limit for test droplets, runs the latest merged state of the app for the owner to look at over the tailnet. The lead redeploys it after every merge into the phase branch, with a script outside the repository that builds the images on the workstation and loads them over SSH. It is not installed from a release.
+
+## Phase 2: Bootstrap from the app (in progress on the branch `phase-2`, not pushed)
+
+| Part | State |
+|---|---|
+| Names in DNS, detection, addresses and disks | Merged. Reverse names and a Disks tab with arrays and pools. The disk detection for RAID, ZFS, LVM and Btrfs has only seen samples |
+| Job engine | Merged: Ansible in the worker, sealed keys, three jobs at once, host key reading, login test, setup. The Tailscale client is entered in Settings > Integrations |
+| Wizard to add and set up a machine | Merged on the real engine: connection, fingerprint, login test, review. A tester set up Ubuntu 24.04, Ubuntu 26.04 and Debian 13 at once through it on test VMs; the other login kinds and failure cases are being tested |
+| Full disk with jobs, inline editing of details | Merged |
+| Lockdown from the app, first-login user | Merged. Shown on droplets from the page: closed on IPv4 and IPv6, and the undo came back by itself after a tailnet cut, a killed worker and a forced restart |
+| Proxmox nodes | Roles shown on a test node and used by hand on the owner's server. The job from the app ran once on the test node. In review |
+| Tailscale SSH for the first login (one join command) | Started by the owner's decision of 2026-12-30 |
+| Guides, a machine at home, DNS preview on the review screen | Not started |
+
+- **Test machines:** VMs on the owner's Proxmox server by `~/fleet-build/scripts/pve.sh` where the test allows it (owner, 2026-12-30). Droplets only for what needs a public address or IPv6.
 
 ## Next
 
-Phase 1: waiting for the full-disk work, the test of the downgrade flag and the installer faults, then the first release. Phase 2 runs beside it on the branch `phase-2`: DNS and detection are merged; the job engine works on real machines (branch `p2-jobs`) and is being joined with DNS, detection and the wizard (branch `p2-wizard`); lockdown from the app is in work (branch `p2-lockdown`). No fixed number of subagents any more (decision 106).
+`0.1.1` and the proof of the update button close Phase 1. Phase 2: merge lockdown and Proxmox, prove the remaining setup cases, Tailscale SSH for the first login, then the guides and the phase's "Done when" list with a break-it test of the lockdown.

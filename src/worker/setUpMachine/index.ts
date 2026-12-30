@@ -6,6 +6,7 @@ import { findStepSkip } from '../../server/jobs/setupPlan';
 import { jobStepKeys, type JobStepKey } from '../../shared';
 import { skipped, StepFailure, succeeded, type Step } from '../jobContext';
 import type { JobDefinition } from '../jobDefinitions';
+import { explainCutOffLockdown, lockDownNewMachine } from '../lockdown/closePublicSsh';
 import { checkMachine } from './checkMachine';
 import { detectMachine } from './detectMachine';
 import { logInFirst } from './login';
@@ -60,7 +61,7 @@ const work: Record<SetupStepKey, Step> = {
     await detectMachine(context, await runRoles(context, 'audit'));
     return succeeded;
   },
-  lockdown: isNotBuilt,
+  lockdown: lockDownNewMachine,
   finalize: ({ database, job }) => {
     database.transaction((transaction) => {
       const [ready] = transaction
@@ -101,8 +102,9 @@ export const setUpMachine: JobDefinition & { steps: typeof steps } = {
       .where(and(eq(machine.id, job.machineId ?? ''), inArray(machine.lifecycle, ['draft', 'failed'])))
       .run();
   },
-  end: (transaction, { machineId, status }) => {
+  end: (transaction, { id, machineId, status }) => {
     if (status === 'succeeded') return;
+    explainCutOffLockdown(transaction, id);
     transaction
       .update(machine)
       .set({ lifecycle: 'failed' })

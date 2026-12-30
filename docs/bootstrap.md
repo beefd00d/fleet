@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.21.3 |
+| Version | 0.22.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:11 CST |
+| Last modified | 2026-12-30 05:31 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -646,8 +646,8 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
 - **Its DNS is `100.100.100.100` first, then the resolver that the machine uses itself** (`FLEET_MACHINE_RESOLVER` in
   `settings.env`). On a machine with `systemd-resolved`, Tailscale's resolver answers public names only when the tailnet has a
   global nameserver, and without one it says SERVFAIL. Without `systemd-resolved` it passes them on to the machine's old
-  resolver. On DigitalOcean, Hetzner, AWS, Google Cloud and Azure it hides this by asking the provider's resolver, so tests there cannot find the fault. The order counts: Docker asks one after the other and goes on only after no
-  answer, SERVFAIL or REFUSED. "No such name" from Tailscale is final, so nobody else answers for a tailnet name while Tailscale runs.
+  resolver. On DigitalOcean, Hetzner, AWS, Google Cloud and Azure it hides this by asking the provider's resolver, so tests
+  there cannot find the fault. The order counts: Docker asks one after the other and goes on only after no answer, SERVFAIL or REFUSED. "No such name" from Tailscale is final, so nobody else answers for a tailnet name while Tailscale runs.
 - The role checks from inside the container that a tailnet name and a public name resolve, so MagicDNS must be on. A machine that has
   no resolver with an IPv4 address outside itself, such as only `127.0.0.1`, needs a global nameserver in the tailnet.
 - **The role installs an older version only with `fleet_allow_downgrade`.** `bootstrap/VERSION` names the release that belongs to
@@ -909,7 +909,8 @@ hour, and [`fleet-audit.service`](../bootstrap/roles/audit/templates/fleet-audit
 
 Closes public SSH. Files: [`bootstrap/roles/lockdown/`](../bootstrap/roles/lockdown/). Run it with
 `install.sh --lockdown <name>`, or `--lockdown root@<ip>`. The role never confirms its own work: that takes a login
-from outside.
+from outside. Fleet runs the same role and does the steps of the workstation itself: "Closing public SSH" in
+`docs/architecture.md`.
 
 | Step | Where | Detail |
 |---|---|---|

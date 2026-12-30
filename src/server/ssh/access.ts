@@ -26,7 +26,7 @@ export interface AccessSettings extends SecretSettings {
   FLEET_ADMIN_SSH_KEYS: string[];
 }
 
-const kindsToSetUp: readonly string[] = ['vps', 'dedicated', 'vm', 'lxc', 'other'];
+export const kindsToSetUp: readonly string[] = ['vps', 'dedicated', 'vm', 'lxc', 'other'];
 const lifecyclesToSetUp: readonly string[] = ['draft', 'bootstrapping', 'failed'];
 
 const findLastSetup = (database: Reader, machineId: string) =>
@@ -37,6 +37,18 @@ const findLastSetup = (database: Reader, machineId: string) =>
     .orderBy(desc(job.createdAt))
     .get();
 
+/**
+ * After a new installation the next setup fails at one login, and the others only look as if they still work. With a
+ * login over the tailnet only that one counts, because the public ones do not answer once public SSH is closed.
+ */
+function isLostToFleet(database: Reader, machineId: string, ways: Access[]) {
+  const tailnetWays = ways.filter(({ host }) => describeAddress(host).scope === 'tailnet');
+  const hasLostLogin = (tailnetWays.length > 0 ? tailnetWays : ways).some(
+    ({ status }) => status === 'unreachable' || status === 'host_key_changed',
+  );
+  return hasLostLogin && findLastSetup(database, machineId)?.status === 'failed';
+}
+
 /** Why a machine cannot be set up, or null. */
 export function findSetupProblem(database: Reader, machineId: string, settings: AccessSettings): string | null {
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
@@ -44,11 +56,8 @@ export function findSetupProblem(database: Reader, machineId: string, settings: 
   if (target.isCentral) return 'Fleet runs on this machine. The installer sets it up';
   if (!kindsToSetUp.includes(target.kind)) return 'Fleet cannot set up this kind of machine';
   const isActive = target.lifecycle === 'active';
-  // After a new installation the next setup fails at one login, and the others only look as if they still work.
-  const statuses = listAccess(database, machineId).map(({ status }) => status);
-  const hasLostLogin = statuses.some((status) => status === 'unreachable' || status === 'host_key_changed');
-  const isLostToFleet = hasLostLogin && findLastSetup(database, machineId)?.status === 'failed';
-  if (isActive && statuses.includes('working') && !isLostToFleet) {
+  const ways = listAccess(database, machineId);
+  if (isActive && ways.some(({ status }) => status === 'working') && !isLostToFleet(database, machineId, ways)) {
     return 'This machine is set up already. Run its last setup again from Jobs';
   }
   if (!isActive && !lifecyclesToSetUp.includes(target.lifecycle)) return 'This machine is not ready to be set up';
