@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.28.0 |
+| Version | 0.29.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 07:12 CST |
+| Last modified | 2026-12-30 07:25 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -91,8 +91,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 100 | `tests/integration/development.test.ts` can leave its development server running when the test run is cut off, and the next run then fails with "Found another Vite dev process" | Stop the leftover `scripts/dev.ts` process |
 | 103 | Kinds: Dashboard links that filter on the former kinds Proxmox node and TrueNAS match nothing. The migration of the kinds ran only on test databases and the live machine; the fixes after its review were not reviewed again | None needed |
 | 105 | The preview (`--check`) of the firewall role stopped at "Stop when another firewall is active". The task that looks for other firewalls now runs in a preview too; the preview was not run to its end on a machine after that | Run the role without `--check`; the automatic undo protects the change |
-| 106 | Proxmox nodes: guests are still stored as hidden machines until they get a table of their own. Until then a VM cannot be added as a machine after its node was read, and a machine of the owner can be confused with a guest when a VM number is reused or its public address changes. Nothing reads a node again on a schedule | Do not add guests as machines for now |
-| 107 | Proxmox node setup is not tested on a cluster, a node with a subscription, real hardware, a node at home or with KVM guests. The proofs ran on a droplet with Proxmox VE 9. The browser tests had no fully green run on the final commit on the loaded workstation | None |
+| 107 | Proxmox nodes are not tested on a cluster, a node with a subscription, real hardware, a node at home, with many guests or with a VM that gets its address by DHCP. The proofs ran on a droplet and on a node inside a VM, both Proxmox VE 9. The warning after 15 minutes without a list and the removal of a gone guest after 7 days are covered by unit tests only. The fixes to the SSH roles for a node whose port 5822 was opened by the app's command were not run again on a node with only the default port, and not reviewed separately | None |
 | 108 | On a Proxmox node set up by hand with the first version of the roles, port 5822 can be open to the internet if it was opened after the firewall, and the undo tool there cannot restore existing firewall files. The setup from the app replaces the tool before it arms anything and closes the port | Add the node from the app; do not run the old firewall role on it again |
 | 109 | A page that stays open across an update: after the update, any change that fails says "Fleet was updated. Reload this page, and look whether this was done before you try again", also when the real reason was another one. Text left in the reserved names form after "Save names" still stops the automatic reload; the notice with its button appears. The last fix after review and the merge were not reviewed again. Cost fields at home: no test for a field that empties while it is edited | Press Reload on the notice |
 | 110 | Other processes may have been stopped by a test agent that ended its load generator by name instead of by process id. Nothing was found missing | None |
@@ -106,3 +105,4 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 118 | The command that the release notes, the docs and the Updates page give for running the setup again, `./bootstrap/install.sh root@<ip>`, works only from the workstation that set the machine up. From another one it tries only the public address of a locked-down machine and gives up after minutes | From another workstation: `./bootstrap/install.sh --admin-user <user> root@<Tailscale address>` (from reading, not tested) |
 | 119 | Updates, small: a restart of the machine during an update is reported as "It was stopped by hand". After a power cut during the download the page can show the message of an earlier request. A second page left open offers "Update Fleet" again after a few seconds instead of following the update. `git pull` fails in a clone made with `--branch vX.Y.Z` | None needed |
 | 120 | Releases: 0.1.1 and 0.1.2 were only installed over an existing Fleet, never fresh, and 0.1.2 never on a plain provider image or on Debian with the published images. The daily check for releases was not seen running by itself, only "Check now" | None |
+| 121 | Guests of a Proxmox node: a guest that is deleted and replaced by one of the same kind and number between two reads continues the old row under the new name. Fleet logs in to each node every 5 minutes, which adds lines to its SSH log. In a database that ran the first version of the node setup, a public address typed on the node and then moved to a guest is deleted with that guest's row by the migration; the live machine had no such rows | None needed |
