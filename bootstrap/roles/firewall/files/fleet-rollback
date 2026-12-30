@@ -191,11 +191,11 @@ confirm() {
   echo "Confirmed. The changes stay."
 }
 
-# Proxmox's folder refuses owners and modes, and sets its own.
+# Proxmox's folder has its own owners and modes and refuses any change of them, which "cp --no-preserve=all" makes too.
 restore_proxmox_file() {
   local from=$1 path=$2
   if [ -e "$from/files$path" ]; then
-    cp --no-preserve=all "$from/files$path" "$path.fleet-restore" && mv "$path.fleet-restore" "$path"
+    cat "$from/files$path" > "$path.fleet-restore" && mv "$path.fleet-restore" "$path"
   else
     rm -f "$path"
   fi
@@ -211,6 +211,11 @@ restore_path() {
   fi
   rm -rf "$path"
   [ ! -e "$staged" ] || mv "$staged" "$path"
+}
+
+is_same_as_saved() {
+  local from=$1 path=$2
+  if [ -e "$from/files$path" ]; then cmp -s "$from/files$path" "$path"; else [ ! -e "$path" ]; fi
 }
 
 restore_enablement() {
@@ -235,22 +240,22 @@ clear_docker_rules() {
 
 # It was stopped before the files were restored. Starting it loads what they say.
 restore_proxmox_firewall() {
-  local from=$1 name value
+  local from=$1 is_restored=$2 name value
   for name in "${PROXMOX_SWITCHES[@]}"; do
     # Missing until something first uses them, which is the same as off.
     value=$(awk -v name="$name" '$1 == name {print $3}' "$from/switches")
     ! sysctl "$name" >/dev/null 2>&1 || attempt sysctl --quiet --write "$name=${value:-0}"
   done
   # When its files could not be restored, they still say what has to be undone. No firewall is the open side.
-  if has_proxmox_settings && [ "$(awk -v unit="$firewall_unit" '$1 == unit {print $3}' "$from/units")" = active ]; then
+  if [ "$is_restored" = true ] && [ "$(awk -v unit="$firewall_unit" '$1 == unit {print $3}' "$from/units")" = active ]; then
     attempt systemctl start "$firewall_unit"
   fi
 }
 
 restore_firewall() {
-  local from=$1
+  local from=$1 are_proxmox_files_restored=$2
   if is_proxmox; then
-    restore_proxmox_firewall "$from"
+    restore_proxmox_firewall "$from" "$are_proxmox_files_restored"
     return
   fi
   if grep -qix 'ENABLED=yes' "$from/files/etc/ufw/ufw.conf"; then
@@ -276,7 +281,7 @@ restore_ssh() {
 }
 
 run() {
-  local from=${1:-$SAVED} path unit enabled result
+  local from=${1:-$SAVED} path unit enabled result are_proxmox_files_restored=true
   [ -f "$from/complete" ] || { echo "fleet-rollback: no saved state in $from" >&2; exit "$EXIT_NOT_ARMED"; }
   echo "Restoring the firewall and SSH settings saved at $(cat "$from/complete")"
 
@@ -287,14 +292,15 @@ run() {
     attempt ufw --force disable
   fi
   for path in "${PATHS[@]}"; do
-    case $path in "$PROXMOX_FOLDER"/*) has_proxmox_settings || { attempt false; continue; } ;; esac
+    case $path in "$PROXMOX_FOLDER"/*) has_proxmox_settings || { attempt false; are_proxmox_files_restored=false; continue; } ;; esac
     attempt restore_path "$from" "$path"
+    case $path in "$PROXMOX_FOLDER"/*) is_same_as_saved "$from" "$path" || are_proxmox_files_restored=false ;; esac
   done
   while read -r unit enabled _; do
     attempt restore_enablement "$unit" "$enabled"
   done < "$from/units"
   attempt systemctl daemon-reload
-  restore_firewall "$from"
+  restore_firewall "$from" "$are_proxmox_files_restored"
   restore_ssh "$from"
 
   result=$([ "$failures" -eq 0 ] && echo restored || echo incomplete)
