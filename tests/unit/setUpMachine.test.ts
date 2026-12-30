@@ -74,9 +74,19 @@ shift 2; exec "$@"`,
 echo "$*" >> "$here/ssh.log"
 if [ -e "$here/slow-$command" ]; then sleep 30; fi
 for argument; do if [ -e "$here/closed-$argument" ]; then echo 'Permission denied (publickey).' >&2; exit 255; fi; done
+asks_for_sudo=no
+if [ -e "$here/sudo-asks" ]; then case "$*" in *' -l debian '*) asks_for_sudo=yes ;; esac; fi
 case "$command" in
+  'sudo -n true') if [ "$asks_for_sudo" = yes ]; then echo 'sudo: a password is required' >&2; exit 1; fi ;;
   *authorized_keys*) cat > "$here/added-key" ;;
   *'sudo -S'*) input=$(cat)
+    if [ "$asks_for_sudo" = yes ]; then case "$input" in
+      "${password}
+"*) ;;
+      '
+'*) echo 'sudo=password'; exit ;;
+      *) echo 'sudo=refused'; exit ;;
+    esac; fi
     case "$input" in
       *END_OF_FLEET_AUDIT*) echo 'Welcome to this machine'; cat "$here/audit.json"; exit ;;
       *END_OF_PROGRAM*) echo "$input" > "$here/token-program"; cat "$here/token.json"; exit ;;
@@ -245,6 +255,43 @@ describe('setting up a machine', () => {
     }
     expect(readFileSync(join(fakes, 'ssh.log'), 'utf8')).not.toContain(password);
     expect(readdirSync(join(settings.FLEET_DATA_DIRECTORY, 'queued-logins'))).toEqual([]);
+  });
+
+  describe('as a user with a password for sudo', () => {
+    const inventoryOf = (tag: string) => readFileSync(join(fakes, `inventory-${tag}`), 'utf8');
+    beforeEach(() => {
+      connection = { ...connection, username: 'debian' };
+      writeFileSync(join(fakes, 'sudo-asks'), '');
+    });
+
+    it('uses the password of the login when no other was entered, and erases it at the end', async () => {
+      const id = await setUp(passwordLogin);
+      expect(read(id)?.state).toBe('succeeded');
+      expect(inventoryOf('base')).toContain(`"ansible_become_password": !unsafe "${password}"`);
+      expect(inventoryOf('docker')).not.toContain('ansible_become_password');
+      const log = JSON.stringify(readJobLog(database, id, null));
+      expect(log).toContain('The password for sudo is kept until this job ends');
+      expect(log).not.toContain(password);
+      expect(readdirSync(join(settings.FLEET_DATA_DIRECTORY, 'queued-logins'))).toEqual([]);
+    });
+
+    it('keeps no password when sudo asks for none', async () => {
+      rmSync(join(fakes, 'sudo-asks'));
+      const id = await setUp(passwordLogin);
+      expect(read(id)?.state).toBe('succeeded');
+      expect(inventoryOf('base')).not.toContain('ansible_become_password');
+      expect(JSON.stringify(readJobLog(database, id, null))).toContain('erased the password');
+    });
+
+    it('uses another password for sudo when one was entered', async () => {
+      const id = await setUp({ ...passwordLogin, sudoPassword: 'another one' });
+      expect(stateOf(id).preflight?.note).toContain('debian cannot use sudo with this password');
+    });
+
+    it('still asks for one after a login with a key', async () => {
+      const id = await setUp({ method: 'fleet_key', keyType: 'ed25519', sudoPassword: null });
+      expect(stateOf(id).preflight?.note).toContain('debian needs a password for sudo');
+    });
   });
 
   it('says plainly that the password is wrong, and warns after two refusals', async () => {
@@ -789,6 +836,12 @@ describe('setting up a machine', () => {
       expect(lifecycle()).toBe('draft');
       expect(readdirSync(join(settings.FLEET_DATA_DIRECTORY, 'queued-logins'))).toEqual([]);
       expect(read(await setUp(passwordLogin))?.state).toBe('succeeded');
+    });
+
+    it('tries the password of the login for sudo too', async () => {
+      connection = { ...connection, username: 'debian' };
+      writeFileSync(join(fakes, 'sudo-asks'), '');
+      expect(read(await test(passwordLogin))?.state).toBe('succeeded');
     });
 
     it('gives a reason for a refused password, and forgets it when it runs again', async () => {

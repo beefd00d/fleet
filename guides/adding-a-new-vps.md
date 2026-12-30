@@ -1,8 +1,8 @@
 ---
 title: Adding a new VPS
-version: 1.0.0
+version: 1.1.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 06:45 CST
+modified: 2026-12-30 09:45 CST
 tested:
 tested_versions:
 ---
@@ -48,7 +48,7 @@ If you do not order it after all, press **Cancel the order**. The name is free a
   ```sh On your computer
   ssh-copy-id -f -i ./fleet-ed25519.pub -p 22 root@<ip>
   ```
-- **With another user than root:** it must be allowed to use sudo. Under **Password for sudo**, enter a password only when sudo asks for one that Fleet does not have yet: with a key, the password of the user. With a password login, only when it is another one. Leave it empty when sudo asks for nothing, as is usual at cloud providers.
+- **With another user than root:** it must be allowed to use sudo. Under **Password for sudo**, enter a password only when sudo asks for one that Fleet does not have yet: with a key, the password of the user. With a password login, only when it is not the same as the one you log in with: Fleet tries that one by itself. Leave it empty when sudo asks for nothing, as is usual at cloud providers.
 
 Fleet erases every password after the test and again after the setup.
 

@@ -50,7 +50,7 @@ const passwordRule = schemaRule(
   'This is too long, or has more than one line',
 );
 const triedStatuses: readonly MachineAccess['ways'][number]['status'][] = ['working', 'refused'];
-/** An empty field means that sudo asks for no other password. */
+/** An empty field means that sudo asks for nothing, or for the password of the login. */
 const sudoPasswordRule = {
   validator: (rule: unknown, value: string | undefined) =>
     value ? passwordRule.validator(rule, value) : Promise.resolve(),

@@ -112,7 +112,7 @@ test('sets up a machine with a password, which is kept nowhere', async ({ page, 
   await expect(page.getByText('Enter the name of a Linux user')).toBeVisible();
   await page.getByLabel('User', { exact: true }).fill('debian');
   await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByLabel('Password for sudo').fill(password);
+  await expect(page.getByText('Only when it is not the same as the password above.')).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-connection');
   await readFingerprint(page, fleet);
