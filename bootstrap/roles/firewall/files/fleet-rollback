@@ -15,6 +15,8 @@ readonly SPARES=/etc/fleet-rollback
 # The files of SSH that a saved state has replaced, until SSH works with those of the state.
 readonly REPLACED=$SPARES/replaced
 readonly REPLACED_IN_MEMORY=/run/fleet-rollback.replaced
+# At the end of a name there: the path did not exist.
+readonly ABSENT=.absent
 # The state whose settings SSH did not start with. In memory, so that a restart gives it one more try.
 readonly REFUSED=/run/fleet-rollback.refused
 # A link to the state that is being restored. It exists from the first try until everything is back.
@@ -538,7 +540,8 @@ is_undo_due() {
 due() {
   if is_undo_due; then run; return; fi
   take_back_opening
-  is_armed || stop_timer
+  # The mark is still there when the opening could not be taken back.
+  is_armed || [ -e "$BLOCKED" ] || stop_timer
 }
 
 # The pauses between the tries grow from the 15 seconds of the timer to 5 minutes.
@@ -730,7 +733,7 @@ close_opening() {
       while read -r rule; do
         read -ra words <<< "${rule#-A }"
         "$program" -t "$table" -D "${words[@]}" || is_done=false
-      done < <(grep -- "--comment $OPENING " <<< "$loaded")
+      done < <(printf '%s\n' "$loaded" | grep -- "--comment $OPENING ")
     done
   done
   [ "$is_done" = true ]
@@ -772,7 +775,12 @@ take_back_opening() {
   # The holder can have removed the file while the rules were still being added.
   [ -e "$BLOCKED" ] || [ "$has_opened_beside" = true ] || return 0
   get_past_iptables_lock
-  if close_opening; then rm -f "$BLOCKED"; else warn "could not remove the rules in memory that let SSH in"; fi
+  if close_opening; then
+    rm -f "$BLOCKED"
+  else
+    warn "could not remove the rules in memory that let SSH in. This is tried again"
+    [ -e "$BLOCKED" ] || echo "an opening that could not be removed" > "$BLOCKED"
+  fi
 }
 
 open_ssh() {
@@ -790,23 +798,40 @@ open_ssh() {
 # connection from the internet out, or nothing when one lets it in. A condition that this does not know counts against a
 # rule that lets in, and for one that keeps out. Rules for single sources and limits are left out: they are not about everybody.
 judge_input() {
-  awk -v port="$1" -v opening="$OPENING" '
-    function has_port(list, parts, ends, count, number) {
+  awk -v port="$1" -v opening="$OPENING" -v cards="$(internet_cards)" -v addresses="$(own_addresses)" '
+    function has_port(list) {
+      gsub(/ssh/, "22", list)
+      return has_number(list, port)
+    }
+    function has_number(list, wanted, parts, ends, count, number) {
       count = split(list, parts, ",")
       for (number = 1; number <= count; number++) {
         if (split(parts[number], ends, ":") == 1) ends[2] = ends[1]
-        if (port + 0 >= ends[1] + 0 && port + 0 <= (ends[2] == "" ? 65535 : ends[2] + 0)) return 1
+        if (wanted + 0 >= ends[1] + 0 && wanted + 0 <= (ends[2] == "" ? 65535 : ends[2] + 0)) return 1
       }
       return 0
     }
+    # 0: none of the names, 1: all of them, 2: some. A name can end in "+" for all that begin so.
+    function match_names(names, wanted, parts, count, number, found) {
+      count = split(names, parts, " ")
+      if (!count) return 2
+      found = 0
+      for (number = 1; number <= count; number++) {
+        if (wanted ~ /\+$/ ? index(parts[number], substr(wanted, 1, length(wanted) - 1)) == 1 : parts[number] == wanted) found++
+      }
+      return found == 0 ? 0 : (found == count ? 1 : 2)
+    }
+    # A new connection has SYN and no other flag.
+    function has_flags(mask, wanted) {
+      return ("," mask ",") ~ /,(SYN|ALL),/ ? wanted == "SYN" : wanted == "NONE"
+    }
     # 0: not for this connection, 1: always, 2: perhaps. Sets target.
-    function match_rule(rule, words, count, number, word, value, negated, result) {
+    function match_rule(rule, words, count, number, word, value, negated, result, found) {
       gsub(/--(comment|log-prefix) ("[^"]*"|[^ ]+)/, "", rule)
       gsub(/ --protocol /, " -p ", rule)
       gsub(/ --(source|src) /, " -s ", rule)
       gsub(/ --in-interface /, " -i ", rule)
       gsub(/ --match /, " -m ", rule)
-      gsub(/ ssh /, " 22 ", rule)
       count = split(rule, words, " ")
       result = 1
       target = ""
@@ -817,11 +842,46 @@ judge_input() {
         if (word == "!") { negated = 1; continue }
         if (word == "-j" || word == "-g" || word == "--jump" || word == "--goto") { target = value; break }
         if (word == "-m") {
-          if (value ~ /^(limit|hashlimit|connlimit|recent|set|rt)$/) return 0
-          if (value !~ /^(tcp|multiport|conntrack|state|comment|addrtype)$/) result = 2
+          if (value ~ /^(limit|hashlimit|connlimit|rt)$/) return 0
+          if (value !~ /^(tcp|multiport|conntrack|state|comment|addrtype|recent|set|iprange|tcpmss|pkttype)$/) result = 2
           number++
         } else if (word == "-i") {
-          if (!negated) { if (value ~ /^(lo|tailscale|docker|br-|veth)/) return 0; result = 2 }
+          found = match_names(cards, value)
+          if (found == 2 && value ~ /^(lo|tailscale|docker|br-|veth)/) found = 0
+          if (found == 2) result = 2
+          else if (found == negated) return 0
+          number++
+        } else if (word == "-d" || word == "--destination" || word == "--dst") {
+          found = value ~ /\/0$/
+          if (!found) {
+            found = 2
+            if (value !~ /\// || sub(/\/(32|128)$/, "", value)) found = match_names(addresses, value)
+          }
+          if (found == 2) result = 2
+          else if (found == negated) return 0
+          number++
+        } else if (word ~ /^--(match-set|rcheck|update|remove|src-range)$/) {
+          # A list of single sources. Everybody else is outside it.
+          if (!negated) return 0
+          result = 2
+          if (word == "--match-set") number += 2
+          if (word == "--src-range") number++
+        } else if (word == "--set" || word == "--rsource") {
+          continue
+        } else if (word == "--name" || word == "--mask") {
+          number++
+        } else if (word == "--tcp-flags") {
+          if (has_flags(value, words[number + 2]) == negated) return 0
+          number += 2
+        } else if (word == "--syn") {
+          if (negated) return 0
+        } else if (word == "-f" || word == "--fragment") {
+          if (!negated) return 0
+        } else if (word == "--mss") {
+          if (has_number(value, 1460) == negated) return 0
+          number++
+        } else if (word == "--src-type" || word == "--pkt-type") {
+          if ((tolower(value) == "unicast") == negated) return 0
           number++
         } else if (word == "-p") {
           if ((value ~ /^(tcp|6|all)$/) == negated) return 0
@@ -864,18 +924,36 @@ judge_input() {
       return ""
     }
     /^\*/ { is_other_table = ($1 != "*filter") }
+    /^COMMIT/ { is_other_table = 0 }
     is_other_table { next }
-    $1 == "-P" { policy = $3 }
+    $1 == "-P" { policy[$2] = $3 }
+    { is_first = sub(/^[ \t]*(\[[0-9]+:[0-9]+\][ \t]*)?(-I|--insert)[ \t]+/, "-A ") }
+    is_first {
+      $0 = $0
+      for (number = ++size[$2]; number > 1; number--) rules[$2, number] = rules[$2, number - 1]
+      rules[$2, 1] = $0
+      next
+    }
     { sub(/^[ \t]*(\[[0-9]+:[0-9]+\][ \t]*)?(-A|--append)[ \t]+/, "-A ") }
     $1 == "-A" && index($0, "--comment " opening " ") == 0 { rules[$2, ++size[$2]] = $0 }
     END {
-      start = ("PREROUTING" in size) ? "PREROUTING" : "INPUT"
-      verdict = walk(start, 0)
-      if (verdict == "refuse") print culprit
-      else if (verdict == "" && policy != "ACCEPT") print "-P " start " " policy
+      count = split("PREROUTING INPUT", starts, " ")
+      for (number = 1; number <= count; number++) {
+        if (!(starts[number] in policy)) continue
+        verdict = walk(starts[number], 0)
+        if (verdict == "refuse") { print culprit; exit }
+        if (verdict == "" && policy[starts[number]] != "ACCEPT") { print "-P " starts[number] " " policy[starts[number]]; exit }
+      }
     }
   '
 }
+
+# The network cards over which the internet comes in, and the addresses that it can reach there.
+internet_cards() {
+  { ip -4 route show default; ip -6 route show default; } 2>/dev/null |
+    awk '{for (word = 1; word < NF; word++) if ($word == "dev" && !seen[$(word + 1)]++) printf "%s ", $(word + 1)}'
+}
+own_addresses() { ip -o addr show scope global 2>/dev/null | awk '{sub(/\/.*/, "", $4); printf "%s ", $4}'; }
 
 # What UFW loads at the next start.
 list_saved_rules() {
@@ -896,21 +974,23 @@ listening_ssh_ports() {
 
 # Whether SSH stays open without the rules that this tool has put into memory, now and after a restart. Sets in_the_way.
 is_ssh_kept_open() {
-  local port program loaded marked saved
+  local port program loaded marked saved rules
   in_the_way=""
   [ -n "$(listening_ssh_ports)" ] || return 1
   for program in $(firewall_programs); do
     loaded=$("$program" -S) && marked=$("$program" -t mangle -S) || return 1
     saved=""
-    if ! is_proxmox && grep -qix 'ENABLED=yes' /etc/ufw/ufw.conf &&
-      { [ "$program" = iptables ] || grep -qix 'IPV6="\?yes"\?' /etc/default/ufw; }; then
+    if ! is_proxmox && grep -qix 'ENABLED=yes' /etc/ufw/ufw.conf; then
+      # Without IPv6 UFW drops all of it, and no rule for a port can change that.
+      [ "$program" = iptables ] || grep -qix 'IPV6="\?yes"\?' /etc/default/ufw || continue
       saved=$(list_saved_rules "$program") || return 1
     fi
     for port in $(listening_ssh_ports); do
-      in_the_way=$(judge_input "$port" <<< "$marked")
-      [ -n "$in_the_way" ] || in_the_way=$(judge_input "$port" <<< "$loaded")
-      [ -n "$in_the_way" ] || [ -z "$saved" ] || in_the_way=$(judge_input "$port" <<< "$saved")
-      if [ -n "$in_the_way" ]; then in_the_way="$program $in_the_way"; return 1; fi
+      for rules in "$marked" "$loaded" "$saved"; do
+        [ -n "$rules" ] || continue
+        in_the_way=$(printf '%s\n' "$rules" | judge_input "$port") || return 1
+        if [ -n "$in_the_way" ]; then in_the_way="$program $in_the_way"; return 1; fi
+      done
     done
   done
 }
@@ -939,6 +1019,11 @@ keep_ssh_open() {
     ufw delete allow "$port/tcp" >/dev/null
     ufw prepend allow "$port/tcp" comment fleet || return 1
   done
+  ! is_ssh_kept_open || return 0
+  # Only the policy is in the way: somebody has emptied the chains in memory, and UFW does not know it.
+  [[ $in_the_way == *" -P INPUT "* ]] || return 1
+  attempt load_ufw
+  add_opening
   is_ssh_kept_open
 }
 
@@ -1007,7 +1092,11 @@ is_ssh_path() {
 # set_aside <path>: moved and not copied, because that works on a full disk too. Into memory when there is no folder for it.
 set_aside() {
   replaced+=("$1")
-  [ -e "$1" ] || return 0
+  if [ ! -e "$1" ]; then
+    { mkdir -p "$REPLACED" && : > "$REPLACED/${1//\//%}$ABSENT"; } 2>/dev/null ||
+      { mkdir -p "$REPLACED_IN_MEMORY" && : > "$REPLACED_IN_MEMORY/${1//\//%}$ABSENT"; }
+    return
+  fi
   mkdir -p "$REPLACED" 2>/dev/null && mv -fT "$1" "$REPLACED/${1//\//%}" 2>/dev/null && return
   mkdir -p "$REPLACED_IN_MEMORY" && mv -fT "$1" "$REPLACED_IN_MEMORY/${1//\//%}"
 }
@@ -1017,6 +1106,7 @@ put_back() {
   rm -rf "$path"
   for folder in "$REPLACED" "$REPLACED_IN_MEMORY"; do
     [ ! -e "$folder/${path//\//%}" ] || mv -fT "$folder/${path//\//%}" "$path"
+    rm -f "$folder/${path//\//%}$ABSENT"
   done
 }
 
@@ -1036,7 +1126,7 @@ forget_replaced() { rm -rf "${REPLACED:?}"/* "$REPLACED_IN_MEMORY"; }
 put_back_after_cut_off() {
   local file name
   for file in "$REPLACED"/* "$REPLACED_IN_MEMORY"/*; do
-    name=$(basename "$file")
+    name=$(basename "$file" "$ABSENT")
     [ ! -e "$file" ] || [ "${name//%//}" = "$LOCKDOWN_FACT" ] || put_back "${name//%//}"
   done
   forget_replaced

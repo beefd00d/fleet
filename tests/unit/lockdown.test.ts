@@ -681,6 +681,18 @@ describe('closing public SSH', () => {
     });
   });
 
+  it('does not say that a machine was locked down when its first check never ended', async () => {
+    set('no-sudo');
+    await lockDown();
+    answers.probe = (_host, port) => (port === 5822 ? 'open' : 'silent');
+    await lookAtLockedMachines(database, new AbortController().signal);
+    expect(publicSsh()).toMatchObject({
+      state: 'open',
+      finding: expect.stringContaining('The last check did not get to its end') as string,
+    });
+    expect(publicSsh()?.finding).not.toContain('was locked down');
+  });
+
   it('names the ports that others may reach, and asks them for an SSH server every day', async () => {
     const { output } = stepOf(await lockDown());
     expect(output).toContain('by rules of Fleet: 443. By other rules: 2322, 8000, 8001, 8002, 9000');

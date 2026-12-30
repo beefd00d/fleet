@@ -909,7 +909,7 @@ class Firewall(unittest.TestCase):
             return addresses or ["0.0.0.0:22", "[::]:22"]
 
         ports = audit.find_boot_ports(
-            name, text, lambda names: "".join((services or {}).get(one, "") for one in names), read_addresses, variables or {},
+            name, text, lambda names: "".join((services or {}).get(one, "") for one in names), read_addresses, lambda _: variables or {},
         )
         return ports, asked
 
@@ -941,6 +941,11 @@ class Firewall(unittest.TestCase):
             file.flush()
             text = f'Environment="FIRST=a b" OPTS=-p1\nEnvironmentFile=-{file.name}\nEnvironmentFile=-/nowhere\n'
             self.assertEqual(audit.read_unit_variables(text), {"FIRST": "a b", "OPTS": "-p2324"})
+
+    def test_settings_of_other_programs_are_not_read(self):
+        def fail(_):
+            raise ValueError
+        self.assertEqual(audit.find_boot_ports("web.service", "ExecStart=/usr/bin/web\nEnvironment=MSG=it's\n", None, None, fail), set())
 
     def test_other_spellings_in_a_file_of_ufw(self):
         text = "*filter\n[0:0] -A ufw-before-input --protocol tcp --destination-port ssh --jump ACCEPT\n-A ufw-before-input --protocol udp --dport 22 -j ACCEPT\nCOMMIT\n"

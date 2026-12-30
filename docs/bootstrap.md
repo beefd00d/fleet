@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.46.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 16:41 CST |
+| Last modified | 2026-12-30 16:54 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -670,8 +670,10 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
   from before is in `/var/lib/fleet/rollback/sshd_config.refused`. `last_run` and the journal say `open` only when a server answers and the rules are in, else `not open`.
 - **The way in must hold without the rules in memory.** When SSH is opened instead, and after `fleet-restore-ssh`, the tool walks through the loaded rules and through those that UFW loads at the next start, for both
   families and each port on which SSH listens. A rule that refuses everybody before one lets them in is in the way, such as `ufw deny proto tcp to any port 22,5822`. The tool then puts Fleet's rules first with `ufw prepend`. When
-  that does not help, as with a rule in `before.rules` or one made with `iptables`, the rules in memory stay, the undo stays armed and is tried again, and the journal names the rule. Rules for single sources, limits, and
-  tables of nftables that iptables does not show are not judged.
+  that does not help, as with a rule in `before.rules` or one made with `iptables`, the rules in memory stay, the undo stays armed and is tried again, and the journal names the rule. When somebody has emptied the chains in memory
+  (`iptables -F`), it loads those of UFW again. A rule counts for a new connection from the internet: rules for single sources, for limits, for other network cards than that of the default route, for addresses that the machine
+  does not have, and for damaged packets keep nobody out. A condition that the tool does not know counts against the way in, so a rule with one can be named although it does no harm. With `IPV6=no` in UFW only IPv4 is
+  looked at. Tables of nftables that iptables does not show are not judged.
 - **A saved state from before 0.2** has no `paths`. What it lacks can be damage, so it only adds and replaces files and never removes one, except the mark of the lockdown. The first run of the firewall or
   the lockdown role adds a manifest (`prepare`), which protects what is there but does not make true that the rest did not exist. That is the same task that brings this version of the tool, so no
   machine has the new tool and an unprotected state, unless its disk was too full for `prepare`.

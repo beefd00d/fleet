@@ -83,7 +83,9 @@ case $action in
   -S) if [ -n "$chain" ]; then cat "$rules" 2>/dev/null || [[ $chain == INPUT || $chain == PREROUTING ]]; exit; fi
     if [ "$table" != filter ]; then echo "-P PREROUTING ACCEPT"; cat "${rules}PREROUTING" 2>/dev/null; exit 0; fi
     if [ -e /run/fake/loaded ]; then echo "-P INPUT DROP"; else echo "-P INPUT ACCEPT"; fi
+    printf -- '-P FORWARD DROP\n-P OUTPUT ACCEPT\n'
     cat "${rules}INPUT" 2>/dev/null
+    [ ! -e /run/fake/flushed ] || exit 0
     family=ufw; [ "${0##*/}" = iptables ] || family=ufw6
     echo "-A INPUT -j $family-before-input"
     cat /run/fake/loaded-before /run/fake/loaded 2>/dev/null | sed "s/ufw-/$family-/g" ;;
@@ -99,7 +101,7 @@ echo "ufw-init $*" >> /run/fake/log
 [ ! -e /run/fake/hung-ufw ] || exec sleep 1000
 [ ! -e /run/fake/broken-ufw ] || exit 1
 [ -e /run/fake/keep-direct-rules ] || rm -f /run/fake/iptables/*-filter-INPUT
-rm -f /run/fake/loaded /run/fake/loaded-before
+rm -f /run/fake/loaded /run/fake/loaded-before /run/fake/flushed
 [ "$1" != start ] || ! grep -qx ENABLED=yes /etc/ufw/ufw.conf || { cp /etc/ufw/user.rules /run/fake/loaded; { cat /etc/ufw/before.rules; echo "-A ufw-before-input -j ufw-user-input"; } > /run/fake/loaded-before; }
 FAKE
 
@@ -119,13 +121,21 @@ echo "ufw $*" >> /run/fake/log
 [ ! -e /run/fake/hung-ufw ] || exec sleep 1000
 rule="-A ufw-user-input -p tcp -m tcp --dport ${2%/tcp} -j ACCEPT"
 case $1 in
-  allow) { cat /etc/ufw/user.rules; echo "$rule"; } ;;
+  allow) ! grep -qxFe "$rule" /etc/ufw/user.rules || exit 0; { cat /etc/ufw/user.rules; echo "$rule"; } ;;
   prepend) rule="-A ufw-user-input -p tcp -m tcp --dport ${3%/tcp} -j ACCEPT"; { echo "$rule"; cat /etc/ufw/user.rules; } ;;
   delete) grep -vxFe "-A ufw-user-input -p tcp -m tcp --dport ${3%/tcp} -j ACCEPT" /etc/ufw/user.rules ;;
 esac > /run/fake/rules
 for file in user user6; do sed "s/ufw6*-/$([ $file = user ] && echo ufw || echo ufw6)-/" /run/fake/rules > /etc/ufw/$file.rules || exit 1; done
 cp /etc/ufw/user.rules /run/fake/loaded
 FAKE
+cat > /usr/local/sbin/ip <<'FAKE'
+#!/bin/bash
+case "$*" in
+  *route*) echo "default via 192.0.2.1 dev eth0" ;;
+  *addr*) echo "2: eth0 inet 192.0.2.5/24 scope global eth0" ;;
+esac
+FAKE
+
 # The two clocks of the machine and the name of its start, in files of their own.
 cat > /usr/local/sbin/date <<'FAKE'
 #!/bin/bash
@@ -239,7 +249,7 @@ is_let_in() {
   ! is_opened "$1" || return 0
   # The first rule for the port decides.
   local rule
-  rule=$(cat /run/fake/iptables/iptables-filter-INPUT /run/fake/loaded-before /run/fake/loaded 2>/dev/null | grep -E -m 1 -- "--dports? ([0-9]+,)*$1[, ]")
+  rule=$({ cat /run/fake/iptables/iptables-filter-INPUT; [ -e /run/fake/flushed ] || cat /run/fake/loaded-before /run/fake/loaded; } 2>/dev/null | grep -E -m 1 -- "--dports? ([0-9]+,)*$1[, ]")
   if [ -n "$rule" ]; then [[ $rule == *"-j ACCEPT" ]]; else [ ! -e /run/fake/loaded ]; fi
 }
 is_opened() {

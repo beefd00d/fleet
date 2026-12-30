@@ -187,7 +187,10 @@ function describeState(
     return {
       state: 'open',
       openPorts,
-      finding: `The machine was locked down, but SSH answers from outside. ${problem ?? openedAgainAdvice}`,
+      // After a check that did not end, Fleet does not know whether the machine was ever locked down.
+      finding: failure
+        ? `SSH answers from outside. ${problem ?? `The last check did not get to its end. ${failure}`}`
+        : `The machine was locked down, but SSH answers from outside. ${problem ?? openedAgainAdvice}`,
     };
   }
   if (problem)
