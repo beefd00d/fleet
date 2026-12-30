@@ -41,7 +41,7 @@ test('follows the color scheme of the system', async ({ page }, { project }) => 
 });
 
 test('does not scroll sideways', async ({ page }) => {
-  for (const path of ['/', '/setup', '/machines/new']) {
+  for (const path of ['/', '/settings/setup', '/machines/new']) {
     await openPage(page, path);
     await expectNoSidewaysScrolling(page);
   }

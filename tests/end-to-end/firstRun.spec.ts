@@ -93,15 +93,15 @@ test('from an empty database to the first new machine', async ({ page, startOwnF
 
 test('parts can be skipped and done later', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet();
-  await openPage(page, `${address}/setup`);
+  await openPage(page, `${address}/settings/setup`);
   await page.getByRole('button', { name: 'Skip This machine' }).click();
   await page.getByRole('button', { name: 'Skip Reserved names' }).click();
   await expect(page.getByText('The first-run setup is finished')).toBeVisible();
   await openPage(page, address);
-  await expect(page.getByText('The first-run setup is not finished')).toHaveCount(0);
+  await expect(page.getByText('The setup is not finished')).toHaveCount(0);
 
   // Without the installer's settings the owner types the name and chooses the place.
-  await openPage(page, `${address}/setup`);
+  await openPage(page, `${address}/settings/setup`);
   const central = page.getByTestId('central_machine');
   await central.getByLabel('Name', { exact: true }).fill('atlas');
   await page.getByRole('combobox', { name: 'Where is it?' }).fill('Utrecht');
@@ -115,7 +115,7 @@ test('the machine that Fleet runs on takes the name that was reserved for it', a
   const { address } = await startOwnFleet({
     prepare: (database) => database.insert(reservedLabel).values({ name: 'marble', identifier: 'mgt07.nyc' }).run(),
   });
-  await openPage(page, `${address}/setup`);
+  await openPage(page, `${address}/settings/setup`);
   const central = page.getByTestId('central_machine');
   await central.getByLabel('Name', { exact: true }).fill('marble');
   await page.getByRole('combobox', { name: 'Where is it?' }).fill('New Y');
