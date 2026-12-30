@@ -44,7 +44,9 @@ export function PorkbunForm() {
         <a href={keysPage} target="_blank" rel="noreferrer">
           Porkbun&apos;s page for API keys
         </a>
-        , with the DNS permission only and limited to {baseDomain ? <code>{baseDomain}</code> : 'your domain'}.
+        , with the DNS permission only. The key has to cover every domain whose records Fleet should manage. Today Fleet
+        uses it only for {baseDomain ? <code>{baseDomain}</code> : 'the domain of your machines'}, where the names of
+        your machines are.
       </p>
       <div>
         Keys:{' '}
