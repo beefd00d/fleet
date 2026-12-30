@@ -366,6 +366,8 @@ Add a second bridge with NAT and a container behind it, **with "Firewall" ticked
 
 - **The undo needs three tests:** rules that cut the tailnet; Ansible killed after "Turn the firewall on" and before the confirm; and both, with a power cycle
   in between. A rule that drops `tailscale0` does nothing by itself, because Tailscale accepts its traffic first. Run `tailscale set --netfilter-mode=off` for the test.
+- **Do them also on a node that has the firewall files already,** for example after `pvesh set /cluster/firewall/options --enable 0`. A fresh node has none, and
+  the undo then only deletes. That hid a fault once.
 - Look from outside over IPv4 and IPv6, and from the container to the internet, before and after.
 - Compare `pveversion`, `uptime -s`, and the checksums of `/etc/ssh/sshd_config`, `/etc/hosts` and `/etc/hostname`.
 - `machine.yml`, `central.yml` and each of their unsafe roles alone must stop with `changed=0`.

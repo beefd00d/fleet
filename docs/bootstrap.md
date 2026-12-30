@@ -516,7 +516,7 @@ the lockdown role refuses to run while there is one.
 ## The undo tool
 
 [`/usr/local/sbin/fleet-rollback`](../bootstrap/roles/firewall/files/fleet-rollback), installed by the firewall role
-and shared with lockdown.
+and shared with lockdown, and with the roles `proxmox_ssh` and `proxmox_firewall`.
 
 | Command | Effect | Exit code |
 |---|---|---|
@@ -537,6 +537,9 @@ and shared with lockdown.
 - `confirm` and `run` write everything to disk before and after they delete the saved state. Without it, a power cut
   right after a lockdown was confirmed brought the undo back, and public SSH opened again 5 minutes later.
 - On a machine marked as locked down, UFW is saved as on even if it was off, so that an undo never opens it.
+- On a Proxmox node it restores Proxmox's firewall instead of UFW: `/etc/pve/firewall/cluster.fw` and the node's `host.fw`. `/etc/pve` refuses
+  every change of an owner or a mode, so these are written with `cat`. When they cannot be restored, the firewall stays off until the next
+  try, because with the new files it would keep the way in closed.
 - It does not restore Tailscale. It brings back the way in that existed before.
 - Undoing the first run of the firewall role turns UFW off and empties Fleet's Docker rules.
 
@@ -545,8 +548,8 @@ and shared with lockdown.
 | Path | Content |
 |---|---|
 | `saved/complete` | Time of saving, UTC. Written last. Without it the state is not valid and nothing is armed |
-| `saved/files/<original path>` | Copies of `/etc/ufw`, `/etc/default/ufw`, `/etc/ssh/sshd_config`, `/etc/ssh/sshd_config.d`, and `/etc/systemd/system/ssh.service.d` and `ssh.socket.d`. Also the lockdown mark, `/etc/ansible/facts.d/fleet_lockdown.fact`. One that did not exist is missing here, and is removed again on undo |
-| `saved/units` | One line each for `ssh.socket`, `ssh.service` and `ufw.service`: name, `is-enabled`, `is-active` |
+| `saved/files/<original path>` | Copies of `/etc/ufw`, `/etc/default/ufw`, `/etc/ssh/sshd_config`, `/etc/ssh/sshd_config.d`, and `/etc/systemd/system/ssh.service.d` and `ssh.socket.d`. Also the lockdown mark, `/etc/ansible/facts.d/fleet_lockdown.fact`. On a Proxmox node its two firewall files and `pve-firewall.service.d` instead of UFW's. One that did not exist is missing here, and is removed again on undo |
+| `saved/units` | One line each for `ssh.socket`, `ssh.service` and `ufw.service`, or `pve-firewall.service` on a Proxmox node: name, `is-enabled`, `is-active` |
 | `last-run.json` | Result of the last undo |
 
 `confirm` deletes `saved/`. The lockdown role keeps a copy of it for `fleet-restore-ssh`, which is
