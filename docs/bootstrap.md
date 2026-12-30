@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.18.0 |
+| Version | 0.18.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:34 CST |
+| Last modified | 2026-12-30 06:23 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -799,7 +799,7 @@ How to read some of them:
   load. Compare both.
 - `other_files_sha256` covers the UFW files that hold rules without a comment, such as `before.rules`.
 - `docker_rules.used_by_docker` is `false` until Docker has started once. `tailnet_rules_come_first` is `false` when a container
-  could use the Tailscale SSH rights of the machine: the jump to `fleet-tailnet` is not first, or that chain is empty or
+  could use the Tailscale SSH rights of the machine, now or after the next restart: the jump to `fleet-tailnet` is not first, or that chain is empty or
   differs from the file.
 - `key_expires_at: null` is a Tailscale key that never expires.
 - tailscaled listens on two random ports of the tailnet addresses, which change when it restarts.
