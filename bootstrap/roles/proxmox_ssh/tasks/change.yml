@@ -12,7 +12,7 @@
     proxmox_ssh_ports: "{{ proxmox_ssh_settings.results[0].stdout_lines | select('match', '^port ') | unique | sort }}"
 
 - name: Arm the automatic undo
-  ansible.builtin.command: fleet-rollback arm {{ fleet_rollback_minutes }}
+  ansible.builtin.command: fleet-rollback arm {{ fleet_rollback_minutes }} proxmox_ssh
   changed_when: true
 
 - name: Change the settings, and keep them only when both users can still log in
@@ -50,7 +50,7 @@
         loop_var: proxmox_ssh_user
 
     - name: Keep the changes
-      ansible.builtin.command: fleet-rollback confirm
+      ansible.builtin.command: fleet-rollback confirm proxmox_ssh
       changed_when: true
   rescue:
     # When the node cannot be reached any more, its timer does this.

@@ -254,7 +254,8 @@ async function followUndo(
     return {
       confirmed: null,
       sentence: isIncomplete
-        ? `The undo ran at ${state.lastUndoAt} but could not put everything back. The machine has opened SSH meanwhile and ` +
+        ? `The undo ran at ${state.lastUndoAt} but could not put everything back. ` +
+          `${state.isSshDown ? 'SSH does not answer there either, and the machine' : 'The machine has opened SSH meanwhile and'} ` +
           'tries again by itself. If its disk is full, free some space'
         : 'Fleet could not see whether the machine has undone the change. If you cannot log in either, open the console of ' +
           'the provider and run: sudo fleet-restore-ssh',

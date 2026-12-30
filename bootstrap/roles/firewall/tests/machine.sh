@@ -17,11 +17,15 @@ mount -t tmpfs fleet-test /run
 mount -t tmpfs fleet-test /usr/local/sbin
 mkdir -p /run/lock /run/systemd/system /run/fake/iptables /run/fake/units
 cp "$disk/fleet-rollback" "$disk/fleet-restore-ssh" /usr/local/sbin/
+sed -i 's|/usr/sbin/sshd|/usr/local/sbin/sshd|' /usr/local/sbin/fleet-rollback
 
 cat > /usr/local/sbin/systemctl <<'FAKE'
 #!/bin/bash
 units=/run/fake/units wants=/etc/systemd/system/timers.target.wants
 [ "$1" = cat ] || echo "systemctl $*" >> /run/fake/log
+[ ! -e /run/fake/hung-systemctl ] || sleep 1000
+[ "$1" != stop ] || [ ! -e "/run/fake/unstoppable-$2" ] || exit 1
+[[ " $* " != *" --quiet "* ]] || exec > /dev/null
 command=$1 now=false names=()
 shift
 for word; do case $word in --now) now=true ;; -*) ;; *) names+=("$word") ;; esac; done
@@ -36,7 +40,8 @@ for name in "${names[@]}"; do
     disable) rm -f "$wants/$name"; echo disabled > "$units/$name.enabled"; [ $now = false ] || echo inactive > "$units/$name.active" ;;
     mask) echo masked > "$units/$name.enabled" ;;
     unmask) [ "$(cat "$units/$name.enabled")" != masked ] || echo disabled > "$units/$name.enabled" ;;
-    start | restart) echo active > "$units/$name.active" ;;
+    start | restart) [ "$name" != ssh.service ] || sshd -t || { echo inactive > "$units/$name.active"; exit 1; }
+      echo active > "$units/$name.active" ;;
     stop) echo inactive > "$units/$name.active" ;;
     cat | show) ;;
   esac || exit
@@ -47,7 +52,17 @@ FAKE
 cat > /usr/local/sbin/ss <<'FAKE'
 #!/bin/bash
 grep -qx active /run/fake/units/ssh.service.active /run/fake/units/ssh.socket.active || exit 0
-sed -n 's/^Port \(.*\)/LISTEN 0 128 0.0.0.0:\1 0.0.0.0:*/p' /etc/ssh/sshd_config.d/00-fleet.conf
+sshd -T | sed -n 's/^Port \(.*\)/LISTEN 0 128 0.0.0.0:\1 0.0.0.0:*/p'
+FAKE
+
+cat > /usr/local/sbin/sshd <<'FAKE'
+#!/bin/bash
+files=(/etc/ssh/sshd_config)
+[ -e "${files[0]}" ] || exit 1
+if grep -q ^Include "${files[0]}"; then for file in /etc/ssh/sshd_config.d/*.conf; do [ ! -e "$file" ] || files+=("$file"); done; fi
+! grep -q broken "${files[@]}" || exit 255
+[ "$1" = -t ] || cat "${files[@]}"
+[ "$1" = -t ] || grep -q ^Port "${files[@]}" || echo Port 22
 FAKE
 
 cat > /usr/local/sbin/iptables <<'FAKE'
@@ -55,12 +70,16 @@ cat > /usr/local/sbin/iptables <<'FAKE'
 echo "${0##*/} $*" >> /run/fake/log
 table=filter
 [ "$1" != -w ] || shift 2
+# The older variant gives up when another program has its lock, and then does nothing.
+[ ! -e /run/fake/locked-iptables ] || [ -n "${XTABLES_LOCKFILE:-}" ] || exit 4
 if [ "$1" = -t ]; then table=$2; shift 2; fi
 action=$1 rules=/run/fake/iptables/${0##*/}-$table-$2
 shift 2
 case $action in
   -I) echo "-A ${rules##*-} $*" | cat - "$rules" 2>/dev/null > "$rules.new"; mv "$rules.new" "$rules" ;;
-  -D) [[ $1 =~ ^[0-9]+$ ]] && sed -i "${1}d" "$rules" ;;
+  -C) grep -qxFe "-A ${rules##*-} $*" "$rules" 2>/dev/null ;;
+  -D) number=$(grep -nxFe "-A ${rules##*-} $*" "$rules" 2>/dev/null | head -n 1 | cut -d: -f1)
+    [ -n "$number" ] && sed -i "${number}d" "$rules" ;;
   -S) cat "$rules" 2>/dev/null ;;
   *) exit 1 ;;
 esac
@@ -71,15 +90,26 @@ cp /usr/local/sbin/iptables /usr/local/sbin/ip6tables
 cat > /usr/local/sbin/ufw-init <<'FAKE'
 #!/bin/bash
 echo "ufw-init $*" >> /run/fake/log
+[ ! -e /run/fake/hung-ufw ] || exec sleep 1000
 [ ! -e /run/fake/broken-ufw ] || exit 1
 rm -f /run/fake/iptables/*-filter-INPUT /run/fake/loaded
 [ "$1" != start ] || ! grep -qx ENABLED=yes /etc/ufw/ufw.conf || cp /etc/ufw/user.rules /run/fake/loaded
+FAKE
+
+cat > /usr/local/sbin/sync <<'FAKE'
+#!/bin/bash
+echo "sync $*" >> /run/fake/log
+# A server that is gone: only a sync of everything waits for it.
+[ ! -e /run/fake/dead-mount ] || [ $# -gt 0 ] || exec sleep 1000
+[ ! -e /run/fake/hung-disk ] || exec sleep 1000
+exec /usr/bin/sync "$@"
 FAKE
 
 # Like the real one it empties the file first, so on a full disk the rules are lost.
 cat > /usr/local/sbin/ufw <<'FAKE'
 #!/bin/bash
 echo "ufw $*" >> /run/fake/log
+[ ! -e /run/fake/hung-ufw ] || exec sleep 1000
 { cat /etc/ufw/user.rules; echo "$2"; } > /run/fake/rules
 cat /run/fake/rules > /etc/ufw/user.rules && cp /etc/ufw/user.rules /run/fake/loaded
 FAKE
@@ -167,6 +197,23 @@ restart() {
 ask() { "$undo" due; }
 # When the time is over.
 fire() { pass_time 1000; ask; }
+
+# The real waits, but shorter.
+hurry() { sed -i -E 's/^(readonly (STEP|SYNC|LOCK_WAIT)_SECONDS)=.*/\1=2/' /usr/local/sbin/fleet-rollback; }
+
+is_lock_free() { flock -n /run/fleet-rollback.lock true; }
+# stick <command...>: a fleet-rollback that has the lock and stands still, with a program that it has started
+stick() {
+  touch /run/fake/hung-systemctl
+  "$undo" "$@" &
+  stuck=$!
+  while is_lock_free || ! pgrep -f '^sleep 1000$' > /dev/null; do sleep 0.1; done
+  kill -STOP "$stuck"
+  rm /run/fake/hung-systemctl
+}
+show_stuck() { if kill -0 "$stuck" 2>/dev/null; then echo "stuck: there"; else echo "stuck: ended"; fi; }
+# within <seconds> <command...>
+within() { local start=$SECONDS limit=$1; shift; "$@"; local code=$?; [ $((SECONDS - start)) -le "$limit" ] && echo "in time, code $code"; }
 
 is_let_in() {
   local program

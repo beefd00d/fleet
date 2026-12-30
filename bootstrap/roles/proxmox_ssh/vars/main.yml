@@ -3,4 +3,4 @@ proxmox_ssh_is_right: >-
   {{ proxmox_ssh_settings.results | map(attribute='stdout_lines')
      | reject('superset', ['passwordauthentication no', 'kbdinteractiveauthentication no', 'pubkeyauthentication yes',
                            'permitrootlogin without-password']) | list | length == 0 }}
-proxmox_ssh_is_armed: "{{ (proxmox_ssh_undo.stdout | default('{}', true) | from_json).armed | default(false) }}"
+proxmox_ssh_is_armed: "{{ (proxmox_ssh_undo.stdout | default('{}', true) | from_json).armed_by | default('') == 'proxmox_ssh' }}"
