@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.17.0 |
+| Version | 0.19.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:35 CST |
+| Last modified | 2026-12-30 03:12 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -50,15 +50,18 @@ Settings that the installer, Fleet or more than one role use start with `fleet_`
 [`bootstrap/group_vars/all.yml`](../bootstrap/group_vars/all.yml), so a role can read them without `default()`.
 
 - **What belongs to one role stays in that role**, also when its name starts with `fleet_`: `fleet_tailscale_version` and
-  `fleet_tailscale_sign_in_minutes`, `fleet_docker_versions`, `fleet_app_serve_port`, `fleet_dokploy_panel_serve_port`, and
-  `fleet_firewall_leave_undo_armed`, which only the lockdown role sets.
+  `fleet_tailscale_sign_in_minutes`, `fleet_docker_versions`, and `fleet_firewall_leave_undo_armed`, which only the lockdown role sets.
 - **Settings for one machine** come from `/etc/fleet/bootstrap.yml` on the machine, or from inventory variables. They
   win over `group_vars/all.yml` and over a role's `defaults/`, but not over a role's `vars/`.
 - **In an inventory, set them on the host,** as `hosts.example.yml` does. In a group they lose to `group_vars/all.yml`
   without a word.
 - **Nothing checks the settings as a whole.** A misspelled name is ignored. Several roles check what they need with
-  `ansible.builtin.assert` before they change anything, as the first task of `base` and `user` does. Others do not:
-  `fleet_ssh_port` is checked nowhere.
+  `ansible.builtin.assert` before they change anything, as the first task of `user` does.
+- **The ports are checked together** in [`check-ports.yml`](../bootstrap/roles/base/tasks/check-ports.yml) of `base`, before
+  anything is changed: `fleet_ssh_port`, `fleet_app_serve_port` and `fleet_dokploy_panel_serve_port` must be port numbers, all
+  different, and none that another service uses. `sshd`, `firewall`, `lockdown`, `dokploy_panel` and `fleet_app` do the same check
+  first, because each can run alone. `check_ports` in `install.sh` repeats it with a copy of the list, before it copies anything. The
+  same ports are refused on every machine, also on one without Fleet and the panel.
 - **`fleet_is_locked_down` is what roles read,** never `fleet_locked_down`. See "How the machine remembers it".
 
 ### Adding a shared setting
@@ -94,7 +97,7 @@ sshd listens on every address, IPv4 and IPv6, and **UFW alone decides who reache
 | Is lockdown done already | `lockdown_is_done` in lockdown's `apply.yml` | `sshd -T` must show `fleet_ssh_port` and no other, and the server must start at boot, or with `fleet_sshd_mode: off` neither start nor run |
 | Rules of the owner that stop lockdown | `lockdown_foreign_ssh_rules` in `lockdown/vars/main.yml` | Any that lets the internet reach 22 or `fleet_ssh_port` |
 | Containers to other machines | First rule in `firewall/templates/docker-rules.j2` | Only 22 through `tailscale0` is blocked |
-| **The installer** | `FLEET_SSH_PORT` in `install.sh` | **Always 5822.** It does not read `fleet_ssh_port` |
+| **The installer** | `fleet_ssh_port` and `fleet_ssh_ports` in `install.sh` | `fleet_ssh_port`. See "Another SSH port" |
 | `fleet-audit` | | Reports whatever ports it finds. It knows no expected ones |
 
 **The tailnet rule** is `ufw allow in on tailscale0 comment 'fleet'`. It names no port, protocol or address, so
@@ -104,12 +107,24 @@ proof in `confirm-local.yml`, and belongs in `lockdown_is_done`, `lockdown_forei
 `sshd_ports` alone it would be public during the first run: see "Order of the roles". `fail2ban` never bans tailnet
 addresses, so it does nothing for such a port.
 
-**`fleet_ssh_port` other than 5822 works in the roles but not with the installer.** Before lockdown it gets in on 22. Its
-`--lockdown` proves the login on 5822, so it refuses and changes nothing. Keep 5822 for machines that `install.sh` sets up.
-In this file, 5822 always means that fixed number.
-
 **`fleet_sshd_mode: off`** has an effect only after lockdown. It stops the whole SSH server, so none of its ports is left.
 Port 22 of the tailnet address then still answers, because that is Tailscale SSH, which is part of `tailscaled`.
+
+### Another SSH port
+
+- **On a new machine:** `install.sh --fleet-ssh-port <port>`, which writes the setting into the answers. **On one that is set
+  up:** change `fleet_ssh_port` in `/etc/fleet/bootstrap.yml`, then run `install.sh` once. The option does not change it there, and
+  the installer says so.
+- **While a run changes the port, both can be the right one.** The new one answers only after `sshd`, and from the internet
+  only after `firewall`. So `fleet_ssh_ports` holds the new port and the one of the present connection. A reconnect as the admin
+  user tries both, then 22. As the first login user it tries that login first, then the admin user on both. After a run that
+  succeeded, only the new one is left.
+- **Not with `--lockdown`.** Its first proof logs in on the port in the settings, so it refuses and changes nothing until an
+  ordinary run has changed the port. With `fleet_sshd_mode: off` the proof is on 22 and does not notice.
+- **The `sshd` role stops when another program has the port.** A locked machine listens on that port only, so its SSH server would
+  not start again.
+- **Another workstation** does not know the port. Give it with `--fleet-ssh-port`. Without it the installer tries 5822, then
+  root on `-p`, which counts as 3 failures for `fail2ban` when root is closed. A second try like that bans the workstation.
 
 ## Looking from outside
 
@@ -118,8 +133,8 @@ look the same from inside.
 
 | Check | When | Looks at |
 |---|---|---|
-| `finish` in `install.sh` | At the end of every run on the central machine | `PRIVATE_PORTS`: 80, 443, 3000, 8443, 8444, 8700. An open one ends the run with an error |
-| `confirm_lockdown` in `install.sh` | After `--lockdown` was confirmed | 22 and 5822. An open one is an error, but the lockdown stays confirmed |
+| `finish` in `install.sh` | At the end of every run on the central machine | 80, 443, 3000, 8700 and the two Serve ports from the settings. An open one ends the run with an error |
+| `confirm_lockdown` in `install.sh` | After `--lockdown` was confirmed | 22 and `fleet_ssh_port`. An open one is an error, but the lockdown stays confirmed |
 | `probe-ssh-locally` | On the machine: after a change by the `firewall` role in a local run, and in every lockdown | 22 and `fleet_ssh_port` from a network namespace that stands in for a stranger. Skips a port that nothing listens on |
 | By hand | See "Real servers" in `docs/testing.md` | IPv4 and IPv6 from a second machine |
 
@@ -127,10 +142,10 @@ look the same from inside.
   line. So the other IP version is not checked.
 - **A normal run never checks from outside that SSH is closed,** also not on a locked machine, and on a `--machine-only`
   machine it looks at no port at all. It only logs in.
-- `finish` leaves nothing out. **On the central machine, give it the public address:** with the Tailscale one, the ports
-  that are meant to answer there count as open, and the run ends with an error.
-- `confirm_lockdown` leaves its check out when the address given is the Tailscale one or a name, and at home with
-  `fleet_home_network` set.
+- **Both leave the check out when the address given is on the tailnet,** because the ports are meant to answer there, and
+  they say so. **To have them checked, give the public address.** `is_target_on_tailnet` compares it with `tailscale ip`, and for a
+  name it asks the machine at which address the connection arrived.
+- `confirm_lockdown` also leaves it out for any other name, and at home with `fleet_home_network` set.
 
 ## Lockdown is never part of a normal run
 
@@ -156,7 +171,7 @@ What happens, in order:
 | Prove the key | Workstation | See "Not locking anyone out" |
 | Run | `start.sh`, `run.sh` | `fleet-bootstrap.service` installs Ansible in `/opt/fleet-bootstrap` and runs the playbook |
 | Follow | `follow.sh` | Prints the log from a byte offset, and reconnects as often as needed |
-| Finish | Workstation | New login as the admin user, console password, panel ports closed from outside (central machine only), login over Tailscale on 5822 or else 22. See "Looking from outside" |
+| Finish | Workstation | New login as the admin user, console password, panel ports closed from outside (central machine only), login over Tailscale on `fleet_ssh_port` or else 22. See "Looking from outside" |
 
 ### An older clone
 
@@ -171,13 +186,25 @@ machine before anything is copied to it:
 - If the clone is older than either, the run stops. When `fleet_version` names a newer release than the clone's, that one is
   compared with what runs, so a repeated run does not stop. `--allow-downgrade` skips the check and sets `fleet_allow_downgrade` for this
   run. What then happens is in "Downgrading" in `docs/operations.md`.
-- `start.sh` writes the option to `host_vars/localhost/downgrade.yml`. In `hosts.yml` it would lose to a value in
-  `/etc/fleet/bootstrap.yml`. A run that is already going on does not get it, and `install.sh` warns about that.
+- A run that is already going on does not get the option, and `install.sh` warns about that. How it reaches the roles: "Options for
+  one run".
 - `--lockdown` checks too, because it copies `bootstrap/` and runs a role. Reconnecting to a run does not: it copies nothing.
 - `tasks/version.yml` of `fleet_app` checks the same, for a playbook without `install.sh`. **There, the roles before `fleet_app`
   have run already** when it stops, unless only that tag is asked for.
-- A machine without Fleet (`--machine-only`) has neither file, so nothing is compared there.
+- A machine without Fleet (`--machine-only`) has neither file, so nothing is compared there. A file that is damaged, or missing
+  while `status/installed.json` shows that Fleet ran, stops the run instead. Otherwise an old clone would pass, and without
+  `state.json` the updater installs over the database without a backup.
 - `sed` reads both files, so `install.sh` relies on one key per line. `tests/test_install_version.py` in the role covers this.
+
+### Options for one run
+
+`--build` and `--allow-downgrade` set `fleet_build` and `fleet_allow_downgrade` for one run, and must win over a value in
+`/etc/fleet/bootstrap.yml`. `start.sh` therefore writes each to a file of its own in `host_vars/localhost/`, next to the link
+`answers.yml`, and deletes it on a run without the option. **Ansible reads these files in the order of their names and the last value
+wins, so a name must sort after `answers.yml`.** `allow_downgrade.yml` would not. In `hosts.yml` a value loses to every file there,
+which is right for `fleet_repository`: the owner's setting wins over the clone's `origin`.
+
+`run.sh` deletes both files when the run ends, because a playbook started by hand with the same inventory would still use them.
 
 ### How the installer knows a setting
 
@@ -185,18 +212,18 @@ machine before anything is copied to it:
 
 | Source | What | When it is known |
 |---|---|---|
-| Constants at its top | `FLEET_SSH_PORT` (5822), `PRIVATE_PORTS`, `FLEET_PORT` (8443), `PANEL_PORT` (8444), `DEFAULT_UNDO_MINUTES` (5). They repeat defaults of the roles, so change both | Always |
-| `saved_answer <name>` | One setting from `/etc/fleet/bootstrap.yml`: `fleet_admin_user`, `fleet_name`, `fleet_version`, `fleet_sshd_mode`, `fleet_rollback_minutes`, `fleet_hosting`, `fleet_home_network` | Only after a login |
-| `remember` and `remembered` | `admin_user`, `tailnet_address`, `name` and `address`, in a file per machine in `~/.local/state/fleet/` | Before the first connection, on this workstation only |
+| Constants at its top | `DEFAULT_FLEET_SSH_PORT` (5822), `DEFAULT_FLEET_PORT` (8443), `DEFAULT_PANEL_PORT` (8444), `USED_PORTS`, `DEFAULT_UNDO_MINUTES` (5). They repeat values of the roles, so change both. A test compares the ports | Always |
+| `saved_answer <name>` | One setting from `/etc/fleet/bootstrap.yml`: `fleet_admin_user`, `fleet_name`, `fleet_version`, `fleet_sshd_mode`, `fleet_rollback_minutes`, `fleet_hosting`, `fleet_home_network`, and in `learn_ports` the SSH port and both Serve ports | Only after a login |
+| `remember` and `remembered` | `admin_user`, `tailnet_address`, `name`, `address` and `ssh_ports`, in a file per machine in `~/.local/state/fleet/` | Before the first connection, on this workstation only |
 
 - `saved_answer` is one line of `sed`, not a YAML parser. It reads `name: value` on one line, and gives nothing for a
   setting that is not in the file. So `install.sh` needs its own copy of the default. Check the value with `matches`
   before using it.
 - `ask_questions` writes only the settings that it asks for or has an option for. To ask for a new one, add the option, its
   pattern and its line there. Everything else is edited in the file by hand.
-- **Something needed to log in, such as a port, cannot come from `saved_answer`.** Also store it with `remember`. A
-  workstation that does not know the machine still needs a guess or an option.
-- The logins are in `try_ports` (as the admin user, on 5822 and then 22), `connect_once`, `reconnect` and `lock_down`,
+- **Something needed to log in cannot come from `saved_answer`.** Also store it with `remember`, as the SSH port is. A
+  workstation that does not know the machine still needs a guess or an option: 5822 or `--fleet-ssh-port`.
+- The logins are in `try_ports` (as the admin user, on `fleet_ssh_ports` and then 22), `connect_once`, `reconnect` and `lock_down`,
   which chooses `proof_port` for the two logins before and the one after.
 
 ### Where things are on the VPS
@@ -247,23 +274,35 @@ The run turns off root and passwords, which is often the login the installer cam
    work **and** use one of the chosen keys, before the run starts. Otherwise it stops. This also gives a way back
    after the restart when the first login used a password. The key stays there. For root that is harmless, because root
    is closed. A first login user that is not root keeps its key login and its sudo. The installer says so at the end and
-   prints the command that turns the account off (`usermod --lock --expiredate 1`). It does not do it by itself. An
-   account with an expiry date is not mentioned again.
+   prints the command that turns the account off. It does not do it by itself. An account with an expiry date is not
+   mentioned again. See "Turning off the first login user".
 2. The `sshd` role logs in as the admin user for real, and uses sudo, before it turns root off. See "Role: sshd".
 3. When reconnecting, root works until `sshd` has run and the admin user works after `user` has, so at most one
    login is refused. The installer never repeats a refused login, because `fail2ban` counts them. **One refused root
    login counts as 3,** because sshd writes three lines about it, so two are enough for a ban.
 4. The final check is a new login as the admin user. The installer remembers that user and the Tailscale address in
    `~/.local/state/fleet/` on the workstation, so the same `root@<ip>` command works after root is closed. From
-   another workstation, add `--admin-user`. A workstation that does not know the machine tries the admin user on port
-   5822 before root, because that port answers only after Fleet's setup, when root is closed. Trying root first got
+   another workstation, add `--admin-user`. A workstation that does not know the machine tries the admin user on Fleet's
+   SSH port before root, because that port answers only after Fleet's setup, when root is closed. Trying root first got
    the workstation banned as soon as someone followed the advice to add `--admin-user`. The machine's name is
    remembered too, for `--lockdown <name>`. After a lockdown the installer still tries the public address first, and
    gives up on it after 15 seconds per port.
 5. A machine that does not answer is tried for 3 minutes, because it may be in the middle of its own restart.
 
 All ports and the Tailscale address are checked against one host key name (`HostKeyAlias`). Without it, ssh asks
-about an unknown host again for port 5822.
+about an unknown host again for Fleet's SSH port.
+
+### Turning off the first login user
+
+`usermod --lock --expiredate 1 --shell /usr/sbin/nologin <user>`. Each part is needed. Tested on Ubuntu 24.04 and Debian 13:
+
+- **`--expiredate 1`** makes sshd refuse the key on every port, and sudo refuse the user ("account validation failure").
+- **`--shell`** is for Tailscale SSH, which does not look at the expiry date when it runs a command. Without it the user still got a
+  shell on port 22 of the tailnet address, without sudo. On the central machine any local user can sign in to Fleet.
+- **What stays:** files over SFTP and port forwarding through Tailscale SSH, also to Fleet's own port. Both only for people whom the
+  SSH rules of the Tailscale policy let log in as that user, whatever keys they have. Deleting the user ends that too.
+- To turn it on again needs the earlier shell, so the installer prints it. For an account that never had a password,
+  `usermod --unlock` prints a warning and still does the rest.
 
 ### A first login whose sudo asks for a password
 
@@ -335,7 +374,9 @@ Only in a preview, the panel's firewall check reports a missing firewall and con
 
 ## Role: base
 
-Hostname, timezone, `/etc/hosts`, full upgrade, standard packages, security updates and time sync.
+Hostname, `/etc/hosts`, full upgrade, standard packages, security updates and time sync. The clock of every machine is
+set to UTC (`Etc/UTC`), so that logs of different machines line up. `fleet_timezone` does not change the machine: it is how
+Fleet shows times and when its schedules run. When it is not a timezone, the role stops before it changes anything.
 
 - `manage_etc_hosts: false` is set next to `preserve_hostname`, because some images rewrite `/etc/hosts` at every boot.
   It cannot win against the provider: cloud-init puts vendor data above every file in `cloud.cfg.d`. One tested provider
@@ -364,8 +405,8 @@ Which ports, and who can reach them: "The SSH ports".
 - `Port` lines add up across files, unlike other settings, so the role turns off every other one. A forgotten
   `Port 22` would otherwise survive lockdown.
 - `sshd -T` is checked before the restart, for the admin user and for root, because a `Match User root` can leave root
-  open. If another file wins, `00-fleet.conf` is removed again, the other `Port` lines come back, and the running server
-  is not touched. A file that was there before this run stays: without it, the next restart would open root again.
+  open. If another file wins, the running server is not touched, and `00-fleet.conf` goes back to what it was: without
+  it, the next restart would open root again. On a first run it is removed, and the other `Port` lines come back.
 - [`prove_login.yml`](../bootstrap/roles/sshd/tasks/prove_login.yml) then logs in with a temporary key and runs `sudo`,
   through `sshd -i`, which reads the new files but opens no port. **Do not replace it with more `sshd -T` checks.** These
   all passed `sshd -T` and locked everyone out, or left a user without root: `AllowUsers`, `AllowGroups`, `DenyGroups`,
@@ -404,6 +445,8 @@ in its defaults.
 - **Without a key** the role starts `tailscale up` in the background, prints one line that starts with
   `Open this link to add the machine to your tailnet:`, and waits `fleet_tailscale_sign_in_minutes` (default 15).
 - **Already joined means no change.** A different hostname, tag or SSH setting on a joined machine is left as it is.
+- **A machine where Tailscale's install script ran:** its `tailscale.list` is removed first, because apt stops when two files
+  name different keys for one repository.
 - **Addresses** are recorded in `/etc/ansible/facts.d/fleet_tailscale.fact` as JSON with `ipv4` and `ipv6`. They
   come from `tailscale ip`, never from looking for a `100.x` address on an interface. Other roles read them as
   `ansible_local.fleet_tailscale.ipv4`, after facts are gathered again.
@@ -526,8 +569,8 @@ Files: [`bootstrap/roles/docker/`](../bootstrap/roles/docker/). Skips Proxmox no
 
 ## Role: dokploy_panel
 
-Installs the Dokploy panel on the central machine and publishes it on the tailnet, on port 8444 of the machine's own
-name. Needs `tailscale`, `firewall` and `docker` to have run.
+Installs the Dokploy panel on the central machine and publishes it on the tailnet, on `fleet_dokploy_panel_serve_port` of the machine's
+own name. Needs `tailscale`, `firewall` and `docker` to have run.
 
 ### Why Dokploy's install script is not used
 
@@ -640,6 +683,7 @@ still uses nothing from outside itself.
 - Uncommitted changes are not used.
 - The clone's `origin` must still be on GitHub, or `fleet_repository` be set, because Fleet looks there for later releases.
 - The same source gives the same images, so a second run changes nothing.
+- It wins over a saved `fleet_build: false`: see "Options for one run". A saved `true` builds from the source of the last `--build`.
 - There is no Go back. A backup is still made first.
 - The next release with a higher number replaces the build. For the same number, run `--build` again.
 
@@ -648,11 +692,14 @@ still uses nothing from outside itself.
 [`publish.yml`](../bootstrap/roles/fleet_app/tasks/publish.yml) publishes both Fleet and the panel, and is included by
 `dokploy_panel`.
 
-| Port on the machine's own name | What | Variable |
+| Default port on the machine's own name | What | Variable |
 |---|---|---|
 | 8443 | Fleet | `fleet_app_serve_port` |
 | 8444 | Dokploy panel | `fleet_dokploy_panel_serve_port` |
 
+- **After a change of the port, the old one is closed.** The role stops publishing the same local address on every other port of
+  the machine's own name. So a second port that an owner opens by hand for Fleet or the panel does not last. One that also has
+  other paths is left alone.
 - 443 is not used, because Serve would take it from Traefik.
 - `tailscale serve --https` waits forever while HTTPS is off for the tailnet. The role looks at `CertDomains` first,
   uses HTTP if it is empty, and warns. After HTTPS is turned on, run the role again: it replaces HTTP with HTTPS on
@@ -705,7 +752,7 @@ place, and `SCRIPT_VERSION` on every change.
 | Section | From |
 |---|---|
 | `system` | Running and configured hostname, name of the system from `/etc/os-release`, kernel and architecture, and `systemd-detect-virt` |
-| `hardware` | `lscpu`, `/proc/meminfo`, `lsblk`, and the size of each mounted filesystem |
+| `hardware` | `lscpu`, `/proc/meminfo`, `lsblk`, and the size, used and free space of each mounted filesystem. `disk_groups`: `/proc/mdstat`, and `zpool`, `zfs`, `btrfs`, `pvs` and `lvs` when a disk has something for them |
 | `network` | `addresses` from `ip`. Scopes: `public`, `private`, `tailnet`, and `reserved` for documentation and test ranges. Loopback, link-local, Docker and temporary addresses are left out. `outgoing`: the address used towards the internet, for each family. `cloud_init`: what the provider calls the addresses that it gave the machine |
 | `ssh` | `sshd -T`, `Match` blocks, sshd's start options, units, sockets, and the keys of **every** user, also those who cannot log in. An entry with `user: null` is a trusted certificate authority |
 | `firewall` | UFW's files, the rules loaded in the kernel, the Docker rules in both, and other firewalls |
@@ -722,8 +769,19 @@ How to read some of them:
 - `hardware.disks` has everything that `lsblk` calls a disk, so also the tiny one on which a provider hands over its settings.
   `rotational` says nothing on a virtual machine. `arrays` has names such as `md0 (raid1)`, `tank (zfs)` and
   `<label or UUID> (btrfs)`. What is inside the disk of a Proxmox guest is left out.
+- `hardware.disks[].volumes` has the partitions, or the disk itself when it has none and holds something. An empty list is an empty disk.
+  `group` is the `id` of an entry in `disk_groups`, such as `zfs:rpool`. `mount_points` is then empty, because the group has them.
+  `encrypted` is LUKS, and `filesystem_type` is what is inside it once it is opened.
+- `hardware.disk_groups` has RAID arrays, ZFS pools, LVM volume groups, and Btrfs filesystems over several disks. `expected_members` counts
+  those that hold data. `working_members` leaves out one that is gone, failed or
+  still being filled. RAID and Btrfs do not name one that is gone, so there are fewer `members`. ZFS says what it `was`, and that name can belong
+  to another disk now. `is_running` is false for an array that did not start and a pool that is not imported, and null when nobody knows. `disk` is null for a member that is itself a
+  group. A group can be on top of another: a volume of `raid:md0` can have the group `lvm:data`.
+- When a program for a group is missing or fails, the check is `partial`. The group is still there, from what `lsblk` says, with null for
+  its level and sizes.
 - `hardware.filesystems` counts each filesystem once, wherever it is mounted, and a ZFS pool as one. Network storage, memory
-  and read-only images are left out.
+  and read-only images are left out. `free_bytes` is without what is kept for root, so used and free can be less than the size.
+  `read_only` is true only when it is so everywhere it is mounted.
 - `network.outgoing` is null for a family without a way out. The kernel is asked for a route, and nothing is sent.
 - `network.cloud_init` has an entry for each address that the provider's data names, such as `anchor-ipv4`. Only names and
   addresses are taken from the file. See "What the provider says about addresses".
@@ -754,6 +812,8 @@ How to read some of them:
   They are listed separately.
 - **Mounts are those of the first process.** `fleet-audit.service` protects the machine with mounts of its own, and
   `lsblk` would list `/home` and `/root` as places where the disk is mounted.
+- **ZFS and Btrfs are asked only when the kernel has them loaded.** `zpool` can load the module by itself, which would be a change.
+- **LVM is asked with `--readonly --nohints`.** Otherwise `pvs` and `lvs` take locks and write under `/run`.
 - **Accounts come from the files,** because asking the system could reach a directory server. If
   `/etc/nsswitch.conf` names other sources, the result is `partial`.
 - **Command lines of programs are not reported at all.** A secret in the middle of one cannot be told from an
@@ -797,7 +857,8 @@ some providers name each address there. `fleet-audit` reads that file and asks n
   the `nftables` package for this reason, because Debian 13 has no `nft` until Docker is installed. The package's own
   service must stay off: an enabled `nftables.service` counts as a second firewall.
 - The disks of a machine from inside a container: `lsblk` would show those of the host.
-- Maker, model, serial numbers and the BIOS of a machine, and the health of its disks.
+- Maker, model, serial number and BIOS of the machine itself, and the health of its disks.
+- What is behind a hardware RAID controller: its array looks like one disk. Two paths to the same disk look like two disks.
 - Anything that a program with root rights hides on purpose. A changed `fleet-audit` can say what it wants.
 
 ### On the central machine
@@ -831,7 +892,7 @@ from outside.
 | Test | Role, `probe-ssh-locally` | Those of 22 and `fleet_ssh_port` that something listens on must be silent over IPv4 and IPv6. Otherwise the undo runs at once |
 | Restart | Role, `run.sh` | With `fleet_lockdown_reboot`. The undo stays armed |
 | Confirm | Workstation | A new login over the tailnet, then `fleet-rollback confirm lockdown` |
-| Look from outside | Workstation | 22 and 5822 must not answer on the public address. When this is left out: "Looking from outside" |
+| Look from outside | Workstation | 22 and `fleet_ssh_port` must not answer on the public address. When this is left out: "Looking from outside" |
 
 **It refuses unless** Tailscale is connected and starts at boot, the Tailscale key lasts at least 90 days, the admin
 user has sudo, the firewall role has been applied, no other undo is armed, `fleet_rollback_minutes` is at least 5, and
@@ -878,7 +939,7 @@ state. UFW rules that were added after the lockdown are lost, and a normal run a
 
 ### Which login is the proof
 
-The normal SSH server on 5822 with the key, because it does not depend on the SSH rules in the Tailscale policy. With
+The normal SSH server on `fleet_ssh_port` with the key, because it does not depend on the SSH rules in the Tailscale policy. With
 `fleet_sshd_mode: off` that server goes away, so the proof is then Tailscale SSH on port 22 of the tailnet address,
 before and after. If the policy uses `"action": "check"`, Tailscale waits for an approval in the browser and the
 installer waits with it.

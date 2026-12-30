@@ -1,8 +1,7 @@
 import { PageContainer } from '@ant-design/pro-components';
 import { createFileRoute } from '@tanstack/react-router';
-import { Card } from 'antd';
-import { PorkbunForm } from '../../components/integrations/PorkbunForm';
-import { TailscaleForm } from '../../components/integrations/TailscaleForm';
+import { PorkbunCard } from '../../components/integrations/PorkbunForm';
+import { TailscaleCard } from '../../components/integrations/TailscaleForm';
 import { porkbunQuery, tailscaleQuery } from '../../functions/integrations';
 
 export const Route = createFileRoute('/settings/integrations')({
@@ -13,13 +12,9 @@ export const Route = createFileRoute('/settings/integrations')({
     ]),
   component: () => (
     <PageContainer title="Integrations">
-      <div className="flex max-w-3xl flex-col gap-4">
-        <Card title="Tailscale" data-testid="tailscale">
-          <TailscaleForm />
-        </Card>
-        <Card title="Porkbun" data-testid="porkbun">
-          <PorkbunForm />
-        </Card>
+      <div className="flex flex-col gap-4">
+        <TailscaleCard />
+        <PorkbunCard />
       </div>
     </PageContainer>
   ),

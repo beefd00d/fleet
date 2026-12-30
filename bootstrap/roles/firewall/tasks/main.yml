@@ -4,5 +4,10 @@
   ansible.builtin.import_role:
     name: not_proxmox
 
+- name: Check the ports
+  ansible.builtin.import_role:
+    name: base
+    tasks_from: check-ports
+
 - name: Set up UFW
   ansible.builtin.include_tasks: ufw.yml

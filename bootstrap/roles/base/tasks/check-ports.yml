@@ -1,0 +1,24 @@
+---
+# Included by every role that uses one of these ports, because each can run alone. install.sh checks the same before it
+# copies anything.
+- name: Check the ports in the settings
+  ansible.builtin.assert:
+    that:
+      - item.port | string is match('^[1-9][0-9]{0,4}$')
+      - item.port | int <= 65535
+      - item.port | int not in base_used_ports + item.others | map('int') | list
+    fail_msg: >-
+      {{ item.setting }} cannot be "{{ item.port }}". It must be a port number from 1 to 65535 that no other service of the
+      machine uses. Taken are {{ (base_used_ports + item.others) | join(', ') }}
+    quiet: true
+  loop:
+    - { setting: fleet_app_serve_port, port: "{{ fleet_app_serve_port }}", others: [] }
+    - { setting: fleet_dokploy_panel_serve_port, port: "{{ fleet_dokploy_panel_serve_port }}", others: ["{{ fleet_app_serve_port }}"] }
+    - setting: fleet_ssh_port
+      port: "{{ fleet_ssh_port }}"
+      others: ["{{ fleet_app_serve_port }}", "{{ fleet_dokploy_panel_serve_port }}"]
+  loop_control:
+    label: "{{ item.setting }}"
+  vars:
+    # SSH until lockdown and Tailscale SSH, Traefik, Docker Swarm, Dokploy's panel, and Fleet. As USED_PORTS in install.sh.
+    base_used_ports: [22, 80, 443, 2377, 3000, 7946, 8700]

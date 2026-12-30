@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.27.0 |
+| Version | 0.32.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:05 CST |
+| Last modified | 2026-12-30 03:13 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -127,3 +127,21 @@ Choices made where the spec left room, with the reason. Newest last.
 | 115 | Detected RAM and disk space keep their old value within 2 %. A typed address becomes detected once the machine shows it, with its label kept. Fleet chooses a primary address only when none is active, and prefers the outgoing one | A new kernel shifts RAM by a few MB. A removed typed address would otherwise come back |
 | 116 | A public address moves to another machine when its old machine has not shown it for more than 2 days. An audit older than 3 hours or from more than 5 minutes in the future is refused | Providers hand addresses on. A stale audit must not overwrite newer facts |
 | 117 | Reverse names are looked up only in production mode, with a 3 second limit, and a failure never fails the refresh | Tests and development make no outside calls |
+| 118 | Ansible runs inside the worker image, pinned, with a copy of `bootstrap/` and its collections. The container stays read-only and without the Docker socket. The inventory is one file per job in memory, with every text marked unsafe so input is never read as a template | The spec: the same roles from the app and from a laptop. Typed text must not become code |
+| 119 | Fleet's SSH keys (ed25519 and RSA) are made by the worker and kept sealed in the data folder. `FLEET_SECRET_KEY` opens them and lives in the settings file, outside the data folder. Passwords never enter the database: they wait in a sealed file, a login password is erased after the first login and a sudo password when the job ends | No backup of the database holds a key or a password |
+| 120 | Fleet logs in to machines on the SSH port with its own key, over the tailnet once that works, so its key stays on the machines. Differs from the spec (known issue 39) | Fleet needs a way in for later jobs. The owner accepted that the central machine can reach all servers (50) |
+| 121 | The job page asks for new output every second instead of a stream from the server. Differs from the spec | Simpler, and it survives a proxy and a reconnect |
+| 122 | Up to three jobs run at once, one per machine. Replaces 66. After two refused logins in 30 minutes the owner must choose "Try anyway" | Several machines can be set up together. A third refused login can get Fleet banned by the machine |
+| 123 | The setup screen is the wizard at the machine's setup page (connection, fingerprint, review). The drawer the job engine first had is removed | One way to start a setup |
+| 124 | Setting up a Proxmox node is the priority of Phase 2, and it also switches the node to the no-subscription repository (no upgrade, no reboot), installs the owner's and Fleet's SSH keys, turns off password logins after a key login is proven, and closes the management ports to the internet with Proxmox's own firewall, with the automatic undo. Owner, 2026-12-30. Wider than the spec's "must not alter the Proxmox firewall" with its one exception | The owner wants to add his own Proxmox server with Fleet. Port 22, root login by key and everything cluster SSH needs stay as they are |
+| 125 | The clock of every machine Fleet sets up is in UTC, Proxmox nodes included. `fleet_timezone` only decides how Fleet shows times and when its schedules run. Owner, 2026-12-30. Before, the role set the machine to `fleet_timezone` | Logs and timestamps of different machines line up |
+| 126 | Disks have a tab of their own on the machine page: one entry per disk with its partitions, and one per RAID array, ZFS pool, Btrfs filesystem over several disks and LVM volume group. Owner, 2026-12-30. The details are kept in the existing `system_details` sections, with no migration. The state of an array is only stated; health, SMART and alerts stay in Phase 3a | A mirror must not look like two unrelated disks |
+| 127 | Events about disks have one line per disk and never a serial number. Disks are matched by serial number first | Device names such as `sda` can swap at a restart, and a serial number identifies hardware |
+| 128 | The state of an integration is a tag in the title bar of its card, with the time of the last test. No banner says that it works. Owner, 2026-12-30 | The banner repeated the tag |
+| 129 | The Tailscale client is entered in Settings > Integrations and kept in a sealed file. An entered client wins over the installer's. Missing "Devices: Read" is only a note. Owner, 2026-12-30 | The owner should not need the installer's settings file for it |
+| 130 | A join key is made in `web`, shown once, and never stored or logged | It is a secret with a short life |
+| 131 | Fleet never logs in on port 22 over the tailnet. It refuses at once and names 5822 | The central machine blocks that port for containers on purpose, and the try would hang |
+| 132 | The Serve ports are shared settings in `group_vars/all.yml`, and one list of taken ports holds for every machine: 22, 80, 443, 2377, 3000, 7946, 8700 and the Serve ports | The installer and the port check need them too, and one list is simpler than one per kind of machine |
+| 133 | A changed Serve port closes the old one. `--fleet-ssh-port` does not change a machine that is set up: it warns and names the file. `--lockdown <name>` prefers a public address when the machine is also remembered by a tailnet one | Settings on the machine are the truth, and the look from outside must not be skipped |
+| 134 | The first login user is turned off with lock, expiry and the shell `nologin` together | Without the shell, Tailscale SSH still gave a shell (proven on a droplet) |
+| 135 | The owner's Proxmox server was set up by hand with the node roles of `p2-proxmox` at `77034d0`, before the app can do it, and serves as a host for test machines. Owner, 2026-12-30. It is to be reinstalled when the build is done | The owner wanted its capacity used at once |

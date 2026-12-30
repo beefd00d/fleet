@@ -1,4 +1,10 @@
 ---
+# Tailscale's own script writes this file with another key. With both, apt reads no sources at all.
+- name: Remove the repository that Tailscale's install script added
+  ansible.builtin.file:
+    path: /etc/apt/sources.list.d/tailscale.list
+    state: absent
+
 - name: Create the folder for signing keys
   ansible.builtin.file:
     path: /etc/apt/keyrings

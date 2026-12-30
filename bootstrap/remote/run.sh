@@ -18,6 +18,8 @@ record_result() {
   else
     printf 'failed\n' > "$RESULT_FILE" || true # With a full disk, the run must still count as ended.
   fi
+  # The options for one run are for this run only. A playbook started by hand uses the same inventory.
+  rm -f "$INVENTORY_DIR/host_vars/localhost/build.yml" "$INVENTORY_DIR/host_vars/localhost/downgrade.yml"
   rm -f "$PENDING_FILE"
 }
 trap record_result EXIT

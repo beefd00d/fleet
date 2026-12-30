@@ -17,11 +17,24 @@ const watchedByPage = {
     '.ant-tabs-nav',
     '.ant-tabs-tab-btn',
     '.ant-page-header-heading',
+    'button[aria-label="Edit Purpose"]',
+    'button[aria-label="Edit Notes"]',
+  ],
+  disks: [
+    '.ant-pro-sider',
+    '.ant-card',
+    '.ant-tabs-nav',
+    '.ant-tabs-tab-active .ant-tabs-tab-btn',
+    'section[aria-label="Disks"]',
+    'section[aria-label="Disks"] li',
+    'section[aria-label="Disks"] li li:nth-child(3)',
+    '.ant-progress',
+    '.ant-progress [class*="-track"]',
   ],
   settings: ['.ant-pro-sider', '.ant-menu', '.ant-menu-item', '.ant-menu-submenu-title', '.ant-card'],
 } satisfies Record<string, string[]>;
 
-const pageNames = ['dashboard', 'machine', 'settings'] as const satisfies (keyof typeof watchedByPage)[];
+const pageNames = ['dashboard', 'machine', 'disks', 'settings'] as const satisfies (keyof typeof watchedByPage)[];
 
 async function findAddress(page: Page, name: (typeof pageNames)[number]) {
   if (name === 'dashboard') return '/';
@@ -29,7 +42,7 @@ async function findAddress(page: Page, name: (typeof pageNames)[number]) {
   await openPage(page, '/');
   const address = await page.locator('.ant-table').getByRole('link', { name: 'atlas' }).getAttribute('href');
   if (!address) throw new Error('The sample data has no machine atlas');
-  return address;
+  return name === 'disks' ? `${address}?tab=disks` : address;
 }
 
 interface Watch {

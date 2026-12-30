@@ -111,7 +111,7 @@ export function readSetupPlan(database: Reader, machineId: string, settings: Pla
     dns:
       `Points ${name}.${baseDomain} at ${publicAddresses.join(' and ') || 'the public address that Fleet finds on the machine, if it has one'}` +
       `${identifier ? `, and ${identifier}.${baseDomain} at that name` : ''}. A name that exists with another value is not overwritten.`,
-    base: `Sets the hostname to ${name}, updates every package, restarts if that is needed, and turns on automatic security updates.`,
+    base: `Sets the hostname to ${name} and the clock to UTC, updates every package, restarts if that is needed, and turns on automatic security updates.`,
     users: `Creates ${user} with your SSH keys and sudo without a password. Over SSH, root and passwords are then refused.`,
     tailscale: isNode
       ? 'Installs Tailscale and adds the node to your tailnet. Tailscale SSH stays off, because Proxmox needs its own SSH server on port 22.'

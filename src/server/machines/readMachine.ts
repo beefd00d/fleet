@@ -1,7 +1,8 @@
 import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
-import { describeAddressPlace, type MachineDetails } from '../../shared';
+import { describeAddressPlace, diskSectionSchema, filesystemSectionSchema, type MachineDetails } from '../../shared';
 import { readKernel } from '../detection/readKernel';
+import { readSection } from '../detection/readSection';
 import type { Database, Reader } from '../database/connection';
 import {
   fleetKey,
@@ -17,6 +18,7 @@ import {
 import { formatMoment } from '../formatMoment';
 import { networkOf } from './addressScope';
 import { getWebSettings } from '../settings';
+import { describeStorage } from './describeStorage';
 import { describeStatus } from './health';
 import { readProxmoxFacts } from './proxmoxFacts';
 
@@ -108,7 +110,8 @@ export function readMachine(database: Database, machineId: string) {
   const details = readDetails(database, machineId);
   if (!row || !details) return null;
 
-  const { updatedAt, specsDetectedAt, ...values } = row;
+  const { updatedAt, specsDetectedAt, disks, ...values } = row;
+  const filesystemSection = readSection(database, machineId, 'filesystems', filesystemSectionSchema);
   const addressesOf = new Map<string, string[]>();
   for (const { childId, address } of database
     .select({ childId: machine.id, address: machineAddress.address })
@@ -128,6 +131,15 @@ export function readMachine(database: Database, machineId: string) {
     details,
     seenUpdatedAt: updatedAt.getTime(),
     specsDetectedAt: specsDetectedAt && formatMoment(specsDetectedAt),
+    storage: describeStorage({
+      disks,
+      diskSection: readSection(database, machineId, 'disks', diskSectionSchema)?.data ?? null,
+      filesystemSection: filesystemSection?.data ?? null,
+    }),
+    /** When the used and free space was read. Null when `fleet-audit` does not report it yet. */
+    spaceMeasuredAt: filesystemSection?.data.filesystems.some(({ space }) => space.usedBytes !== null)
+      ? formatMoment(filesystemSection.seenAt)
+      : null,
     kernel: readKernel(database, machineId),
     proxmox: readProxmoxFacts(database, machineId),
     // Only over the tailnet, because that is the only way in that stays open.

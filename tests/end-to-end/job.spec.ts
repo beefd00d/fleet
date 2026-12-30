@@ -77,7 +77,7 @@ const readKey: Step = ({ database, job }) => {
 const done: Step = () => Promise.resolve(succeeded);
 const allDone = Object.fromEntries(jobStepKeys.set_up_machine.map((key) => [key, done]));
 
-test('sets up a machine and follows the job', async ({ page, startOwnFleet }) => {
+test('sets up a machine and follows the job', async ({ page, startOwnFleet, hasTouch }) => {
   const { address, dataDirectory } = await startOwnFleet({ installer: true, prepare: addNewMachine });
   await openPage(page, address);
   await page.getByRole('link', { name: 'copper', exact: true }).locator('visible=true').click();
@@ -130,7 +130,9 @@ test('sets up a machine and follows the job', async ({ page, startOwnFleet }) =>
   await expect(page.locator('.ant-page-header').getByText('Cancelled')).toBeVisible();
 
   await page.getByRole('link', { name: 'copper' }).click();
-  await page.getByRole('tab', { name: 'Jobs' }).click();
+  // On a phone this tab is half outside the row, which must not scroll away under the finger.
+  const jobsTab = page.getByRole('tab', { name: 'Jobs' });
+  await (hasTouch ? jobsTab.tap() : jobsTab.click());
   await expect(page.getByRole('tabpanel').getByRole('link')).toHaveCount(2);
 });
 

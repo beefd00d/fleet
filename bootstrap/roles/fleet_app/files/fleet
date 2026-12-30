@@ -689,7 +689,8 @@ def downgrade(state, version, backup):
     # The app knows only the actions it had in its first version. An older one would not read the report of another.
     report = Report("go_back", version, current_version)
     try:
-        if backup:
+        # An empty name, such as from a variable that is not set, must not pass for "with the present data".
+        if backup is not None:
             check_backup_name(backup)
         release = fetch_release(read_json(SETTINGS_FILE), version, report)
         switch(
@@ -743,9 +744,9 @@ def install(version, allow_downgrade=False, backup=None):
     current = state["current"]
     is_older = bool(current) and parse_version(version) < parse_version(current["version"])
     is_downgrade = is_older and allow_downgrade
-    if backup and is_older and not allow_downgrade:
+    if backup is not None and is_older and not allow_downgrade:
         raise FleetError(f"Fleet {version} is older than the installed {current['version']}. To install it anyway, add --allow-downgrade")
-    if backup and not is_older:
+    if backup is not None and not is_older:
         raise FleetError("--backup is only for a downgrade. To keep the version, use: sudo fleet restore <file>")
     if is_downgrade:
         downgrade(state, version, backup)
@@ -804,13 +805,21 @@ def read_if_present(path):
 def apply_settings(state):
     """Uses changed settings of the machine, and starts what is stopped."""
     release = load_release(state["current"]["name"])
-    if read_if_present(COMPOSE_FILE) != release["compose"] or read_if_present(ENVIRONMENT_FILE) != describe_environment(release):
+    are_files_right = (
+        read_if_present(COMPOSE_FILE) == release["compose"] and read_if_present(ENVIRONMENT_FILE) == describe_environment(release)
+    )
+    if not are_files_right:
         check_that_no_job_runs()
         use_release(release)
     has_changed = start_containers()
     watch(WATCH_SECONDS, until_healthy=True)
     # The wording is what the Ansible role looks for.
-    log("Started Fleet with its current settings" if has_changed else "Fleet runs already. Nothing changed")
+    if has_changed:
+        log("Started Fleet with its current settings")
+    elif not are_files_right:
+        log("Repaired Fleet's settings files. Its containers run already")
+    else:
+        log("Fleet runs already. Nothing changed")
 
 
 def check_backup_name(name):

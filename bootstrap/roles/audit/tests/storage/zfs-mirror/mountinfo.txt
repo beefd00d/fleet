@@ -1,0 +1,5 @@
+20 1 0:30 / / rw,relatime shared:20 - zfs rpool/ROOT/pve-1 rw
+21 1 0:31 / /rpool rw,relatime shared:21 - zfs rpool rw
+22 1 0:32 / /rpool/data rw,relatime shared:22 - zfs rpool/data rw
+23 1 8:9 / /mnt/backup rw,relatime shared:23 - ext4 /dev/mapper/backup-files rw
+24 1 8:10 / /mnt/old-files ro,relatime shared:24 - ext4 /dev/mapper/backup-old--files ro
