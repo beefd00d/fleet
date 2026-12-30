@@ -8,3 +8,4 @@ export * from './updates';
 export * from './values';
 export * from './locations';
 export * from './naming';
+export * from './integrations';

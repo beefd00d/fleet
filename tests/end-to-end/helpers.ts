@@ -47,7 +47,11 @@ interface Fixtures {
   /** Fails the test when the browser complains, such as about a page that differs from what the server sent. */
   noProblems: undefined;
   /** Starts a Fleet of its own for this test, with only the first roles and locations. */
-  startOwnFleet: (options?: { prepare?: (database: Database) => void; installer?: boolean }) => Promise<RunningFleet>;
+  startOwnFleet: (options?: {
+    prepare?: (database: Database) => void;
+    installer?: boolean;
+    environment?: Record<string, string>;
+  }) => Promise<RunningFleet>;
 }
 
 export const test = base.extend<Fixtures>({
@@ -69,7 +73,7 @@ export const test = base.extend<Fixtures>({
   startOwnFleet: async ({}, provide) => {
     const directory = mkdtempSync(join(tmpdir(), 'fleet-browser-'));
     const running: RunningFleet[] = [];
-    await provide(async ({ prepare, installer } = {}) => {
+    await provide(async ({ prepare, installer, environment } = {}) => {
       const dataDirectory = join(directory, 'data');
       const database = openDatabase(databaseFileIn(dataDirectory));
       await migrateDatabase(database, {
@@ -85,6 +89,7 @@ export const test = base.extend<Fixtures>({
         FLEET_DEVELOPMENT_LOGIN: ownerLogin,
         FLEET_DATA_DIRECTORY: dataDirectory,
         ...(installer && installerSettings(directory)),
+        ...environment,
       });
       running.push(fleet);
       return fleet;

@@ -14,7 +14,7 @@ export const fetchSetup = createServerFn({ method: 'GET' })
 
 export const fetchSetupProgress = createServerFn({ method: 'GET' })
   .validator(noInputSchema)
-  .handler(() => readSetupProgress(getDatabase()));
+  .handler(() => readSetupProgress(getDatabase(), getWebSettings()));
 
 export const setupKey = ['setup'];
 

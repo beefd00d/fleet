@@ -1,0 +1,137 @@
+{
+  "source": "Porkbun API v3, version 3.161, recorded on 2026-12-30. The domain, addresses, account and IDs are replaced.",
+  "ping": {
+    "status": "SUCCESS",
+    "yourIp": "192.0.2.10",
+    "xForwardedFor": "192.0.2.10",
+    "credentialsValid": true,
+    "account": "example",
+    "scopes": ["read", "dns"],
+    "domains": ["example.dev"],
+    "pricing": "card",
+    "requestId": "00000000-0000-7000-8000-000000000001"
+  },
+  "listAll": {
+    "status": "SUCCESS",
+    "count": 1,
+    "domains": [
+      {
+        "domain": "example.dev",
+        "status": "ACTIVE",
+        "tld": "dev",
+        "createDate": "2025-01-01 00:00:00",
+        "addedDate": "2025-01-01 00:00:00",
+        "expireDate": "2028-01-01 00:00:00",
+        "securityLock": 1,
+        "whoisPrivacy": 1,
+        "autoRenew": 1,
+        "apiAccess": 1,
+        "notLocal": 0
+      }
+    ],
+    "requestId": "00000000-0000-7000-8000-000000000002"
+  },
+  "preflight": {
+    "status": "SUCCESS",
+    "domain": "example.dev",
+    "intent": "general",
+    "safe": false,
+    "blockers": [],
+    "warnings": ["apex-resolves"],
+    "checks": [
+      {
+        "id": "dnssec-active",
+        "severity": "info",
+        "ok": true,
+        "title": "No DNSSEC at the registry",
+        "detail": "No DS records are published, so a delegation change cannot break validation."
+      },
+      {
+        "id": "apex-resolves",
+        "severity": "warning",
+        "ok": false,
+        "title": "Nothing answers at the apex",
+        "detail": "The zone has no A, AAAA, CNAME or ALIAS record for example.dev itself, so the bare domain will not resolve once it is served from here.",
+        "next_action": "Add an apex address record before pointing nameservers at us, or accept that only subdomains will work."
+      },
+      {
+        "id": "nameservers-ours",
+        "severity": "info",
+        "ok": true,
+        "title": "This zone is what resolves for example.dev",
+        "detail": "The domain is delegated to our nameservers, so changes here take effect once TTLs expire."
+      }
+    ],
+    "message": "Nothing here will break outright, but see `warnings`.",
+    "requestId": "00000000-0000-7000-8000-000000000003"
+  },
+  "retrieve": {
+    "status": "SUCCESS",
+    "cloudflare": "enabled",
+    "records": [
+      {
+        "id": "100000001",
+        "name": "atlas.example.dev",
+        "type": "AAAA",
+        "content": "2001:0db8:0:0::0010",
+        "ttl": "900",
+        "prio": "0",
+        "notes": ""
+      },
+      {
+        "id": "100000002",
+        "name": "example.dev",
+        "type": "NS",
+        "content": "maceio.porkbun.com",
+        "ttl": "86400",
+        "prio": null,
+        "notes": null
+      }
+    ],
+    "requestId": "00000000-0000-7000-8000-000000000004"
+  },
+  "created": { "status": "SUCCESS", "id": 100000001, "requestId": "00000000-0000-7000-8000-000000000005" },
+  "changed": { "status": "SUCCESS", "requestId": "00000000-0000-7000-8000-000000000006" },
+  "wrongKeys": {
+    "status": "ERROR",
+    "message": "Invalid API key.",
+    "code": "INVALID_API_KEYS",
+    "next_action": {
+      "type": "authenticate",
+      "hint": "Your API key or secret is invalid. Verify them, or create a new key.",
+      "retryable": false,
+      "url": "https://porkbun.com/account/api"
+    },
+    "requestId": "00000000-0000-7000-8000-000000000007"
+  },
+  "wrongDomain": {
+    "status": "ERROR",
+    "message": "This API key is restricted to specific domains and `example.com` is not one of them. It may be used on: example.dev. Do not retry: use a key for this domain, or ask the account holder to add it to this key at https://porkbun.com/account/api",
+    "code": "DOMAIN_NOT_ALLOWED",
+    "allowedDomains": ["example.dev"],
+    "next_action": {
+      "type": "fix_request",
+      "hint": "This API key is restricted to specific domains. Add this domain to the key's Allowed domains, or use an unrestricted key.",
+      "retryable": false,
+      "url": "https://porkbun.com/account/api"
+    },
+    "requestId": "00000000-0000-7000-8000-000000000008"
+  },
+  "wrongContent": {
+    "status": "ERROR",
+    "message": "Edit error: Content for AAAA record must be a valid IPv6 address.",
+    "code": "EDIT_ERROR_CONTENT_FOR_AAAA_RECORD_MUST_BE_A_VALID_IPV6_ADDRESS",
+    "requestId": "00000000-0000-7000-8000-000000000009"
+  },
+  "wrongRecord": {
+    "status": "ERROR",
+    "message": "Invalid record ID.",
+    "code": "INVALID_RECORD_ID",
+    "next_action": {
+      "type": "fix_request",
+      "hint": "That DNS record id was not found or is not in this zone. List current records and use an id from the response.",
+      "retryable": false
+    },
+    "requestId": "00000000-0000-7000-8000-000000000010"
+  }
+}

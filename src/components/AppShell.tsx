@@ -15,6 +15,7 @@ const navigation = [
     routes: [
       { path: '/settings/updates', name: 'Updates' },
       { path: '/settings/backups', name: 'Backups' },
+      { path: '/settings/integrations', name: 'Integrations' },
     ],
   },
 ];

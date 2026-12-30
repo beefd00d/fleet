@@ -1,0 +1,57 @@
+import { describeError, writeLog } from '../log';
+
+export interface DnsRecordValues {
+  type: string;
+  /** The part before the domain. Empty for the bare domain. */
+  name: string;
+  content: string;
+}
+
+export interface PresentDnsRecord extends DnsRecordValues {
+  externalId: string;
+  ttl: number;
+}
+
+export interface ProviderDomain {
+  name: string;
+  isApiAccessOn: boolean;
+}
+
+export interface DomainCheck {
+  /** Null when the provider does not say. When false, changes are accepted and have no effect. */
+  areNameserversOk: boolean | null;
+  problems: string[];
+}
+
+/** What Fleet needs from a DNS provider. Every function throws a `DnsProviderError` when it fails. */
+export interface DnsProvider {
+  /** Its name in `domain.provider`. */
+  key: string;
+  listDomains(): Promise<ProviderDomain[]>;
+  /** Only reads. Call it before the first change to a domain. */
+  checkDomain(domain: string): Promise<DomainCheck>;
+  list(domain: string): Promise<PresentDnsRecord[]>;
+  /** `warnings` are sentences of the provider for the owner. The change was made all the same. */
+  create(
+    domain: string,
+    record: DnsRecordValues & { ttl: number },
+  ): Promise<{ externalId: string; warnings: string[] }>;
+  /** Changes a record in place and leaves its TTL as it is. */
+  edit(domain: string, externalId: string, record: DnsRecordValues): Promise<{ warnings: string[] }>;
+  delete(domain: string, externalId: string): Promise<{ warnings: string[] }>;
+}
+
+/** The message is a sentence for the owner, without secrets. */
+export class DnsProviderError extends Error {
+  /** True when the provider answered with a refusal, so nothing changed. False when a change may have been made. */
+  readonly wasRefused: boolean;
+
+  constructor(message: string, { wasRefused, cause }: { wasRefused: boolean; cause?: unknown }) {
+    super(message, { cause });
+    this.wasRefused = wasRefused;
+  }
+}
+
+export function logProviderFailure(message: string, { message: error, cause }: DnsProviderError) {
+  writeLog('warning', message, { error, ...(cause !== undefined && { cause: describeError(cause) }) });
+}

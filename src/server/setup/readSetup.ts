@@ -11,6 +11,7 @@ import {
 } from '../../shared';
 import type { Database, Reader } from '../database/connection';
 import { location, machine, role, setting } from '../database/schema';
+import { isPorkbunReady, type PorkbunSettings } from '../integrations/porkbunAccess';
 import { locationColumns } from '../locations/searchLocations';
 import type { WebSettings } from '../settings';
 import { readCentralAddresses } from './centralFacts';
@@ -24,14 +25,20 @@ const readSkippedItems = (database: Reader): SetupItem[] => {
   return row ? skippedItemsSchema.parse(row.value) : [];
 };
 
+type SetupSettings = Pick<PorkbunSettings, 'FLEET_DATA_DIRECTORY' | 'FLEET_SECRET_KEY'>;
+
 /** Which parts of the first-run setup are done. */
-export function readSetupProgress(database: Reader): { item: SetupItem; status: SetupStatus }[] {
+export function readSetupProgress(
+  database: Reader,
+  settings: SetupSettings,
+): { item: SetupItem; status: SetupStatus }[] {
   const skipped = readSkippedItems(database);
   const isDone: Record<SetupItem, boolean> = {
     central_machine: Boolean(
       database.select({ id: machine.id }).from(machine).where(eq(machine.isCentral, true)).get(),
     ),
     reserved_names: listReservedNames(database).length > 0,
+    porkbun: isPorkbunReady(database, settings),
   };
   return setupItems.map((item) => ({
     item,
@@ -42,7 +49,8 @@ export function readSetupProgress(database: Reader): { item: SetupItem; status: 
 /** The first-run setup with what the installer already knows. */
 export function readSetup(
   database: Database,
-  settings: Pick<WebSettings, 'FLEET_CENTRAL_NAME' | 'FLEET_CENTRAL_LOCATION' | 'FLEET_AUDIT_DIRECTORY'>,
+  settings: SetupSettings &
+    Pick<WebSettings, 'FLEET_CENTRAL_NAME' | 'FLEET_CENTRAL_LOCATION' | 'FLEET_AUDIT_DIRECTORY'>,
 ) {
   const central = database
     .select({ id: machine.id, name: machine.name, identifier: machine.identifier })
@@ -50,7 +58,7 @@ export function readSetup(
     .where(eq(machine.isCentral, true))
     .get();
   return {
-    progress: readSetupProgress(database),
+    progress: readSetupProgress(database, settings),
     central: central ?? null,
     managementRoleId:
       database.select({ id: role.id }).from(role).where(eq(role.code, centralRoleCode)).get()?.id ?? null,

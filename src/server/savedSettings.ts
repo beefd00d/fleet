@@ -1,13 +1,11 @@
 import { eq } from 'drizzle-orm';
 import type { z } from 'zod';
-import type { Database } from './database/connection';
+import type { Database, Reader } from './database/connection';
 import { setting } from './database/schema';
-
-type Connection = Pick<Database, 'select' | 'insert'>;
 
 /** Null when it was never saved, or was saved in a form that this version of Fleet does not know. */
 export function readSavedSetting<Schema extends z.ZodType>(
-  database: Connection,
+  database: Reader,
   key: string,
   schema: Schema,
 ): z.infer<Schema> | null {
@@ -16,7 +14,7 @@ export function readSavedSetting<Schema extends z.ZodType>(
   return result.success ? result.data : null;
 }
 
-export function writeSavedSetting(database: Connection, key: string, value: unknown) {
+export function writeSavedSetting(database: Pick<Database, 'insert'>, key: string, value: unknown) {
   database
     .insert(setting)
     .values({ key, value })

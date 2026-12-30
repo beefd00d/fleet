@@ -50,6 +50,15 @@ const sharedSettings = {
   FLEET_HOST_DIRECTORY: z.string().min(1).optional(),
   FLEET_RELEASES_ADDRESS: z.url({ protocol: /^https?$/ }).optional(),
   FLEET_SEED_DIRECTORY: z.string().min(1).default('data'),
+  /** Locks the secrets that Fleet keeps in files. Kept outside the data folder, so that no backup has both. */
+  FLEET_SECRET_KEY: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/, 'Must be 64 digits of a hexadecimal number')
+    .optional(),
+  // The domain that the names of all machines are in.
+  FLEET_BASE_DOMAIN: z.hostname().optional(),
+  // The IPv4 host of Porkbun, because a key can be limited to the address of this machine. See docs/integrations.md.
+  FLEET_PORKBUN_ADDRESS: z.url({ protocol: /^https?$/ }).default('https://api-ipv4.porkbun.com/api/json/v3'),
 };
 
 export const workerSettingsSchema = z.object({
@@ -71,7 +80,6 @@ export const webSettingsSchema = z
     FLEET_DEVELOPMENT_LOGIN: loginSchema.optional(),
     FLEET_TIMEZONE: timezoneSchema.default(defaultTimezone),
     // What the installer was told about the machine that Fleet runs on. The first-run setup starts with it.
-    FLEET_BASE_DOMAIN: z.hostname().optional(),
     FLEET_ADMIN_USER: z
       .string()
       .regex(/^[a-z_][a-z0-9_-]*$/, 'Must be the name of a Linux user')
@@ -122,4 +130,5 @@ export function getWebSettings(): WebSettings {
 }
 
 export const databaseFileIn = (dataDirectory: string) => join(dataDirectory, 'fleet.sqlite');
+export const integrationKeysDirectoryIn = (dataDirectory: string) => join(dataDirectory, 'integrations');
 export const backupDirectoryIn = (dataDirectory: string) => join(dataDirectory, 'backups');
