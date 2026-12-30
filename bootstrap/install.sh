@@ -159,7 +159,7 @@ find_by_name() {
   addresses=$(ls -t "$state_dir" 2> /dev/null | while IFS= read -r file; do
     if grep -qx "name=$1" "$state_dir/$file"; then sed -n 's/^address=//p' "$state_dir/$file"; fi
   done)
-  { printf '%s\n' "$addresses" | grep -vE "$TAILNET_PATTERN" || true; printf '%s\n' "$addresses"; } | sed -n 1p
+  { printf '%s\n' "$addresses" | grep -E "$ADDRESS_PATTERN" | grep -vE '^(100\.|fd7a:115c:a1e0:)' || true; printf '%s\n' "$addresses"; } | sed -n 1p
 }
 
 [ -n "$target" ] || { usage >&2; exit 1; }

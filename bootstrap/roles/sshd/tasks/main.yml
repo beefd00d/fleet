@@ -26,17 +26,24 @@
 # On a locked machine the SSH server listens on this port only, so it would not start again. sshd -T does not notice.
 - name: Look for another program on the port of the SSH server
   ansible.builtin.shell:
-    cmd: set -o pipefail; ss -Hltnp 'sport = :{{ fleet_ssh_port }}' | awk '!/"sshd"|"systemd",pid=1,/'
+    # With socket activation systemd itself listens, as it does for the sockets of other programs.
+    cmd: |
+      set -o pipefail
+      if systemctl is-active --quiet ssh.socket &&
+        systemctl show --property=Listen --value ssh.socket | grep ':{{ fleet_ssh_port }} ' > /dev/null; then exit; fi
+      ss -Hltnp 'sport = :{{ fleet_ssh_port }}' | awk '!/"sshd"/'
     executable: /bin/bash
   register: sshd_port_taken
   changed_when: false
   check_mode: false
+  when: not sshd_turned_off
 
 - name: Stop when the port is taken
   ansible.builtin.assert:
     that: sshd_port_taken.stdout | trim | length == 0
     fail_msg: "Another program listens on fleet_ssh_port {{ fleet_ssh_port }}, so SSH was not changed: {{ sshd_port_taken.stdout | trim }}"
     quiet: true
+  when: not sshd_turned_off
 
 - name: Prove that the admin user can log in before root is turned off
   ansible.builtin.include_tasks: admin_login.yml

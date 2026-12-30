@@ -116,8 +116,8 @@ Port 22 of the tailnet address then still answers, because that is Tailscale SSH
   up:** change `fleet_ssh_port` in `/etc/fleet/bootstrap.yml`, then run `install.sh` once. The option does not change it there, and
   the installer says so.
 - **While a run changes the port, both can be the right one.** The new one answers only after `sshd`, and from the internet
-  only after `firewall`. So `fleet_ssh_ports` holds the new port and the one of the present connection, and every reconnect tries
-  both, then 22. After a run that succeeded, only the new one is left.
+  only after `firewall`. So `fleet_ssh_ports` holds the new port and the one of the present connection, and a reconnect as
+  the admin user tries both, then 22. As the first login user it tries that login first, then the admin user on both. After a run that succeeded, only the new one is left.
 - **Not with `--lockdown`.** Its first proof logs in on the port in the settings, so it refuses and changes nothing until an
   ordinary run has changed the port. With `fleet_sshd_mode: off` the proof is on 22 and does not notice.
 - **The `sshd` role stops when another program has the port.** A locked machine listens on that port only, so its SSH server would
