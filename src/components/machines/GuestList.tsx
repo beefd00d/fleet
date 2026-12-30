@@ -11,7 +11,8 @@ const kindLabels: Record<GuestRow['kind'], { short: string; long: string }> = {
 
 /** The virtual machines and containers of a Proxmox node. Only the node is asked about them, and nothing can be changed. */
 export function GuestList({ machine: { guests, proxmox } }: { machine: MachinePage }) {
-  if (!guests || !proxmox) return <Empty description="Not read yet. Fleet reads them once the node is set up" />;
+  if (!guests || !proxmox?.guestsReadAt)
+    return <Empty description="Not read yet. Fleet reads them once the node is set up" />;
   return (
     <>
       {proxmox.isOutdated && (
@@ -19,7 +20,7 @@ export function GuestList({ machine: { guests, proxmox } }: { machine: MachinePa
           type="warning"
           showIcon
           className="mb-4"
-          title={`Fleet could not read this node since ${proxmox.readAt}. The list may have changed`}
+          title={`Fleet could not read the guests of this node since ${proxmox.guestsReadAt}. The list may have changed`}
         />
       )}
       {guests.length === 0 ? (
@@ -33,7 +34,7 @@ export function GuestList({ machine: { guests, proxmox } }: { machine: MachinePa
           }))}
         />
       )}
-      <p className="mt-4 mb-0 text-text-secondary">Read from the node {proxmox.readAt}.</p>
+      <p className="mt-4 mb-0 text-text-secondary">Read from the node {proxmox.guestsReadAt}.</p>
     </>
   );
 }

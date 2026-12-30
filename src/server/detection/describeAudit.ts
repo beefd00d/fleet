@@ -231,8 +231,8 @@ export interface DetectedGuest extends Omit<
   typeof guest.$inferSelect,
   'id' | 'createdAt' | 'updatedAt' | 'nodeId' | 'firstSeenAt' | 'lastSeenAt' | 'goneAt'
 > {
-  /** Of the other families, an address that is not here may still be in use. */
-  completeFamilies: AddressFamily[];
+  /** The network cards that may have more addresses of a family than those here. */
+  unreadAddresses: { networkInterface: string; family: AddressFamily }[];
 }
 
 export interface DetectedProxmox {
@@ -488,8 +488,8 @@ function describeGuest({
     addresses: networks.flatMap(({ name: networkInterface, addresses }) =>
       addresses.map(({ address, family }) => ({ address: normalizeAddress(address), family, networkInterface })),
     ),
-    completeFamilies: addressFamilies.filter((family) =>
-      networks.every(({ complete_families: complete }) => complete.includes(family)),
+    unreadAddresses: networks.flatMap(({ name: networkInterface, complete_families: complete }) =>
+      addressFamilies.filter((family) => !complete.includes(family)).map((family) => ({ networkInterface, family })),
     ),
   };
 }

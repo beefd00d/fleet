@@ -33,6 +33,7 @@ COMMAND_TIMEOUT_SECONDS = 10
 PROXMOX_TIMEOUT_SECONDS = 30
 GUEST_AGENT_TIMEOUT_SECONDS = 10
 GUEST_AGENTS_AT_ONCE = 4
+ALL_GUEST_AGENTS_TIMEOUT_SECONDS = 60
 MAXIMUM_FILE_BYTES = 1024 * 1024
 MAXIMUM_INCLUDE_DEPTH = 16
 MAXIMUM_DETAIL_LENGTH = 300
@@ -2137,8 +2138,10 @@ def parse_agent_addresses(answer):
     return addresses
 
 
-def read_agent_addresses(node, number):
+def read_agent_addresses(node, number, deadline):
     """None when the agent does not answer, which is no fault: it may not be installed, or the guest still starts."""
+    if time.monotonic() > deadline:  # Many that do not answer must not cost the whole reading.
+        return None
     try:
         return parse_agent_addresses(
             ask_proxmox(f"/nodes/{node}/qemu/{number}/agent/network-get-interfaces", GUEST_AGENT_TIMEOUT_SECONDS)
@@ -2187,9 +2190,10 @@ def read_proxmox_guests():
                 except Unknown as failure:
                     problems.append(f"addresses of guest {number}: {failure.detail}")
             entries.append((kind, listed, settings, running))
+    deadline = time.monotonic() + ALL_GUEST_AGENTS_TIMEOUT_SECONDS
     with concurrent.futures.ThreadPoolExecutor(GUEST_AGENTS_AT_ONCE) as pool:
         agents = {
-            int(listed["vmid"]): pool.submit(read_agent_addresses, node, int(listed["vmid"]))
+            int(listed["vmid"]): pool.submit(read_agent_addresses, node, int(listed["vmid"]), deadline)
             for kind, listed, settings, _ in entries
             if kind == "vm" and listed["status"] == "running" and has_guest_agent(settings)
         }

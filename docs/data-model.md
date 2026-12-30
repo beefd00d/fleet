@@ -269,11 +269,12 @@ The database does not check these.
 - **A guest that is gone gets the time in `gone_at`,** and its row is removed at a look 7 days later (`goneGuestMilliseconds`). A list with gaps, or no answer,
   marks nothing.
 - **Proxmox gives the number of a deleted guest to a new one.** Another kind, or another name after the old one was gone, is a new guest with a new row.
-  A guest that is deleted and replaced by one of the same kind between two looks continues the old row under the new name.
+  A guest that is deleted and replaced by one of the same kind between two looks continues the old row under the new name, without its addresses.
+- `guestsReadAt` in the snapshot is the time of the last list of guests. The node can answer while they cannot be read.
 - New and gone guests are in an event of the node. The first guests of a node, a new name and another state are not.
 - **Addresses are only shown.** They are no rows of `machine_address`, so a guest never keeps a machine from having an address, and a
-  VM that the owner rents out or sets up can be added as a machine too. An address that could not be read stays: see
-  `complete_families` in `docs/bootstrap.md`. So a VM with DHCP that is switched off shows its last one.
+  VM that the owner rents out or sets up can be added as a machine too. An address stays while its network card is there but could not be read in full:
+  see `complete_families` in `docs/bootstrap.md`. So a VM with DHCP that is switched off shows its last one.
 - `cores` is null for a container without a limit, and `disk_total_gb` when the size of one disk is not known.
 
 ### Disks

@@ -1199,6 +1199,12 @@ rootfs: local:101/vm-101-disk-0.raw,size=1G
         self.assertEqual([guest["id"] for guest in guests], [102, 103, 104])
         self.assertEqual([path for path in questions if "agent" in path], ["/nodes/atlas/qemu/102/agent/network-get-interfaces"])
 
+    def test_no_agent_is_asked_after_the_time_for_all_of_them(self):
+        with mock.patch.object(audit, "ask_proxmox", return_value={"result": []}) as ask:
+            self.assertIsNone(audit.read_agent_addresses("atlas", 102, time.monotonic() - 1))
+            ask.assert_not_called()
+            self.assertEqual(audit.read_agent_addresses("atlas", 102, time.monotonic() + 60), {})
+
     def test_a_storage_that_is_not_there_has_no_size(self):
         pools = audit.describe_proxmox_storage([
             {"storage": "nas", "type": "nfs", "enabled": 1, "active": 0, "shared": 1, "content": "backup", "total": 0, "used": 0},

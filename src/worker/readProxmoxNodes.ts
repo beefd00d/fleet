@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { Database } from '../server/database/connection';
 import { machine, role } from '../server/database/schema';
 import { applyDetection } from '../server/detection/applyDetection';
@@ -21,8 +21,7 @@ export async function readProxmoxNodes(database: Database, settings: WorkerSetti
     .select({ id: machine.id, name: machine.name, roleCode: role.code })
     .from(machine)
     .innerJoin(role, eq(machine.primaryRoleId, role.id))
-    // The daily look at the central machine includes its guests, and Fleet has no login there.
-    .where(and(eq(machine.lifecycle, 'active'), eq(machine.isCentral, false)))
+    .where(eq(machine.lifecycle, 'active'))
     .all()
     .filter(({ roleCode }) => isProxmoxNode(roleCode));
   const problems = await Promise.all(

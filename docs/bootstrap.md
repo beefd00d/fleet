@@ -824,7 +824,7 @@ How to read some of them:
 - `tailscale.name` can differ from the hostname: Tailscale adds `-1` when the name is taken.
 - `scope: any` with address `*` is IPv4 and IPv6 together. `0.0.0.0` and `::` are one family each.
 - `proxmox` is there only on a Proxmox node. For a container that runs, the addresses are those in use, read with
-  `nsenter` from its network. For a VM that runs with the option for the guest agent, its agent is asked, which is the only question to a guest. Without an answer within 10 seconds,
+  `nsenter` from its network. For a VM that runs with the option for the guest agent, its agent is asked, which is the only question to a guest. Without an answer within 10 seconds, or 60 for all of them,
   and for all others, they are those in its settings, and `complete_families` leaves out each family for which the guest uses DHCP, or all when it has no address there.
 - `lan` from the spec is reported as `private`. Only Fleet knows whether a machine is at home.
 - `100.64.0.0/10` counts as `tailnet` only on `tailscale0`, because providers use that range too.

@@ -21,7 +21,7 @@ INSERT INTO `event` (`id`, `created_at`, `updated_at`, `machine_id`, `type`, `me
 		cast(unixepoch('subsec') * 1000 as integer), cast(unixepoch('subsec') * 1000 as integer), `machine`.`id`, 'machine_changed',
 		CASE `machine`.`kind` WHEN 'vm' THEN 'This was the virtual machine ' ELSE 'This was the container ' END
 			|| coalesce(`machine`.`name`, `machine`.`provider_label`, 'without a name') || coalesce(' on ' || `parent`.`name`, '')
-			|| '. Fleet shows what runs on a Proxmox node only on the page of the node now. This entry is kept because it was changed by hand, and Fleet does not update it from the node any more',
+			|| '. Fleet shows what runs on a Proxmox node only on the page of the node now. This entry is kept, but Fleet does not update it from the node any more',
 		'fleet'
 	FROM `machine` LEFT JOIN `machine` AS `parent` ON `parent`.`id` = `machine`.`parent_id`
 	WHERE `machine`.`kind` IN ('vm', 'lxc');--> statement-breakpoint

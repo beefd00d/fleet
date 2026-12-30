@@ -170,8 +170,35 @@ describe('the guests of a Proxmox node', () => {
     expect(database.select().from(machine).all()).toHaveLength(2);
   });
 
-  it('are called old after some readings without an answer, and go away with their node', () => {
+  it('lose the addresses of a card that is gone or was read in full, and those of another guest', () => {
+    const card = (name: string, address: string, complete: string[]) => ({
+      ...network(address, complete),
+      name,
+      addresses: address ? network(address).addresses : [],
+    });
+    const addressesOf = () => listGuests(database, nodeId)[0]?.addresses.map(({ address }) => address);
+    detect(known([{ ...web, networks: [card('net0', '10.0.0.5', ['ipv4']), card('net1', '10.0.0.9', ['ipv4'])] }]));
+    detect(known([{ ...web, networks: [card('net0', '10.0.0.6', ['ipv4']), card('net1', '', [])] }]));
+    expect(addressesOf()).toEqual(['10.0.0.6', '10.0.0.9']);
+    detect(known([{ ...web, networks: [card('net0', '', [])] }]));
+    expect(addressesOf()).toEqual(['10.0.0.6']);
+    detect(known([{ ...web, name: 'shop', networks: [card('net0', '', [])] }]));
+    expect(addressesOf()).toEqual([]);
+  });
+
+  it('are an event when they are the first on a node that had none', () => {
+    expect(detect(known([]))).toEqual([]);
+    expect(detect(known([web]))).toEqual(['New on the node: container 101 (web)']);
+  });
+
+  it('are listed once when a container took the number while the node answered', () => {
+    detect(known([{ ...databaseServer, id: 101 }, web]));
+    expect(listGuests(database, nodeId)).toMatchObject([{ number: 101, kind: 'lxc', name: 'web' }]);
+  });
+
+  it('are called old after some readings without a list, and go away with their node', () => {
     detect(known([web]), { seenAt: new Date(Date.now() - 20 * 60_000) });
+    detect({ status: 'unknown', reason: 'timed out' });
     expect(readProxmoxFacts(database, nodeId)?.isOutdated).toBe(true);
     database.delete(machine).where(eq(machine.id, nodeId)).run();
     expect(database.select().from(guest).all()).toEqual([]);

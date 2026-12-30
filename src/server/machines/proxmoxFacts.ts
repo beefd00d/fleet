@@ -14,6 +14,8 @@ export interface ProxmoxFacts {
   version: string;
   inCluster: boolean;
   storage: { name: string; type: string; isActive: boolean; sizeGb: number | null; usedGb: number | null }[];
+  /** In milliseconds. Null before the first list of guests. The node can answer while its guests cannot be read. */
+  guestsReadAt: number | null;
 }
 
 /** One reading can fail, such as while the node restarts. */
@@ -21,24 +23,25 @@ const oldestReadMilliseconds = 3 * guestReadSeconds * 1000;
 
 export function readProxmoxPayload(database: Reader, machineId: string) {
   const row = database
-    .select({ payload: snapshot.payload, fetchedAt: snapshot.fetchedAt })
+    .select({ payload: snapshot.payload })
     .from(snapshot)
     .where(and(eq(snapshot.machineId, machineId), eq(snapshot.integration, proxmoxIntegration)))
     .get();
   // Only `saveProxmox` writes it.
-  return row && { payload: row.payload as unknown as ProxmoxFacts, readAt: row.fetchedAt };
+  return row && { payload: row.payload as unknown as ProxmoxFacts };
 }
 
 /** Null for a machine that is no Proxmox node or was not read yet. */
 export function readProxmoxFacts(database: Reader, machineId: string) {
   const found = readProxmoxPayload(database, machineId);
   if (!found) return null;
-  const { payload, readAt } = found;
+  const { version, storage, guestsReadAt } = found.payload;
   return {
-    version: payload.version,
-    storage: payload.storage,
-    readAt: formatMoment(readAt),
-    isOutdated: Date.now() - readAt.getTime() > oldestReadMilliseconds,
+    version,
+    storage,
+    // Without a time in what was saved before there was a table of guests.
+    guestsReadAt: guestsReadAt ? formatMoment(new Date(guestsReadAt)) : null,
+    isOutdated: Boolean(guestsReadAt) && Date.now() - Number(guestsReadAt) > oldestReadMilliseconds,
   };
 }
 

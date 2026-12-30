@@ -473,7 +473,7 @@ The task `proxmox_refresh` runs `readProxmoxNodes` (`src/worker/readProxmoxNodes
   the same, but then two programs would have to understand the settings of a guest, and Fleet would have to know the certificate of the panel.
 - **A failure changes nothing about the login,** unlike in a job: `runSsh` and not `runOnMachine`. A node that restarts must not
   look like one that has to be set up again. The run becomes `failed`, and the log of `worker` names the node and the reason.
-- After 15 minutes without an answer (`oldestReadMilliseconds`) the tab Guests says since when.
+- After 15 minutes without a list of guests (`oldestReadMilliseconds`) the tab Guests says since when.
 
 ### The page of a machine
 
