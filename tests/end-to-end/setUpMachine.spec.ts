@@ -238,9 +238,9 @@ test('continues over Tailscale when SSH does not answer', async ({ page, startOw
   await expect(page.getByLabel('SSH port')).toHaveValue('22');
   await readFingerprint(page, fleet);
   await button(page, 'Continue').click();
-  await work(fleet.dataDirectory, {
-    test_login: () => Promise.reject(new StepFailure('Your Tailscale policy refuses', 'tailscale_ssh_refused')),
-  });
+  await testLogin(page, fleet, () =>
+    Promise.reject(new StepFailure('Your Tailscale policy refuses', 'tailscale_ssh_refused')),
+  );
   await expect(page.getByRole('region', { name: 'Rule for Tailscale SSH' })).toContainText(
     '"src":    ["tag:fleet"]',
     jobTime,
@@ -248,8 +248,8 @@ test('continues over Tailscale when SSH does not answer', async ({ page, startOw
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-tailscale-rule');
   await button(page, 'Try again').click();
-  await work(fleet.dataDirectory, { test_login: done });
-  await expect(page.getByText('through Tailscale SSH', { exact: false })).toBeVisible(jobTime);
+  await testLogin(page, fleet);
+  await expect(page.getByText('root, through Tailscale SSH')).toBeVisible(jobTime);
   await tailscale.stop();
 });
 
