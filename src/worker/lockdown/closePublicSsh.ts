@@ -96,7 +96,7 @@ async function closePublicSsh(context: JobContext, access: Access, { mayRestart 
     await proveTailnetLogin(context, wayIn, host);
     const state = await readUndoState(context, wayIn);
     if ((!state.isArmed && !state.lockdown.isLockedDown) || state.lastUndoAt !== before.lastUndoAt) {
-      throw new StepFailure('The machine has undone the change before Fleet confirmed it');
+      throw new StepFailure('The undo was no longer armed before Fleet confirmed the change');
     }
     if (state.isArmed) log(`The undo is armed. Without the confirmation of Fleet it runs ${describeWait(state)}`);
     await expectSilence(context, publicPorts, answersBefore);
@@ -110,7 +110,7 @@ async function closePublicSsh(context: JobContext, access: Access, { mayRestart 
     }
   } catch (error) {
     if (context.signal.aborted) throw error;
-    const outcome = await followUndo(context, wayIn, before);
+    const outcome = await followUndo(context, wayIn, before, answersBefore);
     if (!outcome.confirmed || !hasSentConfirmation) {
       throw new StepFailure(`${endSentence(describeError(error))} ${outcome.sentence}`);
     }
@@ -182,7 +182,12 @@ interface UndoOutcome {
 }
 
 /** Watches the machine go back, because the owner must know whether there is a way in. Confirms nothing. */
-async function followUndo(context: JobContext, wayIn: WayIn, before: UndoState): Promise<UndoOutcome> {
+async function followUndo(
+  context: JobContext,
+  wayIn: WayIn,
+  before: UndoState,
+  answersBefore: AskedPort[],
+): Promise<UndoOutcome> {
   const { database, log } = context;
   const { machineId } = wayIn.access;
   log('That failed, so Fleet confirms nothing. It looks for what the machine does now');
@@ -224,8 +229,22 @@ async function followUndo(context: JobContext, wayIn: WayIn, before: UndoState):
     const sentence = `Public SSH is closed all the same: the machine was told at ${lockdown.since} to keep it so`;
     return { confirmed: lastUndoAt === before.lastUndoAt ? lockdown : null, sentence };
   }
+  if (lastUndoAt === before.lastUndoAt) {
+    const openBefore = answersBefore.filter(({ answer }) => answer === 'open').map(describePort);
+    if (openBefore.length > 0 && openBefore.every((port) => open.includes(port))) {
+      saveLockdownState(database, machineId, lockdown);
+      return { confirmed: null, sentence: 'The machine is as it was before' };
+    }
+    // Such as after `fleet-rollback confirm` by hand, which keeps the change without the mark.
+    forgetLockdownState(database, machineId);
+    return {
+      confirmed: null,
+      sentence:
+        'No undo is armed and none has run, so what was changed stays. If SSH does not answer where it should, run this ' +
+        'job again, or on the machine: sudo fleet-restore-ssh',
+    };
+  }
   saveLockdownState(database, machineId, lockdown);
-  if (lastUndoAt === before.lastUndoAt) return { confirmed: null, sentence: 'The machine is as it was before' };
   const undone = `The machine put its firewall and SSH settings back at ${lastUndoAt}`;
   log(`${undone}. ${open.length > 0 ? `Answers again: ${open.join(', ')}` : 'Fleet saw no public port answer'}`);
   return { confirmed: null, sentence: open.length > 0 ? `${undone}, so you can log in as before` : undone };

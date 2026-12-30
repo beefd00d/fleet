@@ -6,9 +6,10 @@ import { StepFailure, type JobContext } from '../jobContext';
 import { readFromMachine, type WayIn } from '../setUpMachine/login';
 import { probePort } from '../ssh';
 
-/** A machine without the undo tool has nothing armed. `status` of `fleet-rollback` in `bootstrap/` prints the same form. */
+const withoutSudo = 9;
+/** A machine without the undo tool has nothing armed. Without sudo it gives no answer, because that says nothing about the undo. `status` of `fleet-rollback` in `bootstrap/` prints the same form. */
 const readStateCommand =
-  `if sudo -n test -x /usr/local/sbin/fleet-rollback; then sudo -n /usr/local/sbin/fleet-rollback status; ` +
+  `sudo -n true || exit ${withoutSudo}; if sudo -n test -x /usr/local/sbin/fleet-rollback; then sudo -n /usr/local/sbin/fleet-rollback status; ` +
   `else echo '{"armed":false,"seconds_left":null,"last_run":null}'; fi; ` +
   `cat /etc/ansible/facts.d/fleet_lockdown.fact 2> /dev/null || true`;
 
@@ -31,7 +32,8 @@ export interface UndoState {
 
 /** What the machine itself says about its undo and its lockdown. */
 export async function readUndoState(context: JobContext, wayIn: WayIn): Promise<UndoState> {
-  const { output, problems } = await readFromMachine(context, wayIn, readStateCommand);
+  const { code, output, problems } = await readFromMachine(context, wayIn, readStateCommand);
+  if (code === withoutSudo) throw new StepFailure(`${wayIn.access.username} cannot use sudo: ${problems}`);
   // Only lines of the expected form, because some providers print a greeting.
   const answers = output.split('\n').flatMap((line) => {
     try {

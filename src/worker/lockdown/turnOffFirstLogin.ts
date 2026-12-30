@@ -34,7 +34,10 @@ set -eu${undoOf}
 if ! getent passwd "$user" > /dev/null; then echo result=missing; exit 0; fi
 if [ "$(id -u "$user")" = 0 ] || [ "$(id -u "$user")" = "$(id -u "$SUDO_USER")" ]; then echo result=needed; exit 0; fi
 if is_off; then
-  if systemctl is-active --quiet "$unit.timer"; then echo result=armed; else echo result=off; fi
+  if [ -e "$script" ] && [ -e "$units/$unit.timer" ]; then
+    systemctl restart "$unit.timer"
+    echo result=armed
+  else echo result=off; fi
   exit 0
 fi
 unlock=--unlock
@@ -60,11 +63,14 @@ echo result=armed
 /** Says `off` only when no undo is left that could turn the user on later. */
 const keepOff = `
 set -eu${undoOf}
-if [ -e "$units/$unit.timer" ]; then systemctl disable --quiet --now "$unit.timer"; fi
-if systemctl is-active --quiet "$unit.timer" || systemctl is-active --quiet "$unit.service"; then exit 1; fi
+if [ -e "$units/$unit.timer" ]; then systemctl disable --quiet "$unit.timer"; fi
+if systemctl is-active --quiet "$unit.timer"; then systemctl stop "$unit.timer"; fi
+# An undo that runs is "activating", because it ends by itself.
+case "$(systemctl show -p ActiveState --value "$unit.service")" in inactive | failed) ;; *) exit 1 ;; esac
 if ! is_off; then echo result=on; exit 0; fi
 rm -f "$units/$unit.timer" "$units/$unit.service" "$script"
 systemctl daemon-reload
+sync
 echo result=off
 `;
 

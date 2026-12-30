@@ -35,6 +35,7 @@ if [ -e "$here/slow" ] && [ -e "$here/changed" ]; then sleep 30; fi
 undo() { rm -f "$here/armed"; echo '{"finished_at":"2026-12-30T08:15:00Z","result":"restored"}' > "$here/last-run"; }
 case "$command" in
   *'fleet-rollback status'*)
+    if [ -e "$here/no-sudo" ]; then echo 'a password is required' >&2; exit 9; fi
     if [ -e "$here/armed" ]; then
       left=$(cat "$here/armed")
       if [ "$left" = 0 ]; then undo; else echo $((left - 1)) > "$here/armed"; fi
@@ -62,6 +63,8 @@ if [ -e "$here/refuse" ]; then
   echo '{"_event":"v2_runner_on_failed","task":{"name":"Stop unless everything is ready"},"hosts":{"atlas":{"msg":["Lockdown is not safe yet. Nothing was changed.","Tailscale does not start at boot"]}}}'; exit 2
 fi
 if [ ! -e "$here/mark" ]; then echo "$(cat "$here/undo-after" 2> /dev/null || echo 9)" > "$here/armed"; fi
+if [ -e "$here/cancel-undo" ]; then rm "$here/armed"; fi
+if [ -e "$here/break-sudo-with-the-role" ]; then touch "$here/no-sudo"; fi
 echo '{"_event":"v2_playbook_on_stats","stats":{"atlas":{"ok":1,"changed":1}}}'`,
 };
 
@@ -290,11 +293,35 @@ describe('closing public SSH', () => {
     expect(stepOf(await lockDown()).output).toContain(`on port 5822 of ${tailnetAddress}`);
   });
 
+  it('does not call the machine as before when sudo breaks after the change', async () => {
+    set('break-sudo-with-the-role');
+    vi.spyOn(Date, 'now').mockImplementation(
+      (
+        (time) => () =>
+          (time += 5000)
+      )(Date.now()),
+    );
+    onTestFinished(() => void vi.restoreAllMocks());
+    const { state, note } = stepOf(await lockDown());
+    expect(state).toBe('failed');
+    expect(note).toContain('could not see whether the machine has undone the change');
+    expect(publicSsh()?.state).toBe('unknown');
+  });
+
+  it('says that the change stays when the undo was cancelled by hand', async () => {
+    set('cancel-undo');
+    answers.probe = (host) => (host === tailnetAddress || !has('changed') ? 'open' : 'silent');
+    const { state, note } = stepOf(await lockDown());
+    expect(state).toBe('failed');
+    expect(note).toContain('what was changed stays');
+    expect(publicSsh()?.state).toBe('unknown');
+  });
+
   it('fails when the machine had undone the change before the confirmation', async () => {
     set('undo-after', '0');
     const { state, note } = stepOf(await lockDown());
     expect(state).toBe('failed');
-    expect(note).toContain('undone the change before Fleet confirmed it');
+    expect(note).toContain('no longer armed before Fleet confirmed');
     expect(has('mark')).toBe(false);
   });
 
