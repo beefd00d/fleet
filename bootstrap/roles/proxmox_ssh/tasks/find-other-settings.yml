@@ -1,0 +1,13 @@
+---
+# sshd -T shows only the result. The order is the one in which sshd reads them when sshd_config is as Proxmox delivers it,
+# with its Include line at the top.
+- name: List the lines in other files that set what is not right
+  ansible.builtin.shell:
+    cmd: >-
+      LC_ALL=C; export LC_ALL;
+      grep --with-filename --line-number --ignore-case --extended-regexp --exclude=00-fleet.conf
+      '^[[:space:]]*({{ proxmox_ssh_wrong_options | join('|') }})([[:space:]=]|$)'
+      /etc/ssh/sshd_config.d/*.conf /etc/ssh/sshd_config
+  register: proxmox_ssh_other_settings
+  changed_when: false
+  failed_when: proxmox_ssh_other_settings.rc > 1

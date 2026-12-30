@@ -1,6 +1,20 @@
 ---
+proxmox_ssh_right_settings:
+  - passwordauthentication no
+  - kbdinteractiveauthentication no
+  - pubkeyauthentication yes
+  - permitrootlogin without-password
 proxmox_ssh_is_right: >-
   {{ proxmox_ssh_settings.results | map(attribute='stdout_lines')
-     | reject('superset', ['passwordauthentication no', 'kbdinteractiveauthentication no', 'pubkeyauthentication yes',
-                           'permitrootlogin without-password']) | list | length == 0 }}
+     | reject('superset', proxmox_ssh_right_settings) | list | length == 0 }}
 proxmox_ssh_is_armed: "{{ (proxmox_ssh_undo.stdout | default('{}', true) | from_json).armed | default(false) }}"
+proxmox_ssh_wrong_options: >-
+  {{ proxmox_ssh_settings.results | map(attribute='stdout_lines')
+     | map('intersect', proxmox_ssh_right_settings) | map('symmetric_difference', proxmox_ssh_right_settings)
+     | flatten | unique | map('split', ' ') | map('first') | sort }}
+proxmox_ssh_other_settings_text: >-
+  {{ '00-fleet.conf in /etc/ssh/sshd_config.d is not what the SSH server uses for ' ~ (proxmox_ssh_wrong_options | join(', ')) ~ '. '
+     ~ (('The first of these lines wins, unless a later one is in a Match block: '
+         ~ (proxmox_ssh_other_settings.stdout_lines | join('; ')) ~ '. Remove it, then run this again')
+        if proxmox_ssh_other_settings.stdout_lines
+        else 'No other file there sets this, so /etc/ssh/sshd_config lacks the line "Include /etc/ssh/sshd_config.d/*.conf" at its top') }}
