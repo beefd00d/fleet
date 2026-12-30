@@ -24,7 +24,7 @@ describe('the first data', () => {
     const database = await createDatabase();
     expect(seedDatabase(database, seedDirectory)).toBe(true);
     const { roles, locations } = readAll(database);
-    expect(roles.map(({ code }) => code).sort()).toEqual(['app', 'log', 'mgt', 'prx', 'pve', 'sto']);
+    expect(roles.map(({ code }) => code).sort()).toEqual(['app', 'log', 'mgt', 'nas', 'prx', 'pve', 'sto']);
     expect(roles.every(({ hintSummary, hintStartingPoint }) => hintSummary && hintStartingPoint)).toBe(true);
     expect(locations.length).toBeGreaterThan(110_000);
     expect(locations.filter(({ common }) => common)).toHaveLength(100);

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Automatic undo for firewall and SSH changes. Installed by Fleet's firewall role.
+# Automatic undo for firewall and SSH changes. Installed by Fleet's firewall role, and on Proxmox nodes by the roles
+# proxmox_ssh and proxmox_firewall. The firewall is UFW, or Proxmox's own one on a Proxmox node.
 # Interface and saved-state layout: docs/bootstrap.md, "The undo tool".
 set -uo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
@@ -15,15 +16,29 @@ readonly LOCK=/run/lock/fleet-rollback.lock
 readonly LOCKDOWN_FACT=/etc/ansible/facts.d/fleet_lockdown.fact
 readonly EXIT_NOT_ARMED=3
 
+readonly PROXMOX_FOLDER=/etc/pve
+# Proxmox's firewall turns these on, and leaves them on when it is turned off. Bridged guests then pass iptables.
+readonly PROXMOX_SWITCHES=(net.bridge.bridge-nf-call-iptables net.bridge.bridge-nf-call-ip6tables)
+
+is_proxmox() { [ -x /usr/bin/pveversion ]; }
+
+if is_proxmox; then
+  firewall_paths=("$PROXMOX_FOLDER/firewall/cluster.fw" "$PROXMOX_FOLDER/local/host.fw"
+    /etc/systemd/system/pve-firewall.service.d)
+  firewall_unit=pve-firewall.service
+else
+  firewall_paths=(/etc/ufw /etc/default/ufw)
+  firewall_unit=ufw.service
+fi
 # Files and folders restored exactly, including the removal of ones added later.
 readonly PATHS=(
-  /etc/ufw /etc/default/ufw
+  "${firewall_paths[@]}"
   /etc/ssh/sshd_config /etc/ssh/sshd_config.d
   /etc/systemd/system/ssh.service.d /etc/systemd/system/ssh.socket.d
   "$LOCKDOWN_FACT"
 )
 # ssh.socket comes first because ssh.service cannot give a port back to a running socket.
-readonly UNITS=(ssh.socket ssh.service ufw.service)
+readonly UNITS=(ssh.socket ssh.service "$firewall_unit")
 
 failures=0
 
@@ -45,10 +60,14 @@ attempt() {
   failures=$((failures + 1))
 }
 
+# While its service is down, the folder is an empty one on the disk. A file written there would have no effect.
+has_proxmox_settings() { mountpoint -q "$PROXMOX_FOLDER"; }
+
 is_armed() { [ -f "$SAVED/complete" ]; }
 
 save_state() {
   local partial=$STATE/saved.partial path unit
+  ! is_proxmox || has_proxmox_settings || fail "Proxmox's settings in $PROXMOX_FOLDER cannot be read"
   rm -rf "$partial" "$SAVED"
   mkdir -p "$partial/files"
   for path in "${PATHS[@]}"; do
@@ -60,15 +79,24 @@ save_state() {
   for unit in "${UNITS[@]}"; do
     echo "$unit $(systemctl is-enabled "$unit" 2>/dev/null || true) $(systemctl is-active "$unit" 2>/dev/null || true)"
   done > "$partial/units"
+  if is_proxmox; then
+    sysctl --ignore "${PROXMOX_SWITCHES[@]}" > "$partial/switches" 2>/dev/null
+  else
+    save_ufw_as_on_when_locked "$partial"
+  fi
+  date -u +%FT%TZ > "$partial/complete"
+  sync
+  mv "$partial" "$SAVED" || fail "could not store the saved state"
+}
+
+save_ufw_as_on_when_locked() {
+  local partial=$1
   [ -f "$partial/files/etc/ufw/ufw.conf" ] || fail "UFW is not installed, so there is nothing to go back to"
   # UFW can be off on a locked down machine only by accident, such as after a reload that was cut off. Going back to
   # that would open SSH to the internet while the mark still says that it is closed.
   if grep -qs '"locked_down": *true' "$partial/files$LOCKDOWN_FACT"; then
     sed -i 's/^ENABLED=.*/ENABLED=yes/' "$partial/files/etc/ufw/ufw.conf" || fail "could not store the saved state"
   fi
-  date -u +%FT%TZ > "$partial/complete"
-  sync
-  mv "$partial" "$SAVED" || fail "could not store the saved state"
 }
 
 start_timer() {
@@ -76,6 +104,7 @@ start_timer() {
   cat > "$SERVICE_FILE" <<'UNIT' || return 1
 [Unit]
 Description=Undo unconfirmed firewall and SSH changes
+After=pve-cluster.service
 
 [Service]
 Type=oneshot
@@ -162,8 +191,19 @@ confirm() {
   echo "Confirmed. The changes stay."
 }
 
+# Proxmox's folder has its own owners and modes and refuses any change of them, which "cp --no-preserve=all" makes too.
+restore_proxmox_file() {
+  local from=$1 path=$2
+  if [ -e "$from/files$path" ]; then
+    cat "$from/files$path" > "$path.fleet-restore" && mv "$path.fleet-restore" "$path"
+  else
+    rm -f "$path"
+  fi
+}
+
 restore_path() {
   local from=$1 path=$2 staged=$2.fleet-restore
+  case $path in "$PROXMOX_FOLDER"/*) restore_proxmox_file "$from" "$path"; return ;; esac
   rm -rf "$staged"
   if [ -e "$from/files$path" ]; then
     mkdir -p "$(dirname "$path")"
@@ -171,6 +211,11 @@ restore_path() {
   fi
   rm -rf "$path"
   [ ! -e "$staged" ] || mv "$staged" "$path"
+}
+
+is_same_as_saved() {
+  local from=$1 path=$2
+  if [ -e "$from/files$path" ]; then cmp -s "$from/files$path" "$path"; else [ ! -e "$path" ]; fi
 }
 
 restore_enablement() {
@@ -193,6 +238,20 @@ clear_docker_rules() {
   done
 }
 
+# It was stopped before the files were restored. Starting it loads what they say.
+restore_proxmox_firewall() {
+  local from=$1 is_restored=$2 name value
+  for name in "${PROXMOX_SWITCHES[@]}"; do
+    # Missing until something first uses them, which is the same as off.
+    value=$(awk -v name="$name" '$1 == name {print $3}' "$from/switches")
+    ! sysctl "$name" >/dev/null 2>&1 || attempt sysctl --quiet --write "$name=${value:-0}"
+  done
+  # When its files could not be restored, they still say what has to be undone. No firewall is the open side.
+  if [ "$is_restored" = true ] && [ "$(awk -v unit="$firewall_unit" '$1 == unit {print $3}' "$from/units")" = active ]; then
+    attempt systemctl start "$firewall_unit"
+  fi
+}
+
 clear_tailnet_rules() {
   local program
   for program in iptables ip6tables; do
@@ -205,7 +264,11 @@ clear_tailnet_rules() {
 }
 
 restore_firewall() {
-  local from=$1
+  local from=$1 are_proxmox_files_restored=$2
+  if is_proxmox; then
+    restore_proxmox_firewall "$from" "$are_proxmox_files_restored"
+    return
+  fi
   if grep -qix 'ENABLED=yes' "$from/files/etc/ufw/ufw.conf"; then
     attempt ufw reload
   fi
@@ -234,22 +297,26 @@ restore_ssh() {
 }
 
 run() {
-  local from=${1:-$SAVED} path unit enabled result
+  local from=${1:-$SAVED} path unit enabled result are_proxmox_files_restored=true
   [ -f "$from/complete" ] || { echo "fleet-rollback: no saved state in $from" >&2; exit "$EXIT_NOT_ARMED"; }
   echo "Restoring the firewall and SSH settings saved at $(cat "$from/complete")"
 
-  # When the saved state had UFW off, it must be stopped while its own settings are still in place.
-  if ! grep -qix 'ENABLED=yes' "$from/files/etc/ufw/ufw.conf"; then
+  # A firewall removes what it added only while its own settings are still in place. UFW stays on when it was on before.
+  if is_proxmox; then
+    attempt systemctl stop "$firewall_unit"
+  elif ! grep -qix 'ENABLED=yes' "$from/files/etc/ufw/ufw.conf"; then
     attempt ufw --force disable
   fi
   for path in "${PATHS[@]}"; do
+    case $path in "$PROXMOX_FOLDER"/*) has_proxmox_settings || { attempt false; are_proxmox_files_restored=false; continue; } ;; esac
     attempt restore_path "$from" "$path"
+    case $path in "$PROXMOX_FOLDER"/*) is_same_as_saved "$from" "$path" || are_proxmox_files_restored=false ;; esac
   done
   while read -r unit enabled _; do
     attempt restore_enablement "$unit" "$enabled"
   done < "$from/units"
   attempt systemctl daemon-reload
-  restore_firewall "$from"
+  restore_firewall "$from" "$are_proxmox_files_restored"
   restore_ssh "$from"
 
   result=$([ "$failures" -eq 0 ] && echo restored || echo incomplete)

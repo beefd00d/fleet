@@ -1,0 +1,15 @@
+---
+# The roles that would break a Proxmox node depend on this one, so none of them runs there, however it is started.
+- name: Look for Proxmox
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: [/usr/bin/pveversion, /etc/pve]
+  register: not_proxmox_signs
+
+- name: Stop on a Proxmox node
+  ansible.builtin.assert:
+    that: not_proxmox_signs.results | selectattr('stat.exists') | length == 0
+    fail_msg: >-
+      This is a Proxmox node, and this playbook is not for one. It would upgrade and restart the node, change the SSH
+      server that a cluster depends on, and install UFW and Docker. Nothing was changed. Use proxmox.yml instead
+    quiet: true

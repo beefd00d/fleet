@@ -1,0 +1,50 @@
+---
+# Through Proxmox's own API, which is what the panel uses. It knows both kinds of files and the name of the release.
+- name: Read the repositories
+  ansible.builtin.command: pvesh get {{ proxmox_repositories_path }} --output-format json
+  register: proxmox_repositories_answer
+  changed_when: false
+  check_mode: false
+
+- name: Look for Ceph on this node
+  ansible.builtin.stat:
+    path: /etc/pve/ceph.conf
+  register: proxmox_repositories_ceph
+
+- name: Keep a copy of the files from before Fleet
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      mkdir -p /var/lib/fleet
+      umask 077
+      rm -rf /var/lib/fleet/apt-before-fleet.partial
+      mkdir /var/lib/fleet/apt-before-fleet.partial
+      cd /var/lib/fleet/apt-before-fleet.partial
+      cp -a /etc/apt/sources.list.d .
+      [ ! -e /etc/apt/sources.list ] || cp -a /etc/apt/sources.list .
+      mv /var/lib/fleet/apt-before-fleet.partial /var/lib/fleet/apt-before-fleet
+    creates: /var/lib/fleet/apt-before-fleet
+  when: proxmox_repositories_enabled | length > 0 or proxmox_repositories_missing | length > 0
+
+- name: Turn off the repositories that need a subscription
+  ansible.builtin.command: >-
+    pvesh create {{ proxmox_repositories_path }} --path {{ item.path | quote }} --index {{ item.index }} --enabled 0
+  loop: "{{ proxmox_repositories_enabled }}"
+  loop_control:
+    label: "{{ item.path }}"
+  register: proxmox_repositories_off
+  changed_when: true
+
+- name: Turn on the repositories without a subscription
+  ansible.builtin.command: pvesh set {{ proxmox_repositories_path }} --handle {{ item }}
+  loop: "{{ proxmox_repositories_missing }}"
+  register: proxmox_repositories_on
+  changed_when: true
+
+# Only the lists. Nothing is upgraded here: that is for "apt dist-upgrade" or the panel, when the owner chooses.
+- name: Refresh the lists of packages
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: "{{ (proxmox_repositories_off is changed or proxmox_repositories_on is changed) | ternary(0, 3600) }}"
+    lock_timeout: 300
+  changed_when: false

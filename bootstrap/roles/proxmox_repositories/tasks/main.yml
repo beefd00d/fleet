@@ -1,0 +1,15 @@
+---
+- name: Read the subscription
+  ansible.builtin.command: pvesubscription get
+  register: proxmox_repositories_subscription
+  changed_when: false
+  check_mode: false
+
+- name: Leave a node with a subscription as it is
+  ansible.builtin.debug:
+    msg: "Skipped: this node has a subscription, so it keeps the enterprise repository."
+  when: proxmox_repositories_has_subscription
+
+- name: Switch to the repository without a subscription
+  ansible.builtin.include_tasks: switch.yml
+  when: not proxmox_repositories_has_subscription

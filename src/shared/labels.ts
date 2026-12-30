@@ -13,13 +13,17 @@ import type {
 export const machineKindLabels: Record<MachineKind, string> = {
   vps: 'VPS',
   dedicated: 'Dedicated server',
-  proxmox_node: 'Proxmox node',
-  truenas: 'TrueNAS',
   network_device: 'Network device',
   sftp: 'SFTP storage',
   vm: 'Virtual machine',
   lxc: 'LXC container',
   other: 'Other',
+};
+
+/** Shown with the label where the owner chooses a kind. */
+export const machineKindHints: Partial<Record<MachineKind, string>> = {
+  dedicated: 'Any physical machine, rented or at home',
+  network_device: 'Router, firewall, switch or access point',
 };
 
 export const machineLifecycleLabels: Record<MachineLifecycle, string> = {

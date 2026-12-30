@@ -10,7 +10,7 @@ import {
   startLoginTest,
 } from '../../functions/jobs';
 import type { AddressRow, MachinePage } from '../../server/machines/readMachine';
-import { canUseTailscaleSsh, type MachineAccess, type SetupPlan } from '../../shared';
+import type { MachineAccess, SetupPlan } from '../../shared';
 import { useChange } from '../common/useChange';
 import { AddressForm } from '../machines/AddressList';
 import { ConnectionForm, type ConnectionAnswers } from './ConnectionForm';
@@ -125,7 +125,7 @@ export function SetUpMachine({ machine, access, plan }: SetUpMachineProps) {
             <ConnectionForm
               // The form reads where it starts only once.
               key={joined?.count}
-              canUseTailscale={canUseTailscaleSsh(machine.kind)}
+              canUseTailscale={access.canUseTailscaleSsh}
               addresses={addresses}
               chosenAddressId={joined?.addressId ?? null}
               ways={access.ways}
@@ -147,6 +147,7 @@ export function SetUpMachine({ machine, access, plan }: SetUpMachineProps) {
         {progress.at === 'connection' && isWithoutSsh && (
           <JoinTailnet
             machine={machine}
+            canUseTailscale={access.canUseTailscaleSsh}
             addresses={tailnetAddresses}
             onDone={(addressId) => {
               // Counted, so that the form also starts again with an address that was chosen before.

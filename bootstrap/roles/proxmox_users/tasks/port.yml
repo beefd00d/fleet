@@ -1,0 +1,71 @@
+---
+# Port 22 stays, because Proxmox's own programs log in to other nodes there and take no other port. Fleet cannot use it
+# over the tailnet: the central machine drops that traffic from containers, see docs/security.md.
+- name: Read the ports of the SSH server
+  ansible.builtin.command: sshd -T
+  register: proxmox_users_sshd
+  changed_when: false
+  check_mode: false
+
+- name: Compare the ports
+  ansible.builtin.template:
+    src: 00-fleet-port.conf.j2
+    dest: "{{ proxmox_users_port_file }}"
+    owner: root
+    group: root
+    mode: "0600"
+  check_mode: true
+  diff: false
+  register: proxmox_users_port_change
+
+- name: Add the port
+  when: proxmox_users_port_change is changed and not ansible_check_mode
+  block:
+    - name: Write the ports
+      ansible.builtin.template:
+        src: 00-fleet-port.conf.j2
+        dest: "{{ proxmox_users_port_file }}"
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Read the ports again
+      ansible.builtin.command: sshd -T
+      register: proxmox_users_sshd_after
+      changed_when: false
+
+    # The file is not read when the main one leaves out the folder.
+    - name: Check that every port is there
+      ansible.builtin.assert:
+        that: >-
+          proxmox_users_sshd_after.stdout_lines | select('match', '^port ') | map('regex_replace', '^port ', '')
+          | map('int') | sort == proxmox_users_ports
+        fail_msg: "/etc/ssh/sshd_config does not read the files in /etc/ssh/sshd_config.d"
+        quiet: true
+
+    - name: Load the ports
+      ansible.builtin.systemd_service:
+        name: ssh.service
+        state: reloaded
+
+    - name: Wait until the port answers
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ fleet_ssh_port }}"
+        timeout: 15
+  rescue:
+    - name: Take the port away again
+      ansible.builtin.file:
+        path: "{{ proxmox_users_port_file }}"
+        state: absent
+
+    - name: Load the settings from before
+      ansible.builtin.systemd_service:
+        name: ssh.service
+        state: restarted
+
+    - name: Stop
+      ansible.builtin.fail:
+        msg: >-
+          The SSH server does not listen on port {{ fleet_ssh_port }}, so its settings are as they were:
+          {{ ansible_failed_result.msg | default('no reason given') }}

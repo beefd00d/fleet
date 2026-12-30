@@ -1,0 +1,9 @@
+---
+- name: Leave a node at home as it is
+  ansible.builtin.debug:
+    msg: "Skipped: the router at home already keeps the internet away from this node."
+  when: fleet_hosting == 'home'
+
+- name: Close the management ports to the internet
+  ansible.builtin.include_tasks: close.yml
+  when: fleet_hosting != 'home'

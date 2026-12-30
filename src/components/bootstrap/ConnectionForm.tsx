@@ -42,9 +42,6 @@ interface FormValues extends Connection {
 }
 
 const rootUsername = 'root';
-/** On the tailnet, port 22 usually belongs to Tailscale SSH, and the SSH server of a machine that Fleet set up has its own. */
-const usualPortOf = (address: AddressRow | undefined, way: WayIn) =>
-  address?.scope === 'tailnet' && way !== 'tailscale_ssh' ? fleetSshPort : defaultSshPort;
 const usualPorts: readonly unknown[] = [defaultSshPort, fleetSshPort];
 const [passwordLoginSchema] = loginSchema.options;
 const passwordRule = schemaRule(
@@ -87,6 +84,9 @@ export function ConnectionForm(props: ConnectionFormProps) {
     addresses.find(({ address }) => address === known?.host) ??
     addresses[0];
   const offersTailscale = (address: AddressRow | undefined) => canUseTailscale && address?.scope === 'tailnet';
+  /** Where Tailscale SSH takes port 22, the SSH server of a machine that Fleet set up has a port of its own. */
+  const usualPortOf = (address: AddressRow | undefined, way: WayIn) =>
+    offersTailscale(address) && way !== 'tailscale_ssh' ? fleetSshPort : defaultSshPort;
   const usualWayOf = (address: AddressRow | undefined): WayIn => {
     if (offersTailscale(address)) return 'tailscale_ssh';
     return address?.scope === 'tailnet' ? 'fleet_key' : 'password';
@@ -157,7 +157,7 @@ export function ConnectionForm(props: ConnectionFormProps) {
       <ProFormDigit
         name="port"
         label="SSH port"
-        extra={`${defaultSshPort}, unless the provider says something else. Over Tailscale ${fleetSshPort} for a normal login, because ${defaultSshPort} belongs to Tailscale SSH there.`}
+        extra={`${defaultSshPort}, unless the provider says something else.${canUseTailscale ? ` Over Tailscale ${fleetSshPort} for a normal login, because ${defaultSshPort} belongs to Tailscale SSH there.` : ''}`}
         disabled={isTailscale}
         fieldProps={{ precision: 0, controls: false }}
         dependencies={['addressId', 'username', 'way']}

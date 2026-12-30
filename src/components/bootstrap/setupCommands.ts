@@ -10,7 +10,7 @@ const joinTailnet = ({ name, hasTailscaleSsh }: JoiningMachine) =>
 
 export interface JoiningMachine {
   name: string;
-  /** From `canUseTailscaleSsh`. */
+  /** From `canUseTailscaleSsh` of `MachineAccess`. */
   hasTailscaleSsh: boolean;
 }
 

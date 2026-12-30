@@ -3,7 +3,7 @@ import { machineNameSchema, type NameCheck, type NameRequest } from '../../share
 import type { Database } from '../database/connection';
 import { location, machine, reservedLabel, role } from '../database/schema';
 import { splitWords } from '../locations/placeNames';
-import { findNameInUse, findNameProblem } from '../machines/labelRules';
+import { findNameInUse, findNameProblem, findReservation } from '../machines/labelRules';
 import type { NameWords } from './nameWords';
 
 /** Whether a new machine can get this name. A word from the list of reserved words is allowed when the owner types it. */
@@ -15,7 +15,8 @@ export function checkName(database: Database, name: string): NameCheck {
   const takenProblem = findNameInUse(database, name);
   if (takenProblem !== null) return { status: 'taken', problem: takenProblem };
   const problem = findNameProblem(database, name);
-  return problem === null ? { status: 'available', problem } : { status: 'reserved', problem };
+  if (problem === null) return { status: 'available', problem };
+  return { status: 'reserved', problem, identifier: findReservation(database, name)?.identifier ?? null };
 }
 
 /** Random words that no machine has or had, and that cannot be mistaken for a place, a role or a tool. */

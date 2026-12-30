@@ -8,6 +8,7 @@
     # For the whole play, because the lockdown role applies the firewall role too.
     fleet_firewall_allows_worker_ssh: true
   roles:
+    - { role: not_proxmox, tags: [always] }
     - { role: base, tags: [base] }
     - { role: user, tags: [user] }
     - { role: sshd, tags: [sshd] }

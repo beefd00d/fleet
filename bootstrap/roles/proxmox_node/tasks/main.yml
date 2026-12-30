@@ -1,0 +1,36 @@
+---
+- name: Look for Proxmox
+  ansible.builtin.stat:
+    path: /usr/bin/pveversion
+  register: proxmox_node_program
+
+- name: Stop on any other machine
+  ansible.builtin.assert:
+    that: proxmox_node_program.stat.exists
+    fail_msg: "This is not a Proxmox node. Nothing was changed. Use machine.yml instead"
+    quiet: true
+
+- name: Read the version of Proxmox
+  ansible.builtin.command: pveversion
+  register: proxmox_node_version
+  changed_when: false
+  check_mode: false
+
+- name: Stop on a version that was not tested
+  ansible.builtin.assert:
+    that: proxmox_node_version.stdout is match('pve-manager/' ~ proxmox_node_supported_version ~ '\.')
+    fail_msg: >-
+      This is {{ proxmox_node_version.stdout }}, and only Proxmox VE {{ proxmox_node_supported_version }} is supported.
+      Nothing was changed
+    quiet: true
+
+# The folder is empty while its service is down, and the name in it can differ from the hostname.
+- name: Read the name of the node
+  ansible.builtin.command: readlink /etc/pve/local
+  register: proxmox_node_link
+  changed_when: false
+  check_mode: false
+
+- name: Remember the name of the node
+  ansible.builtin.set_fact:
+    proxmox_node_name: "{{ proxmox_node_link.stdout | basename }}"

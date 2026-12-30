@@ -1,0 +1,36 @@
+---
+- name: Install sudo, which Proxmox comes without
+  ansible.builtin.apt:
+    name: sudo
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+    lock_timeout: 300
+
+- name: Create the admin user
+  ansible.builtin.import_role:
+    name: user
+
+# Root keeps its login, because nodes of a cluster log in to each other as root. This file is a link into /etc/pve, which
+# all nodes of a cluster share, and a module would put a plain file in its place. So lines are only added.
+- name: Install the same keys for root
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      umask 077
+      mkdir -p /root/.ssh
+      keys=/root/.ssh/authorized_keys
+      if grep -qsxF -- "$KEY" "$keys"; then exit 0; fi
+      [ ! -s "$keys" ] || [ -z "$(tail -c 1 "$keys")" ] || echo >> "$keys"
+      printf '%s\n' "$KEY" >> "$keys"
+      echo added
+  environment:
+    KEY: "{{ item }}"
+  loop: "{{ fleet_admin_ssh_keys + fleet_setup_ssh_keys }}"
+  loop_control:
+    label: "{{ item.split(' ')[1][-12:] }}"
+  register: proxmox_users_root_keys
+  changed_when: proxmox_users_root_keys.stdout == 'added'
+
+- name: Open a second SSH port for Fleet
+  ansible.builtin.import_tasks: port.yml

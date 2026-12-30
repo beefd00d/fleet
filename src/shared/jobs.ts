@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { idSchema } from './formats';
-import { fleetKeyTypeSchema, type AddressFamily, type MachineKind, type SshAccessStatus } from './values';
+import { fleetKeyTypeSchema, type AddressFamily, type SshAccessStatus } from './values';
 
 // The contract between the pages, the server functions and the worker. See "Jobs" in `docs/architecture.md`.
 
@@ -8,6 +8,7 @@ export const jobTypes = [
   'read_host_key',
   'test_login',
   'set_up_machine',
+  'set_up_proxmox_node',
   'lock_down_machine',
   'turn_off_first_login',
 ] as const;
@@ -18,6 +19,7 @@ export const jobTitles: Readonly<Record<JobType, string>> = {
   read_host_key: 'Read the fingerprint',
   test_login: 'Test the login',
   set_up_machine: 'Set up the machine',
+  set_up_proxmox_node: 'Set up the Proxmox node',
   lock_down_machine: 'Close public SSH',
   turn_off_first_login: 'Turn off the first login',
 };
@@ -42,9 +44,32 @@ export const jobStepKeys = {
     'lockdown',
     'finalize',
   ],
+  // Nothing that closes a way in comes before `verify_tailnet`.
+  set_up_proxmox_node: [
+    'preflight',
+    'proxmox_repositories',
+    'proxmox_clock',
+    'proxmox_users',
+    'tailscale',
+    'verify_tailnet',
+    'proxmox_ssh',
+    'proxmox_firewall',
+    'proxmox_api',
+    'dns',
+    'pulse',
+    'logs',
+    'facts',
+    'finalize',
+  ],
   lock_down_machine: ['lockdown'],
   turn_off_first_login: ['turn_off_first_login'],
 } as const satisfies Record<JobType, readonly string[]>;
+
+/** The jobs that set up a machine from the first login on. The kind of the machine decides which one. */
+const setupJobTypes = ['set_up_machine', 'set_up_proxmox_node'] as const satisfies JobType[];
+export type SetupJobType = (typeof setupJobTypes)[number];
+export const isSetupJob = (type: string): type is SetupJobType => (setupJobTypes as readonly string[]).includes(type);
+
 export type JobStepKey<Type extends JobType = JobType> = (typeof jobStepKeys)[Type][number];
 
 export const jobStepTitles: Readonly<Record<JobStepKey, string>> = {
@@ -63,6 +88,12 @@ export const jobStepTitles: Readonly<Record<JobStepKey, string>> = {
   dokploy: 'Prepare the machine for Dokploy',
   facts: 'Read the facts of the machine',
   lockdown: 'Close public SSH',
+  proxmox_clock: 'Set the clock to UTC',
+  proxmox_repositories: 'Switch to the updates without a subscription',
+  proxmox_users: 'Create your user and add your keys',
+  proxmox_ssh: 'Turn off password logins',
+  proxmox_firewall: 'Close the panel and SSH to the internet',
+  proxmox_api: 'Create the read-only account for monitoring',
   finalize: 'Finish',
   turn_off_first_login: 'Turn off the first login',
 };
@@ -115,8 +146,7 @@ const longestPassword = 1024;
 const longestCursor = 400;
 const largestPort = 65_535;
 export const defaultSshPort = 22;
-/** Tailscale SSH takes port 22 of the tailnet address, which a Proxmox node needs for its own SSH server. */
-export const canUseTailscaleSsh = (kind: MachineKind) => kind !== 'proxmox_node';
+export const proxmoxPanelPort = 8006;
 /** Where the normal SSH server of a machine listens after its setup: `fleet_ssh_port` in `bootstrap/`. */
 export const fleetSshPort = 5822;
 
@@ -262,6 +292,8 @@ export interface MachineAccess {
   publicKeys: { ed25519: string; rsa4096: string } | null;
   /** From where Fleet logs in over the internet, for the command that ends a ban. Null for a family that is not known. */
   fleetAddresses: Record<AddressFamily, string | null>;
+  /** Not for a Proxmox node, whose own SSH server needs port 22 of the tailnet address. */
+  canUseTailscaleSsh: boolean;
   ways: {
     host: string;
     port: number;

@@ -2,7 +2,7 @@ import { Alert, Button, Radio, Space } from 'antd';
 import { useState } from 'react';
 import { createJoinKey, findOnTailnet } from '../../functions/jobs';
 import type { AddressRow, MachinePage } from '../../server/machines/readMachine';
-import { canUseTailscaleSsh, type JoinKey } from '../../shared';
+import type { JoinKey } from '../../shared';
 import { Command } from '../common/Command';
 import { useChange } from '../common/useChange';
 import { AddressForm } from '../machines/AddressList';
@@ -13,6 +13,7 @@ const validityText = (minutes: number) => (minutes === minutesPerHour ? 'an hour
 
 interface JoinTailnetProps {
   machine: MachinePage;
+  canUseTailscale: boolean;
   /** The Tailscale addresses that Fleet knows. After a reinstall an old one can still be there. */
   addresses: AddressRow[];
   onDone: (addressId: string) => void;
@@ -21,7 +22,7 @@ interface JoinTailnetProps {
 }
 
 /** The way in without public SSH: the owner runs one command on the machine, and Fleet continues over Tailscale. */
-export function JoinTailnet({ machine, addresses, onDone, onBack }: JoinTailnetProps) {
+export function JoinTailnet({ machine, canUseTailscale, addresses, onDone, onBack }: JoinTailnetProps) {
   // Only here, so that it is gone when the owner leaves the page.
   const [joinKey, setJoinKey] = useState<JoinKey | null>(null);
   const [pickedId, setPickedId] = useState<string | null>(null);
@@ -30,7 +31,7 @@ export function JoinTailnet({ machine, addresses, onDone, onBack }: JoinTailnetP
   const change = useChange();
   const picked = addresses.find(({ id }) => id === pickedId) ?? (addresses.length === 1 ? addresses[0] : undefined);
   const isHome = machine.hosting === 'home';
-  const joining = { name: machine.name ?? '', hasTailscaleSsh: canUseTailscaleSsh(machine.kind) };
+  const joining = { name: machine.name ?? '', hasTailscaleSsh: canUseTailscale };
   const where = isHome ? 'On the machine itself' : "In the provider's console";
   const consoleUrl = machine.details.consoleUrl;
   const data = { machineId: machine.id };

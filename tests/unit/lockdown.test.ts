@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { event, job, jobStep, machine, machineAddress, sshAccess } from '../../src/server/database/schema';
+import { event, job, jobStep, machine, machineAddress, role, sshAccess } from '../../src/server/database/schema';
 import { cancelJob, runJobAgain, startLockdown, turnOffFirstLogin } from '../../src/server/jobs/changeJobs';
 import { claimJob, endInterruptedJobs, interruptedNote } from '../../src/server/jobs/claimJob';
 import { readJob } from '../../src/server/jobs/readJobs';
@@ -414,8 +414,7 @@ describe('closing public SSH', () => {
 
   it.each([
     [{ isCentral: true }, 'Fleet runs on this machine'],
-    [{ kind: 'proxmox_node' }, 'Proxmox cluster need SSH'],
-    [{ kind: 'truenas' }, 'does not manage SSH'],
+    [{ kind: 'network_device' }, 'does not manage SSH on this kind'],
     [{ lifecycle: 'failed' }, 'Set the machine up first'],
   ] as const)('refuses %o', (values, problem) => {
     changeMachine(values);
@@ -424,6 +423,22 @@ describe('closing public SSH', () => {
       problem: expect.stringContaining(problem),
     });
     expect(database.select().from(job).all()).toEqual([]);
+  });
+
+  it('shows nothing about it for a Proxmox node, whose setup closes SSH in its own way', () => {
+    changeMachine({ primaryRoleId: database.select().from(role).where(eq(role.code, 'pve')).get()?.id });
+    expect(publicSsh()).toBeNull();
+  });
+
+  it.each([
+    ['pve', 'closes SSH to the internet itself'],
+    ['nas', 'only watches a TrueNAS system'],
+  ])('refuses a machine with the main role %s', (code, problem) => {
+    changeMachine({ primaryRoleId: database.select().from(role).where(eq(role.code, code)).get()?.id });
+    expect(startLockdown(database, { machineId, mayRestart: false }, options())).toEqual({
+      ok: false,
+      problem: expect.stringContaining(problem),
+    });
   });
 
   it('refuses a machine that is not on the tailnet, and closes one at home when the owner asks', async () => {

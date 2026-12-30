@@ -1,5 +1,6 @@
 import { and, eq, inArray, notInArray, or } from 'drizzle-orm';
 import {
+  isSetupJob,
   jobStepKeys,
   jobTitles,
   refusedLoginMinutes,
@@ -12,11 +13,13 @@ import {
   type JobType,
   type LockdownStart,
   type Login,
+  type SetupJobType,
   type SetupStart,
 } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
 import { job, jobStep } from '../database/schema';
 import { recordEvent } from '../events/events';
+import { readMainRoleCode } from '../machines/mainRole';
 import { eraseQueuedLogin, queueLogin } from '../secrets/queuedLogins';
 import {
   canLogInAlone,
@@ -25,6 +28,7 @@ import {
   findActiveAddress,
   findHostKey,
   findSetupProblem,
+  findSystemProblemOf,
   findWayIn,
   forgetOtherAccess,
   isTailscaleSsh,
@@ -39,6 +43,7 @@ import { fingerprintOf } from '../ssh/fingerprint';
 import { findFirstLoginProblem, findLockdownProblem, findTailnetAccess } from '../ssh/publicSsh';
 import { jobParametersSchema, type JobParameters } from './jobParameters';
 import type { Job } from './claimJob';
+import { setupJobTypeOf } from './setupPlan';
 
 type JobStarted = ChangeResult<{ jobId: string }>;
 
@@ -124,10 +129,11 @@ function findKnownWay(database: Reader, machineId: string, { addressId, port, us
   return { way, access: findAccess(database, way) };
 }
 
-type LoginJobType = Extract<JobType, 'test_login' | 'set_up_machine'>;
+type LoginJobType = SetupJobType | 'test_login';
 
-export const startSetup = (database: Database, start: SetupStart, options: StartOptions) =>
-  startWithLogin(database, 'set_up_machine', start, options);
+export function startSetup(database: Database, start: SetupStart, options: StartOptions): JobStarted {
+  return startWithLogin(database, setupJobTypeOf(readMainRoleCode(database, start.machineId)), start, options);
+}
 
 /** Tries the login that a setup would use, and checks the machine. Changes nothing on it. */
 export const startLoginTest = (database: Database, start: SetupStart, options: StartOptions) =>
@@ -173,7 +179,7 @@ function startWithLogin(
           status: 'untested',
           hostKey,
         });
-    if (type === 'set_up_machine') forgetOtherAccess(transaction, access);
+    if (isSetupJob(type)) forgetOtherAccess(transaction, access);
     recordJobEvent(transaction, type, { machineId, actor });
     return { ok: true, jobId: queueJob(transaction, type, machineId, { accessId: access.id, fingerprint }) };
   });
@@ -296,7 +302,7 @@ export const needsLogin = (database: Reader, target: Job, adminUser: string | un
 
 /** Whether a setup has to log in for the first time again, because no way in is known to work. */
 const startsWithLogin = (database: Reader, { type, machineId }: Job, adminUser: string | undefined) =>
-  type === 'set_up_machine' && machineId !== null && !canLogInAlone(database, machineId, adminUser);
+  isSetupJob(type) && machineId !== null && !canLogInAlone(database, machineId, adminUser);
 
 function isAboutTailscaleSsh(database: Reader, { parameters }: Job): boolean {
   const accessId = jobParametersSchema.safeParse(parameters).data?.accessId;
@@ -369,7 +375,11 @@ function findRepetitionProblem(
   if (type === 'turn_off_first_login') {
     return findFirstLoginProblem(database, { machineId, username: parameters.firstLogin ?? '' }, settings);
   }
-  return null;
+  const systemProblem = findSystemProblemOf(database, machineId);
+  if (systemProblem) return systemProblem;
+  return isSetupJob(type) && type !== setupJobTypeOf(readMainRoleCode(database, machineId))
+    ? 'The main role of this machine is another one since then, so this setup does not fit any more. Start a new one with "Set up"'
+    : null;
 }
 
 function recordJobEvent(

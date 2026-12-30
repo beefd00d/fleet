@@ -7,14 +7,15 @@ import { findCodeUser } from '../locations/locations';
 type Role = typeof role.$inferSelect;
 type Location = typeof location.$inferSelect;
 
+export const findReservation = (database: Reader, name: string) =>
+  database.select().from(reservedLabel).where(eq(reservedLabel.name, name)).get();
+
 /** Why a new machine cannot get this name. */
 export function findNameProblem(database: Reader, name: string): string | null {
-  const isReserved = database
-    .select({ id: reservedLabel.id })
-    .from(reservedLabel)
-    .where(eq(reservedLabel.name, name))
-    .get();
-  return findNameInUse(database, name) ?? (isReserved ? `${name} is on your list of reserved names` : null);
+  return (
+    findNameInUse(database, name) ??
+    (findReservation(database, name) ? `${name} is on your list of reserved names` : null)
+  );
 }
 
 /** The same without the list of reserved names, for a machine that is on it because it already has this name. */
@@ -24,6 +25,23 @@ export function findNameInUse(database: Reader, name: string): string | null {
   return user.lifecycle === 'retired'
     ? `${name} was the name of a machine that is retired. Names are never used twice`
     : `${name} is already the name of a machine`;
+}
+
+/**
+ * Takes the name off the list of reserved names, because the machine that has it is in Fleet now. An identifier that was
+ * reserved with it and that the machine did not get was in use outside Fleet, so it stays blocked.
+ */
+export function releaseReservation(
+  transaction: Transaction,
+  { machineId, name, identifier }: { machineId: string; name: string; identifier: string },
+) {
+  const reservation = transaction.delete(reservedLabel).where(eq(reservedLabel.name, name)).returning().get();
+  if (!reservation?.identifier || reservation.identifier === identifier) return;
+  transaction
+    .insert(identifierHistory)
+    .values({ machineId, identifier: reservation.identifier, changedAt: new Date() })
+    .onConflictDoNothing()
+    .run();
 }
 
 /** Why a machine with this role and location cannot get this identifier. */

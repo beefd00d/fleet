@@ -1,0 +1,6 @@
+---
+# It keeps the timezone it started with, and would go on running backup jobs by the old one.
+- name: Tell the scheduler of Proxmox about the timezone
+  ansible.builtin.systemd_service:
+    name: pvescheduler.service
+    state: reloaded

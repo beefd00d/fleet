@@ -1,7 +1,10 @@
+import { readMainRoleCode } from '../server/machines/mainRole';
 import { isUsable, setAccessStatus } from '../server/ssh/access';
+import { isProxmoxNode } from '../shared';
 import { StepFailure, succeeded, type Step } from './jobContext';
 import { readJobAccess } from './readHostKey';
 import { checkMachine } from './setUpMachine/checkMachine';
+import { checkNode } from './setUpProxmoxNode/checkNode';
 import { loginWithOf, readFirstLogin } from './setUpMachine/login';
 import { waitForPort, writeSshFiles } from './ssh';
 
@@ -10,10 +13,12 @@ export const testLogin: Step = async (context) => {
   const access = readJobAccess(context);
   const login = readFirstLogin(context, access);
   if (!login) throw new StepFailure('The login is no longer there. Enter it again');
+  const isNode = isProxmoxNode(readMainRoleCode(context.database, access.machineId));
+  const check = isNode ? checkNode : checkMachine;
   const files = writeSshFiles(context, access);
   await waitForPort(context, access);
   try {
-    await checkMachine(context, { access, files, sudoPassword: login.sudoPassword }, loginWithOf(login));
+    await check(context, { access, files, sudoPassword: login.sudoPassword }, loginWithOf(login));
   } catch (error) {
     // The row says whether Fleet can log in alone, and the failure of another login does not change that.
     const isOwnLogin =

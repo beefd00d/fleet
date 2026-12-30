@@ -1,10 +1,24 @@
 import { eq } from 'drizzle-orm';
-import { centralRoleCode, splitIdentifier, type ChangeResult, type NewMachine } from '../../shared';
-import type { Database } from '../database/connection';
+import {
+  centralRoleCode,
+  describeReservedOrder,
+  splitIdentifier,
+  type ChangeResult,
+  type NewMachine,
+} from '../../shared';
+import type { Database, Reader } from '../database/connection';
 import { location, machine, machineAddress, role } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { addAddressTo, findAddressProblem } from './addresses';
-import { findIdentifierProblem, findLocationProblem, findNameProblem, releaseUnusedLocations } from './labelRules';
+import {
+  findIdentifierProblem,
+  findLocationProblem,
+  findNameInUse,
+  findNameProblem,
+  findReservation,
+  releaseReservation,
+  releaseUnusedLocations,
+} from './labelRules';
 
 interface Origin {
   actor: string;
@@ -13,6 +27,12 @@ interface Origin {
 }
 
 const applicationRoleCode = 'app';
+
+/** A name on the list belongs to a machine that exists. So it is refused for an order, and otherwise until the owner confirms it. */
+function findNewNameProblem(database: Reader, { name, address, usesReservedName }: NewMachine): string | null {
+  if (address === null && findReservation(database, name)) return describeReservedOrder(name);
+  return usesReservedName ? findNameInUse(database, name) : findNameProblem(database, name);
+}
 
 /** Adds a machine by its address, or an order that waits for one. The owner has seen the identifier it gets. */
 export function addMachine(
@@ -31,7 +51,7 @@ export function addMachine(
         return { ok: false, problem: `${chosenRole.name} is only for the machine that Fleet runs on` };
       }
       const problem =
-        findNameProblem(transaction, input.name) ??
+        findNewNameProblem(transaction, input) ??
         findLocationProblem(transaction, chosenLocation) ??
         findIdentifierProblem(transaction, { ...input, role: chosenRole, location: chosenLocation }) ??
         (input.address === null ? null : findAddressProblem(transaction, input.address, { mustBePublic: true }));
@@ -55,6 +75,9 @@ export function addMachine(
         })
         .returning({ id: machine.id, hosting: machine.hosting })
         .get();
+      if (input.usesReservedName) {
+        releaseReservation(transaction, { machineId, name: input.name, identifier: input.identifier });
+      }
       if (input.address !== null) {
         addAddressTo(transaction, { machineId, address: input.address, label: null, hosting });
       }

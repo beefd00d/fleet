@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.19.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 06:01 CST |
+| Last modified | 2026-12-30 06:15 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -142,6 +142,20 @@ The keys of Porkbun and the client of Tailscale are entered in the app and saved
 
 Rules match the **interface** a packet arrives on, never a private or `100.x` source address. Some providers put a
 second, private IPv4 address on the public interface, and other customers may share that network.
+
+## Proxmox nodes
+
+| From | Can reach | Why |
+|---|---|---|
+| Tailnet | Every port, also the panel on 8006 | As everywhere |
+| Internet, after the setup | Not SSH, the panel, SPICE, the consoles and rpcbind. Every other port as before | Only what the node itself offers is closed. Closing everything would cut off guests |
+| Guests | As before | Fleet changes no guest, NAT or forwarding |
+
+- **Root can log in with a key,** on 22 and 5822, unlike on other machines. Nodes of a cluster need it. From the internet neither port answers.
+- **The panel still takes the password of root,** over the tailnet only. Turn on two-factor sign-in there.
+- **Without Tailscale nothing is closed,** and passwords stay on: they may be the only way in.
+- **Nodes of a cluster share the keys of root.** Setting up one of them lets you and Fleet into all of them with a key.
+- **The token for monitoring can only read,** and is locked like Porkbun's keys. It never reaches a page, the database or a log.
 
 ## Lockdown
 
