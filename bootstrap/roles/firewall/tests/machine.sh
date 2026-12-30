@@ -216,14 +216,16 @@ show_stuck() { if kill -0 "$stuck" 2>/dev/null; then echo "stuck: there"; else e
 within() { local start=$SECONDS limit=$1; shift; "$@"; local code=$?; [ $((SECONDS - start)) -le "$limit" ] && echo "in time, code $code"; }
 
 is_let_in() {
-  local program
   if [ -e /run/fake/pveversion ]; then
-    ! systemctl is-active pve-firewall.service > /dev/null || ! grep -qx 'enable: 1' /etc/pve/firewall/cluster.fw ||
+    is_opened "$1" || ! systemctl is-active pve-firewall.service > /dev/null || ! grep -qx 'enable: 1' /etc/pve/firewall/cluster.fw ||
       grep -qx "$1/tcp" /etc/pve/firewall/cluster.fw
     return
   fi
   [ -e /run/fake/loaded ] || return 0
-  grep -qx "$1/tcp" /run/fake/loaded && return
+  grep -qx "$1/tcp" /run/fake/loaded || is_opened "$1"
+}
+is_opened() {
+  local program
   for program in iptables ip6tables; do
     grep -qE -- "--dports ([0-9]+,)*$1(,[0-9]+)* .*-j ACCEPT" "/run/fake/iptables/$program-filter-INPUT" 2>/dev/null || return 1
   done

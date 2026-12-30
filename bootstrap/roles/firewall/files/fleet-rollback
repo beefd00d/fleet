@@ -89,7 +89,7 @@ else
 fi
 readonly SSH_PATHS=(
   /etc/ssh/sshd_config /etc/ssh/sshd_config.d
-  /etc/systemd/system/ssh.service.d /etc/systemd/system/ssh.socket.d
+  /etc/systemd/system/ssh.service.d /etc/systemd/system/ssh.socket.d /etc/systemd/system/ssh.socket
   "$LOCKDOWN_FACT"
 )
 # Files and folders restored exactly, including the removal of ones added later.
@@ -745,35 +745,29 @@ start_ssh() {
 open_beside() {
   local program
   echo "$1" > "$BLOCKED"
-  if ! { is_proxmox && systemctl stop "$firewall_unit"; }; then
-    get_past_iptables_lock
-    for program in $(firewall_programs); do
-      change_opening "$program" -C 2>/dev/null || attempt change_opening "$program" -I
-    done
-  fi
+  get_past_iptables_lock
+  for program in $(firewall_programs); do
+    change_opening "$program" -C 2>/dev/null || attempt change_opening "$program" -I
+  done
   attempt start_ssh
 }
 
 # After a holder of the lock that was not stuck after all, and has confirmed or extended.
 take_back_opening() {
   [ -e "$BLOCKED" ] || return 0
-  if is_proxmox && systemctl is-enabled --quiet "$firewall_unit"; then
-    systemctl start "$firewall_unit" || warn "could not start $firewall_unit"
-  fi
   close_opening
   rm -f "$BLOCKED"
 }
 
 open_ssh() {
   local program
-  # When Proxmox's firewall does not stop, its rules stay loaded, and these come before them.
-  if ! { is_proxmox && systemctl stop "$firewall_unit"; }; then
-    get_past_iptables_lock
-    close_opening
-    for program in $(firewall_programs); do attempt change_opening "$program" -I; done
-  fi
+  get_past_iptables_lock
+  close_opening
+  for program in $(firewall_programs); do attempt change_opening "$program" -I; done
   does_ssh_answer || is_ssh_valid || attempt write_minimal_ssh
   attempt start_ssh
+  # The rules come before those of Proxmox's firewall. It is stopped after them, because it can take long to answer.
+  ! is_proxmox || attempt systemctl stop "$firewall_unit"
 }
 
 keep_ssh_open() {

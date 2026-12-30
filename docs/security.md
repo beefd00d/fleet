@@ -145,6 +145,11 @@ second, private IPv4 address on the public interface, and other customers may sh
 - **From outside, only the workstation looks,** at the address with which the machine was set up. That is mostly its IPv4
   address. Nothing looks at IPv6 from outside: there only the two checks on the machine itself count.
 - Anyone with root can remove the mark that keeps it closed. That is not a new risk, because root can also change UFW.
+- **A check is true for the moment in which it was made.** Root on the machine can open SSH again a minute later, in ways that no check reads, such as a script at the start. Fleet then notices it:
+  - over IPv4 within a day: once a day it asks 22, 5822 and every TCP port that UFW's rules let everybody reach at the last check, without a login. On other ports than those two, only an SSH server's greeting counts;
+  - over IPv6 not before the next "Check it now", because the worker has no IPv6;
+  - on a port that was opened after the last check, also not before the next one.
+- **No schedule logs in to a locked machine to repeat the check.** It would find such a change over IPv6 within a day, but Fleet would then log in with sudo everywhere every day, without anybody asking.
 
 ## Published container ports
 

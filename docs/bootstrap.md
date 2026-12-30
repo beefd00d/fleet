@@ -624,7 +624,7 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
 - **Another program that keeps `/run/xtables.lock`:** only the older variant of iptables has that lock, which Proxmox uses. After 10 seconds the undo uses another lock file and changes the
   rules anyway. **`/run/ufw.lock`:** the undo does not need the `ufw` command, except when it cannot use the saved state. SSH is then open in memory, and `ufw allow` is tried again
   until the lock is free.
-- **The worst case** is the deadline and about 15 seconds, or 45 on a Proxmox node whose firewall service does not stop.
+- **The worst case** is about 15 seconds after the deadline: 5 for the lock of a stuck run and 10 for that of iptables.
 
 **When something is in the way**
 
@@ -948,6 +948,11 @@ How to read some of them:
 - `other_files_sha256` covers the UFW files that hold rules without a comment, such as `before.rules`.
 - `ssh.listening` has the sockets of every program named `sshd`, `dropbear` or `tinysshd`, and those that systemd holds for a socket unit that starts one of them. **Not recognized:** an SSH server with
   another name, and one in a container. Their ports are under `exposure` like those of any program.
+- **`firewall.ssh_openings` also has what the next start would load:** rules in UFW's `before*.rules`, `after*.rules` and `user*.rules`, the default in `/etc/default/ufw`, and a UFW that does
+  not start with the machine. The audit puts UFW's own chains and these files together as `ufw-init` does, and names the file with each rule that is not loaded yet. It loads nothing. It does not read what `before.init` and
+  `after.init` would do. On a Proxmox node there is nothing to compare: its firewall reads its files every 10 seconds.
+- `ssh.at_next_start` has the units that systemd starts with the machine and that run an SSH server, with their ports: services and sockets, found by the program they start and not by name. The ports of `sshd` come
+  from `sshd -T` with the options of the unit, so also from settings that the running server has not loaded.
 - `firewall.ssh_openings` lists every loaded rule, of either family, that can let TCP in to a port of SSH from an interface that is not the tailnet's: `family`, `rule`, `source`
   and `ports`. It follows the jumps from `INPUT`, so it sees `before.rules`, `before6.rules` and rules added by hand. A rule with a condition that the program does not know counts as
   an opening. Other tables of nftables are not read for this, because they cannot let in what the `filter` table refuses. It is unknown when `iptables-save` cannot show the table.
@@ -1026,7 +1031,7 @@ from outside.
 | Arm | Role, `arm.yml` | `fleet-rollback arm`, then a copy of the saved state for `fleet-restore-ssh` |
 | Apply | Role, `apply.yml` | Includes `sshd` and `firewall` with `fleet_locked_down: true` |
 | Test | Role, `probe-ssh-locally` | Those of 22 and `fleet_ssh_port` that something listens on must be silent over IPv4 and IPv6. Otherwise the undo runs at once |
-| Read the rules | Role, `fleet-audit` | No loaded rule may let TCP reach a port of SSH from outside the tailnet, whoever wrote it: `firewall.ssh_openings`. Otherwise the undo runs at once |
+| Read the rules | Role, `fleet-audit` | No rule, loaded or saved, may let TCP reach a port of SSH from outside the tailnet, whoever wrote it: `firewall.ssh_openings`. No other SSH server may start with the machine: `ssh.at_next_start`. Otherwise the undo runs at once |
 | Restart | Role, `run.sh` | With `fleet_lockdown_reboot`. The undo stays armed |
 | Confirm | Workstation | A new login over the tailnet, then `fleet-rollback confirm lockdown` |
 | Look from outside | Workstation | 22 and `fleet_ssh_port` must not answer on the public address. When this is left out: "Looking from outside" |

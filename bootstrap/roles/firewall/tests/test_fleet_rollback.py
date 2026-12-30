@@ -386,6 +386,13 @@ class Undo(unittest.TestCase):
             "closed: none", "in time, code 0", "undone: 22 5822", "active", '"armed":false',
         )
 
+    def test_proxmox_firewall_that_does_not_stop_keeps_nothing_closed(self):
+        self.expect(
+            "become_proxmox > /dev/null 2>&1\n$undo arm 5\nclose_proxmox\ntouch /run/fake/unstoppable-pve-firewall.service\nfire\necho code $?\n"
+            "show_ssh meanwhile\n$undo status\nrm /run/fake/unstoppable-pve-firewall.service\nfire\nshow_ssh undone\nshow_armed\ncat /run/fake/iptables/*",
+            "code 1", "meanwhile: 22 5822", '"ssh":"open until the next restart"', "undone: 22 5822", '"armed":false', missing=["-j ACCEPT"],
+        )
+
     def test_ssh_is_open_while_the_stuck_run_cannot_be_ended(self):
         # As with a process that waits inside the kernel: no signal ends it.
         self.expect(

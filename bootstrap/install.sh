@@ -930,6 +930,8 @@ lockdown_failed() {
   fi
   case "$(read_last_undo)" in
     "$last_undo") ;;
+    *'"ssh":"not open"'*)
+      die "lockdown did not happen. The reason is above. The settings saved before it were damaged, and SSH could not be opened. Use the provider's console: sudo fleet-restore-ssh" ;;
     *'"saved_state":"damaged"'*)
       die "lockdown did not happen. The reason is above. The settings saved before it were damaged, so SSH was opened and nothing else was put back" ;;
   esac
