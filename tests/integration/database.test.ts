@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
@@ -33,13 +33,23 @@ it('backs up and restores for the updater on the machine', async () => {
   restored.$client.close();
 });
 
+it('copies a database that cannot be read, which a restore then refuses', async () => {
+  const directory = createTemporaryDirectory();
+  writeFileSync(join(directory, 'fleet.sqlite'), 'not a database');
+  await expect(runCommand(directory, 'backup', 'manual')).rejects.toMatchObject({ code: 1 });
+  const { stdout } = await runCommand(directory, 'copy-damaged');
+  const name = stdout.trim();
+  expect(readFileSync(join(directory, 'backups', name), 'utf8')).toBe('not a database');
+  await expect(runCommand(directory, 'restore', name)).rejects.toMatchObject({ code: 1 });
+});
+
 it('says whether a job is running', async () => {
   const directory = createTemporaryDirectory();
   const database = await createDatabase(directory);
-  await runCommand(directory, 'check-idle');
+  expect(await runCommand(directory, 'check-idle')).toMatchObject({ stdout: 'idle\n' });
   database.insert(job).values({ type: 'example', status: 'running' }).run();
   database.$client.close();
-  await expect(runCommand(directory, 'check-idle')).rejects.toMatchObject({ code: 1 });
+  expect(await runCommand(directory, 'check-idle')).toMatchObject({ stdout: 'busy\n' });
 });
 
 it.each([[], ['backup'], ['restore', '../fleet.sqlite'], ['other', 'value']])(

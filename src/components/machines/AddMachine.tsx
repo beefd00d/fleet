@@ -6,15 +6,14 @@ import {
   ProFormText,
   type ProFormInstance,
 } from '@ant-design/pro-components';
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Alert, Button, Card, Descriptions, Form, Space, Steps } from 'antd';
 import { useRef, useState } from 'react';
 import { rolesQuery } from '../../functions/catalog';
 import { addNewMachine, checkNewAddress } from '../../functions/machines';
-import { suggestLocationForAddress } from '../../functions/namingContract';
-import type { LocationChoice } from '../../server/locations/searchLocations';
-import { addressSchema, kindsToAdd, machineKindLabels, type NewMachine } from '../../shared';
+import { suggestLocationForAddress } from '../../functions/locations';
+import { addressSchema, kindsToAdd, machineKindLabels, type NewMachine, type LocationChoice } from '../../shared';
 import { useChange } from '../common/useChange';
 import { LocationSelect } from '../locations/LocationSelect';
 import { locationText } from '../locations/locationText';
@@ -160,11 +159,18 @@ interface LocationStepProps {
 function LocationStep({ address, value, onBack, onDone }: LocationStepProps) {
   // Null as long as the owner has not touched the field. It then shows the suggestion.
   const [picked, setPicked] = useState(value);
-  const { data: suggestion, isFetching } = useQuery({
-    queryKey: ['locations', 'suggestion', address],
-    queryFn: () => suggestLocationForAddress({ data: { address: address ?? '' } }),
+  const chosenLocationId = picked?.id;
+  const {
+    data: suggestion,
+    isLoading,
+    isPlaceholderData,
+  } = useQuery({
+    queryKey: ['locations', 'suggestion', address, chosenLocationId],
+    queryFn: () => suggestLocationForAddress({ data: { address: address ?? '', chosenLocationId } }),
     enabled: address !== null,
     retry: false,
+    // The step starts again for another address, so this is only ever about the same one.
+    placeholderData: keepPreviousData,
   });
   const shown = picked ?? suggestion?.location ?? null;
   return (
@@ -174,10 +180,9 @@ function LocationStep({ address, value, onBack, onDone }: LocationStepProps) {
       </Form.Item>
       {address !== null && (
         <DetectedLocation
-          detected={suggestion?.detected ?? null}
-          isLoading={isFetching}
-          chosen={shown}
-          suggested={suggestion?.location ?? null}
+          suggestion={suggestion ?? null}
+          isLoading={isLoading}
+          disagreement={isPlaceholderData ? null : (suggestion?.disagreement ?? null)}
         />
       )}
       <p className="mb-4 text-text-secondary">
@@ -185,7 +190,7 @@ function LocationStep({ address, value, onBack, onDone }: LocationStepProps) {
       </p>
       <Space>
         <Button onClick={onBack}>Back</Button>
-        <Button type="primary" htmlType="submit" disabled={!shown || isFetching}>
+        <Button type="primary" htmlType="submit" disabled={!shown || isLoading}>
           {shown ? `Confirm ${shown.city}` : 'Confirm'}
         </Button>
       </Space>
@@ -208,7 +213,11 @@ function NameStep({ answers, address, location, onBack }: NameStepProps) {
   const change = useChange();
   const problem = useNameProblem(name);
   const chosenRoles = [answers.primaryRoleId];
-  const { suggested, identifier, setIdentifier } = useIdentifier({ roles: chosenRoles, locationId: location.id, name });
+  const { suggested, identifier, identifierProblem, setIdentifier } = useIdentifier({
+    roles: chosenRoles,
+    locationId: location.id,
+    name,
+  });
 
   const save = async () => {
     if (!identifier) return;
@@ -253,10 +262,11 @@ function NameStep({ answers, address, location, onBack }: NameStepProps) {
             key: 'identifier',
             label: 'Identifier',
             children:
-              suggested && identifier ? (
+              // The number of a machine that has this name already would only confuse.
+              suggested && identifier && !problem ? (
                 <IdentifierField key={suggested} suggested={suggested} value={identifier} onChange={setIdentifier} />
               ) : (
-                'Follows from the role, the location and the next free number'
+                (!problem && identifierProblem) || 'Follows from the role, the location and the next free number'
               ),
           },
           { key: 'role', label: 'Role', children: roles.find(({ id }) => id === answers.primaryRoleId)?.name },

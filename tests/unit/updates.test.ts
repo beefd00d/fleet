@@ -220,6 +220,7 @@ describe('settleUpdate', () => {
     const { database, hostDirectory, report } = await prepareFleet();
     report({});
     expect(isUpdating(database, hostDirectory)).toBe(true);
+    expect(startUpdate(database, hostDirectory, { version: newer, actor })).toMatchObject({ ok: false });
     report({ startedAt: new Date(Date.now() - 3_600_000).toISOString() });
     expect(isUpdating(database, hostDirectory)).toBe(false);
     report({ result: 'succeeded' });

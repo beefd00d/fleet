@@ -36,6 +36,7 @@ WORKDIR /app
 # Ansible does not start without a folder it can write to, and Fleet's containers can only write to /tmp and /data.
 ENV NODE_ENV=production \
     FLEET_DATA_DIRECTORY=/data \
+    FLEET_LOCATION_DATABASE_ADDRESS=https://download.db-ip.com/free/dbip-city-lite-{month}.mmdb.gz \
     ANSIBLE_HOME=/tmp/ansible \
     PATH=/opt/ansible/bin:$PATH
 RUN install --directory --owner=node --group=node --mode=0700 /data

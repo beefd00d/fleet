@@ -2,14 +2,14 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { addSampleCatalog } from '../../scripts/sampleCatalog';
 import type { Database } from '../../src/server/database/connection';
-import { location, machineAddress } from '../../src/server/database/schema';
+import { identifierHistory, location, machineAddress } from '../../src/server/database/schema';
+import { seedDatabase } from '../../src/server/seed/seedDatabase';
 import { readCentralAddresses } from '../../src/server/setup/centralFacts';
 import { readSetup, skipSetupItem } from '../../src/server/setup/readSetup';
 import { registerCentralMachine } from '../../src/server/setup/registerCentralMachine';
 import { saveReservedNames } from '../../src/server/setup/reservedNames';
-import { createDatabase, createTemporaryDirectory } from '../testDatabase';
+import { createDatabase, createTemporaryDirectory, exampleSeedDirectory } from '../testDatabase';
 
 const actor = 'owner@example.dev';
 const now = Date.parse('2026-12-29T12:00:00Z');
@@ -62,7 +62,7 @@ describe('the first-run setup', () => {
 
   beforeEach(async () => {
     database = await createDatabase();
-    addSampleCatalog(database);
+    seedDatabase(database, exampleSeedDirectory);
   });
 
   it('knows what is open, skipped and done', () => {
@@ -104,5 +104,13 @@ describe('the first-run setup', () => {
     const primary = database.select().from(machineAddress).where(eq(machineAddress.isPrimary, true)).all();
     expect(primary.map(({ address }) => address).sort()).toEqual(['100.64.0.10', '192.0.2.10']);
     expect(registerCentralMachine(database, input, settings, actor)).toMatchObject({ ok: false });
+  });
+
+  it('keeps the identifier that the machine had before Fleet blocked', () => {
+    saveReservedNames(database, { text: 'marble app05.nyc', seen: '' }, actor);
+    const newYork = database.select().from(location).where(eq(location.city, 'New York')).get();
+    const input = { name: 'marble', kind: 'vps', locationId: newYork?.id ?? '', identifier: 'mgt01.nyc' } as const;
+    expect(registerCentralMachine(database, input, {}, actor)).toMatchObject({ ok: true });
+    expect(database.select().from(identifierHistory).all()).toMatchObject([{ identifier: 'app05.nyc' }]);
   });
 });

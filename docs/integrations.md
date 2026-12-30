@@ -2,13 +2,44 @@
 
 | | |
 |---|---|
-| Version | 0.5.0 |
+| Version | 0.6.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 20:00 CST |
+| Last modified | 2026-12-29 20:42 CST |
 
-Fleet has no integration code yet. This file records what was proven on disposable Ubuntu 24.04 machines on
-2026-12-29, by hand and then with the roles, for whoever writes the clients. Only Tailscale, Dokploy, and what the updater needs from GitHub have been
-tested.
+Clients are in `src/server/integrations/`. Only DB-IP has one. For Tailscale, Dokploy, and what the updater
+needs from GitHub, this file records what was
+proven on disposable Ubuntu 24.04 machines on 2026-12-29, by hand and then with the roles, for whoever writes the clients.
+
+## DB-IP City Lite
+
+Finds the city of an IP address. Client: `src/server/integrations/dbIpCityLite.ts`. Tested with the file of December 2026.
+
+| | |
+|---|---|
+| Address | `https://download.db-ip.com/free/dbip-city-lite-2026-12.mmdb.gz`, a new one each month. No key |
+| Size | 59 MB, 125 MB unpacked, in the MaxMind DB format |
+| Kept as | `dbip-city-lite.mmdb` in `FLEET_DATA_DIRECTORY`, not in backups |
+| Licence | CC BY 4.0. Every page that shows a result needs a link to `https://db-ip.com` |
+
+**Lookups stay on the machine.** Only the download goes out, and it contains nothing about the owner. The worker makes it
+when the file is missing or damaged, and tries again every hour. It needs `FLEET_LOCATION_DATABASE_ADDRESS`, which only
+the worker image sets, so tests and `pnpm dev` never download. **The monthly refresh is not scheduled yet.**
+
+- A download has 10 minutes and must be a readable city database before it replaces the old file. The size and format are
+  all that can be checked: Fleet knows no checksum for it.
+- When the file of the new month answers 404, Fleet takes the month before.
+- `web` reads the whole file for each lookup, about 0.1 seconds, instead of keeping 125 MB in memory. Lookups at the
+  same moment share one copy. The worker reads it too, at its start and after a download, so both need room for it.
+- A failed lookup is a note for the owner, never an error. The reason is in the log of `web`.
+
+Surprises in the data:
+
+- A district can follow the city: `Toronto (Old Toronto)`. Fleet removes it.
+- One place has several spellings: `St Louis` and `St. Louis`, `Baden-Wurttemberg` and `Baden-Württemberg`.
+- It uses `Frankfurt am Main`, `Bengaluru` and `Washington D.C.`. Every one of the 100 common cities was found with the
+  names in the file.
+- Public resolvers show how wrong it can be: the IPv4 address of one is in California and its IPv6 address in Montreal.
+- Private and example addresses have no entry. The country `ZZ` means none.
 
 ## GitHub releases and signatures
 

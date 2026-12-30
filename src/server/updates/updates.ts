@@ -40,7 +40,7 @@ const readRequest = (database: Pick<Database, 'select' | 'insert'>) =>
   readSavedSetting(database, requestKey, updateRequestSchema);
 
 /** Also true for a change that was started on the machine itself, which leaves no request. No work may start then. */
-export function isUpdating(database: Database, hostDirectory: string | undefined): boolean {
+export function isUpdating(database: Pick<Database, 'select' | 'insert'>, hostDirectory: string | undefined): boolean {
   const report = readUpdateReport(hostDirectory);
   const isReportOpen = report?.result === null && Date.now() - Date.parse(report.startedAt) < longestUpdateMilliseconds;
   return isReportOpen || (readRequest(database)?.isRunning ?? false);
@@ -104,7 +104,7 @@ export function startUpdate(
       if (isJobRunning(transaction)) {
         return 'A job is running. Try again when it has finished.';
       }
-      if (readRequest(transaction)?.isRunning) {
+      if (isUpdating(transaction, hostDirectory)) {
         return 'An update is running already.';
       }
       writeSavedSetting(transaction, requestKey, request);

@@ -1,11 +1,9 @@
-import type { Database } from '../src/server/database/connection';
-import { location, role } from '../src/server/database/schema';
+import type { role } from '../database/schema';
 
-type NewRole = typeof role.$inferInsert;
-type NewLocation = typeof location.$inferInsert;
+const mebibytesPerGigabyte = 1024;
 
-/** The roles of section 5 of the spec. */
-export const sampleRoles = [
+/** The roles that Fleet starts with. After the first start the database counts, and the owner may change all of it. */
+export const firstRoles = [
   {
     name: 'Applications',
     code: 'app',
@@ -14,6 +12,9 @@ export const sampleRoles = [
     hintMattersMost: 'RAM, NVMe disk, CPU speed per core',
     hintMattersLess: 'Huge disk',
     hintStartingPoint: '4 vCPU, 8 GB RAM, 80 GB NVMe',
+    startingThreads: 4,
+    startingRamMb: 8 * mebibytesPerGigabyte,
+    startingDiskGb: 80,
   },
   {
     name: 'Proxy',
@@ -23,6 +24,9 @@ export const sampleRoles = [
     hintMattersMost: 'Location, network quality, traffic allowance, IPv4 and IPv6',
     hintMattersLess: 'Disk, RAM',
     hintStartingPoint: '1 vCPU, 1 GB RAM, 10 GB disk',
+    startingThreads: 1,
+    startingRamMb: mebibytesPerGigabyte,
+    startingDiskGb: 10,
   },
   {
     name: 'Storage and backups',
@@ -31,7 +35,10 @@ export const sampleRoles = [
     hintSummary: 'Cheap space on safe disks',
     hintMattersMost: 'Price per TB, RAID, traffic allowance, a different provider from the data it protects',
     hintMattersLess: 'CPU, disk speed',
+    // No number for the disk, because it depends on what is backed up.
     hintStartingPoint: '1 vCPU, 2 GB RAM, HDD, twice the data being backed up',
+    startingThreads: 1,
+    startingRamMb: 2 * mebibytesPerGigabyte,
   },
   {
     name: 'Logging',
@@ -41,6 +48,9 @@ export const sampleRoles = [
     hintMattersMost: 'Disk space, unmetered or generous traffic',
     hintMattersLess: 'CPU',
     hintStartingPoint: '1 to 2 vCPU, 2 GB RAM, 50 GB SSD',
+    startingThreads: 1,
+    startingRamMb: 2 * mebibytesPerGigabyte,
+    startingDiskGb: 50,
   },
   {
     name: 'Management',
@@ -50,6 +60,9 @@ export const sampleRoles = [
     hintMattersMost: 'Reliability, a different provider from most machines, a web console and snapshots',
     hintMattersLess: 'Raw speed',
     hintStartingPoint: '2 to 4 vCPU, 4 GB RAM, 60 GB disk',
+    startingThreads: 2,
+    startingRamMb: 4 * mebibytesPerGigabyte,
+    startingDiskGb: 60,
   },
   {
     name: 'Proxmox node',
@@ -59,28 +72,6 @@ export const sampleRoles = [
     hintMattersMost: 'RAM, core count, mirrored NVMe disks, ECC memory, extra IP addresses',
     hintMattersLess: 'Location',
     hintStartingPoint: 'Dedicated, 64 GB RAM, 2 matching NVMe disks',
+    startingRamMb: 64 * mebibytesPerGigabyte,
   },
-] as const satisfies NewRole[];
-
-const sampleLocations: NewLocation[] = [
-  { unlocode: 'US NYC', country: 'US', code: 'nyc', city: 'New York', region: 'NY', common: true },
-  { unlocode: 'DE FRA', country: 'DE', code: 'fra', city: 'Frankfurt', region: 'HE', common: true },
-  { unlocode: 'GB LON', country: 'GB', code: 'lon', city: 'London', region: 'LND', common: true },
-  { unlocode: 'US DAL', country: 'US', code: 'dal', city: 'Dallas', region: 'TX', common: true },
-  // Made up: a place with a code that another one uses too, and one that only the search finds.
-  { country: 'NO', code: 'dal', city: 'Exampledal' },
-  { country: 'NL', code: 'exa', city: 'Exampledam' },
-];
-
-/** Roles and a few places. Leaves alone what is there already. */
-export function addSampleCatalog(database: Pick<Database, 'select' | 'insert'>) {
-  if (!database.select({ id: role.id }).from(role).limit(1).get()) {
-    database
-      .insert(role)
-      .values([...sampleRoles])
-      .run();
-  }
-  if (!database.select({ id: location.id }).from(location).limit(1).get()) {
-    database.insert(location).values(sampleLocations).run();
-  }
-}
+] as const satisfies (typeof role.$inferInsert)[];

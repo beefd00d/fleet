@@ -9,6 +9,9 @@ StartLimitIntervalSec=0
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/fleet handle-request
+# Asked to stop, it undoes a change first. Only the program itself is asked, not what it runs.
+KillMode=mixed
+TimeoutStopSec=15min
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectHome=yes

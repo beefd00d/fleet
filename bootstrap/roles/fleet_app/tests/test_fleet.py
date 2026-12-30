@@ -12,6 +12,7 @@ import io
 import json
 import os
 import pathlib
+import signal
 import sys
 import tempfile
 import threading
@@ -214,6 +215,8 @@ class Interrupted(unittest.TestCase):
 
         def database(*arguments):
             self.calls.append(arguments)
+            if arguments[0] in self.fails:
+                raise fleet.FleetError(f"{arguments[0]} failed")
             return "manual-2026-12-29T10-00-00.000Z.sqlite"
 
         def watch(*_, **__):
@@ -223,11 +226,14 @@ class Interrupted(unittest.TestCase):
 
         patches = mock.patch.multiple(
             fleet, STATE_FILE=f"{folder.name}/state", REPORT_FILE=f"{folder.name}/report", INSTALLED_FILE=f"{folder.name}/installed",
+            BACKUP_FOLDER=folder.name, check_compose=lambda _: None, check_that_no_job_runs=lambda: None,
             run_database_command=database, watch=watch, compose=lambda *_, **__: None, use_release=lambda _: None,
             load_release=lambda _: None, start_containers=lambda: True, remove_leftover_commands=lambda: None,
         )
         patches.start()
         self.addCleanup(patches.stop)
+        with open(f"{folder.name}/before-update-x.sqlite", "w", encoding="ascii"):
+            pass
         output = contextlib.redirect_stdout(io.StringIO())
         output.__enter__()
         self.addCleanup(output.__exit__, None, None, None)
@@ -250,17 +256,66 @@ class Interrupted(unittest.TestCase):
         with self.assertRaises(fleet.FleetError):
             fleet.finish_interrupted_switch(self.state)
         self.assertEqual(self.report()["result"], "failed")
-        self.calls.clear()
-        self.fails.clear()
-        state = fleet.read_state()
-        fleet.finish_interrupted_switch(state)
-        self.assertEqual(self.calls, [("watch",)])
         self.assertIsNone(fleet.read_state()["switching"])
+        self.calls.clear()
+        fleet.finish_interrupted_switch(fleet.read_state())
+        self.assertEqual(self.calls, [])
+
+    def test_tries_again_when_the_data_could_not_be_put_back(self):
+        self.fails = {"restore"}
+        with self.assertRaises(fleet.FleetError):
+            fleet.finish_interrupted_switch(self.state)
+        self.assertEqual(self.state["switching"]["backup"], "before-update-x.sqlite")
+
+    def test_leaves_fleet_alone_when_the_backup_is_gone(self):
+        self.state["switching"]["backup"] = "before-update-y.sqlite"
+        with self.assertRaisesRegex(fleet.FleetError, "is gone"):
+            fleet.finish_interrupted_switch(self.state)
+        self.assertEqual(self.calls, [])
+
+    def test_says_when_the_present_data_could_not_be_kept(self):
+        self.fails = {"backup", "copy-damaged"}
+        fleet.finish_interrupted_switch(self.state)
+        self.assertEqual(self.report()["result"], "undone")
+        self.assertIn("could not be kept", self.report()["message"])
+
+    def switch(self, action="update", complete=lambda _: {}):
+        self.state["switching"] = None
+        report = fleet.Report(action, "1.1.0", "1.0.0")
+        fleet.switch(self.state, {"version": "1.1.0"}, report, "before-update", complete, restored_backup="wanted.sqlite")
+
+    def test_a_result_that_cannot_be_saved_is_undone(self):
+        def complete(_):
+            raise OSError("No space left on device")
+
+        with self.assertRaises(OSError):
+            self.switch(complete=complete)
+        self.assertEqual(self.report()["result"], "undone")
+
+    def test_a_signal_undoes_a_change_and_a_second_one_does_not_stop_that(self):
+        def interrupted_watch(*_, until_healthy=False):
+            signal.raise_signal(signal.SIGTERM)
+            signal.raise_signal(signal.SIGINT)
+
+        for number in fleet.STOP_SIGNALS:
+            self.addCleanup(signal.signal, number, signal.signal(number, fleet.stop_in_order))
+        with mock.patch.object(fleet, "watch", interrupted_watch), self.assertRaises(KeyboardInterrupt):
+            self.switch()
+        self.assertEqual(self.report()["result"], "undone")
+        self.assertIsNone(fleet.read_state()["switching"])
+
+    def test_a_damaged_database_can_be_replaced_but_not_updated(self):
+        self.fails = {"backup"}
+        self.switch("restore")
+        self.assertEqual(self.calls[:3], [("backup", "before-update"), ("copy-damaged",), ("restore", "wanted.sqlite")])
+        with self.assertRaisesRegex(fleet.FleetError, "backup failed"):
+            self.switch("update")
 
     def test_gives_every_report_a_result(self):
         self.state["switching"] = None
-        for version, result in (("1.1.0", "refused"), ("1.0.0", "succeeded")):
-            fleet.Report("update", version, "0.9.0").phase("downloading")
+        for action, installed_days_ago, result in (("update", 9, "refused"), ("update", -1, "succeeded"), ("restore", -1, "refused")):
+            self.state["current"]["installedAt"] = days_from_now(-installed_days_ago)
+            fleet.Report(action, "1.0.0", "0.9.0").phase("downloading")
             fleet.finish_interrupted_switch(self.state)
             self.assertEqual(self.report()["result"], result)
         self.assertEqual(self.calls, [])
@@ -268,6 +323,23 @@ class Interrupted(unittest.TestCase):
     def test_a_request_before_the_first_installation(self):
         with self.assertRaisesRegex(fleet.FleetError, "not installed"):
             fleet.change_version({"current": None, "previous": None, "switching": None}, "1.0.0")
+
+
+class Busy(unittest.TestCase):
+    def test_only_a_running_job_is_a_reason_to_refuse(self):
+        for is_running, answer, is_refused in ((True, "busy", True), (True, "idle", False), (False, "busy", False), (True, None, False)):
+            def command(*_, answer=answer):
+                if answer is None:
+                    raise fleet.FleetError("file is not a database")
+                return answer
+
+            with self.subTest(answer=answer), mock.patch.multiple(
+                fleet, run_database_command=command, inspect_containers=lambda is_running=is_running: {"worker": {"running": is_running}},
+            ), contextlib.redirect_stdout(io.StringIO()):
+                if is_refused:
+                    self.assertRaises(fleet.FleetError, fleet.check_that_no_job_runs)
+                else:
+                    fleet.check_that_no_job_runs()
 
 
 class Hostile(unittest.TestCase):

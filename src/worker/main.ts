@@ -8,6 +8,7 @@ import { addMissingSchedules, failInterruptedRuns } from '../server/schedules/sc
 import { databaseFileIn, parseWorkerSettings } from '../server/settings';
 import { isUpdating, settleUpdate } from '../server/updates/updates';
 import { jobHandlers } from './jobHandlers';
+import { fetchMissingLocationDatabase } from './locationDatabase';
 import { runJob } from './runJob';
 import { runDueTasks } from './scheduledTasks';
 
@@ -47,6 +48,9 @@ async function work() {
     addMissingSchedules(database);
     writeLog('info', 'The worker is ready', { interruptedJobs: interrupted, jobTypes: Object.keys(jobHandlers) });
 
+    // Beside the jobs, because it can take minutes. It ends by itself when the worker stops.
+    void fetchMissingLocationDatabase(settings, stopping.signal);
+
     while (!isStopping()) {
       settleUpdate(database, settings.FLEET_HOST_DIRECTORY);
       if (isUpdating(database, settings.FLEET_HOST_DIRECTORY)) {
@@ -54,7 +58,10 @@ async function work() {
         continue;
       }
       await runDueTasks(database, settings);
-      const job = claimJob(database, Object.keys(jobHandlers));
+      // Asked again, because a scheduled task can take long.
+      const job = isUpdating(database, settings.FLEET_HOST_DIRECTORY)
+        ? undefined
+        : claimJob(database, Object.keys(jobHandlers));
       if (job) {
         await runJob(database, job, jobHandlers, stopping.signal);
       } else {

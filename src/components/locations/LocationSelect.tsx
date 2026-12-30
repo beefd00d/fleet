@@ -3,9 +3,9 @@ import { Alert, Button, Select } from 'antd';
 import { useState } from 'react';
 import { locationSearchQuery } from '../../functions/catalog';
 import { locationsQuery } from '../../functions/locationsQuery';
-import type { LocationChoice } from '../../server/locations/searchLocations';
 import { LocationForm } from './LocationForm';
 import { locationText } from './locationText';
+import type { LocationChoice } from '../../shared';
 
 interface LocationSelectProps {
   id: string;

@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url';
 import { addSampleData } from '../../scripts/sampleData';
 import { openDatabase } from '../../src/server/database/connection';
 import { migrateDatabase } from '../../src/server/database/migrate';
+import { seedDatabase } from '../../src/server/seed/seedDatabase';
 import { backupDirectoryIn, databaseFileIn, parseWebSettings } from '../../src/server/settings';
 
 const settings = parseWebSettings(process.env);
@@ -14,6 +15,7 @@ await migrateDatabase(database, {
   migrationsDirectory: settings.FLEET_MIGRATIONS_DIRECTORY,
   backupDirectory: backupDirectoryIn(dataDirectory),
 });
+seedDatabase(database, settings.FLEET_SEED_DIRECTORY);
 addSampleData(database);
 database.$client.close();
 

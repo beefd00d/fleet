@@ -5,6 +5,7 @@ import { staticMiddleware } from 'srvx/static';
 import { openDatabase } from '../server/database/connection';
 import { migrateDatabase } from '../server/database/migrate';
 import { describeError, writeLog } from '../server/log';
+import { seedDatabase } from '../server/seed/seedDatabase';
 import { backupDirectoryIn, databaseFileIn, getWebSettings } from '../server/settings';
 import { getTrustedProxies } from '../server/signIn/trustedProxies';
 
@@ -48,8 +49,9 @@ async function start() {
     migrationsDirectory: settings.FLEET_MIGRATIONS_DIRECTORY,
     backupDirectory: backupDirectoryIn(settings.FLEET_DATA_DIRECTORY),
   });
+  const isSeeded = seedDatabase(database, settings.FLEET_SEED_DIRECTORY);
   database.$client.close();
-  writeLog('info', 'The database is up to date', { ...migration });
+  writeLog('info', 'The database is up to date', { ...migration, isSeeded });
 
   const { default: pages } = (await import(pathToFileURL(resolve(pageServerFile)).href)) as {
     default: { fetch: (request: Request) => Promise<Response> };

@@ -10,8 +10,9 @@
     fail_msg: "There is no source in {{ fleet_app_source }}. Use install.sh --build, which copies it"
     quiet: true
 
+# The record of the build that Docker adds has the time in it, so the same source would get a new digest on each run.
 - name: Build the images
-  ansible.builtin.command: docker build --quiet --file docker/{{ item }}.Dockerfile .
+  ansible.builtin.command: docker build --quiet --provenance=false --file docker/{{ item }}.Dockerfile .
   args:
     chdir: "{{ fleet_app_source }}"
   loop: [web, worker]

@@ -1,11 +1,12 @@
 import { eq } from 'drizzle-orm';
 import type { Database } from '../src/server/database/connection';
 import { event, location, machine, machineAddress, provider, role } from '../src/server/database/schema';
-import { addSampleCatalog } from './sampleCatalog';
 
-/** Made-up machines for development and for the browser tests. Does nothing when there are machines already. */
+/**
+ * Made-up machines for development and for the browser tests. Needs the first roles and locations. Does nothing when
+ * there are machines already.
+ */
 export function addSampleData(database: Database) {
-  addSampleCatalog(database);
   database.transaction((transaction) => {
     if (transaction.select({ id: machine.id }).from(machine).limit(1).get()) {
       return;

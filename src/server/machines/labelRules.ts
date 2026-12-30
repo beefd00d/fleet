@@ -1,7 +1,8 @@
-import { and, eq, like, ne } from 'drizzle-orm';
+import { and, eq, like, or } from 'drizzle-orm';
 import { splitIdentifier } from '../../shared';
 import type { Reader, Transaction } from '../database/connection';
 import { identifierHistory, location, machine, reservedLabel, role } from '../database/schema';
+import { findCodeUser } from '../locations/locations';
 
 type Role = typeof role.$inferSelect;
 type Location = typeof location.$inferSelect;
@@ -77,28 +78,41 @@ export function findNumberProblem(
     : null;
 }
 
-/** Lets another place use the code again, once no machine is there and no identifier was made with it. */
-export function releaseUnusedLocation(transaction: Transaction, { id, code }: Location) {
-  const withCode = `%.${code}`;
-  const isUsed =
-    transaction.select({ id: machine.id }).from(machine).where(eq(machine.locationId, id)).get() ??
-    transaction.select({ id: machine.id }).from(machine).where(like(machine.identifier, withCode)).get() ??
-    transaction
-      .select({ id: identifierHistory.id })
-      .from(identifierHistory)
-      .where(like(identifierHistory.identifier, withCode))
-      .get();
-  if (!isUsed) transaction.update(location).set({ inUse: false }).where(eq(location.id, id)).run();
+/**
+ * Lets another place use a code again, once no machine is there and no identifier was made with it. Looks at the place
+ * that a machine left and at the one in the identifier it had, which differ when it kept its identifier after a move.
+ */
+export function releaseUnusedLocations(
+  transaction: Transaction,
+  { locationId, identifier }: { locationId: string | null; identifier: string | null },
+) {
+  const left = or(
+    locationId === null ? undefined : eq(location.id, locationId),
+    identifier === null ? undefined : eq(location.code, splitIdentifier(identifier).locationCode),
+  );
+  if (!left) return;
+  for (const { id, code } of transaction
+    .select()
+    .from(location)
+    .where(and(eq(location.inUse, true), left))
+    .all()) {
+    const withCode = `%.${code}`;
+    const isUsed =
+      transaction.select({ id: machine.id }).from(machine).where(eq(machine.locationId, id)).get() ??
+      transaction.select({ id: machine.id }).from(machine).where(like(machine.identifier, withCode)).get() ??
+      transaction
+        .select({ id: identifierHistory.id })
+        .from(identifierHistory)
+        .where(like(identifierHistory.identifier, withCode))
+        .get();
+    if (!isUsed) transaction.update(location).set({ inUse: false }).where(eq(location.id, id)).run();
+  }
 }
 
 /** Codes repeat between countries, so only one place at a time may use a code. */
 export function findLocationProblem(database: Reader, { id, code, inUse, city }: Location): string | null {
   if (inUse) return null;
-  const other = database
-    .select({ city: location.city, country: location.country })
-    .from(location)
-    .where(and(eq(location.code, code), eq(location.inUse, true), ne(location.id, id)))
-    .get();
+  const other = findCodeUser(database, { id, code });
   return other
     ? `${other.city} (${other.country}) already uses the code ${code}. Give ${city} another code, or choose another place`
     : null;

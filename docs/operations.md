@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.5.0 |
+| Version | 0.6.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:57 CST |
+| Last modified | 2026-12-29 20:42 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -49,7 +49,8 @@ There is one step back only, and none after `--build`.
 
 ## Backups
 
-Everything is in `/var/lib/fleet/app/data` on the machine (`/data` in the containers): `fleet.sqlite`, and `backups/`.
+Everything is in `/var/lib/fleet/app/data` on the machine (`/data` in the containers): `fleet.sqlite`, `backups/`, and
+`dbip-city-lite.mmdb`, which is not in the backups. The worker downloads it again when it is missing.
 
 | File name starts with | Made |
 |---|---|
@@ -57,6 +58,7 @@ Everything is in `/var/lib/fleet/app/data` on the machine (`/data` in the contai
 | `manual` | With **Back up now** in Settings > Backups, or `sudo fleet backup` |
 | `before-update`, `before-go-back`, `before-restore` | By the updater, after Fleet has stopped |
 | `before-undo` | By the updater, before it undoes a change that was cut off. Has what was saved since then |
+| `damaged` | Instead of the one before a restore or undo, when the database cannot be read. For a rescue by hand, `fleet restore` refuses it |
 | `before-migration` | By `web`, before it changes the tables of an older database |
 
 - Every copy is made with SQLite's own backup and checked. Never copy `fleet.sqlite` alone while Fleet runs: the newest
@@ -92,14 +94,15 @@ undone. A backup from an older version is migrated at the start. One from a newe
 | "This release needs changes to the machine's setup first" | It has a setting this machine does not know. Run `install.sh` from a new clone |
 | "is for another version, repository or version of the updater" | The updater is too old for it, or the wrong repository. The same |
 | "does not keep running", "was not healthy" | The new version fails. The page has the last error from its log. Fleet runs the old version |
-| "Putting back ... failed too" | Fleet was not healthy in time with the old version either. `sudo fleet status`, then the log of `web`. `sudo systemctl restart fleet-updater` tries again. Data that was put back once is not put back a second time |
-| The machine lost power during an update | Nothing to do. The updater undoes it at the next start. During the download nothing had changed yet, so the page says that it was cut off, and you can try again |
-| "A job is running" from `install.sh` or `fleet restore` | Wait for the job. Stopping Fleet would cut it off |
+| "Putting back ... failed too" | Fleet was not healthy in time with the old version either. `sudo fleet status`, then the log of `web`. The old version and its data are back, so restore another backup or install a release with the fix. If putting them back was itself what failed, such as on a full disk, repair that and run `sudo systemctl restart fleet-updater` |
+| The machine lost power during an update | Nothing to do. The updater undoes it at the next start. During the download nothing had changed yet, so the page only says that it was cut off, and you can try again |
+| "A job is running" from `install.sh` or `fleet restore` | Wait for the job. Stopping Fleet would cut it off. If the job hangs: `docker compose --project-directory /opt/fleet stop worker`, then try again |
 | `Settings are missing or wrong` in the log | Names the setting, never its value. See `.env.example` |
 | `migrations were skipped` | The new version has a migration dated before one that is applied. A mistake in the release |
 | `rows that refer to missing rows` | The database is damaged. Restore a backup |
 | `A server function failed` | Has the reason that the browser does not show |
 | `Refused a request`, `untrusted_proxy` | The request did not come through Tailscale Serve, or `FLEET_TRUSTED_PROXIES` is wrong |
+| `The location database cannot be used` | "Detected from IP" does not work, and locations are chosen by hand. Look for `could not be downloaded` in the log of `worker` |
 | Nothing after the start of `worker` | It waits for `web` to create or migrate the database |
 
 **Do not edit `/opt/fleet/compose.yaml` or `/opt/fleet/.env`.** Each update replaces both. Settings are in

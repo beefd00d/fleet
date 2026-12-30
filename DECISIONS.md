@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.16.0 |
+| Version | 0.17.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:49 CST |
+| Last modified | 2026-12-29 20:19 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -93,3 +93,8 @@ Choices made where the spec left room, with the reason. Newest last.
 | 81 | Dashboard filters are in a drawer, and phones hide the density and column controls | `LightFilter` did not fit a phone |
 | 82 | A location's code cannot change once an identifier was made with it | Identifiers never change |
 | 83 | Pages are rendered with `renderToPipeableStream` and wait for all parts. `antd-pro` is in the CSS layer order | Pro Components load field code late, and their styles overrode Tailwind's |
+| 84 | The lowest free number is suggested for an identifier, not the one after the highest. Numbers held by machines, by the history or by a reservation are skipped | Gaps from cancelled orders are filled, and an identifier that once existed is never given out again (61) |
+| 85 | The first data (roles, locations, reserved words) is added once, marked by `first_data_added_at` in `setting`. A later change in `data/` needs a migration to reach existing databases | Seeding again would overwrite or bring back what the owner changed or removed |
+| 86 | Location lookup reads the local DB-IP City Lite file for each lookup, about 0.1 s, instead of keeping 125 MB in memory. The download address is set only in the worker image | The spec asks for a local file, not a web service. Tests and development never download |
+| 87 | Regions are compared with the lookup only for Australia, Canada, Germany and the United States. Elsewhere Fleet asks when several cities fit | Region names from the lookup do not match UN/LOCODE reliably elsewhere |
+| 88 | A reserved name is accepted in one case: registering the central machine, whose own reservation it is. Tool and service words were added to the spec's starting list of reserved words | The installer already gave the machine that name |

@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { App, Button, Empty, Popconfirm, Tag, Typography } from 'antd';
 import type { ReactElement } from 'react';
 import { addMachineAddress, chooseMainAddress, removeMachineAddress, saveAddressLabel } from '../../functions/machines';
-import { suggestLocationForAddress } from '../../functions/namingContract';
+import { suggestLocationForAddress } from '../../functions/locations';
 import type { AddressRow, MachinePage } from '../../server/machines/readMachine';
 import { addressScopeLabels, addressSchema } from '../../shared';
 import { useChange } from '../common/useChange';
@@ -109,13 +109,13 @@ export function AddressForm({ machineId, trigger, expectedPlace }: AddressFormPr
     if (!expectedPlace) return;
     const suggestion = await queryClient
       .query({
-        queryKey: ['locations', 'suggestion', address],
-        queryFn: () => suggestLocationForAddress({ data: { address } }),
+        queryKey: ['locations', 'suggestion', address, expectedPlace.id],
+        queryFn: () => suggestLocationForAddress({ data: { address, chosenLocationId: expectedPlace.id } }),
       })
       .catch(() => null);
-    if (suggestion?.location && suggestion.location.id !== expectedPlace.id) {
+    if (suggestion?.disagreement) {
       modal.warning({
-        title: `The lookup says ${suggestion.detected ?? suggestion.location.city}, and you chose ${expectedPlace.city}`,
+        title: suggestion.disagreement,
         content: 'Your choice is kept. Lookups are often wrong, but check the location with your provider.',
       });
     }

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.5.0 |
+| Version | 0.6.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 20:00 CST |
+| Last modified | 2026-12-29 20:42 CST |
 
 ## What Fleet is
 
@@ -16,8 +16,8 @@ to build. This file and `docs/` describe only what exists now.
 
 - `bootstrap/`: Ansible roles and the installer. Under construction in Phase 0. See `PROGRESS.md`.
 - The web app: database with every table, sign-in, a first-run setup, a dashboard, and machines that can be added and edited.
-  A machine cannot be retired or deleted yet, names and locations come from a stand-in, and the worker knows no jobs.
-  Fleet updates itself with a button and makes backups.
+  Names, identifiers and suggested locations follow section 5 of the spec. A machine cannot be retired or deleted yet, and
+  the worker knows no jobs. Fleet updates itself with a button and makes backups.
 - `docker/`: images for `web` and `worker`. `.github/workflows/` tests, builds, signs and publishes them, and the
   `fleet_app` role installs them.
 

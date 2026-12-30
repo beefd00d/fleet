@@ -1,14 +1,12 @@
 import { Button, InputNumber, Space } from 'antd';
 import { useState } from 'react';
-import { largestSequence, smallestSequence, splitIdentifier } from '../../shared';
+import { buildIdentifier, largestSequence, smallestSequence, splitIdentifier } from '../../shared';
 
 interface IdentifierFieldProps {
   suggested: string;
   value: string;
   onChange: (identifier: string) => void;
 }
-
-const digitsInIdentifier = 2;
 
 /** Shows the identifier that Fleet suggests, and lets the owner take another number. */
 export function IdentifierField({ suggested, value, onChange }: IdentifierFieldProps) {
@@ -26,9 +24,7 @@ export function IdentifierField({ suggested, value, onChange }: IdentifierFieldP
           max={largestSequence}
           precision={0}
           defaultValue={sequence}
-          onChange={(number) =>
-            onChange(`${roleCode}${String(number ?? sequence).padStart(digitsInIdentifier, '0')}.${locationCode}`)
-          }
+          onChange={(number) => onChange(buildIdentifier({ roleCode, sequence: number ?? sequence, locationCode }))}
         />
       ) : (
         <Button type="link" size="small" onClick={() => setIsChanging(true)}>

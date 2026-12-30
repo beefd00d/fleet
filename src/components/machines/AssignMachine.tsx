@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
-import { Button, Drawer, Form, Radio } from 'antd';
+import { Alert, Button, Drawer, Form, Radio } from 'antd';
 import { useState } from 'react';
 import { rolesQuery } from '../../functions/catalog';
 import { locationsQuery } from '../../functions/locationsQuery';
@@ -48,7 +48,7 @@ function AssignmentForm({ machine: current, onDone }: { machine: AssignedMachine
   const change = useChange();
   const confirmChanges = useConfirmChanges();
   const isDifferent = roleId !== machine.primaryRoleId || (location !== null && location.id !== machine.locationId);
-  const { suggested, identifier, setIdentifier } = useIdentifier({
+  const { suggested, identifier, identifierProblem, setIdentifier } = useIdentifier({
     roles: [roleId],
     locationId: location?.id ?? null,
     name: machine.name ?? '',
@@ -88,7 +88,7 @@ function AssignmentForm({ machine: current, onDone }: { machine: AssignedMachine
       <Form.Item label="Where is it?" htmlFor="new-location">
         <LocationSelect id="new-location" value={location} onChange={setLocation} />
       </Form.Item>
-      {isDifferent && suggested && identifier && (
+      {isDifferent && (identifier || identifierProblem) && (
         <Form.Item label="Identifier" extra="The name stays the same.">
           <Radio.Group
             name="identifier"
@@ -97,13 +97,20 @@ function AssignmentForm({ machine: current, onDone }: { machine: AssignedMachine
             onChange={(event) => setTakesNewIdentifier(event.target.value as boolean)}
           >
             <div className="flex flex-wrap items-center">
-              <Radio value>Take the new one:</Radio>
-              <IdentifierField key={suggested} suggested={suggested} value={identifier} onChange={setIdentifier} />
+              <Radio value disabled={!identifier}>
+                Take the new one:
+              </Radio>
+              {suggested && identifier ? (
+                <IdentifierField key={suggested} suggested={suggested} value={identifier} onChange={setIdentifier} />
+              ) : (
+                'none'
+              )}
             </div>
             <Radio value={false}>Keep {machine.identifier}</Radio>
           </Radio.Group>
         </Form.Item>
       )}
+      {isDifferent && identifierProblem && <Alert className="mb-4" type="warning" showIcon title={identifierProblem} />}
       <Button type="primary" htmlType="submit" disabled={!isDifferent || (takesNewIdentifier && !identifier)}>
         Review changes
       </Button>

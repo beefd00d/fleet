@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.10.0 |
+| Version | 0.11.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 20:01 CST |
+| Last modified | 2026-12-29 20:19 CST |
 
 ## Standing rules for everyone working on this
 
@@ -65,8 +65,8 @@ Open points:
 | Part | State |
 |---|---|
 | Project setup, database schema, shared types, sign-in | Merged into `phase-1`. 177 unit and 24 browser tests pass, both images build and run on a workstation. Not yet tested behind a real Tailscale Serve: part of the releases work |
-| Naming, identifiers, reserved labels, locations with IP lookup, seed data | In progress, on `p1-naming` |
-| First-run setup, dashboard, detail page, role picker, add a machine | Merged. 527 unit and 78 browser tests pass at computer and phone size, light and dark. Works against a stand-in for the naming functions until that work merges. Not built yet: retiring or deleting a machine (a draft added by mistake cannot be removed), tree view, edit table, CSV |
+| Naming, identifiers, reserved labels, locations with IP lookup, seed data | Merged, and the screens use it. 631 unit and 86 browser tests pass. Not done: the monthly refresh of the lookup file (needs the scheduler from the releases work), a warning for names that exist in DNS or on the tailnet |
+| First-run setup, dashboard, detail page, role picker, add a machine | Merged. 527 unit and 78 browser tests pass at computer and phone size, light and dark. Not built yet: retiring or deleting a machine (a draft added by mistake cannot be removed), tree view, edit table, CSV |
 | Releases, images, the update button, backups, `fleet_app` role | In progress, on `p1-releases` |
 - **Live machine (owner's request, 2026-12-29):** one extra droplet, outside the limit for test droplets, runs the latest merged state of the app for the owner to look at over the tailnet. The lead redeploys it after every merge into the phase branch, with a script outside the repository that builds the images on the workstation and loads them over SSH. It is not installed from a release.
 

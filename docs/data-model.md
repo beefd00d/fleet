@@ -2,12 +2,13 @@
 
 | | |
 |---|---|
-| Version | 0.5.0 |
+| Version | 0.6.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 20:00 CST |
+| Last modified | 2026-12-29 20:42 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
-of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet.
+of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
+filled: see "First data".
 
 ## What this file holds
 
@@ -118,17 +119,60 @@ migrations**, because Drizzle rebuilds a table to change it and SQLite then drop
 `openDatabase` turns on `recursive_triggers`. Without it, `insert or replace` gets around these rules. Always open the
 database through it.
 
+## First data
+
+`web` calls `seedDatabase` after the migrations. The first time it adds 6 roles and about 116,000 locations in one
+transaction, and saves `first_data_added_at` in `setting`. With that row present it does nothing, so what the owner
+renamed or removed stays that way. **A later change to the files in `data/` therefore never reaches an existing
+database.** That needs a migration.
+
+- The full list makes the database 23 MB, and each backup too.
+- `data/words.txt` and `data/locations.tsv` come from `pnpm seed:fetch`, which only runs during development. Never edit
+  them by hand. `data/reserved-words.txt` is written by hand.
+- The source of the word list ends with seven words of three letters that are not part of the 1,626. The script drops
+  them, and the hash in the spec only fits without them.
+- The Internet Archive answered the script with 429 on 2026-12-29. `words.txt` was made from a copy downloaded earlier
+  that day, with the same cleaning and the same check of the hash.
+
+## Names and identifiers
+
+- **The lowest free number is suggested**, not the one after the highest. A reserved `app99.nyc` would otherwise block
+  the rest, and the number of a cancelled order is used again (`DECISIONS.md` 61).
+- A number is also taken by a machine that kept its old identifier after a change of role or location: the row still
+  holds its `sequence` for the new pair, and that is unique.
+- **A preview for the name of an existing machine is about that machine**, for a change of role or location. A screen
+  that adds a new machine must also ask `checkName`, which says that the name is taken.
+- The role `mgt` is recognized by its code, so that code must not be changed.
+- A preview keeps nothing free. Two orders can see the same identifier, and saving the second one fails.
+- Reserved names and identifiers are never given out, with one exception. When the central machine is registered, a
+  reservation with its name is its own. An identifier reserved with it that it does not get goes into its history.
+- Words in `data/reserved-words.txt`, and the names of roles and of common or used cities, are only left out of the
+  suggestions. The owner may type them.
+- Fleet does not yet warn about a name that exists in DNS or on the tailnet, because it reads neither.
+
+## Locations
+
+- `region` is a UN/LOCODE code such as `NY`, but the address lookup has names such as `New York`.
+  `src/server/locations/regions.ts` translates them for Australia, Canada, Germany and the US, where many cities share a
+  name. In other countries the region is not compared, and Fleet asks when several cities fit.
+- The search finds a city without its accents, and with `St`, `St.` or `Saint`, also before a hyphen. The list mostly
+  has English names: `Munich` is not found as `München`.
+- `in_use` stays on while any identifier has the code, so the code of such a place cannot change.
+- A few cities have another name in the lookup, listed by UN/LOCODE in `placeNames.ts`. After the owner renames a
+  city, the lookup no longer finds it, and says that it disagrees when the owner chooses it.
+
 ## Rules that code must keep
 
 The database does not check these.
 
 - The number is unique for a role and location too, also when the identifier says something else. Look at `sequence`, and
   not only at identifiers, when suggesting the next one.
-- Clear `location.in_use` with `releaseUnusedLocation` when a machine leaves. It keeps the code of a place that any
+- Clear `location.in_use` with `releaseUnusedLocations` when a machine leaves. It keeps the code of a place that any
   identifier was made with.
 - Set `location.in_use` when a machine first uses a location. Codes are unique only among locations in use, so this can
   fail, and the owner then has to choose another code.
-- Look in `reserved_label` before giving out a name or an identifier. Nothing else refuses them.
+- Look in `reserved_label` before giving out a name or an identifier. Nothing else refuses them. `labelRules.ts` does it
+  for saving, and `src/server/naming/` for suggesting.
 - When a machine is retired, set its addresses to `missing`. Otherwise its public address blocks the next machine
   that gets it.
 - Update rows of `service` in place. Deleting and adding them again empties `monitor.service_id` and

@@ -25,7 +25,7 @@ import {
   noInputSchema,
   updateMachineSchema,
 } from '../shared';
-import { suggestLocationForAddress } from './namingContract';
+import { suggestLocationForAddress } from './locations';
 
 export const fetchMachines = createServerFn({ method: 'GET' })
   .validator(noInputSchema)

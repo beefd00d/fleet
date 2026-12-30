@@ -2,7 +2,9 @@ import {
   closeSync,
   copyFileSync,
   chmodSync,
+  existsSync,
   fsyncSync,
+  mkdirSync,
   openSync,
   readdirSync,
   renameSync,
@@ -63,8 +65,26 @@ export function removeOldBackups(dataDirectory: string, now = Date.now()): strin
   const old = listBackups(dataDirectory).filter(
     ({ createdAt }) => now - Date.parse(createdAt) > retentionDays * millisecondsPerDay,
   );
-  old.forEach(({ name }) => rmSync(join(backupDirectoryIn(dataDirectory), name)));
+  old.forEach(({ name }) => {
+    rmSync(join(backupDirectoryIn(dataDirectory), name));
+    rmSync(join(backupDirectoryIn(dataDirectory), `${name}-wal`), { force: true });
+  });
   return old.map(({ name }) => name);
+}
+
+/** Copies the files as they are, for a rescue by hand. It cannot be restored. Fleet must not be running. */
+export function copyDamagedDatabase(dataDirectory: string): string {
+  const databaseFile = databaseFileIn(dataDirectory);
+  const directory = backupDirectoryIn(dataDirectory);
+  const name = `damaged-${new Date().toISOString().replaceAll(':', '-')}.sqlite`;
+  mkdirSync(directory, { recursive: true });
+  copyFileSync(databaseFile, join(directory, name));
+  chmodSync(join(directory, name), privateFileMode);
+  if (existsSync(`${databaseFile}-wal`)) {
+    copyFileSync(`${databaseFile}-wal`, join(directory, `${name}-wal`));
+    chmodSync(join(directory, `${name}-wal`), privateFileMode);
+  }
+  return name;
 }
 
 /** Puts a backup in the place of the database. Fleet must not be running: only the updater on the machine calls this. */

@@ -49,9 +49,14 @@ const sharedSettings = {
   /** Folders shared with the updater on the machine: `request` and `status`. Without them there is no updater. */
   FLEET_HOST_DIRECTORY: z.string().min(1).optional(),
   FLEET_RELEASES_ADDRESS: z.url({ protocol: /^https?$/ }).optional(),
+  FLEET_SEED_DIRECTORY: z.string().min(1).default('data'),
 };
 
-export const workerSettingsSchema = z.object(sharedSettings);
+export const workerSettingsSchema = z.object({
+  ...sharedSettings,
+  // Without it nothing is downloaded, so that tests and `pnpm dev` never ask an outside service by themselves.
+  FLEET_LOCATION_DATABASE_ADDRESS: z.url({ protocol: /^https?$/ }).optional(),
+});
 
 export const webSettingsSchema = z
   .object({

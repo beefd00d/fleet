@@ -2,6 +2,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { App } from 'antd';
 import type { ChangeResult, FieldChange } from '../../shared';
 
+const labelKeys = [['identifier'], ['name']];
+
 /** Runs a change, tells the owner how it ended and loads everything on the page again. Null means that it failed. */
 export function useChange() {
   const { message } = App.useApp();
@@ -14,6 +16,8 @@ export function useChange() {
       const result = await change();
       if (!result.ok) {
         message.error(result.problem);
+        // The name or number may have been taken in the meantime.
+        await Promise.all(labelKeys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
         return null;
       }
       await queryClient.invalidateQueries();

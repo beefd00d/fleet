@@ -2,7 +2,7 @@ import { ReloadOutlined } from '@ant-design/icons';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Button, Input, Radio, Space } from 'antd';
 import { useState } from 'react';
-import { suggestNames } from '../../functions/namingContract';
+import { suggestNames } from '../../functions/naming';
 
 const namesOffered = 5;
 
