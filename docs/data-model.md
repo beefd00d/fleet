@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.13.1 |
+| Version | 0.14.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:33 CST |
+| Last modified | 2026-12-30 05:10 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -108,7 +108,8 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 These are triggers in `src/server/database/triggers.ts`. `web` installs them again at every start. They are **not in the
 migrations**, because Drizzle rebuilds a table to change it and SQLite then drops its triggers silently.
 
-- A parent is a Proxmox node or a TrueNAS system, never the machine itself or one below it.
+- A new parent is a Proxmox node or a TrueNAS system by its main role, never the machine itself or one below it. While machines
+  are inside, the main role of the parent cannot become another one.
 - A VM or container has the hosting of its parent. Changing the parent's changes theirs. A new one must be given it.
 - A new identifier matches the role, number and location. After a change of role or location the old one may stay,
   because the owner is only offered a new one.
@@ -123,7 +124,7 @@ database through it.
 
 ## First data
 
-`web` calls `seedDatabase` after the migrations. The first time it adds 6 roles and about 116,000 locations in one
+`web` calls `seedDatabase` after the migrations. The first time it adds 7 roles and about 116,000 locations in one
 transaction, and saves `first_data_added_at` in `setting`. With that row present it does nothing, so what the owner
 renamed or removed stays that way. **A later change to the files in `data/` therefore never reaches an existing
 database.** That needs a migration.
@@ -135,6 +136,24 @@ database.** That needs a migration.
   them, and the hash in the spec only fits without them.
 - The Internet Archive answered the script with 429 on 2026-12-29. `words.txt` was made from a copy downloaded earlier
   that day, with the same cleaning and the same check of the hash.
+
+## Kind is hardware, role is software
+
+Read this before adding a kind or a role. `machine.kind` says what the owner rents or owns, and the main role says what runs on
+it. A Proxmox node is a dedicated server (or a VPS) with the main role `pve`, and a TrueNAS system has the main role `nas`. The spec
+lists both as kinds, which made the owner answer the same question twice (`DECISIONS.md` 142).
+
+- **Ask `isProxmoxNode`, `isTrueNas` or `isHostRole` in `src/shared/machines.ts`, with the code of the main role.** Nothing else may
+  decide it. The triggers use `hostRoleCodes` from the same place. The codes `pve` and `nas` must therefore not be changed.
+- Both are the whole system of a machine, so `updateMachine` refuses them as additional roles. A machine that had one before this rule
+  keeps it until its additional roles are changed.
+- To make a machine a Proxmox node, or to stop it being one, its main role is changed, which changes its identifier.
+- "What is it?" offers `kindsToAdd`: VPS, dedicated server, SFTP storage and network device. `other` is valid and shown, and not offered.
+- **`vm` and `lxc` are never entered by hand.** No screen offers them or puts a machine inside another. `listMachines` leaves out every
+  machine with a parent, and so do the counts and filters of the dashboard. It is on the page of its parent.
+- The migration `0002_kind_is_hardware` turned the old kinds into `dedicated` and added the role `nas`. A machine with one of these kinds
+  and another main role kept that role and its identifier. It can have machines inside although its role says otherwise, so the
+  triggers only refuse a change away from such a role.
 
 ## Names and identifiers
 

@@ -1,16 +1,34 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { event, identifierHistory, location, machine, machineAddress, role } from '../../src/server/database/schema';
+import {
+  event,
+  identifierHistory,
+  location,
+  machine,
+  machineAddress,
+  machineRole,
+  role,
+} from '../../src/server/database/schema';
 import { listSuggestions } from '../../src/server/catalog/listSuggestions';
 import { addMachine, cancelOrder } from '../../src/server/machines/addMachine';
 import { addAddress, makeAddressPrimary, removeAddress } from '../../src/server/machines/addresses';
 import { assignMachine, updateMachine } from '../../src/server/machines/changeMachine';
+import { listMachines } from '../../src/server/machines/listMachines';
 import { readDetails } from '../../src/server/machines/readMachine';
 import { previewIdentifier } from '../../src/server/naming/identifiers';
 import { seedDatabase } from '../../src/server/seed/seedDatabase';
 import { saveReservedNames } from '../../src/server/setup/reservedNames';
-import { updateMachineSchema, type MachineDetails, type MachineUpdate, type NewMachine } from '../../src/shared';
+import {
+  addMachineSchema,
+  kindsToAdd,
+  machineKindLabels,
+  registerCentralMachineSchema,
+  updateMachineSchema,
+  type MachineDetails,
+  type MachineUpdate,
+  type NewMachine,
+} from '../../src/shared';
 import { createDatabase, exampleSeedDirectory } from '../testDatabase';
 
 const actor = 'owner@example.dev';
@@ -28,6 +46,9 @@ const order = (values: Partial<NewMachine> = {}): NewMachine => ({
   identifier: 'app01.nyc',
   ...values,
 });
+
+const node = (values: Partial<NewMachine> = {}) =>
+  order({ kind: 'dedicated', primaryRoleId: roleId('pve'), identifier: 'pve01.nyc', ...values });
 
 function add(values: Partial<NewMachine> = {}) {
   const result = addMachine(database, order(values), origin);
@@ -251,18 +272,16 @@ describe('changes', () => {
     expect(save({ trafficAllowanceTb: 20 })).toEqual({ ok: false, problem });
   });
 
-  it('keep the kind of a machine that has others inside, or is inside another', () => {
-    const id = add({ kind: 'proxmox_node' });
+  it('keep the kind of a machine that is inside another', () => {
     const { id: childId } = database
       .insert(machine)
-      .values({ name: 'harbor', kind: 'vm', parentId: id })
+      .values({ name: 'harbor', kind: 'vm', parentId: add(node()) })
       .returning()
       .get();
-    const saveKind = (machineId: string, kind: MachineDetails['kind']) =>
-      updateMachine(database, { ...seen(machineId), changes: { kind } }, actor);
-    expect(saveKind(id, 'dedicated')).toMatchObject({ ok: false });
+    const saveKind = (id: string, kind: MachineDetails['kind']) =>
+      updateMachine(database, { ...seen(id), changes: { kind } }, actor);
     expect(saveKind(childId, 'vps')).toMatchObject({ ok: false });
-    expect(saveKind(id, 'truenas')).toEqual({ ok: true });
+    expect(saveKind(add({ name: 'marble', address: '203.0.113.11' }), 'lxc')).toMatchObject({ ok: false });
   });
 
   it('store providers, tags and additional roles once', () => {
@@ -299,6 +318,92 @@ describe('changes', () => {
     expect(assignMachine(database, { ...wanted, newIdentifier: 'app02.nyc' }, actor)).toMatchObject({ ok: false });
     expect(assignMachine(database, { ...wanted, newIdentifier: null }, actor)).toEqual({ ok: true });
     expect(read(id)).toMatchObject({ identifier: 'app01.nyc', primaryRoleId: roleId('sto') });
+  });
+});
+
+describe('a Proxmox node or TrueNAS system', () => {
+  const assign = (id: string, code: string, newIdentifier: string | null) =>
+    assignMachine(
+      database,
+      { ...seen(id), primaryRoleId: roleId(code), locationId: placeId('New York'), newIdentifier },
+      actor,
+    );
+  const save = (id: string, changes: MachineUpdate['changes']) =>
+    updateMachine(database, { ...seen(id), changes }, actor);
+  const childrenProblem = 'There are machines inside this one, so it stays a Proxmox node or TrueNAS system';
+
+  it('is a machine of any kind with the main role pve or nas', () => {
+    expect(read(add(node()))).toMatchObject({ kind: 'dedicated', identifier: 'pve01.nyc' });
+    const virtual = { kind: 'vps', name: 'harbor', address: '203.0.113.11', identifier: 'pve02.nyc' } as const;
+    expect(read(add(node(virtual)))).toMatchObject({ kind: 'vps', identifier: 'pve02.nyc' });
+    const trueNas = { name: 'marble', address: '203.0.113.12', primaryRoleId: roleId('nas'), identifier: 'nas01.nyc' };
+    expect(read(add(trueNas))).toMatchObject({ identifier: 'nas01.nyc', acceptsNewServices: false });
+  });
+
+  it('is no kind any more', () => {
+    expect(addMachineSchema.safeParse(order()).success).toBe(true);
+    for (const kind of ['proxmox_node', 'truenas', 'vm', 'lxc', 'other']) {
+      expect(addMachineSchema.safeParse({ ...order(), kind }).success, kind).toBe(false);
+    }
+    expect(kindsToAdd.map((kind) => machineKindLabels[kind])).toEqual([
+      'VPS',
+      'Dedicated server',
+      'SFTP storage',
+      'Network device',
+    ]);
+    expect(updateMachineSchema.safeParse({ ...seen(add()), changes: { kind: 'proxmox_node' } }).success).toBe(false);
+    const central = { name: 'atlas', locationId: placeId('New York'), identifier: 'mgt01.nyc' };
+    expect(registerCentralMachineSchema.safeParse({ ...central, kind: 'vps' }).success).toBe(true);
+    expect(registerCentralMachineSchema.safeParse({ ...central, kind: 'proxmox_node' }).success).toBe(false);
+  });
+
+  it('keeps what is inside it out of the list of machines', () => {
+    const id = add(node());
+    const guests = [
+      { name: 'harbor', kind: 'vm', parentId: id },
+      { kind: 'lxc', parentId: id },
+    ] as const;
+    guests.forEach((guest) => database.insert(machine).values(guest).run());
+    expect(listMachines(database).map(({ name }) => name)).toEqual(['copper']);
+  });
+
+  it('is made and unmade by changing the main role, which leaves the kind alone', () => {
+    const id = add();
+    expect(assign(id, 'pve', 'pve01.nyc')).toEqual({ ok: true });
+    expect(read(id)).toMatchObject({ kind: 'vps', primaryRoleId: roleId('pve'), identifier: 'pve01.nyc' });
+    expect(save(id, { kind: 'dedicated' })).toEqual({ ok: true });
+    expect(assign(id, 'app', 'app02.nyc')).toEqual({ ok: true });
+    expect(read(id)).toMatchObject({ kind: 'dedicated', primaryRoleId: roleId('app'), identifier: 'app02.nyc' });
+  });
+
+  it('stays one while there are machines inside, wherever it is and whatever its kind', () => {
+    const id = add(node());
+    database.insert(machine).values({ name: 'harbor', kind: 'vm', parentId: id }).run();
+    expect(assign(id, 'app', 'app01.nyc')).toEqual({ ok: false, problem: childrenProblem });
+    expect(read(id)).toMatchObject({ primaryRoleId: roleId('pve'), identifier: 'pve01.nyc' });
+    expect(save(id, { kind: 'vps' })).toEqual({ ok: true });
+    expect(assign(id, 'nas', 'nas01.nyc')).toEqual({ ok: true });
+    expect(assign(id, 'pve', 'pve02.nyc')).toEqual({ ok: true });
+    const move = { ...seen(id), primaryRoleId: roleId('pve'), locationId: placeId('London') };
+    expect(assignMachine(database, { ...move, newIdentifier: 'pve01.lon' }, actor)).toEqual({ ok: true });
+  });
+
+  it('never has them as an additional role, and one that was saved so can still be edited', () => {
+    const id = add();
+    const refusal = {
+      ok: false,
+      problem: 'Proxmox and TrueNAS are the whole system of a machine, so they can only be its main role',
+    };
+    expect(save(id, { additionalRoleCodes: ['prx', 'pve'] })).toEqual(refusal);
+    expect(save(id, { additionalRoleCodes: ['nas'] })).toEqual(refusal);
+    database
+      .insert(machineRole)
+      .values({ machineId: id, roleId: roleId('pve') })
+      .run();
+    expect(save(id, { purpose: 'Photo library' })).toEqual({ ok: true });
+    expect(readDetails(database, id)).toMatchObject({ additionalRoleCodes: ['pve'], purpose: 'Photo library' });
+    expect(save(id, { additionalRoleCodes: ['pve', 'prx'] })).toEqual(refusal);
+    expect(save(id, { additionalRoleCodes: ['prx'] })).toEqual({ ok: true });
   });
 });
 

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.19.0 |
+| Version | 0.20.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:44 CST |
+| Last modified | 2026-12-30 05:10 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -188,6 +188,9 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
   the data of the page again.
 - **A field of a machine is edited where it is shown.** See "Editing a field". Role, location and identifier change together in the drawer
   of `AssignMachine`, which always asks with old and new values.
+- **"What is it?" is about the hardware and "What is it for?" about the software.** The first is `machines/KindSelect` wherever a
+  kind is chosen, with the hints of `machineKindHints`. What makes a machine a Proxmox node or a TrueNAS system is only its role: see "Kind
+  is hardware, role is software" in `docs/data-model.md`. Fleet sets up neither of them: `findSetupProblem` refuses both.
 - **A change is refused when the machine has changed since the owner saw it.** The page sends the `updatedAt` that it showed. The list of
   reserved names works alike.
 - **The server checks everything again**, also the identifier that the owner saw: `src/server/machines/labelRules.ts`.

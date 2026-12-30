@@ -2,10 +2,14 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import DatabaseDriver from 'better-sqlite3';
-import { describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { openDatabase } from '../../src/server/database/connection';
 import { countPendingMigrations, migrateDatabase } from '../../src/server/database/migrate';
-import { machine, machineTag, tag } from '../../src/server/database/schema';
+import { machine, machineTag, role, setting, tag } from '../../src/server/database/schema';
+import { removeTriggers } from '../../src/server/database/triggers';
+import { firstRoles } from '../../src/server/seed/roles';
+import { updateMachine } from '../../src/server/machines/changeMachine';
 import { createDatabase, createTemporaryDirectory, migrationsDirectory, prepareMachines } from '../testDatabase';
 
 interface Journal {
@@ -172,6 +176,86 @@ describe('the migrations in the repository', () => {
     expect(entries.map(({ idx }) => idx)).toEqual(entries.map((_, index) => index));
     const dates = entries.map(({ when }) => when);
     expect(dates).toEqual([...new Set(dates)].sort((first, second) => first - second));
+  });
+});
+
+describe('the migration that makes Proxmox and TrueNAS roles and no kinds', () => {
+  const lastBefore = '0001_describe_addresses';
+
+  /** The migrations as they were before this one. */
+  function copyEarlierMigrations(directory: string) {
+    const copy = join(directory, 'earlier');
+    cpSync(migrationsDirectory, copy, { recursive: true });
+    const journal = readJournal(copy);
+    const count = journal.entries.findIndex(({ tag: name }) => name === lastBefore) + 1;
+    writeFileSync(
+      join(copy, 'meta/_journal.json'),
+      JSON.stringify({ ...journal, entries: journal.entries.slice(0, count) }),
+    );
+    return copy;
+  }
+
+  it('keeps every role and identifier, and lets the machines be changed afterwards', async () => {
+    const directory = createTemporaryDirectory();
+    const database = openDatabase(join(directory, 'fleet.sqlite'));
+    onTestFinished(() => {
+      database.$client.close();
+    });
+    const backupDirectory = join(directory, 'backups');
+    await migrateDatabase(database, { migrationsDirectory: copyEarlierMigrations(directory), backupDirectory });
+    // The triggers are those of today, and the old kind may have no children by them.
+    removeTriggers(database.$client);
+    const { addMachine, addNode } = prepareMachines(database);
+    const label = { sequence: 1, lifecycle: 'draft' } as const;
+    addNode({ name: 'atlas', identifier: 'pve01.nyc', ...label });
+    addMachine({ name: 'copper', identifier: 'app01.nyc', ...label });
+    addMachine({ name: 'harbor', identifier: 'app02.nyc', ...label, sequence: 2 });
+    addMachine({ primaryRoleId: null, locationId: null, productName: 'Node' });
+    addMachine({ primaryRoleId: null, locationId: null, productName: 'Storage' });
+    addMachine({ name: 'storm', identifier: 'app03.nyc', ...label, sequence: 3 });
+    // As in a database that was filled when there was no such role yet.
+    database.delete(role).where(eq(role.code, 'nas')).run();
+    database.insert(setting).values({ key: 'first_data_added_at', value: '2026-12-29T12:00:00Z' }).run();
+    database.$client.exec(`
+      update machine set kind = 'proxmox_node' where name is not 'harbor';
+      update machine set kind = 'truenas' where name = 'storm' or product_name = 'Storage'`);
+    const { id: copperId } = database.select().from(machine).where(eq(machine.name, 'copper')).get() ?? { id: '' };
+    addMachine({ name: 'marble', kind: 'vm', parentId: copperId });
+
+    await migrateDatabase(database, { migrationsDirectory, backupDirectory });
+    const rows = database
+      .select({ name: machine.name, kind: machine.kind, identifier: machine.identifier, code: role.code })
+      .from(machine)
+      .leftJoin(role, eq(machine.primaryRoleId, role.id))
+      .orderBy(machine.name, machine.productName)
+      .all();
+    expect(rows).toEqual([
+      { name: null, kind: 'dedicated', identifier: null, code: 'pve' },
+      { name: null, kind: 'dedicated', identifier: null, code: 'nas' },
+      { name: 'atlas', kind: 'dedicated', identifier: 'pve01.nyc', code: 'pve' },
+      { name: 'copper', kind: 'dedicated', identifier: 'app01.nyc', code: 'app' },
+      { name: 'harbor', kind: 'vps', identifier: 'app02.nyc', code: 'app' },
+      { name: 'marble', kind: 'vm', identifier: null, code: 'app' },
+      { name: 'storm', kind: 'dedicated', identifier: 'app03.nyc', code: 'app' },
+    ]);
+    const wanted = firstRoles.find(({ code }) => code === 'nas');
+    expect(database.select().from(role).where(eq(role.code, 'nas')).get()).toMatchObject({ ...wanted });
+    expect(() => database.$client.exec(`update machine set kind = 'proxmox_node' where name = 'atlas'`)).toThrow(
+      /machine_kind_allowed/,
+    );
+    // This one has a machine inside and another role, which no new machine can have.
+    for (const name of ['copper', 'marble']) {
+      const { id, updatedAt } = database.select().from(machine).where(eq(machine.name, name)).get() ?? {};
+      if (!id || !updatedAt) throw new Error('No machine');
+      const input = { machineId: id, seenUpdatedAt: updatedAt.getTime(), changes: { purpose: 'Tests' } };
+      expect(updateMachine(database, input, 'owner@example.dev')).toEqual({ ok: true });
+    }
+  });
+});
+
+describe('a new database', () => {
+  it('gets its roles from the first data, and not from a migration', async () => {
+    expect((await createDatabase()).select().from(role).all()).toEqual([]);
   });
 });
 

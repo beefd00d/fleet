@@ -4,12 +4,14 @@ import type { Database } from '../../src/server/database/connection';
 import { machine } from '../../src/server/database/schema';
 import { readSetupPlan, type PlanSettings } from '../../src/server/jobs/setupPlan';
 import { parseWorkerSettings } from '../../src/server/settings';
+import { findSetupProblem } from '../../src/server/ssh/access';
 import { jobStepKeys } from '../../src/shared';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
 let database: Database;
 let settings: PlanSettings;
 let machineId: string;
+let prepared: ReturnType<typeof prepareMachines>;
 beforeEach(async () => {
   database = await createDatabase();
   settings = parseWorkerSettings({
@@ -17,7 +19,8 @@ beforeEach(async () => {
     FLEET_BASE_DOMAIN: 'example.dev',
     FLEET_ADMIN_USER: 'alex',
   });
-  machineId = prepareMachines(database).addMachine({
+  prepared = prepareMachines(database);
+  machineId = prepared.addMachine({
     name: 'atlas',
     identifier: 'app01.nyc',
     sequence: 1,
@@ -26,6 +29,23 @@ beforeEach(async () => {
 });
 
 const readStep = (key: string) => readSetupPlan(database, machineId, settings)?.steps.find((step) => step.key === key);
+
+describe('findSetupProblem', () => {
+  it('refuses a Proxmox node by its main role, and kinds without a system of their own', () => {
+    const values = { name: 'copper', sequence: 2, lifecycle: 'draft' } as const;
+    const find = (id: string) => findSetupProblem(database, id, { ...settings, FLEET_ADMIN_SSH_KEYS: [] });
+    expect(find(prepared.addNode({ ...values, identifier: 'pve02.nyc' }).id)).toBe(
+      'Fleet cannot set up a Proxmox node yet',
+    );
+    const trueNas = { name: 'harbor', sequence: 1, lifecycle: 'draft', primaryRoleId: prepared.trueNas.id } as const;
+    expect(find(prepared.addMachine({ ...trueNas, identifier: 'nas01.nyc' }).id)).toBe(
+      'Fleet only watches a TrueNAS system, and never sets it up',
+    );
+    expect(find(machineId)).toContain('does not have the settings');
+    database.update(machine).set({ kind: 'sftp' }).where(eq(machine.id, machineId)).run();
+    expect(find(machineId)).toBe('Fleet cannot set up this kind of machine');
+  });
+});
 
 // That the job skips the same steps for the same reasons is tested in `setUpMachine.test.ts`.
 describe('readSetupPlan', () => {

@@ -15,6 +15,13 @@
       "when": 1798614513662,
       "tag": "0001_describe_addresses",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798628322223,
+      "tag": "0002_kind_is_hardware",
+      "breakpoints": true
     }
   ]
 }

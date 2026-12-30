@@ -1,6 +1,8 @@
 import { and, desc, eq, gt, ne, sql } from 'drizzle-orm';
 import {
   fleetSshPort,
+  isProxmoxNode,
+  isTrueNas,
   refusedLoginMinutes,
   type AddressFamily,
   type MachineAccess,
@@ -8,7 +10,7 @@ import {
   type SshMethod,
 } from '../../shared';
 import type { Database, Reader } from '../database/connection';
-import { event, job, machine, machineAddress, sshAccess } from '../database/schema';
+import { event, job, machine, machineAddress, role, sshAccess } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { jobParametersSchema } from '../jobs/jobParameters';
 import { describeAddress } from '../machines/addressScope';
@@ -31,10 +33,18 @@ const lifecyclesToSetUp: readonly string[] = ['draft', 'bootstrapping', 'failed'
 
 /** Why a machine cannot be set up, or null. */
 export function findSetupProblem(database: Reader, machineId: string, settings: AccessSettings): string | null {
-  const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
-  if (!target) return 'This machine no longer exists';
+  const found = database
+    .select({ target: machine, mainRoleCode: role.code })
+    .from(machine)
+    .leftJoin(role, eq(machine.primaryRoleId, role.id))
+    .where(eq(machine.id, machineId))
+    .get();
+  if (!found) return 'This machine no longer exists';
+  const { target, mainRoleCode } = found;
   if (target.isCentral) return 'Fleet runs on this machine. The installer sets it up';
   if (!kindsToSetUp.includes(target.kind)) return 'Fleet cannot set up this kind of machine';
+  if (isTrueNas(mainRoleCode)) return 'Fleet only watches a TrueNAS system, and never sets it up';
+  if (isProxmoxNode(mainRoleCode)) return 'Fleet cannot set up a Proxmox node yet';
   const isActive = target.lifecycle === 'active';
   // One that no login works on any more, such as after a new installation, starts from the beginning.
   if (isActive && listAccess(database, machineId).some(({ status }) => status === 'working')) {

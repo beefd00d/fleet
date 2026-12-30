@@ -2,7 +2,6 @@ import {
   ProForm,
   ProFormDependency,
   ProFormRadio,
-  ProFormSelect,
   ProFormText,
   type ProFormInstance,
 } from '@ant-design/pro-components';
@@ -13,8 +12,9 @@ import { useRef, useState } from 'react';
 import { rolesQuery } from '../../functions/catalog';
 import { addNewMachine, checkNewAddress } from '../../functions/machines';
 import { suggestLocationForAddress } from '../../functions/locations';
-import { addressSchema, kindsToAdd, machineKindLabels, type NewMachine, type LocationChoice } from '../../shared';
+import { addressSchema, kindsToAdd, type NewMachine, type LocationChoice } from '../../shared';
 import { useChange } from '../common/useChange';
+import { KindSelect } from './KindSelect';
 import { LocationSelect } from '../locations/LocationSelect';
 import { locationText } from '../locations/locationText';
 import { IdentifierField } from '../naming/IdentifierField';
@@ -132,12 +132,13 @@ function FirstStep({ onDone }: { onDone: (answers: FirstAnswers) => void }) {
           )
         }
       </ProFormDependency>
-      <ProFormSelect
+      <ProForm.Item
         name="kind"
         label="What is it?"
-        allowClear={false}
-        options={kindsToAdd.map((kind) => ({ value: kind, label: machineKindLabels[kind] }))}
-      />
+        extra="The machine itself. What runs on it, such as Proxmox or TrueNAS, is the next question."
+      >
+        <KindSelect kinds={kindsToAdd} />
+      </ProForm.Item>
       <ProForm.Item
         name="primaryRoleId"
         label="What is it for?"

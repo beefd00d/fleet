@@ -1,7 +1,8 @@
 import { and, eq, sql } from 'drizzle-orm';
 import {
   centralRoleCode,
-  kindsWithChildren,
+  isHostRole,
+  isSameDetail,
   kindsWithParent,
   listChanges,
   machineDetailsSchema,
@@ -55,10 +56,15 @@ export function updateMachine(database: Database, input: MachineUpdate, actor: s
       if (details.kind !== target.kind && [details.kind, target.kind].some((kind) => kindsWithParent.includes(kind))) {
         return { ok: false, problem: 'A virtual machine or container cannot become something else, or the other way' };
       }
-      if (!kindsWithChildren.includes(details.kind) && hasChildren(transaction, machineId)) {
+      // One that was saved before this rule does not keep the other fields from being changed.
+      if (
+        before &&
+        !isSameDetail('additionalRoleCodes', before, details) &&
+        details.additionalRoleCodes.some(isHostRole)
+      ) {
         return {
           ok: false,
-          problem: 'There are machines inside this one, so it stays a Proxmox node or TrueNAS system',
+          problem: 'Proxmox and TrueNAS are the whole system of a machine, so they can only be its main role',
         };
       }
       const roles = findAdditionalRoles(transaction, target.primaryRoleId, details.additionalRoleCodes);
@@ -85,6 +91,9 @@ export function updateMachine(database: Database, input: MachineUpdate, actor: s
     { behavior: 'immediate' },
   );
 }
+
+const readRole = (database: Reader, id: string | null) =>
+  id === null ? undefined : database.select().from(role).where(eq(role.id, id)).get();
 
 const hasChildren = (database: Reader, machineId: string) =>
   Boolean(database.select({ id: machine.id }).from(machine).where(eq(machine.parentId, machineId)).get());
@@ -129,11 +138,9 @@ export function assignMachine(database: Database, input: MachineAssignment, acto
       const { target } = found;
       // Back to the role and location that a kept identifier was made for, the suggested one is the machine's own.
       const newIdentifier = input.newIdentifier === target.identifier ? null : input.newIdentifier;
-      const findRole = (id: string | null) =>
-        id === null ? undefined : transaction.select().from(role).where(eq(role.id, id)).get();
       const findLocation = (id: string | null) =>
         id === null ? undefined : transaction.select().from(location).where(eq(location.id, id)).get();
-      const [oldRole, newRole] = [findRole(target.primaryRoleId), findRole(primaryRoleId)];
+      const [oldRole, newRole] = [readRole(transaction, target.primaryRoleId), readRole(transaction, primaryRoleId)];
       const [oldLocation, newLocation] = [findLocation(target.locationId), findLocation(locationId)];
       if (!newRole || !newLocation) {
         return { ok: false, problem: 'This role or location no longer exists. Load the page again' };
@@ -146,6 +153,12 @@ export function assignMachine(database: Database, input: MachineAssignment, acto
       }
       if (newRole.id === oldRole.id && newLocation.id === oldLocation.id) {
         return { ok: false, problem: 'Neither the role nor the location is different' };
+      }
+      if (newRole.id !== oldRole.id && !isHostRole(newRole.code) && hasChildren(transaction, machineId)) {
+        return {
+          ok: false,
+          problem: 'There are machines inside this one, so it stays a Proxmox node or TrueNAS system',
+        };
       }
       const problem =
         findLocationProblem(transaction, newLocation) ??
