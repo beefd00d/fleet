@@ -1,11 +1,18 @@
 import { readQueuedLogin, queueLogin } from '../../server/secrets/queuedLogins';
-import { fleetSshPort, findWayIn, saveAccess, type Access } from '../../server/ssh/access';
+import {
+  fleetSshPort,
+  findAccess,
+  findWayIn,
+  rootUser,
+  saveAccess,
+  setAccessStatus,
+  type Access,
+} from '../../server/ssh/access';
 import { readFleetPublicKeys } from '../../server/ssh/fleetKeys';
 import { StepFailure, type JobContext } from '../jobContext';
 import { readJobAccess } from '../readHostKey';
 import { runOnMachine, waitForPort, writeSshFiles, type LoginWith, type SshFiles } from '../ssh';
 
-const rootUser = 'root';
 const loginWithFleetKey: LoginWith = { keyType: 'ed25519' };
 
 /** Adds the key from the input, also when the last line of the file has no end. */
@@ -51,6 +58,8 @@ export async function logInFirst(context: JobContext): Promise<WayIn> {
   if (!login) {
     const wayIn = openWayIn(context);
     await waitForPort(context, wayIn.access);
+    await runOnMachine(context, wayIn.access, wayIn.files, { command: 'true', loginWith: loginWithFleetKey });
+    setAccessStatus(database, wayIn.access.id, 'working');
     return wayIn;
   }
   const access = readJobAccess(context);
@@ -85,17 +94,17 @@ export async function proveAdminLogin(context: JobContext, from: WayIn, { host, 
   const username = context.settings.FLEET_ADMIN_USER;
   if (!username) throw new StepFailure('FLEET_ADMIN_USER is not set');
   const { machineId, hostKey } = from.access;
-  const access = { ...from.access, host, port, username };
+  const way = { machineId, host, port, username };
+  // A row of its own, so that a failure here says nothing about the way in that works.
+  const access =
+    findAccess(context.database, way) ??
+    saveAccess(context.database, way, { method: 'fleet_key', status: 'untested', hostKey });
   const { code, problems } = await runOnMachine(context, access, from.files, {
     command: sudoCommand,
     loginWith: loginWithFleetKey,
   });
   if (code !== 0) throw new StepFailure(`${username} logged in to ${host}, but cannot use sudo: ${problems}`);
-  saveAccess(
-    context.database,
-    { machineId, host, port, username },
-    { method: 'fleet_key', status: 'working', hostKey },
-  );
+  saveAccess(context.database, way, { method: 'fleet_key', status: 'working', hostKey });
   context.log(`Logged in as ${username} on port ${port} of ${host}, and sudo works`);
 }
 

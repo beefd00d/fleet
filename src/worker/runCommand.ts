@@ -2,7 +2,10 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import type { Writable } from 'node:stream';
 
-const killAfterMilliseconds = 4000;
+/** Less than the 10 seconds after which Docker kills the worker. Ansible needs some of it to end its own processes. */
+const killAfterMilliseconds = 7000;
+const closeAfterMilliseconds = 1000;
+const mostLines = 10_000;
 const secretDescriptor = 3;
 
 export interface CommandOptions {
@@ -37,6 +40,7 @@ export function runCommand(command: string, parameters: string[], options: Comma
       stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
     });
     let killTimer: NodeJS.Timeout | undefined;
+    let closeTimer: NodeJS.Timeout | undefined;
     const stop = () => {
       killGroup(child.pid, 'SIGTERM');
       killTimer = setTimeout(() => killGroup(child.pid, 'SIGKILL'), killAfterMilliseconds);
@@ -51,6 +55,7 @@ export function runCommand(command: string, parameters: string[], options: Comma
     signal.addEventListener('abort', stop, { once: true });
     const finish = () => {
       clearTimeout(killTimer);
+      clearTimeout(closeTimer);
       if (limit) clearTimeout(limit);
       signal.removeEventListener('abort', stop);
     };
@@ -59,9 +64,18 @@ export function runCommand(command: string, parameters: string[], options: Comma
     const problems: string[] = [];
     createInterface({ input: child.stdout }).on('line', (line) => {
       if (onLine) onLine(line);
-      else output.push(line);
+      else if (output.length < mostLines) output.push(line);
     });
-    createInterface({ input: child.stderr }).on('line', (line) => problems.push(line));
+    createInterface({ input: child.stderr }).on('line', (line) => {
+      if (problems.length < mostLines) problems.push(line);
+    });
+    // What it started can live on and hold these open.
+    child.once('exit', () => {
+      closeTimer = setTimeout(
+        () => [child.stdout, child.stderr].forEach((stream) => stream.destroy()),
+        closeAfterMilliseconds,
+      );
+    });
     child.once('error', (error) => {
       finish();
       reject(error);

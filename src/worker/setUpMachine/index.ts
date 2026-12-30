@@ -1,7 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { machine } from '../../server/database/schema';
 import { recordEvent } from '../../server/events/events';
-import { fleetSshPort } from '../../server/ssh/access';
+import { fleetSshPort, rootUser, setAccessStatus } from '../../server/ssh/access';
 import type { JobStepKey } from '../../shared';
 import { runPlaybook } from '../ansible';
 import { skipped, succeeded, type JobContext, type Step } from '../jobContext';
@@ -40,7 +40,8 @@ const steps: Record<JobStepKey<'set_up_machine'>, Step> = {
   base: runsRoles('base'),
   users: async (context) => {
     const wayIn = await runRoles(context, 'user', 'sshd');
-    // Root and passwords are off from here on, so the next step needs this login.
+    // The roles have turned off root and passwords, so the next step needs the other login.
+    if (wayIn.access.username === rootUser) setAccessStatus(context.database, wayIn.access.id, 'refused');
     await proveAdminLogin(context, wayIn, { host: wayIn.access.host, port: fleetSshPort });
     return succeeded;
   },

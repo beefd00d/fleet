@@ -126,14 +126,19 @@ Give a machine an address, open its page and press **Set up**. Fleet needs these
 Run `install.sh` again after a change. **A Fleet from before this feature also needs that once,** because the button does not
 write new settings.
 
-- **Port 22 or 5822 must be reachable** from the central machine until the machine is on the tailnet.
+- **Two ports must be reachable** from the central machine until the machine is on the tailnet: the one of the first login, and
+  5822, where SSH listens after the step "Create your user". Open both in a firewall of the provider. If that step
+  fails because of it, open 5822 and use **Run again**.
 - **A machine that asks for a new password at the first login** cannot be set up with that password. Log in once yourself,
   choose another, and enter that one.
+- **The console password** of your user is on the new machine until its next restart: `sudo cat /run/fleet/console-password`.
 - **After a failure** use **Run again** on the page of the job. It goes on where it stopped.
 
 **If `FLEET_SECRET_KEY` is lost,** such as after moving only `/var/lib/fleet/app/data` to a new machine, Fleet cannot open its
 SSH keys, and the first step fails with "Fleet's own SSH key cannot be opened". Put the old line back into
-`/opt/fleet/settings.env` and run `install.sh` again. Keep a copy of that line outside the machine. The nightly
+`/opt/fleet/settings.env` and run `install.sh` again. Keep a copy of that line and of
+`/var/lib/fleet/app/data/keys/` outside the machine: without them a new installation makes new keys, and the machines set up
+before know only the old one. The nightly
 backups have neither the keys nor this line.
 
 ## When something is wrong

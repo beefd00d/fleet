@@ -13,7 +13,7 @@ import { runJob } from '../../src/worker/runJob';
 import { saveAccess } from '../../src/server/ssh/access';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
-const type = 'read_host_key';
+const type = 'set_up_machine';
 const actor = 'owner@example.dev';
 
 let database: Database;
@@ -26,7 +26,7 @@ beforeEach(async () => {
   settings = parseWorkerSettings({ FLEET_DATA_DIRECTORY: createTemporaryDirectory() });
   machineId = prepareMachines(database).addMachine({ name: 'atlas' }).id;
   const way = { machineId, host: '192.0.2.10', port: 22, username: 'root' };
-  accessId = saveAccess(database, way, { method: 'fleet_key', status: 'untested', hostKey: null }).id;
+  accessId = saveAccess(database, way, { method: 'fleet_key', status: 'working', hostKey: null }).id;
 });
 
 function queue(keys: string[]) {
@@ -99,7 +99,7 @@ describe('runJob', () => {
     expect(runJobAgain(database, repetition, { actor, settings })).toEqual({ ok: true, jobId: id });
     expect(runJobAgain(database, repetition, { actor, settings })).toMatchObject({ ok: false });
     const work: Step = ({ log }) => {
-      log('ünï 🚀');
+      log('ünï\0 🚀');
       return Promise.resolve(succeeded);
     };
     await run({ first, second: work, third: work });

@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import { recordRefusedLogin, setAccessStatus, type Access } from '../server/ssh/access';
@@ -8,6 +8,7 @@ import { runCommand } from './runCommand';
 import { commandEnvironment, sshOptions, type SshFiles } from './ssh';
 
 const playbook = 'machine.yml';
+const closeMilliseconds = 2000;
 const privateFolderMode = 0o700;
 const privateFileMode = 0o600;
 /** Where the worker image has the collections. Elsewhere Ansible looks in its own places. */
@@ -55,7 +56,7 @@ export async function runPlaybook(context: JobContext, run: PlaybookRun) {
 
   const report = new PlaybookReport(log);
   const collections = process.env[collectionsVariable];
-  const { code, problems } = await runCommand(
+  const running = runCommand(
     'ansible-playbook',
     ['--inventory', inventoryFile, '--tags', run.tags.join(','), playbook],
     {
@@ -77,9 +78,11 @@ export async function runPlaybook(context: JobContext, run: PlaybookRun) {
       onLine: report.read,
     },
   );
+  const { code, problems } = await running.finally(() => closeConnections(context, run.files.controlDirectory));
   if (problems) log(problems);
   if (code === 0 && report.summary) {
     log(report.summary);
+    setAccessStatus(context.database, run.access.id, 'working');
     return;
   }
   if (report.isUnreachable) {
@@ -89,6 +92,20 @@ export async function runPlaybook(context: JobContext, run: PlaybookRun) {
     throw new StepFailure(`Ansible lost the connection to ${run.access.host}: ${report.failure ?? ''}`);
   }
   throw new StepFailure(report.failure ?? `Ansible ended with code ${String(code)}. The output has the reason`);
+}
+
+/** Ansible keeps its connections open for some minutes in processes of their own, which would outlive the job. */
+async function closeConnections(context: JobContext, controlDirectory: string) {
+  const options = { environment: commandEnvironment(context), signal: AbortSignal.timeout(closeMilliseconds) };
+  await Promise.allSettled(
+    readdirSync(controlDirectory).map((name) =>
+      runCommand(
+        'ssh',
+        ['-F', '/dev/null', '-o', `ControlPath=${join(controlDirectory, name)}`, '-O', 'exit', 'fleet'],
+        options,
+      ),
+    ),
+  );
 }
 
 /**

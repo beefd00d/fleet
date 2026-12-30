@@ -10,7 +10,7 @@ import { readFleetPublicKeys } from './fleetKeys';
 
 /** Where the normal SSH server of a machine listens after its setup: `fleet_ssh_port` in `bootstrap/`. */
 export const fleetSshPort = 5822;
-const rootUser = 'root';
+export const rootUser = 'root';
 const millisecondsPerMinute = 60_000;
 
 export type Access = typeof sshAccess.$inferSelect;
@@ -29,8 +29,11 @@ export function findSetupProblem(database: Reader, machineId: string, settings: 
   if (!target) return 'This machine no longer exists';
   if (target.isCentral) return 'Fleet runs on this machine. The installer sets it up';
   if (!kindsToSetUp.includes(target.kind)) return 'Fleet cannot set up this kind of machine';
-  if (target.lifecycle === 'active') return 'This machine is set up already. Run its last setup again from Jobs';
-  if (!lifecyclesToSetUp.includes(target.lifecycle)) return 'This machine is not ready to be set up';
+  const isActive = target.lifecycle === 'active';
+  if (isActive && canLogInAlone(database, machineId, settings.FLEET_ADMIN_USER)) {
+    return 'This machine is set up already. Run its last setup again from Jobs';
+  }
+  if (!isActive && !lifecyclesToSetUp.includes(target.lifecycle)) return 'This machine is not ready to be set up';
   if (!settings.FLEET_SECRET_KEY || !settings.FLEET_ADMIN_USER || settings.FLEET_ADMIN_SSH_KEYS.length === 0) {
     return 'Fleet does not have the settings for this yet. Run install.sh for the central machine again';
   }
@@ -75,6 +78,11 @@ export function readMachineAccess(
 export const listAccess = (database: Reader, machineId: string): Access[] =>
   database.select().from(sshAccess).where(eq(sshAccess.machineId, machineId)).all();
 
+export const findAccess = (database: Reader, { machineId, host, port, username }: Way): Access | undefined =>
+  listAccess(database, machineId).find(
+    (access) => access.host === host && access.port === port && access.username === username,
+  );
+
 export const readAccess = (database: Reader, accessId: string) =>
   database.select().from(sshAccess).where(eq(sshAccess.id, accessId)).get();
 
@@ -118,19 +126,24 @@ export const forgetOtherAccess = (database: Pick<Database, 'delete'>, { id, mach
     .where(and(eq(sshAccess.machineId, machineId), ne(sshAccess.id, id)))
     .run();
 
+const usableStatuses: readonly SshAccessStatus[] = ['working', 'unreachable'];
+
 /** Whether the user can become root without a password: root, or the admin user on the port that only Fleet opens. */
 const needsNoPassword = ({ username, port }: Access, adminUser: string | undefined) =>
   username === rootUser || (username === adminUser && port === fleetSshPort);
 
 /**
- * The best way in that worked with Fleet's key: over the tailnet, then as the admin user, then the first login. The
- * first two stay open when root and public SSH are closed.
+ * The best way in with Fleet's key: one that worked the last time before one that did not answer, then over the
+ * tailnet, then as the admin user, then the first login. The two in the middle stay open when root and public SSH are
+ * closed.
  */
 export function findWayIn(database: Reader, machineId: string, adminUser: string | undefined): Access | undefined {
   const rank = (access: Access) =>
-    (describeAddress(access.host).scope === 'tailnet' ? 2 : 0) + (access.username === adminUser ? 1 : 0);
+    (access.status === 'working' ? 4 : 0) +
+    (describeAddress(access.host).scope === 'tailnet' ? 2 : 0) +
+    (access.username === adminUser ? 1 : 0);
   return listAccess(database, machineId)
-    .filter(({ method, status }) => method === 'fleet_key' && status === 'working')
+    .filter(({ method, status }) => method === 'fleet_key' && usableStatuses.includes(status))
     .sort((first, second) => rank(second) - rank(first))[0];
 }
 

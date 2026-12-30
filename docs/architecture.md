@@ -235,7 +235,9 @@ copy in `/app/bootstrap`.
 | `dns`, `pulse`, `logs`, `dokploy`, `lockdown` | Always skipped with a note. Not built yet |
 
 - **The way in gets better during the setup:** first login, then the admin user on 5822, then the same over the tailnet.
-  `findWayIn` picks the best one that worked.
+  `findWayIn` picks the best one that worked, and then one that did not
+  answer the last time. A login that the owner sends with **Run again** repeats the first step too, because only that one
+  uses it.
 - **The inventory is a file for one job,** made from the database. Every text in it is marked `!unsafe`, so Ansible never
   reads a template in it. Ansible gets no settings of the worker.
 - **After two refused logins in 30 minutes** the owner must tick "Try anyway", because servers ban an address after a few.

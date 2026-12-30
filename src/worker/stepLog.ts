@@ -25,7 +25,8 @@ export class StepLog {
   }
 
   readonly write = (text: string) => {
-    for (const line of text.split(/\r?\n/)) {
+    // SQLite counts the characters of a text only up to a NUL.
+    for (const line of text.replaceAll('\0', '').split(/\r?\n/)) {
       if (this.isCut) return;
       // Hidden before it is cut, because a half secret would not be recognized.
       const shown = hideSecrets(line, this.knownSecrets).slice(0, longestLine);

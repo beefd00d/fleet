@@ -1,4 +1,4 @@
-import { and, eq, inArray, notInArray } from 'drizzle-orm';
+import { and, eq, inArray, notInArray, or } from 'drizzle-orm';
 import {
   jobStepKeys,
   jobTitles,
@@ -19,10 +19,10 @@ import { eraseQueuedLogin, queueLogin } from '../secrets/queuedLogins';
 import {
   canLogInAlone,
   countRefusedLogins,
+  findAccess,
   findActiveAddress,
   findSetupProblem,
   forgetOtherAccess,
-  listAccess,
   saveAccess,
   type AccessSettings,
 } from '../ssh/access';
@@ -91,8 +91,8 @@ export function startHostKeyReading(
       if (!known) return { ok: false, problem: 'This address is no longer on the list' };
       const { way, access } = known;
       const { id: accessId } = saveAccess(transaction, way, {
-        method: 'fleet_key',
-        status: 'untested',
+        method: access?.method ?? 'fleet_key',
+        status: access?.status ?? 'untested',
         hostKey: access?.hostKey ?? null,
       });
       recordJobEvent(transaction, 'read_host_key', { machineId, actor });
@@ -105,10 +105,8 @@ export function startHostKeyReading(
 function findKnownWay(database: Reader, machineId: string, { addressId, port, username }: Connection) {
   const host = findActiveAddress(database, machineId, addressId);
   if (!host) return undefined;
-  const access = listAccess(database, machineId).find(
-    (candidate) => candidate.host === host && candidate.port === port && candidate.username === username,
-  );
-  return { way: { machineId, host, port, username }, access };
+  const way = { machineId, host, port, username };
+  return { way, access: findAccess(database, way) };
 }
 
 export function startSetup(
@@ -133,7 +131,10 @@ export function startSetup(
     });
     forgetOtherAccess(transaction, access);
     recordJobEvent(transaction, 'set_up_machine', { machineId, actor });
-    return { ok: true, jobId: queueJob(transaction, 'set_up_machine', machineId, { accessId: access.id }) };
+    return {
+      ok: true,
+      jobId: queueJob(transaction, 'set_up_machine', machineId, { accessId: access.id, fingerprint }),
+    };
   });
 }
 
@@ -210,11 +211,12 @@ export function runJobAgain(
     if (!login && needsLogin(transaction, target, settings.FLEET_ADMIN_USER)) {
       return { ok: false, problem: 'Fleet cannot log in by itself yet. Enter the login again' };
     }
-    if (login) {
-      const problem = findRefusalProblem(transaction, machineId, tryAnyway);
-      if (problem) return { ok: false, problem };
-    }
     const type = target.type as JobType;
+    const problem =
+      type === 'read_host_key'
+        ? findSetupProblem(transaction, machineId, settings)
+        : findRefusalProblem(transaction, machineId, tryAnyway);
+    if (problem) return { ok: false, problem };
     recordJobEvent(transaction, type, { machineId, actor });
     if (target.status === 'succeeded') {
       return { ok: true, jobId: queueJob(transaction, type, machineId, parameters.data) };
@@ -223,7 +225,13 @@ export function runJobAgain(
     transaction
       .update(jobStep)
       .set({ status: 'pending', error: null, startedAt: null, finishedAt: null })
-      .where(and(eq(jobStep.jobId, jobId), notInArray(jobStep.status, ['succeeded'])))
+      .where(
+        and(
+          eq(jobStep.jobId, jobId),
+          // The first step is the one that uses a login.
+          or(notInArray(jobStep.status, ['succeeded']), login ? eq(jobStep.order, 0) : undefined),
+        ),
+      )
       .run();
     transaction.update(job).set({ status: 'queued', finishedAt: null }).where(eq(job.id, jobId)).run();
     return { ok: true, jobId };

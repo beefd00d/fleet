@@ -1,10 +1,10 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { event, jobStep, machine, machineAddress, sshAccess } from '../../src/server/database/schema';
+import { event, fleetKey, jobStep, machine, machineAddress, sshAccess } from '../../src/server/database/schema';
 import { runJobAgain, startHostKeyReading, startSetup } from '../../src/server/jobs/changeJobs';
 import { claimJob } from '../../src/server/jobs/claimJob';
 import { readJob } from '../../src/server/jobs/readJobs';
@@ -30,6 +30,7 @@ if [ "$given" != "${password}" ]; then echo "Permission denied, please try again
 shift 2; exec "$@"`,
   ssh: `for command; do :; done
 echo "$*" >> "$here/ssh.log"
+for argument; do if [ -e "$here/closed-$argument" ]; then echo 'Permission denied (publickey).' >&2; exit 255; fi; done
 case "$command" in
   *authorized_keys*) cat > "$here/added-key" ;;
   *'sudo -S'*) printf 'sudo=works\\nsystem=debian-13\\nprocessor=x86_64\\nsystemd=runs\\nmemory=3900\\ndisk=70\\n'
@@ -212,6 +213,66 @@ describe('setting up a machine', () => {
     database.update(machine).set({ lifecycle: 'draft' }).run();
     writeFileSync(join(fakes, 'occupied'), '');
     expect(stateOf(await setUp(passwordLogin)).preflight?.note).toContain('port 80 is in use');
+  });
+
+  it('uses the login that the owner sends for a setup whose first step had succeeded', async () => {
+    writeFileSync(join(fakes, 'fail-docker'), '');
+    const id = await setUp(passwordLogin);
+    database.update(sshAccess).set({ status: 'refused' }).run();
+    expect(read(id)?.needsLogin).toBe(true);
+    rmSync(join(fakes, 'fail-docker'));
+    const again = { jobId: id, login: passwordLogin, tryAnyway: false };
+    expect(runJobAgain(database, again, options())).toMatchObject({ ok: true });
+    await runNext();
+    expect(read(id)?.state).toBe('succeeded');
+  });
+
+  it('keeps the way in that works when a new one cannot be proven', async () => {
+    writeFileSync(join(fakes, 'closed-100.64.0.9'), '');
+    const id = await setUp(passwordLogin);
+    expect(stateOf(id).verify_tailnet?.state).toBe('failed');
+    const statuses = Object.fromEntries(
+      database
+        .select()
+        .from(sshAccess)
+        .all()
+        .map(({ username, host, status }) => [`${username}@${host}`, status]),
+    );
+    expect(statuses).toEqual({
+      'root@127.0.0.1': 'refused',
+      'alex@127.0.0.1': 'working',
+      'alex@100.64.0.9': 'refused',
+    });
+    rmSync(join(fakes, 'closed-100.64.0.9'));
+    expect(runJobAgain(database, { jobId: id, login: null, tryAnyway: false }, options())).toMatchObject({ ok: true });
+    await runNext();
+    expect(read(id)?.state).toBe('succeeded');
+  });
+
+  it('never logs in with a fingerprint that was read after the owner confirmed another one', async () => {
+    writeFileSync(join(fakes, 'occupied'), '');
+    const id = await setUp(passwordLogin);
+    writeFileSync(join(fakes, 'ssh.log'), '');
+    writeFileSync(join(fakes, 'ssh-keyscan'), '#!/bin/sh\necho "192.0.2.10 ssh-ed25519 AAAAother"\n');
+    startHostKeyReading(database, { machineId, connection }, options());
+    await runNext();
+    runJobAgain(database, { jobId: id, login: passwordLogin, tryAnyway: false }, options());
+    await runNext();
+    expect(stateOf(id).preflight?.note).toContain('The fingerprint was read again');
+    expect(readFileSync(join(fakes, 'ssh.log'), 'utf8')).toBe('');
+  });
+
+  it('shows the public key that belongs to the private one after the database was replaced', async () => {
+    const [before] = database.select().from(fleetKey).where(eq(fleetKey.type, 'ed25519')).all();
+    database
+      .update(fleetKey)
+      .set({ publicKey: 'ssh-ed25519 AAAAold fleet', fingerprint: 'SHA256:old' })
+      .where(eq(fleetKey.id, before?.id ?? ''))
+      .run();
+    await makeMissingFleetKeys(database, settings);
+    await makeMissingFleetKeys(database, settings);
+    expect(readMachineAccess(database, machineId, settings)?.publicKeys?.ed25519).toBe(before?.publicKey);
+    expect(database.select().from(fleetKey).all()).toHaveLength(3);
   });
 
   it('refuses another fingerprint than the one the owner saw', async () => {

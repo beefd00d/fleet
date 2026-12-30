@@ -38,6 +38,10 @@ export const readHostKey: Step = async (context) => {
   if (!hostKey) throw new StepFailure(`Port ${port} of ${host} answers, but not like an SSH server`);
   if (before && before !== hostKey) log(`The fingerprint was ${fingerprintOf(before)} before. Now it is another one`);
   log(`The fingerprint is ${fingerprintOf(hostKey)}`);
-  saveAccess(database, access, { method: access.method, status: 'untested', hostKey });
+  saveAccess(database, access, {
+    method: access.method,
+    status: hostKey === before ? access.status : 'untested',
+    hostKey,
+  });
   return succeeded;
 };

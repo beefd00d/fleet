@@ -52,7 +52,14 @@ const publicKeysSchema = z
       return z.NEVER;
     }
   })
-  .pipe(z.array(z.string().regex(/^(ssh|ecdsa|sk)-[^\r\n]+$/, 'Must be a public SSH key')));
+  .pipe(
+    z.array(
+      z
+        .string()
+        .trim()
+        .regex(/^[^\r\n]+$/, 'Must be one line for each key'),
+    ),
+  );
 
 const sharedSettings = {
   // Anything else than the two named modes counts as production, so that a missing value is the strict one.

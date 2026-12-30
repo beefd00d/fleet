@@ -15,6 +15,8 @@ export interface LoginValues {
   tryAnyway?: boolean;
 }
 
+export const refusalWarning = "Another one could get Fleet's address banned. Many servers ban after 5.";
+
 export const firstLoginValues: LoginValues = { way: 'ed25519' };
 
 /** What the server functions expect, from what the form holds. */
@@ -76,7 +78,7 @@ export function LoginFields({ publicKeys, refusedLogins }: LoginFieldsProperties
             type="warning"
             showIcon
             title={`This machine refused ${refusedLogins} logins in the last ${refusedLoginMinutes} minutes`}
-            description="Another one could get Fleet's address banned. Many servers ban after 5."
+            description={refusalWarning}
           />
           <Form.Item
             name="tryAnyway"

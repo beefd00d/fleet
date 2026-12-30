@@ -105,6 +105,9 @@ and publish `web` on `127.0.0.1`. Check that:
 - The owner's login sent from a container on the same network gives 401.
 - `ansible --version` works in the worker, `/app/bootstrap` has the roles, `ansible-galaxy collection list` the collections, and both stop with exit code 0.
 
+**Look at a page of the image too.** `pnpm build` in the image has no `.gitignore`, so it can differ from the one in your
+folder. The build stops when a page asks for a style that does not exist.
+
 ## Checking bootstrap/ without a server
 
 In `bootstrap/`, with a virtual environment in `.venv` (ignored by Git) that has `requirements.txt` and

@@ -3,6 +3,8 @@ import { connect } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { readAccess, recordRefusedLogin, setAccessStatus, type Access } from '../server/ssh/access';
+import { jobParametersSchema } from '../server/jobs/jobParameters';
+import { fingerprintOf } from '../server/ssh/fingerprint';
 import { openFleetKeys } from '../server/ssh/fleetKeys';
 import type { FleetKeyType } from '../shared';
 import { StepFailure, type JobContext } from './jobContext';
@@ -61,8 +63,15 @@ export interface SshFiles {
   controlDirectory: string;
 }
 
-export function writeSshFiles({ directory, settings, protectSecret }: JobContext, access: Access): SshFiles {
+export function writeSshFiles({ directory, settings, job, protectSecret }: JobContext, access: Access): SshFiles {
   if (!access.hostKey) throw new StepFailure('The fingerprint of this machine is not known. Read it first');
+  const confirmed = jobParametersSchema.parse(job.parameters).fingerprint;
+  if (fingerprintOf(access.hostKey) !== confirmed) {
+    throw new StepFailure(
+      'The fingerprint was read again after you confirmed it, and it is another one now. Start with "Set up" on the ' +
+        'page of the machine',
+    );
+  }
   let keys: Record<FleetKeyType, string>;
   try {
     keys = openFleetKeys(settings);
@@ -162,7 +171,8 @@ export async function runOnMachine(
   if (result.hasTimedOut) throw new StepFailure(`${access.host} did not answer in time`);
   const mustChangePassword = expiredPassword.test(result.problems);
   if (mustChangePassword || result.code === sshFailed || (isWithPassword && result.code === sshpassWrongPassword)) {
-    throw explainLoginFailure(context, access, result.problems, isWithPassword);
+    const isRefused = result.code === sshpassWrongPassword || /Permission denied/i.test(result.problems);
+    throw explainLoginFailure(context, access, { problems: result.problems, isWithPassword, isRefused });
   }
   return result;
 }
@@ -178,8 +188,7 @@ export const commandEnvironment = ({ directory }: Pick<JobContext, 'directory'>)
 export function explainLoginFailure(
   { database, log }: JobContext,
   access: Access,
-  problems: string,
-  isWithPassword: boolean,
+  { problems, isWithPassword, isRefused }: { problems: string; isWithPassword: boolean; isRefused: boolean },
 ): StepFailure {
   const { host, port, username } = access;
   log(problems);
@@ -200,7 +209,7 @@ export function explainLoginFailure(
       `${host} wants a new password for ${username} at the first login. Log in once yourself, choose one, and enter it here`,
     );
   }
-  if (isWithPassword && !/Connection (?:refused|timed out|closed|reset)|No route to host/i.test(problems)) {
+  if (isWithPassword && isRefused) {
     save('refused');
     recordRefusedLogin(database, access);
     return new StepFailure(
@@ -209,7 +218,7 @@ export function explainLoginFailure(
         : `${host} refused the password for ${username}. Check the user name and the password`,
     );
   }
-  if (/Permission denied|Too many authentication failures/i.test(problems)) {
+  if (isRefused || /Too many authentication failures/i.test(problems)) {
     save('refused');
     recordRefusedLogin(database, access);
     return new StepFailure(

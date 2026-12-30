@@ -1,6 +1,8 @@
 @layer theme, base, antd, antd-pro, components, utilities;
 
-@import 'tailwindcss';
+/* Only our code. Tailwind would also look through `dist` while the server is built, and the page would then ask for a file
+   with another name than the one in the browser's folder. */
+@import 'tailwindcss' source('..');
 
 /* Tailwind follows antd's theme, which is set in theme.ts. Do not put a color here. */
 @theme inline {

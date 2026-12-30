@@ -39,6 +39,30 @@ async function makeFleetKeys(database: Database, settings: WorkerSettings) {
   }
 }
 
+/** Ends what the last worker left. Gives the number of jobs among it. */
+function cleanUp(database: Database, settings: WorkerSettings): number {
+  const interruptedJobs = endInterruptedJobs(database, (transaction, ended) =>
+    findDefinition(ended)?.end?.(transaction, ended),
+  );
+  // As one step, because the web process saves a login just before the job that it belongs to.
+  database.transaction((transaction) => eraseForgottenLogins(settings, listQueuedJobs(transaction)), {
+    behavior: 'immediate',
+  });
+  failInterruptedRuns(database);
+  addMissingSchedules(database);
+  return interruptedJobs;
+}
+
+/** Undefined when there is none, or when it cannot be taken now, such as with a full disk. */
+function takeJob(database: Database): Job | undefined {
+  try {
+    return claimJob(database, Object.keys(jobDefinitions));
+  } catch (error) {
+    writeLog('error', 'A job could not be started', { error: describeError(error) });
+    return undefined;
+  }
+}
+
 async function work() {
   const settings = parseWorkerSettings(process.env);
   const databaseFile = databaseFileIn(settings.FLEET_DATA_DIRECTORY);
@@ -60,12 +84,15 @@ async function work() {
     if (isStopping()) {
       return;
     }
-    const interruptedJobs = endInterruptedJobs(database, (transaction, ended) =>
-      findDefinition(ended)?.end?.(transaction, ended),
-    );
-    eraseForgottenLogins(settings, listQueuedJobs(database));
-    failInterruptedRuns(database);
-    addMissingSchedules(database);
+    let interruptedJobs: number | undefined;
+    while (interruptedJobs === undefined && !isStopping()) {
+      try {
+        interruptedJobs = cleanUp(database, settings);
+      } catch (error) {
+        writeLog('error', 'The worker cannot start its work yet', { error: describeError(error) });
+        await pause();
+      }
+    }
     writeLog('info', 'The worker is ready', { interruptedJobs, jobTypes: Object.keys(jobDefinitions) });
 
     // Beside the jobs, because it can take minutes. It ends by itself when the worker stops.
@@ -82,7 +109,7 @@ async function work() {
       // Asked again, because a scheduled task can take long.
       const job = isUpdating(database, settings.FLEET_HOST_DIRECTORY)
         ? undefined
-        : runningJobs.size < mostJobsAtOnce && claimJob(database, Object.keys(jobDefinitions));
+        : runningJobs.size < mostJobsAtOnce && takeJob(database);
       if (job) {
         // Beside this loop, because it takes minutes. Another job may start, but never one for the same machine.
         const running = runJob(job, {

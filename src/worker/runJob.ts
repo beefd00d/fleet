@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Database } from '../server/database/connection';
 import { job as jobTable, jobStep } from '../server/database/schema';
 import { endInterruptedJob, interruptedNote, type Job } from '../server/jobs/claimJob';
@@ -72,8 +72,9 @@ export async function runJob(job: Job, { database, settings, definitions, stoppi
       type: job.type,
       error: hideSecrets(describeError(error), secrets),
     });
+    const reason = `Something unexpected failed: ${hideSecrets(describeError(error), secrets)}`;
     await saveUntilItWorks(stopping, () =>
-      endJob(database, job.id, { hasFailed: true, isStopping: false, definition }),
+      endJob(database, job.id, { hasFailed: true, isStopping: false, definition, reason }),
     );
   } finally {
     clearInterval(cancelTimer);
@@ -141,11 +142,28 @@ interface JobEnd {
   hasFailed: boolean;
   isStopping: boolean;
   definition: JobDefinition | undefined;
+  /** Why it failed outside its steps. Shown at the step that would have been next. */
+  reason?: string;
 }
 
-function endJob(database: Database, jobId: string, { hasFailed, isStopping, definition }: JobEnd) {
+function endJob(database: Database, jobId: string, { hasFailed, isStopping, definition, reason }: JobEnd) {
   database.transaction(
     (transaction) => {
+      if (reason) {
+        const next = transaction
+          .select({ id: jobStep.id })
+          .from(jobStep)
+          .where(and(eq(jobStep.jobId, jobId), inArray(jobStep.status, ['pending', 'running'])))
+          .orderBy(asc(jobStep.order))
+          .get();
+        if (next) {
+          transaction
+            .update(jobStep)
+            .set({ status: 'failed', error: reason, finishedAt: new Date() })
+            .where(eq(jobStep.id, next.id))
+            .run();
+        }
+      }
       const row = transaction.select().from(jobTable).where(eq(jobTable.id, jobId)).get();
       if (row?.status === 'running' && isStopping) {
         endInterruptedJob(transaction, jobId);

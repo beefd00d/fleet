@@ -223,8 +223,8 @@ With its key, Fleet can become root on every machine that it set up. **Whoever h
 
 ### The first login
 
-- **The owner confirms the fingerprint first.** Fleet reads it without a login. After that it accepts only this host key,
-  for every address of the machine, and stops before it sends anything when another one answers.
+- **The owner confirms the fingerprint first.** Fleet reads it without a login. The job keeps that
+  fingerprint and accepts no other one, also when it is read again later, for every address of the machine, and stops before it sends anything when another one answers.
 - **A password is never in the database, a log or the arguments of a program.** `web` locks it into a file in
   `/data/queued-logins`. The worker hands it to `sshpass` through a pipe, adds Fleet's key to the machine and then erases it.
   A sudo password stays until the job ends. Both are gone after a cancel, and a new start of the worker removes what was left.

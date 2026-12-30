@@ -69,6 +69,12 @@ describe('hideSecrets', () => {
     expect(hideSecrets(text, [])).toBe(expected);
   });
 
+  it('is quick with one very long word', () => {
+    const start = performance.now();
+    hideSecrets('a'.repeat(1_000_000), []);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
   it.each([
     'changed  user : Set a generated password for the console',
     'ok       sshd : Turn off PasswordAuthentication',

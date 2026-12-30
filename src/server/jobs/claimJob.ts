@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNotNull, isNull, not, notInArray, or, sql } from 'drizzle-orm';
-import type { Database, Transaction } from '../database/connection';
+import type { Database, Reader, Transaction } from '../database/connection';
 import { job, jobStep } from '../database/schema';
 import { isUpdateRunning } from '../updates/updates';
 import { isHeldByWorker } from './runningJobs';
@@ -79,7 +79,7 @@ export function endInterruptedJob(database: Transaction, jobId: string): Job {
     .get();
 }
 
-export const listQueuedJobs = (database: Database): string[] =>
+export const listQueuedJobs = (database: Reader): string[] =>
   database
     .select({ id: job.id })
     .from(job)
