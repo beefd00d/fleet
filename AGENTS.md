@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.12.0 |
+| Version | 0.14.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:46 CST |
+| Last modified | 2026-12-30 04:26 CST |
 
 ## What Fleet is
 
@@ -18,9 +18,9 @@ to build. This file and `docs/` describe only what exists now.
   They work. Known faults are in `KNOWN_ISSUES.md`.
 - The web app: database with every table, sign-in, a first-run setup, a dashboard, and machines that can be added and edited.
   Names, identifiers and suggested locations follow section 5 of the spec. A machine cannot be retired or deleted yet.
-- Jobs: the worker sets up another machine with the roles in `bootstrap/`, started from the page of the machine and shown
-  step by step. It reads the specs and addresses, creates the names in DNS and closes public SSH. Pulse, logs and Dokploy are
-  skipped steps for now. Closing public SSH, and turning off the user of the first login, are also jobs of their own.
+- Jobs: the worker sets up another machine with the roles in `bootstrap/`, started from the screens at `/machines/<id>/setup`
+  and shown step by step. It reads the specs and addresses, creates the names in DNS and closes public SSH. Pulse, logs and
+  Dokploy are skipped steps for now. Closing public SSH, and turning off the user of the first login, are also jobs of their own.
 - Settings: Updates (install a release, go back), Backups (list, back up now), Integrations (the keys of Tailscale and Porkbun). No page changes a schedule.
 - Three scheduled tasks in the worker: the nightly backup, the daily check for releases, and the daily refresh of what is
   detected: the specs and addresses of the central machine, and the reverse DNS names of all public addresses.
@@ -29,7 +29,7 @@ to build. This file and `docs/` describe only what exists now.
 - Names in DNS: a client for Porkbun and a function that creates the names of a machine. The setup
   of a machine calls it.
 - For a machine without SSH: server functions that make a key to join the tailnet, find the machine there and test a login.
-  No page uses them yet.
+  The screens before a setup use them.
 - `docker/`: images for `web` and `worker`. `.github/workflows/` tests, builds, signs and publishes them, and the
   `fleet_app` role installs them.
 

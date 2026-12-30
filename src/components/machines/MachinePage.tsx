@@ -4,12 +4,11 @@ import type { MouseEvent } from 'react';
 import type { MachineEvent } from '../../server/events/events';
 import type { MachinePage as MachinePageData } from '../../server/machines/readMachine';
 import type { JobSummary } from '../../shared';
+import { SetUpButton } from '../bootstrap/SetUpButton';
 import { JobList } from '../jobs/JobList';
-import { SetUpMachine } from '../jobs/SetUpMachine';
 import { AddressList } from './AddressList';
 import { AssignMachine } from './AssignMachine';
 import { DiskList } from './DiskList';
-import { EditMachine } from './EditMachine';
 import { MachineCosts, MachineOverview } from './MachineOverview';
 import { isMachineTab, type MachineTab } from './machineTabs';
 import { machineTitle } from './machineText';
@@ -41,13 +40,12 @@ export function MachinePage({ machine, events, jobs, tab = 'overview', onTab }: 
       tags={machine.isCentral ? <Tag>Central</Tag> : undefined}
       extra={
         <Space wrap>
-          <SetUpMachine machine={machine} />
+          <SetUpButton machine={machine} />
           {machine.primaryRoleId && machine.locationId && (
             <AssignMachine
               machine={{ ...machine, primaryRoleId: machine.primaryRoleId, locationId: machine.locationId }}
             />
           )}
-          <EditMachine machine={machine} />
         </Space>
       }
       content={

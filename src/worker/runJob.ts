@@ -1,23 +1,24 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { setTimeout as wait } from 'node:timers/promises';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Database } from '../server/database/connection';
 import { job as jobTable, jobStep } from '../server/database/schema';
+import { isDiskFull } from '../server/disk';
 import { endInterruptedJob, interruptedNote, type Job } from '../server/jobs/claimJob';
 import { saveJobParameters } from '../server/jobs/jobParameters';
 import { describeError, writeLog } from '../server/log';
 import { hideSecrets } from '../server/secrets/hideSecrets';
 import { eraseQueuedLogin } from '../server/secrets/queuedLogins';
 import type { WorkerSettings } from '../server/settings';
-import type { FailureReason } from '../shared';
+import { jobDiskFullProblem, type FailureReason } from '../shared';
 import { StepFailure, type JobContext, type Step } from './jobContext';
 import type { JobDefinition } from './jobDefinitions';
+import { saveUntilItWorks } from './saveUntilItWorks';
 import { StepLog } from './stepLog';
 
 const cancelCheckMilliseconds = 500;
-const saveAgainMilliseconds = 1000;
+const unsavedProblem = 'The state of a job could not be saved';
 export const cancelledNote = 'Cancelled while this step was running';
 
 type StepRow = typeof jobStep.$inferSelect;
@@ -65,19 +66,21 @@ export async function runJob(job: Job, { database, settings, definitions, stoppi
         break;
       }
     }
-    await saveUntilItWorks(stopping, () =>
-      endJob(database, job.id, { hasFailed, isStopping: stopping.aborted, definition }),
-    );
+    await saveUntilItWorks(() => endJob(database, job.id, { hasFailed, isStopping: stopping.aborted, definition }), {
+      signal: stopping,
+      problem: unsavedProblem,
+    });
   } catch (error) {
     writeLog('error', 'A job failed', {
       jobId: job.id,
       type: job.type,
       error: hideSecrets(describeError(error), secrets),
     });
-    const reason = `Something unexpected failed: ${hideSecrets(describeError(error), secrets)}`;
-    await saveUntilItWorks(stopping, () =>
-      endJob(database, job.id, { hasFailed: true, isStopping: false, definition, reason }),
-    );
+    const reason = explainUnexpected(error, secrets);
+    await saveUntilItWorks(() => endJob(database, job.id, { hasFailed: true, isStopping: false, definition, reason }), {
+      signal: stopping,
+      problem: unsavedProblem,
+    });
   } finally {
     clearInterval(cancelTimer);
     try {
@@ -120,7 +123,7 @@ async function runStep(
     else {
       result = {
         status: 'failed',
-        error: error instanceof StepFailure ? reason : `Something unexpected failed: ${reason}`,
+        error: error instanceof StepFailure ? reason : explainUnexpected(error, secrets),
       };
       if (error instanceof StepFailure) failureReason = error.reason;
       writeLog('error', 'A step of a job failed', { jobId: job.id, step: row.key, error: reason });
@@ -129,21 +132,28 @@ async function runStep(
   } finally {
     log.close();
   }
-  await saveUntilItWorks(stopping, () =>
-    database.transaction(
-      (transaction) => {
-        transaction
-          .update(jobStep)
-          .set({ ...result, finishedAt: new Date() })
-          .where(eq(jobStep.id, row.id))
-          .run();
-        if (failureReason) saveJobParameters(transaction, job.id, { failureReason });
-      },
-      { behavior: 'immediate' },
-    ),
+  await saveUntilItWorks(
+    () => {
+      log.save();
+      database.transaction(
+        (transaction) => {
+          transaction
+            .update(jobStep)
+            .set({ ...result, finishedAt: new Date() })
+            .where(eq(jobStep.id, row.id))
+            .run();
+          if (failureReason) saveJobParameters(transaction, job.id, { failureReason });
+        },
+        { behavior: 'immediate' },
+      );
+    },
+    { signal: stopping, problem: unsavedProblem },
   );
   return result.status !== 'failed';
 }
+
+const explainUnexpected = (error: unknown, secrets: ReadonlySet<string>) =>
+  isDiskFull(error) ? jobDiskFullProblem : `Something unexpected failed: ${hideSecrets(describeError(error), secrets)}`;
 
 const isCancelled = (database: Database, jobId: string) =>
   database.select({ status: jobTable.status }).from(jobTable).where(eq(jobTable.id, jobId)).get()?.status !== 'running';
@@ -189,21 +199,4 @@ function endJob(database: Database, jobId: string, { hasFailed, isStopping, defi
     },
     { behavior: 'immediate' },
   );
-}
-
-/**
- * Tries again until it is saved, because a job that stays `running` blocks its machine and every update. With a full
- * disk that can take long. When the worker stops first, its next start ends the job.
- */
-async function saveUntilItWorks(stopping: AbortSignal, save: () => void) {
-  for (;;) {
-    try {
-      save();
-      return;
-    } catch (error) {
-      writeLog('error', 'The state of a job could not be saved', { error: describeError(error) });
-      if (stopping.aborted) return;
-      await wait(saveAgainMilliseconds, undefined, { signal: stopping }).catch(() => undefined);
-    }
-  }
 }

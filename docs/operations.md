@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.13.0 |
+| Version | 0.15.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:12 CST |
+| Last modified | 2026-12-30 04:26 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -14,13 +14,13 @@ On the central machine, with `sudo`:
 
 | Command | Does |
 |---|---|
-| `fleet status` | Version, containers, last backup, last change of the version, and problems. Exit code 1 when there is one |
+| `fleet status` | Version, containers, free space, last backup, last change of the version, and problems. Exit code 1 when there is one |
 | `fleet backup` | Makes a backup now, while Fleet runs. Prints where it is |
 | `fleet restore <file>` | Goes back to a backup. `<file>` is a file name in the folder of backups, never a path |
 
 Every command ends with exit code 0, or 1 with `Error: ...` when it failed. `status` lists `Problem: ...` lines instead, and a
 command that you stop says "It was stopped by hand." Wrong arguments and a missing `sudo` give 2. `install`,
-`install-built` and `handle-request` also exist, for the role and the service. The only one you may need yourself is
+`install-built`, `handle-request` and `make-room` also exist, for the role and the service. The only one you may need yourself is
 `fleet install` with `--backup`: see "Downgrading".
 
 `journalctl -u fleet-updater` has every update, also refused ones. `docker compose --project-directory /opt/fleet logs`
@@ -100,11 +100,13 @@ sudo fleet install X.Y.Z --allow-downgrade --backup <file>
 
 - **What was changed in Fleet since that backup is lost.** It is still in the new `before-go-back` backup, which only the newer
   version can read.
+- Give the file name only. A path, an empty name, a missing file and a `damaged` copy are refused before Fleet stops.
 - **`fleet restore` does not replace this step.** It keeps the version, and the newer Fleet changes the tables of the old backup as
   soon as it starts.
 - Backups are deleted after 14 days. For an older one, see "A copy from elsewhere".
 - There is no Go back after a downgrade. To return, use the button or `install.sh` from the newer clone.
-- With `--build`, the older source is built and installed in the same way, but `--backup` works only for a release.
+- With `--build`, the older source is built and installed in the same way, but the backup is named `before-update`, and `--backup`
+  works only for a release.
 - If the newer release needs a setting that the older setup does not write, putting it back fails and Fleet stays stopped.
   `install.sh` from the newer clone repairs that, with the data from before.
 - **A clone from before this check existed does not stop.** The check is in the clone, not on the machine.
@@ -194,6 +196,36 @@ SSH keys, and the first step fails with "Fleet's own SSH key cannot be opened". 
 before know only the old one. The nightly
 backups have neither the keys nor this line.
 
+## A full disk
+
+Fleet can be read with no byte free, also after a restart of the machine. Nothing can be saved until there is space.
+
+| | While the disk is full |
+|---|---|
+| Pages | Work, with a notice at the top. The notice first appears below 3 GB of free space |
+| Saving, Back up now | "The disk of the central machine is full, so nothing was saved" |
+| Jobs and scheduled tasks | None starts while a backup would not fit. The worker continues by itself when there is space |
+| A job that runs | Goes on. A step that must save something fails with "The disk of the central machine is full", and **Run again** continues there. A step that only has its end or a login left to save waits for space. The page shows either only when there is space |
+| Update, Go back, `fleet restore`, `fleet backup` | Refused before Fleet is stopped, with the space that they need |
+| A change during which the disk becomes full | Undone. The page may get the result only when there is space |
+
+**Free some space, and everything goes on by itself,** within a minute or two. `sudo fleet status` shows the free space. To
+find what is large: `sudo du -xh --max-depth=2 / | sort -h | tail`. Often it is Docker: `sudo docker system df`.
+
+**Fleet never deletes a backup to make space.** They are in `/var/lib/fleet/app/data/backups`, and you can delete old ones.
+
+What does not work:
+
+- **Many restarts of the machine on a full disk.** Each can use up 64 of the 256 MB that are kept for it. After about four,
+  Docker does not start until there is space.
+- **A program that writes without a pause** takes the space that Fleet needs to start its containers. If that happens in the
+  middle of an update, or before the machine starts, Fleet can stay stopped until there is space. The updater tries again
+  every 30 seconds.
+- **A change that was cut off,** such as by a power failure, is not undone while the disk is too full for a backup and Fleet
+  answers. It is undone when there is space, and what was saved since the change began is then in the `before-undo` backup.
+  So free space soon. If the updater never saw Fleet answer since then, it undoes the change at once and says on the page
+  that nothing could be kept.
+
 ## When something is wrong
 
 | Seen | Meaning |
@@ -203,12 +235,15 @@ backups have neither the keys nor this line.
 | "This release needs changes to the machine's setup first" | It has a setting this machine does not know. Run `install.sh` from a new clone |
 | "is for another version, repository or version of the updater" | The updater is too old for it, or the wrong repository. The same |
 | "does not keep running", "was not healthy" | The new version fails. The page has the last error from its log. Fleet runs the old version |
-| "Putting back ... failed too" | Fleet was not healthy in time with the old version either. `sudo fleet status`, then the log of `web`. The old version and its data are back, so restore another backup or install a release with the fix. If putting them back was itself what failed, such as on a full disk, repair that and run `sudo systemctl restart fleet-updater` |
+| "Putting back ... failed too" | Fleet was not healthy in time with the old version either. `sudo fleet status`, then the log of `web`. The old version and its data are back, so restore another backup or install a release with the fix. If putting them back was itself what failed, repair that and run `sudo systemctl restart fleet-updater`. After a full disk the updater does this by itself |
+| "The disk of this machine is too full", "The disk of the central machine is full" | Free some space: see "A full disk" |
+| "Docker lost track of fleet-web-1, so it is made again" | Nothing to do. On a full disk Docker could not note that the container had stopped |
 | The machine lost power during an update | Nothing to do. The updater undoes it at the next start. During the download nothing had changed yet, so the page only says that it was cut off, and you can try again. If that fails too, see the next row |
 | After a power failure during the download, the same update fails with "docker pull failed: failed to prepare extraction snapshot", or is undone with "its log has no reason" | Docker kept half of the image and does not download it again. `sudo docker image prune --all --force`, then press the button again. It removes every image that no container uses, on the whole machine. Go back then downloads its images again, while Fleet is stopped. **Go back to a version made with `--build` no longer works after it**, because no registry has those images |
 | "its backup ... is gone", or "Putting back ... failed too: ... The backup ... is damaged" | The change that was cut off cannot be undone with its own backup, and every other command stops there. Choose another: `sudo fleet restore <file>`. It puts back the old version with that one. Until a backup works, Fleet can stay stopped, so choose again if that one is damaged too. What was in Fleet is saved first as `before-undo` |
 | The updater was killed during an update, such as when memory ran out | Nothing to do. It starts again after 30 seconds and undoes the update. If it was still downloading, nothing had changed: press the button again. When `install.sh` or `fleet restore` was killed instead, nothing starts by itself: `sudo systemctl restart fleet-updater` undoes what they began |
 | "this clone has Fleet ..., which is older than" | `git pull` in the clone. To install the older version on purpose: "Downgrading" |
+| "cannot tell which version of Fleet is on the machine", "its version is not known", or a `from_json` error of the role | `/etc/fleet/updater.json` or `/var/lib/fleet/updater/state.json` is missing or damaged, so an old clone cannot be told from a new one. See "The updater's files are damaged" |
 | "A job is running" from `install.sh` or `fleet restore` | Wait for the job. Stopping Fleet would cut it off. If the job hangs: `docker compose --project-directory /opt/fleet stop worker`, then try again |
 | `Settings are missing or wrong` in the log | Names the setting, never its value. See `.env.example` |
 | `migrations were skipped` | The new version has a migration dated before one that is applied. A mistake in the release |
@@ -221,6 +256,20 @@ backups have neither the keys nor this line.
 | `The location database cannot be used` | "Detected from IP" does not work, and locations are chosen by hand. Look for `could not be downloaded` in the log of `worker` |
 | `Fleet's SSH keys could not be made` | Has the reason. Without `FLEET_SECRET_KEY` run `install.sh` again |
 | Nothing after the start of `worker` | It waits for `web` to create or migrate the database |
+
+### The updater's files are damaged
+
+Without `state.json` the updater takes the machine for one without Fleet: it installs without a backup and cannot undo that.
+So first find out which version ran, and make the backup by hand:
+
+```
+sudo cat /var/lib/fleet/app/status/installed.json /etc/fleet/updater.json
+sudo fleet backup
+```
+
+`version` in the first file is what ran. `setupVersion` in the second is the version of the last setup. Take a clone with the
+higher of the two, delete the damaged file, and run `./bootstrap/install.sh --allow-downgrade root@<ip>` from it. The option
+is needed only because nothing can be compared. The run writes the missing file again. There is no Go back afterwards.
 
 **Do not edit `/opt/fleet/compose.yaml` or `/opt/fleet/.env`.** Each update replaces both. Settings are in
 `/etc/fleet/bootstrap.yml` and take effect with the next run of `install.sh`.
@@ -284,6 +333,9 @@ Afterwards:
 |---|---|
 | Tailscale SSH | `ssh alex@atlas` |
 | Normal SSH server, with your key | `ssh -p 5822 alex@atlas` |
+
+5822 here and below is the default of `fleet_ssh_port`. The Serve ports above can be changed too: see "Another SSH port" and
+"Publishing on the tailnet" in `docs/bootstrap.md`.
 
 ## Turning off the first login
 

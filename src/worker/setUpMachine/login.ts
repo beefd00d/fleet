@@ -1,15 +1,7 @@
 import { readQueuedLogin, queueLogin } from '../../server/secrets/queuedLogins';
-import {
-  fleetSshPort,
-  findAccess,
-  findWayIn,
-  rootUser,
-  saveAccess,
-  setAccessStatus,
-  type Access,
-} from '../../server/ssh/access';
+import { findAccess, findWayIn, rootUser, saveAccess, setAccessStatus, type Access } from '../../server/ssh/access';
 import { readFleetPublicKeys } from '../../server/ssh/fleetKeys';
-import type { Login } from '../../shared';
+import { fleetSshPort, type Login } from '../../shared';
 import { StepFailure, type JobContext } from '../jobContext';
 import { readJobAccess } from '../readHostKey';
 import { runOnMachine, waitForPort, writeSshFiles, type LoginWith, type SshFiles } from '../ssh';

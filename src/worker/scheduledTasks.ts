@@ -2,10 +2,11 @@ import { removeOldBackups } from '../server/backups/backups';
 import type { Database } from '../server/database/connection';
 import { backUpDatabase } from '../server/database/migrate';
 import { refreshReverseNames } from '../server/detection/refreshReverseNames';
+import { hasRoomForWork } from '../server/disk';
 import { lookUpReverseNames } from '../server/integrations/reverseDns';
 import { describeError, writeLog } from '../server/log';
 import { findDueTasks, removeOldRuns, runScheduledTask, type TaskKey } from '../server/schedules/schedules';
-import { backupDirectoryIn, type WorkerSettings } from '../server/settings';
+import { backupDirectoryIn, databaseFileIn, type WorkerSettings } from '../server/settings';
 import { refreshCentralMachine } from '../server/setup/centralFacts';
 import { checkForReleases } from '../server/updates/releases';
 import { isUpdating } from '../server/updates/updates';
@@ -37,14 +38,18 @@ const tasks: Record<TaskKey, Task> = {
   },
 };
 
-export async function runDueTasks(database: Database, settings: WorkerSettings) {
+export async function runDueTasks(database: Database, settings: WorkerSettings, signal: AbortSignal) {
   for (const due of findDueTasks(database)) {
-    // Asked for each, because the task before can take long.
-    if (isUpdating(database, settings.FLEET_HOST_DIRECTORY)) {
+    // Asked for each, because the task before can take long and a backup uses space.
+    if (
+      signal.aborted ||
+      isUpdating(database, settings.FLEET_HOST_DIRECTORY) ||
+      !hasRoomForWork(databaseFileIn(settings.FLEET_DATA_DIRECTORY))
+    ) {
       return;
     }
     try {
-      await runScheduledTask(database, due, () => tasks[due.taskKey](database, settings));
+      await runScheduledTask(database, due, () => tasks[due.taskKey](database, settings), signal);
       writeLog('info', 'A scheduled task finished', { task: due.taskKey });
     } catch (error) {
       writeLog('error', 'A scheduled task failed', { task: due.taskKey, error: describeError(error) });

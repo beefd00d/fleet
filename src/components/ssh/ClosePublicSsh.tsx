@@ -1,5 +1,5 @@
 import { useNavigate } from '@tanstack/react-router';
-import { Button, Checkbox, Descriptions, Drawer, Space } from 'antd';
+import { Button, Checkbox, Descriptions, Space } from 'antd';
 import { useState } from 'react';
 import { startLockdown } from '../../functions/publicSsh';
 import type { MachinePage } from '../../server/machines/readMachine';
@@ -13,27 +13,22 @@ interface ClosePublicSshProperties {
 /** Closes public SSH after the owner has read what that means. */
 export function ClosePublicSsh({ machine, adminUser, isClosed }: ClosePublicSshProperties & { isClosed: boolean }) {
   const [isOpen, setIsOpen] = useState(false);
-  return (
-    <>
+  if (!isOpen) {
+    return (
       <Button type={isClosed ? 'default' : 'primary'} onClick={() => setIsOpen(true)}>
         {isClosed ? 'Check it now' : 'Close public SSH'}
       </Button>
-      <Drawer
-        title={`Close public SSH on ${machine.name ?? 'this machine'}`}
-        open={isOpen}
-        onClose={() => setIsOpen(false)}
-        size={560}
-        styles={{ wrapper: { maxWidth: '100vw' } }}
-        destroyOnHidden
-      >
-        {isClosed && (
-          <p className="mt-0 mb-4">
-            It was closed the last time. If it still is, nothing is changed and nothing restarts.
-          </p>
-        )}
-        <Review machine={machine} adminUser={adminUser} onBack={() => setIsOpen(false)} />
-      </Drawer>
-    </>
+    );
+  }
+  return (
+    <section aria-label="Before it is closed" className="max-w-3xl">
+      {isClosed && (
+        <p className="mt-0 mb-4">
+          It was closed the last time. If it still is, nothing is changed and nothing restarts.
+        </p>
+      )}
+      <Review machine={machine} adminUser={adminUser} onBack={() => setIsOpen(false)} />
+    </section>
   );
 }
 
@@ -82,14 +77,14 @@ function Review({ machine, adminUser, onBack }: ClosePublicSshProperties & { onB
           { key: 'stays', label: 'Stays open', children: 'Everything over Tailscale, and web ports that are open now' },
         ]}
       />
-      <h3 className="mt-0 mb-2 text-base font-semibold">What Fleet will do</h3>
+      <h4 className="mt-0 mb-2 text-sm font-semibold">What Fleet will do</h4>
       <ol className="m-0 mb-6 flex list-decimal flex-col gap-2 ps-5" aria-label="Steps">
         {steps.map((text) => (
           <li key={text}>{text}</li>
         ))}
       </ol>
       <section aria-label="How to get back in">
-        <h3 className="mt-0 mb-2 text-base font-semibold">How you get in afterwards</h3>
+        <h4 className="mt-0 mb-2 text-sm font-semibold">How you get in afterwards</h4>
         <ul className="m-0 mb-6 list-disc ps-5">
           <li>
             Over Tailscale: <code>{machine.sshCommand ?? `ssh ${adminUser}@<tailnet name>`}</code>

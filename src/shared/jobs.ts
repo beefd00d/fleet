@@ -108,6 +108,8 @@ const longestPassword = 1024;
 const longestCursor = 400;
 const largestPort = 65_535;
 export const defaultSshPort = 22;
+/** Where the normal SSH server of a machine listens after its setup: `fleet_ssh_port` in `bootstrap/`. */
+export const fleetSshPort = 5822;
 
 const oneLine = /^[^\r\n\0]*$/;
 const passwordSchema = z.string().min(1).max(longestPassword).regex(oneLine, 'A password is one line');
@@ -262,9 +264,9 @@ export interface MachineAccess {
   }[];
 }
 
-/** The commands for a user that is not needed any more, as `install.sh` shows them. */
-export const turnOffCommand = (username: string) =>
-  `sudo usermod --lock --expiredate 1 --shell /usr/sbin/nologin ${username}`;
+/** For a user that is not needed any more. `install.sh` and `docs/` have the same, which a test compares. */
+export const turnOffOptions = '--lock --expiredate 1 --shell /usr/sbin/nologin';
+export const turnOffCommand = (username: string) => `sudo usermod ${turnOffOptions} ${username}`;
 export const turnOnCommand = (username: string) =>
   `sudo usermod --unlock --expiredate '' --shell /bin/bash ${username}`;
 

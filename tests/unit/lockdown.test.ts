@@ -11,7 +11,7 @@ import { parseWorkerSettings, type WorkerSettings } from '../../src/server/setti
 import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
 import { saveLockdownState } from '../../src/server/ssh/lockdownState';
 import { readPublicSsh } from '../../src/server/ssh/publicSsh';
-import type { JobType } from '../../src/shared';
+import { jobDiskFullProblem, turnOffCommand, type JobType } from '../../src/shared';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
 import { runJob } from '../../src/worker/runJob';
 import type { PortAnswer } from '../../src/worker/ssh';
@@ -283,6 +283,33 @@ describe('closing public SSH', () => {
     expect(publicSsh()?.state).toBe('unknown');
   });
 
+  it('waits for space on a full disk to save what the machine has confirmed', async () => {
+    const save = database.transaction.bind(database);
+    let refusals = 0;
+    vi.spyOn(database, 'transaction').mockImplementation((...input) => {
+      if (has('mark') && refusals < 2) {
+        refusals += 1;
+        throw Object.assign(new Error('database or disk is full'), { code: 'SQLITE_FULL' });
+      }
+      return save(...input);
+    });
+    const id = await lockDown();
+    vi.restoreAllMocks();
+    expect(refusals).toBe(2);
+    expect(stepOf(id).state).toBe('succeeded');
+    expect(publicSsh()?.state).toBe('closed');
+  });
+
+  it('changes nothing on the machine when the disk is full before', async () => {
+    vi.spyOn(database, 'delete').mockImplementation(() => {
+      throw Object.assign(new Error('database or disk is full'), { code: 'SQLITE_FULL' });
+    });
+    const id = await lockDown();
+    vi.restoreAllMocks();
+    expect(stepOf(id)).toMatchObject({ state: 'failed', note: jobDiskFullProblem });
+    expect(has('tags')).toBe(false);
+  });
+
   it('does not use the login on an old tailnet address', async () => {
     const old = { machineId, method: 'fleet_key', status: 'working', hostKey: 'ssh-ed25519 AAAAexample' } as const;
     database
@@ -396,6 +423,13 @@ describe('closing public SSH', () => {
       firstLogins: [],
     });
   });
+});
+
+it.each([
+  ['bootstrap/install.sh', '$login_user'],
+  ['docs/operations.md', 'ubuntu'],
+])('gives the same command for the first login as %s', (file, username) => {
+  expect(readFileSync(file, 'utf8')).toContain(turnOffCommand(username));
 });
 
 describe('turning off the first login', () => {

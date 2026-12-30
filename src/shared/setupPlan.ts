@@ -11,6 +11,8 @@ export interface SetupPlanStep {
 }
 
 export interface SetupPlan {
+  /** What can go wrong when the machine is in use already. Without it, the review has a text for a server. */
+  warning?: string;
   steps: SetupPlanStep[];
   /** What Fleet has no way to take back. */
   permanent: string[];

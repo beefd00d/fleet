@@ -3,7 +3,8 @@ import { sshAccess } from '../../server/database/schema';
 import { recordEvent } from '../../server/events/events';
 import { jobParametersSchema } from '../../server/jobs/jobParameters';
 import { findFirstLoginProblem } from '../../server/ssh/publicSsh';
-import { turnOnCommand } from '../../shared';
+import { turnOffOptions, turnOnCommand } from '../../shared';
+import { saveFinding } from '../saveFinding';
 import { StepFailure, succeeded, type JobContext, type Step } from '../jobContext';
 import { openWayIn, proveAdminLogin, readFromMachine, type WayIn } from '../setUpMachine/login';
 
@@ -56,7 +57,7 @@ systemctl enable --quiet "$unit.timer"
 systemctl restart "$unit.timer"
 systemctl is-active --quiet "$unit.timer"
 sync
-usermod --lock --expiredate 1 --shell /usr/sbin/nologin "$user"
+usermod ${turnOffOptions} "$user"
 echo result=armed
 `;
 
@@ -111,7 +112,7 @@ export const turnOffFirstLogin: Step = async (context) => {
       throw new StepFailure(`${username} could not be turned off. ${problems}`);
   }
   if (result !== 'missing') await keepTurnedOff(context, wayIn, { username, isUndoArmed: result === 'armed' });
-  database.transaction((transaction) => {
+  await saveFinding(context, (transaction) => {
     transaction
       .delete(sshAccess)
       .where(and(eq(sshAccess.machineId, machineId), eq(sshAccess.username, username)))

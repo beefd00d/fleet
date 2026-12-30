@@ -3,10 +3,12 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { openDatabase, type Database } from '../server/database/connection';
 import { countPendingMigrations } from '../server/database/migrate';
 import { lookUpNewAddresses } from '../server/detection/refreshReverseNames';
+import { hasRoomForWork } from '../server/disk';
 import { lookUpReverseNames } from '../server/integrations/reverseDns';
 import { claimJob, endInterruptedJobs, listQueuedJobs, type Job } from '../server/jobs/claimJob';
 import { describeError, writeLog } from '../server/log';
 import { eraseForgottenLogins } from '../server/secrets/queuedLogins';
+import { saveWhenPossible } from '../server/saveWhenPossible';
 import { addMissingSchedules, failInterruptedRuns } from '../server/schedules/schedules';
 import { databaseFileIn, parseWorkerSettings, type WorkerSettings } from '../server/settings';
 import { refreshCentralMachine } from '../server/setup/centralFacts';
@@ -16,6 +18,7 @@ import type { JobType } from '../shared';
 import { jobDefinitions } from './jobDefinitions';
 import { fetchMissingLocationDatabase } from './locationDatabase';
 import { runJob } from './runJob';
+import { saveUntilItWorks } from './saveUntilItWorks';
 import { mayLookUpNames, runDueTasks } from './scheduledTasks';
 
 const pollMilliseconds = 1000;
@@ -37,7 +40,7 @@ const findDefinition = ({ type }: Job) => (type in jobDefinitions ? jobDefinitio
 
 async function makeFleetKeys(database: Database, settings: WorkerSettings) {
   try {
-    await makeMissingFleetKeys(database, settings);
+    await saveWhenPossible(() => makeMissingFleetKeys(database, settings), stopping.signal);
   } catch (error) {
     writeLog('error', "Fleet's SSH keys could not be made", { error: describeError(error) });
   }
@@ -95,7 +98,10 @@ async function work() {
     return;
   }
 
-  const database = openDatabase(databaseFile);
+  const database = await saveWhenPossible(() => openDatabase(databaseFile), stopping.signal);
+  if (!database) {
+    return;
+  }
   const runningJobs = new Set<Promise<void>>();
   let keys: Promise<void> | undefined;
   try {
@@ -105,14 +111,12 @@ async function work() {
     if (isStopping()) {
       return;
     }
-    let interruptedJobs: number | undefined;
-    while (interruptedJobs === undefined && !isStopping()) {
-      try {
-        interruptedJobs = cleanUp(database, settings);
-      } catch (error) {
-        writeLog('error', 'The worker cannot start its work yet', { error: describeError(error) });
-        await pause();
-      }
+    const interruptedJobs = await saveUntilItWorks(() => cleanUp(database, settings), {
+      signal: stopping.signal,
+      problem: 'The worker cannot start its work yet',
+    });
+    if (isStopping()) {
+      return;
     }
     writeLog('info', 'The worker is ready', { interruptedJobs, jobTypes: Object.keys(jobDefinitions) });
 
@@ -120,47 +124,69 @@ async function work() {
     void fetchMissingLocationDatabase(settings, stopping.signal);
     keys = makeFleetKeys(database, settings);
 
-    const triedAddresses = new Set<string>();
-    let nextRefresh = settings.FLEET_AUDIT_DIRECTORY ? 0 : Infinity;
-    while (!isStopping()) {
-      settleUpdate(database, settings.FLEET_HOST_DIRECTORY);
-      if (isUpdating(database, settings.FLEET_HOST_DIRECTORY)) {
-        await pause();
-        continue;
-      }
-      await runDueTasks(database, settings);
-      // Once after each start, and not only daily: Fleet may detect more after an update, and after a restart of the
-      // machine the first answer of fleet-audit comes some minutes later.
-      if (Date.now() >= nextRefresh) {
-        nextRefresh = refreshAtStart(database, settings) ? Infinity : Date.now() + refreshPauseMilliseconds;
-      }
-      if (mayLookUpNames(settings.NODE_ENV)) {
-        await lookUpNewAddresses(database, triedAddresses, lookUpReverseNames).catch((error: unknown) =>
-          writeLog('warning', 'The names of new addresses could not be saved', { error: describeError(error) }),
-        );
-      }
-      // Asked again, because a scheduled task can take long.
-      const job = isUpdating(database, settings.FLEET_HOST_DIRECTORY)
-        ? undefined
-        : runningJobs.size < mostJobsAtOnce && takeJob(database);
-      if (job) {
-        // Beside this loop, because it takes minutes. Another job may start, but never one for the same machine.
-        const running = runJob(job, {
-          database,
-          settings,
-          definitions: jobDefinitions,
-          stopping: stopping.signal,
-        }).finally(() => runningJobs.delete(running));
-        runningJobs.add(running);
-      } else {
-        await pause();
-      }
-    }
+    await workUntilStopped(database, settings, runningJobs);
   } finally {
     // They notice by themselves that the worker stops, and save how far they came.
     stopping.abort();
     await Promise.all([keys, ...runningJobs]);
     database.$client.close();
+  }
+}
+
+async function workUntilStopped(database: Database, settings: WorkerSettings, runningJobs: Set<Promise<void>>) {
+  const databaseFile = databaseFileIn(settings.FLEET_DATA_DIRECTORY);
+  const triedAddresses = new Set<string>();
+  let nextRefresh = settings.FLEET_AUDIT_DIRECTORY ? 0 : Infinity;
+  let wasDiskFull = false;
+  while (!isStopping()) {
+    await saveWhenPossible(() => settleUpdate(database, settings.FLEET_HOST_DIRECTORY), stopping.signal);
+    const isDiskFull = !hasRoomForWork(databaseFile);
+    if (isDiskFull !== wasDiskFull) {
+      writeLog(
+        'warning',
+        isDiskFull ? 'The disk is full, so no work starts' : 'The disk has room, so work starts again',
+      );
+      wasDiskFull = isDiskFull;
+    }
+    // What runs already goes on.
+    if (isDiskFull) {
+      await pause();
+      continue;
+    }
+    if (isUpdating(database, settings.FLEET_HOST_DIRECTORY)) {
+      await pause();
+      continue;
+    }
+    await runDueTasks(database, settings, stopping.signal);
+    // Once after each start, and not only daily: Fleet may detect more after an update, and after a restart of the
+    // machine the first answer of fleet-audit comes some minutes later.
+    if (Date.now() >= nextRefresh) {
+      nextRefresh = refreshAtStart(database, settings) ? Infinity : Date.now() + refreshPauseMilliseconds;
+    }
+    if (mayLookUpNames(settings.NODE_ENV)) {
+      await lookUpNewAddresses(database, triedAddresses, lookUpReverseNames).catch((error: unknown) =>
+        writeLog('warning', 'The names of new addresses could not be saved', { error: describeError(error) }),
+      );
+    }
+    // Asked again, because a scheduled task can take long and a backup uses space.
+    const mayStartJob =
+      !isStopping() &&
+      runningJobs.size < mostJobsAtOnce &&
+      !isUpdating(database, settings.FLEET_HOST_DIRECTORY) &&
+      hasRoomForWork(databaseFile);
+    const job = mayStartJob && takeJob(database);
+    if (job) {
+      // Beside this loop, because it takes minutes. Another job may start, but never one for the same machine.
+      const running = runJob(job, {
+        database,
+        settings,
+        definitions: jobDefinitions,
+        stopping: stopping.signal,
+      }).finally(() => runningJobs.delete(running));
+      runningJobs.add(running);
+    } else {
+      await pause();
+    }
   }
 }
 

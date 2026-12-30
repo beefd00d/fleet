@@ -98,16 +98,17 @@ export async function savePorkbunKeys(
   }
   try {
     const check = await checkKeys(keys, settings);
-    writeSealedFile(keysFileIn(settings), JSON.stringify(keys), secretKey);
-    database.transaction((transaction) => {
-      writeSavedSetting(transaction, checkKey, check);
-      recordEvent(transaction, {
-        machineId: null,
-        type: 'integration_changed',
-        message: 'Saved the API key of Porkbun',
-        actor,
-      });
-    });
+    writeSealedFile(keysFileIn(settings), JSON.stringify(keys), secretKey, () =>
+      database.transaction((transaction) => {
+        writeSavedSetting(transaction, checkKey, check);
+        recordEvent(transaction, {
+          machineId: null,
+          type: 'integration_changed',
+          message: 'Saved the API key of Porkbun',
+          actor,
+        });
+      }),
+    );
     return { ok: true };
   } catch (error) {
     return describeFailure(error);
@@ -140,12 +141,13 @@ function describeFailure(error: unknown): { ok: false; problem: string } {
 }
 
 export function removePorkbunKeys(database: Database, settings: PorkbunSettings, actor: string): ChangeResult {
-  rmSync(keysFileIn(settings), { force: true });
   recordEvent(database, {
     machineId: null,
     type: 'integration_changed',
     message: 'Removed the API key of Porkbun',
     actor,
   });
+  // Last, because it also works on a full disk, where the event does not.
+  rmSync(keysFileIn(settings), { force: true });
   return { ok: true };
 }

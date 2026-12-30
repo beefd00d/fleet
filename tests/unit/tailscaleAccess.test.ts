@@ -151,6 +151,20 @@ describe('the client of Tailscale', () => {
     expect(await testTailscaleClient(database, settings)).toEqual({ ok: true, hasProblems: true });
   });
 
+  it('stays as it was when the database cannot save the change, such as with a full disk', async () => {
+    await save();
+    database.$client.exec(
+      "create trigger full_disk before insert on event begin select raise(abort, 'database or disk is full'); end",
+    );
+    // Another file would have other bytes, even with the same client.
+    const file = join(settings.FLEET_DATA_DIRECTORY, 'integrations', 'tailscale');
+    const before = readFileSync(file);
+    await expect(save()).rejects.toThrow();
+    expect(() => removeTailscaleClient(database, settings, actor)).toThrow();
+    expect(readFileSync(file)).toEqual(before);
+    expect(readdirSync(join(settings.FLEET_DATA_DIRECTORY, 'integrations'))).toEqual(['tailscale']);
+  });
+
   it('that cannot be opened is not replaced by the one of the installer', async () => {
     await save();
     const other = { ...settings, ...fromInstaller, FLEET_SECRET_KEY: 'b'.repeat(64) };

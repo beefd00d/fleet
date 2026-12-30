@@ -1,8 +1,10 @@
 import { and, eq, sql } from 'drizzle-orm';
 import {
   centralRoleCode,
+  kindsWithChildren,
   kindsWithParent,
   listChanges,
+  machineDetailsSchema,
   splitIdentifier,
   type ChangeResult,
   type FieldChange,
@@ -31,24 +33,33 @@ function findUnchanged(
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
   if (!target) return { problem: 'This machine no longer exists' };
   if (target.updatedAt.getTime() !== seenUpdatedAt) {
-    return { problem: 'This machine was changed after you opened the page. Load the page again' };
+    return { problem: 'This machine was changed after you opened the page' };
   }
   return { target };
 }
 
 export function updateMachine(database: Database, input: MachineUpdate, actor: string): ChangeResult {
-  const { machineId, details } = input;
+  const { machineId } = input;
   return database.transaction(
     (transaction) => {
       const found = findUnchanged(transaction, input);
       const before = readDetails(transaction, machineId);
       if ('problem' in found) return { ok: false, problem: found.problem };
       const { target } = found;
+      // Together with the other fields, because some only fit each other.
+      const { data: details, error } = machineDetailsSchema.safeParse({ ...before, ...input.changes });
+      if (error) return { ok: false, problem: error.issues[0]?.message ?? 'This value is not right' };
       const changes = before ? listChanges(before, details) : [];
       if (changes.length === 0) return { ok: true };
 
       if (details.kind !== target.kind && [details.kind, target.kind].some((kind) => kindsWithParent.includes(kind))) {
         return { ok: false, problem: 'A virtual machine or container cannot become something else, or the other way' };
+      }
+      if (!kindsWithChildren.includes(details.kind) && hasChildren(transaction, machineId)) {
+        return {
+          ok: false,
+          problem: 'There are machines inside this one, so it stays a Proxmox node or TrueNAS system',
+        };
       }
       const roles = findAdditionalRoles(transaction, target.primaryRoleId, details.additionalRoleCodes);
       if ('problem' in roles) return { ok: false, problem: roles.problem };
@@ -74,6 +85,9 @@ export function updateMachine(database: Database, input: MachineUpdate, actor: s
     { behavior: 'immediate' },
   );
 }
+
+const hasChildren = (database: Reader, machineId: string) =>
+  Boolean(database.select({ id: machine.id }).from(machine).where(eq(machine.parentId, machineId)).get());
 
 function findAdditionalRoles(
   database: Reader,
@@ -111,7 +125,7 @@ export function assignMachine(database: Database, input: MachineAssignment, acto
   return database.transaction(
     (transaction) => {
       const found = findUnchanged(transaction, input);
-      if ('problem' in found) return { ok: false, problem: found.problem };
+      if ('problem' in found) return { ok: false, problem: `${found.problem}. Load the page again` };
       const { target } = found;
       // Back to the role and location that a kept identifier was made for, the suggested one is the machine's own.
       const newIdentifier = input.newIdentifier === target.identifier ? null : input.newIdentifier;

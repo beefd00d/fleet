@@ -1,11 +1,11 @@
 import { and, eq } from 'drizzle-orm';
-import type { MachineKind, PublicSsh } from '../../shared';
+import { fleetSshPort, type MachineKind, type PublicSsh } from '../../shared';
 import type { Database, Reader } from '../database/connection';
 import { machine, machineAddress } from '../database/schema';
 import { formatMoment } from '../formatMoment';
 import { isJobRunning } from '../jobs/runningJobs';
 import { readCentralDetection } from '../setup/centralFacts';
-import { findWayIn, fleetSshPort, kindsToSetUp, listAccess, rootUser, type Access } from './access';
+import { findWayIn, kindsToSetUp, listAccess, rootUser, type Access } from './access';
 import { readLockdownState } from './lockdownState';
 
 interface Settings {

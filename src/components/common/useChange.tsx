@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { App } from 'antd';
-import type { ChangeResult, FieldChange } from '../../shared';
+import { diskFullProblem, type ChangeResult, type FieldChange } from '../../shared';
 
 const labelKeys = [['identifier'], ['name']];
 
@@ -11,11 +11,13 @@ export function useChange() {
   return async <Value,>(
     change: () => Promise<ChangeResult<Value>>,
     success: string,
+    /** For a screen that says at the field why the change was refused. */
+    showProblem: (problem: string) => void | Promise<void> = (problem) => void message.error(problem),
   ): Promise<({ ok: true } & Value) | null> => {
     try {
       const result = await change();
       if (!result.ok) {
-        message.error(result.problem);
+        await showProblem(result.problem);
         // The name or number may have been taken in the meantime.
         await Promise.all(labelKeys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
         return null;
@@ -23,8 +25,9 @@ export function useChange() {
       await queryClient.invalidateQueries();
       message.success(success);
       return result;
-    } catch {
-      message.error("Fleet could not do this. The reason is in Fleet's log.");
+    } catch (error) {
+      const isDiskFull = error instanceof Error && error.message === diskFullProblem;
+      message.error(isDiskFull ? diskFullProblem : "Fleet could not do this. The reason is in Fleet's log.");
       return null;
     }
   };

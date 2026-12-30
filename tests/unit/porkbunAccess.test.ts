@@ -91,6 +91,20 @@ describe('the keys of Porkbun', () => {
     expect(isPorkbunReady(database, settings)).toBe(true);
   });
 
+  it('stay as they were when the database cannot save the change, such as with a full disk', async () => {
+    await save();
+    database.$client.exec(
+      "create trigger full_disk before insert on event begin select raise(abort, 'database or disk is full'); end",
+    );
+    // Another file would have other bytes, even with the same keys.
+    const file = join(settings.FLEET_DATA_DIRECTORY, 'integrations', 'porkbun');
+    const before = readFileSync(file);
+    await expect(save()).rejects.toThrow();
+    expect(() => removePorkbunKeys(database, settings, actor)).toThrow();
+    expect(readFileSync(file)).toEqual(before);
+    expect(readdirSync(join(settings.FLEET_DATA_DIRECTORY, 'integrations'))).toEqual(['porkbun']);
+  });
+
   it('cannot be opened with another secret key, and can be removed', async () => {
     await save();
     const other = { ...settings, FLEET_SECRET_KEY: 'b'.repeat(64) };

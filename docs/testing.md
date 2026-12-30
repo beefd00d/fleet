@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.24.0 |
+| Version | 0.29.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:12 CST |
+| Last modified | 2026-12-30 04:26 CST |
 
 ## The web app
 
@@ -46,7 +46,7 @@
 | `tests/unit/detection.test.ts` | From the output of `fleet-audit` to specs, addresses, events and reverse names, against a real database |
 | `tests/unit/describeStorage.test.ts` | What the Disks tab says about each recorded machine |
 | `tests/end-to-end/disks.spec.ts` | The Disks tab with those machines, and with nothing detected |
-| `tests/end-to-end/machine.spec.ts` | What was detected, and the groups of addresses. Edits a machine: the form, a refused value, the question, the page and the event after it, emptied fields, a change from elsewhere |
+| `tests/end-to-end/machine.spec.ts` | What was detected, and the groups of addresses. Edits fields in place: text, choice, switch, lists, numbers and a date, by keyboard and by click, a refused value, the question, emptied fields, two open fields, a change from elsewhere, the event after it |
 | `tests/end-to-end/dashboard.spec.ts` | Table and cards, search, filters, columns |
 | `tests/end-to-end/reload.spec.ts` | That nothing moves or changes color during a reload on a computer: it looks at every picture of a slowed browser, and compares a page without scripts to the finished one. Add an element to `watchedByPage` when a page gets a new part. Why it can fail: "The first picture is the last one" in `docs/architecture.md` |
 | `tests/integration/everyEntrance.test.ts` | Sign-in and a validator for every server function, by itself |
@@ -84,6 +84,8 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/tailnet.test.ts` | The key for joining by hand, finding a machine by its name, Fleet's own address |
 | `tests/unit/ansible.test.ts`, `secrets.test.ts` | The inventory, the lines made from Ansible's events, locked files, what `hideSecrets` finds |
 | `tests/end-to-end/job.spec.ts` | Start a setup, follow it live, run again, cancel. The test plays the worker |
+| `tests/end-to-end/setUpMachine.spec.ts` | The screens before a setup, on `machine-07` of `addManyMachines`: password, key, Tailscale, home, changed fingerprint, refused logins. Also that the password is in no answer, log or file |
+| `tests/unit/setupCommands.test.ts` | The commands that the owner copies. The ones for the key and the port run in a temporary folder. Nothing runs them on a real machine |
 | `tests/unit/jobs.test.ts` | Claiming a job, jobs that were cut off, how a job ends |
 | `tests/unit/schedules.test.ts` | First schedules, switched off, missed runs, failures, runs that were cut off, 90 days. Of `scheduledTasks.ts` only that nothing starts during an update, in `updates.test.ts` |
 | `tests/unit/dbIpCityLite.test.ts` | Lookup and download of the location database, also `fetchMissingLocationDatabase` of the worker |
@@ -97,6 +99,10 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/porkbunAccess.test.ts` | Saving, testing and removing the keys, and that they are nowhere else |
 | `tests/unit/machineNames.test.ts` | The names of a machine in DNS: conflicts, changes outside Fleet, answers that were lost |
 | `tests/end-to-end/integrations.spec.ts` | The keys in the first-run setup and in Settings |
+| `tests/unit/saveFinding.test.ts` | What a job learned about a login is saved after a wait, and also when the job is stopped |
+| `tests/unit/pagesFromCopy.test.ts` | On a full disk the pages of jobs, integrations, disks and ways into a machine read the same from the copy |
+| `tests/unit/fullDisk.test.ts` | What the app does with the errors of a full disk: reading from a copy, restoring in place, the worker that waits. The errors are made up, the disk is not full |
+| `bootstrap/roles/fleet_app/tests/test_install_ports.py` | How `install.sh` learns and checks the ports, whether an address is on the tailnet, that its defaults are those of the roles, and the files that `start.sh` writes for `--build` and `--allow-downgrade` |
 | `tests/unit/version.test.ts` | The same version in `package.json` and `bootstrap/VERSION`, with notes |
 
 No test covers `fleet restore` or an update with real containers. That is done by hand: see "Releases, updates and backups".
@@ -137,7 +143,7 @@ What else runs without a server, all of it also in `.github/workflows/ci.yml`:
 | Command | Covers |
 |---|---|
 | `python3 -m unittest discover bootstrap/roles/audit/tests` | The program `fleet-audit` |
-| `python3 -m unittest discover bootstrap/roles/fleet_app/tests` | The `fleet` program, and the check in `install.sh` for an older clone. Needs only Python and bash |
+| `python3 -m unittest discover bootstrap/roles/fleet_app/tests` | The `fleet` program, and three parts of the installer: the check for an older clone, the ports, and the options for one run. Needs only Python and bash |
 | `scripts/test-bootstrap.sh debian:13` | The roles `base`, `user`, `sshd` and `audit` in a container, and that a repeated run changes nothing. See "Releases, updates and backups" |
 
 **No automated test** covers the rest of `install.sh` or the other roles: `tailscale`, `firewall`, `docker`, `lockdown`, `dokploy_panel`,
@@ -195,6 +201,8 @@ Test on Debian 13, Ubuntu 24.04 and Ubuntu 26.04. They differ in how SSH starts,
 - **Dropped connection:** kill the local `ssh` processes during "Upgrade all packages", and separately
   `install.sh` itself. The same command attaches again.
 - **Failure:** put a wrong `fleet_timezone` in `/etc/fleet/bootstrap.yml`, run, correct it, run again.
+  The first run changes nothing. After the second, `timedatectl` says `Etc/UTC`, and `date` in the `web` container has the
+  time of `fleet_timezone`.
 - **Cut off:** on the VM, `systemctl kill --kill-whom=all -s KILL fleet-bootstrap` as soon as `00-fleet.conf` exists, as
   soon as `jail.d/fleet.local` exists, and while `dpkg` unpacks. The same command must finish, both ports must listen,
   and `fail2ban-client get sshd bantime` must say 1800.
@@ -213,6 +221,15 @@ Test on Debian 13, Ubuntu 24.04 and Ubuntu 26.04. They differ in how SSH starts,
   the journal, `/etc`, `/var`, `/opt`, `/tmp`, the installer's output and its state folder. A wrong password must leave
   no more than one `authentication failure` in the journal and no `/opt/fleet-bootstrap`. Test Ubuntu 26.04 too, because
   it has sudo-rs. Press Ctrl-C at the question with bash 3.2: the terminal must show what is typed again.
+- **Other ports:** a new central machine with `--fleet-ssh-port 5922`. Then change `fleet_ssh_port`, `fleet_app_serve_port` and
+  `fleet_dokploy_panel_serve_port` in `/etc/fleet/bootstrap.yml` and run again. The installer must log in on the new port, and the old
+  ones must be closed from outside and on the tailnet. The run after it: `changed=0`. Do both once more after `--lockdown`.
+- **A port that cannot work:** 22, 70000 and 8443 as `--fleet-ssh-port` and in the file. Both stop before "Copying bootstrap/". A
+  playbook with `-e fleet_ssh_port=22` stops with `changed=0`, with and without `--tags`.
+- **A first login user that stays:** start as a user with sudo who is neither root nor the admin user. The end must name that user.
+  Log in as the admin user, run the command it prints, and see that the first user is refused on every port, gets
+  no shell with Tailscale SSH, and that the next run does not mention it. Keep a session of the admin user open meanwhile.
+- **The Tailscale address:** the same command with `root@<tailscale-ip>` on a central machine must end with "Done".
 - **Preview:** `ansible-playbook -i hosts.yml machine.yml --check --diff` must reach the end, both on a new machine
   and on a finished one.
 - **bash 3.2:** run `install.sh` with the bash from the `bash:3.2` image, which is what macOS has.
@@ -311,6 +328,25 @@ else is the same code. Never sign a test with cosign's defaults, because that wr
 | The same with `--allow-downgrade`, tables unchanged | The older version runs with every row, and there is a `before-go-back` backup. Again without the option: `changed=0` |
 | The same, when the newer version changed the tables | Undone, all rows are back. The command from the error, with a backup from before the update, then installs the older version |
 | `install.sh --build`, twice | Second time `changed=0` |
+| The same with `fleet_build: false` in `/etc/fleet/bootstrap.yml` and a changed commit | The new images run |
+| Delete `/opt/fleet/compose.yaml`, then run | `changed=1`, the file is back, same container start times. Then `changed=0` |
+
+`tests/integration/worker.test.ts` starts the real worker with `tests/fakeFreeSpace.mjs`, which makes up the free space.
+
+**A full disk** needs a real machine too. Use a disposable one: Docker and the system also suffer.
+
+- Fill it with `fallocate`, then with `dd` until not one byte fits. ext4 keeps 5 % for root, so filling it as an ordinary
+  user is another case than filling it as root. Test both.
+- The system frees some space during a restart. To have none when Docker starts, fill the disk in a service with
+  `Before=fleet-reserve.service`.
+
+| Test | Expected |
+|---|---|
+| Full while Fleet runs | Every page loads with the notice. Saving gives the plain message. After space is free, saving works and the containers were not restarted |
+| Restart of the machine with a full disk | The same, from a copy of the database |
+| Update, Go back, `fleet restore`, `fleet backup` on a full disk | Refused, the containers were not restarted |
+| Full while a job sets up a machine, also during "Create your user" | Once there is space the job goes on, or it failed in plain words and **Run again** works. Fleet still gets into the machine, unless the worker was stopped before there was space |
+| Full in the middle of an update, several times and in each phase | Fleet runs, every row is there, and the same update works when there is space |
 
 `scripts/test-bootstrap.sh debian:13` runs the roles that need no tailnet in a container with systemd. The container is
 privileged, so run it on a disposable machine. GitHub Actions runs it for each supported system. To check the workflows:

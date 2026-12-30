@@ -1,5 +1,6 @@
 import { and, desc, eq, gt, ne, sql } from 'drizzle-orm';
 import {
+  fleetSshPort,
   refusedLoginMinutes,
   type AddressFamily,
   type MachineAccess,
@@ -15,8 +16,6 @@ import type { SecretSettings } from '../secrets/queuedLogins';
 import { fingerprintOf } from './fingerprint';
 import { readFleetPublicKeys } from './fleetKeys';
 
-/** Where the normal SSH server of a machine listens after its setup: `fleet_ssh_port` in `bootstrap/`. */
-export const fleetSshPort = 5822;
 export const rootUser = 'root';
 const millisecondsPerMinute = 60_000;
 
@@ -107,7 +106,7 @@ const findFleetAddress = (database: Reader, family: AddressFamily): string | nul
     .get()?.address ?? null;
 
 /**
- * The host key that the machine showed last. The row keeps the old one after a change, until the owner starts a setup
+ * The host key that the machine showed last. The row keeps the old one after a change, until the owner sends a login
  * with the new one.
  */
 export function readShownHostKey(database: Reader, { id, machineId, status, hostKey }: Access): string | null {
@@ -129,16 +128,20 @@ export function readShownHostKey(database: Reader, { id, machineId, status, host
   return jobParametersSchema.safeParse(lastRead?.parameters).data?.changedHostKey ?? hostKey;
 }
 
+/** The one that was used last comes first. */
 export const listAccess = (database: Reader, machineId: string): Access[] =>
-  database.select().from(sshAccess).where(eq(sshAccess.machineId, machineId)).all();
+  database.select().from(sshAccess).where(eq(sshAccess.machineId, machineId)).orderBy(desc(sshAccess.updatedAt)).all();
 
 export const findAccess = (database: Reader, { machineId, host, port, username }: Way): Access | undefined =>
   listAccess(database, machineId).find(
     (access) => access.host === host && access.port === port && access.username === username,
   );
 
-export const findHostKey = (database: Reader, { machineId, host, port }: Way): string | null =>
-  listAccess(database, machineId).find((access) => access.host === host && access.port === port)?.hostKey ?? null;
+/** Another address or port usually leads to the same SSH server, so a key that is known from there is compared too. */
+export const findHostKey = (database: Reader, { machineId, host, port }: Way): string | null => {
+  const known = listAccess(database, machineId).filter(({ hostKey }) => hostKey !== null);
+  return (known.find((access) => access.host === host && access.port === port) ?? known[0])?.hostKey ?? null;
+};
 
 export const readAccess = (database: Reader, accessId: string) =>
   database.select().from(sshAccess).where(eq(sshAccess.id, accessId)).get();

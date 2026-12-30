@@ -11,8 +11,11 @@ const privateFileMode = 0o600;
 
 const keyOf = (secretKey: string) => Buffer.from(secretKey, 'hex');
 
-/** Writes a file that only this secret key opens. Its name is locked in, so that files cannot be swapped. */
-export function writeSealedFile(file: string, content: string, secretKey: string) {
+/**
+ * Writes a file that only this secret key opens. Its name is locked in, so that files cannot be swapped.
+ * `saveRest` is for what belongs to it in the database. The old file stays when that fails, such as with a full disk.
+ */
+export function writeSealedFile(file: string, content: string, secretKey: string, saveRest?: () => void) {
   const nonce = randomBytes(nonceBytes);
   const cipher = createCipheriv(algorithm, keyOf(secretKey), nonce).setAAD(Buffer.from(basename(file)));
   const sealed = Buffer.concat([cipher.update(content, 'utf8'), cipher.final()]);
@@ -21,6 +24,7 @@ export function writeSealedFile(file: string, content: string, secretKey: string
   try {
     writeFileSync(newFile, Buffer.concat([nonce, cipher.getAuthTag(), sealed]), { mode: privateFileMode });
     saveToDisk(newFile);
+    saveRest?.();
     renameSync(newFile, file);
     saveToDisk(dirname(file));
   } catch (error) {

@@ -5,18 +5,20 @@ import { jobStep, machine, machineAddress } from '../../server/database/schema';
 import { recordEvent } from '../../server/events/events';
 import { interruptedNote } from '../../server/jobs/claimJob';
 import { jobParametersSchema } from '../../server/jobs/jobParameters';
+import { isDiskFull } from '../../server/disk';
 import { describeError } from '../../server/log';
 import { describeAddress } from '../../server/machines/addressScope';
-import { fleetSshPort, listAccess, markUnreachable, type Access } from '../../server/ssh/access';
+import { listAccess, markUnreachable, type Access } from '../../server/ssh/access';
 import { forgetLockdownState, saveLockdownState, type LockdownState } from '../../server/ssh/lockdownState';
 import { findLockdownProblem, findTailnetAccess } from '../../server/ssh/publicSsh';
-import { defaultSshPort } from '../../shared';
+import { defaultSshPort, fleetSshPort, jobDiskFullProblem } from '../../shared';
 import { runPlaybook } from '../ansible';
 import { StepFailure, succeeded, type JobContext, type Step } from '../jobContext';
 import { cancelledNote } from '../runJob';
 import { readFromMachine, type WayIn } from '../setUpMachine/login';
 import { proveTailnetLogin } from '../setUpMachine/tailnet';
 import { readVariables } from '../setUpMachine/variables';
+import { saveFinding } from '../saveFinding';
 import { probePort, writeSshFiles, type PortAnswer } from '../ssh';
 import { readUndoState, readUndoStateFromAnywhere, type UndoState } from './undoState';
 
@@ -80,7 +82,8 @@ async function closePublicSsh(context: JobContext, access: Access, { mayRestart 
   const publicPorts = listPublicPorts(context);
   const answersBefore = await askPorts(context, publicPorts);
   explainPlan(context, mayRestart);
-  // Until the machine has answered again, Fleet does not know.
+  // Until the machine has answered again, Fleet does not know. With a full disk this fails, and nothing was changed yet. To
+  // wait for space here would make the proofs above old.
   if (!before.lockdown.isLockedDown) forgetLockdownState(database, machineId);
 
   let lockdown: LockdownState;
@@ -112,12 +115,14 @@ async function closePublicSsh(context: JobContext, access: Access, { mayRestart 
     if (context.signal.aborted) throw error;
     const outcome = await followUndo(context, wayIn, before, answersBefore);
     if (!outcome.confirmed || !hasSentConfirmation) {
-      throw new StepFailure(`${endSentence(describeError(error))} ${outcome.sentence}`);
+      throw new StepFailure(
+        `${endSentence(isDiskFull(error) ? jobDiskFullProblem : describeError(error))} ${outcome.sentence}`,
+      );
     }
     log('The confirmation had reached the machine after all');
     lockdown = outcome.confirmed;
   }
-  saveClosed(context, machineId, lockdown, before.lockdown);
+  await saveClosed(context, machineId, lockdown, before.lockdown);
 }
 
 /** An undo that waits belongs to a change that was cut off. It has to run first, because two changes cannot share one. */
@@ -188,7 +193,7 @@ async function followUndo(
   before: UndoState,
   answersBefore: AskedPort[],
 ): Promise<UndoOutcome> {
-  const { database, log } = context;
+  const { log } = context;
   const { machineId } = wayIn.access;
   log('That failed, so Fleet confirms nothing. It looks for what the machine does now');
   const first = await readUndoStateFromAnywhere(context, wayIn);
@@ -214,7 +219,7 @@ async function followUndo(
   if (lockdown.isLockedDown) {
     // The page must not call a machine closed that a stranger reaches.
     if (answers.some(isReachable)) {
-      forgetLockdownState(database, machineId);
+      await saveFinding(context, (transaction) => forgetLockdownState(transaction, machineId));
       return {
         confirmed: null,
         sentence:
@@ -222,7 +227,7 @@ async function followUndo(
           '"sudo ufw status" and /etc/ufw/before.rules on the machine can show it',
       };
     }
-    saveLockdownState(database, machineId, lockdown);
+    await saveFinding(context, (transaction) => saveLockdownState(transaction, machineId, lockdown));
     if (lockdown.since === before.lockdown.since) {
       return { confirmed: null, sentence: 'Public SSH was closed before and still is' };
     }
@@ -232,11 +237,11 @@ async function followUndo(
   if (lastUndoAt === before.lastUndoAt) {
     const openBefore = answersBefore.filter(({ answer }) => answer === 'open').map(describePort);
     if (openBefore.length > 0 && openBefore.every((port) => open.includes(port))) {
-      saveLockdownState(database, machineId, lockdown);
+      await saveFinding(context, (transaction) => saveLockdownState(transaction, machineId, lockdown));
       return { confirmed: null, sentence: 'The machine is as it was before' };
     }
     // Such as after `fleet-rollback confirm` by hand, which keeps the change without the mark.
-    forgetLockdownState(database, machineId);
+    await saveFinding(context, (transaction) => forgetLockdownState(transaction, machineId));
     return {
       confirmed: null,
       sentence:
@@ -244,7 +249,7 @@ async function followUndo(
         'job again, or on the machine: sudo fleet-restore-ssh',
     };
   }
-  saveLockdownState(database, machineId, lockdown);
+  await saveFinding(context, (transaction) => saveLockdownState(transaction, machineId, lockdown));
   const undone = `The machine put its firewall and SSH settings back at ${lastUndoAt}`;
   log(`${undone}. ${open.length > 0 ? `Answers again: ${open.join(', ')}` : 'Fleet saw no public port answer'}`);
   return { confirmed: null, sentence: open.length > 0 ? `${undone}, so you can log in as before` : undone };
@@ -298,8 +303,8 @@ async function expectSilence(context: JobContext, ports: PublicPort[], before: A
   }
 }
 
-function saveClosed({ database }: JobContext, machineId: string, lockdown: LockdownState, before: LockdownState) {
-  database.transaction((transaction) => {
+function saveClosed(context: JobContext, machineId: string, lockdown: LockdownState, before: LockdownState) {
+  return saveFinding(context, (transaction) => {
     saveLockdownState(transaction, machineId, lockdown);
     listAccess(transaction, machineId)
       .filter(({ host }) => describeAddress(host).scope !== 'tailnet')

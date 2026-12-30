@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.15.0 |
+| Version | 0.17.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:12 CST |
+| Last modified | 2026-12-30 04:26 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -213,6 +213,22 @@ of `install.sh` and, until it has been checked, of one shell on the machine.
 - Not in a file on either side, the log or the journal. sudo logs the command it runs, never its input.
 - Whoever controls the first login's account on the machine can take it, as with any password typed into sudo there.
 
+## Passwords and keys in the setup of a machine
+
+What the screens at `/machines/<id>/setup` do. How a login is kept while it is queued is under "The first login".
+
+- **A password is sent twice,** after the owner has seen the fingerprint: with `startLoginTest`, and with `startSetup` after the
+  review. Fleet erases it after each. Both are a `POST`, so it is in no address. In between it is only in the
+  memory of the page, not in the browser's storage or the query cache.
+- No answer of a server function has a password. The form comes back empty.
+- **An input that is refused does not reach the log.** Zod names the field and never repeats the value. Keep it so: do not
+  turn on `reportInput`.
+- `everyEntrance` does not see any of this. `setUpMachine.spec.ts` searches the answers, the log of `web` and every file of the data
+  folder for the password.
+- **A join key is shown once.** `createJoinKey` answers a `POST`, and the page keeps it outside the query cache.
+- The commands to copy hold only values whose schema allows no character that a shell reads (name, user, port, address), and
+  keys that Fleet and Tailscale made.
+
 ## Containers must not use the machine's Tailscale SSH rights
 
 Tailscale SSH on port 22 trusts the machine's tag, not the program that connects. On the central machine, which the
@@ -245,7 +261,8 @@ With its key, Fleet can become root on every machine that it set up. **Whoever h
 ### The first login
 
 - **The owner confirms the fingerprint first.** Fleet reads it without a login. A changed fingerprint stays marked, and
-  both are kept, until the owner starts a setup with the new one. The job keeps that
+  both are kept, until the owner sends a login with the new one, for a test or a setup. A new address or port of the
+  machine is compared with the key that Fleet knows already. The job keeps that
   fingerprint and accepts no other one, also when it is read again later, for every address of the machine, and stops before it sends anything when another one answers.
 - **A password is never in the database, a log or the arguments of a program.** `web` locks it into a file in
   `/data/queued-logins`. The worker hands it to `sshpass` through a pipe, adds Fleet's key to the machine and then erases it.

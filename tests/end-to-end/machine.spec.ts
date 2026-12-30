@@ -14,7 +14,19 @@ async function openMachine(page: Page, name: string) {
   await expect(page.locator('.ant-page-header-heading')).toContainText(name);
 }
 
-test('shows a machine and saves only what the owner confirmed', async ({ page, startOwnFleet }) => {
+const pencil = (page: Page, label: string) => page.getByRole('button', { name: `Edit ${label}`, exact: true });
+const editorOf = (page: Page, label: string) => page.getByRole('form', { name: `Edit ${label}`, exact: true });
+/** The label with its value, as the page shows them. */
+const detail = (page: Page, label: string) =>
+  page.locator('.ant-descriptions-item-container').filter({ has: page.getByText(label, { exact: true }) });
+const questionOn = (page: Page) => page.getByRole('dialog', { name: 'Save this change?' });
+
+async function edit(page: Page, label: string) {
+  await pencil(page, label).click();
+  return editorOf(page, label);
+}
+
+test('edits a text where it is shown', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({ installer: true, prepare: addManyMachines });
   await openPage(page, address);
   await openMachine(page, 'machine-01');
@@ -24,73 +36,312 @@ test('shows a machine and saves only what the owner confirmed', async ({ page, s
   await expectCardsToHoldTheirContent(page);
   await takeScreenshot(page, 'machine-overview');
 
-  await page.getByRole('button', { name: 'Edit details' }).click();
-  const form = page.getByRole('dialog', { name: 'Edit details' });
-  await form.getByLabel('Purpose').fill('Photo library');
-  await form.getByLabel('Price per term').fill('60');
-  await form.getByLabel('Term', { exact: true }).fill('12');
-  await form.getByLabel('Emergency console').fill('javascript:alert(1)');
+  const editor = await edit(page, 'Purpose');
+  await expect(editor.getByLabel('Purpose')).toBeFocused();
+  await expect(editor.getByLabel('Purpose')).toHaveValue('Number 1');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('Photo library');
+  await expectNoSidewaysScrolling(page);
+  await expectCardsToHoldTheirContent(page);
   await takeScreenshot(page, 'machine-edit');
-  await form.getByRole('button', { name: 'Review changes' }).click();
-  await expect(form.getByText('Use an address that starts with https://')).toBeVisible();
-  await form.getByLabel('Emergency console').fill('https://console.example.dev');
-  await form.getByRole('button', { name: 'Review changes' }).click();
+  await page.keyboard.press('Enter');
+  await expect(editor).toBeHidden();
+  await expect(detail(page, 'Purpose')).toContainText('Photo library');
+  await expect(pencil(page, 'Purpose')).toBeFocused();
 
-  const question = page.getByRole('dialog', { name: 'Save these changes?' });
-  await expect(question.getByText('Number 1 → Photo library')).toBeVisible();
-  await expect(question.getByText('$24.00 → $60.00')).toBeVisible();
-  await expect(question.getByRole('term')).toHaveCount(3);
-  await expect(form.getByText('Use an address that starts with https://')).toBeHidden();
-  await takeScreenshot(page, 'machine-confirm');
-  await question.getByRole('button', { name: 'Cancel' }).click();
-  await expect(question).toBeHidden();
-  await form.getByRole('button', { name: 'Review changes' }).click();
-  await question.getByRole('button', { name: 'Save' }).click();
-  await expect(form).toBeHidden();
-  await expect(page.getByText('Photo library').first()).toBeVisible();
+  // Escape keeps what was there, also from the keyboard alone.
+  await page.keyboard.press('Enter');
+  await expect(editor.getByLabel('Purpose')).toBeFocused();
+  await page.keyboard.type('Not this');
+  await page.keyboard.press('Escape');
+  await expect(editor).toBeHidden();
+  await expect(detail(page, 'Purpose')).toContainText('Photo library');
+  await expect(detail(page, 'Purpose')).not.toContainText('Not this');
 
-  await page.getByRole('tab', { name: 'Costs and traffic' }).click();
-  await expect(page.getByText('$5.00')).toBeVisible();
-  await takeScreenshot(page, 'machine-costs');
+  await edit(page, "Label in the provider's dashboard");
+  await expectNoSidewaysScrolling(page);
+  await expectCardsToHoldTheirContent(page);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+
+  const consoleEditor = await edit(page, 'Emergency console');
+  const consoleInput = consoleEditor.getByLabel('Emergency console');
+  await consoleInput.fill('javascript:alert(1)');
+  await consoleEditor.getByRole('button', { name: 'Save' }).click();
+  await expect(consoleEditor.getByRole('alert')).toHaveText('Use an address that starts with https://');
+  await expect(consoleInput).toHaveAttribute('aria-invalid', 'true');
+  await takeScreenshot(page, 'machine-edit-refused');
+  await consoleInput.fill('https://console.example.dev');
+  await expect(consoleEditor.getByRole('alert')).toHaveCount(0);
+  await consoleEditor.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('link', { name: 'Open the console' })).toHaveAttribute(
+    'href',
+    'https://console.example.dev',
+  );
+
+  // Enter starts a new line in a long text.
+  const notes = await edit(page, 'Notes');
+  await page.keyboard.type('First line');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Second line');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await expect(notes).toBeHidden();
+  await expect(page.getByRole('region', { name: 'Notes' }).getByRole('paragraph')).toHaveText([
+    'First line',
+    'Second line',
+  ]);
+
   await page.getByRole('tab', { name: 'Events' }).click();
   await expect(page.getByText('Purpose: Number 1 → Photo library')).toBeVisible();
   await expect(page.getByText('owner@example.dev').first()).toBeVisible();
   await takeScreenshot(page, 'machine-events');
 });
 
-test('empties fields, and notices a change from elsewhere', async ({ page, startOwnFleet }) => {
+test('edits a choice, a switch and lists', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({ prepare: addManyMachines });
   await openPage(page, address);
   await openMachine(page, 'machine-01');
-  const form = page.getByRole('dialog', { name: 'Edit details' });
-  const question = page.getByRole('dialog', { name: 'Save these changes?' });
-  await page.getByRole('button', { name: 'Edit details' }).click();
-  await form.getByLabel('Purpose').fill('');
-  await form.getByLabel('Term', { exact: true }).fill('');
-  await form.getByRole('button', { name: 'Review changes' }).click();
-  await expect(question.getByText('Number 1 → empty')).toBeVisible();
-  await expect(question.getByText('12 months → empty')).toBeVisible();
-  await question.getByRole('button', { name: 'Save' }).click();
-  await expect(form).toBeHidden();
 
-  await page.getByRole('button', { name: 'Edit details' }).click();
-  await form.getByLabel('Product name').fill('Small');
+  const kind = await edit(page, 'Kind');
+  // The first Escape closes the list, the second one the field.
+  await page.keyboard.press('Escape');
+  await expect(kind.getByRole('combobox')).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Escape');
+  await expect(kind).toBeHidden();
+  await edit(page, 'Kind');
+  await page.getByTitle('Dedicated server').click();
+  await expect(kind.getByRole('combobox')).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Enter');
+  await expect(kind).toBeHidden();
+  await expect(detail(page, 'Kind')).toContainText('Dedicated server');
+
+  const alwaysOn = await edit(page, 'Always on');
+  await page.keyboard.press('Space');
+  await expect(alwaysOn.getByRole('switch')).not.toBeChecked();
+  await page.keyboard.press('Enter');
+  await expect(alwaysOn).toBeHidden();
+  await expect(detail(page, 'Always on')).toContainText('No');
+
+  const tags = await edit(page, 'Tags');
+  await page.keyboard.type('photos');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('family');
+  // What was typed counts, also without Enter.
+  await tags.getByRole('button', { name: 'Save' }).click();
+  await expect(tags).toBeHidden();
+  await expect(detail(page, 'Tags').locator('.ant-tag')).toHaveText(['family', 'photos']);
+  // Enter adds what was typed, also with the list closed. The next one saves.
+  await edit(page, 'Tags');
+  await page.keyboard.type('archive');
+  await expect(tags.getByRole('combobox')).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Enter');
+  await expect(tags.getByRole('combobox')).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.type('old');
+  await page.keyboard.press('Escape');
+  await expect(tags.getByRole('combobox')).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Enter');
+  await expect(tags.getByTitle('old', { exact: true })).toBeVisible();
+  await expect(tags.getByRole('combobox')).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Enter');
+  await expect(tags).toBeHidden();
+  await expect(detail(page, 'Tags').locator('.ant-tag')).toHaveText(['archive', 'family', 'old', 'photos']);
+  await edit(page, 'Tags');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
+  await tags.getByRole('button', { name: 'Save' }).click();
+  await expect(tags).toBeHidden();
+  await expect(detail(page, 'Tags')).toContainText('-');
+
+  const roles = await edit(page, 'Additional roles');
+  await page.keyboard.type('Storage');
+  await page.keyboard.press('Enter');
+  await expectNoSidewaysScrolling(page);
+  await expectCardsToHoldTheirContent(page);
+  await roles.getByRole('button', { name: 'Save' }).click();
+  await expect(roles).toBeHidden();
+  await expect(detail(page, 'Additional roles')).toContainText('Storage');
+
+  const provider = await edit(page, 'Provider');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('Hosting');
+  await page.keyboard.press('Enter');
+  await expect(provider).toBeHidden();
+  await expect(detail(page, 'Provider')).toContainText('Hosting');
+  await expect(detail(page, 'Provider')).not.toContainText('Example');
+  // A suggestion that starts with what was typed is highlighted. The first Enter takes it, and the second one saves.
+  await edit(page, 'Provider');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('Exa');
+  await expect(page.locator('.ant-select-item-option-active')).toHaveText('Example Hosting');
+  await page.keyboard.press('Enter');
+  await expect(provider.getByLabel('Provider')).toHaveValue('Example Hosting');
+  await expect(provider.getByLabel('Provider')).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Enter');
+  await expect(provider).toBeHidden();
+  await expect(detail(page, 'Provider')).toContainText('Example Hosting');
+});
+
+test('confirms a change of the costs, and one that changes a second field', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet({ prepare: addManyMachines });
+  await openPage(page, address);
+  await openMachine(page, 'machine-01');
+  await page.getByRole('tab', { name: 'Costs and traffic' }).click();
+
+  const price = await edit(page, 'Price per term');
+  await price.getByLabel('Price per term').fill('$1,200');
+  await page.keyboard.press('Enter');
+  await expect(price).toBeHidden();
+  await expect(detail(page, 'Per month')).toContainText('$100.00');
+
+  const renewal = await edit(page, 'Renewal date');
+  await renewal.getByLabel('Renewal date').fill('2027-03-01');
+  await page.keyboard.press('Enter');
+  await expect(detail(page, 'Renewal date')).toContainText('2027-03-01');
+
+  const resetDay = await edit(page, 'Traffic starts again on day');
+  await resetDay.getByLabel('Traffic starts again on day').fill('40');
+  await page.keyboard.press('Enter');
+  await expect(resetDay.getByRole('alert')).toHaveText('Enter a day from 1 to 31');
+  await resetDay.getByLabel('Traffic starts again on day').fill('5th');
+  await page.keyboard.press('Enter');
+  await expect(resetDay.getByRole('alert')).toHaveText('Enter a day from 1 to 31');
+  await expect(resetDay.getByLabel('Traffic starts again on day')).toHaveValue('5th');
+  await page.keyboard.press('Escape');
+
+  const allowance = await edit(page, 'Traffic allowance');
+  await allowance.getByLabel('Traffic allowance').fill('20');
+  await page.keyboard.press('Enter');
+  await expect(allowance).toBeHidden();
+  await expect(detail(page, 'Traffic allowance')).toContainText('20 TB a month');
+  const unmetered = await edit(page, 'Unmetered traffic');
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Enter');
+  await expect(questionOn(page).getByRole('definition')).toHaveText(['no → yes', '20 TB a month → empty']);
+  await takeScreenshot(page, 'machine-confirm');
+  await questionOn(page).getByRole('button', { name: 'Cancel' }).click();
+  await expect(questionOn(page)).toBeHidden();
+  await expect(unmetered).toBeVisible();
+  await unmetered.getByRole('button', { name: 'Save' }).click();
+  await questionOn(page).getByRole('button', { name: 'Save' }).click();
+  await expect(unmetered).toBeHidden();
+  await expect(detail(page, 'Traffic allowance')).toContainText('No limit');
+  await expect(pencil(page, 'Traffic allowance')).toHaveCount(0);
+  await expectNoSidewaysScrolling(page);
+  await takeScreenshot(page, 'machine-costs');
+});
+
+test('empties fields', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet({ prepare: addManyMachines });
+  await openPage(page, address);
+  await openMachine(page, 'machine-01');
+  const purpose = await edit(page, 'Purpose');
+  await purpose.getByLabel('Purpose').fill('');
+  await page.keyboard.press('Enter');
+  await expect(purpose).toBeHidden();
+  await expect(detail(page, 'Purpose')).toContainText('-');
+  await expect(pencil(page, 'Purpose')).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Costs and traffic' }).click();
+  const term = await edit(page, 'Term');
+  await term.getByLabel('Term').fill('');
+  await page.keyboard.press('Enter');
+  await expect(term).toBeHidden();
+  await expect(detail(page, 'Term')).toContainText('Unknown');
+});
+
+test('keeps each open field on its own', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet({ prepare: addManyMachines });
+  await openPage(page, address);
+  await openMachine(page, 'machine-01');
+  const purpose = await edit(page, 'Purpose');
+  await purpose.getByLabel('Purpose').fill('Photo library');
+  const notes = await edit(page, 'Notes');
+  await notes.getByLabel('Notes').fill('Half a sen');
+  const viewport = page.viewportSize();
+  if (!viewport) throw new Error('This browser has no fixed size');
+  // As when a phone is turned.
+  await page.setViewportSize({ width: viewport.height, height: viewport.width });
+  await expect(purpose.getByLabel('Purpose')).toHaveValue('Photo library');
+  await page.setViewportSize(viewport);
+  await expect(purpose.getByLabel('Purpose')).toHaveValue('Photo library');
+
+  // The answer comes when the owner is already in the other field.
+  let answer = () => {};
+  const mayAnswer = new Promise<void>((resolve) => (answer = resolve));
+  await page.route('**/_serverFn/**', async (route) => {
+    if (route.request().method() === 'POST') await mayAnswer;
+    await route.continue();
+  });
+  await purpose.getByRole('button', { name: 'Save' }).click();
+  await notes.getByLabel('Notes').focus();
+  await page.keyboard.press('End');
+  answer();
+  await expect(purpose).toBeHidden();
+  await expect(notes.getByLabel('Notes')).toBeFocused();
+  await page.keyboard.type('tence');
+  await expect(notes.getByLabel('Notes')).toHaveValue('Half a sentence');
+  // The change of the purpose was the owner's own, so it is no conflict.
+  await notes.getByRole('button', { name: 'Save' }).click();
+  await expect(notes).toBeHidden();
+  await expect(page.getByRole('region', { name: 'Notes' })).toContainText('Half a sentence');
+});
+
+test('notices a change from elsewhere', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet({ prepare: addManyMachines });
+  await openPage(page, address);
+  await openMachine(page, 'machine-01');
   const other = await page.context().newPage();
   await openPage(other, page.url());
-  await other.getByRole('button', { name: 'Edit details' }).click();
-  await other.getByRole('dialog', { name: 'Edit details' }).getByLabel('Purpose').fill('Changed elsewhere');
-  await other.getByRole('button', { name: 'Review changes' }).click();
-  await other.getByRole('dialog', { name: 'Save these changes?' }).getByRole('button', { name: 'Save' }).click();
-  await expect(other.getByText('Changed elsewhere').first()).toBeVisible();
+  const saveElsewhere = async (label: string, text: string) => {
+    const form = await edit(other, label);
+    await form.getByLabel(label).fill(text);
+    await form.getByRole('button', { name: 'Save' }).click();
+    await expect(form).toBeHidden();
+  };
+
+  const purpose = await edit(page, 'Purpose');
+  await purpose.getByLabel('Purpose').fill('Mine');
+  await saveElsewhere('Purpose', 'Changed elsewhere');
+  await purpose.getByRole('button', { name: 'Save' }).click();
+  await expect(purpose.getByRole('alert')).toContainText('This machine was changed after you opened the page');
+  await expect(purpose.getByRole('alert')).toContainText('Changed elsewhere');
+  await expect(purpose.getByLabel('Purpose')).toHaveValue('Mine');
+  await expectCardsToHoldTheirContent(page);
+  await takeScreenshot(page, 'machine-conflict');
+  await purpose.getByRole('button', { name: 'Save' }).click();
+  await expect(purpose).toBeHidden();
+  await expect(detail(page, 'Purpose')).toContainText('Mine');
+
+  // Another field was changed, and this page does not know it yet.
+  await other.reload({ waitUntil: 'networkidle' });
+  const alwaysOn = await edit(other, 'Always on');
+  await edit(page, 'Purpose');
+  await purpose.getByLabel('Purpose').fill('Still mine');
+  await alwaysOn.getByRole('switch').click();
+  await alwaysOn.getByRole('button', { name: 'Save' }).click();
+  await expect(alwaysOn).toBeHidden();
+  await purpose.getByRole('button', { name: 'Save' }).click();
+  await expect(purpose.getByRole('alert')).toContainText('The change was in another field');
+  await purpose.getByRole('button', { name: 'Save' }).click();
+  await expect(purpose).toBeHidden();
+
+  // Another field that the refreshed page already shows is no conflict, and what was typed stays.
+  await edit(page, 'Purpose');
+  await purpose.getByLabel('Purpose').fill('Mine again');
+  await other.reload({ waitUntil: 'networkidle' });
+  await saveElsewhere('Placement notes', 'Keep free');
   await other.close();
-  // What the browser does when the owner comes back to this tab.
-  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
-  await expect(page.getByText('Changed elsewhere').first()).toBeAttached();
-  await expect(form.getByLabel('Product name')).toHaveValue('Small');
-  await form.getByRole('button', { name: 'Review changes' }).click();
-  await question.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('This machine was changed after you opened the page')).toBeVisible();
-  await expect(form.getByLabel('Product name')).toHaveValue('Small');
+  // What the browser does when the owner comes back to this tab. Data younger than a second is not loaded again.
+  await expect(async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+    await expect(detail(page, 'Placement notes')).toContainText('Keep free', { timeout: 1000 });
+  }).toPass();
+  await expect(purpose.getByLabel('Purpose')).toHaveValue('Mine again');
+  await purpose.getByRole('button', { name: 'Save' }).click();
+  await expect(purpose).toBeHidden();
+  await expect(detail(page, 'Purpose')).toContainText('Mine again');
 });
 
 test('offers a new identifier with a new role', async ({ page, startOwnFleet }) => {
@@ -180,6 +431,8 @@ test('shows what was detected, and where it comes from', async ({ page }) => {
   await openPage(page, '/');
   await openMachine(page, 'atlas');
   await expect(page.getByText('Detected on the machine')).toBeVisible();
+  await expect(detail(page, 'CPU threads').getByRole('button')).toHaveCount(0);
+  await expect(detail(page, 'Role').getByRole('button')).toHaveCount(0);
   await expect(page.getByRole('link', { name: '1 disk' })).toBeVisible();
   await expect(page.getByText('Public IPv4').locator('..')).toContainText('192.0.2.10');
   await expect(page.getByText('Public IPv6').locator('..')).toContainText('2001:db8::10');
@@ -191,6 +444,13 @@ test('shows what was detected, and where it comes from', async ({ page }) => {
   await expect(group('Public addresses')).toContainText([/192\.0\.2\.10.*Primary/, /2001:db8::10.*Primary/]);
   await expect(group('Public addresses').first()).toContainText('Reverse DNS: atlas.example.dev');
   await expect(group('Public addresses').last()).toContainText('In the range 2001:db8::/64');
+  await expect(group('Public addresses').first()).not.toContainText('looked up');
+  await group('Public addresses')
+    .first()
+    .getByText(/Reverse DNS/)
+    .locator('span')
+    .hover();
+  await expect(page.getByRole('tooltip')).toContainText('Last looked up');
   await expect(group('Public addresses').last()).toContainText('Reverse DNS: none');
   const [network, anchor] = [group('Private addresses').first(), group('Private addresses').last()];
   await expect(network).toContainText("The provider's private network on eth1");
