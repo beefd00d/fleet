@@ -1536,6 +1536,9 @@ def can_let_in(options, port):
     return True
 
 
+RECENT_ACTIONS = {"--set", "--rcheck", "--update", "--remove"}
+
+
 def find_ssh_openings(policies, rules, ports):
     """Rules with which the firewall can accept a connection to SSH that does not come over the tailnet, whoever wrote them.
     Rules of other nftables tables are not looked at: they can refuse what these accept, and never the other way round."""
@@ -1560,6 +1563,9 @@ def find_ssh_openings(policies, rules, ports):
             # A plain jump to a chain says nothing about what is let in.
             rule_path = path if len(words) == 4 and target not in ("ACCEPT", "NFQUEUE") else [*path, rule]
             if not target:
+                # A list of addresses that were seen, as "ufw limit" makes one, only takes notes.
+                if options.keys() & RECENT_ACTIONS:
+                    continue
                 # iptables shows some rules of nft without their end.
                 raise Unknown(UNEXPECTED_OUTPUT, f"a rule without a target, which can be one that only nft can show: {hide_secrets(rule)}")
             # A program decides about what is in a queue.

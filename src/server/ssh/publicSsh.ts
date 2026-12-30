@@ -147,7 +147,7 @@ function describeCentralLockdown({ isLockedDown, since, configuredPorts, ...evid
     openPorts: [],
     unexpectedPorts: [],
     openings: [],
-    hasCheckFailed: false,
+    hasCheckFinished: true,
   };
   if (!isLockedDown) return state;
   const found = findOpenings(evidence, 'provider', configuredPorts.length === 1 ? configuredPorts : undefined);
@@ -177,7 +177,7 @@ function describeState(
     return { state: 'unknown', openPorts: [], finding };
   }
   if (!lockdown.isLockedDown) return { state: 'open', openPorts: [defaultSshPort, fleetSshPort], finding: null };
-  const { openPorts, seenAddresses, hasCheckFailed } = lockdown;
+  const { openPorts, seenAddresses, hasCheckFinished } = lockdown;
   const problem = explainOpenings(lockdown);
   if (openPorts.length > 0) {
     return {
@@ -189,7 +189,11 @@ function describeState(
   if (problem)
     return { state: 'unknown', openPorts, finding: `The machine is locked down, but that is not enough. ${problem}` };
   const reasons: string[] = [];
-  if (hasCheckFailed) reasons.push('The last check ended with a problem. Its job says which one.');
+  if (!hasCheckFinished) {
+    reasons.push(
+      'No check of Fleet has got to its end since the last change or problem. If a job failed, it says why.',
+    );
+  }
   const addresses = listPublicAddresses(database, target);
   const isSeen = ({ address }: { address: string }) => seenAddresses.includes(address);
   const unseen = addresses.filter((one) => !isSeen(one));

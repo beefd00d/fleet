@@ -31,6 +31,7 @@ readonly EXIT_OPENED=4
 readonly TIMER=fleet-rollback.timer
 readonly SERVICE=fleet-rollback.service
 readonly UNIT_FOLDER=/etc/systemd/system
+readonly TIMER_LINK=$UNIT_FOLDER/timers.target.wants/$TIMER
 # In memory, so it works on a full disk and is gone after a restart.
 readonly MEMORY_UNIT_FOLDER=/run/systemd/system
 readonly DEFAULT_MINUTES=5
@@ -258,9 +259,10 @@ prepare() {
 
 # Turning the timer on or off is the one step that arms or confirms, so a power failure on the way to it leaves files that
 # mean nothing. The deadline counts without the saved state, because then there are changes that nobody has confirmed.
+# The link is read instead of asking systemd, whose answer can fail, and that would look like a confirmation.
 is_armed() {
   [ -L "$BEGUN" ] && return
-  systemctl is-enabled --quiet "$TIMER" 2>/dev/null && { [ -e "$SAVED/complete" ] || [ -e "$DEADLINE" ]; }
+  [ -L "$TIMER_LINK" ] && { [ -e "$SAVED/complete" ] || [ -e "$DEADLINE" ]; }
 }
 
 default_minutes() {

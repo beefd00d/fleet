@@ -20,18 +20,20 @@ cp "$disk/fleet-rollback" "$disk/fleet-restore-ssh" /usr/local/sbin/
 
 cat > /usr/local/sbin/systemctl <<'FAKE'
 #!/bin/bash
-units=/run/fake/units
+units=/run/fake/units wants=/etc/systemd/system/timers.target.wants
 [ "$1" = cat ] || echo "systemctl $*" >> /run/fake/log
 command=$1 now=false names=()
 shift
 for word; do case $word in --now) now=true ;; -*) ;; *) names+=("$word") ;; esac; done
 for name in "${names[@]}"; do
   [ ! -e "/run/fake/broken-$name" ] || [[ $command != start && $command != restart ]] || exit 1
+  [ ! -e /run/fake/silent-systemd ] || [[ $command != is-enabled ]] || exit 1
   case $command in
     is-enabled) enabled=$(cat "$units/$name.enabled" 2>/dev/null || echo disabled); echo "$enabled"; [ "$enabled" = enabled ] ;;
     is-active) active=$(cat "$units/$name.active" 2>/dev/null || echo inactive); echo "$active"; [ "$active" = active ] ;;
-    enable) echo enabled > "$units/$name.enabled"; [ $now = false ] || echo active > "$units/$name.active" ;;
-    disable) echo disabled > "$units/$name.enabled"; [ $now = false ] || echo inactive > "$units/$name.active" ;;
+    enable) if [[ $name = *.timer ]]; then mkdir -p "$wants" && ln -sf "../$name" "$wants/$name" || exit 1; fi
+      echo enabled > "$units/$name.enabled"; [ $now = false ] || echo active > "$units/$name.active" ;;
+    disable) rm -f "$wants/$name"; echo disabled > "$units/$name.enabled"; [ $now = false ] || echo inactive > "$units/$name.active" ;;
     mask) echo masked > "$units/$name.enabled" ;;
     unmask) [ "$(cat "$units/$name.enabled")" != masked ] || echo disabled > "$units/$name.enabled" ;;
     start | restart) echo active > "$units/$name.active" ;;

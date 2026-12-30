@@ -531,6 +531,26 @@ describe('closing public SSH', () => {
       });
     });
 
+    it('is not closed while the machine has an address that Fleet has under another one', async () => {
+      const other = database.insert(machine).values({ kind: 'vps', name: 'app01' }).returning().get();
+      const seenAt = new Date();
+      const address = { address: '198.51.100.7', family: 'ipv4', scope: 'public', source: 'detected' } as const;
+      database
+        .insert(machineAddress)
+        .values({ ...address, machineId: other.id, firstSeenAt: seenAt, lastSeenAt: seenAt })
+        .run();
+      const addresses = [...listKnownAddresses(), { ...address, interface: 'eth0', prefix_length: 32 }];
+      const id = start();
+      set('audit.json', JSON.stringify(auditOf({ ...sshSections(), network: { addresses: known(addresses) } })));
+      await runNext();
+      expect(stepOf(id)).toMatchObject({
+        state: 'failed',
+        note: expect.stringContaining('belongs to app01') as string,
+      });
+      expect(has('mark')).toBe(false);
+      expect(publicSsh()?.state).not.toBe('closed');
+    });
+
     it('does not know what an older version has seen', () => {
       saveLockdownState(database, machineId, { isLockedDown: true, since: '2026-12-30T08:10:00Z' });
       expect(publicSsh()?.state).toBe('closed_unseen');
@@ -657,7 +677,9 @@ describe('closing public SSH', () => {
       const homeRule: Opening = { family: 'ipv4', rule: '-A ufw-user-input -j ACCEPT', source: '192.168.1.0/24' };
       expect(detect([5822], [homeRule])?.state).toBe('unknown');
       changeMachine({ hosting: 'home' });
-      expect(detect([5822], [homeRule])?.state).toBe('closed');
+      const passed = detect([5822], [homeRule]);
+      expect(passed?.state).toBe('closed_unseen');
+      expect(passed?.finding).toContain('no rule of the firewall lets a stranger in');
       expect(detect([5822], [{ ...homeRule, source: '203.0.113.0/24' }])?.state).toBe('unknown');
     });
   });
@@ -901,6 +923,20 @@ describe('closing public SSH', () => {
       expect(database.select().from(job).all()).toEqual([]);
     });
 
+    it('is not closed because the machine alone says so', async () => {
+      addHomeAddress('192.168.1.77', true);
+      await closeAtHome();
+      expect(publicSsh()?.state).toBe('closed');
+      forgetLockdownState(database, machineId);
+      const lockdown = known({ locked_down: true, confirmed_at: '2026-12-30T08:10:00Z' });
+      const audit = auditOf({ ...sshSections(), recovery: { lockdown } });
+      expect(applyDetection(database, { machineId, audit })).toMatchObject({ ok: true });
+      expect(publicSsh()).toMatchObject({
+        state: 'closed_unseen',
+        finding: expect.stringContaining('No check of Fleet has got to its end') as string,
+      });
+    });
+
     it('refuses another network than the one that the owner saw', () => {
       addHomeAddress('192.168.1.77', true);
       for (const seen of [null, '192.168.2.0/24', '0.0.0.0/0']) {
@@ -919,6 +955,8 @@ describe('closing public SSH', () => {
       expect(note).toContain('is 192.168.50.0/24 now');
       expect(note).toContain('Nothing was changed');
       expect(has('tags')).toBe(false);
+      // The machine had said that it is locked down, and that alone is no answer.
+      expect(publicSsh()?.state).toBe('unknown');
       const [first] = database.select().from(job).all();
       expect(runJobAgain(database, { jobId: first?.id ?? '', login: null, tryAnyway: false }, options())).toMatchObject(
         { ok: false, problem: expect.stringContaining('is 192.168.50.0/24 now') as string },

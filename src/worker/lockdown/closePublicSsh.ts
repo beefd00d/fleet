@@ -80,6 +80,8 @@ export const lockDownMachine: Step = async (context) => {
     context.log('Looking at the machine for its home network, because it can have moved since the last time');
     const wayIn = { access, files: writeSshFiles(context, access), sudoPassword: null };
     const { areAddressesRead } = await detectMachine(context, wayIn);
+    // The machine has just said that it is locked down, and the check has not begun yet.
+    forgetLockdownState(database, machineId);
     if (!areAddressesRead) {
       throw new StepFailure(
         'Fleet could not read the addresses of the machine, so it cannot tell its home network. Nothing was changed',
@@ -321,7 +323,6 @@ function judgeLockedMachine(
     openPorts,
     unexpectedPorts,
     openings,
-    hasCheckFailed: true,
   };
   const remembers = 'The machine remembers that it is locked down, but';
   const reason = explainOpenings({ unexpectedPorts, openings });
@@ -350,6 +351,12 @@ async function expectNoOpening(context: JobContext, wayIn: WayIn) {
   forgetLockdownState(database, machineId);
   if (!result.areAddressesRead) {
     throw new StepFailure('The machine does not say which addresses it has, so Fleet cannot look at all of them');
+  }
+  if (result.foreignAddresses.length > 0) {
+    throw new StepFailure(
+      `${result.foreignAddresses.join('. ')}. Fleet can only look at the addresses that it has under this machine. ` +
+        'Remove the address from the other machine, then close public SSH again',
+    );
   }
   const found = findOpenings(describeEvidence(audit), readTarget(context).hosting);
   if (!found) throw new StepFailure('The machine does not say on which ports SSH listens and which rules let it in');
@@ -418,7 +425,7 @@ function saveClosed(context: JobContext, lockdown: LockdownMark & { seenAddresse
   const isSeen = unseen.size === 0 && (ports.length > 0 || hosting === 'home');
   const over = unseen.size > 0 ? ` over ${[...unseen].map((family) => addressFamilyLabels[family]).join(' and ')}` : '';
   return saveFinding(context, (transaction) => {
-    saveLockdownState(transaction, machineId, lockdown);
+    saveLockdownState(transaction, machineId, { ...lockdown, hasCheckFinished: true });
     listAccess(transaction, machineId)
       .filter(({ host }) => describeAddress(host).scope !== 'tailnet')
       .forEach(({ id }) => markUnreachable(transaction, id));

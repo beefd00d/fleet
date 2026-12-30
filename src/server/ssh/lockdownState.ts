@@ -22,8 +22,8 @@ const lockdownStateSchema = z.object({
   unexpectedPorts: z.array(z.number().int()).default([]),
   /** Rules of the firewall that let SSH in from elsewhere than the tailnet. */
   openings: z.array(z.string()).default([]),
-  /** The last job stopped with a problem after it had begun, so what it found is not the whole answer. */
-  hasCheckFailed: z.boolean().default(false),
+  /** A job got to its end and found nothing. Without that, what is known is not the whole answer. */
+  hasCheckFinished: z.boolean().default(false),
 });
 export type LockdownState = z.infer<typeof lockdownStateSchema>;
 export type NewLockdownState = z.input<typeof lockdownStateSchema>;
@@ -147,7 +147,7 @@ export function saveDetectedLockdown(
   const hasFound = found.unexpectedPorts.length > 0 || found.openings.length > 0;
   const hadFound = known && (known.unexpectedPorts.length > 0 || known.openings.length > 0);
   if (known && !hasFound && !hadFound) return;
-  const { openPorts = [], hasCheckFailed } = known ?? {};
+  const { openPorts = [] } = known ?? {};
   // Whatever lets SSH in now can have come after the last look from outside.
-  saveLockdownState(database, id, { isLockedDown, since, openPorts, hasCheckFailed, ...found }, seenAt);
+  saveLockdownState(database, id, { isLockedDown, since, openPorts, ...found }, seenAt);
 }

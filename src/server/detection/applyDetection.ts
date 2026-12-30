@@ -42,12 +42,13 @@ interface AuditOfMachine {
 /**
  * Saves what `fleet-audit` found on a machine: its specs, its addresses, and which system it runs. Changes nothing that
  * the owner entered, and is safe to repeat. `problems` are for a log: parts that could not be read keep their old value.
+ * `foreignAddresses` are the public ones that were not saved, because Fleet has them under another machine.
  * `areAddressesRead` says whether the IPv4 addresses that are saved now are the ones that the machine has.
  */
 export function applyDetection(
   database: Database,
   { machineId, audit, seenAt = new Date() }: AuditOfMachine,
-): ChangeResult<{ changes: string[]; problems: string[]; areAddressesRead: boolean }> {
+): ChangeResult<{ changes: string[]; problems: string[]; foreignAddresses: string[]; areAddressesRead: boolean }> {
   const detection = describeAudit(audit);
   if (!detection) {
     return { ok: false, problem: 'The answer of fleet-audit has a form that this version of Fleet does not know' };
@@ -76,10 +77,12 @@ export function saveDetection(transaction: Transaction, target: Machine, detecti
   const changes = saveSpecs(transaction, target, detection.specs, seenAt);
   changes.push(...saveTailnetName(transaction, target, detection.tailnetName));
   const problems = [...detection.unread];
+  const foreignAddresses: string[] = [];
   if (addresses) {
     const outcome = saveAddresses(transaction, target, addresses, seenAt);
     changes.push(...outcome.changes);
-    problems.push(...outcome.problems);
+    problems.push(...outcome.problems, ...outcome.foreignAddresses);
+    foreignAddresses.push(...outcome.foreignAddresses);
   }
   if (detection.proxmox) {
     changes.push(...saveProxmox(transaction, target.id, detection.proxmox, seenAt));
@@ -92,7 +95,12 @@ export function saveDetection(transaction: Transaction, target: Machine, detecti
       actor: detectionActor,
     });
   }
-  return { changes, problems, areAddressesRead: addresses?.completeFamilies.includes('ipv4') ?? false };
+  return {
+    changes,
+    problems,
+    foreignAddresses,
+    areAddressesRead: addresses?.completeFamilies.includes('ipv4') ?? false,
+  };
 }
 
 /** Used and free space change all the time, and are no new version. */
@@ -242,6 +250,7 @@ function saveAddresses(
   const known = new Map(before.map((row) => [row.address, row]));
   const changes: string[] = [];
   const problems: string[] = [];
+  const foreignAddresses: string[] = [];
 
   for (const { isOutgoing: _, scope: reportedScope, ...address } of found) {
     const row = known.get(address.address);
@@ -260,7 +269,7 @@ function saveAddresses(
         actor: detectionActor,
       });
     } else if (owner && owner.machineId !== machineId) {
-      problems.push(
+      foreignAddresses.push(
         `${address.address} is on this machine, but belongs to ${owner.name ?? 'a machine without a name'}`,
       );
       continue;
@@ -296,7 +305,7 @@ function saveAddresses(
   }
 
   changes.push(...choosePrimaryAddresses(listRows(), found, change));
-  return { changes: wasDetected ? changes : [], problems };
+  return { changes: wasDetected ? changes : [], problems, foreignAddresses };
 }
 
 /** Whether the machine was not seen with the address for so long that another one can have it. A typed address stays. */

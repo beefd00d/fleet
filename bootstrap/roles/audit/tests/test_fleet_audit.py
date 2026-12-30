@@ -840,6 +840,10 @@ class Firewall(unittest.TestCase):
             self.find_openings("INPUT -i eth0 -p tcp")
         self.assertEqual(self.find_openings("INPUT -i lo -p tcp", "INPUT -p udp"), [])
 
+    def test_rule_that_only_takes_notes_is_no_opening(self):
+        limit = "INPUT -s 192.168.1.0/24 -p tcp -m tcp --dport 5822 -m conntrack --ctstate NEW -m recent"
+        self.assertEqual(self.find_openings(f"{limit} --set --name DEFAULT --mask 255.255.255.255 --rsource"), [])
+
     def test_what_cannot_let_a_stranger_in_is_no_opening(self):
         self.assertEqual(self.find_openings(
             "INPUT -j ufw-before-input",

@@ -246,6 +246,12 @@ class Undo(unittest.TestCase):
             "after: none", '"armed":false', "inactive",
         )
 
+    def test_systemd_that_does_not_answer_is_no_confirmation(self):
+        self.expect(
+            "arm\nclose_ssh\ntouch /run/fake/silent-systemd\n$undo due\n$undo arm 5 > /dev/null 2>&1\nrm /run/fake/silent-systemd\nshow_armed\nfire\nshow_ssh after",
+            '"armed":true', "after: 22 5822",
+        )
+
     def test_power_failure_while_arming_leaves_nothing_that_counts(self):
         self.expect(
             "arm\nclose_ssh\n$undo confirm lockdown\nmkdir -p /var/lib/fleet/rollback/saved\ntouch /var/lib/fleet/rollback/saved/{complete,manifest}\n"
