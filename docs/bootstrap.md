@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.34.0 |
+| Version | 0.34.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 10:57 CST |
+| Last modified | 2026-12-30 13:12 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -611,6 +611,7 @@ and shared with lockdown, and with the roles `proxmox_ssh` and `proxmox_firewall
   leaves everything else as it is, removes the mark of the lockdown, because the next run of the roles would close SSH again, moves the state to `/var/lib/fleet/rollback/damaged`, and says `"saved_state": "damaged"` in `last_run`. That opens SSH also on a machine
   that was closed before: it is the only way in that is left to offer.
 - **Turning the timer on or off is the one step that arms or confirms.** Files that a power failure leaves behind before or after it mean nothing, and the timer alone opens nothing.
+  The tool reads the link in `timers.target.wants` and does not ask systemd: an answer that fails would look like a confirmation.
 - An undo that has begun can no longer be confirmed: the rules in memory could be the only way in.
 - A machine that an older version has armed or locked down has a saved state without a manifest. It is restored as before.
 
