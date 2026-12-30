@@ -206,7 +206,13 @@ describe('applyDetection', () => {
 
   it('fills a new machine without anything typed, and without an event', () => {
     const before = readMachine();
-    expect(apply(recorded('ubuntu-24.04'))).toEqual({ ok: true, changes: [], problems: [], areAddressesRead: true });
+    expect(apply(recorded('ubuntu-24.04'))).toEqual({
+      ok: true,
+      changes: [],
+      problems: [],
+      foreignAddresses: [],
+      areAddressesRead: true,
+    });
     expect(readMachine()).toMatchObject({
       os: 'Ubuntu 24.04.5 LTS',
       threads: 2,
