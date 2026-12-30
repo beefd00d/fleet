@@ -1,0 +1,209 @@
+{
+  "schema_version": 1,
+  "script_version": "1.3.0",
+  "generated_at": "2026-12-30T12:00:00Z",
+  "duration_milliseconds": 300,
+  "sections": {
+    "system": {
+      "hostname": {
+        "status": "known",
+        "value": {
+          "running": "atlas",
+          "configured": "atlas"
+        }
+      },
+      "operating_system": {
+        "status": "known",
+        "value": {
+          "name": "Ubuntu 24.04.5 LTS",
+          "id": "ubuntu",
+          "version_id": "13"
+        }
+      },
+      "kernel": {
+        "status": "known",
+        "value": {
+          "release": "6.12.0-example",
+          "architecture": "x86_64"
+        }
+      },
+      "virtualization": {
+        "status": "known",
+        "value": {
+          "type": "none",
+          "is_container": false
+        }
+      }
+    },
+    "hardware": {
+      "processor": {
+        "status": "known",
+        "value": {
+          "model": "Example Processor",
+          "maximum_megahertz": null,
+          "sockets": 1,
+          "cores": 4,
+          "threads": 8
+        }
+      },
+      "memory": {
+        "status": "known",
+        "value": {
+          "total_kilobytes": 16677216,
+          "swap_kilobytes": 0
+        }
+      },
+      "disks": {
+        "status": "known",
+        "value": [
+          {
+            "name": "sda",
+            "model": "Example SSD 256",
+            "serial": "EXAMPLE-SATA-0002",
+            "size_bytes": 256060514304,
+            "rotational": false,
+            "transport": "sata",
+            "mount_points": ["/", "/boot/efi"],
+            "arrays": [],
+            "volumes": [
+              {
+                "name": "sda1",
+                "type_name": "EFI System",
+                "size_bytes": 536870912,
+                "filesystem_type": "vfat",
+                "label": null,
+                "encrypted": false,
+                "group": null,
+                "mount_points": ["/boot/efi"]
+              },
+              {
+                "name": "sda2",
+                "type_name": "Linux swap",
+                "size_bytes": 8589934592,
+                "filesystem_type": "swap",
+                "label": null,
+                "encrypted": false,
+                "group": null,
+                "mount_points": []
+              },
+              {
+                "name": "sda3",
+                "type_name": "Linux filesystem",
+                "size_bytes": 246932307968,
+                "filesystem_type": "ext4",
+                "label": null,
+                "encrypted": false,
+                "group": null,
+                "mount_points": ["/"]
+              }
+            ]
+          },
+          {
+            "name": "sdb",
+            "model": "Example HDD 8TB",
+            "serial": "EXAMPLE-HDD-0002",
+            "size_bytes": 8001563222016,
+            "rotational": true,
+            "transport": "sata",
+            "mount_points": ["/srv/data", "/srv/photos"],
+            "arrays": ["data (btrfs)"],
+            "volumes": [
+              {
+                "name": "sdb",
+                "type_name": null,
+                "size_bytes": 8001563222016,
+                "filesystem_type": "btrfs",
+                "label": "data",
+                "encrypted": false,
+                "group": "btrfs:22222222-2222-4222-8222-222222222222",
+                "mount_points": []
+              }
+            ]
+          },
+          {
+            "name": "sdc",
+            "model": "Example USB 8TB",
+            "serial": "EXAMPLE-USB-0001",
+            "size_bytes": 8001563222016,
+            "rotational": true,
+            "transport": "usb",
+            "mount_points": ["/srv/data", "/srv/photos"],
+            "arrays": ["data (btrfs)"],
+            "volumes": [
+              {
+                "name": "sdc",
+                "type_name": null,
+                "size_bytes": 8001563222016,
+                "filesystem_type": "btrfs",
+                "label": "data",
+                "encrypted": false,
+                "group": "btrfs:22222222-2222-4222-8222-222222222222",
+                "mount_points": []
+              }
+            ]
+          }
+        ]
+      },
+      "disk_groups": {
+        "status": "known",
+        "value": [
+          {
+            "id": "btrfs:22222222-2222-4222-8222-222222222222",
+            "kind": "btrfs",
+            "name": "data",
+            "level": "raid1",
+            "expected_members": 2,
+            "members": [
+              {
+                "name": "sdb",
+                "disk": "sdb",
+                "role": "data",
+                "is_working": true
+              },
+              {
+                "name": "sdc",
+                "disk": "sdc",
+                "role": "data",
+                "is_working": true
+              }
+            ],
+            "size_bytes": 8001524072448,
+            "used_bytes": 3306051076096,
+            "free_bytes": 4693325512704,
+            "mount_points": ["/srv/data", "/srv/photos"],
+            "volumes": []
+          }
+        ]
+      },
+      "filesystems": {
+        "status": "known",
+        "value": [
+          {
+            "type": "ext4",
+            "mount_points": ["/"],
+            "read_only": false,
+            "size_bytes": 242665652224,
+            "used_bytes": 44023414784,
+            "free_bytes": 185757335552
+          },
+          {
+            "type": "vfat",
+            "mount_points": ["/boot/efi"],
+            "read_only": false,
+            "size_bytes": 535822336,
+            "used_bytes": 6291456,
+            "free_bytes": 529530880
+          },
+          {
+            "type": "btrfs",
+            "mount_points": ["/srv/data", "/srv/photos"],
+            "read_only": false,
+            "size_bytes": 8001524072448,
+            "used_bytes": 3306051076096,
+            "free_bytes": 4693325512704
+          }
+        ]
+      }
+    }
+  }
+}

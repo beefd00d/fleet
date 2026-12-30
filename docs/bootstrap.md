@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.15.1 |
+| Version | 0.16.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:20 CST |
+| Last modified | 2026-12-30 02:41 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -701,7 +701,7 @@ place, and `SCRIPT_VERSION` on every change.
 | Section | From |
 |---|---|
 | `system` | Running and configured hostname, name of the system from `/etc/os-release`, kernel and architecture, and `systemd-detect-virt` |
-| `hardware` | `lscpu`, `/proc/meminfo`, `lsblk`, and the size of each mounted filesystem |
+| `hardware` | `lscpu`, `/proc/meminfo`, `lsblk`, and the size, used and free space of each mounted filesystem. `disk_groups`: `/proc/mdstat`, and `zpool`, `zfs`, `btrfs`, `pvs` and `lvs` when a disk has something for them |
 | `network` | `addresses` from `ip`. Scopes: `public`, `private`, `tailnet`, and `reserved` for documentation and test ranges. Loopback, link-local, Docker and temporary addresses are left out. `outgoing`: the address used towards the internet, for each family. `cloud_init`: what the provider calls the addresses that it gave the machine |
 | `ssh` | `sshd -T`, `Match` blocks, sshd's start options, units, sockets, and the keys of **every** user, also those who cannot log in. An entry with `user: null` is a trusted certificate authority |
 | `firewall` | UFW's files, the rules loaded in the kernel, the Docker rules in both, and other firewalls |
@@ -718,8 +718,17 @@ How to read some of them:
 - `hardware.disks` has everything that `lsblk` calls a disk, so also the tiny one on which a provider hands over its settings.
   `rotational` says nothing on a virtual machine. `arrays` has names such as `md0 (raid1)`, `tank (zfs)` and
   `<label or UUID> (btrfs)`. What is inside the disk of a Proxmox guest is left out.
+- `hardware.disks[].volumes` has the partitions, or the disk itself when it has none and holds something. An empty list is an empty disk.
+  `group` is the `id` of an entry in `disk_groups`, such as `zfs:rpool`. `mount_points` is then empty, because the group has them.
+  `encrypted` is LUKS, and `filesystem_type` is what is inside it once it is opened.
+- `hardware.disk_groups` has RAID arrays, ZFS pools, LVM volume groups, and Btrfs filesystems over several disks. `expected_members` counts
+  those that hold data. RAID and Btrfs do not name one that is gone, so there are fewer `members`. `disk` is null for a member that is itself a
+  group. A group can be on top of another: a volume of `raid:md0` can have the group `lvm:data`.
+- When a program for a group is missing or fails, the check is `partial`. The group is still there, from what `lsblk` says, with null for
+  its level and sizes.
 - `hardware.filesystems` counts each filesystem once, wherever it is mounted, and a ZFS pool as one. Network storage, memory
-  and read-only images are left out.
+  and read-only images are left out. `free_bytes` is without what is kept for root, so used and free can be less than the size.
+  `read_only` is true only when it is so everywhere it is mounted.
 - `network.outgoing` is null for a family without a way out. The kernel is asked for a route, and nothing is sent.
 - `network.cloud_init` has an entry for each address that the provider's data names, such as `anchor-ipv4`. Only names and
   addresses are taken from the file. See "What the provider says about addresses".
@@ -750,6 +759,7 @@ How to read some of them:
   They are listed separately.
 - **Mounts are those of the first process.** `fleet-audit.service` protects the machine with mounts of its own, and
   `lsblk` would list `/home` and `/root` as places where the disk is mounted.
+- **LVM is asked with `--readonly --nohints`.** Otherwise `pvs` and `lvs` take locks and write under `/run`.
 - **Accounts come from the files,** because asking the system could reach a directory server. If
   `/etc/nsswitch.conf` names other sources, the result is `partial`.
 - **Command lines of programs are not reported at all.** A secret in the middle of one cannot be told from an
@@ -793,7 +803,8 @@ some providers name each address there. `fleet-audit` reads that file and asks n
   the `nftables` package for this reason, because Debian 13 has no `nft` until Docker is installed. The package's own
   service must stay off: an enabled `nftables.service` counts as a second firewall.
 - The disks of a machine from inside a container: `lsblk` would show those of the host.
-- Maker, model, serial numbers and the BIOS of a machine, and the health of its disks.
+- Maker, model, serial number and BIOS of the machine itself, and the health of its disks.
+- What is behind a hardware RAID controller: its array looks like one disk. Two paths to the same disk look like two disks.
 - Anything that a program with root rights hides on purpose. A changed `fleet-audit` can say what it wants.
 
 ### On the central machine

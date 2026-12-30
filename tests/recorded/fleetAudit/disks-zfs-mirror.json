@@ -1,0 +1,270 @@
+{
+  "schema_version": 1,
+  "script_version": "1.3.0",
+  "generated_at": "2026-12-30T12:00:00Z",
+  "duration_milliseconds": 300,
+  "sections": {
+    "system": {
+      "hostname": {
+        "status": "known",
+        "value": {
+          "running": "atlas",
+          "configured": "atlas"
+        }
+      },
+      "operating_system": {
+        "status": "known",
+        "value": {
+          "name": "Debian GNU/Linux 13 (trixie)",
+          "id": "debian",
+          "version_id": "13"
+        }
+      },
+      "kernel": {
+        "status": "known",
+        "value": {
+          "release": "6.12.0-example",
+          "architecture": "x86_64"
+        }
+      },
+      "virtualization": {
+        "status": "known",
+        "value": {
+          "type": "none",
+          "is_container": false
+        }
+      }
+    },
+    "hardware": {
+      "processor": {
+        "status": "known",
+        "value": {
+          "model": "Example Processor",
+          "maximum_megahertz": null,
+          "sockets": 1,
+          "cores": 8,
+          "threads": 16
+        }
+      },
+      "memory": {
+        "status": "known",
+        "value": {
+          "total_kilobytes": 67008864,
+          "swap_kilobytes": 0
+        }
+      },
+      "disks": {
+        "status": "known",
+        "value": [
+          {
+            "name": "nvme0n1",
+            "model": "Example NVMe 1TB",
+            "serial": "EXAMPLE-NVME-0001",
+            "size_bytes": 1000204886016,
+            "rotational": false,
+            "transport": "nvme",
+            "mount_points": ["/", "/rpool", "/rpool/data"],
+            "arrays": ["rpool (zfs)"],
+            "volumes": [
+              {
+                "name": "nvme0n1p1",
+                "type_name": "BIOS boot",
+                "size_bytes": 1031168,
+                "filesystem_type": null,
+                "label": null,
+                "encrypted": false,
+                "group": null,
+                "mount_points": []
+              },
+              {
+                "name": "nvme0n1p2",
+                "type_name": "EFI System",
+                "size_bytes": 1073741824,
+                "filesystem_type": "vfat",
+                "label": null,
+                "encrypted": false,
+                "group": null,
+                "mount_points": []
+              },
+              {
+                "name": "nvme0n1p3",
+                "type_name": "Solaris /usr & Apple ZFS",
+                "size_bytes": 999129997824,
+                "filesystem_type": "zfs_member",
+                "label": "rpool",
+                "encrypted": false,
+                "group": "zfs:rpool",
+                "mount_points": []
+              }
+            ]
+          },
+          {
+            "name": "nvme1n1",
+            "model": "Example NVMe 1TB",
+            "serial": "EXAMPLE-NVME-0002",
+            "size_bytes": 1000204886016,
+            "rotational": false,
+            "transport": "nvme",
+            "mount_points": ["/", "/rpool", "/rpool/data"],
+            "arrays": ["rpool (zfs)"],
+            "volumes": [
+              {
+                "name": "nvme1n1p1",
+                "type_name": "BIOS boot",
+                "size_bytes": 1031168,
+                "filesystem_type": null,
+                "label": null,
+                "encrypted": false,
+                "group": null,
+                "mount_points": []
+              },
+              {
+                "name": "nvme1n1p2",
+                "type_name": "EFI System",
+                "size_bytes": 1073741824,
+                "filesystem_type": "vfat",
+                "label": null,
+                "encrypted": false,
+                "group": null,
+                "mount_points": []
+              },
+              {
+                "name": "nvme1n1p3",
+                "type_name": "Solaris /usr & Apple ZFS",
+                "size_bytes": 999129997824,
+                "filesystem_type": "zfs_member",
+                "label": "rpool",
+                "encrypted": false,
+                "group": "zfs:rpool",
+                "mount_points": []
+              }
+            ]
+          },
+          {
+            "name": "sda",
+            "model": "Example SSD 480",
+            "serial": "EXAMPLE-SATA-0001",
+            "size_bytes": 480103981056,
+            "rotational": false,
+            "transport": "sata",
+            "mount_points": ["/mnt/backup", "/mnt/old-files"],
+            "arrays": [],
+            "volumes": [
+              {
+                "name": "sda",
+                "type_name": null,
+                "size_bytes": 480103981056,
+                "filesystem_type": "LVM2_member",
+                "label": null,
+                "encrypted": false,
+                "group": "lvm:backup",
+                "mount_points": []
+              }
+            ]
+          }
+        ]
+      },
+      "disk_groups": {
+        "status": "known",
+        "value": [
+          {
+            "id": "zfs:rpool",
+            "kind": "zfs",
+            "name": "rpool",
+            "level": "mirror",
+            "expected_members": 2,
+            "members": [
+              {
+                "name": "nvme0n1p3",
+                "disk": "nvme0n1",
+                "role": "data",
+                "is_working": true
+              },
+              {
+                "name": "nvme1n1p3",
+                "disk": "nvme1n1",
+                "role": "data",
+                "is_working": true
+              }
+            ],
+            "size_bytes": 965293899776,
+            "used_bytes": 227633266688,
+            "free_bytes": 737660633088,
+            "mount_points": ["/", "/rpool", "/rpool/data"],
+            "volumes": []
+          },
+          {
+            "id": "lvm:backup",
+            "kind": "lvm",
+            "name": "backup",
+            "level": null,
+            "expected_members": 1,
+            "members": [
+              {
+                "name": "sda",
+                "disk": "sda",
+                "role": "data",
+                "is_working": true
+              }
+            ],
+            "size_bytes": 480101007360,
+            "used_bytes": 375809638400,
+            "free_bytes": 104291368960,
+            "mount_points": [],
+            "volumes": [
+              {
+                "name": "files",
+                "type_name": "linear",
+                "size_bytes": 214748364800,
+                "filesystem_type": "ext4",
+                "label": "files",
+                "encrypted": false,
+                "group": null,
+                "mount_points": ["/mnt/backup"]
+              },
+              {
+                "name": "old-files",
+                "type_name": "linear",
+                "size_bytes": 53687091200,
+                "filesystem_type": "ext4",
+                "label": null,
+                "encrypted": false,
+                "group": null,
+                "mount_points": ["/mnt/old-files"]
+              }
+            ]
+          }
+        ]
+      },
+      "filesystems": {
+        "status": "known",
+        "value": [
+          {
+            "type": "zfs",
+            "mount_points": ["/", "/rpool", "/rpool/data"],
+            "read_only": false,
+            "size_bytes": 965293899776,
+            "used_bytes": 227633266688,
+            "free_bytes": 737660633088
+          },
+          {
+            "type": "ext4",
+            "mount_points": ["/mnt/backup"],
+            "read_only": false,
+            "size_bytes": 210453397504,
+            "used_bytes": 183609851904,
+            "free_bytes": 16106127360
+          },
+          {
+            "type": "ext4",
+            "mount_points": ["/mnt/old-files"],
+            "read_only": true,
+            "size_bytes": 52613349376,
+            "used_bytes": 12884901888,
+            "free_bytes": 36507222016
+          }
+        ]
+      }
+    }
+  }
+}

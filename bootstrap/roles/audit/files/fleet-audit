@@ -25,7 +25,7 @@ import time
 import traceback
 
 SCHEMA_VERSION = 1
-SCRIPT_VERSION = "1.2.0"
+SCRIPT_VERSION = "1.3.0"
 
 COMMAND_TIMEOUT_SECONDS = 10
 MAXIMUM_FILE_BYTES = 1024 * 1024
@@ -73,6 +73,10 @@ GUEST_DISK = re.compile(r"-(vm|base)--\d+--")
 LOOP_DEVICE = re.compile(r"^/dev/loop\d")
 # Filesystems that hold data of this machine. Left out: network storage, memory, and read-only images such as snaps.
 STORAGE_FILESYSTEMS = {"ext2", "ext3", "ext4", "xfs", "btrfs", "zfs", "f2fs", "jfs", "bcachefs", "vfat", "exfat", "ntfs3"}
+# Names of what a ZFS pool keeps beside its data, as "zpool status" writes them, and what this program calls them.
+ZFS_ROLES = {"logs": "log", "cache": "cache", "spares": "spare", "special": "special", "dedup": "dedup"}
+ZFS_WORKING_STATES = {"ONLINE", "DEGRADED", "AVAIL", "INUSE"}
+RAID_ROLES = {"S": "spare", "R": "spare", "J": "log"}
 CONTAINER_PREFIX = "container "
 
 SSH_SETTINGS = [
@@ -355,7 +359,8 @@ def parse_mounts(text):
         if not separator:
             continue
         _, _, device_number, root, mount_point = before.split(" ")[:5]
-        filesystem_type, source = after.split(" ")[:2]
+        filesystem_type, source, filesystem_options = after.split(" ")[:3]
+        is_read_only = "ro" in before.split(" ")[5].split(",") or "ro" in filesystem_options.split(",")
         mount_point, source = decode_mount_text(mount_point), decode_mount_text(source)
         if filesystem_type not in STORAGE_FILESYSTEMS:
             continue
@@ -364,7 +369,9 @@ def parse_mounts(text):
             continue
         filesystem = filesystems.setdefault(device_number, {
             "device_number": device_number, "type": filesystem_type, "source": source, "mount_points": [], "folders": [],
+            "read_only": True,
         })
+        filesystem["read_only"] = filesystem["read_only"] and is_read_only
         # One folder of a filesystem can be mounted in a second place. On Btrfs that is how all of it is mounted.
         is_whole = root == "/" or filesystem_type in ("btrfs", "zfs")
         places = filesystem["mount_points" if is_whole else "folders"]
@@ -389,28 +396,46 @@ def list_descendants(device):
             yield from list_descendants(child)
 
 
-def parse_disks(output, mounts):
-    # The number of a Btrfs filesystem is not the one of its device, so the path is compared too.
+def find_places(mounts):
+    """Where each device is mounted, by its number and by its path. The number of a Btrfs filesystem is not that of its device."""
     places_by_device = {}
     for mount in mounts:
         for name in (mount["device_number"], mount["source"]):
             places_by_device.setdefault(name, []).extend(mount["mount_points"])
         if mount["type"] == "zfs":
             places_by_device.setdefault(f"pool {mount['source'].split('/')[0]}", []).extend(mount["mount_points"])
-    devices = [
-        (device, [device, *list_descendants(device)])
-        for device in json.loads(output)["blockdevices"]
+    return places_by_device
+
+
+def select_disks(output):
+    return [
+        device for device in json.loads(output)["blockdevices"]
         if device["type"] == "disk" and not UNREAL_DISK.match(device["name"])
     ]
-    # Btrfs can use several devices, and only one of them is named where it is mounted.
-    btrfs_members = {}
-    for _, parts in devices:
-        for part in parts:
-            if part["fstype"] == "btrfs" and part.get("uuid"):
-                btrfs_members.setdefault(part["uuid"], set()).add(part["path"])
 
+
+def find_btrfs_members(devices):
+    """The devices of each Btrfs filesystem. It can use several, and only one of them is named where it is mounted."""
+    members = {}
+    for device in devices:
+        for part in [device, *list_descendants(device)]:
+            if part["fstype"] == "btrfs" and part.get("uuid"):
+                members.setdefault(part["uuid"], set()).add(part["path"])
+    return members
+
+
+def clean_text(value):
+    """Some disks fill up their model and serial number with spaces."""
+    return (value or "").strip() or None
+
+
+def parse_disks(output, mounts):
+    places_by_device = find_places(mounts)
+    devices = select_disks(output)
+    btrfs_members = find_btrfs_members(devices)
     disks = []
-    for device, parts in devices:
+    for device in devices:
+        parts = [device, *list_descendants(device)]
         names = {name for part in parts for name in (part["maj:min"], part["path"])}
         arrays = set()
         for part in parts:
@@ -425,6 +450,8 @@ def parse_disks(output, mounts):
                 names |= btrfs_members[part["uuid"]]
         disks.append({
             "name": device["name"],
+            "model": clean_text(device.get("model")),
+            "serial": clean_text(device.get("serial")),
             "size_bytes": device["size"],
             "rotational": device["rota"],
             "transport": device["tran"],
@@ -434,19 +461,371 @@ def parse_disks(output, mounts):
     return sorted(disks, key=lambda disk: disk["name"])
 
 
-def read_disks():
+def parse_raid_arrays(text):
+    """Software RAID, from /proc/mdstat."""
+    arrays = {}
+    current = None
+    for line in text.splitlines():
+        start = re.match(r"^(\S+) : (active|inactive)(?: \([\w-]+\))*(?: (raid\d+|linear))?((?: \S+\[\d+\](?:\(\w\))*)*)", line)
+        if start:
+            name, state, level, members = start.groups()
+            current = arrays[name] = {"level": level, "expected_members": None, "members": []}
+            for device, flags in re.findall(r"(\S+)\[\d+\]((?:\(\w\))*)", members):
+                roles = [RAID_ROLES[flag] for flag in re.findall(r"\w", flags) if flag in RAID_ROLES]
+                current["members"].append({
+                    "path": f"/dev/{device}",
+                    # All members of an array that did not start are called spares.
+                    "role": roles[0] if roles and state == "active" else "data",
+                    "is_working": "(F)" not in flags,
+                })
+        elif current and "super external:" in line and current["level"] is None:
+            # Only holds the settings of a mainboard's RAID. Its arrays have entries of their own.
+            arrays = {name: array for name, array in arrays.items() if array is not current}
+            current = None
+        elif current and current["expected_members"] is None:
+            count = re.search(r" \[(\d+)/\d+\]", line)
+            current["expected_members"] = int(count.group(1)) if count else None
+    return arrays
+
+
+def parse_pools(output):
+    """How each ZFS pool is built, from "zpool status -PL"."""
+    pools = {}
+    rows = []
+    is_layout = False
+    for line in output.splitlines():
+        if start := re.match(r"^\s*pool: (.+)$", line):
+            rows = []
+            pools[start.group(1)] = rows
+        if re.match(r"^ *\w+:", line):
+            is_layout = line == "config:"
+        # Other parts have lines that start with a tab too, with sentences.
+        if not is_layout:
+            continue
+        if row := re.match(r"^\t( *)(\S.*?)(?:\s{2,}|\s+(?=[A-Z]+(?:\s|$)))([A-Z]+)(?:\s+(.*))?$", line):
+            indentation, name, state, rest = row.groups()
+            if name != "NAME":
+                rows.append((len(indentation), name, state, rest or ""))
+        elif heading := re.match(r"^\t(\w+)\s*$", line):
+            rows.append((0, heading.group(1), None, ""))
+    return {name: describe_pool(rows) for name, rows in pools.items()}
+
+
+def describe_pool(rows):
+    role = "data"
+    levels = []
+    members = []
+    # The first row is the pool itself.
+    for index, (depth, name, state, rest) in enumerate(rows[1:], start=1):
+        if state is None:
+            role = ZFS_ROLES.get(name, name)
+            continue
+        has_parts = index + 1 < len(rows) and rows[index + 1][0] > depth
+        is_top = depth == 2
+        if is_top and role == "data":
+            levels.append(re.sub(r"-\d+$", "", name) if has_parts else "stripe")
+        if not has_parts:
+            # A disk that is gone has a number in place of its name.
+            former = re.search(r"was (/dev/\S+)", rest)
+            members.append({
+                "path": former.group(1) if former else name, "role": role, "is_working": state in ZFS_WORKING_STATES,
+            })
+    return {
+        "level": None if not levels else levels[0] if len(set(levels)) == 1 else "mixed",
+        "expected_members": sum(member["role"] == "data" for member in members),
+        "members": members,
+    }
+
+
+def parse_btrfs_devices(output):
+    """How many devices each Btrfs filesystem should have, from "btrfs filesystem show"."""
+    return {
+        identifier: int(count)
+        for identifier, count in re.findall(r"uuid: (\S+)\s+Total devices (\d+)", output)
+    }
+
+
+def parse_btrfs_level(output):
+    """How Btrfs stores the data of a filesystem, from "btrfs filesystem df"."""
+    levels = {level.lower() for level in re.findall(r"^Data(?:\+Metadata)?, (\w+):", output, re.MULTILINE)}
+    return None if not levels else levels.pop() if len(levels) == 1 else "mixed"
+
+
+def parse_volume_groups(physical_output, logical_output):
+    """LVM's groups, from the JSON of "pvs" and "lvs"."""
+    groups = {}
+    for row in json.loads(physical_output)["report"][0]["pv"]:
+        if row["vg_name"]:
+            group = groups.setdefault(row["vg_name"], {
+                "size_bytes": int(row["vg_size"]), "free_bytes": int(row["vg_free"]), "members": [], "volumes": [],
+            })
+            # LVM writes [unknown] in place of a disk that is gone.
+            group["members"].append(None if row["pv_name"].startswith("[") else row["pv_name"])
+    for row in json.loads(logical_output)["report"][0]["lv"]:
+        if row["vg_name"] in groups:
+            groups[row["vg_name"]]["volumes"].append({
+                "name": row["lv_name"], "size_bytes": int(row["lv_size"]), "layout": row["lv_layout"],
+            })
+    return groups
+
+
+def join_volume_name(group, volume):
+    """The name of a logical volume in lsblk."""
+    return "-".join(name.replace("-", "--") for name in (group, volume))
+
+
+def split_group_name(device_name):
+    return re.split(r"(?<!-)-(?!-)", device_name)[0].replace("--", "-")
+
+
+def is_made_from_parts(device):
+    return device["type"] == "lvm" or device["type"].startswith("raid")
+
+
+def find_content(device):
+    """The device that holds the filesystem: the opened one when it is encrypted."""
+    while inner := next(
+        (child for child in device.get("children", []) if child["type"] != "part" and not is_made_from_parts(child)), None
+    ):
+        device = inner
+    return device
+
+
+class StorageFacts:
+    """What the programs for each kind of storage say, and what could not be asked."""
+
+    def __init__(self, raid=None, pools=None, pool_sizes=None, volume_groups=None, btrfs=None, problems=None):
+        self.raid = raid or {}
+        self.pools = pools or {}
+        self.pool_sizes = pool_sizes or {}
+        self.volume_groups = volume_groups or {}
+        self.btrfs = btrfs or {}
+        self.problems = problems or []
+
+
+def describe_storage(output, mounts, facts):
+    """What is on each disk, and the arrays, pools and volume groups that are made of them."""
+    devices = select_disks(output)
+    places_by_device = find_places(mounts)
+    everything = {part["name"]: part for device in devices for part in [device, *list_descendants(device)]}
+    btrfs_members = {
+        identifier: paths for identifier, paths in find_btrfs_members(devices).items()
+        if len(paths) > 1 or facts.btrfs.get(identifier, {}).get("expected_members", 1) > 1
+    }
+    raid_by_member = {member["path"]: name for name, array in facts.raid.items() for member in array["members"]}
+    group_by_member = {path: name for name, group in facts.volume_groups.items() for path in group["members"] if path}
+
+    def find_group(device):
+        children = device.get("children", [])
+        array = raid_by_member.get(device["path"]) or next(
+            (child["name"] for child in children if child["type"].startswith("raid")), None
+        )
+        if array:
+            return f"raid:{array}"
+        if device["fstype"] == "zfs_member" and device["label"]:
+            return f"zfs:{device['label']}"
+        if device["fstype"] == "btrfs" and device.get("uuid") in btrfs_members:
+            return f"btrfs:{device['uuid']}"
+        if device["fstype"] == "LVM2_member":
+            group = group_by_member.get(device["path"]) or next(
+                (split_group_name(child["name"]) for child in children if child["type"] == "lvm"), None
+            )
+            return f"lvm:{group}" if group else None
+        return None
+
+    def list_places(*names):
+        return sorted({place for name in names for place in places_by_device.get(name, [])})
+
+    owners = {}
+    members_by_group = {}
+
+    def describe_volume(device, disk, **changes):
+        content = find_content(device)
+        group = find_group(content)
+        for path in {device["path"], content["path"]}:
+            owners[path] = {"name": device["name"], "disk": disk}
+        if group:
+            members_by_group.setdefault(group, []).append(content["path"])
+        return {
+            "name": device["name"],
+            "type_name": device.get("parttypename"),
+            "size_bytes": device["size"],
+            "filesystem_type": content["fstype"],
+            "label": content["label"],
+            "encrypted": device["fstype"] == "crypto_LUKS",
+            "group": group,
+            "mount_points": [] if group else list_places(content["maj:min"], content["path"]),
+            **changes,
+        }
+
+    def list_volumes(device, disk=None):
+        parts = [child for child in device.get("children", []) if child["type"] in ("part", "md")]
+        if parts:
+            return [describe_volume(part, disk) for part in parts]
+        volume = describe_volume(device, disk)
+        is_empty = not (volume["filesystem_type"] or volume["group"] or volume["mount_points"])
+        return [] if is_empty else [volume]
+
+    volumes_by_disk = {device["name"]: list_volumes(device, device["name"]) for device in devices}
+    # First all volumes, because a group can be a member of another one.
+    raid_volumes = {
+        name: list_volumes(everything[name]) if name in everything else [] for name in facts.raid
+    }
+    logical_volumes = {}
+    for name, group in facts.volume_groups.items():
+        logical_volumes[name] = []
+        for volume in group["volumes"]:
+            device_name = join_volume_name(name, volume["name"])
+            if GUEST_DISK.search(device_name):
+                continue
+            details = {"name": volume["name"], "type_name": volume["layout"], "size_bytes": volume["size_bytes"]}
+            device = everything.get(device_name) or {
+                "name": device_name, "path": f"/dev/mapper/{device_name}", "maj:min": None, "size": volume["size_bytes"],
+                "type": "lvm", "fstype": None, "label": None,
+            }
+            logical_volumes[name].append(describe_volume(device, None, **details))
+            owners[device["path"]]["name"] = f"{name}/{volume['name']}"
+
+    def describe_member(path, role="data", is_working=True):
+        owner = owners.get(path, {"name": path.removeprefix("/dev/").removeprefix("mapper/"), "disk": None})
+        return {**owner, "role": role, "is_working": is_working}
+
+    def describe_group(kind, name, members, **details):
+        identifier = f"{kind}:{name}"
+        return {
+            "id": identifier, "kind": kind, "name": name, "level": None,
+            "expected_members": len(members), "members": members,
+            "size_bytes": None, "used_bytes": None, "free_bytes": None, "mount_points": [], "volumes": [], **details,
+        }
+
+    def describe_found_members(identifier):
+        return [describe_member(path) for path in sorted(members_by_group.get(identifier, []))]
+
+    groups = []
+    for name, array in facts.raid.items():
+        members = [describe_member(**member) for member in array["members"]]
+        groups.append(describe_group(
+            "raid", name, members, level=array["level"],
+            expected_members=array["expected_members"] or len(members),
+            size_bytes=everything[name]["size"] if name in everything else None, volumes=raid_volumes[name],
+        ))
+    found = [identifier.split(":", 1) for identifier in members_by_group]
+    for name in sorted({*facts.pools, *(name for kind, name in found if kind == "zfs")}):
+        details = {"mount_points": list_places(f"pool {name}")}
+        if size := facts.pool_sizes.get(name):
+            details |= {"size_bytes": size["used"] + size["free"], "used_bytes": size["used"], "free_bytes": size["free"]}
+        members = describe_found_members(f"zfs:{name}")
+        if pool := facts.pools.get(name):
+            members = [describe_member(**member) for member in pool["members"]]
+            details |= {"level": pool["level"], "expected_members": pool["expected_members"]}
+        groups.append(describe_group("zfs", name, members, **details))
+    for identifier, paths in sorted(btrfs_members.items()):
+        known = facts.btrfs.get(identifier, {})
+        members = describe_found_members(f"btrfs:{identifier}")
+        label = next((part["label"] for part in everything.values() if part.get("uuid") == identifier), None)
+        details = {**known, "expected_members": known.get("expected_members") or len(members)}
+        groups.append({
+            **describe_group("btrfs", identifier, members, **details),
+            "name": label or identifier, "mount_points": list_places(*paths),
+        })
+    for name in sorted({*facts.volume_groups, *(name for kind, name in found if kind == "lvm")}):
+        if group := facts.volume_groups.get(name):
+            paths = [path for path in group["members"] if path]
+            # What a guest keeps on its own disk is not of this machine.
+            if not any(path in owners for path in paths):
+                continue
+            groups.append(describe_group(
+                "lvm", name, [describe_member(path) for path in paths], expected_members=len(group["members"]),
+                size_bytes=group["size_bytes"], used_bytes=group["size_bytes"] - group["free_bytes"],
+                free_bytes=group["free_bytes"], volumes=logical_volumes[name],
+            ))
+        else:
+            groups.append(describe_group("lvm", name, describe_found_members(f"lvm:{name}")))
+    return volumes_by_disk, groups
+
+
+@functools.cache
+def read_block_devices():
     if read_virtualization()["is_container"]:
         raise Unknown(INSIDE_CONTAINER, "lsblk shows the disks of the host")
-    columns = "NAME,PATH,MAJ:MIN,TYPE,SIZE,ROTA,TRAN,FSTYPE,LABEL,UUID"
-    return parse_disks(run_command(["lsblk", "--json", "--bytes", "--output", columns]), read_mounts())
+    columns = "NAME,PATH,MAJ:MIN,TYPE,SIZE,ROTA,TRAN,FSTYPE,LABEL,UUID,MODEL,SERIAL,PARTTYPENAME"
+    return run_command(["lsblk", "--json", "--bytes", "--output", columns])
+
+
+def read_volume_groups():
+    # Without these options LVM takes locks and writes to /run.
+    options = ["--readonly", "--nohints", "--reportformat", "json", "--units", "b", "--nosuffix"]
+    return parse_volume_groups(
+        run_command(["pvs", *options, "--options", "pv_name,vg_name,vg_size,vg_free"]),
+        run_command(["lvs", *options, "--options", "vg_name,lv_name,lv_size,lv_layout"]),
+    )
+
+
+def read_btrfs(devices, mounts):
+    expected = parse_btrfs_devices(run_command(["btrfs", "filesystem", "show", "--raw"]))
+    found = {}
+    for identifier, paths in find_btrfs_members(devices).items():
+        found[identifier] = {"expected_members": expected.get(identifier, len(paths))}
+        mount = next((mount for mount in mounts if mount["source"] in paths and mount["type"] == "btrfs"), None)
+        if mount and found[identifier]["expected_members"] > 1:
+            place = mount["mount_points"][0]
+            found[identifier]["level"] = parse_btrfs_level(run_command(["btrfs", "filesystem", "df", "--", place]))
+            found[identifier].update(measure_filesystem(place))
+    return found
+
+
+def read_storage_facts(devices, mounts):
+    """Asks each program only when the disks have something for it, so a machine without LVM needs none of it."""
+    filesystem_types = {part["fstype"] for device in devices for part in [device, *list_descendants(device)]}
+    problems = []
+
+    def ask(name, read, is_needed=True):
+        if not is_needed:
+            return {}
+        try:
+            return read()
+        except Unknown as failure:
+            problems.append(f"{name}: {failure.reason}")
+        except (OSError, ValueError, KeyError, IndexError):
+            problems.append(f"{name}: {UNEXPECTED_OUTPUT}")
+        return {}
+
+    has_pool = "zfs_member" in filesystem_types
+    return StorageFacts(
+        raid=ask("RAID", lambda: parse_raid_arrays(read_text("/proc/mdstat")), not is_absent("/proc/mdstat")),
+        pools=ask("ZFS", lambda: parse_pools(run_command(["zpool", "status", "-PL"])), has_pool),
+        pool_sizes=read_pool_sizes() if has_pool else {},
+        volume_groups=ask("LVM", read_volume_groups, "LVM2_member" in filesystem_types),
+        btrfs=ask("Btrfs", lambda: read_btrfs(devices, mounts), "btrfs" in filesystem_types),
+        problems=problems,
+    )
+
+
+@functools.cache
+def read_storage():
+    output, mounts = read_block_devices(), read_mounts()
+    facts = read_storage_facts(select_disks(output), mounts)
+    return *describe_storage(output, mounts, facts), facts.problems
+
+
+def read_disks():
+    disks = parse_disks(read_block_devices(), read_mounts())
+    volumes_by_disk, _, _ = read_storage()
+    return [{**disk, "volumes": volumes_by_disk[disk["name"]]} for disk in disks]
+
+
+def read_disk_groups():
+    _, groups, problems = read_storage()
+    return Partial(groups, problems) if problems else groups
 
 
 def parse_pool_sizes(output):
     """Used and free space of each ZFS pool, without what redundancy takes."""
     rows = (line.split("\t") for line in output.splitlines())
-    return {name: int(used) + int(available) for name, used, available in rows}
+    return {name: {"used": int(used), "free": int(available)} for name, used, available in rows}
 
 
+@functools.cache
 def read_pool_sizes():
     try:
         return parse_pool_sizes(run_command(["zfs", "list", "-Hp", "-d", "0", "-o", "name,used,available"]))
@@ -456,7 +835,12 @@ def read_pool_sizes():
 
 def measure_filesystem(mount_point):
     details = os.statvfs(mount_point)
-    return details.f_blocks * details.f_frsize
+    return {
+        "size_bytes": details.f_blocks * details.f_frsize,
+        "used_bytes": (details.f_blocks - details.f_bfree) * details.f_frsize,
+        # Without what is kept for root, so used and free together can be less than the size.
+        "free_bytes": details.f_bavail * details.f_frsize,
+    }
 
 
 def measure_filesystems(mounts, pool_sizes, measure=measure_filesystem):
@@ -466,20 +850,26 @@ def measure_filesystems(mounts, pool_sizes, measure=measure_filesystem):
     filesystems = []
     for mount in mounts:
         try:
-            size = measure(mount["mount_points"][0])
+            space = measure(mount["mount_points"][0])
         except OSError as error:
             problems.append(f"{mount['mount_points'][0]}: {error.strerror}")
             continue
+        details = {"type": mount["type"], "mount_points": sorted(mount["mount_points"]), "read_only": mount["read_only"]}
         if mount["type"] != "zfs":
-            filesystems.append({
-                "type": mount["type"], "mount_points": sorted(mount["mount_points"]), "size_bytes": size,
-            })
+            filesystems.append({**details, **space})
             continue
         name = mount["source"].split("/")[0]
-        pool = pools.setdefault(name, {"type": "zfs", "mount_points": [], "size_bytes": pool_sizes.get(name, 0)})
+        pool = pools.get(name)
+        if pool is None:
+            if size := pool_sizes.get(name):
+                space = {"size_bytes": size["used"] + size["free"], "used_bytes": size["used"], "free_bytes": size["free"]}
+            pools[name] = {**details, **space}
+            continue
         pool["mount_points"] = sorted([*pool["mount_points"], *mount["mount_points"]])
+        pool["read_only"] = pool["read_only"] and mount["read_only"]
         if name not in pool_sizes:
-            pool["size_bytes"] = max(pool["size_bytes"], size)
+            # The space that all parts use together is not known without the program.
+            pool.update(size_bytes=max(pool["size_bytes"], space["size_bytes"]), used_bytes=None, free_bytes=None)
     filesystems = sorted([*filesystems, *pools.values()], key=lambda filesystem: filesystem["mount_points"])
     return Partial(filesystems, problems) if problems else filesystems
 
@@ -1507,6 +1897,7 @@ SECTIONS = {
         "processor": read_processor,
         "memory": read_memory,
         "disks": read_disks,
+        "disk_groups": read_disk_groups,
         "filesystems": read_filesystems,
     },
     "network": {"addresses": read_addresses, "outgoing": read_outgoing_addresses, "cloud_init": read_cloud_init},
