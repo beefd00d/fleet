@@ -6,6 +6,7 @@ import {
   expectCardsToHoldTheirContent,
   expectNoSidewaysScrolling,
   openPage,
+  pick,
   takeScreenshot,
   test,
 } from './helpers';
@@ -118,7 +119,7 @@ test('edits a choice, a switch and lists', async ({ page, startOwnFleet }) => {
     /^Network device/,
   ]);
   await takeScreenshot(page, 'machine-edit-kind');
-  await page.getByTitle('Dedicated server').click();
+  await pick(page, 'Dedicated server');
   await expect(kind.getByRole('combobox')).toHaveAttribute('aria-expanded', 'false');
   await page.keyboard.press('Enter');
   await expect(kind).toBeHidden();
@@ -246,6 +247,47 @@ test('confirms a change of the costs, and one that changes a second field', asyn
   await takeScreenshot(page, 'machine-costs');
 });
 
+test('hides what only a rented machine has, for one at home', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet({
+    prepare: (database) => {
+      addManyMachines(database);
+      database
+        .update(machine)
+        .set({ hosting: 'home', providerId: null, priceCents: null, termMonths: null })
+        .where(eq(machine.name, 'machine-01'))
+        .run();
+    },
+  });
+  await openPage(page, address);
+  await openMachine(page, 'machine-01');
+  const showButton = page.getByRole('button', { name: 'Show the fields for a rented machine' }).locator('visible=true');
+  await expect(detail(page, 'Purpose')).toBeVisible();
+  for (const label of ['Provider', 'Emergency console']) await expect(detail(page, label)).toBeHidden();
+  const purpose = await edit(page, 'Purpose');
+  await purpose.getByLabel('Purpose').fill('Half a sen');
+  await showButton.click();
+  for (const label of ['Provider', 'Emergency console']) await expect(detail(page, label)).toBeVisible();
+  await expect(purpose.getByLabel('Purpose')).toHaveValue('Half a sen');
+  await expect(showButton).toBeHidden();
+
+  await page.getByRole('tab', { name: 'Costs and traffic' }).click();
+  const costs = ['Price per term', 'Term', 'Per month', 'Per year', 'Renewal date', 'Traffic allowance'];
+  for (const label of costs) await expect(detail(page, label)).toBeHidden();
+  await expect(detail(page, 'Port speed')).toBeVisible();
+  await takeScreenshot(page, 'machine-home-costs');
+  await showButton.click();
+  for (const label of costs) await expect(detail(page, label)).toBeVisible();
+  const price = await edit(page, 'Price per term');
+  await price.getByLabel('Price per term').fill('10');
+  await page.keyboard.press('Enter');
+  await expect(price).toBeHidden();
+
+  // What has a value is not hidden.
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(detail(page, 'Price per term')).toContainText('$10.00');
+  await expect(detail(page, 'Renewal date')).toBeHidden();
+});
+
 test('empties fields', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({ prepare: addManyMachines });
   await openPage(page, address);
@@ -300,6 +342,23 @@ test('keeps each open field on its own', async ({ page, startOwnFleet }) => {
   await notes.getByRole('button', { name: 'Save' }).click();
   await expect(notes).toBeHidden();
   await expect(page.getByRole('region', { name: 'Notes' })).toContainText('Half a sentence');
+});
+
+test('says only once that several quick changes are saved', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet({ prepare: addManyMachines });
+  await openPage(page, address);
+  await openMachine(page, 'machine-01');
+  const messages = page.locator('.ant-message').getByText('Saved');
+  for (const label of ['Purpose', "Label in the provider's dashboard", 'Placement notes']) {
+    const editor = await edit(page, label);
+    await editor.getByRole('textbox', { name: label }).fill('Changed');
+    await editor.getByRole('button', { name: 'Save' }).click();
+    await expect(editor).toBeHidden();
+    await expect(messages).toHaveCount(1);
+    // Most of the time that a message is shown, so the last one must have started its time again.
+    await page.waitForTimeout(2000);
+    await expect(messages).toHaveCount(1);
+  }
 });
 
 test('notices a change from elsewhere', async ({ page, startOwnFleet }) => {

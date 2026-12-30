@@ -14,6 +14,7 @@ import { addNewMachine, checkNewAddress } from '../../functions/machines';
 import { suggestLocationForAddress } from '../../functions/locations';
 import { addressSchema, describeReservedOrder, kindsToAdd, type NewMachine, type LocationChoice } from '../../shared';
 import { useChange } from '../common/useChange';
+import { useHeldPage } from '../connection/heldPage';
 import { KindSelect } from './KindSelect';
 import { LocationSelect } from '../locations/LocationSelect';
 import { locationText } from '../locations/locationText';
@@ -38,6 +39,7 @@ export function AddMachine() {
   const [answers, setAnswers] = useState<FirstAnswers | null>(null);
   const [chosenLocation, setChosenLocation] = useState<LocationChoice | null>(null);
   const address = answers?.hasAddress ? (answers.address ?? null) : null;
+  useHeldPage(step > 0);
 
   return (
     <Card>

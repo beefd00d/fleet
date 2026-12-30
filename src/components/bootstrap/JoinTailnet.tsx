@@ -5,6 +5,7 @@ import type { AddressRow, MachinePage } from '../../server/machines/readMachine'
 import { defaultSshPort, fleetSshPort, type JoinKey } from '../../shared';
 import { Command } from '../common/Command';
 import { useChange } from '../common/useChange';
+import { useHeldPage } from '../connection/heldPage';
 import { AddressForm } from '../machines/AddressList';
 import type { PublicKeys } from './PublicKey';
 import { addKeyCommand, joinCommand, joinCommandsToType, openFleetPortCommand } from './setupCommands';
@@ -30,6 +31,7 @@ export function JoinTailnet({ machine, publicKeys, addresses, onDone, onBack }: 
   const [isCreating, setIsCreating] = useState(false);
   const [isLooking, setIsLooking] = useState(false);
   const change = useChange();
+  useHeldPage(joinKey !== null);
   const picked = addresses.find(({ id }) => id === pickedId) ?? (addresses.length === 1 ? addresses[0] : undefined);
   const isHome = machine.hosting === 'home';
   const name = machine.name ?? '';

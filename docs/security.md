@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.19.0 |
+| Version | 0.21.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 06:07 CST |
+| Last modified | 2026-12-30 06:31 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -74,7 +74,7 @@ hole of a container on the same network**, which connects from its own address. 
 **It does not stop a program on the machine itself**, or a container with `--network host`. Both also seem to come from the
 gateway. The list above still applies to them.
 
-- **Without a sign-in** Fleet answers `GET` and `HEAD` of `/healthz`, which says only whether it works, the files in
+- **Without a sign-in** Fleet answers `GET` and `HEAD` of `/healthz`, which says only whether it works (and, like every page, the random id of the build, which tells nothing about the version), the files in
   `dist/client`, which are the same for every installation, and `//path`, which redirects to `/path`. A test goes
   through every route and server function and fails when another one answers.
 - **Requests from other sites are refused** for every change and every server function, from `Sec-Fetch-Site` or `Origin`.
