@@ -99,7 +99,9 @@ describe.each(guides.map((guide) => [guide.name, guide] as const))('the guide %s
         .replaceAll(/'[^']*'/g, "''")
         .split('\n')
         .map((line) => line.trim());
-      expect(commands.slice(0, -1).filter((line) => /^(sudo|ssh|\$\(command -v sudo\)) /.test(line))).toEqual([]);
+      expect(
+        commands.slice(0, -1).filter((line) => /(^|[\s;|&(])(sudo|ssh|\$\(command -v sudo\)) /.test(line)),
+      ).toEqual([]);
     }
   });
 

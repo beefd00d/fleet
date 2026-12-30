@@ -1247,14 +1247,14 @@ def apply_settings(state):
 
 def check_backup(name):
     """Refuses a backup that cannot be used, as far as that shows without stopping Fleet."""
-    if not name:
+    if not name or "/" in name:
         raise FleetError(f"Give the name of a file in {BACKUP_FOLDER}, without its folder")
     if name.startswith("damaged-"):
         raise FleetError(f"{name} is a copy of a damaged database, for a rescue by hand")
     if not os.path.lexists(f"{BACKUP_FOLDER}/{name}"):
-        raise FleetError(f"There is no {name} in {BACKUP_FOLDER}. For a file in another folder, give its path, such as ./{name}")
+        raise FleetError(f"There is no {name} in {BACKUP_FOLDER}. Only `fleet restore` takes a file from another folder, by its path, such as ./{name}")
     if not BACKUP_PATTERN.fullmatch(name):
-        raise FleetError(f"{name} does not have the name of a backup. Move it to another folder, and give its path there")
+        raise FleetError(f"{name} does not have the name of a backup. Move it to another folder, and give its path there to `fleet restore`")
     open_backup(f"{BACKUP_FOLDER}/{name}").close()
 
 

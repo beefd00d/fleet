@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.44.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 15:44 CST |
+| Last modified | 2026-12-30 15:57 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -1091,7 +1091,7 @@ The key of the run must be in `fleet_admin_ssh_keys` or `fleet_setup_ssh_keys`, 
   for a machine without SSH puts both ports into the second one, so until `proxmox_ssh` replaces it the ports are named twice. SSH logs an error for that and opens each once.
 - **5822 is for Fleet after the setup,** as on every machine. Until `proxmox_ssh` has run, it accepts
   whatever 22 accepts.
-- **When another file wins,** `proxmox_ssh` undoes its change and lists each line that sets the same option, in the order in which sshd reads the
+- **When another file wins,** `proxmox_ssh` undoes its change and names a missing `Include` line, or else lists each line that sets the same option, in the order in which sshd reads the
   files (`find-other-settings.yml`). `sshd -T` shows only the result, not where it comes from.
 - **No `Match LocalPort` in these files.** With one, a plain `sshd -T` fails, and `fleet-audit` and the roles use it.
 - `/root/.ssh/authorized_keys` is a link into `/etc/pve`. Ansible's module would put a file in its place, so lines are only added.

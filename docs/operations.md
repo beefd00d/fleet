@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.25.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 15:44 CST |
+| Last modified | 2026-12-30 15:57 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -305,7 +305,7 @@ Or on the machine, with the version that `sudo fleet status` shows, and not whil
 
 ```
 sudo sh -c '
-  docker ps --all --quiet --filter label=com.docker.compose.project=fleet | xargs --no-run-if-empty docker rm --force &&
+  docker ps --all --quiet --filter label=com.docker.compose.project=fleet | xargs --no-run-if-empty docker rm --force
   systemctl restart fleet-updater &&
   fleet install <version>'
 ```

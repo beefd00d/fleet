@@ -764,6 +764,10 @@ class Downgrades(unittest.TestCase):
         self.assertEqual(fleet.read_state()["current"]["version"], "0.10.0")
         self.assertEqual(fleet.read_json(fleet.REPORT_FILE)["result"], "undone")
 
+    def test_a_path_is_answered_with_the_form_that_works(self):
+        with self.assertRaisesRegex(fleet.FleetError, "without its folder"):
+            fleet.check_backup("/srv/copies/manual-2026-12-29T10-00-00.000Z.sqlite")
+
     def test_a_missing_backup_changes_nothing(self):
         with self.assertRaisesRegex(fleet.FleetError, "There is no"):
             fleet.install("0.9.0", allow_downgrade=True, backup="manual-2026-12-01T10-00-00.000Z.sqlite")

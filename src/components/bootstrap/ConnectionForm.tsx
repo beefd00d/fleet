@@ -88,11 +88,14 @@ export function ConnectionForm(props: ConnectionFormProps) {
   const { message } = App.useApp();
   const chosenWay = Form.useWatch('way', form);
   const findAddress = (addressId: string | undefined) => addresses.find(({ id }) => id === addressId);
-  const known = chosenAddressId
-    ? undefined
-    : ways.find(({ host }) => addresses.some(({ address }) => address === host));
+  const scopeOf = (host: string) => addresses.find(({ address }) => address === host)?.scope;
+  const lastWay = ways.find(({ host }) => scopeOf(host));
+  const chosen = findAddress(chosenAddressId ?? undefined);
+  // A corrected public address keeps the port and user of the last try. On the tailnet both are others.
+  const keepsLastWay = !chosen || (chosen.scope === 'public' && lastWay && scopeOf(lastWay.host) === 'public');
+  const known = keepsLastWay ? lastWay : undefined;
   const first =
-    findAddress(chosenAddressId ?? undefined) ??
+    chosen ??
     addresses.find(({ address }) => address === known?.host) ??
     addresses[0];
   const offersTailscale = (address: AddressRow | undefined) => canUseTailscale && address?.scope === 'tailnet';

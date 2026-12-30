@@ -376,9 +376,11 @@ test('corrects a wrong address while Fleet waits for it, and offers the one of t
   test.slow();
   const fleet = await startOwnFleet({ installer: true, prepare });
   await openSetup(page, fleet);
+  await page.getByLabel('SSH port').fill('2222');
+  await page.getByLabel('User', { exact: true }).fill('ubuntu');
   await page.getByLabel('Password', { exact: true }).fill(password);
   await button(page, 'Continue').click();
-  await expect(page.getByText(`Looking for ${draftAddress} on port 22`)).toBeVisible();
+  await expect(page.getByText(`Looking for ${draftAddress} on port 2222`)).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-waiting');
   await button(page, 'Change the connection').click();
@@ -403,9 +405,13 @@ test('corrects a wrong address while Fleet waits for it, and offers the one of t
   await expect(page.getByLabel('Password', { exact: true })).toHaveValue(password);
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-another-address');
-  // Added after the last try, so a page that starts again does not go back to the wrong one.
+  // Added after the last try, so a page that starts again does not go back to the wrong one, and keeps its port and user.
   await page.reload();
   await expect(page.getByText('203.0.113.99 (Public)', { exact: true }).locator('visible=true')).toBeVisible();
+  await expect(page.getByLabel('SSH port')).toHaveValue('2222');
+  await expect(page.getByLabel('User', { exact: true })).toHaveValue('ubuntu');
+  await page.getByLabel('SSH port').fill('22');
+  await page.getByLabel('User', { exact: true }).fill('root');
   await page.getByLabel('Password', { exact: true }).fill(password);
   await button(page, 'Continue').click();
   await expect(page.getByText('Looking for 203.0.113.99 on port 22')).toBeVisible();

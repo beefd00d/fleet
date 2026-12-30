@@ -2,7 +2,7 @@
 title: Updating Fleet and going back
 version: 1.2.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 15:44 CST
+modified: 2026-12-30 15:57 CST
 tested: 2026-12-30
 tested_versions: Ubuntu 24.04
 tested_limits: IPv6 and a computer with macOS were not tested.
@@ -102,4 +102,4 @@ For a new machine in place of a broken one, read [Building Fleet's own machine a
 
 A machine whose setup ran while the backup was made now shows **Setup failed**. The restore changed nothing on the machine itself. **You:** open its last setup under **Jobs** and press **Run again**. It repeats only what the backup does not know as done.
 
-When that job fails with "Permission denied", the setup had gone further than the backup knows, and `root` is turned off. **You:** press **Set up** on the page of the machine. Enter your own user and the port 5822, choose **With Fleet's key**, and go on as in a first setup. When public SSH is closed too, press **Use another address** before that and enter the Tailscale address of the machine.
+When that job fails with "Permission denied", the setup had gone further than the backup knows, and `root` is turned off. **You:** press **Set up** on the page of the machine. Choose **With Fleet's key**, enter your own user and the port 5822, and go on as in a first setup. When public SSH is closed too, press **Use another address** first and enter the Tailscale address of the machine.
