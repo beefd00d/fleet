@@ -440,6 +440,96 @@ class Interrupted(unittest.TestCase):
             fleet.change_version({"current": None, "previous": None, "switching": None}, "1.0.0")
 
 
+class Downgrades(unittest.TestCase):
+    """What install does with an older version. Containers, downloads and the database are only recorded."""
+
+    backup = "before-update-2026-12-29T10-00-00.000Z.sqlite"
+    made_before = "before-go-back-2026-12-30T10-00-00.000Z.sqlite"
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.calls = []
+        self.unhealthy = set()
+        self.runs = "0.10.0"
+
+        def use_release(release):
+            self.runs = release["version"]
+            self.calls.append(("use", self.runs))
+
+        def database(*arguments):
+            self.calls.append(arguments)
+            return self.made_before
+
+        def watch(*_, **__):
+            if self.runs in self.unhealthy:
+                raise fleet.FleetError("The database was made by a newer version")
+
+        patches = mock.patch.multiple(
+            fleet, STATE_FILE=f"{folder.name}/state", REPORT_FILE=f"{folder.name}/report", INSTALLED_FILE=f"{folder.name}/installed",
+            SETTINGS_FILE=f"{folder.name}/settings", BACKUP_FOLDER=folder.name, check_compose=lambda _: None,
+            check_that_no_job_runs=lambda: None, run_database_command=database, watch=watch, compose=lambda *_, **__: None,
+            use_release=use_release, load_release=lambda name: {"version": name}, start_containers=lambda: True,
+            remove_leftover_commands=lambda: None, remove_old_releases=lambda _: None,
+            fetch_release=lambda _, version, __: {"version": version}, apply_settings=lambda _: self.calls.append(("settings",)),
+        )
+        patches.start()
+        self.addCleanup(patches.stop)
+        (pathlib.Path(folder.name) / self.backup).touch()
+        output = contextlib.redirect_stdout(io.StringIO())
+        output.__enter__()
+        self.addCleanup(output.__exit__, None, None, None)
+        fleet.write_state({
+            "current": {"version": "0.10.0", "name": "0.10.0", "built": False, "installedAt": days_from_now(-1)},
+            "previous": {"version": "0.9.0", "name": "0.9.0", "built": False, "backup": self.backup, "until": days_from_now(6)},
+            "switching": None,
+        })
+
+    def test_keeps_the_newer_version_unless_asked(self):
+        fleet.install("0.9.0")
+        self.assertEqual(self.calls, [("settings",)])
+        self.assertEqual(fleet.read_state()["current"]["version"], "0.10.0")
+
+    def test_makes_a_backup_and_keeps_the_present_data(self):
+        fleet.install("0.9.0", allow_downgrade=True)
+        self.assertEqual(self.calls, [("backup", "before-go-back"), ("use", "0.9.0")])
+        state = fleet.read_state()
+        self.assertEqual((state["current"]["version"], state["previous"], state["switching"]), ("0.9.0", None, None))
+        self.assertEqual(fleet.read_json(fleet.REPORT_FILE)["result"], "succeeded")
+
+    def test_starts_with_a_chosen_backup(self):
+        fleet.install("0.9.0", allow_downgrade=True, backup=self.backup)
+        self.assertEqual(self.calls, [("backup", "before-go-back"), ("use", "0.9.0"), ("restore", self.backup)])
+
+    def test_undoes_a_version_that_cannot_read_the_database_and_says_what_to_do(self):
+        self.unhealthy = {"0.9.0"}
+        with self.assertRaisesRegex(fleet.FleetError, "Fleet 0.10.0 runs again.*fleet install 0.9.0 --allow-downgrade --backup <file>"):
+            fleet.install("0.9.0", allow_downgrade=True)
+        self.assertEqual(self.calls[-2:], [("use", "0.10.0"), ("restore", self.made_before)])
+        self.assertEqual(fleet.read_state()["current"]["version"], "0.10.0")
+        self.assertEqual(fleet.read_json(fleet.REPORT_FILE)["result"], "undone")
+
+    def test_a_missing_backup_changes_nothing(self):
+        with self.assertRaisesRegex(fleet.FleetError, "There is no"):
+            fleet.install("0.9.0", allow_downgrade=True, backup="manual-2026-12-01T10-00-00.000Z.sqlite")
+        self.assertEqual(self.calls, [])
+        self.assertEqual(fleet.read_json(fleet.REPORT_FILE)["result"], "refused")
+
+    def test_a_backup_does_not_replace_the_flag(self):
+        with self.assertRaisesRegex(fleet.FleetError, "add --allow-downgrade"):
+            fleet.install("0.9.0", backup=self.backup)
+        self.assertEqual(self.calls, [])
+
+    def test_the_flag_changes_nothing_for_the_same_or_a_newer_version(self):
+        fleet.install("0.10.0", allow_downgrade=True)
+        self.assertEqual(self.calls, [("settings",)])
+        with self.assertRaisesRegex(fleet.FleetError, "only for a downgrade"):
+            fleet.install("0.10.0", allow_downgrade=True, backup=self.backup)
+        fleet.install("0.11.0", allow_downgrade=True)
+        self.assertEqual(fleet.read_state()["current"]["version"], "0.11.0")
+        self.assertEqual(fleet.read_state()["previous"]["version"], "0.10.0")
+
+
 class Leftovers(unittest.TestCase):
     def test_waits_for_a_container_that_docker_is_removing(self):
         lists = iter(["abc\n", "abc\n", ""])

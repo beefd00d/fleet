@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.9.0 |
+| Version | 0.10.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 20:00 CST |
+| Last modified | 2026-12-30 00:43 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -101,7 +101,8 @@ can at most install a real, newer release, or go back to the one from before.**
   signature of one release does not fit another, and a signature from another workflow or branch fits none.
 - Each image is signed too, and is pulled by its digest. A tag is never used.
 - **Never older.** Otherwise a release with a known hole could be put back. Going back is limited to the one version from
-  before, for 7 days, and its files are on the machine already.
+  before, for 7 days, and its files are on the machine already. Only root can ask for another older version, with
+  `--allow-downgrade`, and its signature is checked in the same way.
 - **Backups are made and restored inside a container,** as the app's own user. The app owns that folder too, and root
   would follow a link that it put there.
 - `status` and what `fleet-audit` found are read-only in the containers.

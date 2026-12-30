@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.13.1 |
+| Version | 0.14.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:45 CST |
+| Last modified | 2026-12-30 00:48 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -149,6 +149,7 @@ What happens, in order:
 | Step | Where | Detail |
 |---|---|---|
 | Connect | Workstation | One shared connection, so a password is typed once. See "A first login whose sudo asks for a password" |
+| Compare versions | Workstation | Stops when the clone is older than the machine. See "An older clone" |
 | Copy | Workstation | `git archive HEAD bootstrap`. Uncommitted and untracked files never reach the VPS, and are listed as a warning |
 | Check | `preflight.sh` | System, memory, disk, not already in use. Suggests a name and looks up the location |
 | Ask | Workstation | Keys, name, location, user, domain, and roles with `--machine-only`: 6 questions at most. Saved in `/etc/fleet/bootstrap.yml` |
@@ -157,6 +158,27 @@ What happens, in order:
 | Follow | `follow.sh` | Prints the log from a byte offset, and reconnects as often as needed |
 | Finish | Workstation | New login as the admin user, console password, panel ports closed from outside (central machine only), login over Tailscale on 5822 or else 22. See "Looking from outside" |
 
+### An older clone
+
+`stop_before_downgrade` in `install.sh` compares `bootstrap/VERSION` of the last commit with two versions, both read on the
+machine before anything is copied to it:
+
+| Version | Where | Who changes it |
+|---|---|---|
+| Of the setup, so of the `fleet` program | `setupVersion` in `/etc/fleet/updater.json` | The `fleet_app` role |
+| That runs | `current` in `/var/lib/fleet/updater/state.json` | The updater, also for the button and Go back |
+
+- If the clone is older than either, the run stops. When `fleet_version` names a newer release than the clone's, that one is
+  compared with what runs, so a repeated run does not stop. `--allow-downgrade` skips the check and sets `fleet_allow_downgrade` for this
+  run. What then happens is in "Downgrading" in `docs/operations.md`.
+- `start.sh` writes the option to `host_vars/localhost/downgrade.yml`. In `hosts.yml` it would lose to a value in
+  `/etc/fleet/bootstrap.yml`. A run that is already going on does not get it, and `install.sh` warns about that.
+- `--lockdown` checks too, because it copies `bootstrap/` and runs a role. Reconnecting to a run does not: it copies nothing.
+- `tasks/version.yml` of `fleet_app` checks the same, for a playbook without `install.sh`. **There, the roles before `fleet_app`
+  have run already** when it stops, unless only that tag is asked for.
+- A machine without Fleet (`--machine-only`) has neither file, so nothing is compared there.
+- `sed` reads both files, so `install.sh` relies on one key per line. `tests/test_install_version.py` in the role covers this.
+
 ### How the installer knows a setting
 
 `install.sh` does not read `group_vars/all.yml`. It has three sources:
@@ -164,7 +186,7 @@ What happens, in order:
 | Source | What | When it is known |
 |---|---|---|
 | Constants at its top | `FLEET_SSH_PORT` (5822), `PRIVATE_PORTS`, `FLEET_PORT` (8443), `PANEL_PORT` (8444), `DEFAULT_UNDO_MINUTES` (5). They repeat defaults of the roles, so change both | Always |
-| `saved_answer <name>` | One setting from `/etc/fleet/bootstrap.yml`: `fleet_admin_user`, `fleet_name`, `fleet_sshd_mode`, `fleet_rollback_minutes`, `fleet_hosting`, `fleet_home_network` | Only after a login |
+| `saved_answer <name>` | One setting from `/etc/fleet/bootstrap.yml`: `fleet_admin_user`, `fleet_name`, `fleet_version`, `fleet_sshd_mode`, `fleet_rollback_minutes`, `fleet_hosting`, `fleet_home_network` | Only after a login |
 | `remember` and `remembered` | `admin_user`, `tailnet_address`, `name` and `address`, in a file per machine in `~/.local/state/fleet/` | Before the first connection, on this workstation only |
 
 - `saved_answer` is one line of `sed`, not a YAML parser. It reads `name: value` on one line, and gives nothing for a
@@ -560,7 +582,7 @@ installation and an update with the button use the same code and the same checks
 |---|---|---|
 | `/usr/local/sbin/fleet` | The updater and the `fleet` command. Python without packages | The role |
 | `fleet-updater.path`, `.service` | Start the updater when the app asks for a version, and at boot | The role |
-| `/etc/fleet/updater.json` | Repository, addresses and name of the images | The role |
+| `/etc/fleet/updater.json` | Repository, addresses, name of the images, and the version of the setup | The role |
 | `/opt/fleet/bin/cosign` | Checks signatures. Pinned with a checksum | The role |
 | `/opt/fleet/settings.env` | Owner login, timezone, address of the list of releases, and what the first-run setup starts with | The role |
 | `/opt/fleet/compose.yaml`, `.env`, `releases/` | What runs now, from the signed release | The updater |
@@ -578,8 +600,12 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
   `docs/security.md` for why.
 - Its DNS is `100.100.100.100`. The role checks from inside the container that a tailnet name and a public name
   resolve, so MagicDNS must be on.
-- **The role never installs an older version.** `bootstrap/VERSION` names the release that belongs to this clone, and
-  `fleet_version` overrides it. With an older clone, the role keeps what is there and only uses changed settings.
+- **The role installs an older version only with `fleet_allow_downgrade`.** `bootstrap/VERSION` names the release that belongs to
+  this clone, and `fleet_version` overrides it. An older clone stops the role at its first tasks: see "An older clone".
+  A `fleet_version` older than what runs does not stop it. The role then keeps what runs and only uses changed settings.
+- **`fleet_allow_downgrade` is for one run.** `install.sh --allow-downgrade` sets it, and for a playbook
+  `-e fleet_allow_downgrade=true` does. In `/etc/fleet/bootstrap.yml` it would turn the role's check off for good, and a
+  `fleet_version` there would undo every update made with the button.
 - **The owner's login** is `fleet_owner_login`, else what an earlier run saved, else the Tailscale user of the machine. A
   tagged machine has no user, so the role then stops and asks for the setting.
 - `fleet_repository` comes from the `origin` of the clone that runs `install.sh`. A value in `/etc/fleet/bootstrap.yml`
