@@ -9,10 +9,11 @@ import { describeError } from '../../server/log';
 import { describeAddress } from '../../server/machines/addressScope';
 import { listAccess, markUnreachable, type Access } from '../../server/ssh/access';
 import { forgetLockdownState, saveLockdownState, type LockdownState } from '../../server/ssh/lockdownState';
-import { findLockdownProblem, findTailnetAccess } from '../../server/ssh/publicSsh';
+import { findHomeNetworkProblem, findLockdownProblem, findTailnetAccess } from '../../server/ssh/publicSsh';
 import { defaultSshPort, fleetSshPort, jobDiskFullProblem } from '../../shared';
 import { runPlaybook } from '../ansible';
 import { StepFailure, succeeded, type JobContext, type Step } from '../jobContext';
+import { detectMachine } from '../setUpMachine/detectMachine';
 import { readFromMachine, type WayIn } from '../setUpMachine/login';
 import { proveTailnetLogin } from '../setUpMachine/tailnet';
 import { readVariables } from '../setUpMachine/variables';
@@ -49,7 +50,14 @@ export const lockDownMachine: Step = async (context) => {
   const problem = findLockdownProblem(database, machineId, settings);
   const access = findTailnetAccess(database, machineId, settings.FLEET_ADMIN_USER);
   if (problem || !access) throw new StepFailure(problem ?? noTailnetLogin);
-  const { mayRestart = false } = jobParametersSchema.parse(job.parameters);
+  const { mayRestart = false, homeNetwork = null } = jobParametersSchema.parse(job.parameters);
+  if (readTarget(context).hosting === 'home') {
+    context.log('Looking at the machine for its home network, because it can have moved since the last time');
+    await detectMachine(context, { access, files: writeSshFiles(context, access), sudoPassword: null });
+  }
+  const networkProblem = findHomeNetworkProblem(database, machineId, homeNetwork);
+  if (networkProblem) throw new StepFailure(`${networkProblem}. Nothing was changed`);
+  if (homeNetwork) context.log(`SSH stays open from the home network ${homeNetwork}, on port ${fleetSshPort}`);
   await closePublicSsh(context, access, { mayRestart });
   return succeeded;
 };

@@ -4,6 +4,7 @@ import type { Database, Reader } from '../database/connection';
 import { machine, machineAddress, role } from '../database/schema';
 import { formatMoment } from '../formatMoment';
 import { isJobRunning } from '../jobs/runningJobs';
+import { findHomeNetwork, unknownHomeNetworkProblem } from '../machines/homeNetwork';
 import { readMainRoleCode } from '../machines/mainRole';
 import { readCentralDetection } from '../setup/centralFacts';
 import { findWayIn, listAccess, rootUser, type Access } from './access';
@@ -67,7 +68,18 @@ export function findLockdownProblem(database: Reader, machineId: string, setting
       'from Jobs once Tailscale is connected to Fleet'
     );
   }
+  if (target.hosting === 'home' && !findHomeNetwork(database, machineId)) return unknownHomeNetworkProblem;
   return null;
+}
+
+/** Why SSH cannot be closed with only this home network left open, or null. Null is for a machine that is not at home. */
+export function findHomeNetworkProblem(database: Reader, machineId: string, seenNetwork: string | null): string | null {
+  const network = findHomeNetwork(database, machineId)?.network ?? null;
+  if (network === seenNetwork) return null;
+  return (
+    `The home network of this machine is ${network ?? 'unknown'} now, and not the one that you confirmed` +
+    `${seenNetwork ? ` (${seenNetwork})` : ''}. Close public SSH again from the page of the machine`
+  );
 }
 
 /** The users that setups started with. Root is not among them: the setup closes it, and its password is a way in at the console. */
@@ -136,6 +148,7 @@ export function readPublicSsh(
         : findLockdownProblem(database, machineId, settings),
     command: isCentral && name ? `./bootstrap/install.sh --lockdown ${name}` : null,
     adminUser: adminUser ?? null,
+    homeNetwork: findHomeNetwork(database, machineId),
     firstLogins: isActive && !isCentral ? listFirstLogins(database, machineId, adminUser) : [],
   };
 }

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.25.0 |
+| Version | 0.26.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 06:52 CST |
+| Last modified | 2026-12-30 07:18 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -386,10 +386,19 @@ The step `lockdown` of a setup and the job `lock_down_machine` run the same func
   Fleet fails, the job fails and says that SSH is closed.
 - **Who may be closed:** `findLockdownProblem` in `src/server/ssh/publicSsh.ts`. Not the central machine, not a Proxmox node (its setup closes SSH, and its page has no part about it) or
   a TrueNAS system (by the main role), not another kind that Fleet does not set up, and not a machine that Fleet never reached over the tailnet.
+- **A machine at home keeps SSH on port 5822 for its home network.** `findHomeNetwork` in `src/server/machines/homeNetwork.ts` takes the network from the
+  private IPv4 address that was detected on the machine: the primary one, or the only network there is. Nothing is stored for it. Every run of the roles
+  gets it as `fleet_home_network` (`readVariables`), and the review of a setup and of this job show it. The owner chooses another one with **Make primary**.
+  - While it is not known, the job is refused. A setup is refused only when the machine is locked down or Fleet does not know that it is not,
+    because the role would take the rule away.
+  - The owner confirms the network with `startLockdown`, and `job.parameters` keeps it. The job looks at the machine again
+    before it changes anything, and stops when the network is another one by then.
+  - The rule does not follow when the home network changes later. **Check it now** on the page puts the new one in.
+  - Only an IPv4 network counts. SSH over IPv6 from the home network is closed with the rest.
 - **Whether a machine is closed** comes from the machine, never from the result of a job: the mark that the undo tool
   writes, also as `recovery.lockdown` in `fleet-audit`. It is kept in `snapshot`, and removed while a change runs, so the
   page says "does not know" after a cut-off one. No schedule reads it again, so the page shows when it was read, and
-  **Check it now** starts the same job, which changes nothing on a closed machine. For the central machine the page reads `latest.json` directly.
+  **Check it now** starts the same job, which changes nothing on a closed machine, except the rule for a home network that has changed. For the central machine the page reads `latest.json` directly.
 
 **`turn_off_first_login`** turns off a user that a setup began with. Fleet proves its login as the admin user, the machine
 arms a timer of 5 minutes that turns the user on again and survives a restart, and only another login of Fleet stops it.
@@ -426,7 +435,6 @@ up, and always for a draft or a failed setup: the screens then say what is missi
   `tailscale_ssh_off`, `tailscale_ssh_blocked` (an install from before the exception in the firewall) and `not_on_tailnet`.
 - Private addresses are not offered, because Fleet is outside those networks.
 - Every other machine at home joins in the same way. Fleet does not connect through the home gateway yet.
-- The setup never tells the firewall what the home network is (`fleet_home_network`), so closing public SSH later also closes SSH from there.
 
 ## Reading and changing a machine
 

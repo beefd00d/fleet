@@ -34,7 +34,14 @@ export function PublicSsh({ machine }: { machine: MachinePage }) {
       </p>
       {!isClosed && (command ? <CentralCommand command={command} problem={problem} /> : null)}
       {!isClosed && !command && problem && <p className="mb-2 text-text-secondary">{problem}.</p>}
-      {!command && !problem && <ClosePublicSsh machine={machine} adminUser={publicSsh.adminUser} isClosed={isClosed} />}
+      {!command && !problem && (
+        <ClosePublicSsh
+          machine={machine}
+          adminUser={publicSsh.adminUser}
+          homeNetwork={publicSsh.homeNetwork}
+          isClosed={isClosed}
+        />
+      )}
       {firstLogins.map((username) => (
         <FirstLogin key={username} machineId={machine.id} username={username} adminUser={publicSsh.adminUser} />
       ))}

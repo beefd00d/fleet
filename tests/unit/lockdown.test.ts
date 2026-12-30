@@ -52,6 +52,7 @@ case "$command" in
     if [ -e "$here/slow-confirmation" ]; then sleep 30; fi
     if [ -e "$here/lose-answer" ]; then echo 'Connection reset' >&2; exit 255; fi ;;
   *'sh -s'*) cat > "$here/script"
+    if grep -q END_OF_FLEET_AUDIT "$here/script"; then cat "$here/audit.json"; exit; fi
     if [ -e "$here/lose-answer" ] && grep -q "$(cat "$here/lose-answer")" "$here/script"; then echo 'Connection reset' >&2; exit 255; fi
     if [ -e "$here/break-sudo" ]; then touch "$here/no-sudo"; fi
     if grep -q 'result=armed' "$here/script"; then echo "result=$(cat "$here/result")"; else echo "result=$(cat "$here/kept" 2> /dev/null || echo off)"; fi ;;
@@ -135,8 +136,8 @@ async function runNext(stopping = new AbortController().signal) {
   if (!next) throw new Error('There is no job');
   await runJob(next, { database, settings, definitions: jobDefinitions, stopping });
 }
-const start = (mayRestart = false) => {
-  const result = startLockdown(database, { machineId, mayRestart }, options());
+const start = (mayRestart = false, homeNetwork: string | null = null) => {
+  const result = startLockdown(database, { machineId, mayRestart, homeNetwork }, options());
   if (!result.ok) throw new Error(result.problem);
   return result.jobId;
 };
@@ -418,7 +419,7 @@ describe('closing public SSH', () => {
     [{ lifecycle: 'failed' }, 'Set the machine up first'],
   ] as const)('refuses %o', (values, problem) => {
     changeMachine(values);
-    expect(startLockdown(database, { machineId, mayRestart: false }, options())).toEqual({
+    expect(startLockdown(database, { machineId, mayRestart: false, homeNetwork: null }, options())).toEqual({
       ok: false,
       problem: expect.stringContaining(problem),
     });
@@ -435,17 +436,141 @@ describe('closing public SSH', () => {
     ['nas', 'only watches a TrueNAS system'],
   ])('refuses a machine with the main role %s', (code, problem) => {
     changeMachine({ primaryRoleId: database.select().from(role).where(eq(role.code, code)).get()?.id });
-    expect(startLockdown(database, { machineId, mayRestart: false }, options())).toEqual({
+    expect(startLockdown(database, { machineId, mayRestart: false, homeNetwork: null }, options())).toEqual({
       ok: false,
       problem: expect.stringContaining(problem),
     });
   });
 
-  it('refuses a machine that is not on the tailnet, and closes one at home when the owner asks', async () => {
-    changeMachine({ hosting: 'home' });
-    expect(stepOf(await lockDown()).state).toBe('succeeded');
+  it('refuses a machine that is not on the tailnet', () => {
     database.delete(sshAccess).where(eq(sshAccess.host, tailnetAddress)).run();
-    expect(startLockdown(database, { machineId, mayRestart: false }, options())).toMatchObject({ ok: false });
+    expect(startLockdown(database, { machineId, mayRestart: false, homeNetwork: null }, options())).toMatchObject({
+      ok: false,
+    });
+  });
+
+  describe('at home', () => {
+    const homeNetwork = '192.168.1.0/24';
+    /** What fleet-audit finds. */
+    const foundOnMachine = (...addresses: [address: string, networkInterface: string][]) =>
+      set(
+        'audit.json',
+        JSON.stringify({
+          schema_version: 1,
+          sections: {
+            network: {
+              addresses: {
+                status: 'known',
+                value: addresses.map(([address, networkInterface]) => ({
+                  address,
+                  interface: networkInterface,
+                  family: 'ipv4',
+                  scope: networkInterface === 'tailscale0' ? 'tailnet' : 'private',
+                  prefix_length: networkInterface === 'tailscale0' ? 32 : 24,
+                })),
+              },
+            },
+          },
+        }),
+      );
+    const addHomeAddress = (address: string, isPrimary = false) =>
+      database
+        .insert(machineAddress)
+        .values({
+          machineId,
+          address,
+          isPrimary,
+          prefix: 24,
+          family: 'ipv4',
+          scope: 'lan',
+          source: 'detected',
+          firstSeenAt: new Date(),
+          lastSeenAt: new Date(),
+        })
+        .run();
+    const closeAtHome = async () => {
+      const id = start(false, homeNetwork);
+      await runNext();
+      return stepOf(id);
+    };
+
+    beforeEach(() => {
+      changeMachine({ hosting: 'home' });
+      database.delete(machineAddress).where(eq(machineAddress.address, publicAddress)).run();
+      foundOnMachine(['192.168.1.77', 'eth0'], [tailnetAddress, 'tailscale0']);
+    });
+
+    it('tells the role the home network that the owner confirmed', async () => {
+      addHomeAddress('192.168.1.77', true);
+      expect(publicSsh()).toMatchObject({
+        problem: null,
+        homeNetwork: { network: homeNetwork, address: '192.168.1.77' },
+      });
+      const { state, output } = await closeAtHome();
+      expect(state).toBe('succeeded');
+      expect(output).toContain(`SSH stays open from the home network ${homeNetwork}, on port 5822`);
+      expect(read('inventory')).toMatch(new RegExp(`"fleet_home_network": (!unsafe )?"${homeNetwork}"`));
+    });
+
+    it('refuses while the network is not known', () => {
+      const refusal = { ok: false, problem: expect.stringContaining('does not know the home network') as string };
+      const close = (seen: string | null) =>
+        startLockdown(database, { machineId, mayRestart: false, homeNetwork: seen }, options());
+      expect(close(null)).toEqual(refusal);
+      expect(publicSsh()).toMatchObject({ homeNetwork: null, problem: refusal.problem });
+      // In two networks, and the primary address says nothing about either.
+      addHomeAddress('192.168.1.77');
+      addHomeAddress('192.168.2.77');
+      expect(close(homeNetwork)).toEqual(refusal);
+      expect(database.select().from(job).all()).toEqual([]);
+    });
+
+    it('refuses another network than the one that the owner saw', () => {
+      addHomeAddress('192.168.1.77', true);
+      for (const seen of [null, '192.168.2.0/24', '0.0.0.0/0']) {
+        expect(startLockdown(database, { machineId, mayRestart: false, homeNetwork: seen }, options())).toEqual({
+          ok: false,
+          problem: expect.stringContaining(`is ${homeNetwork} now`) as string,
+        });
+      }
+    });
+
+    it('changes nothing when the machine has moved to another network since', async () => {
+      addHomeAddress('192.168.1.77', true);
+      foundOnMachine(['192.168.50.4', 'eth0'], [tailnetAddress, 'tailscale0']);
+      const { state, note } = await closeAtHome();
+      expect(state).toBe('failed');
+      expect(note).toContain('is 192.168.50.0/24 now');
+      expect(note).toContain('Nothing was changed');
+      expect(has('tags')).toBe(false);
+      const [first] = database.select().from(job).all();
+      expect(runJobAgain(database, { jobId: first?.id ?? '', login: null, tryAnyway: false }, options())).toMatchObject(
+        { ok: false, problem: expect.stringContaining('is 192.168.50.0/24 now') as string },
+      );
+    });
+  });
+
+  it('never leaves a network open on a rented machine', async () => {
+    database
+      .insert(machineAddress)
+      .values({
+        machineId,
+        address: '10.0.0.5',
+        prefix: 24,
+        isPrimary: true,
+        family: 'ipv4',
+        scope: 'private',
+        source: 'detected',
+        firstSeenAt: new Date(),
+      })
+      .run();
+    expect(publicSsh()?.homeNetwork).toBeNull();
+    expect(startLockdown(database, { machineId, mayRestart: false, homeNetwork: '10.0.0.0/24' }, options())).toEqual({
+      ok: false,
+      problem: expect.stringContaining('unknown now') as string,
+    });
+    await lockDown();
+    expect(read('inventory')).toMatch(/"fleet_home_network": (!unsafe )?""/);
   });
 
   it('shows the command for the machine that Fleet runs on', () => {

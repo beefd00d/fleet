@@ -3,15 +3,23 @@ import { Button, Checkbox, Descriptions, Space } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { startLockdown } from '../../functions/publicSsh';
 import type { MachinePage } from '../../server/machines/readMachine';
+import { fleetSshPort, type HomeNetwork } from '../../shared';
 import { useChange } from '../common/useChange';
 
 interface ClosePublicSshProperties {
   machine: MachinePage;
   adminUser: string | null;
+  /** Null for a rented machine. */
+  homeNetwork: HomeNetwork | null;
 }
 
 /** Closes public SSH after the owner has read what that means. */
-export function ClosePublicSsh({ machine, adminUser, isClosed }: ClosePublicSshProperties & { isClosed: boolean }) {
+export function ClosePublicSsh({
+  machine,
+  adminUser,
+  homeNetwork,
+  isClosed,
+}: ClosePublicSshProperties & { isClosed: boolean }) {
   const [isOpen, setIsOpen] = useState(false);
   const shownOpen = useRef(isOpen);
   const openButton = useRef<HTMLButtonElement>(null);
@@ -33,10 +41,11 @@ export function ClosePublicSsh({ machine, adminUser, isClosed }: ClosePublicSshP
     <section ref={review} tabIndex={-1} aria-label="Before it is closed" className="max-w-3xl outline-none">
       {isClosed && (
         <p className="mt-0 mb-4">
-          It was closed the last time. If it still is, nothing is changed and nothing restarts.
+          It was closed the last time. If it still is{homeNetwork && ' and the home network is the same'}, nothing is
+          changed and nothing restarts.
         </p>
       )}
-      <Review machine={machine} adminUser={adminUser} onBack={() => setIsOpen(false)} />
+      <Review machine={machine} adminUser={adminUser} homeNetwork={homeNetwork} onBack={() => setIsOpen(false)} />
     </section>
   );
 }
@@ -49,7 +58,7 @@ const steps = [
   'Cancels the timer only if all of that worked. Otherwise the machine opens SSH again by itself, a few minutes later.',
 ];
 
-function Review({ machine, adminUser, onBack }: ClosePublicSshProperties & { onBack: () => void }) {
+function Review({ machine, adminUser, homeNetwork, onBack }: ClosePublicSshProperties & { onBack: () => void }) {
   const change = useChange();
   const navigate = useNavigate();
   const [mayRestart, setMayRestart] = useState(false);
@@ -57,12 +66,11 @@ function Review({ machine, adminUser, onBack }: ClosePublicSshProperties & { onB
   const publicAddresses = machine.addresses
     .filter(({ scope, status }) => scope === 'public' && status === 'active')
     .map(({ address }) => address);
-  const isHome = machine.hosting === 'home';
 
   const start = async () => {
     setIsStarting(true);
     const result = await change(
-      () => startLockdown({ data: { machineId: machine.id, mayRestart } }),
+      () => startLockdown({ data: { machineId: machine.id, mayRestart, homeNetwork: homeNetwork?.network ?? null } }),
       'The job is in the queue',
     );
     setIsStarting(false);
@@ -84,6 +92,15 @@ function Review({ machine, adminUser, onBack }: ClosePublicSshProperties & { onB
             children: `SSH on ports 22 and 5822${publicAddresses.length > 0 ? ` of ${publicAddresses.join(' and ')}` : ''}`,
           },
           { key: 'stays', label: 'Stays open', children: 'Everything over Tailscale, and web ports that are open now' },
+          ...(homeNetwork
+            ? [
+                {
+                  key: 'home',
+                  label: 'Home network',
+                  children: `${homeNetwork.network}. SSH on port ${fleetSshPort} stays open from there. Fleet found it on the machine, with the address ${homeNetwork.address}. If that is not your home network, make the right address the primary one first, under Addresses.`,
+                },
+              ]
+            : []),
         ]}
       />
       <h4 className="mt-0 mb-2 text-sm font-semibold">What Fleet will do</h4>
@@ -98,12 +115,20 @@ function Review({ machine, adminUser, onBack }: ClosePublicSshProperties & { onB
           <li>
             Over Tailscale: <code>{machine.sshCommand ?? `ssh ${adminUser}@<tailnet name>`}</code>
           </li>
+          {homeNetwork && (
+            <li>
+              From your home network:{' '}
+              <code>
+                ssh -p {fleetSshPort} {adminUser}@{homeNetwork.address}
+              </code>
+            </li>
+          )}
           <li>
-            When Tailscale does not work: open the console {isHome ? 'of the machine' : 'of the provider'}, log in as{' '}
-            {adminUser} with the console password and run <code>sudo fleet-restore-ssh</code>. Set that password now if
-            you do not have it: <code>sudo passwd {adminUser}</code>
+            When {homeNetwork ? 'neither works' : 'Tailscale does not work'}: open the console{' '}
+            {homeNetwork ? 'of the machine' : 'of the provider'}, log in as {adminUser} with the console password and
+            run <code>sudo fleet-restore-ssh</code>. Set that password now if you do not have it:{' '}
+            <code>sudo passwd {adminUser}</code>
           </li>
-          {isHome && <li>No longer from your home network without Tailscale.</li>}
         </ul>
       </section>
       <Checkbox className="mb-2" checked={mayRestart} onChange={({ target }) => setMayRestart(target.checked)}>

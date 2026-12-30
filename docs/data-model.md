@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.19.0 |
+| Version | 0.20.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 06:52 CST |
+| Last modified | 2026-12-30 07:18 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -342,6 +342,7 @@ reads two sections of `system_details`, with their shapes in `src/shared/documen
 - `private` from `fleet-audit` is stored as `lan` for a machine whose `hosting` is `home`, and so is a typed one. Both kinds of
   address use `src/server/machines/addressScope.ts` for that. The ranges are there for typed addresses and in
   `classify_address` of `fleet-audit` for detected ones, which knows the interface.
+- `prefix` of the `lan` IPv4 address gives the home network, from which SSH stays open. No column holds it: see "Closing public SSH" in `docs/architecture.md`.
 - `prefix` of an IPv6 address gives the range on the page. **It is the range of the network, not what belongs to the machine:**
   DigitalOcean sets 64 there and gives a machine 16 addresses.
 
@@ -372,7 +373,7 @@ would fail the jobs of the first.
 
 | Column | Rule |
 |---|---|
-| `job.parameters` | `accessId`, the row of `ssh_access` that the job uses, for a setup or a login test the `fingerprint` that the owner confirmed, for a reading that found another host key `changedHostKey`, and `failureReason` of the last failure. Never a secret |
+| `job.parameters` | `accessId`, the row of `ssh_access` that the job uses, for a setup or a login test the `fingerprint` that the owner confirmed, for a reading that found another host key `changedHostKey`, and `failureReason` of the last failure. For closing public SSH `mayRestart`, and at home the `homeNetwork` that the owner confirmed. Never a secret |
 | `job.status` | `cancelled` while a step is still `running` means that the worker has not let go yet. The machine stays taken |
 | `job_step.output` | Lines, only ever added to. Running a step again adds a line that says so. Secrets are hidden before it is saved |
 | `job_step.error` | The sentence for the owner, also for a `skipped` step |

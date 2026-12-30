@@ -475,6 +475,50 @@ describe('setting up a machine', () => {
     expect(porkbun.records).toMatchObject([{ type: 'A', name: 'atlas.example.dev', content: '192.0.2.10' }]);
   });
 
+  describe('at home', () => {
+    const inventoryOf = (tag: string) => readFileSync(join(fakes, `inventory-${tag}`), 'utf8');
+    const writeAudit = (addresses: string[], isLockedDown = false) => {
+      const known = (value: unknown) => ({ status: 'known', value });
+      const value = addresses.map((address) => ({
+        address,
+        scope: 'private',
+        family: 'ipv4',
+        interface: 'eth0',
+        prefix_length: 24,
+      }));
+      const lockdown = known({ locked_down: isLockedDown, confirmed_at: null });
+      const sections = { network: { addresses: known(value) }, recovery: { lockdown } };
+      writeFileSync(join(fakes, 'audit.json'), JSON.stringify({ schema_version: 1, sections }));
+    };
+    beforeEach(() => {
+      database.update(machine).set({ hosting: 'home' }).run();
+    });
+
+    it('tells every role the network that it has found on the machine', async () => {
+      writeAudit(['192.168.1.77']);
+      expect(read(await setUp(passwordLogin))?.state).toBe('succeeded');
+      for (const tag of ['base', 'firewall', 'docker']) {
+        expect(inventoryOf(tag)).toMatch(/"fleet_home_network": (!unsafe )?"192\.168\.1\.0\/24"/);
+      }
+    });
+
+    it('keeps the rule on a machine that is locked down while the network is not known', async () => {
+      writeAudit([], true);
+      const id = await setUp(passwordLogin);
+      expect(stateOf(id).base).toMatchObject({
+        state: 'failed',
+        note: expect.stringContaining('does not know the home network') as string,
+      });
+      expect(existsSync(join(fakes, 'tags'))).toBe(false);
+    });
+
+    it('sets up a new one whose network it cannot tell, because SSH stays open there', async () => {
+      writeAudit([]);
+      expect(read(await setUp(passwordLogin))?.state).toBe('succeeded');
+      expect(inventoryOf('firewall')).toMatch(/"fleet_home_network": (!unsafe )?""/);
+    });
+  });
+
   it('stops with the problem when a name in DNS belongs to something else', async () => {
     const porkbun = await startFakePorkbun();
     onTestFinished(() => porkbun.stop());
