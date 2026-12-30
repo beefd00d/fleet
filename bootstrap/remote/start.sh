@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Starts a run in the background, or continues one that was interrupted.
-#   start.sh central|machine|lockdown true|false [repository]   new run. The second word is fleet_build, the third
-#                                                               fleet_repository. An auth key may come on stdin
+#   start.sh central|machine|lockdown true|false true|false [repository]   new run. After the playbook come fleet_build,
+#                                                  fleet_allow_downgrade and fleet_repository. An auth key may come on stdin
 #   start.sh resume
 set -euo pipefail
 # shellcheck source=bootstrap/remote/common.sh
@@ -10,7 +10,8 @@ set -euo pipefail
 if [ "$1" != resume ]; then
   playbook=$1
   build=$2
-  repository=${3:-}
+  allow_downgrade=$3
+  repository=${4:-}
   umask 077
   mkdir -p "$INVENTORY_DIR/host_vars/localhost" "$LOG_DIR"
   chmod 700 "$STATE_DIR" "$LOG_DIR"
@@ -28,6 +29,7 @@ all:
       ansible_connection: local
       ansible_python_interpreter: /usr/bin/python3
       fleet_build: $build
+      fleet_allow_downgrade: $allow_downgrade
       fleet_repository: "$repository"
 YAML
   ln -sfn "$ANSWERS_FILE" "$INVENTORY_DIR/host_vars/localhost/answers.yml"

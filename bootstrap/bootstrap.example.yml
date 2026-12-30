@@ -71,10 +71,13 @@ fleet_owner_login: ""
 # GitHub repository that Fleet's releases come from. install.sh sets it to the one it was cloned from.
 fleet_repository: "example/fleet"
 # Release to install, such as 1.2.3. Empty installs the one that belongs to this version of bootstrap/. An installed
-# newer one always stays.
+# newer one stays, unless fleet_allow_downgrade is true.
 fleet_version: ""
 # Build Fleet on the machine instead of downloading a release. install.sh --build sets this for one run.
 fleet_build: false
+# Let an older version of Fleet and its setup replace a newer one. Better not saved here, because it would then hold for
+# every run: install.sh --allow-downgrade sets this for one run.
+fleet_allow_downgrade: false
 
 # Only for testing releases that are not on GitHub. With a public key, only that key counts, and the check that
 # GitHub's workflow built the release is off.

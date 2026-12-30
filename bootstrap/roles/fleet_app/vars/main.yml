@@ -12,7 +12,8 @@ fleet_app_container_user: "1000"
 fleet_app_cosign_version: v3.1.7
 fleet_app_cosign_checksum: sha256:51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe
 
-fleet_app_wanted_version: "{{ fleet_version | default(lookup('ansible.builtin.file', playbook_dir ~ '/VERSION'), true) }}"
+fleet_app_setup_version: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/VERSION') }}"
+fleet_app_wanted_version: "{{ fleet_version | default(fleet_app_setup_version, true) }}"
 fleet_app_releases_address: "{{ fleet_releases_address | default('https://github.com/' ~ fleet_repository ~ '/releases/download', true) }}"
 fleet_app_release_list_address: "{{ fleet_release_list_address | default('https://api.github.com/repos/' ~ fleet_repository ~ '/releases', true) }}"
 fleet_app_image_name: "{{ fleet_image_name | default('ghcr.io/' ~ fleet_repository | lower, true) }}"

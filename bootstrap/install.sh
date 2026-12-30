@@ -16,6 +16,8 @@ Run the same command again to reconnect to a run, to continue after a failure, o
   --machine-only               Leave out Dokploy's panel and Fleet. Later runs remember it
   --central                    Add Dokploy's panel and Fleet to a machine that was set up with --machine-only
   --build                      Build Fleet's images on the VPS instead of downloading a release
+  --allow-downgrade            Go on when this clone has an older version of Fleet than the machine. Without it, the
+                               run stops before it changes anything. Read "Downgrading" in docs/operations.md first
   --lockdown                   Close public SSH on a machine that was set up from this workstation. Logs in over
                                Tailscale to prove that it still can. Otherwise the machine undoes it by itself
 
@@ -64,10 +66,13 @@ readonly PENDING_FILE=/var/lib/fleet/bootstrap/pending
 readonly PLAYBOOK_FILE=/var/lib/fleet/bootstrap/playbook
 readonly LOCKDOWN_FACT=/etc/ansible/facts.d/fleet_lockdown.fact
 readonly CONSOLE_PASSWORD_FILE=/run/fleet/console-password
+readonly UPDATER_SETTINGS_FILE=/etc/fleet/updater.json
+readonly UPDATER_STATE_FILE=/var/lib/fleet/updater/state.json
 
 # Stricter than the roles, because a hostname cannot end with a hyphen.
 readonly NAME_PATTERN='^[a-z][a-z0-9-]{0,61}[a-z0-9]$'
 readonly LOCATION_PATTERN='^[a-z0-9]{3}$'
+readonly VERSION_PATTERN='^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$'
 readonly USER_PATTERN='^[a-z_][a-z0-9_-]{0,31}$'
 readonly DOMAIN_PATTERN='^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$'
 readonly ROLES_PATTERN='^[a-z]{3}(,[a-z]{3})*$'
@@ -92,6 +97,7 @@ initial_port=$DEFAULT_SSH_PORT
 playbook=central
 playbook_given=false
 build=false
+allow_downgrade=false
 lockdown=false
 accept_suggestions=false
 name="" location="" admin_user="" domain="" roles="" timezone="" owner_login=""
@@ -113,6 +119,7 @@ while [ $# -gt 0 ]; do
     --machine-only) playbook=machine playbook_given=true ;;
     --central) playbook=central playbook_given=true ;;
     --build) build=true ;;
+    --allow-downgrade) allow_downgrade=true ;;
     --lockdown) lockdown=true ;;
     --yes) accept_suggestions=true ;;
     --name) name=$2; shift ;;
@@ -571,6 +578,42 @@ warn_about_uncommitted_changes() {
   fi
 }
 
+# is_older <version> <version>: compares X.Y.Z by number, so 0.9.0 is older than 0.10.0
+is_older() {
+  local IFS=.
+  # shellcheck disable=SC2086 # split at the dots
+  set -- $1 $2
+  [ "$1" -eq "$4" ] || { [ "$1" -lt "$4" ]; return; }
+  [ "$2" -eq "$5" ] || { [ "$2" -lt "$5" ]; return; }
+  [ "$3" -lt "$6" ]
+}
+
+# On one line: the version of the setup that installed the fleet program, and the version of Fleet that runs. The button
+# and "Go back" change only the second. Prints nothing for a machine without Fleet.
+read_installed_versions() {
+  read_remote "echo \$(
+    sed -n 's/.*\"setupVersion\": \"\\([^\"]*\\)\".*/\\1/p' $UPDATER_SETTINGS_FILE 2> /dev/null
+    sed -n '/\"current\": {/,/}/s/.*\"version\": \"\\([^\"]*\\)\".*/\\1/p' $UPDATER_STATE_FILE 2> /dev/null)"
+}
+
+# Comes before copy_bootstrap, which is the first change to the machine. The fleet_app role checks the same again, for
+# runs without this script.
+stop_before_downgrade() {
+  local own_version installed_versions installed_version
+  [ "$allow_downgrade" = false ] || return 0
+  # From the commit, because that is what is copied.
+  own_version=$(git -C "$repository" show HEAD:./bootstrap/VERSION)
+  matches "$own_version" "$VERSION_PATTERN" || die "bootstrap/VERSION has no version such as 1.2.3"
+  installed_versions=$(read_installed_versions)
+  for installed_version in $installed_versions; do
+    matches "$installed_version" "$VERSION_PATTERN" ||
+      die "cannot tell which version of Fleet is on the machine. Nothing was changed. --allow-downgrade skips this check"
+    if is_older "$own_version" "$installed_version"; then
+      die "this clone has Fleet $own_version, which is older than Fleet $installed_version on the machine. Nothing was changed. Update the clone with: git pull. To install the older version on purpose, read \"Downgrading\" in docs/operations.md, then add --allow-downgrade"
+    fi
+  done
+}
+
 copy_bootstrap() {
   step "Copying bootstrap/ at commit $(git -C "$repository" rev-parse --short HEAD)"
   git -C "$repository" archive --format=tar HEAD bootstrap | remote_root "
@@ -857,9 +900,10 @@ lock_down() {
 
   last_undo=$(read_last_undo)
   if [ "$machine_state" = configured ]; then
+    stop_before_downgrade
     copy_bootstrap
     step "Closing public SSH. The machine undoes this by itself if the login afterwards fails"
-    remote_root "bash $REMOTE_SCRIPTS/start.sh lockdown false" < /dev/null
+    remote_root "bash $REMOTE_SCRIPTS/start.sh lockdown false false" < /dev/null
   else
     step "A lockdown is already running here. Reconnecting to it"
     remote_root "bash $REMOTE_SCRIPTS/start.sh resume" < /dev/null
@@ -947,6 +991,7 @@ main() {
   if [ "$machine_state" = pending ]; then
     step "A setup is already running here. Reconnecting to it"
   else
+    stop_before_downgrade
     copy_bootstrap
     [ "$build" = false ] || copy_app_source
     step "Checking the machine"
@@ -972,7 +1017,7 @@ main() {
     remote_root "bash $REMOTE_SCRIPTS/start.sh resume" < /dev/null
   else
     step "Starting the setup. It takes 5 to 20 minutes and continues if this connection drops"
-    printf '%s' "$auth_key" | remote_root "bash $REMOTE_SCRIPTS/start.sh $playbook $build $(find_repository)"
+    printf '%s' "$auth_key" | remote_root "bash $REMOTE_SCRIPTS/start.sh $playbook $build $allow_downgrade $(find_repository)"
   fi
   follow_run
   finish
