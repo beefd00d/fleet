@@ -5,6 +5,8 @@ import { lookForReleases, requestVersion, updateStateQuery } from '../../functio
 import type { Release, UpdatePhase, UpdateReport, UpdateState } from '../../shared';
 import { Markdown } from '../common/Markdown';
 import { useChange } from '../common/useChange';
+import { GuideLink } from '../guides/GuideLink';
+import { guideLinks } from '../guides/guideLinks';
 import { useUpdateProgress } from './useUpdateProgress';
 
 const setupCommand = 'git pull && ./bootstrap/install.sh root@<ip>';
@@ -159,6 +161,7 @@ function GoBack({ previous: { version, until }, isBlocked, onChoose }: GoBackPro
         </Button>
       </Popconfirm>
       <Typography.Text type="secondary">Possible until {until}</Typography.Text>
+      <GuideLink to={guideLinks.goingBack}>Read this before you go back</GuideLink>
     </div>
   );
 }
@@ -183,7 +186,7 @@ function SetupStep() {
   return (
     <Typography.Paragraph className="mt-2 mb-0">
       The update leaves the machine&apos;s own setup alone. For that, run this on your workstation afterwards, in your
-      clone of Fleet: <code>{setupCommand}</code>
+      clone of Fleet: <code>{setupCommand}</code> <GuideLink to={guideLinks.machineSetup}>How this works</GuideLink>
     </Typography.Paragraph>
   );
 }

@@ -1,0 +1,53 @@
+import { Button, Drawer } from 'antd';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { findGuide } from './guides';
+import { GuideText } from './GuideText';
+import type { GuidePlace } from './readGuide';
+
+/** Opens a guide over the page, so that nobody has to leave what they are filling in. */
+export function GuideLink({ to, children }: { to: GuidePlace; children: ReactNode }) {
+  const [place, setPlace] = useState(to);
+  const [isOpen, setIsOpen] = useState(false);
+  const guide = findGuide(place.guide);
+  return (
+    <>
+      <Button
+        type="link"
+        size="small"
+        className="h-auto px-0 text-start whitespace-normal"
+        onClick={() => {
+          setPlace(to);
+          setIsOpen(true);
+        }}
+      >
+        {children}
+      </Button>
+      <Drawer title={guide?.title} open={isOpen} onClose={() => setIsOpen(false)} size="large" destroyOnHidden>
+        {guide && <OpenGuide key={`${place.guide} ${place.heading}`} place={place} onOpen={setPlace} />}
+      </Drawer>
+    </>
+  );
+}
+
+function OpenGuide({ place, onOpen }: { place: GuidePlace; onOpen: (place: GuidePlace) => void }) {
+  const content = useRef<HTMLDivElement>(null);
+  const guide = findGuide(place.guide);
+  useEffect(() => {
+    // Looked for in here only, because the page below can have a part with the same id.
+    const heading = place.heading && content.current?.querySelector(`#${place.heading}`);
+    (heading || content.current)?.scrollIntoView({ block: 'start' });
+  }, [place]);
+  if (!guide) return null;
+  return (
+    <div ref={content}>
+      <GuideText
+        guide={guide}
+        renderLink={(target, text) => (
+          <Button type="link" className="h-auto p-0 whitespace-normal" onClick={() => onOpen(target)}>
+            {text}
+          </Button>
+        )}
+      />
+    </div>
+  );
+}

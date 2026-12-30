@@ -5,6 +5,8 @@ import type { AddressRow, MachinePage } from '../../server/machines/readMachine'
 import { defaultSshPort, fleetSshPort, type JoinKey } from '../../shared';
 import { Command } from '../common/Command';
 import { useChange } from '../common/useChange';
+import { GuideLink } from '../guides/GuideLink';
+import { guideLinks } from '../guides/guideLinks';
 import { useHeldPage } from '../connection/heldPage';
 import { AddressForm } from '../machines/AddressList';
 import type { PublicKeys } from './PublicKey';
@@ -67,6 +69,9 @@ export function JoinTailnet({ machine, publicKeys, addresses, onDone, onBack }: 
           </a>
         </p>
       )}
+      <div className="mb-4">
+        <GuideLink to={guideLinks.withoutSsh}>Read the guide for this</GuideLink>
+      </div>
       <section aria-label="Join your tailnet" className="mb-6">
         <h3 className="mt-0 mb-2 text-base font-semibold">1. Join your tailnet</h3>
         {joinKey && (

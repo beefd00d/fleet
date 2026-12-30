@@ -5,6 +5,8 @@ import { porkbunQuery, removeKeysOfPorkbun, saveKeysOfPorkbun, testKeysOfPorkbun
 import { porkbunKeysSchema, type PorkbunKeys } from '../../shared';
 import { CopyableAddress } from '../common/CopyableAddress';
 import { useChange } from '../common/useChange';
+import { GuideLink } from '../guides/GuideLink';
+import { guideLinks } from '../guides/guideLinks';
 import { IntegrationCard } from './IntegrationCard';
 import { describeStatus, fieldRule } from './savedKeys';
 
@@ -45,6 +47,9 @@ export function PorkbunForm() {
         uses it only for {baseDomain ? <code>{baseDomain}</code> : 'the domain of your machines'}, where the names of
         your machines are.
       </p>
+      <div>
+        <GuideLink to={guideLinks.porkbunKeys}>How to create the key</GuideLink>
+      </div>
       {state === 'unreadable' && (
         <Alert type="error" showIcon title="Fleet's secret key is missing or has changed. Enter the keys again" />
       )}
