@@ -149,7 +149,7 @@ export function restoreBackup(dataDirectory: string, name: string) {
     saveToDisk(dataDirectory);
   } catch (error) {
     if (!isDiskFull(error)) throw error;
-    overwriteDatabase(databaseFile, backupFile, name);
+    overwriteDatabase(databaseFile, backupFile, name, error);
   } finally {
     // SQLite makes the other two for a copy from elsewhere that is in WAL mode.
     for (const ending of ['', '-wal', '-shm']) {
@@ -162,11 +162,12 @@ export function restoreBackup(dataDirectory: string, name: string) {
  * For a disk without room for a second file: uses the space that the database has already. When this is cut off, the
  * database is damaged, but the backup is still there and the updater restores it again at its next start.
  */
-function overwriteDatabase(databaseFile: string, backupFile: string, name: string) {
+function overwriteDatabase(databaseFile: string, backupFile: string, name: string, diskFullError: unknown) {
   checkBackup(backupFile, name);
   const content = readFileSync(backupFile);
   if (!existsSync(databaseFile) || statSync(databaseFile).size < content.length) {
-    throw new Error(`The disk is full, and there is no room for the backup ${name}`);
+    // The cause tells the updater to try again when there is space.
+    throw new Error(`There is no room for the backup ${name}`, { cause: diskFullError });
   }
   rmSync(`${databaseFile}-wal`, { force: true });
   rmSync(`${databaseFile}-shm`, { force: true });

@@ -164,7 +164,7 @@ Fleet can be read with no byte free, also after a restart of the machine. Nothin
 |---|---|
 | Pages | Work, with a notice at the top. The notice first appears below 3 GB of free space |
 | Saving, Back up now | "The disk of the central machine is full, so nothing was saved" |
-| Jobs and scheduled tasks | None starts. The worker continues by itself when there is space |
+| Jobs and scheduled tasks | None starts while a backup would not fit. The worker continues by itself when there is space |
 | Update, Go back, `fleet restore`, `fleet backup` | Refused before Fleet is stopped, with the space that they need |
 | A change during which the disk becomes full | Undone. The page may get the result only when there is space |
 
@@ -179,8 +179,9 @@ What does not work:
   middle of an update, or before the machine starts, Fleet can stay stopped until there is space. The updater tries again
   every 30 seconds.
 - **A change that was cut off,** such as by a power failure, is not undone while the disk is too full for a backup and Fleet
-  answers. It is undone when there is space. If Fleet does not answer, it is undone at once, and what was saved since the
-  change began may then be lost.
+  answers. It is undone when there is space, and what was saved since the change began is then in the `before-undo` backup.
+  So free space soon. If the updater never saw Fleet answer since then, it undoes the change at once and says on the page
+  that nothing could be kept.
 
 ## When something is wrong
 

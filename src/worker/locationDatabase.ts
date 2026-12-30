@@ -1,4 +1,5 @@
 import { setTimeout as wait } from 'node:timers/promises';
+import { readDiskState } from '../server/disk';
 import {
   downloadLocationDatabase,
   isLocationDatabaseUsable,
@@ -16,6 +17,7 @@ export async function fetchMissingLocationDatabase(settings: WorkerSettings, sig
   const databaseFile = locationDatabaseFileIn(dataDirectory);
   while (!(await isLocationDatabaseUsable(databaseFile))) {
     try {
+      if (readDiskState(dataDirectory) !== 'enough') throw new Error('The disk is nearly full');
       await downloadLocationDatabase({ address, databaseFile, signal });
       writeLog('info', 'The location database was downloaded');
     } catch (error) {

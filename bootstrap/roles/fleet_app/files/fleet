@@ -73,6 +73,8 @@ MEGABYTE = 1_000_000
 # What Docker needs to stop and start the containers of the machine, many times over.
 RESERVE_BYTES = 64 * MEGABYTE
 RESERVE_STEP_BYTES = 4 * MEGABYTE
+# The reserve grows only when it leaves the app this much. Otherwise it would take what the owner just freed.
+APP_ROOM_BYTES = 50 * MEGABYTE
 # How long the other containers have to start before the reserve is taken back.
 RESERVE_RELEASED_SECONDS = 60
 # For what every change needs besides the database and images: containers, logs, small files.
@@ -88,6 +90,10 @@ DISK_FULL_PATTERN = re.compile(
 DISK_FULL = "The disk of this machine is full. Free some space, then try again"
 # fleet-updater.service starts the program again when it ends with this.
 TRY_AGAIN_STATUS = 75
+WAITS_TO_UNDO = (
+    "A change was cut off, and the disk is too full to undo it without losing what was saved since then. "
+    "Free some space. The updater then continues by itself"
+)
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT)
 STOPPED = "It was stopped by hand."
 NOT_INSTALLED = "Fleet is not installed yet. Run install.sh"
@@ -283,6 +289,9 @@ def keep_reserve():
         with open(RESERVE_FILE, "ab") as file:
             size = os.fstat(file.fileno()).st_size
             while size < RESERVE_BYTES:
+                # Without any, only root can still write, and the app loses nothing.
+                if 0 < count_free_bytes(UPDATER_FOLDER) < APP_ROOM_BYTES + RESERVE_STEP_BYTES:
+                    return False
                 os.posix_fallocate(file.fileno(), size, RESERVE_STEP_BYTES)
                 size += RESERVE_STEP_BYTES
     except OSError as error:
@@ -540,6 +549,8 @@ def check_compose(release):
     write_file(f"{folder}/.env", describe_environment(release), 0o600)
     try:
         docker("compose", "--project-directory", folder, "config", "--quiet")
+    except DiskFullError:
+        raise
     except FleetError as error:
         raise FleetError(f"This release needs changes to the machine's setup first. Run install.sh. {error}") from error
     finally:
@@ -764,8 +775,11 @@ def undo(state, report, reason):
             remove_leftover_commands()
             compose("stop", check=False)
             use_release(load_release(switching["from"]))
-            if switching["backup"]:
+            # Another try must not restore again, because Fleet can have been in use since then.
+            if switching["backup"] and not switching.get("isDataBack"):
                 run_database_command("restore", switching["backup"])
+                switching["isDataBack"] = True
+                write_state(state)
             start_containers()
             # Everything is back. If Fleet does not work now, it did not before, and only another change can repair it.
             state["switching"] = None
@@ -784,7 +798,7 @@ def undo(state, report, reason):
     return received
 
 
-def check_room_to_undo():
+def check_room_to_undo(state):
     """Leaves Fleet as it is while it answers and the disk has no room to keep what was saved in it since the change."""
     try:
         check_room(DATABASE_COPIES_OF_A_CHANGE)
@@ -792,11 +806,34 @@ def check_room_to_undo():
         # After a start of the machine it needs a moment.
         for _ in range(START_SECONDS):
             if answers():
-                raise DiskFullError(
-                    "A change was cut off, and the disk is too full to undo it without losing what was saved since then. "
-                    "Fleet runs as it is. Free some space. The updater then continues by itself"
-                ) from error
+                if not state["switching"].get("wasUsed"):
+                    state["switching"]["wasUsed"] = True
+                    with contextlib.suppress(OSError):
+                        write_state(state)
+                raise DiskFullError(WAITS_TO_UNDO) from error
             time.sleep(1)
+
+
+def read_database_times():
+    return [os.lstat(path).st_mtime_ns if os.path.lexists(path) else None for path in DATABASE_FILES]
+
+
+def keep_data_before_undo(state):
+    """Saves what is in Fleet now, once. Returns what the owner should know when that was not possible."""
+    switching = state["switching"]
+    if switching.get("isDataBack") or switching.get("savedDatabaseTimes") == read_database_times():
+        return ""
+    try:
+        back_up_even_if_damaged("before-undo")
+    except FleetError as error:
+        if isinstance(error, DiskFullError) and switching.get("wasUsed"):
+            use_release(load_release(switching["to"]))
+            start_containers()
+            raise DiskFullError(WAITS_TO_UNDO) from error
+        return f" What was saved in Fleet since then could not be kept: {error}."
+    switching["savedDatabaseTimes"] = read_database_times()
+    write_state(state)
+    return ""
 
 
 def finish_interrupted_switch(state):
@@ -809,9 +846,9 @@ def finish_interrupted_switch(state):
                 f"A change was cut off, and its backup {switching['backup']} is gone. Fleet was left as it is. "
                 "Choose another backup with: sudo fleet restore <file>"
             )
+        if switching["backup"] and not switching.get("isDataBack"):
+            check_room_to_undo(state)
         release_reserve()
-        if switching["backup"]:
-            check_room_to_undo()
         with uninterruptible() as received:
             remove_leftover_commands()
             # The files can be half those of the new version, which Docker refuses to work with.
@@ -819,10 +856,7 @@ def finish_interrupted_switch(state):
             if switching["backup"]:
                 # The updater may have been gone for long, and Fleet in use since then.
                 compose("stop")
-                try:
-                    back_up_even_if_damaged("before-undo")
-                except FleetError as error:
-                    reason += f" What was saved in Fleet since then could not be kept: {error}."
+                reason += keep_data_before_undo(state)
             received += undo(state, Report(switching["action"], switching["to"], state["current"]["version"]), reason)
         if received:
             # Fleet is in order again, and what was asked for next must not start.
@@ -1035,7 +1069,7 @@ def restore(name):
             raise
         # The backup of that change is missing or damaged. Without this, no command could ever repair Fleet again.
         log(f"The change that was cut off cannot be undone with its own backup {state['switching']['backup']}: {error}")
-        state["switching"].update(backup=name, chosenByOwner=True)
+        state["switching"].update(backup=name, chosenByOwner=True, isDataBack=False)
         # A power failure from here on must not bring back the backup that the owner gave up.
         write_state(state)
         finish_interrupted_switch(state)
@@ -1144,6 +1178,9 @@ def main():
             return
         if options.command == "make-room":
             release_reserve()
+            if os.path.exists(RELEASED_FILE):
+                # It takes the space back later. Docker can also be restarted without the machine.
+                run("systemctl", "start", "--no-block", "fleet-updater.service", check=False)
             return
         with open(LOCK_FILE, "w", encoding="ascii") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)

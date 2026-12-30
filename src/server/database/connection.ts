@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import DatabaseDriver from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
-import { isDiskFull } from '../disk';
+import { isDiskFull, readDiskState } from '../disk';
 import * as schema from './schema';
 
 const lockWaitMilliseconds = 5000;
@@ -24,6 +24,13 @@ export function openDatabase(databaseFile: string) {
     connection.pragma('recursive_triggers = ON');
   } catch (error) {
     connection.close();
+    // Without room for even an empty file, SQLite only says that it cannot open one.
+    const isRefusedNewFile = (error as NodeJS.ErrnoException).code === 'SQLITE_CANTOPEN';
+    if (isRefusedNewFile && readDiskState(dirname(databaseFile)) === 'full') {
+      throw Object.assign(new Error('The database cannot be opened on a full disk', { cause: error }), {
+        code: 'ENOSPC',
+      });
+    }
     throw error;
   }
   return drizzle(connection, { schema, casing: 'snake_case' });

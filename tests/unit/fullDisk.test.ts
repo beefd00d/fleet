@@ -7,7 +7,8 @@ import { openDatabase, openDatabaseOrCopy, type Database } from '../../src/serve
 import { backUpDatabase, migrateDatabase } from '../../src/server/database/migrate';
 import { machine } from '../../src/server/database/schema';
 import { installTriggers } from '../../src/server/database/triggers';
-import { isDiskFull, readDiskState } from '../../src/server/disk';
+import { getDatabase, isReadingFromCopy } from '../../src/server/database';
+import { hasRoomForWork, isDiskFull, readDiskState } from '../../src/server/disk';
 import { saveWhenPossible } from '../../src/server/saveWhenPossible';
 import { seedDatabase } from '../../src/server/seed/seedDatabase';
 import { backupDirectoryIn, databaseFileIn } from '../../src/server/settings';
@@ -20,7 +21,7 @@ import {
 } from '../testDatabase';
 
 // A disk that is really full needs a machine for it: see "A full disk" in docs/testing.md.
-const files = vi.hoisted(() => ({ refuseCopyTo: null as string | null, freeBytes: 0 }));
+const files = vi.hoisted(() => ({ refuseCopyTo: null as string | null, freeBytes: 0, freeFiles: 1 }));
 vi.mock('node:fs', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs')>();
   const copyFileSync: typeof real.copyFileSync = (from, to, mode) => {
@@ -31,11 +32,17 @@ vi.mock('node:fs', async (importOriginal) => {
     }
     real.copyFileSync(from, to, mode);
   };
-  return { ...real, copyFileSync, statfsSync: () => ({ bavail: files.freeBytes, bsize: 1 }) };
+  return {
+    ...real,
+    copyFileSync,
+    statfsSync: () => ({ bavail: files.freeBytes, bsize: 1, files: 1, ffree: files.freeFiles }),
+  };
 });
 afterEach(() => {
   files.refuseCopyTo = null;
+  files.freeFiles = 1;
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 /** SQLite's own limit gives the error of a full disk. */
@@ -98,6 +105,41 @@ it('starts without writing when nothing has changed, from a copy that has the la
   copy.$client.close();
 });
 
+it('opens a copy when no new file can be made, and the real database again when there is room', async () => {
+  const directory = createTemporaryDirectory();
+  (await createDatabase(directory)).$client.close();
+  vi.stubEnv('FLEET_DATA_DIRECTORY', directory);
+  vi.stubEnv('FLEET_OWNER_LOGINS', 'owner@example.dev');
+  const refuse = () =>
+    vi.spyOn(DatabaseDriver.prototype, 'pragma').mockImplementationOnce(() => {
+      throw Object.assign(new Error('unable to open database file'), { code: 'SQLITE_CANTOPEN' });
+    });
+  files.freeBytes = 5_000_000_000;
+  refuse();
+  expect(() => getDatabase()).toThrow('unable to open');
+  files.freeFiles = 0;
+  refuse();
+  const copy = getDatabase();
+  expect(isReadingFromCopy()).toBe(true);
+  refuse();
+  expect(getDatabase()).toBe(copy);
+  const database = getDatabase();
+  expect(database).not.toBe(copy);
+  expect(isReadingFromCopy()).toBe(false);
+  prepareMachines(database).addMachine({ name: 'atlas' });
+  expect(getDatabase()).toBe(database);
+});
+
+it('starts work only when a backup fits', () => {
+  const databaseFile = databaseFileIn(createTemporaryDirectory());
+  writeFileSync(databaseFile, 'x'.repeat(1000));
+  writeFileSync(`${databaseFile}-wal`, 'x'.repeat(500));
+  files.freeBytes = 10_001_499;
+  expect(hasRoomForWork(databaseFile)).toBe(false);
+  files.freeBytes += 1;
+  expect(hasRoomForWork(databaseFile)).toBe(true);
+});
+
 it('does not hide other reasons why the database cannot be opened', () => {
   const directory = createTemporaryDirectory();
   writeFileSync(databaseFileIn(directory), 'not a database');
@@ -147,9 +189,14 @@ it('leaves the database alone when the backup does not fit into it', async () =>
   database.$client.close();
   writeFileSync(databaseFileIn(directory), 'small');
   files.refuseCopyTo = '.restored';
-  expect(() => {
+  let error: unknown;
+  try {
     restoreBackup(directory, listBackups(directory)[0]?.name ?? '');
-  }).toThrow('no room for the backup');
+  } catch (caught) {
+    error = caught;
+  }
+  expect(error).toMatchObject({ message: expect.stringContaining('no room for the backup') as string });
+  expect(isDiskFull(error)).toBe(true);
   expect(statSync(databaseFileIn(directory)).size).toBe('small'.length);
 });
 

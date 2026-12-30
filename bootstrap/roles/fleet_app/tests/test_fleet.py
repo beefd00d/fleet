@@ -442,7 +442,7 @@ class Interrupted(unittest.TestCase):
 
     def test_undoes_nothing_without_room_to_keep_the_data_of_a_fleet_that_works(self):
         with mock.patch.multiple(fleet, check_room=self.refuse_room, answers=lambda: True):
-            with self.assertRaisesRegex(fleet.DiskFullError, "Fleet runs as it is"):
+            with self.assertRaisesRegex(fleet.DiskFullError, "A change was cut off, and the disk is too full"):
                 fleet.finish_interrupted_switch(self.state)
             fleet.write_state(self.state)
             with open(f"{fleet.BACKUP_FOLDER}/manual-2026-12-28T10-00-00.000Z.sqlite", "w", encoding="ascii"):
@@ -451,6 +451,36 @@ class Interrupted(unittest.TestCase):
                 fleet.restore("manual-2026-12-28T10-00-00.000Z.sqlite")
         self.assertEqual(self.calls, [])
         self.assertEqual(fleet.read_state()["switching"]["backup"], "before-update-x.sqlite")
+
+    def test_never_replaces_the_data_of_a_fleet_that_was_used_without_a_copy(self):
+        def database(*arguments):
+            self.calls.append(arguments)
+            if arguments[0] in ("backup", "copy-damaged"):
+                raise fleet.DiskFullError
+
+        with mock.patch.multiple(fleet, check_room=self.refuse_room, answers=lambda: True), self.assertRaises(fleet.DiskFullError):
+            fleet.finish_interrupted_switch(self.state)
+        self.calls.clear()
+        with mock.patch.multiple(
+            fleet, check_room=self.refuse_room, answers=lambda: False, run_database_command=database,
+        ), mock.patch.object(fleet.time, "sleep"), self.assertRaises(fleet.DiskFullError):
+            fleet.finish_interrupted_switch(fleet.read_state())
+        self.assertNotIn("restore", [call[0] for call in self.calls])
+        self.assertIsNotNone(fleet.read_state()["switching"])
+
+    def test_another_try_saves_and_restores_nothing_again(self):
+        def cannot_start():
+            raise fleet.DiskFullError
+
+        fleet.write_state(self.state)
+        for _ in range(3):
+            with mock.patch.object(fleet, "start_containers", cannot_start), self.assertRaises(fleet.DiskFullError):
+                fleet.finish_interrupted_switch(fleet.read_state())
+        self.assertEqual([call for call in self.calls if call[0] in ("backup", "restore")], [
+            ("backup", "before-undo"), ("restore", "before-update-x.sqlite"),
+        ])
+        fleet.finish_interrupted_switch(fleet.read_state())
+        self.assertEqual(self.report()["result"], "undone")
 
     def test_brings_a_stopped_fleet_back_also_without_room(self):
         with mock.patch.multiple(fleet, check_room=self.refuse_room, answers=lambda: False), mock.patch.object(fleet.time, "sleep"):
@@ -603,7 +633,7 @@ class Room(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.folder = folder.name
         patches = mock.patch.multiple(
-            fleet, SHARED_FOLDER=folder.name, IMAGE_FOLDER=folder.name, DATABASE_FILES=(f"{folder.name}/database",),
+            fleet, SHARED_FOLDER=folder.name, UPDATER_FOLDER=folder.name, IMAGE_FOLDER=folder.name, DATABASE_FILES=(f"{folder.name}/database",),
             RESERVE_FILE=f"{folder.name}/reserve", RELEASED_FILE=f"{folder.name}/released",
             REPORT_FILE=f"{folder.name}/report", UNSAVED_REPORT_FILE=f"{folder.name}/unsaved",
             RESERVE_BYTES=8192, RESERVE_STEP_BYTES=4096, count_image_bytes=lambda: 500 * fleet.MEGABYTE,
@@ -643,6 +673,11 @@ class Room(unittest.TestCase):
         os.utime(fleet.RELEASED_FILE, (0, 0))
         self.assertTrue(fleet.keep_reserve())
         self.assertEqual(sorted(os.listdir(self.folder)), ["released", "reserve"])
+
+    def test_leaves_the_app_what_the_owner_just_freed(self):
+        for free, is_taken in ((1, False), (fleet.APP_ROOM_BYTES, False), (0, True)):
+            with self.subTest(free=free), mock.patch.object(fleet, "count_free_bytes", lambda _, free=free: free):
+                self.assertEqual(fleet.keep_reserve(), is_taken)
 
     def test_takes_what_there_is(self):
         with mock.patch.object(fleet.os, "posix_fallocate", side_effect=disk_full()):

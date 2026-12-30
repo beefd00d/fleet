@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
 import { openDatabase, type Database } from '../server/database/connection';
 import { countPendingMigrations } from '../server/database/migrate';
-import { readDiskState } from '../server/disk';
+import { hasRoomForWork } from '../server/disk';
 import { claimJob, failInterruptedJobs } from '../server/jobs/claimJob';
 import { describeError, writeLog } from '../server/log';
 import { saveWhenPossible } from '../server/saveWhenPossible';
@@ -69,10 +69,11 @@ async function work() {
 }
 
 async function workUntilStopped(database: Database, settings: WorkerSettings) {
+  const databaseFile = databaseFileIn(settings.FLEET_DATA_DIRECTORY);
   let wasDiskFull = false;
   while (!isStopping()) {
     await saveWhenPossible(() => settleUpdate(database, settings.FLEET_HOST_DIRECTORY), stopping.signal);
-    const isDiskFull = readDiskState(settings.FLEET_DATA_DIRECTORY) === 'full';
+    const isDiskFull = !hasRoomForWork(databaseFile);
     if (isDiskFull !== wasDiskFull) {
       writeLog(
         'warning',
@@ -80,7 +81,6 @@ async function workUntilStopped(database: Database, settings: WorkerSettings) {
       );
       wasDiskFull = isDiskFull;
     }
-    // A task that starts now would fail and be repeated only at its next time, for the nightly backup a day later.
     if (isDiskFull) {
       await pause();
       continue;

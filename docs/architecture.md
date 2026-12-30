@@ -128,7 +128,7 @@ No test runs two versions together. Check a change to one of these by hand in bo
   When a migration is needed on a full disk, `web` does not start and says why.
 - **A write that fails** throws `diskFullProblem` from `errorMiddleware`, and `useChange` shows it. Each change is one
   transaction, so nothing is half saved.
-- **The worker** starts no work on a full disk. The end of a job or task goes through `saveWhenPossible`, which tries again
+- **The worker** starts no work while a backup of the database would not fit, and does not download the location database below 3 GB. The end of a job or task goes through `saveWhenPossible`, which tries again
   every 10 seconds.
 - **A restore without room for a second file** writes over the database in place, after the backup was checked. The space
   of the database is the only space that Fleet's user is sure to have.
