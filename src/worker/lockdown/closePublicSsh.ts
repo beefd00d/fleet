@@ -29,6 +29,7 @@ const longestUndoMinutes = 15;
 const watchMilliseconds = (longestUndoMinutes + undoMinutes) * 60_000;
 const lookAgainMilliseconds = 15_000;
 const secondsPerMinute = 60;
+const sendingNote = 'Sending the confirmation';
 const noTailnetLogin = 'Fleet has no login over Tailscale on this machine';
 
 /** The step of a setup. `findStepSkip` leaves it out where public SSH has to stay. */
@@ -83,6 +84,7 @@ async function closePublicSsh(context: JobContext, access: Access, { mayRestart 
   if (!before.lockdown.isLockedDown) forgetLockdownState(database, machineId);
 
   let lockdown: LockdownState;
+  let hasSentConfirmation = false;
   try {
     const variables = {
       ...readVariables(context),
@@ -92,11 +94,26 @@ async function closePublicSsh(context: JobContext, access: Access, { mayRestart 
     await runPlaybook(context, { ...wayIn, tags: ['lockdown'], variables });
     log('Now the login that decides, over a new connection');
     await proveTailnetLogin(context, wayIn, host);
-    lockdown = await confirm(context, wayIn, () => expectSilence(context, publicPorts, answersBefore));
+    const state = await readUndoState(context, wayIn);
+    if ((!state.isArmed && !state.lockdown.isLockedDown) || state.lastUndoAt !== before.lastUndoAt) {
+      throw new StepFailure('The machine has undone the change before Fleet confirmed it');
+    }
+    if (state.isArmed) log(`The undo is armed. Without the confirmation of Fleet it runs ${describeWait(state)}`);
+    await expectSilence(context, publicPorts, answersBefore);
+    if (state.isArmed) {
+      log(sendingNote);
+      hasSentConfirmation = true;
+      lockdown = await confirm(context, wayIn, before);
+    } else {
+      log(`Nothing had to change. Public SSH is closed since ${state.lockdown.since}`);
+      lockdown = state.lockdown;
+    }
   } catch (error) {
     if (context.signal.aborted) throw error;
     const outcome = await followUndo(context, wayIn, before);
-    if (!outcome.confirmed) throw new StepFailure(`${endSentence(describeError(error))} ${outcome.sentence}`);
+    if (!outcome.confirmed || !hasSentConfirmation) {
+      throw new StepFailure(`${endSentence(describeError(error))} ${outcome.sentence}`);
+    }
     log('The confirmation had reached the machine after all');
     lockdown = outcome.confirmed;
   }
@@ -113,7 +130,7 @@ async function waitForEarlierUndo(context: JobContext, wayIn: WayIn): Promise<Un
       `The machine undoes it ${describeWait(state)}. Fleet waits for that and then starts again`,
   );
   const settled = await waitUntilSettled(context, wayIn);
-  if (!settled) {
+  if (!settled || settled.isArmed) {
     throw new StepFailure(
       'An earlier change of the firewall or SSH is still waiting for its undo. "sudo fleet-rollback status" on the machine shows why',
     );
@@ -122,13 +139,12 @@ async function waitForEarlierUndo(context: JobContext, wayIn: WayIn): Promise<Un
   return settled;
 }
 
-/** Null when an undo is still armed, or no login works, after the longest time that it can take. */
+/** Waits for the longest time that an undo can take. Gives the last answer, or null when no login works. */
 async function waitUntilSettled(context: JobContext, wayIn: WayIn): Promise<UndoState | null> {
   const until = Date.now() + watchMilliseconds;
   for (;;) {
     const state = await readUndoStateFromAnywhere(context, wayIn);
-    if (state && !state.isArmed) return state;
-    if (Date.now() + lookAgainMilliseconds > until) return null;
+    if ((state && !state.isArmed) || Date.now() + lookAgainMilliseconds > until) return state;
     await wait(lookAgainMilliseconds, undefined, { signal: context.signal });
   }
 }
@@ -137,7 +153,7 @@ function explainPlan({ log }: JobContext, mayRestart: boolean) {
   log(
     'Before it changes anything, the machine saves its firewall and SSH settings and starts a timer that puts them back. ' +
       `The timer waits ${longestUndoMinutes} minutes while the changes are made and then ${undoMinutes} minutes for the ` +
-      'login of Fleet. Only Fleet can cancel it. If Fleet stops or cannot log in, public SSH opens again by itself',
+      'login of Fleet. Fleet cancels it only after that login. If Fleet stops or cannot log in, public SSH opens again by itself',
   );
   log(
     mayRestart
@@ -146,27 +162,16 @@ function explainPlan({ log }: JobContext, mayRestart: boolean) {
   );
 }
 
-/**
- * Cancels the undo. Everything that has to be true is asked in `prove`, while the undo is still armed. Gives what the
- * machine remembers.
- */
-async function confirm(context: JobContext, wayIn: WayIn, prove: () => Promise<void>): Promise<LockdownState> {
-  const { log } = context;
-  const state = await readUndoState(context, wayIn);
-  if (!state.isArmed && !state.lockdown.isLockedDown) {
-    throw new StepFailure('The machine has undone the change before Fleet confirmed it');
-  }
-  if (state.isArmed) log(`The undo is armed. Without the confirmation of Fleet it runs ${describeWait(state)}`);
-  await prove();
-  if (!state.isArmed) {
-    log(`Nothing had to change. Public SSH is closed since ${state.lockdown.since}`);
-    return state.lockdown;
-  }
+/** Cancels the undo. Only for after every proof. Gives what the machine remembers. */
+async function confirm(context: JobContext, wayIn: WayIn, before: UndoState): Promise<LockdownState> {
   const { code, problems } = await readFromMachine(context, wayIn, confirmCommand);
   if (code !== 0) throw new StepFailure(`The machine did not accept the confirmation: ${problems}`);
-  const { lockdown, isArmed } = await readUndoState(context, wayIn);
+  const { lockdown, isArmed, lastUndoAt } = await readUndoState(context, wayIn);
   if (isArmed || !lockdown.isLockedDown) throw new StepFailure('The machine does not remember the confirmation');
-  log(`Confirmed. The undo is cancelled, and the machine remembers since ${lockdown.since} that it is locked down`);
+  if (lastUndoAt !== before.lastUndoAt) throw new StepFailure('The undo ran while Fleet confirmed the change');
+  context.log(
+    `Confirmed. The undo is cancelled, and the machine remembers since ${lockdown.since} that it is locked down`,
+  );
   return lockdown;
 }
 
@@ -188,27 +193,42 @@ async function followUndo(context: JobContext, wayIn: WayIn, before: UndoState):
       `The machine does not answer. Its undo runs by itself, at the latest ${longestUndoMinutes} minutes after its last start`,
     );
   const state = first && !first.isArmed ? first : await waitUntilSettled(context, wayIn);
-  if (!state) {
+  if (!state || state.isArmed) {
+    const isIncomplete = state?.hasUndoFailed && state.lastUndoAt !== before.lastUndoAt;
     return {
       confirmed: null,
-      sentence:
-        'Fleet could not see whether the machine has undone the change. If you cannot log in either, open the console of ' +
-        'the provider and run: sudo fleet-restore-ssh',
+      sentence: isIncomplete
+        ? `The undo ran at ${state.lastUndoAt} but could not put everything back. Run on the machine: sudo fleet-restore-ssh`
+        : 'Fleet could not see whether the machine has undone the change. If you cannot log in either, open the console of ' +
+          'the provider and run: sudo fleet-restore-ssh',
     };
   }
   const { lockdown, lastUndoAt } = state;
-  saveLockdownState(database, machineId, lockdown);
-  if (lockdown.isLockedDown && lockdown.since !== before.lockdown.since) return { confirmed: lockdown, sentence: '' };
-  if (lastUndoAt === before.lastUndoAt) return { confirmed: null, sentence: 'The machine is as it was before' };
   const answers = await askPorts(context, listPublicPorts(context));
   const open = answers.filter(({ answer }) => answer === 'open').map(describePort);
-  log(
-    `The machine put its firewall and SSH settings back at ${lastUndoAt}. Answers again: ${open.join(', ') || 'nothing'}`,
-  );
-  return {
-    confirmed: null,
-    sentence: `The machine put its firewall and SSH settings back at ${lastUndoAt}, so you can log in as before`,
-  };
+  if (lockdown.isLockedDown) {
+    // The page must not call a machine closed that a stranger reaches.
+    if (answers.some(isReachable)) {
+      forgetLockdownState(database, machineId);
+      return {
+        confirmed: null,
+        sentence:
+          'The machine remembers that it is locked down, but a rule that Fleet did not find lets the internet in. ' +
+          '"sudo ufw status" and /etc/ufw/before.rules on the machine can show it',
+      };
+    }
+    saveLockdownState(database, machineId, lockdown);
+    if (lockdown.since === before.lockdown.since) {
+      return { confirmed: null, sentence: 'Public SSH was closed before and still is' };
+    }
+    const sentence = `Public SSH is closed all the same: the machine was told at ${lockdown.since} to keep it so`;
+    return { confirmed: lastUndoAt === before.lastUndoAt ? lockdown : null, sentence };
+  }
+  saveLockdownState(database, machineId, lockdown);
+  if (lastUndoAt === before.lastUndoAt) return { confirmed: null, sentence: 'The machine is as it was before' };
+  const undone = `The machine put its firewall and SSH settings back at ${lastUndoAt}`;
+  log(`${undone}. ${open.length > 0 ? `Answers again: ${open.join(', ')}` : 'Fleet saw no public port answer'}`);
+  return { confirmed: null, sentence: open.length > 0 ? `${undone}, so you can log in as before` : undone };
 }
 
 interface PublicPort {
@@ -237,10 +257,15 @@ const askPorts = ({ signal }: JobContext, ports: PublicPort[]): Promise<AskedPor
 const describePort = ({ host, port }: PublicPort) => `port ${port} of ${host}`;
 
 /** A refused connection has passed the firewall, so only silence counts as closed. */
+const isReachable = ({ answer }: AskedPort) => answer === 'open' || answer === 'refused';
+
 async function expectSilence(context: JobContext, ports: PublicPort[], before: AskedPort[]) {
   const { log } = context;
+  if (ports.length === 0) {
+    log('Fleet did not look from outside: at home the address is that of the router, and else it knows no public one');
+  }
   const asked = await askPorts(context, ports);
-  const answering = asked.filter(({ answer }) => answer === 'open' || answer === 'refused');
+  const answering = asked.filter(isReachable);
   if (answering.length > 0) {
     throw new StepFailure(`The internet still reaches ${answering.map(describePort).join(' and ')}`);
   }
@@ -276,9 +301,10 @@ function describeWait({ secondsLeft }: UndoState): string {
 }
 
 const cutOffText =
-  'Fleet stopped in the middle. Unless the lines above say "Confirmed", nothing was confirmed: a machine that had begun to ' +
-  `close SSH opens it again by itself, at the latest ${longestUndoMinutes} minutes after its last change or restart. ` +
-  'Run the job again to close it. Fleet then waits for the undo first\n';
+  `Fleet stopped in the middle. If the lines above say "${sendingNote}", public SSH can be closed for good, and the login over ` +
+  'Tailscale worked. Otherwise nothing was confirmed: a machine that had begun to close SSH opens it again by itself, at the ' +
+  `latest ${longestUndoMinutes} minutes after its last change or restart. Run the job again to finish. Fleet then waits for ` +
+  'the undo first\n';
 
 /** Tells the owner what a machine does whose lockdown lost its worker or was cancelled. For the end of a job. */
 export function explainCutOffLockdown(transaction: Transaction, jobId: string) {

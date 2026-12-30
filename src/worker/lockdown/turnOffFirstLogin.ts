@@ -6,37 +6,58 @@ import { findFirstLoginProblem } from '../../server/ssh/publicSsh';
 import { StepFailure, succeeded, type JobContext, type Step } from '../jobContext';
 import { openWayIn, proveAdminLogin, readFromMachine, type WayIn } from '../setUpMachine/login';
 
-const undoUnit = 'fleet-first-login-undo';
 const undoMinutes = 5;
 
 /** Runs the rest of the input as root, with the name from the first line as `$1`. The name is never part of a command. */
 const asRootAbout = `sh -c 'IFS= read -r user && exec sudo -n sh -s -- "$user"'`;
 
+/** One undo for each user, which survives a restart. `$1` is a name that `linuxUserSchema` allows. */
+const undoOf = `
+user=$1
+unit=fleet-login-undo-$user
+units=/etc/systemd/system
+script=/var/lib/fleet/login-undo/$user
+is_off() { expiry=$(getent shadow "$user" | cut -d: -f8); [ -n "$expiry" ] && [ "$expiry" -le "$(($(date +%s) / 86400))" ]; }
+`;
+
 /** A past date refuses every kind of login, also with a key. The password is locked too, as `install.sh` advises. */
 const turnOff = `
-set -eu
-user=$1
-is_off() { expiry=$(getent shadow "$user" | cut -d: -f8); [ -n "$expiry" ] && [ "$expiry" -le "$(($(date +%s) / 86400))" ]; }
+set -eu${undoOf}
 if ! getent passwd "$user" > /dev/null; then echo result=missing; exit 0; fi
 if [ "$(id -u "$user")" = 0 ] || [ "$(id -u "$user")" = "$(id -u "$SUDO_USER")" ]; then echo result=needed; exit 0; fi
-if is_off; then echo result=off; exit 0; fi
+if is_off; then
+  if systemctl is-active --quiet "$unit.timer"; then echo result=armed; else echo result=off; fi
+  exit 0
+fi
 unlock=--unlock
 case "$(getent shadow "$user" | cut -d: -f2)" in '!'*) unlock= ;; esac
-systemctl stop ${undoUnit}.timer 2> /dev/null || true
-systemctl reset-failed ${undoUnit}.service 2> /dev/null || true
-systemd-run --quiet --unit=${undoUnit} --on-active=${undoMinutes}min --timer-property=AccuracySec=1s \\
-  usermod $unlock --expiredate "$expiry" "$user"
+mkdir -p "$(dirname "$script")"
+cat > "$script" << END
+set -e
+usermod $unlock --expiredate '$expiry' $user
+systemctl disable $unit.timer
+rm -f $units/$unit.timer $units/$unit.service $script
+END
+printf '[Service]\\nType=oneshot\\nExecStart=/bin/sh %s\\n' "$script" > "$units/$unit.service"
+printf '[Timer]\\nOnActiveSec=${undoMinutes}min\\nAccuracySec=1s\\n[Install]\\nWantedBy=timers.target\\n' > "$units/$unit.timer"
+systemctl daemon-reload
+systemctl enable --quiet "$unit.timer"
+systemctl restart "$unit.timer"
+systemctl is-active --quiet "$unit.timer"
+sync
 usermod --lock --expiredate 1 "$user"
 echo result=armed
 `;
 
-/** Also when the user was off already, because a job that was cut off can have left its undo armed. */
+/** Says `off` only when no undo is left that could turn the user on later. */
 const keepOff = `
-set -eu
-user=$1
-systemctl stop ${undoUnit}.timer 2> /dev/null || true
-expiry=$(getent shadow "$user" | cut -d: -f8)
-if [ -n "$expiry" ] && [ "$expiry" -le "$(($(date +%s) / 86400))" ]; then echo result=off; fi
+set -eu${undoOf}
+if [ -e "$units/$unit.timer" ]; then systemctl disable --quiet --now "$unit.timer"; fi
+if systemctl is-active --quiet "$unit.timer" || systemctl is-active --quiet "$unit.service"; then exit 1; fi
+if ! is_off; then echo result=on; exit 0; fi
+rm -f "$units/$unit.timer" "$units/$unit.service" "$script"
+systemctl daemon-reload
+echo result=off
 `;
 
 async function runAbout(context: JobContext, wayIn: WayIn, username: string, script: string) {
@@ -75,26 +96,36 @@ export const turnOffFirstLogin: Step = async (context) => {
     default:
       throw new StepFailure(`${username} could not be turned off. ${problems}`);
   }
-  if (result !== 'missing') await keepTurnedOff(context, wayIn, username);
+  if (result !== 'missing') await keepTurnedOff(context, wayIn, { username, isUndoArmed: result === 'armed' });
   database.transaction((transaction) => {
     transaction
       .delete(sshAccess)
       .where(and(eq(sshAccess.machineId, machineId), eq(sshAccess.username, username)))
       .run();
-    const message = `${username}, the user of the first login, is turned off`;
+    const message = `${username}, the user of the first login, ${result === 'missing' ? 'does not exist any more' : 'is turned off'}`;
     recordEvent(transaction, { machineId, type: 'login_turned_off', message, actor: 'fleet' });
   });
   return succeeded;
 };
 
-async function keepTurnedOff(context: JobContext, wayIn: WayIn, username: string) {
+async function keepTurnedOff(
+  context: JobContext,
+  wayIn: WayIn,
+  { username, isUndoArmed }: { username: string; isUndoArmed: boolean },
+) {
   try {
     await proveAdminLogin(context, wayIn, wayIn.access);
   } catch (error) {
     if (!(error instanceof StepFailure)) throw error;
-    throw new StepFailure(`${error.message}. So the machine turns ${username} on again within ${undoMinutes} minutes`);
+    if (!isUndoArmed) throw error;
+    throw new StepFailure(
+      `${error.message}. So the machine turns ${username} on again within ${undoMinutes} minutes, or that long after a restart`,
+    );
   }
   const { result, problems } = await runAbout(context, wayIn, username, keepOff);
-  if (result !== 'off') throw new StepFailure(`The machine has turned ${username} on again. ${problems}`);
+  if (result === 'on') throw new StepFailure(`The machine has turned ${username} on again. Run this job again`);
+  if (result !== 'off') {
+    throw new StepFailure(`Fleet could not see whether ${username} stays turned off. Run this job again. ${problems}`);
+  }
   context.log(`${username} stays turned off. To turn it on again: sudo usermod --unlock --expiredate '' ${username}`);
 }

@@ -318,16 +318,19 @@ The step `lockdown` of a setup and the job `lock_down_machine` run the same func
   output what the machine will do.
 - **An IPv6 address that the central machine has no route to** is not asked from outside. The output says so. The machine has
   tested it from the inside.
-- **The restart** is always part of a setup, where nothing runs yet. In the job of its own, and when the setup of an active
-  machine runs again, it happens only if the owner has ticked it. Without it, nothing shows that Tailscale starts at boot.
+- **The restart** is part of a setup, except when the machine is active already, because then something may run there. In the
+  job of its own it happens only if the owner has ticked it. Without it, nothing shows that Tailscale starts at boot.
+- **Only a confirmation that Fleet sent makes the job succeed.** When someone else confirms on the machine and the proof of
+  Fleet fails, the job fails and says that SSH is closed.
 - **Who may be closed:** `findLockdownProblem` in `src/server/ssh/publicSsh.ts`. Not the central machine, not a Proxmox node or
   another system that Fleet does not set up, and not a machine that Fleet never reached over the tailnet.
 - **Whether a machine is closed** comes from the machine, never from the result of a job: the mark that the undo tool
   writes, also as `recovery.lockdown` in `fleet-audit`. It is kept in `snapshot`, and removed while a change runs, so the
-  page says "does not know" after a cut-off one. For the central machine the page reads `latest.json` directly.
+  page says "does not know" after a cut-off one. No schedule reads it again, so the page shows when it was read, and
+  **Check it now** starts the same job, which changes nothing on a closed machine. For the central machine the page reads `latest.json` directly.
 
 **`turn_off_first_login`** turns off a user that a setup began with. Fleet proves its login as the admin user, the machine
-arms a timer of 5 minutes that turns the user on again, and only another login of Fleet stops that timer.
+arms a timer of 5 minutes that turns the user on again and survives a restart, and only another login of Fleet stops it.
 `listFirstLogins` finds the users in `ssh_access`. root is not among them: see `docs/security.md`.
 
 ## Reading and changing a machine

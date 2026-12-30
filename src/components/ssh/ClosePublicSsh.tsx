@@ -11,12 +11,12 @@ interface ClosePublicSshProperties {
 }
 
 /** Closes public SSH after the owner has read what that means. */
-export function ClosePublicSsh({ machine, adminUser }: ClosePublicSshProperties) {
+export function ClosePublicSsh({ machine, adminUser, isClosed }: ClosePublicSshProperties & { isClosed: boolean }) {
   const [isOpen, setIsOpen] = useState(false);
   return (
     <>
-      <Button type="primary" onClick={() => setIsOpen(true)}>
-        Close public SSH
+      <Button type={isClosed ? 'default' : 'primary'} onClick={() => setIsOpen(true)}>
+        {isClosed ? 'Check it now' : 'Close public SSH'}
       </Button>
       <Drawer
         title={`Close public SSH on ${machine.name ?? 'this machine'}`}
@@ -26,6 +26,11 @@ export function ClosePublicSsh({ machine, adminUser }: ClosePublicSshProperties)
         styles={{ wrapper: { maxWidth: '100vw' } }}
         destroyOnHidden
       >
+        {isClosed && (
+          <p className="mt-0 mb-4">
+            It was closed the last time. If it still is, nothing is changed and nothing restarts.
+          </p>
+        )}
         <Review machine={machine} adminUser={adminUser} onBack={() => setIsOpen(false)} />
       </Drawer>
     </>
@@ -36,7 +41,7 @@ const steps = [
   'Logs in twice over Tailscale. If that fails, nothing is changed.',
   'Starts a timer on the machine that puts the firewall and SSH back as they are now. It needs neither Fleet nor the network.',
   'Closes ports 22 and 5822 to the internet.',
-  'Logs in over Tailscale once more, and looks from outside whether the ports are closed.',
+  'Logs in over Tailscale once more, and looks from outside whether the ports are closed if the machine has a public address.',
   'Cancels the timer only if all of that worked. Otherwise the machine opens SSH again by itself, a few minutes later.',
 ];
 

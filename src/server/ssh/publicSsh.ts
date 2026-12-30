@@ -1,10 +1,9 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { MachineKind, PublicSsh } from '../../shared';
 import type { Database, Reader } from '../database/connection';
-import { machine } from '../database/schema';
+import { machine, machineAddress } from '../database/schema';
 import { formatMoment } from '../formatMoment';
 import { isJobRunning } from '../jobs/runningJobs';
-import { describeAddress } from '../machines/addressScope';
 import { readCentralDetection } from '../setup/centralFacts';
 import { findWayIn, fleetSshPort, kindsToSetUp, listAccess, rootUser, type Access } from './access';
 import { readLockdownState } from './lockdownState';
@@ -17,18 +16,30 @@ interface Settings {
  * The login over the tailnet that stays when public SSH is closed: as the admin user, on Fleet's port, with its key. Whatever
  * became of it the last time, because closing SSH proves it anew.
  */
-export const findTailnetAccess = (
+export function findTailnetAccess(
   database: Reader,
   machineId: string,
   adminUser: string | undefined,
-): Access | undefined =>
-  listAccess(database, machineId).find(
+): Access | undefined {
+  // A machine that joined again has a new address, and the login on the old one is still in the list.
+  const currentHosts = database
+    .select({ host: machineAddress.address })
+    .from(machineAddress)
+    .where(
+      and(
+        eq(machineAddress.machineId, machineId),
+        eq(machineAddress.scope, 'tailnet'),
+        eq(machineAddress.status, 'active'),
+      ),
+    )
+    .all()
+    .map(({ host }) => host);
+  const ways = listAccess(database, machineId).filter(
     ({ host, port, username, method }) =>
-      username === adminUser &&
-      port === fleetSshPort &&
-      method === 'fleet_key' &&
-      describeAddress(host).scope === 'tailnet',
+      username === adminUser && port === fleetSshPort && method === 'fleet_key' && currentHosts.includes(host),
   );
+  return ways.find(({ status }) => status === 'working') ?? ways[0];
+}
 
 const kindProblems: Partial<Record<MachineKind, string>> = {
   proxmox_node: 'The nodes of a Proxmox cluster need SSH between each other, so Fleet does not close it',
@@ -98,12 +109,15 @@ export function readPublicSsh(
   const isActive = target.lifecycle === 'active';
   const adminUser = settings.FLEET_ADMIN_USER;
   // The saved answer about this machine can be a day old, and the file an hour.
-  const found = isCentral ? readCentralDetection(settings.FLEET_AUDIT_DIRECTORY)?.detection.lockdown : undefined;
-  const lockdown = found ?? readLockdownState(database, machineId);
+  const central = isCentral ? readCentralDetection(settings.FLEET_AUDIT_DIRECTORY) : null;
+  const lockdown = central?.detection.lockdown
+    ? { ...central.detection.lockdown, seenAt: central.seenAt }
+    : readLockdownState(database, machineId);
   if (!isActive && !lockdown) return null;
   return {
     state: lockdown === null ? 'unknown' : lockdown.isLockedDown ? 'closed' : 'open',
     closedSince: lockdown?.isLockedDown && lockdown.since ? formatMoment(new Date(lockdown.since)) : null,
+    checkedAt: lockdown ? formatMoment(lockdown.seenAt) : null,
     problem:
       isCentral && isJobRunning(database)
         ? 'A job is running, and the restart would cut it off. Wait until it has ended'

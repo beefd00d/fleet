@@ -267,6 +267,8 @@ export interface PublicSsh {
   state: 'open' | 'closed' | 'unknown';
   /** When it was closed, ready to show. */
   closedSince: string | null;
+  /** When the machine said so, ready to show. It can have changed since, such as by `fleet-restore-ssh`. */
+  checkedAt: string | null;
   /** Why Fleet does not close it from here, or null when it can. */
   problem: string | null;
   /** For the machine that Fleet runs on, which only the owner's workstation can close. */

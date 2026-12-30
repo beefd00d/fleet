@@ -100,8 +100,8 @@ export function readSetupPlan(database: Reader, machineId: string, settings: Pla
     dokploy: 'Registers the machine in Dokploy and prepares it for apps.',
     facts: 'Installs fleet-audit and saves the hardware, the system and the addresses in the inventory.',
     lockdown:
-      'Closes SSH to the internet and restarts the machine once. Opens it again by itself if Fleet cannot log in over Tailscale. ' +
-      'From then on you log in over Tailscale.',
+      `Closes SSH to the internet${target.lifecycle === 'active' ? '' : ' and restarts the machine once'}. ` +
+      'Opens it again by itself if Fleet cannot log in over Tailscale. From then on you log in over Tailscale.',
     finalize: 'Marks the machine as active.',
   };
 

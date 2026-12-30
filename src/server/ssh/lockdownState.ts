@@ -26,9 +26,14 @@ export function saveLockdownState(
 }
 
 /** Null when the machine has not said it yet, or something was changed and its answer did not arrive. */
-export function readLockdownState(database: Reader, machineId: string): LockdownState | null {
-  const row = database.select({ payload: snapshot.payload }).from(snapshot).where(ofMachine(machineId)).get();
-  return lockdownStateSchema.safeParse(row?.payload).data ?? null;
+export function readLockdownState(database: Reader, machineId: string): (LockdownState & { seenAt: Date }) | null {
+  const row = database
+    .select({ payload: snapshot.payload, seenAt: snapshot.fetchedAt })
+    .from(snapshot)
+    .where(ofMachine(machineId))
+    .get();
+  const state = lockdownStateSchema.safeParse(row?.payload).data;
+  return row && state ? { ...state, seenAt: row.seenAt } : null;
 }
 
 export const forgetLockdownState = (database: Pick<Database, 'delete'>, machineId: string) =>

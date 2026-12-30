@@ -15,7 +15,7 @@ const readStateCommand =
 const undoSchema = z.object({
   armed: z.boolean(),
   seconds_left: z.number().nullable(),
-  last_run: z.object({ finished_at: z.string() }).nullable(),
+  last_run: z.object({ finished_at: z.string(), result: z.enum(['restored', 'incomplete']) }).nullable(),
 });
 const markSchema = z.object({ locked_down: z.boolean(), confirmed_at: z.iso.datetime() });
 
@@ -23,6 +23,8 @@ export interface UndoState {
   isArmed: boolean;
   secondsLeft: number | null;
   lastUndoAt: string | null;
+  /** The last undo could not put everything back. It stays armed then. */
+  hasUndoFailed: boolean;
   /** What `fleet-rollback confirm lockdown` left behind. */
   lockdown: LockdownState;
 }
@@ -45,6 +47,7 @@ export async function readUndoState(context: JobContext, wayIn: WayIn): Promise<
     isArmed: undo.armed,
     secondsLeft: undo.seconds_left,
     lastUndoAt: undo.last_run?.finished_at ?? null,
+    hasUndoFailed: undo.last_run?.result === 'incomplete',
     lockdown: mark?.locked_down
       ? { isLockedDown: true, since: mark.confirmed_at }
       : { isLockedDown: false, since: null },

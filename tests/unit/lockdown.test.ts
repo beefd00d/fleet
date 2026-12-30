@@ -32,7 +32,7 @@ case " $* " in *" ${tailnetAddress} "*) way=tailnet ;; *) way=public ;; esac
 echo "$way $command" >> "$here/ssh.log"
 if [ $way = tailnet ] && [ -e "$here/cut-tailnet" ] && [ -e "$here/changed" ]; then echo 'Connection timed out' >&2; exit 255; fi
 if [ -e "$here/slow" ] && [ -e "$here/changed" ]; then sleep 30; fi
-undo() { rm -f "$here/armed"; echo '{"finished_at":"2026-12-30T08:15:00Z"}' > "$here/last-run"; }
+undo() { rm -f "$here/armed"; echo '{"finished_at":"2026-12-30T08:15:00Z","result":"restored"}' > "$here/last-run"; }
 case "$command" in
   *'fleet-rollback status'*)
     if [ -e "$here/armed" ]; then
@@ -48,12 +48,15 @@ case "$command" in
     if [ ! -e "$here/armed" ]; then echo 'nothing is armed' >&2; exit 3; fi
     rm "$here/armed"
     echo '{"locked_down": true, "confirmed_at": "2026-12-30T08:10:00Z"}' > "$here/mark"
+    if [ -e "$here/slow-confirmation" ]; then sleep 30; fi
     if [ -e "$here/lose-answer" ]; then echo 'Connection reset' >&2; exit 255; fi ;;
   *'sh -s'*) cat > "$here/script"
-    if [ -e "$here/result" ] && grep -q 'systemd-run' "$here/script"; then echo "result=$(cat "$here/result")"; else echo result=off; fi ;;
+    if [ -e "$here/break-sudo" ]; then touch "$here/no-sudo"; fi
+    if grep -q 'result=armed' "$here/script"; then echo "result=$(cat "$here/result")"; else echo "result=$(cat "$here/kept" 2> /dev/null || echo off)"; fi ;;
   'sudo -n true') if [ -e "$here/no-sudo" ]; then echo 'a password is required' >&2; exit 1; fi ;;
 esac`,
   'ansible-playbook': `echo "$4" >> "$here/tags"; cat "$2" > "$here/inventory"
+echo "tailnet the role" >> "$here/ssh.log"
 touch "$here/changed"
 if [ -e "$here/refuse" ]; then
   echo '{"_event":"v2_runner_on_failed","task":{"name":"Stop unless everything is ready"},"hosts":{"atlas":{"msg":["Lockdown is not safe yet. Nothing was changed.","Tailscale does not start at boot"]}}}'; exit 2
@@ -154,7 +157,10 @@ describe('closing public SSH', () => {
     expect(state).toBe('succeeded');
     const commands = read('ssh.log').trim().split('\n');
     const confirmedAt = commands.findIndex((command) => command.includes('confirm lockdown'));
-    expect(commands.slice(0, confirmedAt).filter((command) => command === 'tailnet sudo -n true')).toHaveLength(3);
+    const changedAt = commands.indexOf('tailnet the role');
+    const isProof = (command: string) => command === 'tailnet sudo -n true';
+    expect(commands.slice(0, changedAt).filter(isProof)).toHaveLength(2);
+    expect(commands.slice(changedAt, confirmedAt).filter(isProof)).toHaveLength(1);
     expect(commands.every((command) => command.startsWith('tailnet'))).toBe(true);
     expect(read('inventory')).toMatch(/"fleet_lockdown_reboot": false.*"fleet_rollback_minutes": 5/);
     expect(output).toContain('Without the confirmation of Fleet it runs in 4 min 12 s');
@@ -230,6 +236,58 @@ describe('closing public SSH', () => {
     const id = await lockDown();
     expect(stepOf(id).state).toBe('succeeded');
     expect(publicSsh()?.state).toBe('closed');
+  });
+
+  it('fails when someone else confirmed and its own proof did not work', async () => {
+    set('cut-tailnet');
+    let publicProbesAfterwards = 0;
+    answers.probe = (host) => {
+      if (host === tailnetAddress && has('armed')) {
+        rmSync(join(fakes, 'armed'));
+        set('mark', '{"locked_down": true, "confirmed_at": "2026-12-30T08:09:00Z"}\n');
+      }
+      // One answer lets Fleet read what the machine says. The ones after it are the look from outside.
+      return host === publicAddress && has('mark') && publicProbesAfterwards++ === 0 ? 'open' : 'silent';
+    };
+    const { state, note } = stepOf(await lockDown());
+    expect(state).toBe('failed');
+    expect(note).toContain('could not connect to port 5822');
+    expect(note).toContain('was told at 2026-12-30T08:09:00Z to keep it so');
+    expect(read('ssh.log')).not.toContain('confirm');
+    expect(database.select().from(event).where(eq(event.type, 'public_ssh_closed')).all()).toEqual([]);
+  });
+
+  it('does not call a machine closed that the internet reaches', async () => {
+    await lockDown();
+    expect(publicSsh()).toMatchObject({ state: 'closed', problem: null, checkedAt: expect.any(String) });
+    answers.probe = () => 'open';
+    const { state, note } = stepOf(await lockDown());
+    expect(state).toBe('failed');
+    expect(note).toContain('a rule that Fleet did not find lets the internet in');
+    expect(publicSsh()?.state).toBe('unknown');
+  });
+
+  it('says that the result is not known when it is cancelled during the confirmation', async () => {
+    set('slow-confirmation');
+    const id = start();
+    const running = runNext();
+    await vi.waitFor(() => expect(has('mark')).toBe(true), 5000);
+    cancelJob(database, id, options());
+    await running;
+    const { output } = stepOf(id);
+    expect(output.match(/Sending the confirmation/g)).toHaveLength(2);
+    expect(output).toContain('can be closed for good');
+    expect(publicSsh()?.state).toBe('unknown');
+  });
+
+  it('does not use the login on an old tailnet address', async () => {
+    const old = { machineId, method: 'fleet_key', status: 'working', hostKey: 'ssh-ed25519 AAAAexample' } as const;
+    database
+      .insert(sshAccess)
+      .values({ ...old, host: '100.64.0.1', port: 5822, username: adminUser })
+      .run();
+    database.update(sshAccess).set({ status: 'unreachable' }).where(eq(sshAccess.host, tailnetAddress)).run();
+    expect(stepOf(await lockDown()).output).toContain(`on port 5822 of ${tailnetAddress}`);
   });
 
   it('fails when the machine had undone the change before the confirmation', async () => {
@@ -335,7 +393,7 @@ describe('turning off the first login', () => {
     expect(kinds).toEqual(['proof', 'change', 'proof', 'change']);
     // The name comes in as data and is in no command.
     expect(read('ssh.log')).not.toContain('ubuntu');
-    expect(read('script')).toContain('systemctl stop');
+    expect(read('script')).toContain('systemctl disable');
     expect(publicSsh()?.firstLogins).toEqual([]);
     expect(turnOff()).toMatchObject({ ok: false });
   });
@@ -356,11 +414,28 @@ describe('turning off the first login', () => {
     expect(publicSsh()?.firstLogins).toEqual(['ubuntu']);
   });
 
+  it('leaves the undo armed when its login does not work afterwards', async () => {
+    set('result', 'armed');
+    set('break-sudo');
+    const { state, note } = await run();
+    expect(state).toBe('failed');
+    expect(note).toContain('turns ubuntu on again within 5 minutes');
+    // Only the script that turns the user off was sent, not the one that stops the undo.
+    expect(read('ssh.log').match(/sh -s/g)).toHaveLength(1);
+    expect(publicSsh()?.firstLogins).toEqual(['ubuntu']);
+  });
+
+  it('keeps the user in the list when the machine has turned it on again', async () => {
+    set('result', 'armed');
+    set('kept', 'on');
+    expect((await run()).state).toBe('failed');
+    expect(publicSsh()?.firstLogins).toEqual(['ubuntu']);
+  });
+
   it('refuses a user that is the admin user under another name', async () => {
     set('result', 'needed');
     const { state, note } = await run();
     expect(state).toBe('failed');
     expect(note).toContain('would lock you out');
-    rmSync(join(fakes, 'result'));
   });
 });

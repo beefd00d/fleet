@@ -300,6 +300,7 @@ sudo fleet-restore-ssh
 
 It needs no network. SSH answers on the public address again, on 22 and 5822, with your key. The firewall is as it was
 before the first lockdown, so UFW rules added since then are gone. Repair Tailscale, then run `--lockdown` again.
+Fleet does not notice this by itself: the page says "closed" until you press **Check it now**, which also closes it again.
 
 Without a console password, start the machine in the provider's rescue system and set one for your user. **Set it
 before you need it:** `sudo passwd <user>`. The installer shows one only once.

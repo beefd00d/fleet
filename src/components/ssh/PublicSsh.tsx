@@ -22,7 +22,7 @@ const openAtHomeText =
 export function PublicSsh({ machine }: { machine: MachinePage }) {
   const { data: publicSsh } = useSuspenseQuery(publicSshQuery(machine.id));
   if (!publicSsh) return null;
-  const { state, closedSince, problem, command, firstLogins } = publicSsh;
+  const { state, closedSince, checkedAt, problem, command, firstLogins } = publicSsh;
   const isClosed = state === 'closed';
   return (
     <section aria-label="Public SSH" className="mb-4">
@@ -30,10 +30,11 @@ export function PublicSsh({ machine }: { machine: MachinePage }) {
       <p className="mb-2">
         {state === 'open' && machine.hosting === 'home' ? openAtHomeText : stateTexts[state]}
         {isClosed && (closedSince ? ` since ${closedSince}.` : '.')}
+        {checkedAt && <span className="text-text-secondary"> Last checked: {checkedAt}.</span>}
       </p>
       {!isClosed && (command ? <CentralCommand command={command} problem={problem} /> : null)}
       {!isClosed && !command && problem && <p className="mb-2 text-text-secondary">{problem}.</p>}
-      {!isClosed && !command && !problem && <ClosePublicSsh machine={machine} adminUser={publicSsh.adminUser} />}
+      {!command && !problem && <ClosePublicSsh machine={machine} adminUser={publicSsh.adminUser} isClosed={isClosed} />}
       {firstLogins.map((username) => (
         <FirstLogin key={username} machineId={machine.id} username={username} adminUser={publicSsh.adminUser} />
       ))}
