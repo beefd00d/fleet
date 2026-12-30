@@ -4,9 +4,14 @@ import { createCache, extractStyle, StyleProvider } from '@ant-design/cssinjs';
 import { defineHandlerCallback, renderSsrHtmlResponse, RouterServer } from '@tanstack/react-router/ssr/server';
 import type { ReactNode } from 'react';
 import { renderToPipeableStream } from 'react-dom/server';
+import { buildMetaName } from '../shared';
+import { buildId } from './buildId';
 import { describeError, writeLog } from './log';
 
 const endOfHead = '</head>';
+
+/** By this a page notices that another build of Fleet answers. */
+const buildMeta = `<meta name="${buildMetaName}" content="${buildId}"/>`;
 
 /**
  * Renders the whole page before sending it, because antd's styles are only known at the end and belong in the head.
@@ -24,7 +29,7 @@ export const renderPage = defineHandlerCallback(({ router, responseHeaders }) =>
         </StyleProvider>,
       );
       // A function, because `$` in a replacement text has a meaning.
-      return html.replace(endOfHead, () => extractStyle(cache) + endOfHead);
+      return html.replace(endOfHead, () => extractStyle(cache) + buildMeta + endOfHead);
     },
   }),
 );

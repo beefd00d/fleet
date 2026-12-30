@@ -6,7 +6,7 @@ import { openDatabaseOrCopy } from '../server/database/connection';
 import { migrateDatabase } from '../server/database/migrate';
 import { isDiskFull } from '../server/disk';
 import { describeError, writeLog } from '../server/log';
-import { diskFullProblem } from '../shared';
+import { diskFullProblem, serverProblem } from '../shared';
 import { seedDatabase } from '../server/seed/seedDatabase';
 import { backupDirectoryIn, databaseFileIn, getWebSettings } from '../server/settings';
 import { getTrustedProxies } from '../server/signIn/trustedProxies';
@@ -78,7 +78,7 @@ async function start() {
         : pages.fetch(request),
     error: (error) => {
       writeLog('error', 'A request failed', { error: describeError(error) });
-      return new Response('Fleet could not answer. The reason is in its log.', { status: internalServerError });
+      return new Response(serverProblem, { status: internalServerError });
     },
   });
   await server.ready();

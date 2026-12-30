@@ -1,14 +1,20 @@
-import { Link, useRouter } from '@tanstack/react-router';
+import { Link, type ErrorComponentProps } from '@tanstack/react-router';
 import { Button, Result } from 'antd';
+import { useEffect } from 'react';
+import { describeFailure, isMissingFile, reloadForMissingFile, useConnection } from './connection/connection';
 
-export function ErrorPage() {
-  const router = useRouter();
+export function ErrorPage({ error }: ErrorComponentProps) {
+  const { isAway, otherBuild } = useConnection();
+  useEffect(() => {
+    if (isMissingFile(error)) void reloadForMissingFile(error);
+  }, [error]);
+  const isWaiting = isAway || otherBuild !== null;
   return (
     <Result
-      status="error"
-      title="This page could not be loaded"
-      subTitle="The reason is in Fleet's log."
-      extra={<Button onClick={() => void router.invalidate()}>Try again</Button>}
+      status={isWaiting ? 'info' : 'error'}
+      title={isWaiting ? 'This page is waiting for Fleet' : 'This page could not be loaded'}
+      subTitle={isWaiting ? 'It loads again by itself.' : describeFailure(error)}
+      extra={<Button onClick={() => window.location.reload()}>Load it again</Button>}
     />
   );
 }

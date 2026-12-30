@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.19.0 |
+| Version | 0.20.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:44 CST |
+| Last modified | 2026-12-30 04:38 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -452,6 +452,32 @@ of them (`MachineTable.tsx`, from Tailwind's `md` up). A card has the name, iden
 purpose, roles, provider, location, RAM and disk, in that order (`MachineCards.tsx`). It cuts no text, so a long one
 makes the card tall. Columns in `hiddenAtFirst` are off until the owner turns them on. The search looks at name,
 identifier, purpose and `alsoSearched` (`machineFilters.ts`).
+
+### A page that is open while Fleet restarts or is updated
+
+The code for this is in `src/components/connection/`. Three things failed before, and the log had nothing about the first two:
+
+| What the open page did | What it got |
+|---|---|
+| Any request while Fleet restarts | No answer, or 502 from Tailscale Serve |
+| Load a page or part that it had not used yet, after an update | 404: the names of the files change with their content |
+| Call a server function that was renamed or moved, after an update | 500: its address is made from its file and name |
+
+- **Every build has a random id** (`vite.config.ts`). `server.ts` puts it into the header `x-fleet-build` of each answer, and `renderPage.tsx`
+  into the page. When the two differ, `ConnectionNotice` loads the page again after a second. It is not part of the browser files, because
+  a new name for all of them would then come with each build.
+- **It does not do that while something would be lost:** text in a field, or a component that called `useHeldPage`. Then it shows a
+  notice with a button. **Call `useHeldPage` in a new form that keeps choices or earlier steps in its state,** because only typed text is noticed by itself.
+- **Once for each build** (`reloadOnce`, in `sessionStorage`). When the page is still from another build after that, there is only the notice.
+- **All server functions are sent through `fetchFromFleet`** (`serverFns.fetch` in `start.ts`). A `GET` waits until `/healthz` answers and is then
+  repeated. Before a `POST` it asks `/healthz`, so a change that is made during a restart waits too. A `POST` whose answer was lost is **never sent again**,
+  because it may have worked: the owner is told to look.
+- **An answer with status 502, 503 or 504 and without the header** is not from Fleet. `/healthz` itself says 503 when the database is broken.
+- **A missing file** is renamed in `renameMissingFile`. TanStack Router otherwise loads the page again at once, which ends on
+  an empty page while Fleet is away.
+- **The error page** says that the reason is in the log only for what `errorMiddleware` wrote there. Failures in the browser are shown with their
+  text and are not sent to the server.
+- `useUpdateProgress` asks `/update-progress` by itself and does not use any of this.
 
 ### The first picture is the last one
 

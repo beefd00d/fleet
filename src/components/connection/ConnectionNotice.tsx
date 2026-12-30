@@ -1,0 +1,68 @@
+import { App, Button } from 'antd';
+import { useEffect } from 'react';
+import { reloadOnce, useConnection, wasReloadedForUpdate, watchMissingFiles } from './connection';
+import { isPageHeld, watchTypedFields } from './heldPage';
+
+const awayKey = 'fleet-is-away';
+const updatedKey = 'fleet-was-updated';
+const checkMilliseconds = 1000;
+
+/** On every page. Follows Fleet across a restart, and loads the page again when another build answers. */
+export function ConnectionNotice() {
+  const { notification } = App.useApp();
+  const { isAway, otherBuild } = useConnection();
+
+  useEffect(watchMissingFiles, []);
+  useEffect(watchTypedFields, []);
+
+  useEffect(() => {
+    if (!wasReloadedForUpdate()) return;
+    notification.info({
+      title: 'Fleet was updated',
+      description: 'This page was loaded again. If you had just pressed a button, look whether it worked.',
+    });
+  }, [notification]);
+
+  useEffect(() => {
+    if (!isAway) return undefined;
+    notification.warning({
+      key: awayKey,
+      title: 'Fleet is restarting, or cannot be reached',
+      description: 'This page tries again by itself.',
+      duration: false,
+      closable: false,
+    });
+    return () => notification.destroy(awayKey);
+  }, [isAway, notification]);
+
+  useEffect(() => {
+    if (otherBuild === null || isAway) return undefined;
+    // Not at once, so that the answer which brought the news can still close its form or open another page.
+    const timer = setInterval(() => {
+      if (!isPageHeld() && reloadOnce(otherBuild)) {
+        clearInterval(timer);
+        return;
+      }
+      notification.info({
+        key: updatedKey,
+        title: 'Fleet was updated',
+        description: isPageHeld()
+          ? 'Reload to continue. What you have entered on this page is then gone.'
+          : 'Reload to continue.',
+        duration: false,
+        closable: false,
+        actions: (
+          <Button type="primary" onClick={() => window.location.reload()}>
+            Reload
+          </Button>
+        ),
+      });
+    }, checkMilliseconds);
+    return () => {
+      clearInterval(timer);
+      notification.destroy(updatedKey);
+    };
+  }, [otherBuild, isAway, notification]);
+
+  return null;
+}

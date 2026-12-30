@@ -7,6 +7,7 @@ import { saveAssignment } from '../../functions/machines';
 import type { MachinePage } from '../../server/machines/readMachine';
 import type { FieldChange } from '../../shared';
 import { useChange, useConfirmChanges } from '../common/useChange';
+import { useHeldPage } from '../connection/heldPage';
 import { LocationSelect } from '../locations/LocationSelect';
 import { locationText } from '../locations/locationText';
 import { IdentifierField } from '../naming/IdentifierField';
@@ -46,6 +47,7 @@ function AssignmentForm({ machine: current, onDone }: { machine: AssignedMachine
   const [location, setLocation] = useState(oldLocation);
   const [takesNewIdentifier, setTakesNewIdentifier] = useState(true);
   const change = useChange();
+  useHeldPage();
   const confirmChanges = useConfirmChanges();
   const isDifferent = roleId !== machine.primaryRoleId || (location !== null && location.id !== machine.locationId);
   const { suggested, identifier, identifierProblem, setIdentifier } = useIdentifier({

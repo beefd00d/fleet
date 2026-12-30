@@ -7,7 +7,7 @@ import { describeError, writeLog } from '../server/log';
 import { identifyRequest, needsSignIn, refusalResponse } from '../server/signIn/identifyRequest';
 import { peerAddressOf } from '../server/signIn/peerAddress';
 import { getTrustedProxies } from '../server/signIn/trustedProxies';
-import { diskFullProblem } from '../shared';
+import { diskFullProblem, serverProblem } from '../shared';
 
 const methodsWithoutChanges: readonly string[] = ['GET', 'HEAD', 'OPTIONS'];
 
@@ -47,8 +47,6 @@ export const errorMiddleware = createMiddleware({ type: 'function' }).server(asy
     writeLog('error', 'A server function failed', { name: serverFnMeta.name, error: describeError(error) });
     // Without the cause, because the error is sent to the browser.
     // oxlint-disable-next-line preserve-caught-error
-    throw new Error(
-      isDiskFull(error) || isReadingFromCopy() ? diskFullProblem : 'Fleet could not do this. The reason is in its log.',
-    );
+    throw new Error(isDiskFull(error) || isReadingFromCopy() ? diskFullProblem : serverProblem);
   }
 });

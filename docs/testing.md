@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.28.0 |
+| Version | 0.29.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:44 CST |
+| Last modified | 2026-12-30 04:38 CST |
 
 ## The web app
 
@@ -49,6 +49,7 @@
 | `tests/end-to-end/machine.spec.ts` | What was detected, and the groups of addresses. Edits fields in place: text, choice, switch, lists, numbers and a date, by keyboard and by click, a refused value, the question, emptied fields, two open fields, a change from elsewhere, the event after it |
 | `tests/end-to-end/dashboard.spec.ts` | Table and cards, search, filters, columns |
 | `tests/end-to-end/reload.spec.ts` | That nothing moves or changes color during a reload on a computer: it looks at every picture of a slowed browser, and compares a page without scripts to the finished one. Add an element to `watchedByPage` when a page gets a new part. Why it can fail: "The first picture is the last one" in `docs/architecture.md` |
+| `tests/end-to-end/restart.spec.ts` | A page that is open while Fleet restarts, and while another build takes its place. It makes that build itself, from a copy of `src/` with two server functions renamed and every component changed, so it runs in one project only |
 | `tests/integration/everyEntrance.test.ts` | Sign-in and a validator for every server function, by itself |
 
 **Only for a phone, or different there:** every browser test runs in four projects (`playwright.config.ts`): computer

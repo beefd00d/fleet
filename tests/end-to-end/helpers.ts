@@ -54,6 +54,18 @@ interface Fixtures {
   }) => Promise<RunningFleet>;
 }
 
+/** A database with the first roles and locations, as Fleet makes it at its first start. */
+export async function prepareDatabase(dataDirectory: string, prepare?: (database: Database) => void) {
+  const database = openDatabase(databaseFileIn(dataDirectory));
+  await migrateDatabase(database, {
+    migrationsDirectory: 'drizzle',
+    backupDirectory: backupDirectoryIn(dataDirectory),
+  });
+  seedDatabase(database, 'data');
+  prepare?.(database);
+  database.$client.close();
+}
+
 export const test = base.extend<Fixtures>({
   noProblems: [
     async ({ page }, provide) => {
@@ -68,22 +80,13 @@ export const test = base.extend<Fixtures>({
     },
     { auto: true },
   ],
-  // Playwright reads the names of the fixtures from here, so an empty pattern is the way to ask for none.
-  // oxlint-disable-next-line no-empty-pattern
-  startOwnFleet: async ({}, provide) => {
+  startOwnFleet: async ({ page }, provide) => {
     const directory = mkdtempSync(join(tmpdir(), 'fleet-browser-'));
     const running: RunningFleet[] = [];
     await provide(async ({ prepare, installer, environment } = {}) => {
       const dataDirectory = join(directory, 'data');
-      const database = openDatabase(databaseFileIn(dataDirectory));
-      await migrateDatabase(database, {
-        migrationsDirectory: 'drizzle',
-        backupDirectory: backupDirectoryIn(dataDirectory),
-      });
-      seedDatabase(database, 'data');
+      await prepareDatabase(dataDirectory, prepare);
       writeExampleLookups(dataDirectory);
-      prepare?.(database);
-      database.$client.close();
       const fleet = await startFleet({
         NODE_ENV: 'test',
         FLEET_DEVELOPMENT_LOGIN: ownerLogin,
@@ -94,6 +97,8 @@ export const test = base.extend<Fixtures>({
       running.push(fleet);
       return fleet;
     });
+    // An open page would still ask, and complain that nobody answers.
+    await page.goto('about:blank');
     await Promise.all(running.map((fleet) => fleet.stop()));
     rmSync(directory, { recursive: true });
   },

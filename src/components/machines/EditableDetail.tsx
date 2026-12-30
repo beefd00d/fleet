@@ -14,9 +14,8 @@ import {
   type MachineDetails,
 } from '../../shared';
 import { useChange, useConfirmChanges } from '../common/useChange';
+import { useHeldPage } from '../connection/heldPage';
 import { DetailInput } from './DetailInput';
-
-/** What Fleet does with a machine depends on its kind, and the totals of all costs on the others. */
 
 interface EditableDetailProps {
   machine: MachinePage;
@@ -60,6 +59,7 @@ function DetailEditor({ machine, field, onClose }: DetailEditorProps) {
   const form = useRef<HTMLFormElement>(null);
   const queryClient = useQueryClient();
   const change = useChange();
+  useHeldPage();
   const confirmChanges = useConfirmChanges();
   const [seen, setSeen] = useState(machine);
   const [changes, setChanges] = useState<Partial<MachineDetails>>({});
