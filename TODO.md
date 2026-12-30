@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.9.0 |
+| Version | 0.10.0 |
 | Created | 2026-12-29 12:58 CST |
-| Last modified | 2026-12-30 00:38 CST |
+| Last modified | 2026-12-30 01:19 CST |
 
 Two lists that only the owner can clear. Whoever works on Fleet adds to them and removes an entry once the owner
 has dealt with it. Decisions already made are in `DECISIONS.md`.
@@ -13,8 +13,7 @@ has dealt with it. Decisions already made are in `DECISIONS.md`.
 
 | # | Added | What | Why it needs you |
 |---|---|---|---|
-
-None open.
+| 6 | 2026-12-30 | Give the build access to the server you offered for offloading builds and tests: its address, a user, and how to sign in | The workstation is at its limit with several agents running tests. The build may not use any machine it did not create until you name this one |
 
 ## Decisions needed
 
