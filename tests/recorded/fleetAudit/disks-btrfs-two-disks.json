@@ -167,6 +167,8 @@
                 "is_working": true
               }
             ],
+            "working_members": 2,
+            "is_running": null,
             "size_bytes": 8001524072448,
             "used_bytes": 3306051076096,
             "free_bytes": 4693325512704,

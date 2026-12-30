@@ -105,6 +105,8 @@ const checks = {
       name: cutText,
       level: text.nullable(),
       expected_members: count,
+      working_members: count,
+      is_running: z.boolean().nullable(),
       members: z.array(
         z.object({
           name: text,
@@ -314,6 +316,8 @@ export function describeAudit(audit: unknown): Detection | null {
               name: group.name,
               level: group.level,
               expectedMembers: group.expected_members,
+              workingMembers: group.working_members,
+              isRunning: group.is_running,
               members: group.members.map(({ is_working: isWorking, ...member }) => ({ ...member, isWorking })),
               mounts: group.mount_points,
               volumes: group.volumes.map(describeVolume),

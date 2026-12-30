@@ -22,7 +22,7 @@ export function DiskList({ machine }: { machine: MachinePage }) {
           type="info"
           showIcon
           className="mb-4"
-          title="Partitions, models and used space follow once the machine has a newer fleet-audit"
+          title="Partitions, models and used space are not known. They need the current fleet-audit on the machine"
         />
       )}
       {disks !== null && disks.length > 0 && (
@@ -79,12 +79,13 @@ function Heading({ name, size, children }: { name: string; size: string | null; 
 }
 
 function DiskItem({ disk }: { disk: DiskEntry }) {
-  const { device, kind, size, model, serial, isSystemDisk, membership, volumes, use } = disk;
+  const { device, kind, size, model, serial, isSystemDisk, isEncrypted, membership, volumes, use } = disk;
   return (
     <li className={entryClasses}>
       <Heading name={device} size={size}>
         <Tag>{kind}</Tag>
         {isSystemDisk && <Tag color="blue">System disk</Tag>}
+        {isEncrypted && <Tag>Encrypted</Tag>}
       </Heading>
       <div className="mt-1 wrap-anywhere text-text-secondary">
         {model && <div>{model}</div>}
@@ -106,12 +107,13 @@ function DiskItem({ disk }: { disk: DiskEntry }) {
 }
 
 function GroupItem({ group }: { group: GroupEntry }) {
-  const { title, level, size, members, missing, isReadOnly, use, space, volumes } = group;
+  const { title, level, size, members, incomplete, isStopped, isReadOnly, use, space, volumes } = group;
   return (
     <li className={entryClasses}>
       <Heading name={title} size={size}>
         {level && <Tag>{level}</Tag>}
-        {missing && <Tag color="warning">{missing}</Tag>}
+        {incomplete && <Tag color="warning">{incomplete}</Tag>}
+        {isStopped && <Tag color="warning">Not running</Tag>}
         {isReadOnly && <ReadOnlyTag />}
       </Heading>
       <div className="mt-1 wrap-anywhere text-text-secondary">

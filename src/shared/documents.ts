@@ -50,6 +50,10 @@ const diskGroupSchema = z.object({
   level: z.string().nullable(),
   /** How many members hold data when none is missing. */
   expectedMembers: byteCount,
+  /** Without one that is gone, failed, or still being filled. */
+  workingMembers: byteCount,
+  /** False for an array that did not start, and a pool that is not imported. */
+  isRunning: z.boolean().nullable(),
   members: z.array(
     z.object({
       name: z.string(),

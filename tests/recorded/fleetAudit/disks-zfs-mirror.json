@@ -187,6 +187,8 @@
                 "is_working": true
               }
             ],
+            "working_members": 2,
+            "is_running": true,
             "size_bytes": 965293899776,
             "used_bytes": 227633266688,
             "free_bytes": 737660633088,
@@ -207,6 +209,8 @@
                 "is_working": true
               }
             ],
+            "working_members": 1,
+            "is_running": null,
             "size_bytes": 480101007360,
             "used_bytes": 375809638400,
             "free_bytes": 104291368960,
@@ -214,7 +218,7 @@
             "volumes": [
               {
                 "name": "files",
-                "type_name": "linear",
+                "type_name": null,
                 "size_bytes": 214748364800,
                 "filesystem_type": "ext4",
                 "label": "files",
@@ -224,7 +228,7 @@
               },
               {
                 "name": "old-files",
-                "type_name": "linear",
+                "type_name": null,
                 "size_bytes": 53687091200,
                 "filesystem_type": "ext4",
                 "label": null,

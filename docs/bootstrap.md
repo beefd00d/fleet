@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.16.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:41 CST |
+| Last modified | 2026-12-30 02:47 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -722,7 +722,9 @@ How to read some of them:
   `group` is the `id` of an entry in `disk_groups`, such as `zfs:rpool`. `mount_points` is then empty, because the group has them.
   `encrypted` is LUKS, and `filesystem_type` is what is inside it once it is opened.
 - `hardware.disk_groups` has RAID arrays, ZFS pools, LVM volume groups, and Btrfs filesystems over several disks. `expected_members` counts
-  those that hold data. RAID and Btrfs do not name one that is gone, so there are fewer `members`. `disk` is null for a member that is itself a
+  those that hold data. `working_members` leaves out one that is gone, failed or
+  still being filled. RAID and Btrfs do not name one that is gone, so there are fewer `members`. ZFS says what it `was`, and that name can belong
+  to another disk now. `is_running` is false for an array that did not start and a pool that is not imported, and null when nobody knows. `disk` is null for a member that is itself a
   group. A group can be on top of another: a volume of `raid:md0` can have the group `lvm:data`.
 - When a program for a group is missing or fails, the check is `partial`. The group is still there, from what `lsblk` says, with null for
   its level and sizes.
@@ -759,6 +761,7 @@ How to read some of them:
   They are listed separately.
 - **Mounts are those of the first process.** `fleet-audit.service` protects the machine with mounts of its own, and
   `lsblk` would list `/home` and `/root` as places where the disk is mounted.
+- **ZFS and Btrfs are asked only when the kernel has them loaded.** `zpool` can load the module by itself, which would be a change.
 - **LVM is asked with `--readonly --nohints`.** Otherwise `pvs` and `lvs` take locks and write under `/run`.
 - **Accounts come from the files,** because asking the system could reach a directory server. If
   `/etc/nsswitch.conf` names other sources, the result is `partial`.

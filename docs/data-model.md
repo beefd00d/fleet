@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.10.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:41 CST |
+| Last modified | 2026-12-30 02:47 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -240,7 +240,10 @@ reads two sections of `system_details`, with their shapes in `src/shared/documen
   number first, because names such as `sda` can change places at a restart. A disk that only got another name is no change. The first
   time that disks are known there is no event.
 - **A serial number is never in an event or a log.** It is in `machine.disks`, in the section `disks`, and on the page.
-- `disks` is saved only when `fleet-audit` reports partitions and groups, and `filesystems` only when every one could be measured.
+- `disks` is saved only when `fleet-audit` reports partitions and groups, and `filesystems` only when every one could be measured. When
+  the section is about other disks than `machine.disks`, the page shows the short form.
+- The places where a filesystem is mounted are part of a version. A machine that mounts and removes ZFS datasets all the time, as Docker can,
+  gets a row for each such change that is seen.
 - When a program such as `zpool` cannot be asked for once, the group loses its level until the next time, and that makes a version more.
 
 ### Addresses

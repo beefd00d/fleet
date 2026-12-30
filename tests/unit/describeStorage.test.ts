@@ -38,7 +38,7 @@ describe('describeStorage', () => {
         level: 'Mirror',
         size: '899 GB',
         members: ['nvme0n1p3 on nvme0n1', 'nvme1n1p3 on nvme1n1'],
-        missing: null,
+        incomplete: null,
         use: 'Mounted on /, /rpool, /rpool/data',
         space: { text: '212 GB used, 687 GB free of 899 GB', usedPercent: 24 },
       },
@@ -59,11 +59,11 @@ describe('describeStorage', () => {
   it('says which part of an array is missing', () => {
     const { disks, groups } = describeRecorded('disks-raid1-missing-disk');
     expect(disks).toMatchObject([{ device: 'sda', kind: 'SATA hard disk', membership: null, isSystemDisk: true }]);
-    expect(groups.map(({ title, level, members, missing }) => [title, level, members, missing])).toEqual([
-      ['RAID array md1', 'RAID 1, mirror', ['sda2 on sda'], '1 of 2 members missing'],
-      ['RAID array md0', 'RAID 1, mirror', ['sda1 on sda'], '1 of 2 members missing'],
+    expect(groups.map(({ title, level, members, incomplete }) => [title, level, members, incomplete])).toEqual([
+      ['RAID array md0', 'RAID 1, mirror', ['sda1 on sda'], '1 of 2 members working'],
+      ['RAID array md1', 'RAID 1, mirror', ['sda2 on sda'], '1 of 2 members working'],
     ]);
-    expect(groups[0]?.volumes).toMatchObject([
+    expect(groups[1]?.volumes).toMatchObject([
       { name: 'md1', isEncrypted: true, filesystem: 'ext4', use: 'Mounted on /' },
     ]);
   });
@@ -114,6 +114,25 @@ describe('describeStorage', () => {
     expect(describeStorage({ disks: null, diskSection: null, filesystemSection: null }).filesystems).toEqual([]);
   });
 
+  it('says that a whole disk is encrypted, and names no use for a volume that has none', () => {
+    const { diskSection, ...rest } = read('disks-zfs-mirror');
+    const last = diskSection?.disks[2];
+    const files = diskSection?.groups[1]?.volumes[0];
+    if (!diskSection || !last?.volumes[0] || !files) throw new Error('The recorded machine has a volume group');
+    last.volumes[0].isEncrypted = true;
+    Object.assign(files, { mounts: [], filesystemType: null });
+    const { disks, groups } = describeStorage({ ...rest, diskSection });
+    expect(disks?.[2]).toMatchObject({ isEncrypted: true, membership: 'Part of LVM volume group backup' });
+    expect(groups[1]?.volumes[0]).toMatchObject({ use: 'No filesystem found', space: null });
+  });
+
+  it('does not show details of other disks than the machine has now', () => {
+    const { disks, ...rest } = read('disks-zfs-mirror');
+    const page = describeStorage({ ...rest, disks: disks.slice(1) });
+    expect(page.disks).toMatchObject([{ device: 'nvme1n1', volumes: null }, { device: 'sda' }]);
+    expect(page.groups).toEqual([]);
+  });
+
   it('puts the system disk first and sorts the others by number', () => {
     const {
       disks: [example],
@@ -135,17 +154,20 @@ describe('describeStorage', () => {
     if (!diskSection || !pool) throw new Error('The recorded machine has a pool');
     const group: DiskGroup = {
       ...pool,
+      workingMembers: 1,
+      isRunning: false,
       mounts: Array.from({ length: 9 }, (_, number) => `/data/${number}`),
       members: [
         { name: 'sdb1', disk: 'sdb', role: 'data', isWorking: true },
-        { name: 'sdc1', disk: null, role: 'data', isWorking: false },
+        { name: 'was sdc1', disk: null, role: 'data', isWorking: false },
         { name: 'sdd', disk: 'sdd', role: 'spare', isWorking: true },
       ],
     };
     const { groups } = describeStorage({ ...rest, diskSection: { ...diskSection, groups: [group] } });
     expect(groups[0]).toMatchObject({
-      members: ['sdb1 on sdb', 'sdc1 (not working)', 'sdd (spare)'],
-      missing: '1 of 2 members missing',
+      members: ['sdb1 on sdb', 'was sdc1 (not working)', 'sdd (spare)'],
+      incomplete: '1 of 2 members working',
+      isStopped: true,
       use: 'Mounted on /data/0, /data/1, /data/2, /data/3, /data/4, /data/5 and 3 more',
     });
   });

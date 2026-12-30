@@ -358,7 +358,8 @@ class StorageOfMachines(unittest.TestCase):
     def test_raid_with_a_missing_disk(self):
         disks, groups = self.read("raid1-missing-disk")
         self.assertEqual([volume["group"] for volume in disks["sda"]["volumes"]], ["raid:md0", "raid:md1"])
-        data, boot = groups["value"]
+        boot, data = groups["value"]
+        self.assertEqual((data["working_members"], data["is_running"]), (1, True))
         self.assertEqual((data["name"], data["level"], data["expected_members"]), ("md1", "raid1", 2))
         self.assertEqual(self.list_members(data), [("sda2", "sda", "data", True)])
         [volume] = data["volumes"]
@@ -470,19 +471,96 @@ errors: No known data errors
         self.assertEqual(
             [(member["path"], member["role"], member["is_working"]) for member in pools["tank"]["members"]],
             [
-                ("/dev/sda1", "data", True), ("/dev/sdb1", "data", False), ("/dev/sdc1", "data", True),
+                ("/dev/sda1", "data", True), ("was sdb1", "data", False), ("/dev/sdc1", "data", True),
                 ("/dev/sdd1", "log", True), ("/dev/sde1", "spare", True),
             ],
         )
         self.assertEqual((pools["plain"]["level"], pools["plain"]["expected_members"]), ("mixed", 3))
 
-    def test_a_group_on_top_of_an_array(self):
-        def device(name, kind, filesystem, children=(), path=None):
-            return {
-                "name": name, "path": path or f"/dev/{name}", "maj:min": name, "type": kind, "size": 100, "rota": False,
-                "tran": "sata", "fstype": filesystem, "label": None, "uuid": None, "children": list(children),
-            }
+    def device(self, name, kind, filesystem, children=(), path=None, **changes):
+        return {
+            "name": name, "kname": name, "path": path or f"/dev/{name}", "maj:min": name, "type": kind, "size": 100,
+            "rota": False, "tran": "sata", "fstype": filesystem, "label": None, "uuid": None,
+            "children": list(children), **changes,
+        }
 
+    def test_a_disk_that_takes_the_place_of_another(self):
+        def read(rows):
+            [pool] = audit.parse_pools(
+                "  pool: tank\nconfig:\n\n\tNAME  STATE  READ WRITE CKSUM\n\ttank  DEGRADED  0 0 0\n"
+                "\t  mirror-0  DEGRADED  0 0 0\n\t    /dev/sda1  ONLINE  0 0 0\n" + rows + "\nerrors: none\n"
+            ).values()
+            members = [(member["path"], member["role"], member["is_working"]) for member in pool["members"]]
+            return pool["expected_members"], members
+
+        self.assertEqual(
+            read("\t    replacing-1  UNAVAIL  0 0 0\n\t      123  UNAVAIL  0 0 0  was /dev/sdb1\n\t      /dev/sdb1  ONLINE  0 0 0\n"),
+            (2, [("/dev/sda1", "data", True), ("was sdb1", "data", False), ("/dev/sdb1", "spare", True)]),
+        )
+        self.assertEqual(
+            read(
+                "\t    spare-1  DEGRADED  0 0 0\n\t      /dev/sdb1  FAULTED  0 0 0\n\t      /dev/sde1  ONLINE  0 0 0\n"
+                "\tspares\n\t  /dev/sde1  INUSE\n"
+            ),
+            (2, [("/dev/sda1", "data", True), ("/dev/sdb1", "data", False), ("/dev/sde1", "spare", True)]),
+        )
+
+    def test_groups_on_encrypted_partitions(self):
+        """zpool and the kernel name an opened partition dm-0, and lsblk does not."""
+        def disk(letter, number, filesystem, label=None, children=()):
+            opened = self.device(
+                f"open{letter}", "crypt", filesystem, children, f"/dev/mapper/open{letter}", kname=f"dm-{number}", label=label
+            )
+            return self.device(f"sd{letter}", "disk", None, [self.device(f"sd{letter}1", "part", "crypto_LUKS", [opened])])
+
+        pool = {"level": "mirror", "expected_members": 2, "members": [
+            {"path": f"/dev/dm-{number}", "role": "data", "is_working": True} for number in (0, 1)
+        ]}
+        output = json.dumps({"blockdevices": [disk(*entry, "zfs_member", "tank") for entry in (("a", 0), ("b", 1))]})
+        volumes, [group] = audit.describe_storage(output, [], audit.StorageFacts(pools={"tank": pool}))
+        self.assertEqual(self.list_members(group), [("sda1", "sda", "data", True), ("sdb1", "sdb", "data", True)])
+        self.assertEqual((volumes["sda"][0]["encrypted"], volumes["sda"][0]["group"]), (True, "zfs:tank"))
+
+        output = json.dumps({"blockdevices": [disk(*entry, "linux_raid_member") for entry in (("a", 0), ("b", 1))]})
+        raid = audit.parse_raid_arrays("md0 : active raid1 dm-1[1] dm-0[0]\n      1 blocks [2/2] [UU]\n")
+        volumes, [group] = audit.describe_storage(output, [], audit.StorageFacts(raid=raid))
+        self.assertEqual(self.list_members(group), [("sda1", "sda", "data", True), ("sdb1", "sdb", "data", True)])
+        self.assertEqual(volumes["sdb"][0]["group"], "raid:md0")
+
+    def test_groups_that_are_not_running(self):
+        output = json.dumps({"blockdevices": [
+            self.device("sda", "disk", "linux_raid_member"), self.device("sdb", "disk", "zfs_member", label="tank"),
+        ]})
+        raid = audit.parse_raid_arrays("md0 : inactive sda[0](S)\n      1 blocks super 1.2\n")
+        _, groups = audit.describe_storage(output, [], audit.StorageFacts(raid=raid, pools={}))
+        self.assertEqual([(group["id"], group["is_running"]) for group in groups], [("raid:md0", False), ("zfs:tank", False)])
+
+    def test_an_array_is_known_without_the_list_of_the_kernel(self):
+        array = self.device("md0", "raid1", "ext4")
+        output = json.dumps({"blockdevices": [self.device(name, "disk", "linux_raid_member", [array]) for name in ("sda", "sdb")]})
+        _, [group] = audit.describe_storage(output, [], audit.StorageFacts())
+        self.assertEqual((group["id"], group["level"], group["is_running"]), ("raid:md0", "raid1", None))
+        self.assertEqual(self.list_members(group), [("sda", "sda", "data", True), ("sdb", "sdb", "data", True)])
+
+    def test_a_member_that_is_still_being_filled_does_not_count(self):
+        array = audit.parse_raid_arrays("""\
+md0 : active raid1 sdb[2] sda[0]
+      1953260544 blocks super 1.2 [2/1] [U_]
+      [=>...................]  recovery =  6.6% (65001/976630272) finish=151.7min speed=100071K/sec
+""")["md0"]
+        self.assertEqual((array["expected_members"], array["working_members"], len(array["members"])), (2, 1, 2))
+
+    def test_a_surprise_costs_only_its_own_part(self):
+        wrong = json.dumps({"report": [{"pv": [{"pv_name": "/dev/sda", "vg_name": "backup", "vg_size": None}]}]})
+        disks, groups = self.read("zfs-mirror", {"pvs.json": wrong})
+        self.assertEqual((len(disks), groups["problems"]), (3, ["LVM: unexpected output"]))
+        with mock.patch.object(audit, "describe_storage", side_effect=TypeError):
+            disks, groups = self.read("zfs-mirror")
+        self.assertNotIn("volumes", disks["sda"])
+        self.assertEqual(groups["status"], "unknown")
+
+    def test_a_group_on_top_of_an_array(self):
+        device = self.device
         volume = device("my--vg-root", "lvm", "xfs", path="/dev/mapper/my--vg-root")
         array = device("md0", "raid1", "LVM2_member", [volume])
         output = json.dumps({"blockdevices": [device(name, "disk", "linux_raid_member", [array]) for name in ("sda", "sdb")]})
@@ -509,7 +587,7 @@ errors: No known data errors
         self.assertEqual(self.list_members(group), [("md0", None, "data", True)])
         self.assertEqual(
             [(volume["name"], volume["type_name"], volume["mount_points"]) for volume in group["volumes"]],
-            [("root", "linear", ["/"]), ("off", "thin,pool", [])],
+            [("root", None, ["/"]), ("off", "LVM thin pool", [])],
         )
 
 

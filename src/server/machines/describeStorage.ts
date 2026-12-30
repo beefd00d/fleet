@@ -23,7 +23,6 @@ const otherContents: Partial<Record<string, string>> = {
   LVM2_member: 'Prepared for LVM, but in no volume group',
   linux_raid_member: 'Part of a RAID array that is not running',
 };
-const thinPoolLayout = 'thin,pool';
 
 export interface SpaceUse {
   text: string;
@@ -51,6 +50,8 @@ export interface DiskEntry {
   model: string | null;
   serial: string | null;
   isSystemDisk: boolean;
+  /** The whole disk. For a part of it, the part says so. */
+  isEncrypted: boolean;
   /** For a disk that belongs to a group as a whole, such as `Part of ZFS pool rpool, with sdb`. */
   membership: string | null;
   /** Null when `fleet-audit` on the machine does not report them yet. */
@@ -65,8 +66,9 @@ export interface GroupEntry {
   level: string | null;
   size: string | null;
   members: string[];
-  /** Such as `1 of 2 members missing`. */
-  missing: string | null;
+  /** Such as `1 of 2 members working`. Null when all are. */
+  incomplete: string | null;
+  isStopped: boolean;
   isReadOnly: boolean;
   use: string | null;
   space: SpaceUse | null;
@@ -94,7 +96,8 @@ type StoredFilesystem = FilesystemSection['filesystems'][number];
 /** Puts together what the Disks tab of a machine shows. */
 export function describeStorage({ disks, diskSection, filesystemSection }: Sources): StoragePage {
   const filesystems = filesystemSection?.filesystems ?? [];
-  if (!diskSection) {
+  // The section stays when only the short form could be read, and may then be about other disks.
+  if (!diskSection || (disks && listDevices(disks) !== listDevices(diskSection.disks))) {
     return {
       disks: disks && sortDisks(disks).map(describeShortDisk),
       groups: [],
@@ -106,7 +109,9 @@ export function describeStorage({ disks, diskSection, filesystemSection }: Sourc
   const groupOf = new Map(groups.map((group) => [group.id, group]));
   const shown = new Set<StoredFilesystem>();
   const findFilesystem = (mounts: string[]) => {
-    const found = filesystems.find((filesystem) => filesystem.mounts.some((mount) => mounts.includes(mount)));
+    const candidates = filesystems.filter((filesystem) => filesystem.mounts.some((mount) => mounts.includes(mount)));
+    // Two can be mounted at the same place, one over the other.
+    const found = candidates.find((filesystem) => !shown.has(filesystem)) ?? candidates[0];
     if (found) shown.add(found);
     return found;
   };
@@ -137,6 +142,7 @@ export function describeStorage({ disks, diskSection, filesystemSection }: Sourc
       model: disk.model,
       serial: disk.serial,
       isSystemDisk: disk.mounts.includes(systemMount),
+      isEncrypted: wholeDisk?.isEncrypted ?? false,
       membership: wholeDisk ? describeUse(wholeDisk, groupOf, disk.device) : null,
       volumes: wholeDisk ? [] : volumes.map((volume) => describeVolume(volume, disk.device)),
       use: null,
@@ -146,15 +152,17 @@ export function describeStorage({ disks, diskSection, filesystemSection }: Sourc
   const describeGroup = (group: DiskGroup): GroupEntry => {
     const filesystem = findFilesystem(group.mounts);
     const space = filesystem?.space ?? group.space;
-    const working = group.members.filter(({ role, isWorking }) => role === 'data' && isWorking).length;
-    const missing = group.expectedMembers - working;
     return {
       id: group.id,
       title: describeGroupName(group),
       level: group.level && describeLevel(group.level),
       size: space && formatBytes(space.sizeBytes),
       members: group.members.map(describeMember),
-      missing: missing > 0 ? `${missing} of ${group.expectedMembers} members missing` : null,
+      incomplete:
+        group.workingMembers < group.expectedMembers
+          ? `${group.workingMembers} of ${group.expectedMembers} members working`
+          : null,
+      isStopped: group.isRunning === false,
       isReadOnly: filesystem?.isReadOnly ?? false,
       use: group.mounts.length === 0 ? null : describeMounts(group.mounts),
       space: space && describeSpace(space, group.kind === 'lvm' ? 'given to volumes' : 'used'),
@@ -171,6 +179,12 @@ export function describeStorage({ disks, diskSection, filesystemSection }: Sourc
   };
 }
 
+const listDevices = (disks: { device: string }[]) =>
+  disks
+    .map(({ device }) => device)
+    .sort()
+    .join(' ');
+
 /** The disk with the system first, then by name, with sda2 before sda10. */
 const sortDisks = <Listed extends { device: string; mounts: string[] }>(disks: Listed[]): Listed[] =>
   [...disks].sort(
@@ -186,6 +200,7 @@ const describeShortDisk = ({ device, type, sizeGb, mounts, raidMembership }: Dis
   model: null,
   serial: null,
   isSystemDisk: mounts.includes(systemMount),
+  isEncrypted: false,
   membership: raidMembership && `Part of ${raidMembership}`,
   volumes: null,
   use: mounts.length === 0 ? null : describeMounts(mounts),
@@ -216,14 +231,19 @@ function describeUse(volume: StorageVolume, groupOf: Map<string, DiskGroup>, dis
   }
   if (mounts.length > 0) return describeMounts(mounts);
   if (filesystemType !== null) return otherContents[filesystemType] ?? 'Not mounted';
-  if (typeName === thinPoolLayout) return 'Thin pool, which gives other volumes their space';
   // What a partition is for, such as "BIOS boot".
   return typeName ?? 'No filesystem found';
 }
 
 function describeMembership(group: DiskGroup, ownDisk?: string): string {
   const others = new Set(
-    ownDisk ? group.members.map(({ name, disk }) => disk ?? name).filter((name) => name !== ownDisk) : [],
+    ownDisk
+      ? group.members
+          // One that is gone has no disk, only the name of a former one.
+          .filter(({ disk, isWorking }) => disk !== null || isWorking)
+          .map(({ name, disk }) => disk ?? name)
+          .filter((name) => name !== ownDisk)
+      : [],
   );
   return `Part of ${describeGroupName(group)}${others.size > 0 ? `, with ${[...others].join(', ')}` : ''}`;
 }

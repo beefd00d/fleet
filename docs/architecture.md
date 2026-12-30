@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.12.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:41 CST |
+| Last modified | 2026-12-30 02:47 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -267,7 +267,7 @@ task fails. After a start the worker tries again every 5 minutes until there is 
 links to Disks that way. A new tab needs its key in that list too.
 
 On the Disks tab, what several disks hold together is shown with the group and not with each disk. A disk that belongs to a group as
-a whole has no list of parts. A member that is missing is only stated there: it changes no status and raises no alert.
+a whole has no list of parts. A member that is missing, or an array that is not running, is only stated there: it changes no status and raises no alert.
 
 All fields are edited in one drawer, `EditMachine.tsx`, in the groups details, Provider and costs, and Network. Fields
 that are often empty are shown only when they have a value, others as `-` or `Unknown`.

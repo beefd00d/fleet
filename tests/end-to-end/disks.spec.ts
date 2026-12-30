@@ -82,7 +82,7 @@ test('shows disks, what is on them and what they are part of', async ({ page, st
   await expect(first).toBeVisible();
 
   await openDisks(page, address, 'array');
-  await expect(groups.first()).toContainText('1 of 2 members missing');
+  await expect(groups.first()).toContainText('1 of 2 members working');
   await checkLayout('machine-disks-array');
   await openDisks(page, address, 'copies');
   await expect(groups).toHaveCount(1);
@@ -91,7 +91,7 @@ test('shows disks, what is on them and what they are part of', async ({ page, st
   await expect(list('Disks').last()).toContainText('No partitions or filesystem found');
   await expect(page.getByText('Serial number')).toHaveCount(0);
   await openDisks(page, address, 'older');
-  await expect(page.getByText('once the machine has a newer fleet-audit')).toBeVisible();
+  await expect(page.getByText('They need the current fleet-audit')).toBeVisible();
   await expect(list('Filesystems')).toHaveCount(2);
   await checkLayout('machine-disks-older');
 });

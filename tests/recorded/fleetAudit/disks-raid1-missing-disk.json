@@ -94,37 +94,6 @@
         "status": "known",
         "value": [
           {
-            "id": "raid:md1",
-            "kind": "raid",
-            "name": "md1",
-            "level": "raid1",
-            "expected_members": 2,
-            "members": [
-              {
-                "name": "sda2",
-                "disk": "sda",
-                "role": "data",
-                "is_working": true
-              }
-            ],
-            "size_bytes": 3999575965696,
-            "used_bytes": null,
-            "free_bytes": null,
-            "mount_points": [],
-            "volumes": [
-              {
-                "name": "md1",
-                "type_name": null,
-                "size_bytes": 3999575965696,
-                "filesystem_type": "ext4",
-                "label": null,
-                "encrypted": true,
-                "group": null,
-                "mount_points": ["/"]
-              }
-            ]
-          },
-          {
             "id": "raid:md0",
             "kind": "raid",
             "name": "md0",
@@ -138,6 +107,8 @@
                 "is_working": true
               }
             ],
+            "working_members": 1,
+            "is_running": true,
             "size_bytes": 1072693248,
             "used_bytes": null,
             "free_bytes": null,
@@ -152,6 +123,39 @@
                 "encrypted": false,
                 "group": null,
                 "mount_points": ["/boot"]
+              }
+            ]
+          },
+          {
+            "id": "raid:md1",
+            "kind": "raid",
+            "name": "md1",
+            "level": "raid1",
+            "expected_members": 2,
+            "members": [
+              {
+                "name": "sda2",
+                "disk": "sda",
+                "role": "data",
+                "is_working": true
+              }
+            ],
+            "working_members": 1,
+            "is_running": true,
+            "size_bytes": 3999575965696,
+            "used_bytes": null,
+            "free_bytes": null,
+            "mount_points": [],
+            "volumes": [
+              {
+                "name": "md1",
+                "type_name": null,
+                "size_bytes": 3999575965696,
+                "filesystem_type": "ext4",
+                "label": null,
+                "encrypted": true,
+                "group": null,
+                "mount_points": ["/"]
               }
             ]
           }
