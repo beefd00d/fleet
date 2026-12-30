@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.50.0 |
+| Version | 0.51.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 14:28 CST |
+| Last modified | 2026-12-30 14:55 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -219,3 +219,4 @@ Choices made where the spec left room, with the reason. Newest last.
 | 207 | No IPv6 route for the worker | It needs IPv6 and address translation in Docker, the worker's exception in the firewall is IPv4 only on purpose, and a central machine may have no IPv6 |
 | 208 | Extra `Port` and `ListenStream` lines of the main SSH server are turned off and named on all systems. A second SSH server is reported and makes the lockdown fail, never changed. A public address that Fleet has under another machine fails the lockdown | Fleet changes only what it manages |
 | 209 | After `fleet-restore-ssh` the page is corrected by the daily look from outside, not by a mark on the machine | No schedule logs in to other servers |
+| 210 | The lock of the undo tool is `/run/fleet-rollback.lock`, mode 600 | In `/run/lock` every user could hold it; `/run` is in memory, so a full disk does not matter |
