@@ -387,6 +387,21 @@ class Leftovers(unittest.TestCase):
         self.assertEqual(commands, ["ps", "rm", "ps", "rm", "ps"])
 
 
+class Containers(unittest.TestCase):
+    def test_a_backup_at_the_same_time_is_not_taken_for_fleet(self):
+        def docker(*arguments, **_):
+            if arguments[0] == "inspect":
+                self.assertEqual(arguments, ("inspect", "new"))
+                return mock.Mock(stdout=json.dumps([{"State": {"Running": True, "Restarting": False}, "RestartCount": 2}]))
+            self.assertIn("label=com.docker.compose.oneoff=False", arguments)
+            return mock.Mock(stdout="new\nold\n" if "label=com.docker.compose.service=web" in arguments else "")
+
+        with mock.patch.object(fleet, "docker", docker):
+            containers = fleet.inspect_containers()
+        self.assertEqual(containers["web"], {"restarts": 2, "running": True})
+        self.assertEqual(containers["worker"], {"restarts": 0, "running": False})
+
+
 class Busy(unittest.TestCase):
     def test_only_a_running_job_is_a_reason_to_refuse(self):
         for is_running, answer, is_refused in ((True, "busy", True), (True, "idle", False), (False, "busy", False), (True, None, False)):

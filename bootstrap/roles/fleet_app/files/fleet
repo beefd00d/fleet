@@ -469,11 +469,15 @@ def inspect_containers():
     """Restarts and whether it runs, for each service."""
     containers = {}
     for service in SERVICES:
-        identifier = compose("ps", "--all", "--quiet", service).stdout.strip()
-        if not identifier:
+        # "docker compose ps --all" would also name the container of a backup or restore that runs at the same time.
+        labels = (f"service={service}", "project=fleet", "oneoff=False")
+        filters = [part for label in labels for part in ("--filter", f"label=com.docker.compose.{label}")]
+        identifiers = docker("ps", "--all", "--quiet", *filters).stdout.split()
+        if not identifiers:
             containers[service] = {"restarts": 0, "running": False}
             continue
-        details = json.loads(docker("inspect", identifier).stdout)[0]
+        # The newest is first. There are two for a moment while one replaces the other.
+        details = json.loads(docker("inspect", identifiers[0]).stdout)[0]
         # Docker calls a container that it is about to start again "running" too.
         is_running = details["State"]["Running"] and not details["State"]["Restarting"]
         containers[service] = {"restarts": details["RestartCount"], "running": is_running}
