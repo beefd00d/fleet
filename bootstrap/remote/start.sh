@@ -28,15 +28,19 @@ all:
     localhost:
       ansible_connection: local
       ansible_python_interpreter: /usr/bin/python3
-      fleet_build: $build
       fleet_repository: "$repository"
 YAML
-  # A file of its own whose name sorts after answers.yml, because a value saved there would win over hosts.yml.
-  if [ "$allow_downgrade" = true ]; then
-    printf 'fleet_allow_downgrade: true\n' > "$INVENTORY_DIR/host_vars/localhost/downgrade.yml"
-  else
-    rm -f "$INVENTORY_DIR/host_vars/localhost/downgrade.yml"
-  fi
+  # The options for one run have files of their own, whose names sort after answers.yml, because a value saved there would
+  # win over hosts.yml.
+  set_for_this_run() { # set_for_this_run <file> <setting> <true or false>
+    if [ "$3" = true ]; then
+      printf '%s: true\n' "$2" > "$INVENTORY_DIR/host_vars/localhost/$1"
+    else
+      rm -f "$INVENTORY_DIR/host_vars/localhost/$1"
+    fi
+  }
+  set_for_this_run build.yml fleet_build "$build"
+  set_for_this_run downgrade.yml fleet_allow_downgrade "$allow_downgrade"
   ln -sfn "$ANSWERS_FILE" "$INVENTORY_DIR/host_vars/localhost/answers.yml"
   ln -sfn "$AUTH_KEY_FILE" "$INVENTORY_DIR/host_vars/localhost/auth-key.yml"
   [ -e "$AUTH_KEY_FILE" ] || rm -f "$INVENTORY_DIR/host_vars/localhost/auth-key.yml"
