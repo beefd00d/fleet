@@ -326,7 +326,7 @@ machine, and the pages start and show both in the same way. `defineSetup` in `se
 | `preflight` | As above, but `checkNode` asks for Proxmox VE 9 with readable settings. Guests are no reason to stop |
 | `proxmox_repositories`, `proxmox_clock`, `proxmox_users` | The roles with these names |
 | `tailscale`, `verify_tailnet`, `dns`, `finalize` | As above |
-| `proxmox_ssh`, `proxmox_firewall` | A new login over the tailnet, then the role over it. After the firewall the worker checks that 22 and 8006 of the node's public IPv4 addresses do not answer it |
+| `proxmox_ssh`, `proxmox_firewall` | A new login over the tailnet, then the role over it. After the firewall the worker checks that 22 and 8006 of the node's public IPv4 addresses do not answer it. The firewall step also runs the SSH role again, because the owner may have used the console after a failure and a job does not repeat a step that succeeded |
 | `proxmox_api` | Makes the account that can only look, see "Proxmox" in `docs/integrations.md` |
 | `facts` | The role `audit`, then the hardware, storage and guests |
 

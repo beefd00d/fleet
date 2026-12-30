@@ -17,12 +17,12 @@ import { checkNode } from './checkNode';
 
 const playbook = 'proxmox.yml';
 
-/** Runs one role of `proxmox.yml` over the best way in that is known. */
+/** Runs roles of `proxmox.yml` over the best way in that is known. */
 const runsRole =
-  (tag: string): Step =>
+  (...tags: string[]): Step =>
   async (context) => {
     const variables = readVariables(context);
-    const { skipNote } = await runPlaybook(context, { ...openWayIn(context), tags: [tag], variables, playbook });
+    const { skipNote } = await runPlaybook(context, { ...openWayIn(context), tags, variables, playbook });
     return skipNote ? skipped(skipNote) : succeeded;
   };
 
@@ -40,7 +40,9 @@ const overTailnet =
   };
 
 const closeToInternet: Step = async (context) => {
-  const result = await runsRole('proxmox_firewall')(context);
+  // The first one again: after a failure here the owner may have turned passwords on in the console to get in, and a job
+  // that continues does not repeat the step before.
+  const result = await runsRole('proxmox_ssh', 'proxmox_firewall')(context);
   if (result.status === 'succeeded') await proveClosed(context);
   return result;
 };

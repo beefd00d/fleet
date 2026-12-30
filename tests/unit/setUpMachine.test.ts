@@ -559,13 +559,13 @@ describe('setting up a Proxmox node', () => {
       'proxmox_users',
       'tailscale',
       'proxmox_ssh',
-      'proxmox_firewall',
+      'proxmox_ssh,proxmox_firewall',
       'audit',
     ]);
     expect(new Set(readFileSync(join(fakes, 'playbooks'), 'utf8').trim().split('\n'))).toEqual(
       new Set(['proxmox.yml']),
     );
-    for (const tag of ['proxmox_ssh', 'proxmox_firewall']) {
+    for (const tag of ['proxmox_ssh', 'proxmox_ssh,proxmox_firewall']) {
       const inventory = readFileSync(join(fakes, `inventory-${tag}`), 'utf8');
       expect(inventory).toContain('"ansible_host": !unsafe "100.64.0.9"');
       expect(inventory).toContain('"ansible_port": 5822');
@@ -587,18 +587,20 @@ describe('setting up a Proxmox node', () => {
     const id = await setUp(passwordLogin);
     expect(read(id)?.state).toBe('succeeded');
     expect(stateOf(id)).toMatchObject({ proxmox_ssh: { state: 'skipped' }, proxmox_firewall: { state: 'skipped' } });
-    expect(tagsRun()).not.toContain('proxmox_firewall');
+    expect(tagsRun()).not.toContain('proxmox_ssh,proxmox_firewall');
   });
 
   it('goes on over the tailnet after a closing step has lost the connection, and never reports it as skipped', async () => {
-    writeFileSync(join(fakes, 'lost-proxmox_firewall'), '');
+    writeFileSync(join(fakes, 'lost-proxmox_ssh,proxmox_firewall'), '');
     const id = await setUp(passwordLogin);
     expect(stateOf(id).proxmox_firewall).toMatchObject({ state: 'failed' });
-    rmSync(join(fakes, 'lost-proxmox_firewall'));
+    rmSync(join(fakes, 'lost-proxmox_ssh,proxmox_firewall'));
     runJobAgain(database, { jobId: id, login: null, tryAnyway: false }, options());
     await runNext();
     expect(stateOf(id).proxmox_firewall).toMatchObject({ state: 'succeeded' });
-    expect(readFileSync(join(fakes, 'inventory-proxmox_firewall'), 'utf8')).toContain(
+    // With the SSH role, because passwords may have been turned on again in the meantime.
+    expect(tagsRun().slice(-2)).toEqual(['proxmox_ssh,proxmox_firewall', 'audit']);
+    expect(readFileSync(join(fakes, 'inventory-proxmox_ssh,proxmox_firewall'), 'utf8')).toContain(
       '"ansible_host": !unsafe "100.64.0.9"',
     );
   });
