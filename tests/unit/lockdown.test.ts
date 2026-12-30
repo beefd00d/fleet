@@ -565,13 +565,34 @@ describe('closing public SSH', () => {
       database.update(machineAddress).set({ isPrimary: false }).where(eq(machineAddress.address, '192.168.1.77')).run();
       addHomeAddress('192.168.122.1', true);
       expect(publicSsh()?.homeNetwork?.network).toBe('192.168.122.0/24');
-      expect(findNetworkForRoles(database, machineId)).toEqual({ network: homeNetwork, isSafe: true });
+      expect(findNetworkForRoles(database, machineId)).toEqual({ network: homeNetwork, problem: null });
       // The same while Fleet does not know whether it is closed.
       forgetLockdownState(database, machineId);
-      expect(findNetworkForRoles(database, machineId)).toEqual({ network: homeNetwork, isSafe: true });
+      expect(findNetworkForRoles(database, machineId)).toEqual({ network: homeNetwork, problem: null });
       // An open machine loses no way in, so there the newest one counts.
       saveLockdownState(database, machineId, { isLockedDown: false, since: null });
-      expect(findNetworkForRoles(database, machineId)).toEqual({ network: '192.168.122.0/24', isSafe: true });
+      expect(findNetworkForRoles(database, machineId)).toEqual({ network: '192.168.122.0/24', problem: null });
+    });
+
+    it('stops other jobs after a lockdown for another network that did not end, until it is done again', async () => {
+      addHomeAddress('192.168.1.77', true);
+      expect((await closeAtHome()).state).toBe('succeeded');
+      const moved = '192.168.50.0/24';
+      foundOnMachine(['192.168.50.4', 'eth0'], [tailnetAddress, 'tailscale0']);
+      database.delete(machineAddress).where(eq(machineAddress.address, '192.168.1.77')).run();
+      addHomeAddress('192.168.50.4', true);
+      const id = start(false, moved);
+      expect(findNetworkForRoles(database, machineId)).toEqual({ network: homeNetwork, problem: null });
+      // Cancelled just after the machine had accepted the confirmation.
+      await runNext();
+      database.update(job).set({ status: 'cancelled' }).where(eq(job.id, id)).run();
+      expect(findNetworkForRoles(database, machineId)).toMatchObject({
+        network: null,
+        problem: expect.stringContaining('Check it now') as string,
+      });
+      start(false, moved);
+      await runNext();
+      expect(findNetworkForRoles(database, machineId)).toEqual({ network: moved, problem: null });
     });
   });
 

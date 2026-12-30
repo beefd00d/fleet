@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import type { HomeNetwork } from '../../shared';
 import type { Reader } from '../database/connection';
 import { job, machine, machineAddress } from '../database/schema';
@@ -35,29 +35,48 @@ export function findHomeNetwork(database: Reader, machineId: string): HomeNetwor
   return chosen ? { network: chosen.network, address: chosen.address } : null;
 }
 
-/** The network for which the owner last agreed that SSH stays open, while public SSH was closed. */
-function findConfirmedNetwork(database: Reader, machineId: string): string | null {
-  const last = database
-    .select({ parameters: job.parameters })
-    .from(job)
-    .where(and(eq(job.machineId, machineId), eq(job.type, 'lock_down_machine'), eq(job.status, 'succeeded')))
-    .orderBy(desc(job.finishedAt))
-    .limit(1)
-    .get();
-  return jobParametersSchema.safeParse(last?.parameters).data?.homeNetwork ?? null;
-}
-
-/**
- * The home network that the roles are told. The firewall role removes the rule for any other one, which would cut off the home
- * network of a machine that is closed. So there the last one that the owner confirmed counts, whatever Fleet detects since.
- */
-export function findNetworkForRoles(database: Reader, machineId: string): { network: string | null; isSafe: boolean } {
-  const detected = findHomeNetwork(database, machineId)?.network ?? null;
-  if (readLockdownState(database, machineId)?.isLockedDown === false) return { network: detected, isSafe: true };
-  const network = findConfirmedNetwork(database, machineId) ?? detected;
-  return { network, isSafe: network !== null };
-}
-
 export const unknownHomeNetworkProblem =
   'Fleet does not know the home network of this machine, so SSH from there would be closed too. It finds the network on the ' +
   'machine during a setup. With several, make the address in the right one the primary address, under Addresses. Only a private IPv4 network counts';
+
+const unfinishedLockdownProblem =
+  'The last time that public SSH was closed on this machine did not end well, so Fleet does not know which home network can still ' +
+  'reach SSH. Press "Check it now" on the page of the machine first';
+
+/** The lockdown that began last, of all or only of those that succeeded. */
+const findLastLockdown = (database: Reader, machineId: string, status?: 'succeeded') => {
+  const last = database
+    .select({ parameters: job.parameters })
+    .from(job)
+    .where(
+      and(
+        eq(job.machineId, machineId),
+        eq(job.type, 'lock_down_machine'),
+        isNotNull(job.startedAt),
+        status && eq(job.status, status),
+      ),
+    )
+    .orderBy(desc(job.startedAt))
+    .limit(1)
+    .get();
+  return last && { homeNetwork: jobParametersSchema.safeParse(last.parameters).data?.homeNetwork ?? null };
+};
+
+/**
+ * The home network that the roles are told, and why they must not run, or null. The firewall role removes the rule for any
+ * other network, which would cut off the home network of a machine that is closed. So there the last one that the owner
+ * confirmed counts, whatever Fleet detects since.
+ */
+export function findNetworkForRoles(
+  database: Reader,
+  machineId: string,
+): { network: string | null; problem: string | null } {
+  const detected = findHomeNetwork(database, machineId)?.network ?? null;
+  if (readLockdownState(database, machineId)?.isLockedDown === false) return { network: detected, problem: null };
+  const confirmed = findLastLockdown(database, machineId, 'succeeded')?.homeNetwork ?? null;
+  const last = findLastLockdown(database, machineId);
+  // One that was cancelled or cut off can have changed the rule for good, or the machine has undone it.
+  if (last && last.homeNetwork !== confirmed) return { network: null, problem: unfinishedLockdownProblem };
+  const network = confirmed ?? detected;
+  return { network, problem: network === null ? unknownHomeNetworkProblem : null };
+}

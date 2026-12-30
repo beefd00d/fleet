@@ -1,14 +1,21 @@
 import { asc, eq } from 'drizzle-orm';
 import { location, machine, machineRole, role } from '../../server/database/schema';
-import { findNetworkForRoles, unknownHomeNetworkProblem } from '../../server/machines/homeNetwork';
+import { findNetworkForRoles } from '../../server/machines/homeNetwork';
 import { isTailscaleSsh, type Access } from '../../server/ssh/access';
 import { readFleetPublicKeys } from '../../server/ssh/fleetKeys';
 import { isProxmoxNode, serverTag } from '../../shared';
 import type { Variables } from '../ansible';
 import { StepFailure, type JobContext } from '../jobContext';
 
-/** What the roles are told about the machine. Without secrets. */
-export function readVariables({ database, settings, job }: JobContext, access: Access): Variables {
+/**
+ * What the roles are told about the machine. Without secrets. `confirmedHomeNetwork` is for the job in which the owner has
+ * just confirmed it.
+ */
+export function readVariables(
+  { database, settings, job }: JobContext,
+  access: Access,
+  confirmedHomeNetwork: string | null = null,
+): Variables {
   const target = database
     .select({ id: machine.id, name: machine.name, hosting: machine.hosting, role: role.code, location: location.code })
     .from(machine)
@@ -18,9 +25,10 @@ export function readVariables({ database, settings, job }: JobContext, access: A
     .get();
   const fleetKey = readFleetPublicKeys(database)?.ed25519;
   if (!target?.name || !target.role || !fleetKey) throw new StepFailure('The machine has no name or role any more');
-  const home = target.hosting === 'home' ? findNetworkForRoles(database, target.id) : null;
+  const home =
+    target.hosting === 'home' && confirmedHomeNetwork === null ? findNetworkForRoles(database, target.id) : null;
   // No role of a Proxmox node uses it.
-  if (home && !home.isSafe && !isProxmoxNode(target.role)) throw new StepFailure(unknownHomeNetworkProblem);
+  if (home?.problem && !isProxmoxNode(target.role)) throw new StepFailure(home.problem);
   const additionalRoles = database
     .select({ code: role.code })
     .from(machineRole)
@@ -35,7 +43,7 @@ export function readVariables({ database, settings, job }: JobContext, access: A
     fleet_roles: [target.role, ...additionalRoles.map(({ code }) => code)],
     fleet_location: target.location ?? '',
     fleet_hosting: target.hosting,
-    fleet_home_network: home?.network ?? '',
+    fleet_home_network: confirmedHomeNetwork ?? home?.network ?? '',
     fleet_admin_user: settings.FLEET_ADMIN_USER ?? '',
     fleet_admin_ssh_keys: settings.FLEET_ADMIN_SSH_KEYS,
     fleet_setup_ssh_keys: [fleetKey],

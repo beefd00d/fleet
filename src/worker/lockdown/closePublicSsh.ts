@@ -107,9 +107,8 @@ async function closePublicSsh(
   let hasSentConfirmation = false;
   try {
     const variables = {
-      ...readVariables(context, access),
-      // The one that was checked, because the primary address can have changed while Fleet waited for an earlier undo.
-      ...(homeNetwork && { fleet_home_network: homeNetwork }),
+      // The network that was checked, because the primary address can have changed while Fleet waited for an earlier undo.
+      ...readVariables(context, access, homeNetwork),
       fleet_lockdown_reboot: mayRestart,
       fleet_rollback_minutes: undoMinutes,
     };
