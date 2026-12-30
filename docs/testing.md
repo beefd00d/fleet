@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.24.0 |
+| Version | 0.25.0 |
 | Created | 2026-12-29 05:55 CST |
 | Last modified | 2026-12-30 13:10 CST |
 
@@ -187,7 +187,7 @@ Test on Debian 13, Ubuntu 24.04 and Ubuntu 26.04. They differ in how SSH starts,
 - **Another workstation:** on a finished machine, use an empty `XDG_STATE_HOME`, run without `--admin-user`, then with it.
   `fail2ban` must not ban.
 - **Bots:** set `MaxStartups 1:100:1` on the new machine, and let another machine open port 22 for 6 seconds at a time with a
-  pause of 2 seconds. The run must say that the server drops new connections, and still finish.
+  pause of 2 seconds. The run must say that a connection ended before a login, and still finish.
 - **`-p`:** start with `Port 2222`, and drop the connection after the `sshd` role. It must reconnect within a minute.
 - **sudo with a password:** make a user in the group `sudo` with a password and a key, then remove root's key. Run once on
   a terminal and once with `--yes --sudo-password-file`. Use a password with spaces, quotes, `$` and a backslash, and also

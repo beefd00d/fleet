@@ -332,13 +332,16 @@ run_login() {
 }
 
 # An SSH server that has too many logins under way, such as those of bots, drops new ones before it says who it is
-# (MaxStartups). It has then not looked at any key. ssh names that stage only with -v when the server closed in an orderly way.
+# (MaxStartups), and from an address with refused logins (PerSourcePenalties). It has then not looked at any key. ssh names that stage only with -v when the server closed in an orderly way.
 was_dropped() { grep -qE '^(kex|ssh)_exchange_identification' "$work_dir/error"; }
 was_refused() { grep -qiE 'permission denied \(|too many authentication failures' "$work_dir/error"; }
 # wait_after_drop <since> <number of the attempt>: fails when it has been tried for long enough
 wait_after_drop() {
   ! has_passed "$DROPPED_LOGIN_SECONDS" "$1" || return 1
-  [ "$2" -gt 1 ] || say "The SSH server drops new connections. Bots that try many logins can cause this. Trying for $DROPPED_LOGIN_SECONDS seconds"
+  if [ "$2" -eq 1 ]; then
+    say "The connection ended before a login: $(tail -n 1 "$work_dir/error" | tr -d '\r')"
+    say "An SSH server does this when many logins fail, those of bots or your own. Trying for $DROPPED_LOGIN_SECONDS seconds"
+  fi
   sleep "$RECONNECT_PAUSE_SECONDS"
 }
 
@@ -754,7 +757,7 @@ prove_key_login() {
     fi
     if ! wait_after_drop "$started" "$attempt"; then
       cat "$work_dir/error" >&2
-      die "the SSH server dropped every new connection for $DROPPED_LOGIN_SECONDS seconds, so the chosen SSH keys could not be tried. Nothing was changed except $connection_user's authorized_keys. Run the same command again in a few minutes"
+      die "every new connection ended before a login for $DROPPED_LOGIN_SECONDS seconds, so the chosen SSH keys could not be tried. Nothing was changed except $connection_user's authorized_keys. Run the same command again in 10 minutes"
     fi
     attempt=$((attempt + 1))
   done
@@ -894,6 +897,8 @@ say_what_is_next() {
     say "  sudo loginctl disable-linger $login_user; sudo loginctl terminate-user $login_user"
     say "To turn it on again. A warning about a missing password does no harm:"
     say "  sudo usermod --unlock --expiredate '' --shell $first_user_shell $login_user"
+    say "If its own services ran without a login before, also:"
+    say "  sudo loginctl enable-linger $login_user"
     say ""
   fi
   if is_marked_locked_down; then

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.26.0 |
+| Version | 0.27.0 |
 | Created | 2026-12-29 05:55 CST |
 | Last modified | 2026-12-30 13:10 CST |
 
@@ -291,9 +291,11 @@ The run turns off root and passwords, which is often the login the installer cam
    once a run has started. The time of the logins counts. Counting only the pauses made 3 minutes into over 20, because each
    silent port takes 15 seconds.
 6. A connection that the SSH server **drops before it says who it is** is not a refusal, and is tried again for a minute, in every
-   login. sshd does that with `MaxStartups` when bots have many logins under way: from 10 on by default, at random. ssh then says
+   login. sshd does that with `MaxStartups` when bots have many logins under way: from 10 on by default, at random. Newer ones also do it for up to 10
+   minutes to an address with refused logins (`PerSourcePenalties`). ssh then says
    `kex_exchange_identification`, but mostly only with `-v`, so every login runs with it. No key was looked at, so `fail2ban` counts nothing. A connection that ends later, without that
-   word, can be a refusal, such as for an account that has expired, so the check of the chosen keys does not repeat it.
+   word, can be a refusal, such as for an account that has expired, so the check of the chosen keys does not repeat it. The other
+   logins do, because a machine that is still starting ends them in the same way (`pam_nologin`).
 
 `tests/test_install_wait.py` in the `fleet_app` role covers 5 and 6.
 
