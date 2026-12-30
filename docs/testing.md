@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.15.2 |
+| Version | 0.16.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 23:13 CST |
+| Last modified | 2026-12-30 01:14 CST |
 
 ## The web app
 
@@ -72,7 +72,11 @@ The four projects share the server with the three machines, so a test that chang
 
 | File | Covers |
 |---|---|
-| `tests/integration/worker.test.ts` | The built worker starts, leaves a job of an unknown type alone and stops cleanly |
+| `tests/integration/worker.test.ts` | The built worker starts, makes Fleet's keys, leaves a job of an unknown type alone and stops cleanly |
+| `tests/unit/runJob.test.ts` | Steps in order, skip, failure, run again, cancel, interruption, hidden secrets, a full disk, and `runCommand` |
+| `tests/unit/setUpMachine.test.ts` | Both jobs from start to end. Small scripts stand in for `ssh`, `sshpass`, `ssh-keyscan` and `ansible-playbook`, and keep what they were given |
+| `tests/unit/ansible.test.ts`, `secrets.test.ts` | The inventory, the lines made from Ansible's events, locked files, what `hideSecrets` finds |
+| `tests/end-to-end/job.spec.ts` | Start a setup, follow it live, run again, cancel. The test plays the worker |
 | `tests/unit/jobs.test.ts` | Claiming a job, jobs that were cut off, how a job ends |
 | `tests/unit/schedules.test.ts` | First schedules, switched off, missed runs, failures, runs that were cut off, 90 days. Of `scheduledTasks.ts` only that nothing starts during an update, in `updates.test.ts` |
 | `tests/unit/dbIpCityLite.test.ts` | Lookup and download of the location database, also `fetchMissingLocationDatabase` of the worker |
@@ -99,7 +103,7 @@ and publish `web` on `127.0.0.1`. Check that:
   `drizzle/*.sql`, and after a restart it is 0. The worker says it is ready.
 - `/` gives 401 without a login, 403 with another one and 200 with the owner's.
 - The owner's login sent from a container on the same network gives 401.
-- `ansible --version` works in the worker, and both stop with exit code 0.
+- `ansible --version` works in the worker, `/app/bootstrap` has the roles, `ansible-galaxy collection list` the collections, and both stop with exit code 0.
 
 ## Checking bootstrap/ without a server
 

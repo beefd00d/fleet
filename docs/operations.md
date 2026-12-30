@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.7 |
+| Version | 0.8.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 00:39 CST |
+| Last modified | 2026-12-30 01:14 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -114,6 +114,28 @@ it from the folder, so keep the original.
 **On a new machine:** install Fleet there first, then do the same. This has not been tested as a whole. The spec's
 `install.sh --restore` does not exist yet.
 
+## Setting up other machines
+
+Give a machine an address, open its page and press **Set up**. Fleet needs these settings on the central machine:
+
+| Setting in `/etc/fleet/bootstrap.yml` | For |
+|---|---|
+| `fleet_admin_user`, `fleet_admin_ssh_keys` | Your user on every machine. The installer has asked for them |
+| `fleet_tailscale_client_id`, `fleet_tailscale_client_secret` | Joining the tailnet. Create an OAuth client in the Tailscale admin console with the scope "Auth Keys: write" and `tag:server`. Without it that step is skipped |
+
+Run `install.sh` again after a change. **A Fleet from before this feature also needs that once,** because the button does not
+write new settings.
+
+- **Port 22 or 5822 must be reachable** from the central machine until the machine is on the tailnet.
+- **A machine that asks for a new password at the first login** cannot be set up with that password. Log in once yourself,
+  choose another, and enter that one.
+- **After a failure** use **Run again** on the page of the job. It goes on where it stopped.
+
+**If `FLEET_SECRET_KEY` is lost,** such as after moving only `/var/lib/fleet/app/data` to a new machine, Fleet cannot open its
+SSH keys, and the first step fails with "Fleet's own SSH key cannot be opened". Put the old line back into
+`/opt/fleet/settings.env` and run `install.sh` again. Keep a copy of that line outside the machine. The nightly
+backups have neither the keys nor this line.
+
 ## When something is wrong
 
 | Seen | Meaning |
@@ -135,6 +157,7 @@ it from the folder, so keep the original.
 | `A server function failed` | Has the reason that the browser does not show |
 | `Refused a request`, `untrusted_proxy` | The request did not come through Tailscale Serve, or `FLEET_TRUSTED_PROXIES` is wrong |
 | `The location database cannot be used` | "Detected from IP" does not work, and locations are chosen by hand. Look for `could not be downloaded` in the log of `worker` |
+| `Fleet's SSH keys could not be made` | Has the reason. Without `FLEET_SECRET_KEY` run `install.sh` again |
 | Nothing after the start of `worker` | It waits for `web` to create or migrate the database |
 
 **Do not edit `/opt/fleet/compose.yaml` or `/opt/fleet/.env`.** Each update replaces both. Settings are in

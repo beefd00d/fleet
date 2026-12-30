@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.1 |
+| Version | 0.8.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:46 CST |
+| Last modified | 2026-12-30 01:14 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -195,6 +195,24 @@ machine has at most one running job, because two would share its automatic undo 
 
 When the worker starts, it marks jobs still `running` as failed. This is correct only with **one worker**: a second one
 would fail the jobs of the first.
+
+| Column | Rule |
+|---|---|
+| `job.parameters` | Only `{ accessId }`, the row of `ssh_access` that the job uses. Never a secret |
+| `job.status` | `cancelled` while a step is still `running` means that the worker has not let go yet. The machine stays taken |
+| `job_step.output` | Lines, only ever added to. Running a step again adds a line that says so. Secrets are hidden before it is saved |
+| `job_step.error` | The sentence for the owner, also for a `skipped` step |
+
+**There is no `interrupted` in the database.** It is a failed step whose `error` is `interruptedNote` (`claimJob.ts`), and pages
+show the job that way.
+
+## Logging in
+
+- `ssh_access` has one row for each address, port and user of a machine. `host_key` is the host key that the owner
+  confirmed. Only rows with `fleet_key` and `working` are used again. A new setup removes the other rows, because the
+  machine may have been installed again.
+- `fleet_key` has the public parts, one per type. The private parts are files: see `docs/security.md`.
+- Refused logins are counted from the events of type `login_refused`.
 
 ## Schedules
 

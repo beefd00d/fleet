@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.0 |
+| Version | 0.8.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:45 CST |
+| Last modified | 2026-12-30 01:14 CST |
 
 ## What Fleet is
 
@@ -17,8 +17,9 @@ to build. This file and `docs/` describe only what exists now.
 - `bootstrap/`: Ansible roles and `install.sh`. They set up the central machine and other machines, and close public SSH.
   They work. Known faults are in `KNOWN_ISSUES.md`.
 - The web app: database with every table, sign-in, a first-run setup, a dashboard, and machines that can be added and edited.
-  Names, identifiers and suggested locations follow section 5 of the spec. A machine cannot be retired or deleted yet, and
-  the worker knows no jobs.
+  Names, identifiers and suggested locations follow section 5 of the spec. A machine cannot be retired or deleted yet.
+- Jobs: the worker sets up another machine with the roles in `bootstrap/`, started from the page of the machine and shown
+  step by step. DNS, Pulse, logs, Dokploy and closing public SSH are skipped steps for now.
 - Settings, with two pages: Updates (install a release, go back) and Backups (list, back up now). No page changes a schedule.
 - Two scheduled tasks in the worker: the nightly backup and the daily check for releases.
 - The `fleet` command on the central machine: `status`, `backup`, `restore`. The same program is the updater. See
@@ -31,7 +32,7 @@ to build. This file and `docs/` describe only what exists now.
 - Web app: `pnpm install`, then `pnpm dev` with sample data at `http://localhost:8080`. Data is in `.data/`.
 - Before a change is finished: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:e2e`. The browser for the last one
   comes from `pnpm test:e2e:install`. Always pnpm, never npm.
-- How to add a page, server function, editable field, table, job, scheduled task, setting or `fleet` command: "How to add"
+- How to add a page, server function, editable field, table, job, step of a job, scheduled task, setting or `fleet` command: "How to add"
   in `docs/architecture.md`.
 - How to add a setting for the roles or the installer: "Adding a shared setting" in `docs/bootstrap.md`.
 - Bootstrap roles: see `docs/bootstrap.md` and `docs/testing.md`.

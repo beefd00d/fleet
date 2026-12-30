@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.9.0 |
+| Version | 0.10.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 20:00 CST |
+| Last modified | 2026-12-30 01:14 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -91,7 +91,7 @@ gateway. The list above still applies to them.
 Fleet will have root on every machine, so a bad update would reach all of them. The rule: **someone who took over the app
 can at most install a real, newer release, or go back to the one from before.**
 
-- The app has no Docker socket, no SSH access to its own machine and no root. It can write one file for the machine, in a
+- The app has no Docker socket, no key for its own machine and no root there. It can write one file for the machine, in a
   folder that holds nothing else.
 - **The updater reads at most 33 bytes of it and accepts only `X.Y.Z`.** It removes the file before it does anything. It
   does not follow a link, wait for a pipe or repeat in its log what it found. The app owns that folder, so everything in it
@@ -122,6 +122,7 @@ With `--build` there is no signature. Root made the images on the same machine.
 | Internet, roles `app` and `prx` | 80/tcp, 443/tcp and 443/udp (HTTP/3) | Only these machines serve public sites |
 | Home network, with `fleet_hosting: home` | 22 and `fleet_ssh_port` | A way back in without the tailnet |
 | Containers | The internet and each other as Docker allows | |
+| Fleet's `worker` | Other machines: the port of the first login, and `fleet_ssh_port` over the tailnet. The Tailscale API | It sets them up. Port 22 on the tailnet stays closed to it like to any container |
 
 Rules match the **interface** a packet arrives on, never a private or `100.x` source address. Some providers put a
 second, private IPv4 address on the public interface, and other customers may share that network.
@@ -200,5 +201,37 @@ key. The first `DOCKER-USER` rule drops traffic from containers to port 22 that 
 - **This does not stop a local user of the central machine**, or a container with `--network host`. Only the admin
   user should have an account there.
 - `fleet_ssh_port` on servers is not blocked for containers. It needs a key.
-- **A worker of Fleet that runs Ansible from a container will need an exception**: give its network a fixed bridge
-  name and add a rule for it before the drop rule.
+- **Fleet's worker has no exception.** It logs in to `fleet_ssh_port` with its own key, so no container gets the rights of
+  the machine's tag.
+
+## Fleet's SSH keys
+
+With its key, Fleet can become root on every machine that it set up. **Whoever has the data folder and
+`/opt/fleet/settings.env` has all of them.** So does whoever controls the worker.
+
+| What | Where |
+|---|---|
+| Private keys, ed25519 and RSA 4096 | `/data/keys/`, mode 0600 in a folder with 0700, locked with AES-256-GCM. The worker makes them at its first start |
+| `FLEET_SECRET_KEY`, which opens them | `/opt/fleet/settings.env`, only for root. The role makes it once and keeps it |
+| Unlocked, during a job | In a folder for that job in the worker's `/tmp`, which is in memory. Deleted at the end |
+
+- **Neither place is enough alone.** Copies of the database have no private key, and the data folder does not have the
+  secret key.
+- `web` gets `FLEET_SECRET_KEY` too, because it locks the passwords below. It has no reason to open the SSH keys, but could.
+- The key stays on each machine after the setup, for the admin user, who has sudo without a password.
+- Every machine has the same key. Replacing it is not built.
+
+### The first login
+
+- **The owner confirms the fingerprint first.** Fleet reads it without a login. After that it accepts only this host key,
+  for every address of the machine, and stops before it sends anything when another one answers.
+- **A password is never in the database, a log or the arguments of a program.** `web` locks it into a file in
+  `/data/queued-logins`. The worker hands it to `sshpass` through a pipe, adds Fleet's key to the machine and then erases it.
+  A sudo password stays until the job ends. Both are gone after a cancel, and a new start of the worker removes what was left.
+- One attempt with one method, never several keys. See "Setting up a machine" in `docs/architecture.md`.
+
+### The Tailscale client
+
+`FLEET_TAILSCALE_CLIENT_ID` and `_SECRET` go only to `worker`. They need the scope `auth_keys` and `tag:server`, and nothing
+else. Whoever has them can add machines with that tag to the tailnet. Fleet makes a key for each machine that works once
+and for 15 minutes.
