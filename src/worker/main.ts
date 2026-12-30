@@ -2,15 +2,18 @@ import { existsSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
 import { openDatabase } from '../server/database/connection';
 import { countPendingMigrations } from '../server/database/migrate';
+import { lookUpNewAddresses } from '../server/detection/refreshReverseNames';
+import { lookUpReverseNames } from '../server/integrations/reverseDns';
 import { claimJob, failInterruptedJobs } from '../server/jobs/claimJob';
 import { describeError, writeLog } from '../server/log';
 import { addMissingSchedules, failInterruptedRuns } from '../server/schedules/schedules';
 import { databaseFileIn, parseWorkerSettings } from '../server/settings';
+import { refreshCentralMachine } from '../server/setup/centralFacts';
 import { isUpdating, settleUpdate } from '../server/updates/updates';
 import { jobHandlers } from './jobHandlers';
 import { fetchMissingLocationDatabase } from './locationDatabase';
 import { runJob } from './runJob';
-import { runDueTasks } from './scheduledTasks';
+import { mayLookUpNames, runDueTasks } from './scheduledTasks';
 
 const pollMilliseconds = 1000;
 
@@ -48,9 +51,17 @@ async function work() {
     addMissingSchedules(database);
     writeLog('info', 'The worker is ready', { interruptedJobs: interrupted, jobTypes: Object.keys(jobHandlers) });
 
+    // Not only once a day, so that the machine is complete right after an update of Fleet that detects more.
+    try {
+      refreshCentralMachine(database, settings.FLEET_AUDIT_DIRECTORY);
+    } catch (error) {
+      writeLog('warning', 'The details of this machine could not be refreshed', { error: describeError(error) });
+    }
+
     // Beside the jobs, because it can take minutes. It ends by itself when the worker stops.
     void fetchMissingLocationDatabase(settings, stopping.signal);
 
+    const triedAddresses = new Set<string>();
     while (!isStopping()) {
       settleUpdate(database, settings.FLEET_HOST_DIRECTORY);
       if (isUpdating(database, settings.FLEET_HOST_DIRECTORY)) {
@@ -58,6 +69,11 @@ async function work() {
         continue;
       }
       await runDueTasks(database, settings);
+      if (mayLookUpNames(settings.NODE_ENV)) {
+        await lookUpNewAddresses(database, triedAddresses, lookUpReverseNames).catch((error: unknown) =>
+          writeLog('warning', 'The names of new addresses could not be saved', { error: describeError(error) }),
+        );
+      }
       // Asked again, because a scheduled task can take long.
       const job = isUpdating(database, settings.FLEET_HOST_DIRECTORY)
         ? undefined

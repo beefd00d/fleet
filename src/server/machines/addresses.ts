@@ -1,11 +1,22 @@
 import { and, asc, eq } from 'drizzle-orm';
-import type { ChangeResult } from '../../shared';
+import type { ChangeResult, HostingKind } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
 import { machine, machineAddress } from '../database/schema';
 import { recordEvent } from '../events/events';
-import { describeAddress } from './addressScope';
+import { describeAddress, scopeAt } from './addressScope';
 
 type Address = typeof machineAddress.$inferSelect;
+
+/** The machine that has a public address now. No two can have the same one. */
+export const findPublicOwner = (database: Reader, address: string) =>
+  database
+    .select({ machineId: machine.id, name: machine.name })
+    .from(machineAddress)
+    .innerJoin(machine, eq(machineAddress.machineId, machine.id))
+    .where(
+      and(eq(machineAddress.address, address), eq(machineAddress.scope, 'public'), eq(machineAddress.status, 'active')),
+    )
+    .get();
 
 /** Why an address cannot be added to any machine. */
 export function findAddressProblem(
@@ -18,14 +29,7 @@ export function findAddressProblem(
   if (scope !== 'public') {
     return mustBePublic ? `${address} is a private address. Enter the public one that the provider shows` : null;
   }
-  const other = database
-    .select({ name: machine.name })
-    .from(machineAddress)
-    .innerJoin(machine, eq(machineAddress.machineId, machine.id))
-    .where(
-      and(eq(machineAddress.address, address), eq(machineAddress.scope, 'public'), eq(machineAddress.status, 'active')),
-    )
-    .get();
+  const other = findPublicOwner(database, address);
   return other ? `${address} already belongs to ${other.name ?? 'a machine without a name'}` : null;
 }
 
@@ -35,10 +39,15 @@ interface NewAddress {
   label: string | null;
 }
 
+interface NewAddressAt extends NewAddress {
+  hosting: HostingKind;
+}
+
 /** The first address of its family and scope is the primary one. Check it with `findAddressProblem` first. */
-export function addAddressTo(transaction: Transaction, { machineId, address: text, label }: NewAddress) {
-  const { address, family, scope } = describeAddress(text);
-  if (scope === null) throw new Error('An address without a scope was not refused');
+export function addAddressTo(transaction: Transaction, { machineId, address: text, label, hosting }: NewAddressAt) {
+  const { address, family, scope: writtenScope } = describeAddress(text);
+  if (writtenScope === null) throw new Error('An address without a scope was not refused');
+  const scope = scopeAt(writtenScope, hosting);
   transaction
     .insert(machineAddress)
     .values({
@@ -104,7 +113,7 @@ export function addAddress(
       const problem = findAddressProblem(transaction, address, { mustBePublic: isWaiting });
       if (problem) return { ok: false, problem };
 
-      addAddressTo(transaction, { ...input, address });
+      addAddressTo(transaction, { ...input, address, hosting: target.hosting });
       if (isWaiting) {
         transaction
           .update(machine)

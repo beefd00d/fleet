@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.1 |
+| Version | 0.8.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:46 CST |
+| Last modified | 2026-12-30 01:13 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -76,7 +76,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | Table | Holds | Relations |
 |---|---|---|
 | `expected_state`, `check_result` | What should be, and the latest that is, per check. No code uses them yet, so no expected port is recorded anywhere | `machine` |
-| `system_details` | Versions of each section of what a machine reports | `machine` |
+| `system_details` | Versions of each section of what a machine reports. Only `system` and `hardware` are filled | `machine` |
 | `firewall_state`, `update_state` | Latest state, one row per machine | `machine` |
 | `benchmark_run` | Every run, with the machine as it was then | `machine`, null once deleted |
 | `disk_health` | One row per disk and day | `machine` |
@@ -188,6 +188,61 @@ The database does not check these.
 - **Not removed today:** no other table is cleaned by age, also not `event` and `job`. The spec gives `monitor_result` 7 days and
   `monitor_result_hour` 1 year, but no code fills or cleans those tables yet.
 
+## What is detected
+
+`applyDetection` in `src/server/detection/` writes it from the output of `fleet-audit`. The owner never types it.
+
+| Column | From | Notes |
+|---|---|---|
+| `os`, `arch`, `virtualization` | `system` | `kvm` also stands for QEMU, Amazon and Google. A container other than LXC, and other virtual machines, are `other` |
+| `threads`, `cpu_model`, `cpu_ghz` | `hardware.processor` | The highest speed. Null when the machine does not say |
+| `ram_mb` | `hardware.memory` | What the system can use, a little less than was bought |
+| `disks`, `disk_total_gb` | `hardware.disks`, `hardware.filesystems` | In units of 1024³ bytes, as `df -h` shows them, so a disk sold as 2 TB is 1863 GB. Disks below 1 GB are left out |
+| `tailnet_name` | `tailscale.name` | The full name that the machine really has on the tailnet. Before it is known, the central machine has its short name |
+| `specs_source`, `specs_detected_at` | | `none` until something of the first four rows was read |
+
+- **What could not be read keeps its old value.** Null is only written when the machine says that it does not know. An older
+  `fleet-audit` without the section `hardware` still gives addresses: the button in Fleet does not update it.
+- **A change becomes one event** (`machine_detected`, by `fleet`), not the first detection. RAM and disk space may differ by 2%
+  without one, because a new kernel keeps a few megabytes more or less. Addresses and the tailnet name are in it too.
+- The kernel, cores, sockets and swap are only in `system_details`, which gets a new row when one of its values changed. No code
+  removes old rows yet.
+- `machine.updated_at` stays as it was. It decides whether a form that the owner has open can be saved.
+
+### Addresses
+
+- **`source` becomes `detected` once an address was seen on the machine,** also when the owner typed it. It could not be
+  removed for good any more. Its label stays, and so does the primary mark.
+- `last_seen_at` is null for an address that was never seen on the machine, such as one that the provider translates. Only an
+  address with a value there can become `missing`.
+- **Primary:** Fleet only chooses when a family and scope has no active primary. It takes the address used for outgoing traffic,
+  and otherwise not the provider's internal one. When the primary one goes missing, another active one gets the mark and keeps
+  it when the first comes back, because nothing records who chose it.
+- A public address that another machine has is not added. The log of the caller says so. The other machine loses it when it is
+  looked at itself, or when the owner removes it.
+- `private` from `fleet-audit` is stored as `lan` for a machine whose `hosting` is `home`, and so is a typed one. Both kinds of
+  address use `src/server/machines/addressScope.ts` for that. The ranges are there for typed addresses and in
+  `classify_address` of `fleet-audit` for detected ones, which knows the interface.
+- `prefix` of an IPv6 address gives the range on the page. **It is the range of the network, not what belongs to the machine:**
+  DigitalOcean sets 64 there and gives a machine 16 addresses.
+
+`evidence` says why Fleet thinks that a private address has a certain use. The page shows it as a sentence, made by
+`describeAddressPlace` in `src/shared/addresses.ts`. From strong to weak:
+
+| Value | Means |
+|---|---|
+| `cloud_init_anchor`, `cloud_init_private` | The provider's data calls it that. See "What the provider says about addresses" in `docs/bootstrap.md` |
+| `shared_interface` | A public address is on the same interface |
+| `separate_interface` | A virtual machine, and no public address is on the interface |
+| null | Nothing is known. Always so for other scopes |
+
+Every sentence must stay true when the conclusion is wrong, so it names the interface and never hides an address. The owner's
+label takes its place.
+
+`reverse_names` has the names from reverse DNS. Null means that no lookup was answered yet, and an empty list that there is no
+name. A lookup without an answer changes nothing, so `reverse_looked_up_at` is always the moment of the names that are there.
+Only public addresses are ever looked up.
+
 ## Jobs
 
 `claimJob` takes the oldest queued job of a known type in a single statement, so two callers never get the same one. A
@@ -203,7 +258,7 @@ task" in `docs/architecture.md`.
 
 | Column of `schedule` | Means |
 |---|---|
-| `task_key` | `fleet_backup` or `fleet_release_check`. Plain text without a list in the database. The worker ignores a name that it does not know |
+| `task_key` | `fleet_backup`, `fleet_release_check` or `specs_refresh`. Plain text without a list in the database. The worker ignores a name that it does not know |
 | `machine_id` | Null for the tasks of Fleet itself. The worker ignores rows with a machine |
 | `enabled` | False switches the task off |
 | `cron_expression`, `interval_seconds` | Exactly one is filled. The database refuses both or none |
@@ -225,6 +280,9 @@ the code.
 - **Never change a migration that is on the main branch.** Databases that have it will not run it again.
 - **One migration per branch, made last.** If another branch got its migration in first: rebase, take `drizzle/` from the
   main branch in full, run `pnpm db:generate` again. Do not merge `drizzle/meta/` by hand.
+- **Do not add a column and a new check to the same table in one migration.** Drizzle then copies the new column from the old
+  table, where it does not exist, and SQLite takes its quoted name for a text. That is why `machine_address.evidence` has no
+  check in the database.
 - Drizzle silently skips a migration dated before the newest applied one. Fleet stops with an error instead, and a
   test checks the order. Another test fails when the schema has changes without a migration.
 - Foreign keys are off while migrations run, because rebuilding a table would delete the rows that refer to it. They

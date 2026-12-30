@@ -1,13 +1,19 @@
 import { removeOldBackups } from '../server/backups/backups';
 import type { Database } from '../server/database/connection';
 import { backUpDatabase } from '../server/database/migrate';
+import { refreshReverseNames } from '../server/detection/refreshReverseNames';
+import { lookUpReverseNames } from '../server/integrations/reverseDns';
 import { describeError, writeLog } from '../server/log';
 import { findDueTasks, removeOldRuns, runScheduledTask, type TaskKey } from '../server/schedules/schedules';
 import { backupDirectoryIn, type WorkerSettings } from '../server/settings';
+import { refreshCentralMachine } from '../server/setup/centralFacts';
 import { checkForReleases } from '../server/updates/releases';
 import { isUpdating } from '../server/updates/updates';
 
 type Task = (database: Database, settings: WorkerSettings) => Promise<void>;
+
+/** Tests and `pnpm dev` never ask an outside service by themselves. */
+export const mayLookUpNames = (mode: WorkerSettings['NODE_ENV']) => mode === 'production';
 
 const tasks: Record<TaskKey, Task> = {
   fleet_backup: async (database, { FLEET_DATA_DIRECTORY }) => {
@@ -23,6 +29,11 @@ const tasks: Record<TaskKey, Task> = {
     if (problem) {
       throw new Error(problem);
     }
+  },
+  specs_refresh: async (database, { FLEET_AUDIT_DIRECTORY, NODE_ENV }) => {
+    // First, because the other part does not depend on fleet-audit and must also run when that has no answer.
+    if (mayLookUpNames(NODE_ENV)) await refreshReverseNames(database, lookUpReverseNames);
+    refreshCentralMachine(database, FLEET_AUDIT_DIRECTORY);
   },
 };
 

@@ -1,12 +1,12 @@
 import { eq } from 'drizzle-orm';
 import { centralRoleCode, splitIdentifier, type CentralMachine, type ChangeResult } from '../../shared';
 import type { Database } from '../database/connection';
-import { identifierHistory, location, machine, machineAddress, reservedLabel, role } from '../database/schema';
+import { identifierHistory, location, machine, reservedLabel, role } from '../database/schema';
+import { saveDetection } from '../detection/applyDetection';
 import { recordEvent } from '../events/events';
-import { findAddressProblem } from '../machines/addresses';
 import { findIdentifierProblem, findLocationProblem, findNameInUse } from '../machines/labelRules';
 import type { WebSettings } from '../settings';
-import { readCentralAddresses } from './centralFacts';
+import { readCentralDetection } from './centralFacts';
 
 type InstallerSettings = Pick<WebSettings, 'FLEET_CENTRAL_NAME' | 'FLEET_AUDIT_DIRECTORY'>;
 
@@ -19,7 +19,7 @@ export function registerCentralMachine(
 ): ChangeResult<{ machineId: string }> {
   // The name is the hostname, which only the installer can change.
   const name = settings.FLEET_CENTRAL_NAME ?? input.name;
-  const addresses = readCentralAddresses(settings.FLEET_AUDIT_DIRECTORY);
+  const detected = readCentralDetection(settings.FLEET_AUDIT_DIRECTORY);
   return database.transaction(
     (transaction) => {
       if (transaction.select({ id: machine.id }).from(machine).where(eq(machine.isCentral, true)).get()) {
@@ -42,7 +42,7 @@ export function registerCentralMachine(
       if (problem) return { ok: false, problem };
 
       transaction.update(location).set({ inUse: true }).where(eq(location.id, chosenLocation.id)).run();
-      const { id: machineId } = transaction
+      const central = transaction
         .insert(machine)
         .values({
           name,
@@ -53,37 +53,20 @@ export function registerCentralMachine(
           locationId: chosenLocation.id,
           identifier: input.identifier,
           sequence: splitIdentifier(input.identifier).sequence,
-          tailnetName: addresses.some(({ scope }) => scope === 'tailnet') ? name : null,
+          // Until fleet-audit reports the full name.
+          tailnetName: detected?.detection.addresses?.found.some(({ scope }) => scope === 'tailnet') ? name : null,
         })
-        .returning({ id: machine.id })
+        .returning()
         .get();
-      const withPrimary = new Set<string>();
-      const seenAt = new Date();
-      for (const address of addresses) {
-        // Another machine can have it only by a typing mistake, which must not stop the registration.
-        if (findAddressProblem(transaction, address.address, { mustBePublic: false })) continue;
-        const group = `${address.family} ${address.scope}`;
-        transaction
-          .insert(machineAddress)
-          .values({
-            ...address,
-            machineId,
-            isPrimary: !withPrimary.has(group),
-            source: 'detected',
-            firstSeenAt: seenAt,
-            lastSeenAt: seenAt,
-          })
-          .onConflictDoNothing()
-          .run();
-        withPrimary.add(group);
-      }
+      const { id: machineId } = central;
+      if (detected) saveDetection(transaction, central, detected.detection, detected.seenAt);
       // It was on the list because this machine has it.
       const reservation = transaction.delete(reservedLabel).where(eq(reservedLabel.name, name)).returning().get();
       if (reservation?.identifier && reservation.identifier !== input.identifier) {
         // The machine had this identifier outside Fleet, so it must stay blocked.
         transaction
           .insert(identifierHistory)
-          .values({ machineId, identifier: reservation.identifier, changedAt: seenAt })
+          .values({ machineId, identifier: reservation.identifier, changedAt: new Date() })
           .onConflictDoNothing()
           .run();
       }

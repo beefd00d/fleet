@@ -1,0 +1,253 @@
+import { createHash } from 'node:crypto';
+import { and, desc, eq } from 'drizzle-orm';
+import {
+  addressFamilyLabels,
+  addressScopeLabels,
+  formatDisk,
+  formatMemory,
+  virtualizationLabels,
+  type ChangeResult,
+  type JsonValue,
+  type SystemSection,
+} from '../../shared';
+import type { Database, Transaction } from '../database/connection';
+import { machine, machineAddress, systemDetails } from '../database/schema';
+import { recordEvent } from '../events/events';
+import { findPublicOwner } from '../machines/addresses';
+import { scopeAt } from '../machines/addressScope';
+import { describeAudit, type DetectedAddress, type DetectedSpecs, type Detection } from './describeAudit';
+
+type Machine = typeof machine.$inferSelect;
+type Address = typeof machineAddress.$inferSelect;
+
+/** Whose change it is in the events. */
+const detectionActor = 'fleet';
+// A new kernel keeps a few megabytes more or less for itself, which is no change of the machine.
+const ignoredDifference = 0.02;
+const unknownText = 'unknown';
+
+interface AuditOfMachine {
+  machineId: string;
+  /** The JSON that `fleet-audit` printed on that machine, already parsed. */
+  audit: unknown;
+  /** When the machine answered. */
+  seenAt?: Date;
+}
+
+/**
+ * Saves what `fleet-audit` found on a machine: its specs, its addresses, and which system it runs. Changes nothing that
+ * the owner entered, and is safe to repeat. `problems` are for a log: parts that could not be read keep their old value.
+ */
+export function applyDetection(
+  database: Database,
+  { machineId, audit, seenAt = new Date() }: AuditOfMachine,
+): ChangeResult<{ changes: string[]; problems: string[] }> {
+  const detection = describeAudit(audit);
+  if (!detection) {
+    return { ok: false, problem: 'The answer of fleet-audit has a form that this version of Fleet does not know' };
+  }
+  return database.transaction(
+    (transaction) => {
+      const target = transaction.select().from(machine).where(eq(machine.id, machineId)).get();
+      if (!target) return { ok: false, problem: 'This machine no longer exists' };
+      return { ok: true, ...saveDetection(transaction, target, detection, seenAt) };
+    },
+    { behavior: 'immediate' },
+  );
+}
+
+/** The part of `applyDetection` for a transaction that does more. */
+export function saveDetection(transaction: Transaction, target: Machine, detection: Detection, seenAt: Date) {
+  const { system, hardware, addresses } = detection;
+  if (system) saveSection(transaction, target.id, 'system', { ...system }, seenAt);
+  if (hardware) saveSection(transaction, target.id, 'hardware', { ...hardware }, seenAt);
+  const changes = saveSpecs(transaction, target, detection.specs, seenAt);
+  changes.push(...saveTailnetName(transaction, target, detection.tailnetName));
+  const problems = [...detection.unread];
+  if (addresses) {
+    const outcome = saveAddresses(transaction, target, addresses, seenAt);
+    changes.push(...outcome.changes);
+    problems.push(...outcome.problems);
+  }
+  if (changes.length > 0) {
+    recordEvent(transaction, {
+      machineId: target.id,
+      type: 'machine_detected',
+      message: changes.join('\n'),
+      actor: detectionActor,
+    });
+  }
+  return { changes, problems };
+}
+
+/** Adds a row only when something is different, so that the older versions stay. */
+function saveSection(
+  transaction: Transaction,
+  machineId: string,
+  section: SystemSection,
+  data: Record<string, JsonValue>,
+  seenAt: Date,
+) {
+  const hash = createHash('sha256').update(JSON.stringify(data)).digest('hex');
+  const latest = transaction
+    .select()
+    .from(systemDetails)
+    .where(and(eq(systemDetails.machineId, machineId), eq(systemDetails.section, section)))
+    .orderBy(desc(systemDetails.lastSeenAt), desc(systemDetails.firstSeenAt))
+    .limit(1)
+    .get();
+  if (latest?.hash === hash) {
+    transaction.update(systemDetails).set({ lastSeenAt: seenAt }).where(eq(systemDetails.id, latest.id)).run();
+    return;
+  }
+  transaction
+    .insert(systemDetails)
+    .values({ machineId, section, data, hash, firstSeenAt: seenAt, lastSeenAt: seenAt })
+    // The same answer again, read by a newer version of Fleet that takes more from it.
+    .onConflictDoUpdate({
+      target: [systemDetails.machineId, systemDetails.section, systemDetails.firstSeenAt],
+      set: { data, hash, lastSeenAt: seenAt },
+    })
+    .run();
+}
+
+const isAboutEqual = (before: number | null, after: number | null) =>
+  before === after ||
+  (before !== null && after !== null && Math.abs(after - before) <= Math.max(before, after) * ignoredDifference);
+
+function listSpecChanges(before: Machine, found: DetectedSpecs): string[] {
+  const after = { ...before, ...found };
+  const texts = (specs: Machine): [label: string, text: string][] => [
+    ['System', specs.os ?? unknownText],
+    ['Architecture', specs.arch ?? unknownText],
+    ['Virtualization', specs.virtualization ? virtualizationLabels[specs.virtualization] : unknownText],
+    ['CPU threads', specs.threads === null ? unknownText : String(specs.threads)],
+    ['CPU', specs.cpuModel ?? unknownText],
+    ['CPU speed', specs.cpuGhz === null ? unknownText : `${specs.cpuGhz} GHz`],
+    ['Disks', specs.disks === null ? unknownText : specs.disks.map(formatDisk).join('; ') || 'none'],
+  ];
+  const old = new Map(texts(before));
+  const lines = texts(after).flatMap(([label, text]) =>
+    old.get(label) === text ? [] : [`${label}: ${old.get(label) ?? unknownText} → ${text}`],
+  );
+  if (!isAboutEqual(before.ramMb, after.ramMb)) {
+    const format = (value: number | null) => (value === null ? unknownText : formatMemory(value));
+    lines.push(`RAM: ${format(before.ramMb)} → ${format(after.ramMb)}`);
+  }
+  if (!isAboutEqual(before.diskTotalGb, after.diskTotalGb)) {
+    const format = (value: number | null) => (value === null ? unknownText : `${value} GB`);
+    lines.push(`Disk space: ${format(before.diskTotalGb)} → ${format(after.diskTotalGb)}`);
+  }
+  return lines;
+}
+
+function saveSpecs(transaction: Transaction, target: Machine, found: DetectedSpecs, seenAt: Date): string[] {
+  if (Object.keys(found).length === 0) return [];
+  transaction
+    .update(machine)
+    .set({
+      ...found,
+      specsSource: 'detected',
+      specsDetectedAt: seenAt,
+      // Unchanged, because a form that the owner has open would otherwise be refused. See `seenUpdatedAt`.
+      updatedAt: target.updatedAt,
+    })
+    .where(eq(machine.id, target.id))
+    .run();
+  return target.specsSource === 'none' ? [] : listSpecChanges(target, found);
+}
+
+/** The name that the machine really has on the tailnet, which can differ from its name in Fleet. */
+function saveTailnetName(transaction: Transaction, target: Machine, tailnetName: string | null): string[] {
+  const { id, tailnetName: before, updatedAt } = target;
+  if (tailnetName === null || tailnetName === before) return [];
+  transaction.update(machine).set({ tailnetName, updatedAt }).where(eq(machine.id, id)).run();
+  // Without a dot it was only the short name that Fleet assumed.
+  return before?.includes('.') ? [`Name on the tailnet: ${before} → ${tailnetName}`] : [];
+}
+
+function saveAddresses(
+  transaction: Transaction,
+  { id: machineId, hosting }: Machine,
+  { found, isComplete }: NonNullable<Detection['addresses']>,
+  seenAt: Date,
+) {
+  const listRows = () => transaction.select().from(machineAddress).where(eq(machineAddress.machineId, machineId)).all();
+  const change = (id: string, values: Partial<Address>) =>
+    transaction.update(machineAddress).set(values).where(eq(machineAddress.id, id)).run();
+
+  const before = listRows();
+  const wasDetected = before.some(({ lastSeenAt }) => lastSeenAt !== null);
+  const known = new Map(before.map((row) => [row.address, row]));
+  const changes: string[] = [];
+  const problems: string[] = [];
+
+  for (const { isOutgoing: _, scope: reportedScope, ...address } of found) {
+    const row = known.get(address.address);
+    const scope = scopeAt(reportedScope, hosting);
+    const owner = scope === 'public' ? findPublicOwner(transaction, address.address) : undefined;
+    if (owner && owner.machineId !== machineId) {
+      problems.push(
+        `${address.address} is on this machine, but belongs to ${owner.name ?? 'a machine without a name'}`,
+      );
+      continue;
+    }
+    // It would come back after the owner removed it, so from now on it counts as detected. The label stays.
+    const seen = { ...address, scope, source: 'detected', status: 'active', lastSeenAt: seenAt } as const;
+    if (!row) {
+      transaction
+        .insert(machineAddress)
+        .values({ ...seen, machineId, firstSeenAt: seenAt })
+        .run();
+      changes.push(`New address on the machine: ${address.address}`);
+      continue;
+    }
+    change(row.id, { ...seen, isPrimary: row.isPrimary && row.scope === scope });
+    if (row.status === 'missing') changes.push(`${address.address} is on the machine again`);
+  }
+
+  if (isComplete) {
+    const present = new Set(found.map(({ address }) => address));
+    for (const { id, address, status, lastSeenAt } of before) {
+      // One that was never seen here cannot be seen from inside, such as one that the provider translates.
+      if (status === 'missing' || lastSeenAt === null || present.has(address)) continue;
+      change(id, { status: 'missing' });
+      changes.push(`${address} is no longer on the machine`);
+    }
+  }
+
+  changes.push(...choosePrimaryAddresses(listRows(), found, change));
+  return { changes: wasDetected ? changes : [], problems };
+}
+
+/** Gives each family and scope a primary address when it has none that is active. The owner's choice stays. */
+function choosePrimaryAddresses(
+  rows: Address[],
+  found: DetectedAddress[],
+  change: (id: string, values: Partial<Address>) => void,
+): string[] {
+  const outgoing = new Set(found.filter(({ isOutgoing }) => isOutgoing).map(({ address }) => address));
+  const isProviderInternal = ({ evidence }: Address) =>
+    evidence === 'cloud_init_anchor' || evidence === 'shared_interface';
+  const groups = new Map<string, Address[]>();
+  for (const row of rows) {
+    const name = `${addressScopeLabels[row.scope]} ${addressFamilyLabels[row.family]}`;
+    groups.set(name, [...(groups.get(name) ?? []), row]);
+  }
+  return [...groups].flatMap(([name, group]) => {
+    const active = group.filter(({ status }) => status === 'active');
+    if (active.some(({ isPrimary }) => isPrimary)) return [];
+    const [next] = active.sort(
+      (first, second) =>
+        Number(outgoing.has(second.address)) - Number(outgoing.has(first.address)) ||
+        Number(isProviderInternal(first)) - Number(isProviderInternal(second)) ||
+        first.firstSeenAt.getTime() - second.firstSeenAt.getTime(),
+    );
+    if (!next) return [];
+    // One after the other, because the database allows only one primary address at any moment.
+    const previous = group.find(({ isPrimary }) => isPrimary);
+    if (previous) change(previous.id, { isPrimary: false });
+    change(next.id, { isPrimary: true });
+    return previous ? [`Primary ${name} address: ${previous.address} → ${next.address}`] : [];
+  });
+}

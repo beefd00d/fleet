@@ -12,6 +12,7 @@ export type EventType =
   | 'fleet_update'
   | 'machine_added'
   | 'machine_changed'
+  | 'machine_detected'
   | 'order_cancelled'
   | 'reserved_names_changed';
 

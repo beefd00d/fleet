@@ -5,7 +5,14 @@ import { Tag, Typography } from 'antd';
 import type { ReactNode } from 'react';
 import { rolesQuery } from '../../functions/catalog';
 import type { MachinePage } from '../../server/machines/readMachine';
-import { detailLabel, formatPrice, machineKindLabels, trafficCountingLabels } from '../../shared';
+import {
+  detailLabel,
+  formatDisk,
+  formatPrice,
+  machineKindLabels,
+  trafficCountingLabels,
+  virtualizationLabels,
+} from '../../shared';
 import { Markdown } from '../common/Markdown';
 import { diskText, machineTitle, memoryText, threadsText, unknownText } from './machineText';
 
@@ -30,6 +37,21 @@ function Details({ title, items }: { title: string; items: Item[] }) {
       dataSource={{}}
       columns={items.map(({ label, children }) => ({ title: label, key: label, render: () => children }))}
     />
+  );
+}
+
+function DiskList({ disks }: Pick<MachinePage, 'disks'>) {
+  if (disks === null) return unknownText;
+  if (disks.length === 0) return '-';
+  return (
+    <ul className="m-0 list-none p-0" aria-label="Disks">
+      {disks.map((disk) => (
+        <li key={disk.device}>
+          {formatDisk(disk)}
+          {disk.mounts.length > 0 && <span className="text-text-secondary"> on {disk.mounts.join(', ')}</span>}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -100,7 +122,7 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
       {machine.sshCommand && (
         <p className="mb-4">
           Log in over Tailscale:{' '}
-          <Typography.Text code copyable>
+          <Typography.Text code copyable className="break-all">
             {machine.sshCommand}
           </Typography.Text>
         </p>
@@ -115,10 +137,17 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
             { label: 'CPU', children: orUnknown(machine.cpuModel) },
             { label: 'CPU speed', children: orUnknown(machine.cpuGhz, 'GHz') },
             { label: 'RAM', children: memoryText(machine) },
-            { label: 'Disk', children: diskText(machine) },
+            { label: 'Disk space', children: diskText(machine) },
+            { label: 'Disks', children: <DiskList disks={machine.disks} /> },
             { label: 'System', children: orUnknown(machine.os) },
             { label: 'Architecture', children: orUnknown(machine.arch) },
-            { label: 'Detected', children: orUnknown(machine.specsDetectedAt) },
+            { label: 'Kernel', children: orUnknown(machine.kernel) },
+            {
+              label: 'Virtualization',
+              children: machine.virtualization ? virtualizationLabels[machine.virtualization] : unknownText,
+            },
+            { label: 'Source', children: 'Detected on the machine' },
+            { label: 'Last detected', children: orUnknown(machine.specsDetectedAt) },
           ]}
         />
       )}

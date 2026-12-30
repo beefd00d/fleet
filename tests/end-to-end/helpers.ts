@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test as base, type Page } from '@playwright/test';
@@ -100,18 +100,10 @@ export { expect } from '@playwright/test';
 function installerSettings(directory: string): Record<string, string> {
   const auditDirectory = join(directory, 'audit');
   mkdirSync(auditDirectory);
-  const detected = { family: 'ipv4', interface: 'eth0', prefix_length: 24 };
-  const addresses = [
-    { ...detected, address: '192.0.2.10', scope: 'public' },
-    { ...detected, address: '100.64.0.10', scope: 'tailnet', interface: 'tailscale0', prefix_length: 32 },
-  ];
+  const audit = JSON.parse(readFileSync('tests/recorded/fleetAudit/ubuntu-24.04.json', 'utf8')) as object;
   writeFileSync(
     join(auditDirectory, 'latest.json'),
-    JSON.stringify({
-      schema_version: 1,
-      generated_at: new Date().toISOString(),
-      sections: { network: { addresses: { status: 'known', value: addresses } } },
-    }),
+    JSON.stringify({ ...audit, generated_at: new Date().toISOString() }),
   );
   return {
     FLEET_CENTRAL_NAME: 'atlas',

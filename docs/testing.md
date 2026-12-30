@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.17.0 |
+| Version | 0.18.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 00:54 CST |
+| Last modified | 2026-12-30 01:13 CST |
 
 ## The web app
 
@@ -43,7 +43,8 @@
 | `tests/unit/sharedText.test.ts` | `listChanges`, `machineDetailsSchema` (what it refuses), the search and filters. Has a complete `MachineDetails` that needs every new field |
 | `tests/unit/machines.test.ts` | Adding, saving (`updateMachine`, under "changes"), role and location, addresses, against a real database |
 | `tests/unit/schema.test.ts`, `migrate.test.ts` | The rules in the database. Fails when the schema has a change without a migration |
-| `tests/end-to-end/machine.spec.ts` | Edits a machine: the form, a refused value, the question, the page and the event after it, emptied fields, a change from elsewhere |
+| `tests/unit/detection.test.ts` | From the output of `fleet-audit` to specs, addresses, events and reverse names, against a real database |
+| `tests/end-to-end/machine.spec.ts` | What was detected, and the groups of addresses. Edits a machine: the form, a refused value, the question, the page and the event after it, emptied fields, a change from elsewhere |
 | `tests/end-to-end/dashboard.spec.ts` | Table and cards, search, filters, columns |
 | `tests/integration/everyEntrance.test.ts` | Sign-in and a validator for every server function, by itself |
 
@@ -137,6 +138,10 @@ python3 -m unittest discover bootstrap/roles/audit/tests
 Needs only Python. `samples/` holds output recorded on each supported system, with example addresses. When a system is
 added or its output changes, record it again with the commands that `fleet-audit` runs, and replace every real address.
 Example addresses count as `reserved`, never `public`, so scopes are tested separately.
+
+`tests/recorded/fleetAudit/` has the sections `system`, `hardware` and `network` of the whole output, recorded on DigitalOcean on
+2026-12-30. There the addresses were replaced afterwards, so the scope is still `public`. The app's tests and the browser tests
+read them. No physical machine, container, RAID, ZFS or Btrfs was recorded: those tests use made-up output.
 
 ## Location lookups in tests
 

@@ -2,13 +2,14 @@
 
 | | |
 |---|---|
-| Version | 0.7.0 |
+| Version | 0.8.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:45 CST |
+| Last modified | 2026-12-30 01:13 CST |
 
 | Service | Client |
 |---|---|
 | DB-IP | `src/server/integrations/dbIpCityLite.ts` |
+| Reverse DNS | `src/server/integrations/reverseDns.ts` |
 | GitHub, list of releases | `checkForReleases` in `src/server/updates/releases.ts` |
 | GitHub, files of a release, signatures and images | Not in the app. `bootstrap/roles/fleet_app/files/fleet`, on the machine |
 | Tailscale, Dokploy | None in the app. The roles use the commands on the machine |
@@ -50,6 +51,20 @@ Surprises in the data:
   names in the file.
 - Public resolvers show how wrong it can be: the IPv4 address of one is in California and its IPv6 address in Montreal.
 - Private and example addresses have no entry. The country `ZZ` means none.
+
+## Reverse DNS
+
+Finds the names of the public addresses of all machines, to show them. Nothing is compared or judged. The worker asks once a day
+(`specs_refresh`), and within seconds for an address that was never looked up.
+
+- **What leaves the machine is the address, as a DNS question.** It goes to the resolver of the system, in the container
+  Tailscale's `100.100.100.100`, which passes it on to the resolver of the tailnet. Addresses on the tailnet, private and home
+  addresses are never asked for.
+- A lookup has 3 seconds and one try. All run at the same moment, so that the worker is held up only once.
+- `ENOTFOUND` and `ENODATA` mean that there is no name. Any other failure is unknown and changes nothing. No failure stops the
+  refresh.
+- Whoever runs the address writes the answer. Fleet keeps at most 5 names and only shows them. Never trust one.
+- `NODE_ENV` must be `production`. Tests and `pnpm dev` therefore never ask, and unit tests pass a function of their own.
 
 ## GitHub releases and signatures
 
