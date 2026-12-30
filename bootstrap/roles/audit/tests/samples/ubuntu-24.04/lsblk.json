@@ -1,0 +1,68 @@
+{
+   "blockdevices": [
+      {
+         "name": "vda",
+         "path": "/dev/vda",
+         "maj:min": "253:0",
+         "type": "disk",
+         "size": 85899345920,
+         "rota": true,
+         "tran": "virtio",
+         "fstype": null,
+         "label": null,
+         "children": [
+            {
+               "name": "vda1",
+               "path": "/dev/vda1",
+               "maj:min": "253:1",
+               "type": "part",
+               "size": 84824538624,
+               "rota": true,
+               "tran": "virtio",
+               "fstype": "ext4",
+               "label": "cloudimg-rootfs"
+            },{
+               "name": "vda14",
+               "path": "/dev/vda14",
+               "maj:min": "253:14",
+               "type": "part",
+               "size": 4194304,
+               "rota": true,
+               "tran": "virtio",
+               "fstype": null,
+               "label": null
+            },{
+               "name": "vda15",
+               "path": "/dev/vda15",
+               "maj:min": "253:15",
+               "type": "part",
+               "size": 111149056,
+               "rota": true,
+               "tran": "virtio",
+               "fstype": "vfat",
+               "label": "UEFI"
+            },{
+               "name": "vda16",
+               "path": "/dev/vda16",
+               "maj:min": "259:0",
+               "type": "part",
+               "size": 957350400,
+               "rota": true,
+               "tran": "virtio",
+               "fstype": "ext4",
+               "label": "BOOT"
+            }
+         ]
+      },{
+         "name": "vdb",
+         "path": "/dev/vdb",
+         "maj:min": "253:16",
+         "type": "disk",
+         "size": 493568,
+         "rota": true,
+         "tran": "virtio",
+         "fstype": "iso9660",
+         "label": "config-2"
+      }
+   ]
+}

@@ -1,0 +1,58 @@
+{
+   "blockdevices": [
+      {
+         "name": "vda",
+         "path": "/dev/vda",
+         "maj:min": "254:0",
+         "type": "disk",
+         "size": 85899345920,
+         "rota": true,
+         "tran": "virtio",
+         "fstype": null,
+         "label": null,
+         "children": [
+            {
+               "name": "vda1",
+               "path": "/dev/vda1",
+               "maj:min": "254:1",
+               "type": "part",
+               "size": 85765111296,
+               "rota": true,
+               "tran": "virtio",
+               "fstype": "ext4",
+               "label": null
+            },{
+               "name": "vda14",
+               "path": "/dev/vda14",
+               "maj:min": "254:14",
+               "type": "part",
+               "size": 3145728,
+               "rota": true,
+               "tran": "virtio",
+               "fstype": null,
+               "label": null
+            },{
+               "name": "vda15",
+               "path": "/dev/vda15",
+               "maj:min": "254:15",
+               "type": "part",
+               "size": 130023424,
+               "rota": true,
+               "tran": "virtio",
+               "fstype": "vfat",
+               "label": null
+            }
+         ]
+      },{
+         "name": "vdb",
+         "path": "/dev/vdb",
+         "maj:min": "254:16",
+         "type": "disk",
+         "size": 499712,
+         "rota": true,
+         "tran": "virtio",
+         "fstype": "iso9660",
+         "label": "config-2"
+      }
+   ]
+}

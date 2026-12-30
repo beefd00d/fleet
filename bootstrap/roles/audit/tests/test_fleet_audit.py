@@ -112,6 +112,154 @@ class RecordedSamples(unittest.TestCase):
 
         self.for_each_sample("user.rules", check)
 
+    def test_operating_system(self):
+        names = [audit.parse_operating_system((folder / "os-release.txt").read_text())["name"] for folder in SAMPLES]
+        self.assertEqual(names, ["Debian GNU/Linux 13 (trixie)", "Ubuntu 24.04.5 LTS", "Ubuntu 26.04.1 LTS"])
+
+    def test_processor(self):
+        def check(text):
+            self.assertEqual(audit.parse_processor(text, 2), {
+                "model": "DO-Regular", "maximum_megahertz": None, "sockets": 1, "cores": 2, "threads": 2,
+            })
+
+        self.for_each_sample("lscpu.json", check)
+
+    def test_disks_and_where_they_are_mounted(self):
+        for folder, places in zip(SAMPLES, [["/", "/boot/efi"], *[["/", "/boot", "/boot/efi"]] * 2], strict=True):
+            with self.subTest(system=folder.name):
+                mounts = audit.parse_mounts((folder / "mountinfo.txt").read_text())
+                disk, settings = audit.parse_disks((folder / "lsblk.json").read_text(), mounts)
+                self.assertEqual((disk["name"], disk["size_bytes"], disk["arrays"]), ("vda", 80 * 1024**3, []))
+                self.assertEqual(disk["mount_points"], places)
+                # The small disk on which the provider hands over its settings.
+                self.assertEqual((settings["name"], settings["mount_points"]), ("vdb", []))
+                self.assertEqual([path for mount in mounts for path in mount["mount_points"]], places)
+
+    def test_names_that_the_provider_gives_addresses(self):
+        def check(text):
+            named = {entry["address"]: entry["name"] for entry in audit.parse_cloud_init(text)["addresses"]}
+            self.assertEqual(named, {
+                "192.0.2.10": "public-ipv4",
+                "2001:db8::10": "public-ipv6",
+                "10.10.0.5": "anchor-ipv4",
+                "10.20.0.2": "private-ipv4",
+            })
+
+        self.for_each_sample("instance-data.json", check)
+
+
+class CloudInit(unittest.TestCase):
+    def test_format_of_digitalocean(self):
+        # Made after the provider's documentation, not recorded.
+        interfaces = {
+            "public": [{"ipv4": {"ip_address": "192.0.2.10"}, "anchor_ipv4": {"ip_address": "10.10.0.5"}, "mac": "x"}],
+            "private": [{"ipv4": {"ip_address": "10.20.0.2"}}],
+        }
+        answer = audit.parse_cloud_init(json.dumps({
+            "v1": {"cloud_name": "digitalocean"}, "ds": {"meta_data": {"interfaces": interfaces}},
+        }))
+        self.assertEqual(answer["cloud"], "digitalocean")
+        self.assertEqual(
+            [(entry["address"], entry["name"]) for entry in answer["addresses"]],
+            [("192.0.2.10", "public-ipv4"), ("10.10.0.5", "anchor_ipv4"), ("10.20.0.2", "private-ipv4")],
+        )
+
+    def test_other_data_is_never_reported(self):
+        secret = {"user_data": "password: hunter2", "admin_pass": "hunter2"}
+        for source in [
+            "redacted for non-root user", None, [], {"meta_data": "hunter2"}, {"network_json": "hunter2"},
+            {"network_json": {"networks": None}}, {"meta_data": {**secret, "interfaces": {"public": "hunter2"}}, **secret},
+            {"network_json": {"networks": [{"id": "network0", "type": "ipv4_dhcp"}]}},
+        ]:
+            with self.subTest(source=source):
+                answer = audit.parse_cloud_init(json.dumps({"ds": source}))
+                self.assertEqual(answer, {"cloud": None, "addresses": []})
+
+
+class Storage(unittest.TestCase):
+    def test_each_filesystem_counts_once(self):
+        mounts = audit.parse_mounts("""\
+20 1 8:1 / / rw - ext4 /dev/sda1 rw
+21 20 8:1 /srv/data /home/data rw - ext4 /dev/sda1 rw
+22 20 0:40 /@home /home rw - btrfs /dev/sdb rw
+23 20 0:40 /@logs /var/log rw - btrfs /dev/sdb rw
+24 20 7:0 / /snap/core/1 ro - squashfs /dev/loop0 ro
+25 20 7:1 / /mnt/image rw - ext4 /dev/loop1 rw
+26 20 0:50 / /mnt/share rw - nfs4 192.0.2.10:/share rw
+27 20 0:51 / /run rw - tmpfs tmpfs rw
+28 20 8:17 /only /mnt/with\\040space rw - xfs /dev/sdc1 rw
+""")
+        self.assertEqual(
+            [(mount["source"], mount["mount_points"]) for mount in mounts],
+            [("/dev/sda1", ["/"]), ("/dev/sdb", ["/home", "/var/log"]), ("/dev/sdc1", ["/mnt/with space"])],
+        )
+
+    def test_a_zfs_pool_counts_once(self):
+        mounts = audit.parse_mounts(
+            "20 1 0:30 / / rw - zfs tank/system rw\n21 20 0:31 / /srv rw - zfs tank/data rw\n"
+        )
+        sizes = {"/": 100, "/srv": 300}
+        expected = {"type": "zfs", "mount_points": ["/", "/srv"]}
+        pool_sizes = audit.parse_pool_sizes("tank\t150\t200\n")
+        self.assertEqual(audit.measure_filesystems(mounts, pool_sizes, sizes.get), [{**expected, "size_bytes": 350}])
+        self.assertEqual(audit.measure_filesystems(mounts, {}, sizes.get), [{**expected, "size_bytes": 300}])
+
+    def test_a_filesystem_that_does_not_answer_is_a_problem(self):
+        def fail(_):
+            raise OSError(5, "Input/output error")
+
+        mounts = audit.parse_mounts("20 1 8:1 / / rw - ext4 /dev/sda1 rw\n")
+        self.assertEqual(audit.measure_filesystems(mounts, {}, fail).problems, ["/: Input/output error"])
+
+    def test_disks_in_arrays(self):
+        def part(name, kind, children=(), filesystem=None, label=None):
+            return {
+                "name": name, "path": f"/dev/{name}", "maj:min": name, "type": kind, "size": 100, "rota": False,
+                "tran": None, "fstype": filesystem, "label": label, "children": list(children),
+            }
+
+        array = part("md0", "raid1", [part("group-root", "lvm")])
+        disks = audit.parse_disks(json.dumps({"blockdevices": [
+            part("sdb", "disk", [part("sdb1", "part", [array])]),
+            part("nvme0n1", "disk", [part("nvme0n1p1", "part", filesystem="zfs_member", label="tank")]),
+            *[part(name, "disk") for name in ("zram0", "nbd0", "zd0", "rbd0")],
+            part("sr0", "rom"),
+            part("loop0", "loop"),
+        ]}), [{"device_number": "group-root", "source": "/dev/mapper/group-root", "mount_points": ["/"]}])
+        self.assertEqual(
+            [(disk["name"], disk["arrays"], disk["mount_points"]) for disk in disks],
+            [("nvme0n1", ["tank (zfs)"], []), ("sdb", ["md0 (raid1)"], ["/"])],
+        )
+
+    def test_a_container_does_not_report_the_disks_of_its_host(self):
+        with mock.patch.object(audit, "read_virtualization", lambda: {"type": "lxc", "is_container": True}):
+            self.assertEqual(audit.run_check(audit.read_disks)["reason"], audit.INSIDE_CONTAINER)
+
+
+class Processor(unittest.TestCase):
+    def test_answer_in_levels(self):
+        # Newer versions of lscpu put the details of a processor below its model.
+        output = json.dumps({"lscpu": [{"field": "Vendor ID:", "data": "x", "children": [
+            {"field": "Model name:", "data": "Example 9", "children": [
+                {"field": "Core(s) per socket:", "data": "8"}, {"field": "Socket(s):", "data": "2"},
+                {"field": "CPU max MHz:", "data": "4700.0000"},
+            ]},
+        ]}]})
+        self.assertEqual(audit.parse_processor(output, 32), {
+            "model": "Example 9", "maximum_megahertz": 4700, "sockets": 2, "cores": 16, "threads": 32,
+        })
+
+    def test_memory(self):
+        text = "MemTotal:        4015928 kB\nMemFree: 1 kB\nHugePages_Total:       0\nSwapTotal:             0 kB\n"
+        self.assertEqual(audit.parse_memory(text), {"total_kilobytes": 4015928, "swap_kilobytes": 0})
+
+
+class OutgoingAddress(unittest.TestCase):
+    def test_route(self):
+        self.assertEqual(audit.parse_route('[{"dst":"1.1.1.1","dev":"eth0","prefsrc":"192.0.2.10"}]'), "192.0.2.10")
+        self.assertIsNone(audit.parse_route(""))
+        self.assertIsNone(audit.parse_route("[]"))
+
 
 class ClassifyAddress(unittest.TestCase):
     def test_scopes(self):
@@ -427,6 +575,22 @@ class Tailscale(unittest.TestCase):
         signed_out = audit.describe_tailscale({"BackendState": "NeedsLogin", "AuthURL": "https://hunter2", "Self": None})
         self.assertFalse(signed_out["connected"])
         self.assertNotIn("hunter2", json.dumps(signed_out))
+
+    def test_full_name(self):
+        status = {
+            "BackendState": "Running", "CurrentTailnet": {"MagicDNSEnabled": True},
+            "Self": {"HostName": "atlas", "DNSName": "atlas-1.example-tailnet.ts.net."},
+        }
+        self.assertEqual(audit.find_tailnet_name(status), {"full_name": "atlas-1.example-tailnet.ts.net"})
+        for changes, reason in [
+            ({"CurrentTailnet": {"MagicDNSEnabled": False}}, audit.NO_TAILNET_NAMES),
+            ({"CurrentTailnet": None}, audit.NO_TAILNET_NAMES),
+            ({"BackendState": "NeedsLogin"}, audit.NOT_RUNNING),
+            ({"Self": None}, audit.UNEXPECTED_OUTPUT),
+        ]:
+            with self.subTest(changes=changes), self.assertRaises(audit.Unknown) as failure:
+                audit.find_tailnet_name({**status, **changes})
+            self.assertEqual(failure.exception.reason, reason)
 
 
 class Recovery(unittest.TestCase):
