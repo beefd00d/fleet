@@ -182,7 +182,7 @@ async function keepTurnedOff(
     const isFull = isDiskFull(error);
     if (!isUndoArmed || !(isFull || error instanceof StepFailure)) throw error;
     throw new StepFailure(
-      `${isFull ? jobDiskFullProblem : `${describeError(error)}.`} Fleet has confirmed nothing, so the machine turns ${username} on again within ${undoMinutes} minutes, or that long after a restart`,
+      `${isFull ? jobDiskFullProblem : `${describeError(error)}.`} Fleet has confirmed nothing, so the machine turns ${username} on again within ${undoMinutes} minutes`,
     );
   }
   const { result, problems } = await runAbout(context, wayIn, username, keepOff).catch((error: unknown) =>

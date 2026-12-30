@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -979,6 +980,77 @@ describe('turning off the first login', () => {
     // Only the script that turns the user off was sent, not the one that stops the undo.
     expect(read('ssh.log').match(/sh -s/g)).toHaveLength(1);
     expect(publicSsh()?.firstLogins).toEqual(['ubuntu']);
+  });
+
+  it.each([
+    ['just before its time', { passed: 279 }, false],
+    ['at its time', { passed: 281 }, true],
+    ['at once when the clock jumps ahead', { passed: 20, jump: 7200 }, true],
+    ['at its time when the clock jumps back', { passed: 281, jump: -7200 }, true],
+    ['at its time after a restart', { passed: 281, isRestarted: true }, true],
+    ['not at once after a restart', { passed: 60, isRestarted: true }, false],
+    ['in time after a restart with a wrong clock', { passed: 60, jump: -7200, isRestarted: true, up: 281 }, true],
+    ['when its time cannot be read', { passed: 20, isDamaged: true }, true],
+  ])('asks the clocks and turns the user on again: %s', async (_, change, isTurnedOn) => {
+    const {
+      passed,
+      jump = 0,
+      isRestarted = false,
+      up = 30,
+      isDamaged = false,
+    } = change as {
+      passed: number;
+      jump?: number;
+      isRestarted?: boolean;
+      up?: number;
+      isDamaged?: boolean;
+    };
+    set('result', 'armed');
+    set('break-sudo');
+    await run();
+    const machineFolder = createTemporaryDirectory();
+    const inMachine = (path: string) => join(machineFolder, path);
+    const programsFolder = inMachine('bin');
+    for (const folder of [programsFolder, inMachine('units'), inMachine('proc/sys/kernel/random')]) {
+      mkdirSync(folder, { recursive: true });
+    }
+    const tell = (time: number, uptime: number, boot: string) => {
+      writeFileSync(inMachine('now'), String(time));
+      writeFileSync(inMachine('proc/uptime'), `${uptime}.50 0.00\n`);
+      writeFileSync(inMachine('proc/sys/kernel/random/boot_id'), `${boot}\n`);
+    };
+    const stand = {
+      date: `cat ${inMachine('now')}`,
+      systemctl: `case "$*" in *ActiveState*) echo inactive ;; esac`,
+      getent: `case $1 in shadow) echo 'ubuntu:*:1:0:9:7:::' ;; *) echo 'ubuntu:x:1000:1000::/home/ubuntu:/bin/bash' ;; esac`,
+      id: `case $2 in ubuntu) echo 1000 ;; *) echo 1001 ;; esac`,
+      usermod: `echo "$*" >> ${inMachine('usermod.log')}`,
+    };
+    for (const [name, content] of Object.entries(stand)) {
+      writeFileSync(join(programsFolder, name), `#!/bin/sh\n${content}\n`, { mode: 0o755 });
+    }
+    const environment = { ...process.env, PATH: `${programsFolder}:${process.env.PATH ?? ''}`, SUDO_USER: adminUser };
+    const script = read('script')
+      .split('\n')
+      .slice(1)
+      .join('\n')
+      .replaceAll('/etc/systemd/system', inMachine('units'))
+      .replaceAll('/var/lib/fleet', inMachine('state'))
+      .replaceAll('/proc/', inMachine('proc/'));
+    tell(1_000_000, 5000, 'first');
+    const answer = execFileSync('sh', ['-s', '--', 'ubuntu'], { input: script, env: environment, encoding: 'utf8' });
+    expect(answer).toContain('result=armed');
+    expect(readFileSync(inMachine('units/fleet-login-undo-ubuntu.timer'), 'utf8')).toContain('OnUnitInactiveSec=15s');
+
+    const undo = inMachine('state/login-undo/ubuntu');
+    if (isDamaged) rmSync(`${undo}.deadline`);
+    tell(1_000_000 + passed + jump, isRestarted ? up : 5000 + passed, isRestarted ? 'second' : 'first');
+    execFileSync('sh', [undo], { env: environment });
+    const changes = readFileSync(inMachine('usermod.log'), 'utf8').trim().split('\n');
+    expect(changes.slice(1)).toEqual(
+      isTurnedOn ? [expect.stringMatching(/--unlock|--expiredate {2}--shell \/bin\/bash ubuntu/)] : [],
+    );
+    expect(existsSync(undo)).toBe(!isTurnedOn);
   });
 
   it('says that the user comes back when the disk is full after the change', async () => {
