@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.6.0 |
+| Version | 0.7.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 20:42 CST |
+| Last modified | 2026-12-29 21:45 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -51,7 +51,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | Key | Holds |
 |---|---|
 | `fleet_releases` | Known releases, when they were asked for, and why that failed |
-| `fleet_update` | The last version that was asked for. While `isRunning` is true, no job and no scheduled task starts |
+| `fleet_update` | The last version that was asked for. While `isRunning` is true, no job and no scheduled task starts. For the exception see "Updating Fleet" in `docs/architecture.md` |
 | `setup_skipped_items` | The skipped parts of the first-run setup |
 
 ### Machines (`machines.ts`)
@@ -99,7 +99,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 |---|---|---|
 | `job`, `job_step` | Work for the worker, and its progress | `machine`, or null |
 | `event` | What happened, only ever added to. `message` is text for the owner, with old and new values cut short | `machine`, null once deleted |
-| `schedule`, `schedule_run` | When tasks run, and the last runs. The worker adds `fleet_backup` and `fleet_release_check` when they are missing. After that the row counts, not the code | `machine`. Null in `schedule` is the default for all |
+| `schedule`, `schedule_run` | When tasks run, and the last runs. See "Schedules" | `machine`. Null for a task of Fleet itself. The schema also means it as the default for all machines, which no code uses yet |
 
 ## Rules the database enforces across rows
 
@@ -183,7 +183,10 @@ The database does not check these.
 - Do not change the code of a role in use. Identifiers would keep the old one.
 - Store IPv6 addresses in one spelling (RFC 5952), or the same address can be there twice.
 - Do not list the main role in `machine_role`.
-- Old rows are not removed yet: `monitor_result` (7 days), `monitor_result_hour` (1 year). `schedule_run` keeps 90 days.
+- **Removed today:** rows of `schedule_run` that started more than 90 days ago, after each nightly backup that worked
+  (`removeOldRuns`). With the backup switched off nothing is removed.
+- **Not removed today:** no other table is cleaned by age, also not `event` and `job`. The spec gives `monitor_result` 7 days and
+  `monitor_result_hour` 1 year, but no code fills or cleans those tables yet.
 
 ## Jobs
 
@@ -192,6 +195,29 @@ machine has at most one running job, because two would share its automatic undo 
 
 When the worker starts, it marks jobs still `running` as failed. This is correct only with **one worker**: a second one
 would fail the jobs of the first.
+
+## Schedules
+
+`src/server/schedules/schedules.ts` reads and writes both tables. How to add a task, and when it runs, is under "A scheduled
+task" in `docs/architecture.md`.
+
+| Column of `schedule` | Means |
+|---|---|
+| `task_key` | `fleet_backup` or `fleet_release_check`. Plain text without a list in the database. The worker ignores a name that it does not know |
+| `machine_id` | Null for the tasks of Fleet itself. The worker ignores rows with a machine |
+| `enabled` | False switches the task off |
+| `cron_expression`, `interval_seconds` | Exactly one is filled. The database refuses both or none |
+| `window_start`, `window_end` | Not read by any code yet |
+
+At its start the worker adds a row that is missing, switched on. An existing row is never changed, so the row counts and not
+the code.
+
+| Column of `schedule_run` | Means |
+|---|---|
+| `task_key` | The task. There is no link to the row in `schedule` |
+| `due_at`, `started_at`, `finished_at` | When it should have started, when it did, and when it ended. The next time is counted from `started_at` |
+| `result` | `running`, `succeeded` or `failed`. A run that was cut off becomes `failed` at the next start of the worker. `skipped` is allowed, but nothing writes it |
+| `skip_reason` | Not used yet. The reason of a failure is only in the log of `worker` |
 
 ## Migrations
 

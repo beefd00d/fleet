@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.17.0 |
+| Version | 0.18.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 20:19 CST |
+| Last modified | 2026-12-29 21:37 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -98,3 +98,11 @@ Choices made where the spec left room, with the reason. Newest last.
 | 86 | Location lookup reads the local DB-IP City Lite file for each lookup, about 0.1 s, instead of keeping 125 MB in memory. The download address is set only in the worker image | The spec asks for a local file, not a web service. Tests and development never download |
 | 87 | Regions are compared with the lookup only for Australia, Canada, Germany and the United States. Elsewhere Fleet asks when several cities fit | Region names from the lookup do not match UN/LOCODE reliably elsewhere |
 | 88 | A reserved name is accepted in one case: registering the central machine, whose own reservation it is. Tool and service words were added to the spec's starting list of reserved words | The installer already gave the machine that name |
+| 89 | The backup before an update is made by the updater on the host after it stopped Fleet, not by the app before the update starts | Deviates from the spec's order. Nothing saved between the backup and the stop can be lost this way |
+| 90 | A release is three signed things: the description (`fleet-release.json`, which holds the compose text) and both images. The updater accepts only a signer that is `release.yml` of this repository at exactly that version tag | Whoever can alter the registry or the release list still cannot make a machine run something else. Whoever can push a `v*` tag can, so those tags need protection (TODO) |
+| 91 | An update is watched for 2 minutes and undone if Fleet stops being healthy. A new install, an undo and `--build` are watched only until healthy | The spec asks for an automatic undo of a failed update. The other cases have no older version to return to |
+| 92 | Going back is one step, possible for 7 days, and the database goes back with the version. Not possible after `--build` | An older version cannot read a newer database. What was saved since the update is lost, and the page says so |
+| 93 | `install.sh` never installs an older version than the one running | A downgrade without its database backup would break Fleet |
+| 94 | Every kind of backup is kept 14 days, and old ones are removed only after a successful nightly backup. Files the owner put in the folder are not touched | A failing backup must never leave zero backups |
+| 95 | A damaged database is copied aside as `damaged-...` and does not block a restore | The owner may want it for repair |
+| 96 | New dependency `croner` 11.2.1 (MIT) for the schedules | Small, no dependencies of its own, reads cron text with time zones |

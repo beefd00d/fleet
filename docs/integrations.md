@@ -2,12 +2,18 @@
 
 | | |
 |---|---|
-| Version | 0.6.0 |
+| Version | 0.7.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 20:42 CST |
+| Last modified | 2026-12-29 21:45 CST |
 
-Clients are in `src/server/integrations/`. Only DB-IP has one. For Tailscale, Dokploy, and what the updater
-needs from GitHub, this file records what was
+| Service | Client |
+|---|---|
+| DB-IP | `src/server/integrations/dbIpCityLite.ts` |
+| GitHub, list of releases | `checkForReleases` in `src/server/updates/releases.ts` |
+| GitHub, files of a release, signatures and images | Not in the app. `bootstrap/roles/fleet_app/files/fleet`, on the machine |
+| Tailscale, Dokploy | None in the app. The roles use the commands on the machine |
+
+A new client goes into `src/server/integrations/`. For Tailscale and Dokploy, this file records what was
 proven on disposable Ubuntu 24.04 machines on 2026-12-29, by hand and then with the roles, for whoever writes the clients.
 
 ## DB-IP City Lite
@@ -22,12 +28,16 @@ Finds the city of an IP address. Client: `src/server/integrations/dbIpCityLite.t
 | Licence | CC BY 4.0. Every page that shows a result needs a link to `https://db-ip.com` |
 
 **Lookups stay on the machine.** Only the download goes out, and it contains nothing about the owner. The worker makes it
-when the file is missing or damaged, and tries again every hour. It needs `FLEET_LOCATION_DATABASE_ADDRESS`, which only
+when the file is missing or damaged, and tries again every hour until it is there. It looks only at its own start. Damaged
+means that the file does not open as a DB-IP database of cities. It needs `FLEET_LOCATION_DATABASE_ADDRESS`, which only
 the worker image sets, so tests and `pnpm dev` never download. **The monthly refresh is not scheduled yet.**
 
 - A download has 10 minutes and must be a readable city database before it replaces the old file. The size and format are
   all that can be checked: Fleet knows no checksum for it.
 - When the file of the new month answers 404, Fleet takes the month before.
+- **Fleet does not record which month is installed.** The date of the file on the machine
+  (`sudo ls -l /var/lib/fleet/app/data/dbip-city-lite.mmdb`) is the day of the download, so it holds that month or the one
+  before. The file itself has the moment it was made, `buildEpoch` in the `metadata` of `mmdb-lib`, which no code reads.
 - `web` reads the whole file for each lookup, about 0.1 seconds, instead of keeping 125 MB in memory. Lookups at the
   same moment share one copy. The worker reads it too, at its start and after a download, so both need room for it.
 - A failed lookup is a note for the owner, never an error. The reason is in the log of `web`.
@@ -43,7 +53,9 @@ Surprises in the data:
 
 ## GitHub releases and signatures
 
-No login. Tested: cosign 3.1.7, REST API version 2022-11-28.
+No login. Tested: cosign 3.1.7, REST API version 2022-11-28. The app makes only the first call, from the worker once a day and
+from `web` with **Check now**. It has 10 seconds. The answer, or that it failed, is saved in the setting `fleet_releases`.
+The `fleet` program on the machine makes the others.
 
 | Purpose | Call |
 |---|---|

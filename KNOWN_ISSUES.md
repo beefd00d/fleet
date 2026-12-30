@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.0 |
+| Version | 0.8.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 20:01 CST |
+| Last modified | 2026-12-29 21:37 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -48,3 +48,8 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 39 | `fleet_setup_ssh_keys` is described as removed after Tailscale is verified, but no role removes it | A temporary setup key would stay. Nothing uses the setting yet. To be built with the bootstrap jobs in Phase 2 | Remove the key by hand |
 | 40 | `fleet_ssh_port` is not validated. With 22 the `sshd` role stops with a misleading message | Unclear failure, nothing changed | Use another port than 22 |
 | 41 | No role can open a port only after the `firewall` role ran | A tailnet-only port added to the SSH server would be public during the first run until the firewall is up. Matters only for a future setting | None needed now |
+| 42 | The real release path has never run: the workflows on GitHub, keyless signing, pulling from the public registry, reading the real release list. Every update test used a test registry, test list and test key | The first real release may fail in ways the tests could not show | Publish the first release and install from it before relying on updates |
+| 43 | `install.sh --update` and `--restore`, and `sudo fleet setup`, do not exist | A restore onto a new machine is done by hand: install, then `sudo fleet restore <file>`. That whole path is untested | Follow `docs/operations.md` |
+| 44 | No warning when the backup schedule is switched off, because no screen can switch schedules yet | None now | None needed now |
+| 45 | When the `fleet_app` role repairs a missing `compose.yaml` it reports `changed=0` | A repair is not visible in the run summary | Read the task output |
+| 46 | A local user on the central machine, or a container there with host networking, can reach Fleet's port on the loopback and forge the owner's login. Same cause as 11 | Anyone with a shell on the central machine is the owner. Accepted by the owner for now (decision 50) | Run nothing untrusted on the central machine |
