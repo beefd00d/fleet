@@ -209,8 +209,12 @@ restore_firewall() {
   if grep -qix 'ENABLED=yes' "$from/files/etc/ufw/ufw.conf"; then
     attempt ufw reload
   fi
-  grep -qs '^:DOCKER-USER ' /etc/ufw/after.rules || clear_docker_rules
-  grep -qs '^:fleet-tailnet ' /etc/ufw/after.rules || clear_tailnet_rules
+  # With files from before the rules for the tailnet, those stay loaded until the next restart. They close nothing but the
+  # way of containers to Tailscale SSH, which the older files leave open.
+  if ! grep -qs '^:DOCKER-USER ' /etc/ufw/after.rules; then
+    clear_docker_rules
+    clear_tailnet_rules
+  fi
 }
 
 restore_ssh() {

@@ -91,9 +91,11 @@ class RecordedSamples(unittest.TestCase):
             self.assertIn("-A ufw-user-input -p tcp -m tcp --dport 5822 -j ACCEPT", loaded["rules"])
             self.assertNotIn("-A PREROUTING -j DOCKER", rules["filter"])
             self.assertEqual(audit.select_foreign_rules(rules), [])
-            docker = audit.describe_docker_rules("", rules["filter"])
+            docker = audit.describe_docker_rules("", rules)
             self.assertEqual(len(docker["loaded"]), 12)
             self.assertTrue(docker["used_by_docker"])
+            # Recorded with the rules of an older version.
+            self.assertFalse(docker["tailnet_rules_come_first"])
 
         self.for_each_sample("iptables-save.txt", check)
 
@@ -281,6 +283,14 @@ class Firewall(unittest.TestCase):
         for table, rule in foreign:
             rules[table].append(rule)
         self.assertEqual([(entry["table"], entry["rule"]) for entry in audit.select_foreign_rules(rules)], foreign)
+
+    def test_rules_for_the_tailnet_must_come_first(self):
+        text = "*mangle\n:FORWARD ACCEPT [0:0]\n:fleet-tailnet - [0:0]\n%s-A FORWARD -j fleet-tailnet\n"
+        text += "-A fleet-tailnet -o tailscale0 -m comment --comment fleet -j DROP\nCOMMIT\n"
+        for before, expected in (("", True), ("-A FORWARD -o tailscale0 -j ACCEPT\n", False)):
+            docker = audit.describe_docker_rules(text % before, audit.parse_iptables_save(text % before)[1])
+            self.assertEqual(docker["tailnet_rules_come_first"], expected)
+            self.assertEqual((len(docker["in_file"]), len(docker["loaded"])), (1, 1))
 
     def test_foreign_tables_are_found(self):
         output = "table ip filter\ntable ip6 nat\ntable inet f2b-table\ntable inet filter\ntable inet firewalld\n"

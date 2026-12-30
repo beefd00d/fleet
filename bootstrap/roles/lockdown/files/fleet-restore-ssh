@@ -16,4 +16,5 @@ fleet-rollback run "$KEPT_STATE" || exit
 code=0
 fleet-rollback confirm > /dev/null 2>&1 || code=$?
 [ "$code" -eq 0 ] || [ "$code" -eq "$EXIT_NOT_ARMED" ] || { echo "Could not cancel the undo that is still armed" >&2; exit "$code"; }
-echo "Public SSH is open again, as before lockdown."
+echo "Public SSH is open again, as before lockdown. The firewall has its files from then too: run install.sh again for this"
+echo "machine once it is reachable, because newer rules in it are missing after the next restart."

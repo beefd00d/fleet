@@ -75,6 +75,7 @@
     that: firewall_tailnet_first
     fail_msg: "The rule that keeps containers away from Tailscale SSH was not loaded, so the change is undone soon"
     quiet: true
+  when: not ansible_check_mode
 
 - name: Start UFW at boot
   ansible.builtin.systemd_service:

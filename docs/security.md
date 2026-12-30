@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.11.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:33 CST |
+| Last modified | 2026-12-30 05:34 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -169,7 +169,7 @@ are in `DOCKER-USER`, which Docker checks before its own and never empties. They
   another container's published port through the host's address.
 - **`ufw disable` also opens a locked down machine.** `fleet_ssh_port` answers from the internet at once. Nothing warns.
 - `ufw disable` leaves the IPv4 Docker rules in place until the next restart. Container ports on IPv6 and Swarm's 2377
-  are public at once, and after the restart every published port is.
+  are public at once, and after the restart every published port is, and containers reach Tailscale SSH.
 - **A reload must not open the machine.** `ufw reload` removes every rule and loads them again, and for 0.6 to 1.1
   seconds every port answered from the internet, container ports too. A connection made then stayed open afterwards. A
   single probe after the reload does not see this: probe every 25 ms while it runs. The role installs
