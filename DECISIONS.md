@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.26.0 |
+| Version | 0.27.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:59 CST |
+| Last modified | 2026-12-30 02:05 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -123,3 +123,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 111 | A record that Fleet made and that was changed outside Fleet stops the DNS step with a plain message. A deleted one is made again. A record Fleet did not make is never changed or claimed, also when it already has the right value. Fleet marks its own records with a note at Porkbun | The spec: never overwrite a change made at Porkbun, never touch records Fleet does not manage |
 | 112 | Home machines get no names in DNS from the setup | They have no public address |
 | 113 | The first picture a page shows is the last one: the menu starts open and takes its selection from the address, every table column has a width so long text wraps, and the glow that hints at more table columns is off. A browser test compares the page without scripts with the finished one | Whatever a component learns only in the browser makes the page jump on every reload |
+| 114 | An automatic description of an address says only what the machine itself shows: the provider's own data on the machine (cloud-init, read locally) or the interface. The page says why. Nothing is hidden, and the owner's label wins | The address alone cannot tell what is the provider's. Checked only on one provider's machines |
+| 115 | Detected RAM and disk space keep their old value within 2 %. A typed address becomes detected once the machine shows it, with its label kept. Fleet chooses a primary address only when none is active, and prefers the outgoing one | A new kernel shifts RAM by a few MB. A removed typed address would otherwise come back |
+| 116 | A public address moves to another machine when its old machine has not shown it for more than 2 days. An audit older than 3 hours or from more than 5 minutes in the future is refused | Providers hand addresses on. A stale audit must not overwrite newer facts |
+| 117 | Reverse names are looked up only in production mode, with a 3 second limit, and a failure never fails the refresh | Tests and development make no outside calls |
