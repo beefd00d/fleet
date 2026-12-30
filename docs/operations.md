@@ -275,8 +275,8 @@ the restart would cut it off, and run the command that the page of the central m
 ```
 
 It asks nothing, takes about 2 minutes and restarts the machine once. For a machine in use, set
-`fleet_lockdown_reboot: false` in `/etc/fleet/bootstrap.yml` on it first. The page shows the result within the hour,
-when `fleet-audit` has run again.
+`fleet_lockdown_reboot: false` in `/etc/fleet/bootstrap.yml` on it first. The page shows the result a few minutes
+after the restart, when `fleet-audit` has run again. Without a restart that can take an hour.
 
 Afterwards:
 
