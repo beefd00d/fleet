@@ -55,6 +55,8 @@ describe('the search for a location', () => {
     ['St. Lou', 'Saint Louis'],
     ['st lou', 'Saint Louis'],
     ['Saint I', 'St Ives'],
+    ['St. Eti', 'Saint-Etienne'],
+    ['saint eti', 'Saint-Etienne'],
     ['Bengal', 'Bangalore'],
     ['Exämp', 'Exämpleville'],
     ['DUS', 'Dusseldorf'],
@@ -62,6 +64,7 @@ describe('the search for a location', () => {
     addLocation({ country: 'DE', code: 'dus', city: 'Dusseldorf' });
     addLocation({ country: 'BR', code: 'sao', city: 'Sao Paulo' });
     addLocation({ code: 'stl', city: 'Saint Louis' });
+    addLocation({ country: 'FR', code: 'ebu', city: 'Saint-Etienne' });
     addLocation({ country: 'AU', code: 'ive', city: 'St Ives' });
     addLocation({ unlocode: 'IN BLR', country: 'IN', code: 'blr', city: 'Bangalore' });
     addLocation({ code: 'exa', city: 'Exämpleville' });
@@ -69,6 +72,7 @@ describe('the search for a location', () => {
   });
 
   it('takes signs as they are', () => {
+    addLocation({ unlocode: 'IN BLR', country: 'IN', code: 'blr', city: 'Bangalore' });
     expect(searchLocations(database, '%')).toEqual([]);
     expect(searchLocations(database, '東')).toEqual([]);
   });

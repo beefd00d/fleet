@@ -110,6 +110,34 @@ describe('addMachine', () => {
     expect(database.select().from(identifierHistory).all()).toEqual([]);
   });
 
+  it('suggests another number when a different machine holds the one it kept', () => {
+    const place = placeId('New York');
+    const move = (id: string, code: string, newIdentifier: string | null) =>
+      assignMachine(database, { ...seen(id), primaryRoleId: roleId(code), locationId: place, newIdentifier }, actor);
+    const first = add();
+    expect(move(first, 'prx', null)).toEqual({ ok: true });
+    const other = { name: 'harbor', address: '203.0.113.11', primaryRoleId: roleId('sto'), identifier: 'sto01.nyc' };
+    const added = addMachine(database, order(other), origin);
+    expect(move(added.ok ? added.machineId : '', 'app', null)).toEqual({ ok: true });
+    const { identifier } = previewIdentifier(database, {
+      roles: [roleId('app')],
+      locationId: place,
+      name: read(first).name ?? '',
+    });
+    expect(identifier).toBe('app02.nyc');
+    expect(move(first, 'app', identifier)).toEqual({ ok: true });
+  });
+
+  it('frees the code in an identifier that an order kept after a move', () => {
+    const id = add({ address: null });
+    const change = { ...seen(id), primaryRoleId: roleId('app'), locationId: placeId('London'), newIdentifier: null };
+    expect(assignMachine(database, change, actor)).toEqual({ ok: true });
+    const isInUse = (city: string) => database.select().from(location).where(eq(location.city, city)).get()?.inUse;
+    expect([isInUse('New York'), isInUse('London')]).toEqual([true, true]);
+    expect(cancelOrder(database, id, actor)).toEqual({ ok: true });
+    expect([isInUse('New York'), isInUse('London')]).toEqual([false, false]);
+  });
+
   it('refuses the number of a machine that kept its identifier', () => {
     const id = add();
     const place = placeId('New York');

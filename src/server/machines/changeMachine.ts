@@ -12,7 +12,7 @@ import {
 import type { Database, Reader, Transaction } from '../database/connection';
 import { location, machine, machineRole, machineTag, provider, role, tag } from '../database/schema';
 import { recordEvent } from '../events/events';
-import { findIdentifierProblem, findLocationProblem, findNumberProblem, releaseUnusedLocation } from './labelRules';
+import { findIdentifierProblem, findLocationProblem, findNumberProblem, releaseUnusedLocations } from './labelRules';
 import { readDetails } from './readMachine';
 
 const longestValueInEvent = 120;
@@ -159,7 +159,7 @@ export function assignMachine(database: Database, input: MachineAssignment, acto
         })
         .where(eq(machine.id, machineId))
         .run();
-      releaseUnusedLocation(transaction, oldLocation);
+      releaseUnusedLocations(transaction, target);
       const oldIdentifier = target.identifier ?? 'none';
       const changes = [
         { label: 'Role', before: oldRole.name, after: newRole.name },

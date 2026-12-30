@@ -49,10 +49,6 @@ export function previewIdentifier(
 
   const withSequence = (sequence: number) =>
     buildIdentifier({ roleCode: mainRole.code, sequence, locationCode: place.code });
-  if (existing?.identifier && existing.sequence && existing.identifier === withSequence(existing.sequence)) {
-    return { identifier: existing.identifier, problem: null };
-  }
-
   const used = listUsedIdentifiers(database, name);
   // A machine that kept its identifier after a change still holds its number for the new role and location.
   const heldSequences = new Set(
@@ -69,6 +65,14 @@ export function previewIdentifier(
       .all()
       .map(({ sequence }) => sequence),
   );
+  if (
+    existing?.identifier &&
+    existing.sequence &&
+    existing.identifier === withSequence(existing.sequence) &&
+    !heldSequences.has(existing.sequence)
+  ) {
+    return { identifier: existing.identifier, problem: null };
+  }
   const reservation = database.select().from(reservedLabel).where(eq(reservedLabel.name, name)).get();
   const numbers = Array.from({ length: largestSequence }, (_, index) => index + smallestSequence);
   const free = numbers

@@ -32,9 +32,13 @@ export const normalizePlaceName = (city: string) =>
     .map((word) => (word === 'st' ? 'saint' : word))
     .join(' ');
 
-/** The ways in which the list can have what the owner typed: without accents, and with `St`, `St.` or `Saint`. */
+/**
+ * The ways in which the list can have what the owner typed: without accents, and with `St`, `St.` or `Saint`,
+ * followed by a space or a hyphen.
+ */
 export function listSpellings(text: string): string[] {
-  const [, rest] = /^(?:st\.?|saint)\s+(.+)$/i.exec(text) ?? [];
-  const spellings = rest ? ['St', 'St.', 'Saint'].map((saint) => `${saint} ${rest}`) : [text];
+  const [, rest] = /^(?:st\.?|saint)[\s-]+(.+)$/i.exec(text) ?? [];
+  const saints = ['St ', 'St. ', 'Saint ', 'St-', 'Saint-'];
+  const spellings = rest ? saints.map((saint) => `${saint}${rest}`) : [text];
   return [...new Set(spellings.flatMap((spelling) => [spelling, removeAccents(spelling)]))];
 }

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.4.1 |
+| Version | 0.4.2 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 20:11 CST |
+| Last modified | 2026-12-29 20:17 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -137,7 +137,7 @@ database.** That needs a migration.
 - The role `mgt` is recognized by its code, so that code must not be changed.
 - A preview keeps nothing free. Two orders can see the same identifier, and saving the second one fails.
 - Reserved names and identifiers are never given out, with one exception. When the central machine is registered, a
-  reservation with its name is its own.
+  reservation with its name is its own. An identifier reserved with it that it does not get goes into its history.
 - Words in `data/reserved-words.txt`, and the names of roles and of common or used cities, are only left out of the
   suggestions. The owner may type them.
 - Fleet does not yet warn about a name that exists in DNS or on the tailnet, because it reads neither.
@@ -147,8 +147,8 @@ database.** That needs a migration.
 - `region` is a UN/LOCODE code such as `NY`, but the address lookup has names such as `New York`.
   `src/server/locations/regions.ts` translates them for Australia, Canada, Germany and the US, where many cities share a
   name. In other countries the region is not compared, and Fleet asks when several cities fit.
-- The search finds a city without its accents, and with `St`, `St.` or `Saint`. The list mostly has English names, so
-  `München` finds nothing: it is there as `Munich`.
+- The search finds a city without its accents, and with `St`, `St.` or `Saint`, also before a hyphen. The list mostly
+  has English names: `Munich` is not found as `München`.
 - `in_use` stays on while any identifier has the code, so the code of such a place cannot change.
 - A few cities have another name in the lookup, listed by UN/LOCODE in `placeNames.ts`. After the owner renames a
   city, the lookup no longer finds it, and says that it disagrees when the owner chooses it.
@@ -159,7 +159,7 @@ The database does not check these.
 
 - The number is unique for a role and location too, also when the identifier says something else. Look at `sequence`, and
   not only at identifiers, when suggesting the next one.
-- Clear `location.in_use` with `releaseUnusedLocation` when a machine leaves. It keeps the code of a place that any
+- Clear `location.in_use` with `releaseUnusedLocations` when a machine leaves. It keeps the code of a place that any
   identifier was made with.
 - Set `location.in_use` when a machine first uses a location. Codes are unique only among locations in use, so this can
   fail, and the owner then has to choose another code.
