@@ -7,9 +7,11 @@ x-both: &both
   restart: unless-stopped
   networks:
     - private
-  # Tailscale's resolver, so that the names of other machines work inside the container.
+  # Tailscale's resolver first, so that the names of other machines work inside the container. In many tailnets it answers
+  # only those, and Docker then asks the next one. The resolver of the machine is unknown until the role has run again.
   dns:
     - 100.100.100.100
+    - ${FLEET_MACHINE_RESOLVER:-100.100.100.100}
   read_only: true
   tmpfs:
     - /tmp
