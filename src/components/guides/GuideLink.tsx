@@ -41,7 +41,8 @@ function OpenGuide({ place, onOpen }: { place: GuidePlace; onOpen: (place: Guide
   }, [place]);
   if (!guide) return null;
   return (
-    <div ref={content} tabIndex={-1} className="outline-none">
+    // The space below lets a heading near the end of the guide come to the top too.
+    <div ref={content} tabIndex={-1} className={`outline-none ${place.heading ? 'pb-[100dvh]' : ''}`}>
       <GuideText
         guide={guide}
         renderLink={(target, text) => (

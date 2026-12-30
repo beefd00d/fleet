@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.31.1 |
+| Version | 0.32.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 08:08 CST |
+| Last modified | 2026-12-30 09:58 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -109,7 +109,7 @@ Each side must therefore keep working with the other:
 | Between them | Rule |
 |---|---|
 | `request/version` | Only `X.Y.Z`, for ever |
-| `status/installed.json`, `status/update.json` | The app ignores fields that it does not know. **A missing field, or a new value of `phase`, `action` or `result`, makes an older app ignore the whole file**, with a warning in its log |
+| `status/installed.json`, `status/update.json` | The app ignores fields that it does not know. **A missing field, or a new value of `phase`, `action` or `result`, makes an older app ignore the whole file**, with a warning in its log. A field that came later, such as `setupVersion`, is optional in the app |
 | `dist/web/database.js` | Keep the commands and what they print. A new command is missing in older images, which answer with exit code 1. A new `fleet` must say so in plain words, or do without: a failing `check-idle` counts as idle |
 | `fleet-release.json` | `format` is the only version number. Raise it when older updaters must refuse a release. The services must be exactly `web` and `worker` |
 | `compose.yaml` | Comes with the release, so Go back brings the old one back. A setting that it needs and the machine lacks stops the update before Fleet is stopped |

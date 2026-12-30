@@ -75,7 +75,11 @@ export function LoginFields({ publicKeys, refusedLogins }: LoginFieldsProperties
       <Form.Item
         name="sudoPassword"
         label="Sudo password"
-        extra="Only for a user other than root whose sudo asks for a password."
+        extra={
+          way === 'password'
+            ? 'Only when it is not the same as the password above.'
+            : 'Only for a user other than root whose sudo asks for a password.'
+        }
       >
         <Input.Password autoComplete="off" />
       </Form.Item>

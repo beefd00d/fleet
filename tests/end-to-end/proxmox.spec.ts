@@ -10,6 +10,7 @@ import {
   takeScreenshot,
   test,
 } from './helpers';
+import { addFleetKeys } from './playWorker';
 
 const gigabyte = 1024 ** 3;
 const known = (value: unknown) => ({ status: 'known', value });
@@ -80,4 +81,29 @@ test('shows the storage of a Proxmox node, and its guests with their details in 
   await expectNoSidewaysScrolling(page);
   await expectCardsToHoldTheirContent(page);
   await takeScreenshot(page, 'proxmox-guests');
+});
+
+test('joins a Proxmox node with a command that goes on when the paid package sources refuse it', async ({
+  page,
+  startOwnFleet,
+}) => {
+  const prepare = (database: Database) => {
+    addNode(database);
+    addFleetKeys(database);
+    database.update(machine).set({ lifecycle: 'draft' }).run();
+  };
+  const { address } = await startOwnFleet({ installer: true, prepare });
+  await openPage(page, address);
+  await page.getByRole('link', { name: 'copper', exact: true }).locator('visible=true').click();
+  await page.getByRole('button', { name: 'Set up', exact: true }).click();
+  await page.getByRole('button', { name: 'Connect without SSH' }).click();
+  await expect(page.getByText(/^On a node without a subscription/)).toBeVisible();
+  await page.getByText('The console cannot paste').click();
+  await expect(
+    page.getByText('curl -fsSL https://tailscale.com/install.sh | sh || apt-get install -y tailscale', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('tailscale up --hostname=copper --advertise-tags=tag:server', { exact: true }),
+  ).toBeVisible();
+  await expectNoSidewaysScrolling(page);
 });

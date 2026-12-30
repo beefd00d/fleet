@@ -1,8 +1,8 @@
 ---
 title: A machine whose SSH does not work
-version: 1.0.0
+version: 1.1.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 07:22 CST
+modified: 2026-12-30 09:52 CST
 tested:
 tested_versions:
 ---
@@ -27,6 +27,8 @@ Use this when Fleet cannot reach SSH on the public address, and for every machin
    ```sh In the provider's console
    curl -fsSL https://tailscale.com/install.sh | sh && $(command -v sudo) tailscale up --ssh --hostname=atlas --auth-key=<key>
    ```
+   In the middle it can ask for the password of your user, for sudo. Type it and press Enter. Nothing shows while you type.
+
    **When the console cannot paste:** type these two instead, without `sudo` when you are `root`. The second one prints a link. Open it on your own computer and approve the machine, with an account that owns `tag:server` in your policy.
    ```sh In the provider's console
    curl -fsSL https://tailscale.com/install.sh | sh
@@ -61,4 +63,19 @@ Use this when Fleet cannot reach SSH on the public address, and for every machin
 
 ## A Proxmox node
 
-Fleet does not use Tailscale SSH there, because Proxmox needs its own SSH server on port 22. The command has no `--ssh`, and Fleet then logs in over Tailscale with a password or with its key, on the port where SSH listens: 22, or 5822 after Fleet has set up the node. On a new node choose **With a password**: Fleet's key is chosen first, and the node does not have it yet. Change **User** and the port in the form when they are different.
+Fleet does not use Tailscale SSH there, because Proxmox needs its own SSH server on port 22. The command has no `--ssh`. It also goes on when Proxmox's paid package sources refuse the node:
+
+```sh On the node, as root
+curl -fsSL https://tailscale.com/install.sh | sh || $(command -v sudo) apt-get install -y tailscale && $(command -v sudo) tailscale up --hostname=atlas --auth-key=<key>
+```
+
+**When the console cannot paste:** type these two:
+
+```sh On the node, as root
+curl -fsSL https://tailscale.com/install.sh | sh || apt-get install -y tailscale
+tailscale up --hostname=atlas --advertise-tags=tag:server
+```
+
+Without a subscription, both print errors with `enterprise.proxmox.com` and `401 Unauthorized`. They are normal. Nothing about the package sources of Proxmox is changed here: the setup does that later.
+
+Fleet then logs in over Tailscale with a password or with its key, on the port where SSH listens: 22, or 5822 after Fleet has set up the node. On a new node choose **With a password**: Fleet's key is chosen first, and the node does not have it yet. Change **User** and the port in the form when they are different.

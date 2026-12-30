@@ -179,6 +179,8 @@ elif [ "$roles_given" = true ]; then
   die "--roles is only for --machine-only. The central machine always has the role mgt"
 fi
 
+[ "$lockdown" = false ] || [ -z "$owner_login" ] || die "--owner-login has no use with --lockdown. Run install.sh once without --lockdown"
+
 # check_answer <option> <value> <pattern>: an empty value is fine here and is asked for later
 check_answer() { [ -z "$2" ] || matches "$2" "$3" || die "$1 is not valid: $2"; }
 check_answer --name "$name" "$NAME_PATTERN"
@@ -800,7 +802,8 @@ finish() {
     password=$(read_remote "if [ -e $CONSOLE_PASSWORD_FILE ]; then cat $CONSOLE_PASSWORD_FILE && rm -f $CONSOLE_PASSWORD_FILE; else echo; fi")
     if [ -n "$password" ]; then
       say ""
-      say "Password for $admin_user, only for the provider's console. Shown once, saving it is optional: $password"
+      say "Password for $admin_user, only for the provider's console. Shown once: $password"
+      say "Saving it is optional. To choose another at any time, run this on the machine: sudo passwd $admin_user"
       say ""
     fi
   elif remote_root "test -e $CONSOLE_PASSWORD_FILE" < /dev/null; then
@@ -1002,7 +1005,25 @@ lock_down() {
 read_machine_state() {
   read_remote "if [ -e $PENDING_FILE ]; then echo pending-\$(cat $PENDING_FILE); elif [ -e $ANSWERS_FILE ]; then echo configured; else echo new; fi"
 }
-saved_answer() { read_remote "value=\$(sed -n 's/^$1: *//p' $ANSWERS_FILE); echo \"\$value\"" | sed 's/ *#.*//' | tr -d "\"' "; }
+# Empty when the setting or the whole file is not there.
+saved_answer() { read_remote "value=; if [ -e $ANSWERS_FILE ]; then value=\$(sed -n 's/^$1: *//p' $ANSWERS_FILE); fi; echo \"\$value\"" | sed 's/ *#.*//' | tr -d "\"' "; }
+
+# Counts also on a machine that has its answers already. An earlier run without the option has saved an empty one, and Fleet
+# then lets in only who signed the machine in to the tailnet.
+use_owner_login() {
+  local saved
+  [ -n "$owner_login" ] || return 0
+  [ "$playbook" = central ] || die "--owner-login has no use on a machine without Fleet"
+  saved=$(saved_answer fleet_owner_login)
+  [ "$saved" != "$owner_login" ] || return 0
+  [ -z "$saved" ] || die "--owner-login names $owner_login, but the machine has $saved as fleet_owner_login. Nothing was changed. $CHANGE_ANSWER"
+  remote_root "
+    set -e
+    umask 077
+    { sed '/^fleet_owner_login:/d' $ANSWERS_FILE; echo; echo 'fleet_owner_login: \"$owner_login\"'; } > $ANSWERS_FILE.new
+    mv $ANSWERS_FILE.new $ANSWERS_FILE" < /dev/null
+  say "Saved $owner_login as fleet_owner_login in $ANSWERS_FILE on the machine. From this run on, only this login may use Fleet"
+}
 
 # The ports of a machine that was set up before, from its own settings
 learn_ports() {
@@ -1098,10 +1119,14 @@ main() {
     step "A setup is already running here. Reconnecting to it"
     [ "$allow_downgrade" = false ] || ignored_options="$ignored_options --allow-downgrade"
     [ "$build" = false ] || ignored_options="$ignored_options --build"
+    if [ -n "$owner_login" ] && [ "$(saved_answer fleet_owner_login)" != "$owner_login" ]; then
+      ignored_options="$ignored_options --owner-login"
+    fi
     [ -z "$ignored_options" ] || warn "no effect on a setup that was started before:$ignored_options. Run the same command again afterwards"
   else
     if [ "$machine_state" = new ]; then check_ports "$CHANGE_OPTION"; else check_ports "$CHANGE_ANSWER"; fi
     stop_before_downgrade
+    [ "$machine_state" = new ] || use_owner_login
     copy_bootstrap
     [ "$build" = false ] || copy_app_source
     step "Checking the machine"

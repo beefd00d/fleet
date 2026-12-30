@@ -1,8 +1,8 @@
 ---
 title: Updating Fleet and going back
-version: 1.0.1
+version: 1.1.1
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 09:18 CST
+modified: 2026-12-30 09:58 CST
 tested:
 tested_versions:
 ---
@@ -36,7 +36,9 @@ git pull && ./bootstrap/install.sh --admin-user <user> root@<Tailscale address>
 - On the computer that installed Fleet, write `root` and the public address, as for the installation, also when both are closed. The installer remembers your user and the Tailscale address there, and only there.
 - The other computer needs an SSH key that the machine accepts, and asks once whether you trust the machine.
 - It takes 5 to 20 minutes, changes only what is different, and also installs the newest Fleet.
-- It stops when a job runs. Wait for the job, and run it again.
+- Do not run it while a job runs. When it would start another Fleet, it stops at the end and says that a job is running. Wait for the job, and run it again. When nothing in Fleet changes, it does not look for jobs.
+
+When you are done, the text about this command disappears from **Settings > Updates**.
 
 ## Going back
 
@@ -58,13 +60,6 @@ It shows the version, the last backup and what is wrong. This puts a Fleet in or
 sudo systemctl restart fleet-updater
 ```
 
-To put back a backup, choose one from this list, and give only its file name. Everything after it is lost:
-
-```sh On the central machine
-sudo ls /var/lib/fleet/app/data/backups
-sudo fleet restore <file>
-```
-
 To install an older version on purpose, take that version in your clone and allow it. This keeps the database:
 
 ```sh On your computer
@@ -75,3 +70,24 @@ git checkout v<version>
 On another computer, use `--admin-user` and the Tailscale address, as [above](#when-the-machines-setup-changes-too).
 
 When the older version cannot read the database, the command ends with an error and the newer Fleet comes back. The setup of the machine is then the older one. Repair that by running the installer again from the newer version. In both cases, `git switch master` brings your clone back, and updates work from there.
+
+## Restoring a backup
+
+Fleet makes a backup every night, and before every update. They are in **Settings > Backups**, where **Back up now** makes one at once. They are on the same disk as Fleet, so keep a copy somewhere else too.
+
+**Everything that was changed after the backup is lost.** Fleet saves the present database first, so you can go back to it in the same way.
+
+**You:** choose a file from this list, and give its name:
+
+```sh On the central machine
+sudo ls /var/lib/fleet/app/data/backups
+sudo fleet restore <file>
+```
+
+For a copy from another place, bring it to the machine and give its path. Any name will do:
+
+```sh On the central machine
+sudo fleet restore ./my-copy.sqlite
+```
+
+For a new machine in place of a broken one, read [Building Fleet's own machine again](without-fleet.md#building-fleets-own-machine-again).

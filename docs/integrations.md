@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.19.1 |
+| Version | 0.20.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 08:08 CST |
+| Last modified | 2026-12-30 09:52 CST |
 
 | Service | Client |
 |---|---|
@@ -221,6 +221,10 @@ from the documentation, not proven.
   does not start and Dokploy's installer stops. In the other order Serve still answers other tailnet devices,
   but requests from the machine itself reach Traefik. **A Service opens no listener and does not collide.**
 - To take part as a Service host, a device must have a tag.
+- **Tailscale's install script stops on a Proxmox node without a subscription,** because `apt-get update` fails with 401 from
+  `enterprise.proxmox.com`. By then the script has added its own source and apt has read it, so the join command for a node
+  goes on with `|| apt-get install -y tailscale`. It changes no source of Proxmox. Tested on 9.3.1 on 2026-12-30. The
+  commands are in `src/components/bootstrap/setupCommands.ts`, and `guides.test.ts` compares the guides with them.
 - **`100.100.100.100` answers SERVFAIL for public names on a machine with `systemd-resolved` when the tailnet has no global
   nameserver,** except on clouds that Tailscale recognizes (`cloudHostFallback` in its source, 1.106.6). Seen on a virtual
   machine on Proxmox on 2026-12-30.

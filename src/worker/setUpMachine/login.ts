@@ -79,6 +79,10 @@ export function readFirstLogin(context: JobContext, access: Access): Login | nul
   return { method: 'tailscale_ssh', sudoPassword: null };
 }
 
+/** What sudo gets when it asks. For most users it is the password of the login, so that one is tried when no other was entered. */
+export const sudoPasswordOf = (login: Login, { username }: Pick<Access, 'username'>): string | null =>
+  login.sudoPassword ?? (login.method === 'password' && username !== rootUser ? login.password : null);
+
 export function loginWithOf(login: Login): LoginWith {
   if (login.method === 'tailscale_ssh') return login.method;
   return login.method === 'password' ? { password: login.password } : { keyType: login.keyType };
@@ -118,6 +122,7 @@ export async function logInFirst(context: JobContext): Promise<WayIn> {
     log(`Logged in as ${access.username} through Tailscale SSH`);
     return { access: rememberWorking(database, access), files, sudoPassword: null };
   }
+  let sudoPassword = sudoPasswordOf(login, access);
   if (login.method === 'password' || login.keyType !== 'ed25519') {
     const publicKey = readFleetPublicKeys(database)?.ed25519;
     if (!publicKey) throw new StepFailure("Fleet's SSH keys are missing. The log of the worker has the reason");
@@ -128,13 +133,20 @@ export async function logInFirst(context: JobContext): Promise<WayIn> {
       loginWith: loginWithOf(login),
     });
     if (code !== 0) throw new StepFailure(`Fleet's key could not be added for ${access.username}: ${problems}`);
-    // The password is not needed any more.
-    queueLogin(settings, job.id, { method: 'fleet_key', keyType: 'ed25519', sudoPassword: login.sudoPassword });
-    log("Added Fleet's public key and erased the password");
+    if (login.sudoPassword === null && sudoPassword !== null) {
+      const sudo = await runOnMachine(context, access, files, { command: sudoCommand, loginWith: loginWithFleetKey });
+      if (sudo.code === 0) sudoPassword = null;
+    }
+    queueLogin(settings, job.id, { method: 'fleet_key', keyType: 'ed25519', sudoPassword });
+    log(
+      sudoPassword === null
+        ? "Added Fleet's public key and erased the password"
+        : "Added Fleet's public key. The password for sudo is kept until this job ends",
+    );
   }
   await runOnMachine(context, access, files, { command: 'true', loginWith: loginWithFleetKey });
   log(`Logged in as ${access.username} with Fleet's key`);
-  return { access: rememberWorking(database, access), files, sudoPassword: login.sudoPassword };
+  return { access: rememberWorking(database, access), files, sudoPassword };
 }
 
 /** For a machine that Fleet may change. Does nothing after another login than Tailscale SSH. */
