@@ -18,17 +18,19 @@ const privateNetworks = listOf([
   ['192.168.0.0', 16, 'ipv4'],
   ['fc00::', 7, 'ipv6'],
 ]);
-// Never the address of one machine: this machine itself, link-local, multicast and IPv4 written as IPv6.
+// Never the address of one machine: this machine itself, link-local and multicast.
 const unusable = listOf([
   ['0.0.0.0', 8, 'ipv4'],
   ['127.0.0.0', 8, 'ipv4'],
   ['169.254.0.0', 16, 'ipv4'],
   ['224.0.0.0', 3, 'ipv4'],
   ['::', 127, 'ipv6'],
-  ['::ffff:0:0', 96, 'ipv6'],
   ['fe80::', 10, 'ipv6'],
   ['ff00::', 8, 'ipv6'],
 ]);
+
+// IPv4 written as IPv6. In a BlockList this range would also match every plain IPv4 address.
+const mappedStart = '::ffff:';
 
 export interface DescribedAddress {
   address: string;
@@ -45,7 +47,7 @@ export function describeAddress(text: string): DescribedAddress {
   const address = normalize(text);
   const family = isIPv6(address) ? 'ipv6' : 'ipv4';
   const isIn = (list: BlockList) => list.check(address, family);
-  if (isIn(unusable)) return { address, family, scope: null };
+  if (isIn(unusable) || address.startsWith(mappedStart)) return { address, family, scope: null };
   if (isIn(tailnet)) return { address, family, scope: 'tailnet' };
   return { address, family, scope: isIn(privateNetworks) ? 'private' : 'public' };
 }

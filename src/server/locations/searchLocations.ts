@@ -21,12 +21,7 @@ export function searchLocations(database: Database, text: string) {
   return database
     .select(locationColumns)
     .from(location)
-    .where(
-      or(
-        sql`${location.city} like ${startsWithText} escape '\\'`,
-        sql`${location.code} = ${text.toLowerCase()}`,
-      ),
-    )
+    .where(or(sql`${location.city} like ${startsWithText} escape '\\'`, sql`${location.code} = ${text.toLowerCase()}`))
     .orderBy(desc(location.inUse), desc(location.common), asc(location.city), asc(location.country))
     .limit(mostResults)
     .all();

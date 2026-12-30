@@ -1,4 +1,11 @@
-import type { AddressScope, HealthStatus, MachineKind, MachineLifecycle, TrafficCountingMethod } from './values';
+import type {
+  AddressScope,
+  HealthStatus,
+  HostingKind,
+  MachineKind,
+  MachineLifecycle,
+  TrafficCountingMethod,
+} from './values';
 
 export const machineKindLabels: Record<MachineKind, string> = {
   vps: 'VPS',
@@ -43,3 +50,5 @@ export const addressScopeLabels: Record<AddressScope, string> = {
   lan: 'Home network',
   private: 'Private',
 };
+
+export const hostingKindLabels: Record<HostingKind, string> = { provider: 'Rented', home: 'At home' };

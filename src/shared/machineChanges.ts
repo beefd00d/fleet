@@ -18,7 +18,9 @@ const withUnit = (unit: string) => (value: number | null) => (value === null ? e
 export const formatPrice = (cents: number) =>
   `$${(cents / centsPerDollar).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-type Descriptions = { [Field in keyof MachineDetails]: [label: string, format: (value: MachineDetails[Field]) => string] };
+type Descriptions = {
+  [Field in keyof MachineDetails]: [label: string, format: (value: MachineDetails[Field]) => string];
+};
 
 /** How each field is named and written, in the form, in the question before a change and in the event after it. */
 const descriptions: Descriptions = {
@@ -47,11 +49,11 @@ const descriptions: Descriptions = {
 export const detailLabel = (field: keyof MachineDetails) => descriptions[field][0];
 
 export function listChanges(before: MachineDetails, after: MachineDetails): FieldChange[] {
-  const compare = <Field extends keyof MachineDetails>(field: Field): FieldChange => {
-    const [label, format] = descriptions[field];
-    return { label, before: format(before[field]), after: format(after[field]) };
-  };
+  const compare = <Field extends keyof MachineDetails>(
+    field: Field,
+    [label, format]: Descriptions[Field],
+  ): FieldChange => ({ label, before: format(before[field]), after: format(after[field]) });
   return (Object.keys(descriptions) as (keyof MachineDetails)[])
-    .map(compare)
+    .map((field) => compare(field, descriptions[field]))
     .filter((change) => change.before !== change.after);
 }

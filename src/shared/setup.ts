@@ -24,7 +24,11 @@ export function parseReservedNames(text: string): { names: ReservedName[]; probl
   const names: ReservedName[] = [];
   const problems: string[] = [];
   text.split('\n').forEach((line, index) => {
-    const [name, identifier, ...rest] = line.trim().toLowerCase().split(/[\s,]+/).filter(Boolean);
+    const [name, identifier, ...rest] = line
+      .trim()
+      .toLowerCase()
+      .split(/[\s,]+/)
+      .filter(Boolean);
     if (name === undefined) return;
     const lineNumber = `Line ${index + 1}`;
     if (!machineNameSchema.safeParse(name).success) {

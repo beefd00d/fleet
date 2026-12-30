@@ -73,6 +73,8 @@ const seenVersion = { machineId: idSchema, seenUpdatedAt: z.number().int() };
 
 export const updateMachineSchema = z.strictObject({ ...seenVersion, details: machineDetailsSchema });
 
+export type MachineUpdate = z.infer<typeof updateMachineSchema>;
+
 export const assignMachineSchema = z.strictObject({
   ...seenVersion,
   primaryRoleId: idSchema,
@@ -80,6 +82,7 @@ export const assignMachineSchema = z.strictObject({
   // Null keeps the identifier that the machine has.
   newIdentifier: machineIdentifierSchema.nullable(),
 });
+export type MachineAssignment = z.infer<typeof assignMachineSchema>;
 
 export const addressSchema = z.union([z.ipv4(), z.ipv6()], { error: 'Enter an IPv4 or IPv6 address' });
 

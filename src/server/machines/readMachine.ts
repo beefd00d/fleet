@@ -1,7 +1,7 @@
-import { asc, desc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import type { MachineDetails } from '../../shared';
-import type { Database } from '../database/connection';
+import type { Database, Reader } from '../database/connection';
 import {
   fleetKey,
   location,
@@ -16,9 +16,6 @@ import {
 import { formatMoment } from '../formatMoment';
 import { getWebSettings } from '../settings';
 import { describeStatus } from './health';
-
-/** A connection, or the transaction of a change. */
-export type Reader = Pick<Database, 'select'>;
 
 /** The fields that the owner edits, as the form shows them. */
 export function readDetails(database: Reader, machineId: string): MachineDetails | undefined {
@@ -120,11 +117,10 @@ export function readMachine(database: Database, machineId: string) {
     publicKey:
       row.lifecycle === 'awaiting_ip'
         ? (database
-            .select({ key: fleetKey.publicKey, type: fleetKey.type, retiredAt: fleetKey.retiredAt })
+            .select({ key: fleetKey.publicKey })
             .from(fleetKey)
-            .orderBy(asc(fleetKey.type), desc(fleetKey.createdAt))
-            .all()
-            .find(({ retiredAt }) => retiredAt === null)?.key ?? null)
+            .where(and(eq(fleetKey.type, 'ed25519'), isNull(fleetKey.retiredAt)))
+            .get()?.key ?? null)
         : null,
     addresses: database
       .select({
@@ -139,7 +135,11 @@ export function readMachine(database: Database, machineId: string) {
       })
       .from(machineAddress)
       .where(eq(machineAddress.machineId, machineId))
-      .orderBy(desc(machineAddress.scope), asc(machineAddress.family), asc(machineAddress.address))
+      .orderBy(
+        sql`case ${machineAddress.scope} when 'public' then 0 when 'tailnet' then 1 else 2 end`,
+        asc(machineAddress.family),
+        asc(machineAddress.address),
+      )
       .all(),
     children: database
       .select({ id: machine.id, name: machine.name, identifier: machine.identifier })
