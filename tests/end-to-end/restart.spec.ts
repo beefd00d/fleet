@@ -229,7 +229,7 @@ test('finishes a change that waits for Fleet before the error page loads again',
   await expect(page.getByText('The backup is made')).toBeVisible();
   expect(count.loads).toBe(0);
   await expect(page.getByText("Fleet's version")).toBeVisible();
-  expect(count.loads).toBe(1);
+  await expect.poll(() => count.loads).toBe(1);
 });
 
 test('keeps what was typed after leaving a page that waits for Fleet', async ({ page, fleet }) => {
