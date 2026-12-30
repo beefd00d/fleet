@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.2.0 |
+| Version | 0.2.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 18:40 CST |
+| Last modified | 2026-12-29 19:21 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet.
@@ -29,7 +29,7 @@ of JSON columns in `src/shared/documents.ts`. Most tables have no code that fill
 | `reserved_label` | Names and identifiers in use elsewhere, never given to a new machine | |
 | `fleet_key` | Fleet's public SSH keys | |
 | `provider_key` | Which key was uploaded to which provider | `provider`, `fleet_key` |
-| `setting` | The owner's choices in Settings, by key | |
+| `setting` | The owner's choices, by key. So far only `setup_skipped_items`: the skipped parts of the first-run setup | |
 
 ### Machines (`machines.ts`)
 

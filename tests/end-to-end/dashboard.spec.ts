@@ -1,17 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-
-const isPhone = (projectName: string) => projectName.startsWith('phone');
-const isDark = (projectName: string) => projectName.endsWith('dark');
-
-/** Collects what the browser complains about, such as a page that differs from what the server sent. */
-function collectProblems(page: Page): string[] {
-  const problems: string[] = [];
-  page.on('pageerror', (error) => problems.push(error.message));
-  page.on('console', (message) => {
-    if (message.type() === 'error') problems.push(message.text());
-  });
-  return problems;
-}
+import { expect, expectNoSidewaysScrolling, isDark, isPhone, takeScreenshot, test } from './helpers';
+import { addManyMachines, manyMachines } from './manyMachines';
 
 /** How light a color is, from 0 to 255. */
 const brightness = (color: string) => {
@@ -20,7 +8,6 @@ const brightness = (color: string) => {
 };
 
 test('shows the machines, as a table on a computer and as cards on a phone', async ({ page }, { project }) => {
-  const problems = collectProblems(page);
   await page.goto('/');
   const table = page.locator('.ant-table');
   const cards = page.getByRole('list', { name: 'Machines' });
@@ -34,7 +21,7 @@ test('shows the machines, as a table on a computer and as cards on a phone', asy
   }
   await expect(shown.getByText('3.8 GB')).toBeVisible();
   await expect(shown.getByText('Unknown').first()).toBeVisible();
-  expect(problems).toEqual([]);
+  await takeScreenshot(page, 'dashboard');
 });
 
 test('follows the color scheme of the system', async ({ page }, { project }) => {
@@ -54,9 +41,65 @@ test('follows the color scheme of the system', async ({ page }, { project }) => 
 });
 
 test('does not scroll sideways', async ({ page }) => {
+  for (const path of ['/', '/setup', '/machines/new']) {
+    await page.goto(path);
+    await expectNoSidewaysScrolling(page);
+  }
+});
+
+test('stays usable with 50 machines', async ({ page, startOwnFleet }, { project }) => {
+  const { address } = await startOwnFleet({ prepare: addManyMachines });
+  const startedAt = Date.now();
+  await page.goto(address);
+  const rows = isPhone(project.name)
+    ? page.getByRole('list', { name: 'Machines' }).getByRole('listitem')
+    : page.locator('.ant-table-row');
+  await expect(rows).toHaveCount(manyMachines);
+  expect(Date.now() - startedAt).toBeLessThan(5000);
+  await expectNoSidewaysScrolling(page);
+  await takeScreenshot(page, 'dashboard-50');
+
+  // A name, an identifier, a provider's label, an address and a purpose.
+  const search = page.getByRole('searchbox', { name: 'Search machines' });
+  for (const text of ['machine-07', 'prx02.nyc', 'old-label-33', '203.0.113.41', 'number 26']) {
+    await search.fill(text);
+    await expect(rows).toHaveCount(1);
+  }
+  await search.fill('nothing has this');
+  await expect(page.getByText('No machine fits this search').locator('visible=true')).toBeVisible();
+  await page.getByRole('button', { name: 'Show all machines' }).locator('visible=true').click();
+  await expect(rows).toHaveCount(manyMachines);
+
+  await page.goto(`${address}/?tag=${encodeURIComponent('["client"]')}`);
+  await expect(rows).toHaveCount(1);
+  await page.getByRole('button', { name: 'Clear' }).click();
+  await expect(rows).toHaveCount(manyMachines);
+
+  await page.getByRole('button', { name: 'Filters' }).click();
+  await page.getByRole('combobox', { name: 'Kind' }).click();
+  await page.getByTitle('Dedicated server').last().click();
+  await takeScreenshot(page, 'dashboard-filter');
+  await expect(rows).toHaveCount(5);
+  await page.reload();
+  await expect(rows).toHaveCount(5);
+});
+
+test('keeps the choice of columns and the density', async ({ page }, { project }) => {
+  test.skip(isPhone(project.name), 'Only the table has columns');
   await page.goto('/');
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
+  await expect(page.getByRole('columnheader', { name: 'Kind' })).toHaveCount(0);
+  await page.locator('.ant-pro-table-list-toolbar-setting-item').getByRole('img', { name: 'setting' }).click();
+  await page.locator('.ant-tree-treenode').filter({ hasText: 'Kind' }).getByRole('checkbox').click();
+  await expect(page.getByRole('columnheader', { name: 'Kind' })).toBeVisible();
+  await takeScreenshot(page, 'dashboard-columns');
+  await page.reload();
+  await expect(page.getByRole('columnheader', { name: 'Kind' })).toBeVisible();
+  await page.locator('.ant-pro-table-list-toolbar-setting-item').getByRole('img', { name: 'setting' }).click();
+  await page.getByText('Reset', { exact: true }).click();
+  await expect(page.getByRole('columnheader', { name: 'Kind' })).toHaveCount(0);
+  await page.locator('.ant-pro-table-list-toolbar-setting-item').getByRole('img', { name: 'column-height' }).click();
+  await page.getByRole('menuitem', { name: 'Larger' }).click();
+  await expect(page.locator('.ant-table-small')).toHaveCount(0);
 });
 
 test('gives Tailwind the last word over Ant Design', async ({ page }) => {

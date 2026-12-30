@@ -1,0 +1,105 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, test as base, type Page } from '@playwright/test';
+import { addSampleCatalog } from '../../scripts/sampleCatalog';
+import { openDatabase, type Database } from '../../src/server/database/connection';
+import { migrateDatabase } from '../../src/server/database/migrate';
+import { backupDirectoryIn, databaseFileIn } from '../../src/server/settings';
+import { ownerLogin, startFleet, type RunningFleet } from '../startFleet';
+
+export const isPhone = (projectName: string) => projectName.startsWith('phone');
+export const isDark = (projectName: string) => projectName.endsWith('dark');
+
+/** Saves a picture of the whole page when `SCREENSHOT_DIRECTORY` is set, for looking at the layout by eye. */
+export async function takeScreenshot(page: Page, name: string) {
+  const directory = process.env.SCREENSHOT_DIRECTORY;
+  if (!directory) return;
+  const project = base.info().project.name.replace(', ', '-');
+  // Popups and drawers are drawn with an animation.
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: join(directory, `${name}-${project}.png`), fullPage: true });
+}
+
+export async function expectNoSidewaysScrolling(page: Page) {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+}
+
+interface Fixtures {
+  /** Fails the test when the browser complains, such as about a page that differs from what the server sent. */
+  noProblems: undefined;
+  /** Starts a Fleet of its own for this test, with nothing in it except the roles and places. */
+  startOwnFleet: (options?: { prepare?: (database: Database) => void; installer?: boolean }) => Promise<RunningFleet>;
+}
+
+export const test = base.extend<Fixtures>({
+  noProblems: [
+    async ({ page }, provide) => {
+      const problems: string[] = [];
+      page.on('pageerror', (error) => problems.push(error.message));
+      page.on('console', (message) => {
+        // The browser writes this about a page that is missing on purpose.
+        if (message.type() === 'error' && !message.text().includes('status of 404')) problems.push(message.text());
+      });
+      await provide(undefined);
+      expect(problems).toEqual([]);
+    },
+    { auto: true },
+  ],
+  // Playwright reads the names of the fixtures from here, so an empty pattern is the way to ask for none.
+  // oxlint-disable-next-line no-empty-pattern
+  startOwnFleet: async ({}, provide) => {
+    const directory = mkdtempSync(join(tmpdir(), 'fleet-browser-'));
+    const running: RunningFleet[] = [];
+    await provide(async ({ prepare, installer } = {}) => {
+      const dataDirectory = join(directory, 'data');
+      const database = openDatabase(databaseFileIn(dataDirectory));
+      await migrateDatabase(database, {
+        migrationsDirectory: 'drizzle',
+        backupDirectory: backupDirectoryIn(dataDirectory),
+      });
+      addSampleCatalog(database);
+      prepare?.(database);
+      database.$client.close();
+      const fleet = await startFleet({
+        NODE_ENV: 'test',
+        FLEET_DEVELOPMENT_LOGIN: ownerLogin,
+        FLEET_DATA_DIRECTORY: dataDirectory,
+        ...(installer && installerSettings(directory)),
+      });
+      running.push(fleet);
+      return fleet;
+    });
+    await Promise.all(running.map((fleet) => fleet.stop()));
+    rmSync(directory, { recursive: true });
+  },
+});
+
+export { expect } from '@playwright/test';
+
+/** What the installer hands to the app on a real central machine. */
+function installerSettings(directory: string): Record<string, string> {
+  const auditDirectory = join(directory, 'audit');
+  mkdirSync(auditDirectory);
+  const detected = { family: 'ipv4', interface: 'eth0', prefix_length: 24 };
+  const addresses = [
+    { ...detected, address: '192.0.2.10', scope: 'public' },
+    { ...detected, address: '100.64.0.10', scope: 'tailnet', interface: 'tailscale0', prefix_length: 32 },
+  ];
+  writeFileSync(
+    join(auditDirectory, 'latest.json'),
+    JSON.stringify({
+      schema_version: 1,
+      generated_at: new Date().toISOString(),
+      sections: { network: { addresses: { status: 'known', value: addresses } } },
+    }),
+  );
+  return {
+    FLEET_CENTRAL_NAME: 'atlas',
+    FLEET_CENTRAL_LOCATION: 'nyc',
+    FLEET_BASE_DOMAIN: 'example.dev',
+    FLEET_ADMIN_USER: 'alex',
+    FLEET_AUDIT_DIRECTORY: auditDirectory,
+  };
+}
