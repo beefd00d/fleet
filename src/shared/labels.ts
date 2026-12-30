@@ -1,0 +1,57 @@
+import type {
+  AddressFamily,
+  AddressScope,
+  HealthStatus,
+  HostingKind,
+  MachineKind,
+  MachineLifecycle,
+  TrafficCountingMethod,
+} from './values';
+
+export const machineKindLabels: Record<MachineKind, string> = {
+  vps: 'VPS',
+  dedicated: 'Dedicated server',
+  proxmox_node: 'Proxmox node',
+  truenas: 'TrueNAS',
+  network_device: 'Network device',
+  sftp: 'SFTP storage',
+  vm: 'Virtual machine',
+  lxc: 'LXC container',
+  other: 'Other',
+};
+
+export const machineLifecycleLabels: Record<MachineLifecycle, string> = {
+  unassigned: 'Unassigned',
+  awaiting_ip: 'Waiting for IP',
+  draft: 'Draft',
+  bootstrapping: 'Being set up',
+  active: 'Active',
+  failed: 'Setup failed',
+  retired: 'Retired',
+};
+
+export const healthStatusLabels: Record<HealthStatus, string> = {
+  at_risk: 'At risk',
+  down: 'Down',
+  warning: 'Warning',
+  unknown: 'Unknown',
+  healthy: 'Healthy',
+};
+
+export const trafficCountingLabels: Record<TrafficCountingMethod, string> = {
+  unknown: 'Unknown',
+  in_and_out: 'In and out together',
+  out_only: 'Only out',
+  larger_of_in_or_out: 'The larger of in or out',
+};
+
+export const addressFamilyLabels: Record<AddressFamily, string> = { ipv4: 'IPv4', ipv6: 'IPv6' };
+
+export const addressScopeLabels: Record<AddressScope, string> = {
+  public: 'Public',
+  tailnet: 'Tailscale',
+  lan: 'Home network',
+  private: 'Private',
+};
+
+export const hostingKindLabels: Record<HostingKind, string> = { provider: 'Rented', home: 'At home' };

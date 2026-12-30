@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Starts a run in the background, or continues one that was interrupted.
-#   start.sh central|machine|lockdown true|false   new run; the second word is fleet_build. An auth key may come on stdin
+#   start.sh central|machine|lockdown true|false true|false [repository]   new run. After the playbook come fleet_build,
+#                                                  fleet_allow_downgrade and fleet_repository. An auth key may come on stdin
 #   start.sh resume
 set -euo pipefail
 # shellcheck source=bootstrap/remote/common.sh
@@ -9,6 +10,8 @@ set -euo pipefail
 if [ "$1" != resume ]; then
   playbook=$1
   build=$2
+  allow_downgrade=$3
+  repository=${4:-}
   umask 077
   mkdir -p "$INVENTORY_DIR/host_vars/localhost" "$LOG_DIR"
   chmod 700 "$STATE_DIR" "$LOG_DIR"
@@ -25,8 +28,19 @@ all:
     localhost:
       ansible_connection: local
       ansible_python_interpreter: /usr/bin/python3
-      fleet_build: $build
+      fleet_repository: "$repository"
 YAML
+  # The options for one run have files of their own, whose names sort after answers.yml, because a value saved there would
+  # win over hosts.yml.
+  set_for_this_run() { # set_for_this_run <file> <setting> <true or false>
+    if [ "$3" = true ]; then
+      printf '%s: true\n' "$2" > "$INVENTORY_DIR/host_vars/localhost/$1"
+    else
+      rm -f "$INVENTORY_DIR/host_vars/localhost/$1"
+    fi
+  }
+  set_for_this_run build.yml fleet_build "$build"
+  set_for_this_run downgrade.yml fleet_allow_downgrade "$allow_downgrade"
   ln -sfn "$ANSWERS_FILE" "$INVENTORY_DIR/host_vars/localhost/answers.yml"
   ln -sfn "$AUTH_KEY_FILE" "$INVENTORY_DIR/host_vars/localhost/auth-key.yml"
   [ -e "$AUTH_KEY_FILE" ] || rm -f "$INVENTORY_DIR/host_vars/localhost/auth-key.yml"

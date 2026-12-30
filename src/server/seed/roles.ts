@@ -1,0 +1,77 @@
+import type { role } from '../database/schema';
+
+const mebibytesPerGigabyte = 1024;
+
+/** The roles that Fleet starts with. After the first start the database counts, and the owner may change all of it. */
+export const firstRoles = [
+  {
+    name: 'Applications',
+    code: 'app',
+    color: 'blue',
+    hintSummary: 'RAM first, then fast disk',
+    hintMattersMost: 'RAM, NVMe disk, CPU speed per core',
+    hintMattersLess: 'Huge disk',
+    hintStartingPoint: '4 vCPU, 8 GB RAM, 80 GB NVMe',
+    startingThreads: 4,
+    startingRamMb: 8 * mebibytesPerGigabyte,
+    startingDiskGb: 80,
+  },
+  {
+    name: 'Proxy',
+    code: 'prx',
+    color: 'green',
+    hintSummary: 'Good network, close to visitors',
+    hintMattersMost: 'Location, network quality, traffic allowance, IPv4 and IPv6',
+    hintMattersLess: 'Disk, RAM',
+    hintStartingPoint: '1 vCPU, 1 GB RAM, 10 GB disk',
+    startingThreads: 1,
+    startingRamMb: mebibytesPerGigabyte,
+    startingDiskGb: 10,
+  },
+  {
+    name: 'Storage and backups',
+    code: 'sto',
+    color: 'orange',
+    hintSummary: 'Cheap space on safe disks',
+    hintMattersMost: 'Price per TB, RAID, traffic allowance, a different provider from the data it protects',
+    hintMattersLess: 'CPU, disk speed',
+    // No number for the disk, because it depends on what is backed up.
+    hintStartingPoint: '1 vCPU, 2 GB RAM, HDD, twice the data being backed up',
+    startingThreads: 1,
+    startingRamMb: 2 * mebibytesPerGigabyte,
+  },
+  {
+    name: 'Logging',
+    code: 'log',
+    color: 'cyan',
+    hintSummary: 'Steady writing and enough space',
+    hintMattersMost: 'Disk space, unmetered or generous traffic',
+    hintMattersLess: 'CPU',
+    hintStartingPoint: '1 to 2 vCPU, 2 GB RAM, 50 GB SSD',
+    startingThreads: 1,
+    startingRamMb: 2 * mebibytesPerGigabyte,
+    startingDiskGb: 50,
+  },
+  {
+    name: 'Management',
+    code: 'mgt',
+    color: 'purple',
+    hintSummary: 'Reliable, and away from the rest',
+    hintMattersMost: 'Reliability, a different provider from most machines, a web console and snapshots',
+    hintMattersLess: 'Raw speed',
+    hintStartingPoint: '2 to 4 vCPU, 4 GB RAM, 60 GB disk',
+    startingThreads: 2,
+    startingRamMb: 4 * mebibytesPerGigabyte,
+    startingDiskGb: 60,
+  },
+  {
+    name: 'Proxmox node',
+    code: 'pve',
+    color: 'volcano',
+    hintSummary: 'RAM and cores to share',
+    hintMattersMost: 'RAM, core count, mirrored NVMe disks, ECC memory, extra IP addresses',
+    hintMattersLess: 'Location',
+    hintStartingPoint: 'Dedicated, 64 GB RAM, 2 matching NVMe disks',
+    startingRamMb: 64 * mebibytesPerGigabyte,
+  },
+] as const satisfies (typeof role.$inferInsert)[];

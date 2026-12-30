@@ -1,0 +1,63 @@
+---
+- name: Install the program that checks signatures
+  ansible.builtin.get_url:
+    url: "https://github.com/sigstore/cosign/releases/download/{{ fleet_app_cosign_version }}/cosign-linux-amd64"
+    dest: "{{ fleet_app_folder }}/bin/cosign"
+    checksum: "{{ fleet_app_cosign_checksum }}"
+    owner: root
+    group: root
+    mode: "0755"
+    timeout: 60
+  register: fleet_app_cosign
+  until: fleet_app_cosign is succeeded
+  retries: 3
+  delay: 5
+
+- name: Install the fleet command
+  ansible.builtin.copy:
+    src: fleet
+    dest: /usr/local/sbin/fleet
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the test key for releases
+  ansible.builtin.copy:
+    content: "{{ fleet_release_public_key }}"
+    dest: "{{ fleet_app_updater_folder }}/release-key.pub"
+    owner: root
+    group: root
+    mode: "0600"
+  when: fleet_release_public_key | length > 0
+
+- name: Say where releases come from
+  ansible.builtin.template:
+    src: updater.json.j2
+    dest: /etc/fleet/updater.json
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Install the service that waits for a request
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [fleet-updater.service, fleet-updater.path, fleet-reserve.service]
+
+- name: Start the services at boot
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    daemon_reload: true
+    enabled: true
+  loop: [fleet-updater.service, fleet-reserve.service]
+  ignore_errors: "{{ ansible_check_mode }}" # In a preview of a new machine it does not exist yet.
+
+- name: Wait for requests from now on
+  ansible.builtin.systemd_service:
+    name: fleet-updater.path
+    enabled: true
+    state: started
+  ignore_errors: "{{ ansible_check_mode }}"

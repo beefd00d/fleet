@@ -2,15 +2,15 @@
 
 | | |
 |---|---|
-| Version | 0.6.0 |
+| Version | 0.10.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 19:34 CST |
+| Last modified | 2026-12-30 00:43 CST |
 
-There is no app yet. This file records what was proven on real machines, and what the design must do because of it.
+What was proven on real machines, what the design must do because of it, and how the app does it.
 
 ## Sign-in through Tailscale identity headers
 
-Fleet will trust `Tailscale-User-Login`, which Tailscale Serve adds to each request. Tested with Tailscale 1.106.6,
+Fleet trusts `Tailscale-User-Login`, which Tailscale Serve adds to each request. Tested with Tailscale 1.106.6,
 using a server on `127.0.0.1` that repeats the headers it receives.
 
 | Request | Machine's own name | Service (`svc:fleet`) |
@@ -29,15 +29,19 @@ test ran over HTTP only. In Tailscale's source both use the same code to add the
 
 ### What can still forge the headers
 
-Serve protects only requests that go through it. Sent straight to the app:
+Serve protects only requests that go through it. Tested with the real app on a central machine behind Tailscale Serve,
+each time with the owner's own login in the header:
 
-| From, on the same machine | Result |
+| From | Result |
 |---|---|
-| Any local process to `127.0.0.1:PORT` | **Forged login accepted** |
-| A container with `--network host` | **Forged login accepted** |
-| A container on the app's own Docker network | **Forged login accepted** |
-| Any local user to the container's own address and port | **Forged login accepted** |
-| A container on another Docker network, to the app's address or the host's | Blocked |
+| The owner's device through Serve, with somebody else's login forged once or twice | 200 as the owner. Serve replaces it |
+| The central machine itself through Serve. It has a tag | 401 |
+| A tagged server through Serve | No connection, because the Tailscale policy does not let it |
+| A container on another network, also `dokploy-network`: to the app's address or name, every gateway, the public and tailnet addresses, Serve, or with `NET_ADMIN` and a route of its own | No connection |
+| A container on `fleet-private`, or inside the network of Fleet's own container | 401 |
+| The internet, on the public IPv4 and IPv6 addresses | No connection |
+| Any local user of the machine, to `127.0.0.1:8700` or the container's address | **200. Forged login accepted** |
+| A container with `--network host` | **200. Forged login accepted** |
 
 ### What the design must do
 
@@ -51,26 +55,71 @@ Serve protects only requests that go through it. Sent straight to the app:
   With a tag that is nobody. Without one, it should be the owner, so any process there could sign in as the owner.
   The tagged case was tested. The untagged case follows from how Tailscale assigns identity, but was not tested.
 
-## Docker goes around UFW
+### How the app does it
 
-With UFW denying all incoming traffic, a container published with `-p 8088:80` **answered from the internet over
-IPv4**. Over IPv6 it did not. A drop rule in `DOCKER-USER` for traffic arriving on the public interfaces closed it.
+`src/middleware/signIn.ts` runs before every page, server function, route and stream. The rules are in
+`src/server/signIn/identifyRequest.ts`. In this order, a request is refused when:
 
-- Add the rule before Docker is installed. During the whole Dokploy installation, 3000, 80 and 443 were polled
-  from outside over IPv4 and IPv6 and never answered.
-- Cover every physical interface. A provider's private network is a second one.
-- Keep the rule in UFW's `after.rules` and `after6.rules`. It came back after a reload and a restart.
-- This matters most for Dokploy: until someone creates the admin account, anyone who reaches port 3000 can.
-- The rule does not cover the tailnet. Port 3000 answers any tailnet device that the Tailscale policy lets through,
-  over plain HTTP.
+1. **The connection does not come from a trusted address** (`FLEET_TRUSTED_PROXIES`): 401. This is the address of the
+   socket. `X-Forwarded-For` is never read, because anyone can send it.
+2. **There is no login**: 401. That is a machine with a tag.
+3. **The login is not in `FLEET_OWNER_LOGINS`**: 403. A header sent twice becomes one value with a comma and matches
+   nothing. `tagged-devices` cannot be put on the list.
+
+In a container, Tailscale Serve seems to connect from the Docker network's gateway, because of the published port. The web
+image therefore sets `FLEET_TRUSTED_PROXIES=gateway`, and Fleet looks the address up in the routing table. **This closes the
+hole of a container on the same network**, which connects from its own address. Tested with the image: a forged login got
+401 from a container on the same network and from inside Fleet's own container, and no connection from another network.
+
+**It does not stop a program on the machine itself**, or a container with `--network host`. Both also seem to come from the
+gateway. The list above still applies to them.
+
+- **Without a sign-in** Fleet answers `GET` and `HEAD` of `/healthz`, which says only whether it works, the files in
+  `dist/client`, which are the same for every installation, and `//path`, which redirects to `/path`. A test goes
+  through every route and server function and fails when another one answers.
+- **Requests from other sites are refused** for every change and every server function, from `Sec-Fetch-Site` or `Origin`.
+  Tailscale signs in whatever the owner's browser sends, so without this any web page could press Fleet's buttons.
+  Pages also cannot be shown in a frame.
+- **`FLEET_DEVELOPMENT_LOGIN` signs in everyone who reaches the port.** Fleet does not start with it unless `NODE_ENV` is
+  `development` or `test`. A missing `NODE_ENV` counts as production.
+- **A failed server function sends the browser only a general message.** The reason is in the log.
+- The log has the reason, address and path of a refused request, never the login.
+- The database and its copies can be read only by the user that Fleet runs as.
+
+## The update button
+
+Fleet will have root on every machine, so a bad update would reach all of them. The rule: **someone who took over the app
+can at most install a real, newer release, or go back to the one from before.**
+
+- The app has no Docker socket, no SSH access to its own machine and no root. It can write one file for the machine, in a
+  folder that holds nothing else.
+- **The updater reads at most 33 bytes of it and accepts only `X.Y.Z`.** It removes the file before it does anything. It
+  does not follow a link, wait for a pipe or repeat in its log what it found. The app owns that folder, so everything in it
+  is treated as hostile.
+- **What a release says is signed.** `fleet-release.json` has the version, both images by digest and the whole
+  `compose.yaml`. The certificate must name this repository, `release.yml` and the tag of exactly this version, so a real
+  signature of one release does not fit another, and a signature from another workflow or branch fits none.
+- Each image is signed too, and is pulled by its digest. A tag is never used.
+- **Never older.** Otherwise a release with a known hole could be put back. Going back is limited to the one version from
+  before, for 7 days, and its files are on the machine already. Only root can ask for another older version, with
+  `--allow-downgrade`, and its signature is checked in the same way.
+- **Backups are made and restored inside a container,** as the app's own user. The app owns that folder too, and root
+  would follow a link that it put there.
+- `status` and what `fleet-audit` found are read-only in the containers.
+- The updater itself is changed only by `install.sh`, from a workstation.
+
+What this does not cover: someone who can push a version tag to the repository can publish a release. Protect `master` and
+the tags `v*`. The signing certificate and the log it is in are public, which shows the repository's name.
+
+With `--build` there is no signature. Root made the images on the same machine.
 
 ## Who can reach what
 
 | From | Can reach | Why |
 |---|---|---|
-| Tailnet (`tailscale0`) | Every port, including container ports | The Tailscale policy decides who gets this far |
+| Tailnet (`tailscale0`) | Every port, including container ports. The rule is `ufw allow in on tailscale0` | The Tailscale policy decides who gets this far |
 | Internet, before lockdown | 22 and `fleet_ssh_port` | A mistake during setup must not cut off the first connection |
-| Internet, after lockdown | Nothing for SSH | Two ways in are left, both only on the tailnet: Tailscale SSH on 22, and the normal server on `fleet_ssh_port` |
+| Internet, after lockdown | Nothing for SSH | Two ways in are left, both only on the tailnet, except at home: Tailscale SSH on 22, and the normal server on `fleet_ssh_port`, unless `fleet_sshd_mode` is off |
 | Internet, roles `app` and `prx` | 80/tcp, 443/tcp and 443/udp (HTTP/3) | Only these machines serve public sites |
 | Home network, with `fleet_hosting: home` | 22 and `fleet_ssh_port` | A way back in without the tailnet |
 | Containers | The internet and each other as Docker allows | |
@@ -94,11 +143,15 @@ second, private IPv4 address on the public interface, and other customers may sh
 
 ## Published container ports
 
-Docker sends traffic for a published port through `FORWARD`, past UFW's `INPUT` rules, so UFW alone leaves it public.
-Fleet's rules are in `DOCKER-USER`, which Docker checks first and never empties. They are kept in UFW's `after.rules`
-and `after6.rules` ([template](../bootstrap/roles/firewall/templates/docker-rules.j2)).
+Docker sends traffic for a published port through `FORWARD`, past UFW's `INPUT` rules, so UFW alone leaves it public: with
+all incoming traffic denied, a container published with `-p 8088:80` answered from the internet over IPv4. Fleet's rules
+are in `DOCKER-USER`, which Docker checks first and never empties. They are kept in UFW's `after.rules` and
+`after6.rules` ([template](../bootstrap/roles/firewall/templates/docker-rules.j2)).
 
-- **They load before Docker is installed.** An unused chain does no harm, and no panel is public even for a moment.
+- **They load before Docker is installed.** An unused chain does no harm, and no panel is public even for a moment. This
+  matters most for Dokploy: until someone creates the admin account, anyone who reaches port 3000 can.
+- **They do not cover the tailnet.** Port 3000 answers any tailnet device that the Tailscale policy lets through, over
+  plain HTTP.
 - **80 and 443 mean the port on the host** (`--ctorigdstport`). `DOCKER-USER` runs after the address was rewritten, so
   `--dport` would see the container's port, and `-p 8080:80` would become public on an `app` machine.
 - **There are two paths, and both need rules.** On a network without IPv6, `[::]:8080` is answered by `docker-proxy` on
@@ -114,19 +167,19 @@ and `after6.rules` ([template](../bootstrap/roles/firewall/templates/docker-rule
   because every container port would be open.
 - **Docker networks with a custom interface name** are still closed to the internet, but their containers cannot use
   another container's published port through the host's address.
-- **`ufw disable` also opens a locked down machine.** 5822 answers from the internet at once. Nothing warns.
+- **`ufw disable` also opens a locked down machine.** `fleet_ssh_port` answers from the internet at once. Nothing warns.
 - `ufw disable` leaves the IPv4 Docker rules in place until the next restart. Container ports on IPv6 and Swarm's 2377
   are public at once, and after the restart every published port is.
 - **A reload must not open the machine.** `ufw reload` removes every rule and loads them again, and for 0.6 to 1.1
-  seconds every port answered from the internet, container ports too. A connection made then stayed open afterwards.
-  A single probe after the reload does not see this: probe every 25 ms while it runs. The role installs
+  seconds every port answered from the internet, container ports too. A connection made then stayed open afterwards. A
+  single probe after the reload does not see this: probe every 25 ms while it runs. The role installs
   `/etc/ufw/before.init` and `after.init`. The first puts a guard in the `mangle` table before UFW stops, which drops
-  new connections that do not come from the inside interfaces, or to SSH while the machine is not locked down. The
-  second takes it down when the rules are loaded, or at once when the command was `ufw disable` or `ufw reset`. It reads
-  the command from the process that started it, because a reload looks the same as those two from inside the hook.
-  After a reload that was cut off the guard stays: closed, not open. An earlier version waited 10 seconds and then
-  opened the machine if UFW was off, which is also how a reload that was cut off looks.
-  Ports 80 and 443 on an `app` machine do not accept new connections for that second.
+  new connections. It lets through those from the inside interfaces and, until lockdown, those to SSH. The second takes
+  it down when the rules are loaded, or at once when the command was `ufw disable` or `ufw reset`. It reads the command
+  from the process that started it, because a reload looks the same as those two from inside the hook. After a reload
+  that was cut off the guard stays: closed, not open. An earlier version waited 10 seconds and then opened the machine
+  if UFW was off, which is also how a reload that was cut off looks. Ports 80 and 443 on an `app` machine do not accept
+  new connections for that second.
 - **The loaded rules are compared in full and in order** with the template. A rule put in front of Fleet's by hand,
   such as `-I DOCKER-USER 1 -j RETURN`, opened every container port while the role reported no change.
 
@@ -147,6 +200,6 @@ key. The first `DOCKER-USER` rule drops traffic from containers to port 22 that 
 
 - **This does not stop a local user of the central machine**, or a container with `--network host`. Only the admin
   user should have an account there.
-- Port 5822 on servers is not blocked for containers. It needs a key.
+- `fleet_ssh_port` on servers is not blocked for containers. It needs a key.
 - **A worker of Fleet that runs Ansible from a container will need an exception**: give its network a fixed bridge
   name and add a rule for it before the drop rule.

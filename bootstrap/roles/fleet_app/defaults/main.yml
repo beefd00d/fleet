@@ -1,3 +1,3 @@
 ---
-# Port of Fleet on the machine's own tailnet name. 443 belongs to Traefik.
-fleet_app_serve_port: 8443
+# Where install.sh --build puts the source of the app. Only read with fleet_build.
+fleet_app_source: /opt/fleet-bootstrap/app-source

@@ -2,13 +2,72 @@
 
 | | |
 |---|---|
-| Version | 0.3.0 |
+| Version | 0.7.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 07:43 CST |
+| Last modified | 2026-12-29 21:45 CST |
 
-Fleet has no integration code yet. This file records what was proven on disposable Ubuntu 24.04 machines on
-2026-12-29, by hand and then with the roles, for whoever writes the clients. Only Tailscale and Dokploy have been
-tested.
+| Service | Client |
+|---|---|
+| DB-IP | `src/server/integrations/dbIpCityLite.ts` |
+| GitHub, list of releases | `checkForReleases` in `src/server/updates/releases.ts` |
+| GitHub, files of a release, signatures and images | Not in the app. `bootstrap/roles/fleet_app/files/fleet`, on the machine |
+| Tailscale, Dokploy | None in the app. The roles use the commands on the machine |
+
+A new client goes into `src/server/integrations/`. For Tailscale and Dokploy, this file records what was
+proven on disposable Ubuntu 24.04 machines on 2026-12-29, by hand and then with the roles, for whoever writes the clients.
+
+## DB-IP City Lite
+
+Finds the city of an IP address. Client: `src/server/integrations/dbIpCityLite.ts`. Tested with the file of December 2026.
+
+| | |
+|---|---|
+| Address | `https://download.db-ip.com/free/dbip-city-lite-2026-12.mmdb.gz`, a new one each month. No key |
+| Size | 59 MB, 125 MB unpacked, in the MaxMind DB format |
+| Kept as | `dbip-city-lite.mmdb` in `FLEET_DATA_DIRECTORY`, not in backups |
+| Licence | CC BY 4.0. Every page that shows a result needs a link to `https://db-ip.com` |
+
+**Lookups stay on the machine.** Only the download goes out, and it contains nothing about the owner. The worker makes it
+when the file is missing or damaged, and tries again every hour until it is there. It looks only at its own start. Damaged
+means that the file does not open as a DB-IP database of cities. It needs `FLEET_LOCATION_DATABASE_ADDRESS`, which only
+the worker image sets, so tests and `pnpm dev` never download. **The monthly refresh is not scheduled yet.**
+
+- A download has 10 minutes and must be a readable city database before it replaces the old file. The size and format are
+  all that can be checked: Fleet knows no checksum for it.
+- When the file of the new month answers 404, Fleet takes the month before.
+- **Fleet does not record which month is installed.** The date of the file on the machine
+  (`sudo ls -l /var/lib/fleet/app/data/dbip-city-lite.mmdb`) is the day of the download, so it holds that month or the one
+  before. The file itself has the moment it was made, `buildEpoch` in the `metadata` of `mmdb-lib`, which no code reads.
+- `web` reads the whole file for each lookup, about 0.1 seconds, instead of keeping 125 MB in memory. Lookups at the
+  same moment share one copy. The worker reads it too, at its start and after a download, so both need room for it.
+- A failed lookup is a note for the owner, never an error. The reason is in the log of `web`.
+
+Surprises in the data:
+
+- A district can follow the city: `Toronto (Old Toronto)`. Fleet removes it.
+- One place has several spellings: `St Louis` and `St. Louis`, `Baden-Wurttemberg` and `Baden-Württemberg`.
+- It uses `Frankfurt am Main`, `Bengaluru` and `Washington D.C.`. Every one of the 100 common cities was found with the
+  names in the file.
+- Public resolvers show how wrong it can be: the IPv4 address of one is in California and its IPv6 address in Montreal.
+- Private and example addresses have no entry. The country `ZZ` means none.
+
+## GitHub releases and signatures
+
+No login. Tested: cosign 3.1.7, REST API version 2022-11-28. The app makes only the first call, from the worker once a day and
+from `web` with **Check now**. It has 10 seconds. The answer, or that it failed, is saved in the setting `fleet_releases`.
+The `fleet` program on the machine makes the others.
+
+| Purpose | Call |
+|---|---|
+| List releases, once a day and on demand | `GET https://api.github.com/repos/<repository>/releases?per_page=30` |
+| Description of a release and its signature | `https://github.com/<repository>/releases/download/vX.Y.Z/fleet-release.json` and `.sigstore.json` |
+| Check the description | `cosign verify-blob --bundle <file> --certificate-identity <workflow at tag> --certificate-oidc-issuer https://token.actions.githubusercontent.com` |
+| Check an image | `cosign verify` with the same signer and `ghcr.io/<repository>@sha256:...` |
+
+- Without a login GitHub allows 60 calls per hour and address.
+- cosign fetches Sigstore's trusted keys on first use and keeps them in `/var/lib/fleet/updater/sigstore`.
+- The package on GitHub's registry must be public, or the machine cannot pull it.
+- The signature of an image is stored in the registry next to it.
 
 ## Tailscale
 
@@ -19,7 +78,7 @@ Tested: client 1.106.6 on Linux, API v2.
 | Purpose | Call |
 |---|---|
 | Join | `tailscale up --auth-key=file:/run/ts.key --ssh --hostname=atlas`. The `file:` form keeps the key out of `ps` |
-| Publish on the machine's own name | `tailscale serve --bg --https=443 http://127.0.0.1:PORT` |
+| Publish on the machine's own name | `tailscale serve --bg --https=443 http://127.0.0.1:PORT`. Fleet uses 8443 and 8444 instead: "Publishing on the tailnet" in `docs/bootstrap.md` says why |
 | Publish as a Service | `tailscale serve --service=svc:fleet --https=443 http://127.0.0.1:PORT` |
 | Stop hosting a Service | `tailscale serve drain svc:fleet`, then `tailscale serve clear svc:fleet` |
 | List, create or change, delete a Service | `GET /tailnet/-/services`, `PUT` and `DELETE /tailnet/-/services/svc:fleet` |
@@ -36,8 +95,8 @@ from the documentation, not proven.
 ### What to know
 
 - **HTTPS must be enabled for the tailnet first, by the owner.** While it is off, `tailscale serve --https`
-  prints a link and **waits forever**. Check `CertDomains` before calling it, and set a time limit. The test
-  tailnet had it off, so everything here ran over `--http=80`. HTTPS itself is untested.
+  prints a link and **waits forever**. Check `CertDomains` before calling it, and set a time limit. HTTPS is tested for the
+  machine's own name. The tests of a Service ran over `--http=80` only.
 - **A Service works without `autoApprovers`.** One API call approves the host. The order does not matter: the
   machine may advertise before the Service exists.
 - **The ports in the Service must match what the host serves.** With `tcp:80` and `tcp:443` defined and only 80

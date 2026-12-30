@@ -31,7 +31,8 @@ fleet_setup_ssh_keys: []
 
 # --- SSH server
 
-# Port of the normal SSH server. Port 22 also stays open until lockdown.
+# Port of the normal SSH server. Port 22 also stays open until lockdown. Not 22, 80, 443, 2377, 3000, 7946, 8700 or one of
+# the two Serve ports below. After a change, run install.sh once before --lockdown.
 fleet_ssh_port: 5822
 # tailnet: SSH stays on, reachable only over Tailscale after lockdown. off: no SSH server after lockdown, only
 # Tailscale SSH. Change it with install.sh --lockdown on a machine that is locked down already.
@@ -61,14 +62,30 @@ fleet_log_servers: []
 fleet_pulse_url: ""
 # File on the machine that holds the Pulse token.
 fleet_pulse_token_file: ""
-# Dokploy's public SSH key, so that it can log in on port 5822.
+# Dokploy's public SSH key, so that it can log in on fleet_ssh_port.
 fleet_dokploy_public_key: ""
 
 # --- Central machine only
 
+# Ports of Fleet and of the Dokploy panel on the machine's own tailnet name. The same ports are taken as for fleet_ssh_port.
+fleet_app_serve_port: 8443
+fleet_dokploy_panel_serve_port: 8444
 # Tailscale login that may use Fleet. Empty allows the account that signs the machine in.
 fleet_owner_login: ""
-# Release to install, such as 1.2.3.
+# GitHub repository that Fleet's releases come from. install.sh sets it to the one it was cloned from.
+fleet_repository: "example/fleet"
+# Release to install, such as 1.2.3. Empty installs the one that belongs to this version of bootstrap/. An installed
+# newer one stays, unless fleet_allow_downgrade is true.
 fleet_version: ""
 # Build Fleet on the machine instead of downloading a release. install.sh --build sets this for one run.
 fleet_build: false
+# Let an older version of Fleet and its setup replace a newer one. Better not saved here, because it would then hold for
+# every run: install.sh --allow-downgrade sets this for one run.
+fleet_allow_downgrade: false
+
+# Only for testing releases that are not on GitHub. With a public key, only that key counts, and the check that
+# GitHub's workflow built the release is off.
+fleet_releases_address: ""
+fleet_release_list_address: ""
+fleet_image_name: ""
+fleet_release_public_key: ""

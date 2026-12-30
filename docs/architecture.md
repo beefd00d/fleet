@@ -2,8 +2,415 @@
 
 | | |
 |---|---|
-| Version | 0.1.0 |
+| Version | 0.10.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 05:55 CST |
+| Last modified | 2026-12-30 02:32 CST |
 
-Nothing to describe yet. Only `bootstrap/` exists. See `docs/bootstrap.md`.
+`bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
+
+## Processes
+
+| Process | Does | Start |
+|---|---|---|
+| `web` | Backs up and migrates the database, fills a new one, then serves pages, server functions and `/healthz` | `src/web/main.ts` |
+| `worker` | Runs the scheduled tasks, and takes jobs from the `job` table, one at a time. Knows no job types yet. Downloads the location database when it is missing or damaged at its start | `src/worker/main.ts` |
+
+`src/web/database.ts` is a command in the `web` image. The updater on the machine runs it to back up and restore: see
+"The database command".
+
+They share the SQLite file in `FLEET_DATA_DIRECTORY` and talk only through it. The worker waits until `web` has
+applied every migration that the worker's own version knows.
+
+## Data flow
+
+```
+browser -> Tailscale Serve -> web -> middleware: signed in? same site? -> loader or server function -> SQLite
+worker  -> claims a queued job in SQLite -> runs its handler -> writes the result back
+worker  -> a schedule is due -> runs the task in scheduledTasks.ts -> writes a schedule_run
+```
+
+A page's loader puts its data into TanStack Query on the server. The browser receives finished HTML plus that data, and
+continues from it without asking again.
+
+## Updating Fleet
+
+```
+Settings > Updates -> startUpdate: no job running? -> setting fleet_update -> file request/version
+fleet-updater on the machine -> checks, replaces both containers -> status/update.json
+worker (old or new) -> settleUpdate: is there a result? -> clears fleet_update, writes an event
+```
+
+- While `fleet_update` says that an update is running, `claimJob` returns nothing and no scheduled task starts. The same
+  while the updater's report has no result, for changes started on the machine itself.
+- The page asks `/update-progress` every second, also while Fleet is away. This is a route and not a server function,
+  because it is asked by the old page and answered by the new version. **Keep its address and the names of its fields.**
+- The updater is outside the app: `bootstrap/roles/fleet_app/files/fleet`. The two share only files, whose format is in
+  `src/shared/updates.ts`. The app must also read what an older updater writes.
+
+What an update does to work that is running:
+
+| Work | What happens |
+|---|---|
+| A job | The button is refused, and so are `fleet restore` and an `install.sh` that would change what runs. The updater asks again after the download |
+| A scheduled task | Nobody waits for it. It goes on during the download, but no other one starts. Then the worker is told to stop, and Docker kills it after 10 seconds (its default: `compose.yaml` sets no other). The next worker marks the run as `failed`, and it is not repeated before its next time. After Go back or a restore the older database does not know the later runs, so a task can run again at once |
+| The download of the location database | It is cancelled, and the next worker starts it again from the beginning |
+
+### The database command
+
+`src/web/database.ts` is built to `dist/web/database.js`. It needs only `FLEET_DATA_DIRECTORY`.
+
+| Arguments | Does | Prints | Fleet |
+|---|---|---|---|
+| `backup <reason>` | Copies the database with SQLite's own backup and checks the copy with `integrity_check` | The file name | May run |
+| `restore <name>` | Puts a backup in the place of the database | Nothing | **Must be stopped** |
+| `copy-damaged` | Copies the files as they are, with the `-wal` file, as `damaged-<time>.sqlite` | The file name | **Must be stopped** |
+| `check-idle` | Looks for a job that is `running` | `busy` or `idle` | May run |
+
+- Exit code 0, or 1 with the reason on stderr, also for wrong arguments. `busy` is exit code 0.
+- Use only small letters and hyphens in `<reason>`, at most 40. The command does not check this, but the list of backups,
+  the cleanup and the updater ignore or refuse other names.
+- Without a `fleet.sqlite`, `backup` and `check-idle` end with 1 and create nothing. `copy-damaged` then writes an empty
+  file, so that `fleet restore` also works when the database is gone.
+- **The updater starts it in a new container** (`run_database_command` in `bootstrap/roles/fleet_app/files/fleet`):
+  `docker compose run --rm --no-deps -T web node dist/web/database.js <arguments>`. This has the image, user (1000),
+  settings and mounts of `web` in `/opt/fleet/compose.yaml`, so `/data` is the real data folder. It takes the last line of
+  the output as the answer, and gives up after 15 minutes.
+
+What `restore` checks, in this order, before it replaces anything:
+
+1. The name has the form `<reason>-<time>.sqlite`. A path is refused, and so is every `damaged-` copy, because what was only
+   in its `-wal` file would be missing.
+2. The file can be copied and opened, and SQLite's `integrity_check` says `ok`.
+3. It has the table in which Fleet notes its migrations. SQLite takes an empty file for a good database, and it would become a
+   new, empty Fleet.
+
+It does **not** check from which version the file is. That shows when `web` starts: an older database is
+migrated, and one with a migration that this version does not know stops both processes with "The database was made by a
+newer or different version of Fleet". `fleet restore` watches the start and then undoes the restore. A backup from a
+newer version that added no migration works.
+
+The checks and the replacing are one function, `restoreBackup` in `src/server/backups/backups.ts`. Nothing checks a backup
+without restoring it.
+
+### When the updater and the images have different versions
+
+The button replaces only the images. `install.sh` replaces the `fleet` program with the one from its clone, and then installs
+the release if that is newer. It accepts an older clone only with `--allow-downgrade`, and the older program then installs the
+older release itself. So all of these happen on real machines:
+
+| Program | Images | When |
+|---|---|---|
+| Older | Newer | After an update with the button, or after a downgrade that was undone |
+| Newer | Older | After **Go back** or an undone update, or while `install.sh` has replaced the program and not yet the images |
+
+Each side must therefore keep working with the other:
+
+| Between them | Rule |
+|---|---|
+| `request/version` | Only `X.Y.Z`, for ever |
+| `status/installed.json`, `status/update.json` | The app ignores fields that it does not know. **A missing field, or a new value of `phase`, `action` or `result`, makes an older app ignore the whole file**, with a warning in its log |
+| `dist/web/database.js` | Keep the commands and what they print. A new command is missing in older images, which answer with exit code 1. A new `fleet` must say so in plain words, or do without: a failing `check-idle` counts as idle |
+| `fleet-release.json` | `format` is the only version number. Raise it when older updaters must refuse a release. The services must be exactly `web` and `worker` |
+| `compose.yaml` | Comes with the release, so Go back brings the old one back. A setting that it needs and the machine lacks stops the update before Fleet is stopped |
+| Health and logs | `/healthz` on `127.0.0.1:8700` answers 200. Each line of the log is JSON with `level`, `message` and `error` |
+
+No test runs two versions together. Check a change to one of these by hand in both directions.
+
+### A full disk in the app
+
+`src/server/disk.ts` decides what a full disk is: `isDiskFull` for an error, `readDiskState` for the notice in
+`src/components/disk/DiskNotice.tsx`.
+
+- **SQLite cannot open the database without free space,** not even to read, because it needs a `-shm` file beside it. So
+  `openDatabaseOrCopy` in `connection.ts` copies the database to `/tmp`, which is memory, and opens that one for reading.
+  `getDatabase` tries the real one again at each call. A connection that is already open keeps reading.
+- **The start of `web` writes nothing when nothing changed.** Keep it so: `installTriggers` compares before it writes.
+  When a migration is needed on a full disk, `web` does not start and says why.
+- **A write that fails** throws `diskFullProblem` from `errorMiddleware`, and `useChange` shows it. Each change is one
+  transaction, so nothing is half saved.
+- **The worker** starts no work while a backup of the database would not fit, and does not download the location database below 3 GB. The end of a job or task goes through `saveWhenPossible`, which tries again
+  every 10 seconds.
+- **A restore without room for a second file** writes over the database in place, after the backup was checked. The space
+  of the database is the only space that Fleet's user is sure to have.
+
+## Where things live
+
+| Folder | Holds | May the browser load it |
+|---|---|---|
+| `src/routes/` | One file per page or address. TanStack Router makes `src/routeTree.gen.ts` from it | Yes |
+| `src/components/<subject>/` | What pages are made of. `AppShell.tsx` has the navigation | Yes |
+| `src/functions/` | Server functions and their query options | Yes: the build replaces each handler with a request |
+| `src/shared/` | Zod schemas, types and lists of allowed values. Import from `src/shared`, never from a file inside | Yes |
+| `src/theme/` | Ant Design tokens, Tailwind, light and dark | Yes |
+| `src/middleware/` | Sign-in and the check for requests from other sites | Yes, without the server part |
+| `src/server/` | Database, settings, sign-in rules, and one folder per subject with the queries | **No.** The build stops |
+| `src/web/`, `src/worker/` | The start of each process | **No** |
+| `src/server/integrations/` | One client for each outside service, with a Zod schema for its answers | **No** |
+| `data/` | What a new database and the suggested names start from: words, reserved words and locations. In the image of `web` | |
+| `guides/` | Guides as Markdown, with lines about version and testing on top. The build puts them into the pages that use them | Yes |
+| `drizzle/` | Migrations | |
+| `scripts/` | Development and build tools, not in the images | |
+| `docker/` | One Dockerfile per process | |
+
+Two checks keep server code out of the browser. The build refuses an import of a server folder from browser code.
+Then `scripts/check-browser-files.ts` searches the finished files for the names of all settings and a few other words
+(`scripts/findForbiddenText.ts`). It finds names, not values, so a value copied into browser code by hand goes unseen.
+Vite copies every variable that starts with `VITE_` into browser code: never give a secret such a name.
+
+## Screens
+
+Routes are in `src/routes/`, components in `src/components/`, server functions in `src/functions/`.
+
+| Address | Route | Made of | Server functions |
+|---|---|---|---|
+| `/` | `index.tsx` | `machines/SummaryStrip`, `machines/MachineTable` with `MachineCards` and `MachineFilters`, `updates/UpdateNotice` | `machines.ts`, `setup.ts`, `updates.ts` |
+| `/machines/new` | `machines.new.tsx` | `machines/AddMachine`: machine, location, name. Saves nothing before the last step | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
+| `/machines/<id>` | `machines.$machineId.tsx` | `machines/MachinePage`: order card while it waits for an address, then the tabs. See "The page of a machine" | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
+| `/settings/setup` (Settings > Setup) | `settings/setup.tsx` | `setup/SetupChecklist`, with one form for each part | `setup.ts`, `locations.ts`, `catalog.ts` |
+| `/settings/updates` | `settings/updates.tsx` | `updates/UpdatePage`, which follows an update with `useUpdateProgress` | `updates.ts`, and the route `update-progress.ts` |
+| `/settings/backups` | `settings/backups.tsx` | `backups/BackupPage`: the list, and **Back up now** | `backups.ts` |
+
+`/settings` itself has no page. Two addresses are for programs: `/healthz` (`healthz.ts`) and `/update-progress`
+(`update-progress.ts`).
+
+- **Search and filters are in the address of the dashboard**, so they survive going back and can be a bookmark.
+- **Every change answers with a `ChangeResult`.** `common/useChange` runs it, shows the problem or a message, and loads
+  the data of the page again.
+- **A change of a machine is confirmed.** The owner sees old and new values. The form keeps the machine as it was when the
+  drawer opened and sends that `updatedAt`, and the server refuses when the machine has changed since. The list of
+  reserved names works alike.
+- **The server checks everything again**, also the identifier that the owner saw: `src/server/machines/labelRules.ts`.
+- **Names, identifiers and locations** come through `src/functions/naming.ts` and `locations.ts`, and
+  the search of all locations through `catalog.ts`. When there is no
+  identifier or location to suggest, their answer has a sentence that says why, and the screens show it.
+- **The lookup of an address only suggests.** The screen asks again with the place that the owner picked, and the server
+  says whether the two disagree. A machine's product name can be compared too, but no screen sends it yet.
+- **The machine that Fleet runs on** is registered from what the installer passes on: settings that start with
+  `FLEET_CENTRAL_`, and `latest.json` of fleet-audit in `FLEET_AUDIT_DIRECTORY`. All are optional. Without them the owner
+  types the name and adds addresses later.
+
+## Reading and changing a machine
+
+| What | Where |
+|---|---|
+| The fields that the owner edits: schema and limits | `machineDetailsSchema` in `src/shared/machines.ts` |
+| Their names and how a value is written | `descriptions` in `src/shared/machineChanges.ts`. `detailLabel` gives the name |
+| Read them | `readDetails` in `src/server/machines/readMachine.ts`. `readMachine` there adds what only the page shows |
+| Save them | `saveMachine` in `src/functions/machines.ts`, then `updateMachine` in `src/server/machines/changeMachine.ts` |
+| Change role, location and identifier | `saveAssignment`, then `assignMachine`, in the same two files |
+| Read the dashboard | `fetchMachines`, then `listMachines` in `src/server/machines/listMachines.ts` |
+| Read and write events | `src/server/events/events.ts` |
+
+- **`updateMachine` writes every field each time,** in one transaction with the event. A field whose name in the schema
+  is the name of a column in `machine` is saved without more code. One that lives elsewhere, such as `providerName`,
+  `tags` and `additionalRoleCodes`, is taken out of `columns` there first.
+- **An event stores text, not fields.** `event.message` has one line per changed field, `Label: old → new`, and
+  `event.actor` has the login. Each value is cut after 120 characters, so the event is no copy of a long text. The
+  question before saving shows it whole.
+
+### The page of a machine
+
+`MachinePage.tsx` has the title, the status, two buttons (`AssignMachine`, `EditMachine`), and these tabs:
+
+| Tab | Component | Parts |
+|---|---|---|
+| Overview | `MachineOverview` in `MachineOverview.tsx` | Inventory, login command, Hardware, Notes, Machines inside |
+| Costs and traffic | `MachineCosts` in the same file | Costs, Network |
+| Addresses | `AddressList.tsx` | |
+| Events | `EventList` in `MachinePage.tsx` | The latest 100 |
+
+All fields are edited in one drawer, `EditMachine.tsx`, in the groups details, Provider and costs, and Network. Fields
+that are often empty are shown only when they have a value, others as `-` or `Unknown`.
+
+### The dashboard
+
+The table and the cards for phones show the same rows of `listMachines`, and both are always in the page. CSS shows one
+of them (`MachineTable.tsx`, from Tailwind's `md` up). A card has the name, identifier, status with its reasons,
+purpose, roles, provider, location, RAM and disk, in that order (`MachineCards.tsx`). It cuts no text, so a long one
+makes the card tall. Columns in `hiddenAtFirst` are off until the owner turns them on. The search looks at name,
+identifier, purpose and `alsoSearched` (`machineFilters.ts`).
+
+### The first picture is the last one
+
+On a computer a page must not move or change color while its scripts start: what the server sends has to look like the
+page after that. `tests/end-to-end/reload.spec.ts` checks it, also with scripts off. The styles of Ant Design are not
+the difficulty: `renderPage.tsx` sends all of them. The trouble is what components find out in the browser after the first
+picture. This keeps both the same:
+
+| Found out in the browser | Given to it, or replaced |
+|---|---|
+| ProLayout guesses a narrow screen on the server, starts with a narrow menu, and opens it with an animation. Everything beside it shrinks | `defaultCollapsed={false}` and `breakpoint="md"` in `AppShell.tsx`. Between 768 and 992 px the menu therefore starts open too |
+| ProLayout selects and opens entries of the menu in an effect | `selectedKeys` and `openKeys` in `AppShell.tsx`, from the address. A new group in `navigation` needs nothing more |
+| A sticky table is two tables, and the header gets the widths of the rows after they are measured | Every column in `MachineTable.tsx` has a `width`, and `scroll.x` is their sum. **A column without one makes the header jump** |
+| The padding around a `PageContainer`, the color of an open group in the menu, and the line under an open tab | Rules in `styles.css`, under "The next rules give the page" |
+| The light edge of a table with hidden columns | Switched off in `styles.css`. In dark colors it was a white glow that appeared on each reload |
+| The height of a text area with `autoSize` | Also give it `rows`, with the number of lines that its text has |
+
+- Ant Design adds its four elements with variables a second time when the scripts start, because the server and the browser
+  number them differently. Their text is the same, so nothing changes. An element that is **removed** is a sign of a
+  difference.
+- On a phone the server cannot be right about everything: the menu button, the columns of the details of a machine and the
+  tabs that do not fit still change once.
+
+## How to add
+
+**A page.** Create `src/routes/<path>.tsx` with `createFileRoute`, load its data in `loader` as `src/routes/index.tsx`
+does, and add it to the navigation in `AppShell.tsx`. Put what it shows in `src/components/<subject>/`. `pnpm dev` and
+`pnpm build` write the route tree. Commit it. It is signed in by itself.
+
+**A server function.** Put the query in `src/server/<subject>/` and a `createServerFn` in `src/functions/<subject>.ts`.
+Always call `.validator()` with a Zod schema, or `noInputSchema` when there is no input: a test fails without it. Use
+`GET` to read and `POST` to change. Return only the columns the page needs, because all of it goes to the browser. A thrown
+error goes to the log and the browser gets a general message, so return what the owner must read as a value.
+
+**A field that the owner edits.** For a text on a machine:
+
+1. Add the column to `machine` in `src/server/database/schema/machines.ts`, without `notNull()`, because null means
+   unknown. The migration is made when the schema is final, before the database tests, which need it: see "A table or
+   column".
+2. Add the field with the same name to `machineDetailsSchema`. `optionalText(<limit>)` trims, limits the length, turns
+   empty text into null and keeps line breaks. Give the limit a name next to `longestLine`. This is the only place that
+   checks it, for the form and the server.
+3. Add its name and format to `descriptions`. Their order is the order in the question and in the event.
+4. Add it to `readDetails`. `updateMachine`, `saveMachine`, the sign-in and the event need no change.
+5. Add an input to `EditMachine.tsx`, with the name of the field and `detailLabel`: `ProFormText` for one line,
+   `ProFormTextArea` for more, as `placementNotes` has. **Nothing fails without it:** the field then just keeps its old
+   value. A value that the form holds in another way is converted in `save` there, as the price is.
+6. Show it in `MachineOverview.tsx`. One that is often empty goes in like `placementNotes` there. `AddMachine` asks only
+   for what a new machine needs and has a schema of its own. For the dashboard, add it to the `select` in
+   `listMachines`, then to `MachineCards.tsx` for phones and to `columns` in `MachineTable.tsx` for computers. To search
+   it without showing it, add it to `alsoSearched`.
+7. Extend the tests, listed under "Tests of the machine screens" in `docs/testing.md`. `pnpm typecheck` finds steps 3
+   and 4 and the sample in `tests/unit/sharedText.test.ts`.
+
+**A part of the first-run setup.** Add it to `setupItems` in `src/shared/setup.ts`, say in `readSetup.ts` when it is done,
+and give it a form in `SetupChecklist.tsx`.
+
+**A guide.** Add a file to `guides/` with the lines that `readGuide.ts` expects. Leave `tested` empty until somebody has
+followed it: the page then says so.
+
+**An address for programs, or a stream.** A route with `server.handlers`, as in `src/routes/healthz.ts`. Validate its
+input with Zod by hand. The test for server functions does not see it.
+
+**A table or column.** Change `src/server/database/schema/`, run `pnpm db:generate --name <what_changed>`, read the SQL,
+and commit all of `drizzle/`. What belongs in `docs/data-model.md` is said there, under "What this file holds". See
+"Migrations" there before two branches do this at once.
+
+**A job type.** Add a handler to `src/worker/jobHandlers.ts`. A type without a handler stays queued.
+
+**A scheduled task.** It belongs to Fleet itself, not to one machine.
+
+1. In `src/server/schedules/schedules.ts`, add its name to `TaskKey` and its first schedule to `firstSchedules`: either
+   `cronExpression` or `intervalSeconds`, never both. A new name needs no migration and no list in `src/shared/values.ts`.
+2. In `src/worker/scheduledTasks.ts`, add the task to `tasks`. It gets the database and the settings of the worker.
+   `pnpm typecheck` fails until both have the name. The worker adds the row to `schedule` at its next start.
+3. Throw an `Error` when it failed. It must be safe to run twice. When a setting that it needs is not set, as in `pnpm dev`,
+   return without an error, as `fleet_release_check` does.
+4. Extend `tests/unit/schedules.test.ts`. It counts the schedules and lists the due tasks, so a new one changes what
+   it expects. It works from today's date, so a monthly task is due there on some days and not on others: look only for the
+   names that the test is about. Test the work itself next to its own code.
+5. Add it to `AGENTS.md`, to "Work" in `docs/data-model.md`, and to `docs/operations.md` if the owner sees it.
+
+How it runs:
+
+- **Time.** `cronExpression` has five fields: minute, hour, day of the month, month, day of the week. `30 2 * * *` is 02:30
+  every night. It follows the timezone of the worker's process, `TZ`. On the machine `compose.yaml` sets that from
+  `fleet_timezone`. In `pnpm dev` it is the timezone of your computer. `FLEET_TIMEZONE` alone changes only how `web` shows times.
+  An interval counts from the start of the last run.
+- **First run.** A new row counts from the moment it was added, so nothing runs at once.
+- **Missed runs.** A task that was missed, once or many times, runs once when the worker is back.
+- **Off.** `schedule.enabled` set to false switches it off. The worker reads the row again every second, so any change
+  works at once. No page and no code changes it yet. **A deleted row comes back** at the next start of the worker, switched
+  on and with its first schedule. After the row exists, a change to `firstSchedules` does not reach it: that needs a migration.
+- **Failure.** `schedule_run.result` becomes `failed`. The reason is only in the log of `worker`, as `A scheduled task
+  failed`. It is not tried again before its next time, and no event is written.
+- **Last run.** `findLastRun` in `schedules.ts`. Only the Backups page uses it, for `fleet_backup`. Other tasks show nowhere.
+- **The last run of a task is never removed,** however old. A task without a run counts from the day its row was added, so a
+  rare one would run again at once.
+
+**Keep a task to a few seconds.** Tasks and jobs share one loop in `src/worker/main.ts`, one after the other. While a task
+runs, no job starts, no other task starts, and the result of an update is not noticed. A task gets no signal to stop, and an
+update cuts it off: see "Updating Fleet".
+
+**Work that takes minutes runs beside the loop,** as the download of the location database does. That is no scheduled task
+and leaves no `schedule_run`. `work` in `src/worker/main.ts` starts `fetchMissingLocationDatabase` (`src/worker/locationDatabase.ts`)
+once, without waiting for it. It calls `downloadLocationDatabase` (`src/server/integrations/dbIpCityLite.ts`), which may take
+10 minutes and ends when its `signal` says that the worker stops. A task that waited for that function would hold up
+all jobs for as long. **The scheduler cannot start work beside the loop today:** a task counts as finished when its function
+returns, and it gets no signal. Work that is both long and scheduled needs a change to `scheduledTasks.ts` and `main.ts` first.
+Never run two downloads at once, because both write `dbip-city-lite.mmdb.new`.
+
+**A command of the `fleet` host program.** The program is one Python file without packages,
+`bootstrap/roles/fleet_app/files/fleet`.
+
+1. Write a function, and add the command to the parser in `main`. With `help` it is listed for the owner. Call it inside the
+   `with open(LOCK_FILE...)` block. Only a command that changes nothing and must answer during an update goes before it, as
+   `status` does.
+2. Raise `FleetError` with a sentence for the owner. It becomes `Error: ...` on stderr and exit code 1. Wrong arguments, and
+   a start without root, give 2.
+3. **Never open the database or a file of the app as root.** The app owns that folder and could put a link there. Add a
+   command to `src/web/database.ts` and call it with `run_database_command`. See "The database command". An older image does
+   not have it: see "When the updater and the images have different versions". An unknown command and a failed one both give
+   exit code 1. So let a new one print its answer and end with 0, also when the answer is bad, as `check-idle` does.
+4. Test with `python3 -m unittest discover bootstrap/roles/fleet_app/tests`, and a command of `database.ts` in
+   `tests/integration/database.test.ts` with `pnpm test`. Containers are only tried on a real machine: see
+   `docs/testing.md`.
+5. Add it to the table in `docs/operations.md`.
+6. **The button does not bring it to a machine.** Only `install.sh` replaces the program, so the notes of the release need
+   `Machine setup: changed`.
+
+**Something the app asks of the machine.** The app can ask for one thing only: a version of Fleet, through the file
+`request/version`. The updater ignores and removes anything else. This is a safety rule, explained under "The update
+button" in `docs/security.md`. **Everything else that a button does must run inside the app,** in `web` or as a job in
+`worker`. The app sees `/data`, the two status files and, in `web` only, what `fleet-audit` found. It has no root, no Docker and no `fleet`
+command. What needs those is a command for the owner, and the page shows the text to type, as the Backups page does for
+`fleet restore`.
+
+**Back up now** is the example. `web` makes the copy itself: `backUpNow` in `src/functions/backups.ts` calls `backUpDatabase`
+in `src/server/database/migrate.ts`. No worker, job or updater takes part. `sudo fleet backup` reaches the same function through
+`src/web/database.ts`. To offer something both ways:
+
+1. Put the work in one function in `src/server/<subject>/`.
+2. Call it from a server function in `src/functions/<subject>.ts` that answers with a `ChangeResult`, and from
+   `src/web/database.ts` for the `fleet` command.
+3. Add the button to the component of the page, with `useChange`.
+4. Test the function in `tests/unit`, the command in `tests/integration/database.test.ts` and the button in
+   `tests/end-to-end/update.spec.ts`, which has the test of the Backups page.
+
+SQLite's `integrity_check` holds up every other request of `web` while it runs, so keep such work short there. During an
+update `web` is stopped and cuts off what a button started.
+
+**A setting from the environment.** Add it to `src/server/settings.ts`, `.env.example` and, for the machine,
+`bootstrap/roles/fleet_app/files/compose.yaml`. Give it a default there: see "Making a release" in `docs/operations.md`. Its name is then also searched
+for in the browser files.
+
+## Things that surprise
+
+- **Middleware refuses by throwing a response.** The browser treats a returned one as the result of the function.
+- **`src/start.ts` replaces the defaults of TanStack Start**, including its check for requests from other sites. That is
+  why `crossSiteMiddleware` is listed there.
+- **Tailwind and Ant Design share one set of colors.** `src/theme/theme.ts` sets the tokens, Ant Design turns them into
+  CSS variables, and `styles.css` hands those to Tailwind. Set a color in one place only: the theme.
+- **Styles are in layers**, and Tailwind's utilities come last, so `className` wins over Ant Design without `!important`.
+  The order is in the first line of `styles.css`. Pro Components have a layer of their own, `antd-pro`. A layer that is
+  missing there comes last and wins over everything.
+- **The server cannot know the width of the screen.** A list that is a table on a computer and cards on a phone renders
+  both, and CSS hides one. ProLayout decides in the browser instead, so `styles.css` hides its menu on phones until then.
+  See "The first picture is the last one".
+- **The server waits for the whole page** (`src/server/renderPage.tsx`). Fields of Pro Components load their code on first
+  use, and `renderToString` would leave them out.
+- **Give every form a `name`.** Without one Pro Components makes a random id, and the browser complains that the page
+  differs from what the server sent.
+- **Never read `localStorage` while rendering**, for the same reason. ProTable does when it stores the columns itself, so
+  `useColumnChoice.ts` does it after the first picture.
+- **Give a form with fields that can be emptied `omitNil={false}`.** Pro Components otherwise leaves them out, and the old
+  value stays.
+- **The address of the page changes too late to be the value of a text field.** `useSearchText.ts` keeps the text itself.
+- **An error set with `setFields` stays** until something clears it. `EditMachine.tsx` does that when a field changes.
+- **`BlockList` of Node takes `::ffff:0:0/96` as every IPv4 address.** See `addressScope.ts`.
+- **Light or dark comes from a cookie.** On the first visit the server guesses light. A script saves the right one and
+  loads the page once more before anything is painted.
+- **Pro Components speak Chinese** without the locale set in `ThemeProvider.tsx`.
+- **Only `better-sqlite3` is installed in the images.** Everything else is bundled, so other packages belong in
+  `devDependencies`. A package with native code must be added to `dependencies`, to `installedPackages` in
+  `vite.config.ts` and to `external` in `scripts/build-processes.mjs`.

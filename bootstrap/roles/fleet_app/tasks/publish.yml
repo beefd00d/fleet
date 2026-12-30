@@ -43,6 +43,19 @@
   when: fleet_app_published_scheme != fleet_app_publish_scheme or fleet_app_published_target != fleet_app_publish_target
   changed_when: true
 
+# After the port was changed. Otherwise the same service would keep answering on the old one too.
+- name: Stop publishing it on another port
+  ansible.builtin.command: tailscale serve --{{ fleet_app_old_scheme }}={{ item }} off
+  loop: >-
+    {{ fleet_app_serve.Web | default({}, true) | dict2items
+       | selectattr('value.Handlers', 'defined') | selectattr('value.Handlers', 'equalto', {'/': {'Proxy': fleet_app_publish_target}})
+       | map(attribute='key') | select('match', (fleet_app_tailnet_name | regex_escape) ~ ':')
+       | map('regex_replace', '^.*:', '') | reject('equalto', fleet_app_publish_port | string) | list }}
+  changed_when: true
+  vars:
+    fleet_app_serve: "{{ fleet_app_serve_status.stdout | default('{}', true) | from_json }}"
+    fleet_app_old_scheme: "{{ 'https' if fleet_app_serve.TCP[item].HTTPS | default(false) else 'http' }}"
+
 - name: Show the address
   ansible.builtin.debug:
     msg: "{{ fleet_app_publish_label }}: {{ fleet_app_publish_scheme }}://{{ fleet_app_tailnet_name }}:{{ fleet_app_publish_port }}"

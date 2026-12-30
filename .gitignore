@@ -14,3 +14,7 @@ secrets.env
 test-logins.txt
 .claude/worktrees/
 __pycache__/
+.data/
+.tanstack/
+playwright-report/
+test-results/

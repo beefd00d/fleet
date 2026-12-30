@@ -15,6 +15,12 @@
     sshd_socket_exists: "{{ sshd_socket_unit.stat.exists }}"
     sshd_socket_used: "{{ sshd_socket_link.stat.exists }}"
 
+- name: Read the settings of an earlier run
+  ansible.builtin.slurp:
+    src: /etc/ssh/sshd_config.d/00-fleet.conf
+  register: sshd_earlier_settings
+  failed_when: false # The first run has none.
+
 - name: Write and check the settings
   block:
     - name: Write the settings
@@ -64,15 +70,26 @@
     - name: Take the new settings back # noqa: no-handler
       when: sshd_settings is changed
       block:
+        - name: Put the earlier settings back
+          ansible.builtin.copy:
+            content: "{{ sshd_earlier_settings.content | b64decode }}"
+            dest: /etc/ssh/sshd_config.d/00-fleet.conf
+            owner: root
+            group: root
+            mode: "0600"
+          when: sshd_earlier_settings.content is defined
+
         - name: Remove the settings again
           ansible.builtin.file:
             path: /etc/ssh/sshd_config.d/00-fleet.conf
             state: absent
+          when: sshd_earlier_settings.content is not defined
 
         - name: Turn the ports set elsewhere on again
           ansible.builtin.replace:
             path: "{{ item.path }}"
             regexp: '^# Set in 00-fleet\.conf: '
+          when: sshd_earlier_settings.content is not defined
           loop: "{{ sshd_other_port_files }}"
           loop_control:
             label: "{{ item.path }}"

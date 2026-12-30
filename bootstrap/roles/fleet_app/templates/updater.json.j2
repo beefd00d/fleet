@@ -1,0 +1,7 @@
+{{ {
+  'repository': fleet_repository,
+  'releasesAddress': fleet_app_releases_address,
+  'imageName': fleet_app_image_name,
+  'setupVersion': fleet_app_setup_version,
+  'publicKeyFile': fleet_app_updater_folder ~ '/release-key.pub' if fleet_release_public_key else none,
+} | to_nice_json }}

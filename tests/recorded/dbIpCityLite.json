@@ -1,0 +1,301 @@
+{
+  "databaseType": "DBIP-City-Lite",
+  "buildEpoch": "2026-12-01T02:42:46.000Z",
+  "ipVersion": 6,
+  "records": {
+    "mountainView": {
+      "city": {
+        "names": {
+          "en": "Mountain View"
+        }
+      },
+      "continent": {
+        "code": "NA",
+        "geoname_id": 6255149,
+        "names": {
+          "de": "Nordamerika",
+          "en": "North America",
+          "es": "Norteamérica",
+          "fa": " امریکای شمالی",
+          "fr": "Amérique Du Nord",
+          "ja": "北アメリカ大陸",
+          "ko": "북아메리카",
+          "pt-BR": "América Do Norte",
+          "ru": "Северная Америка",
+          "zh-CN": "北美洲"
+        }
+      },
+      "country": {
+        "geoname_id": 6252001,
+        "is_in_european_union": false,
+        "iso_code": "US",
+        "names": {
+          "de": "Vereinigte Staaten von Amerika",
+          "en": "United States",
+          "es": "Estados Unidos de América (los)",
+          "fa": "ایالات متحدهٔ امریکا",
+          "fr": "États-Unis",
+          "ja": "アメリカ合衆国",
+          "ko": "미국",
+          "pt-BR": "Estados Unidos",
+          "ru": "США",
+          "zh-CN": "美国"
+        }
+      },
+      "location": {
+        "latitude": 37.422,
+        "longitude": -122.085
+      },
+      "subdivisions": [
+        {
+          "names": {
+            "en": "California"
+          }
+        }
+      ]
+    },
+    "newYork": {
+      "city": {
+        "names": {
+          "en": "New York"
+        }
+      },
+      "continent": {
+        "code": "NA",
+        "geoname_id": 6255149,
+        "names": {
+          "de": "Nordamerika",
+          "en": "North America",
+          "es": "Norteamérica",
+          "fa": " امریکای شمالی",
+          "fr": "Amérique Du Nord",
+          "ja": "北アメリカ大陸",
+          "ko": "북아메리카",
+          "pt-BR": "América Do Norte",
+          "ru": "Северная Америка",
+          "zh-CN": "北美洲"
+        }
+      },
+      "country": {
+        "geoname_id": 6252001,
+        "is_in_european_union": false,
+        "iso_code": "US",
+        "names": {
+          "de": "Vereinigte Staaten von Amerika",
+          "en": "United States",
+          "es": "Estados Unidos de América (los)",
+          "fa": "ایالات متحدهٔ امریکا",
+          "fr": "États-Unis",
+          "ja": "アメリカ合衆国",
+          "ko": "미국",
+          "pt-BR": "Estados Unidos",
+          "ru": "США",
+          "zh-CN": "美国"
+        }
+      },
+      "location": {
+        "latitude": 40.7128,
+        "longitude": -74.006
+      },
+      "subdivisions": [
+        {
+          "names": {
+            "en": "New York"
+          }
+        }
+      ]
+    },
+    "frankfurt": {
+      "city": {
+        "names": {
+          "en": "Frankfurt am Main"
+        }
+      },
+      "continent": {
+        "code": "EU",
+        "geoname_id": 6255148,
+        "names": {
+          "de": "Europa",
+          "en": "Europe",
+          "es": "Europa",
+          "fa": " اروپا",
+          "fr": "Europe",
+          "ja": "ヨーロッパ大陸",
+          "ko": "유럽",
+          "pt-BR": "Europa",
+          "ru": "Европа",
+          "zh-CN": "欧洲"
+        }
+      },
+      "country": {
+        "geoname_id": 2921044,
+        "is_in_european_union": true,
+        "iso_code": "DE",
+        "names": {
+          "de": "Deutschland",
+          "en": "Germany",
+          "es": "Alemania",
+          "fa": "آلمان",
+          "fr": "Allemagne",
+          "ja": "ドイツ",
+          "ko": "독일",
+          "pt-BR": "Alemanha",
+          "ru": "Германия",
+          "zh-CN": "德国"
+        }
+      },
+      "location": {
+        "latitude": 50.1109,
+        "longitude": 8.68213
+      },
+      "subdivisions": [
+        {
+          "names": {
+            "en": "Hesse"
+          }
+        }
+      ]
+    },
+    "toronto": {
+      "city": {
+        "names": {
+          "en": "Toronto (Old Toronto)"
+        }
+      },
+      "continent": {
+        "code": "NA",
+        "geoname_id": 6255149,
+        "names": {
+          "de": "Nordamerika",
+          "en": "North America",
+          "es": "Norteamérica",
+          "fa": " امریکای شمالی",
+          "fr": "Amérique Du Nord",
+          "ja": "北アメリカ大陸",
+          "ko": "북아메리카",
+          "pt-BR": "América Do Norte",
+          "ru": "Северная Америка",
+          "zh-CN": "北美洲"
+        }
+      },
+      "country": {
+        "geoname_id": 6251999,
+        "is_in_european_union": false,
+        "iso_code": "CA",
+        "names": {
+          "de": "Kanada",
+          "en": "Canada",
+          "es": "Canadá",
+          "fa": "کانادا",
+          "fr": "Canada",
+          "ja": "カナダ",
+          "ko": "캐나다",
+          "pt-BR": "Canadá",
+          "ru": "Канада",
+          "zh-CN": "加拿大"
+        }
+      },
+      "location": {
+        "latitude": 43.6465,
+        "longitude": -79.4024
+      },
+      "subdivisions": [
+        {
+          "names": {
+            "en": "Ontario"
+          }
+        }
+      ]
+    },
+    "washington": {
+      "city": {
+        "names": {
+          "en": "Washington D.C."
+        }
+      },
+      "continent": {
+        "code": "NA",
+        "geoname_id": 6255149,
+        "names": {
+          "de": "Nordamerika",
+          "en": "North America",
+          "es": "Norteamérica",
+          "fa": " امریکای شمالی",
+          "fr": "Amérique Du Nord",
+          "ja": "北アメリカ大陸",
+          "ko": "북아메리카",
+          "pt-BR": "América Do Norte",
+          "ru": "Северная Америка",
+          "zh-CN": "北美洲"
+        }
+      },
+      "country": {
+        "geoname_id": 6252001,
+        "is_in_european_union": false,
+        "iso_code": "US",
+        "names": {
+          "de": "Vereinigte Staaten von Amerika",
+          "en": "United States",
+          "es": "Estados Unidos de América (los)",
+          "fa": "ایالات متحدهٔ امریکا",
+          "fr": "États-Unis",
+          "ja": "アメリカ合衆国",
+          "ko": "미국",
+          "pt-BR": "Estados Unidos",
+          "ru": "США",
+          "zh-CN": "美国"
+        }
+      },
+      "location": {
+        "latitude": 38.9072,
+        "longitude": -77.0369
+      },
+      "subdivisions": [
+        {
+          "names": {
+            "en": "District of Columbia"
+          }
+        }
+      ]
+    },
+    "withoutCity": {
+      "continent": {
+        "code": "AN",
+        "geoname_id": 6255152,
+        "names": {
+          "de": "Antarktis",
+          "en": "Antarctica",
+          "es": "Antártida",
+          "fa": " جنوبگان",
+          "fr": "Antarctique",
+          "ja": "南極大陸",
+          "ko": "남극",
+          "pt-BR": "Antártida",
+          "ru": "Антарктида",
+          "zh-CN": "南极洲"
+        }
+      },
+      "country": {
+        "geoname_id": 1547314,
+        "is_in_european_union": false,
+        "iso_code": "HM",
+        "names": {
+          "de": "Heard und McDonaldinseln",
+          "en": "Heard Island and McDonald Islands",
+          "es": "Heard (Isla) e Islas McDonald",
+          "fa": "جزیرهٔ هرد و جزایر مک‌دونالد",
+          "fr": "Heard et MacDonald, Îles",
+          "ja": "ハード島・マクドナルド諸島",
+          "ko": "허드 맥도널드 제도",
+          "pt-BR": "Ilha Heard e Ilhas McDonald",
+          "ru": "Острова Херд и Макдональд",
+          "zh-CN": "赫德岛和麦克唐纳群岛"
+        }
+      },
+      "location": {
+        "latitude": -53.1032,
+        "longitude": 73.5161
+      }
+    }
+  }
+}

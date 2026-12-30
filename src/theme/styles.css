@@ -1,0 +1,122 @@
+@layer theme, base, antd, antd-pro, components, utilities;
+
+@import 'tailwindcss';
+
+/* Tailwind follows antd's theme, which is set in theme.ts. Do not put a color here. */
+@theme inline {
+  --color-*: initial;
+  --color-primary: var(--ant-color-primary);
+  --color-success: var(--ant-color-success);
+  --color-warning: var(--ant-color-warning);
+  --color-error: var(--ant-color-error);
+  --color-info: var(--ant-color-info);
+  --color-text: var(--ant-color-text);
+  --color-text-secondary: var(--ant-color-text-secondary);
+  --color-container: var(--ant-color-bg-container);
+  --color-layout: var(--ant-color-bg-layout);
+  --color-border: var(--ant-color-border);
+  --font-sans: var(--ant-font-family);
+  --font-mono: var(--ant-font-family-code);
+  --spacing: var(--ant-size-unit);
+  --radius-lg: var(--ant-border-radius-lg);
+  /* antd's names for screen widths, so that both switch at the same width. */
+  --breakpoint-*: initial;
+  --breakpoint-sm: 576px;
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 992px;
+  --breakpoint-xl: 1200px;
+}
+
+@layer base {
+  body {
+    background: var(--ant-color-bg-layout);
+    color: var(--ant-color-text);
+    font-family: var(--ant-font-family);
+  }
+}
+
+@layer components {
+  /* Tailwind removes the look of ordinary HTML, which text from Markdown needs. */
+  .markdown {
+    overflow-wrap: anywhere;
+    & :is(p, ul, ol, table, pre, h1, h2, h3) {
+      margin: 0 0 12px;
+    }
+    & :is(h1, h2, h3) {
+      font-weight: 600;
+    }
+    & ul {
+      padding-left: 20px;
+      list-style: disc;
+    }
+    & ol {
+      padding-left: 20px;
+      list-style: decimal;
+    }
+    & table {
+      display: block;
+      overflow-x: auto;
+      overflow-wrap: normal;
+    }
+    & :is(th, td) {
+      min-width: 120px;
+      padding: 4px 8px;
+      border: 1px solid var(--ant-color-border);
+      text-align: left;
+      vertical-align: top;
+    }
+    & a {
+      color: var(--ant-color-link);
+    }
+  }
+  /* The next rules give the page the server sends the look that scripts give it a moment later. */
+  /* ProLayout removes this padding with a script, and a page with a title would jump. */
+  @media (width >= 768px) {
+    .ant-pro-layout .ant-pro-layout-content:has(> .ant-pro-page-container) {
+      padding: 0;
+    }
+  }
+  /* The menu learns with a script which group holds the selected page. */
+  .ant-pro-sider .ant-menu-submenu:has(.ant-menu-item-selected) > .ant-menu-submenu-title {
+    color: var(--ant-menu-sub-menu-item-selected-color);
+  }
+  /* The line under the open tab is measured by a script, which then gives it a style. This one is there until then. */
+  .ant-tabs-top > .ant-tabs-nav .ant-tabs-nav-list:has(> .ant-tabs-ink-bar:not([style])) > .ant-tabs-tab-active::after {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    height: var(--ant-line-width-bold);
+    background: var(--ant-tabs-ink-bar-color);
+    content: '';
+  }
+  /* A light edge that a script fades in when columns are out of sight. In dark colors it is a white
+     glow beside the header that appears on every reload. The scrollbar already says that there is more. */
+  .machine-table .ant-table-container::before,
+  .machine-table .ant-table-container::after {
+    display: none;
+  }
+  /* antd's sticky scrollbar starts wider than its table and shrinks, which would push the page to the side meanwhile. */
+  .machine-table .ant-table-sticky-scroll {
+    overflow: hidden;
+  }
+  @media (width < 768px) {
+    /* The server does not know that it renders for a phone and sends the menu for a computer. ProLayout replaces it
+       with a menu button once its script runs. Until then it would push the page to the side. */
+    .ant-pro-layout > .ant-layout > div:has(+ .ant-pro-sider),
+    .ant-pro-layout > .ant-layout > .ant-pro-sider {
+      display: none;
+    }
+    /* Density and columns belong to the table. A phone shows cards. */
+    .machine-table .ant-pro-table-list-toolbar-setting-items {
+      display: none;
+    }
+    .ant-pro-layout .ant-pro-layout-content {
+      padding: 16px;
+    }
+    /* A page with a title has a margin of its own, which a phone has no room for. */
+    .ant-pro-page-container .ant-pro-page-container-warp-page-header,
+    .ant-pro-page-container .ant-pro-page-container-children-container {
+      padding-inline: 0;
+    }
+  }
+}

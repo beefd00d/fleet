@@ -1,0 +1,77 @@
+---
+- name: Create the folders for Fleet
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner | default('root') }}"
+    group: "{{ item.owner | default('root') }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ fleet_app_folder }}", mode: "0755" }
+    - { path: "{{ fleet_app_folder }}/bin", mode: "0755" }
+    - { path: "{{ fleet_app_folder }}/releases", mode: "0700" }
+    - { path: "{{ fleet_app_updater_folder }}", mode: "0700" }
+    # Closed for every user of the machine. Docker opens the folders below it as root.
+    - { path: "{{ fleet_app_shared_folder }}", mode: "0700" }
+    - { path: "{{ fleet_app_shared_folder }}/data", mode: "0700", owner: "{{ fleet_app_container_user }}" }
+    - { path: "{{ fleet_app_shared_folder }}/request", mode: "0700", owner: "{{ fleet_app_container_user }}" }
+    - { path: "{{ fleet_app_shared_folder }}/status", mode: "0755" }
+
+- name: Look for earlier settings
+  ansible.builtin.stat:
+    path: "{{ fleet_app_folder }}/settings.env"
+  register: fleet_app_earlier_settings
+
+- name: Read the earlier settings
+  ansible.builtin.slurp:
+    src: "{{ fleet_app_folder }}/settings.env"
+  register: fleet_app_earlier_content
+  when: fleet_app_earlier_settings.stat.exists
+
+# The machine loses its owner in Tailscale once it gets a tag, so the first answer is kept.
+- name: Find out who may use Fleet
+  ansible.builtin.set_fact:
+    fleet_app_owner_logins: >-
+      {{ fleet_owner_login | default(fleet_app_earlier_login, true)
+         | default('' if fleet_app_tailnet_login == 'tagged-devices' else fleet_app_tailnet_login, true) }}
+  vars:
+    fleet_app_earlier_login: >-
+      {{ (fleet_app_earlier_content.content | default('') | b64decode
+          | regex_search("FLEET_OWNER_LOGINS='([^']*)'", '\1') | default([''], true)) | first }}
+
+- name: Check that somebody may use Fleet
+  ansible.builtin.assert:
+    that: fleet_app_owner_logins is match('^[A-Za-z0-9._%+@,-]+$')
+    fail_msg: >-
+      Nobody could sign in to Fleet, because this machine has a tag and so no owner in Tailscale.
+      Set fleet_owner_login in /etc/fleet/bootstrap.yml to your Tailscale login
+    quiet: true
+
+# The audit role makes the same group and folder, but may run later. Fleet is not started again only because of that.
+- name: Create the group that may read what fleet-audit finds
+  ansible.builtin.group:
+    name: fleet-audit
+    system: true
+
+- name: Create the folder for what fleet-audit finds
+  ansible.builtin.file:
+    path: "{{ fleet_app_audit_folder }}"
+    state: directory
+    owner: root
+    group: fleet-audit
+    mode: "0750"
+  ignore_errors: "{{ ansible_check_mode }}" # In a preview of a new machine the group does not exist yet.
+
+- name: Look up the number of the group, which is all that a container knows
+  ansible.builtin.getent:
+    database: group
+    key: fleet-audit
+    fail_key: false
+
+- name: Write the settings of the app
+  ansible.builtin.template:
+    src: settings.env.j2
+    dest: "{{ fleet_app_folder }}/settings.env"
+    owner: root
+    group: root
+    mode: "0600"

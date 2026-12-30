@@ -1,0 +1,71 @@
+# How the Fleet app runs. A release carries this file, signed together with the digests of its images, and the updater
+# on the machine writes it to /opt/fleet/compose.yaml. The settings come from /opt/fleet/.env, which only root can read.
+# A new setting without a default keeps a release from being installed with the button. See docs/bootstrap.md.
+name: fleet
+
+x-both: &both
+  restart: unless-stopped
+  networks:
+    - private
+  # Tailscale's resolver, so that the names of other machines work inside the container.
+  dns:
+    - 100.100.100.100
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  volumes:
+    - /var/lib/fleet/app/data:/data
+    # The only way to ask the machine for something. The updater accepts a version number and nothing else.
+    - /var/lib/fleet/app/request:/host/request
+    - /var/lib/fleet/app/status:/host/status:ro
+
+x-environment: &environment
+  TZ: ${FLEET_TIMEZONE:?}
+  FLEET_HOST_DIRECTORY: /host
+  FLEET_RELEASES_ADDRESS: ${FLEET_RELEASES_ADDRESS:?}
+
+services:
+  web:
+    <<: *both
+    image: ${FLEET_WEB_IMAGE:?}
+    # Localhost only: Fleet trusts the identity headers that Tailscale Serve adds, so nothing may go around Serve.
+    ports:
+      - "127.0.0.1:8700:8080"
+    environment:
+      <<: *environment
+      FLEET_OWNER_LOGINS: ${FLEET_OWNER_LOGINS:?}
+      # Requests to a published port come from the router of the network. Any other address is another container.
+      FLEET_TRUSTED_PROXIES: gateway
+      FLEET_TIMEZONE: ${FLEET_TIMEZONE:?}
+      # Where the first-run setup starts.
+      FLEET_ADMIN_USER: ${FLEET_ADMIN_USER:-}
+      FLEET_BASE_DOMAIN: ${FLEET_BASE_DOMAIN:-}
+      FLEET_CENTRAL_NAME: ${FLEET_CENTRAL_NAME:-}
+      FLEET_CENTRAL_LOCATION: ${FLEET_CENTRAL_LOCATION:-}
+      FLEET_AUDIT_DIRECTORY: /host/audit
+    volumes:
+      - /var/lib/fleet/app/data:/data
+      - /var/lib/fleet/app/request:/host/request
+      - /var/lib/fleet/app/status:/host/status:ro
+      # The folder, because each run of fleet-audit replaces the file in it.
+      - /var/lib/fleet/audit:/host/audit:ro
+    # Only this group can read what fleet-audit finds. Without a number: nobody, so the setup just starts empty.
+    group_add:
+      - ${FLEET_AUDIT_GROUP:-65534}
+    mem_limit: 512m
+
+  worker:
+    <<: *both
+    image: ${FLEET_WORKER_IMAGE:?}
+    environment:
+      <<: *environment
+    mem_limit: 1g
+
+networks:
+  # No other container may join. Fleet refuses requests from inside, but nothing else needs to be there.
+  private:
+    name: fleet-private
