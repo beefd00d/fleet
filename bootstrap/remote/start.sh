@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Starts a run in the background, or continues one that was interrupted.
-#   start.sh central|machine|lockdown true|false [repository]   new run. The second word is fleet_build, the third
-#                                                               fleet_repository. An auth key may come on stdin
+#   start.sh central|machine|lockdown true|false true|false [repository]   new run. After the playbook come fleet_build,
+#                                                  fleet_allow_downgrade and fleet_repository. An auth key may come on stdin
 #   start.sh resume
 set -euo pipefail
 # shellcheck source=bootstrap/remote/common.sh
@@ -10,7 +10,8 @@ set -euo pipefail
 if [ "$1" != resume ]; then
   playbook=$1
   build=$2
-  repository=${3:-}
+  allow_downgrade=$3
+  repository=${4:-}
   umask 077
   mkdir -p "$INVENTORY_DIR/host_vars/localhost" "$LOG_DIR"
   chmod 700 "$STATE_DIR" "$LOG_DIR"
@@ -30,6 +31,12 @@ all:
       fleet_build: $build
       fleet_repository: "$repository"
 YAML
+  # A file of its own whose name sorts after answers.yml, because a value saved there would win over hosts.yml.
+  if [ "$allow_downgrade" = true ]; then
+    printf 'fleet_allow_downgrade: true\n' > "$INVENTORY_DIR/host_vars/localhost/downgrade.yml"
+  else
+    rm -f "$INVENTORY_DIR/host_vars/localhost/downgrade.yml"
+  fi
   ln -sfn "$ANSWERS_FILE" "$INVENTORY_DIR/host_vars/localhost/answers.yml"
   ln -sfn "$AUTH_KEY_FILE" "$INVENTORY_DIR/host_vars/localhost/auth-key.yml"
   [ -e "$AUTH_KEY_FILE" ] || rm -f "$INVENTORY_DIR/host_vars/localhost/auth-key.yml"

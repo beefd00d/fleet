@@ -57,7 +57,11 @@ export function readSetup(
     installer: {
       name: settings.FLEET_CENTRAL_NAME ?? null,
       location: central ? null : findInstallerLocation(database, settings.FLEET_CENTRAL_LOCATION),
-      addresses: central ? [] : readCentralAddresses(settings.FLEET_AUDIT_DIRECTORY).map(({ address }) => address),
+      addresses: central
+        ? []
+        : readCentralAddresses(settings.FLEET_AUDIT_DIRECTORY).map(
+            ({ address, family, scope, interface: networkInterface }) => ({ address, family, scope, networkInterface }),
+          ),
     },
     reservedNames: formatReservedNames(listReservedNames(database)),
   };

@@ -47,6 +47,7 @@ fleet_tailscale_client_secret: ""
 fleet_repository: ""              # GitHub repository of Fleet's releases, such as example/fleet. install.sh sets it
 fleet_version: ""                 # Release to install. Empty means the one in bootstrap/VERSION
 fleet_build: false                # Build the app on the machine instead. install.sh --build sets it
+fleet_allow_downgrade: false      # Accept a version older than the installed one. install.sh --allow-downgrade sets it
 # For testing releases that are not on GitHub. Empty follows from fleet_repository
 fleet_releases_address: ""        # Folder with v1.2.3/fleet-release.json
 fleet_release_list_address: ""    # Answers like GitHub's list of releases

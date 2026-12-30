@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.10.0 |
+| Version | 0.12.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 00:40 CST |
+| Last modified | 2026-12-30 01:13 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -54,7 +54,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 45 | When the `fleet_app` role repairs a missing `compose.yaml` it reports `changed=0` | A repair is not visible in the run summary | Read the task output |
 | 46 | A local user on the central machine, or a container there with host networking, can reach Fleet's port on the loopback and forge the owner's login. Same cause as 11 | Anyone with a shell on the central machine is the owner. Accepted by the owner for now (decision 50) | Run nothing untrusted on the central machine |
 | 47 | A failed undo is not tried again. If Docker restarts during an undo, the updater ends and Fleet stays stopped | The page is down until someone acts | `sudo systemctl restart fleet-updater` on the central machine |
-| 48 | `install.sh` run from an older clone replaces the `fleet` host program with an older one, although it never installs older images | A fixed fault in the root program could come back | Always run `install.sh` from the newest release |
+| 48 | A clone from before the downgrade check has no check, so `install.sh` run from it still replaces the `fleet` host program with an older one | Only clones older than the first release | Run `install.sh` from the newest release |
 | 49 | An update does not wait for a running scheduled task | The nightly backup of that night can be missed. No partial file stays | None needed |
 | 50 | When another change holds the updater's lock for over 60 seconds, the page says the updater did not react and withdraws the request | Confusing message, nothing is installed | Press the button again |
 | 51 | After more than 14 days without power in the middle of an update, the nightly cleanup can delete the backup that the undo needs | The undo cannot run by itself | `sudo fleet restore <file>` with another backup |
@@ -71,3 +71,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 62 | `install.sh --build` does not wait for the disk after the build, so a power failure right after it may leave a broken image as in 57. Not tested | Unknown | Run `--build` again |
 | 63 | A folder or dead link whose name ends in `.unfinished` or `-wal` in the backups folder may stop the nightly cleanup. From reading, not tested. The same for a backup's own name is fixed | Old backups pile up | Remove the odd entry |
 | 64 | A correctly signed release decides everything about the containers: a test release with a privileged container, the Docker socket and a public port was installed as written. The updater checks the signer, not the content | Whoever can make `release.yml` sign at a `v*` tag has root on every central machine. The tags are protected by a ruleset | Keep the ruleset and the account safe |
+| 65 | `fleet_build: false` saved in `/etc/fleet/bootstrap.yml` silently defeats `install.sh --build` | The build option does nothing on such a machine | Remove the line from the file |
+| 66 | The downgrade check and `--allow-downgrade` have not run on a real machine yet | Unknown | A tester is doing it |
+| 67 | On a page reload, borders flash white for a moment around the sidebar and the tab labels of the machine page (owner, 2026-12-30, dark colours). Cause not found yet: the server sends antd's styles and the colour scheme from a cookie, so a style that only arrives in the browser is suspected | Cosmetic | None |
+| 68 | "Log in over Tailscale" shows the short machine name, not the full tailnet name. Fleet does not know the tailnet's suffix until `fleet-audit` reports it; in work with the detection of specs | The command works only where short names resolve | Add the suffix by hand |

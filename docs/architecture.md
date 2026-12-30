@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.9.0 |
+| Version | 0.10.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:14 CST |
+| Last modified | 2026-12-30 01:21 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -95,13 +95,13 @@ without restoring it.
 
 ### When the updater and the images have different versions
 
-The button replaces only the images. `install.sh` replaces the `fleet` program with the one from its clone, newer or older,
-and then installs a release only if that is newer. So all of these happen on real machines, and nothing compares the
-two versions:
+The button replaces only the images. `install.sh` replaces the `fleet` program with the one from its clone, and then installs
+the release if that is newer. It accepts an older clone only with `--allow-downgrade`, and the older program then installs the
+older release itself. So all of these happen on real machines:
 
 | Program | Images | When |
 |---|---|---|
-| Older | Newer | After an update with the button, or after `install.sh` from an old clone |
+| Older | Newer | After an update with the button, or after a downgrade that was undone |
 | Newer | Older | After **Go back** or an undone update, or while `install.sh` has replaced the program and not yet the images |
 
 Each side must therefore keep working with the other:
@@ -151,7 +151,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/machines/new` | `machines.new.tsx` | `machines/AddMachine`: machine, location, name. Saves nothing before the last step | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
 | `/machines/<id>` | `machines.$machineId.tsx` | `machines/MachinePage`: order card while it waits for an address, then the tabs. See "The page of a machine" | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
 | `/jobs/<id>` | `jobs.$jobId.tsx` | `jobs/JobPage`: steps, output, cancel, run again | `jobs.ts` |
-| `/setup` | `setup.tsx` | `setup/SetupChecklist`, with one form for each part | `setup.ts`, `locations.ts`, `catalog.ts` |
+| `/settings/setup` (Settings > Setup) | `settings/setup.tsx` | `setup/SetupChecklist`, with one form for each part | `setup.ts`, `locations.ts`, `catalog.ts` |
 | `/settings/updates` | `settings/updates.tsx` | `updates/UpdatePage`, which follows an update with `useUpdateProgress` | `updates.ts`, and the route `update-progress.ts` |
 | `/settings/backups` | `settings/backups.tsx` | `backups/BackupPage`: the list, and **Back up now** | `backups.ts` |
 

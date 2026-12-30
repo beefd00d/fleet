@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.16.0 |
+| Version | 0.17.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:14 CST |
+| Last modified | 2026-12-30 01:21 CST |
 
 ## The web app
 
@@ -84,7 +84,8 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/integration/database.test.ts` | The commands of `dist/web/database.js`: output and exit codes |
 | `tests/unit/updates.test.ts` | The list of releases, `startUpdate`, `settleUpdate`, no work during an update |
 | `tests/end-to-end/update.spec.ts` | Both pages of Settings in a browser. "updates, connects again after the restart, and says how it went" **plays the updater**: it writes the status files and restarts Fleet. "makes a backup and shows it" presses **Back up now** |
-| `bootstrap/roles/fleet_app/tests/test_fleet.py` | The decisions of the `fleet` program, with containers and database replaced: requests, which version is allowed, checks of a release, watching, undoing |
+| `bootstrap/roles/fleet_app/tests/test_fleet.py` | The decisions of the `fleet` program, with containers and database replaced: requests, which version is allowed, checks of a release, watching, undoing, downgrading |
+| `bootstrap/roles/fleet_app/tests/test_install_version.py` | Which version of a clone `install.sh` accepts. It cuts the functions out of the script by their names |
 | `tests/unit/version.test.ts` | The same version in `package.json` and `bootstrap/VERSION`, with notes |
 
 No test covers `fleet restore` or an update with real containers. That is done by hand: see "Releases, updates and backups".
@@ -123,10 +124,10 @@ What else runs without a server, all of it also in `.github/workflows/ci.yml`:
 | Command | Covers |
 |---|---|
 | `python3 -m unittest discover bootstrap/roles/audit/tests` | The program `fleet-audit` |
-| `python3 -m unittest discover bootstrap/roles/fleet_app/tests` | The `fleet` program. Needs only Python |
+| `python3 -m unittest discover bootstrap/roles/fleet_app/tests` | The `fleet` program, and the check in `install.sh` for an older clone. Needs only Python and bash |
 | `scripts/test-bootstrap.sh debian:13` | The roles `base`, `user`, `sshd` and `audit` in a container, and that a repeated run changes nothing. See "Releases, updates and backups" |
 
-**No automated test** covers `install.sh` or the other roles: `tailscale`, `firewall`, `docker`, `lockdown`, `dokploy_panel`,
+**No automated test** covers the rest of `install.sh` or the other roles: `tailscale`, `firewall`, `docker`, `lockdown`, `dokploy_panel`,
 `dokploy_remote`, and the tasks of `fleet_app`. They are tested on real servers only.
 The two playbooks bring in every role. The scripts of the roles have no file ending, so a search for `*.sh` misses them.
 Not checked: `before.init.j2` and `after.init.j2` of the firewall role, because they are templates.
@@ -271,6 +272,9 @@ else is the same code. Never sign a test with cosign's defaults, because that wr
 | The same during `docker pull` | The second try can fail. `docker image prune --all --force` repairs it |
 | `fleet restore` | The rows of the backup, and a copy of what was there before |
 | Role again | `changed=0` |
+| `install.sh` from an older clone | Stops before "Copying bootstrap/". The checksums of `/usr/local/sbin/fleet`, `/etc/fleet/updater.json`, `state.json` and `/opt/fleet-bootstrap/source` are the same as before |
+| The same with `--allow-downgrade`, tables unchanged | The older version runs with every row, and there is a `before-go-back` backup. Again without the option: `changed=0` |
+| The same, when the newer version changed the tables | Undone, all rows are back. The command from the error, with a backup from before the update, then installs the older version |
 | `install.sh --build`, twice | Second time `changed=0` |
 
 `scripts/test-bootstrap.sh debian:13` runs the roles that need no tailnet in a container with systemd. The container is
