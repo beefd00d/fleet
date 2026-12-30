@@ -16,19 +16,21 @@ export function SummaryStrip({ machines }: { machines: MachineSummary[] }) {
     ...statusesShown.map((status) => ({ title: healthStatusLabels[status], value: count(status) })),
     { title: 'Waiting for IP', value: count('awaiting_ip') },
     {
-      title: withoutPrice === 0 ? 'Per month' : `Per month, ${withoutPrice} without a price`,
+      title: 'Per month',
       value: priced.length === 0 ? 'Unknown' : formatPrice(priced.reduce((sum, cents) => sum + cents, 0)),
+      note: withoutPrice === 0 ? undefined : `${withoutPrice} without a price`,
     },
   ];
   return (
-    <Card size="small" className="mb-4">
-      <ul className="m-0 grid list-none grid-cols-2 gap-3 p-0 sm:grid-cols-4 xl:grid-cols-8" aria-label="Summary">
-        {numbers.map(({ title, value }) => (
-          <li key={title}>
+    <ul className="m-0 mb-4 grid list-none grid-cols-2 gap-3 p-0 sm:grid-cols-4 xl:grid-cols-8" aria-label="Summary">
+      {numbers.map(({ title, value, note }) => (
+        <li key={title}>
+          <Card size="small" className="h-full text-center">
             <Statistic title={title} value={value} styles={{ content: { fontSize: 20 } }} />
-          </li>
-        ))}
-      </ul>
-    </Card>
+            {note && <div className="text-xs text-text-secondary">{note}</div>}
+          </Card>
+        </li>
+      ))}
+    </ul>
   );
 }

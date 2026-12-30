@@ -38,6 +38,8 @@ export function ReservedNamesForm({ saved }: { saved: string }) {
       >
         <Input.TextArea
           id="reserved-names"
+          // The height before scripts run, which is all that `autoSize` leaves out.
+          rows={linesShown}
           autoSize={{ minRows: linesShown }}
           autoCapitalize="none"
           spellCheck={false}

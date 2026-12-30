@@ -19,10 +19,15 @@ const byNumber =
   (read: (machine: MachineSummary) => number | null) => (first: MachineSummary, second: MachineSummary) =>
     (read(first) ?? -1) - (read(second) ?? -1);
 
-const columns: ProColumns<MachineSummary>[] = [
+type MachineColumn = ProColumns<MachineSummary> & { key: string; width: number };
+
+// Each has a width, because the header and the rows are two tables. Without one the browser measures the rows first and
+// then moves the header.
+const columns: MachineColumn[] = [
   {
     title: 'Status',
     key: 'status',
+    width: 130,
     sorter: byText(({ status }) => statusLabels[status]),
     render: (_, { status, reasons }) => (
       <Tooltip title={reasons.join('. ')}>
@@ -35,6 +40,7 @@ const columns: ProColumns<MachineSummary>[] = [
   {
     title: 'Name',
     key: 'name',
+    width: 140,
     sorter: byText(({ name }) => name),
     render: (_, machine) => (
       <>
@@ -48,13 +54,15 @@ const columns: ProColumns<MachineSummary>[] = [
   {
     title: 'Identifier',
     key: 'identifier',
+    width: 110,
     sorter: byText(({ identifier }) => identifier),
     render: (_, { identifier }) => identifier ?? '-',
   },
-  { title: 'Purpose', dataIndex: 'purpose', key: 'purpose', ellipsis: true, width: 220 },
+  { title: 'Purpose', dataIndex: 'purpose', key: 'purpose', ellipsis: true, width: 180 },
   {
     title: 'Roles',
     key: 'roles',
+    width: 120,
     render: (_, { roles }) =>
       roles.length === 0
         ? '-'
@@ -67,39 +75,45 @@ const columns: ProColumns<MachineSummary>[] = [
   {
     title: 'Provider',
     key: 'provider',
+    width: 130,
     sorter: byText(({ providerName }) => providerName),
     render: (_, { providerName }) => providerName ?? unknownText,
   },
   {
     title: 'Location',
     key: 'location',
+    width: 110,
     sorter: byText(({ city }) => city),
     render: (_, { city }) => city ?? unknownText,
   },
   {
     title: 'CPU threads',
     key: 'threads',
+    width: 120,
     sorter: byNumber(({ threads }) => threads),
     render: (_, machine) => threadsText(machine),
   },
   {
     title: 'RAM',
     key: 'ram',
+    width: 80,
     sorter: byNumber(({ ramMb }) => ramMb),
     render: (_, machine) => memoryText(machine),
   },
   {
     title: 'Disk',
     key: 'disk',
+    width: 80,
     sorter: byNumber(({ diskTotalGb }) => diskTotalGb),
     render: (_, machine) => diskText(machine),
   },
-  { title: 'Kind', key: 'kind', render: (_, { kind }) => machineKindLabels[kind] },
-  { title: 'Hosting', key: 'hosting', render: (_, { hosting }) => hostingKindLabels[hosting] },
-  { title: 'Tags', key: 'tags', render: (_, { tags }) => tags.map((name) => <Tag key={name}>{name}</Tag>) },
+  { title: 'Kind', key: 'kind', width: 130, render: (_, { kind }) => machineKindLabels[kind] },
+  { title: 'Hosting', key: 'hosting', width: 130, render: (_, { hosting }) => hostingKindLabels[hosting] },
+  { title: 'Tags', key: 'tags', width: 140, render: (_, { tags }) => tags.map((name) => <Tag key={name}>{name}</Tag>) },
   {
     title: 'Per month',
     key: 'monthly',
+    width: 110,
     sorter: byNumber(({ monthlyCents }) => monthlyCents),
     render: (_, { monthlyCents }) => (monthlyCents === null ? unknownText : formatPrice(monthlyCents)),
   },
@@ -119,6 +133,9 @@ interface MachineTableProps {
  */
 export function MachineTable({ machines, search, onSearch }: MachineTableProps) {
   const columnsState = useColumnChoice(hiddenAtFirst);
+  const tableWidth = columns
+    .filter(({ key }) => columnsState.value[key]?.show !== false)
+    .reduce((sum, { width }) => sum + width, 0);
   const { text, setText } = useSearchText(search, onSearch);
   // By what is typed, so that the list does not wait for the address of the page.
   const found = filterMachines(machines, { ...search, text });
@@ -148,7 +165,7 @@ export function MachineTable({ machines, search, onSearch }: MachineTableProps) 
       pagination={false}
       defaultSize="small"
       sticky={{ offsetHeader: headerHeight }}
-      scroll={{ x: 'max-content' }}
+      scroll={{ x: tableWidth }}
       locale={{ emptyText: nothingFound }}
       toolbar={{
         search: {
