@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.27.0 |
+| Version | 0.27.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 06:47 CST |
+| Last modified | 2026-12-30 07:24 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -382,6 +382,8 @@ Fleet shows times and when its schedules run. When it is not a timezone, the rol
 - `manage_etc_hosts: false` is set next to `preserve_hostname`, because some images rewrite `/etc/hosts` at every boot.
   It cannot win against the provider: cloud-init puts vendor data above every file in `cloud.cfg.d`. One tested provider
   sends `manage_etc_hosts: true`, but runs it once per machine, so a restart changed nothing.
+  A virtual machine that Proxmox made with cloud-init gets the same as user data, and there it runs at every start. The next run of
+  the role then changes that line again. Until then only the full name of the machine is missing in it.
 - It restarts when `/run/reboot-required` exists, or when this run's upgrade brought a newer kernel. The kernel is
   compared only after an upgrade. Always comparing could restart a machine with an unusual kernel forever.
 - `52fleet-unattended-upgrades` clears the distribution's own list first, because apt adds lists together.
