@@ -250,7 +250,7 @@ class Interrupted(unittest.TestCase):
         self.addCleanup(output.__exit__, None, None, None)
         self.state = {
             "current": {"version": "1.0.0", "name": "1.0.0", "built": False, "installedAt": days_from_now(-9)},
-            "previous": None, "switching": {"from": "1.0.0", "to": "1.1.0", "backup": "before-update-x.sqlite"},
+            "previous": None, "switching": {"action": "update", "from": "1.0.0", "to": "1.1.0", "backup": "before-update-x.sqlite"},
         }
 
     def report(self):
@@ -303,6 +303,21 @@ class Interrupted(unittest.TestCase):
     def test_the_owner_can_choose_another_backup_when_the_one_of_the_change_is_gone(self):
         self.state["switching"]["backup"] = "before-update-y.sqlite"
         self.restore_after_a_cut_off_change()
+
+    def test_remembers_the_choice_of_the_owner_when_that_is_cut_off_too(self):
+        self.state["switching"]["backup"] = "before-update-y.sqlite"
+        self.fails = {"restore"}
+        with self.assertRaises(fleet.FleetError):
+            self.restore_after_a_cut_off_change()
+        self.assertEqual(fleet.read_state()["switching"]["backup"], "manual-2026-12-28T10-00-00.000Z.sqlite")
+        self.fails = set()
+        fleet.finish_interrupted_switch(fleet.read_state())
+        self.assertIn("The database is the one from manual-2026-12-28", self.report()["message"])
+
+    def test_reports_a_restore_that_was_cut_off_as_a_restore(self):
+        self.state["switching"]["action"] = "restore"
+        fleet.finish_interrupted_switch(self.state)
+        self.assertEqual(self.report()["action"], "restore")
 
     def test_the_owner_can_choose_another_backup_when_the_one_of_the_change_is_damaged(self):
         def database(*arguments):

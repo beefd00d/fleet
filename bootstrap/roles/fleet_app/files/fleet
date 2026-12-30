@@ -541,7 +541,9 @@ def switch(state, release, report, reason, complete, restored_backup=None, until
     report.phase("backing_up")
     check_that_no_job_runs()
     restores_only = report.values["action"] == "restore"
-    state["switching"] = {"from": state["current"]["name"], "to": release["version"], "backup": None}
+    state["switching"] = {
+        "action": report.values["action"], "from": state["current"]["name"], "to": release["version"], "backup": None,
+    }
     write_state(state)
     try:
         compose("stop")
@@ -621,7 +623,7 @@ def finish_interrupted_switch(state):
                     back_up_even_if_damaged("before-undo")
                 except FleetError as error:
                     reason += f" What was saved in Fleet since then could not be kept: {error}."
-            received += undo(state, Report("update", switching["to"], state["current"]["version"]), reason)
+            received += undo(state, Report(switching["action"], switching["to"], state["current"]["version"]), reason)
         if received:
             # Fleet is in order again, and what was asked for next must not start.
             raise KeyboardInterrupt
@@ -788,8 +790,10 @@ def restore(name):
         if not state["switching"]:
             raise
         # The backup of that change is missing or damaged. Without this, no command could ever repair Fleet again.
-        log(f"The change that was cut off cannot be undone with its own backup: {error}")
+        log(f"The change that was cut off cannot be undone with its own backup {state['switching']['backup']}: {error}")
         state["switching"].update(backup=name, chosenByOwner=True)
+        # A power failure from here on must not bring back the backup that the owner gave up.
+        write_state(state)
         finish_interrupted_switch(state)
         return
     if not state["current"]:

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.7.4 |
+| Version | 0.7.5 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:47 CST |
+| Last modified | 2026-12-29 21:53 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -40,8 +40,7 @@ fleet-updater on the machine -> checks, replaces both containers -> status/updat
 worker (old or new) -> settleUpdate: is there a result? -> clears fleet_update, writes an event
 ```
 
-- While `fleet_update` says that an update is running, `claimJob` returns nothing and no scheduled task starts, except one
-  that was already due together with a task that is still running. The same
+- While `fleet_update` says that an update is running, `claimJob` returns nothing and no scheduled task starts. The same
   while the updater's report has no result, for changes started on the machine itself.
 - The page asks `/update-progress` every second, also while Fleet is away. This is a route and not a server function,
   because it is asked by the old page and answered by the new version. **Keep its address and the names of its fields.**
