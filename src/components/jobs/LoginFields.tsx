@@ -15,7 +15,15 @@ export interface LoginValues {
   tryAnyway?: boolean;
 }
 
-export const refusalWarning = "Another one could get Fleet's address banned. Many servers ban after 5.";
+const refusalWarning = "Another one could get Fleet's address banned. Many servers ban after 5.";
+
+/** Asked before a login that has no form of its own. */
+export const refusalQuestion = (refusedLogins: number) => ({
+  title: `This machine refused ${refusedLogins} logins in the last ${refusedLoginMinutes} minutes`,
+  content: refusalWarning,
+  okText: 'Try anyway',
+  cancelText: 'Cancel',
+});
 
 export const firstLoginValues: LoginValues = { way: 'ed25519' };
 

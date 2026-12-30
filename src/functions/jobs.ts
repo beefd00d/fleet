@@ -23,11 +23,14 @@ import {
   startHostKeyReadingSchema,
   startSetupSchema,
   type JobLog,
+  type JobSummary,
 } from '../shared';
 import { machinesKey } from './machines';
 
 /** The pages follow a job while it waits or runs. */
 const pollMilliseconds = 1000;
+
+export const isUnfinished = ({ state }: JobSummary) => state === 'queued' || state === 'running';
 
 export const fetchMachineAccess = createServerFn({ method: 'GET' })
   .validator(machineIdSchema)
@@ -55,15 +58,15 @@ export const machineJobsQuery = (machineId: string) =>
   queryOptions({
     queryKey: [...machinesKey, machineId, 'jobs'],
     queryFn: () => fetchMachineJobs({ data: { machineId } }),
-    refetchInterval: ({ state }) =>
-      state.data?.some((job) => job.state === 'queued' || job.state === 'running') ? pollMilliseconds : false,
+    refetchInterval: ({ state }) => (state.data?.some(isUnfinished) ? pollMilliseconds : false),
   });
 
 export const jobQuery = (jobId: string) =>
   queryOptions({
     queryKey: ['jobs', jobId],
     queryFn: () => fetchJob({ data: { jobId } }),
-    refetchInterval: ({ state }) => (state.data?.isActive ? pollMilliseconds : false),
+    // Also while there is no answer yet, so that a page does not wait for ever after a failed request.
+    refetchInterval: ({ state }) => (state.data === undefined || state.data?.isActive ? pollMilliseconds : false),
   });
 
 /** Everything read so far. Asking again gets only what is new and adds it. */
@@ -100,6 +103,12 @@ export const startLoginTest = createServerFn({ method: 'POST' })
 export const fetchSetupPlan = createServerFn({ method: 'GET' })
   .validator(machineIdSchema)
   .handler(({ data }) => readSetupPlan(getDatabase(), data.machineId, getWebSettings()));
+
+export const setupPlanQuery = (machineId: string) =>
+  queryOptions({
+    queryKey: [...machinesKey, machineId, 'setup-plan'],
+    queryFn: () => fetchSetupPlan({ data: { machineId } }),
+  });
 
 /** The answer has a secret that is shown once, so call it directly and never through a query. */
 export const createJoinKey = createServerFn({ method: 'POST' })

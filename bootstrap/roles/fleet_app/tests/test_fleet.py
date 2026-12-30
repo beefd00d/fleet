@@ -5,6 +5,7 @@ What it does to containers is tested on a real machine: see docs/testing.md.
 
 import contextlib
 import datetime
+import errno
 import http.server
 import importlib.machinery
 import importlib.util
@@ -26,6 +27,10 @@ fleet = importlib.util.module_from_spec(importlib.util.spec_from_loader("fleet",
 loader.exec_module(fleet)
 
 IMAGE_NAME = "ghcr.io/example/fleet"
+
+
+def disk_full():
+    return OSError(errno.ENOSPC, "No space left on device")
 
 
 def days_from_now(days):
@@ -249,6 +254,9 @@ class Interrupted(unittest.TestCase):
 
         patches = mock.patch.multiple(
             fleet, STATE_FILE=f"{folder.name}/state", REPORT_FILE=f"{folder.name}/report", INSTALLED_FILE=f"{folder.name}/installed",
+            RESERVE_FILE=f"{folder.name}/reserve", RELEASED_FILE=f"{folder.name}/released",
+            COMPOSE_FILE=f"{folder.name}/compose", ENVIRONMENT_FILE=f"{folder.name}/environment", wait_for_answer=lambda: False,
+            UNSAVED_REPORT_FILE=f"{folder.name}/unsaved", check_room=lambda *_, **__: None,
             BACKUP_FOLDER=folder.name, check_compose=lambda _: None, check_that_no_job_runs=lambda: None,
             run_database_command=database, watch=watch, compose=lambda *_, **__: None, use_release=lambda _: None,
             load_release=lambda _: None, start_containers=lambda: True, remove_leftover_commands=lambda: None,
@@ -411,12 +419,123 @@ class Interrupted(unittest.TestCase):
 
         def no_room_for_reports(path, *rest):
             if path == fleet.REPORT_FILE:
-                raise OSError("No space left on device")
+                raise disk_full()
             write(path, *rest)
 
+        fleet.Report("update", "1.1.0", "1.0.0").phase("checking")
         with mock.patch.object(fleet, "write_json", no_room_for_reports):
             fleet.finish_interrupted_switch(self.state)
         self.assertIn(("restore", "before-update-x.sqlite"), self.calls)
+        self.assertIsNone(self.report()["result"])
+
+        fleet.finish_interrupted_switch(fleet.read_state())
+        self.assertEqual(self.report()["result"], "undone")
+        self.assertFalse(os.path.exists(fleet.UNSAVED_REPORT_FILE))
+
+    def refuse_room(self, *_, **__):
+        raise fleet.FleetError("too full")
+
+    def test_a_full_disk_stops_a_change_before_fleet_is_stopped(self):
+        with mock.patch.object(fleet, "check_room", self.refuse_room), self.assertRaisesRegex(fleet.FleetError, "too full"):
+            self.switch()
+        self.assertEqual(self.calls, [])
+        self.assertIsNone(fleet.read_state()["switching"])
+
+    def test_undoes_nothing_without_room_to_keep_the_data_of_a_fleet_that_works(self):
+        with mock.patch.multiple(fleet, check_room=self.refuse_room, wait_for_answer=lambda: True):
+            with self.assertRaisesRegex(fleet.DiskFullError, "A change was cut off, and the disk is too full"):
+                fleet.finish_interrupted_switch(self.state)
+            fleet.write_state(self.state)
+            with open(f"{fleet.BACKUP_FOLDER}/manual-2026-12-28T10-00-00.000Z.sqlite", "w", encoding="ascii"):
+                pass
+            with self.assertRaises(fleet.DiskFullError):
+                fleet.restore("manual-2026-12-28T10-00-00.000Z.sqlite")
+        self.assertEqual(self.calls, [])
+        self.assertEqual(fleet.read_state()["switching"]["backup"], "before-update-x.sqlite")
+
+    def test_never_replaces_the_data_of_a_fleet_that_was_used_without_a_copy(self):
+        for error, raised in ((fleet.DiskFullError(), fleet.DiskFullError), (fleet.FleetError("no answer"), fleet.FleetError)):
+            for is_running in (True, False):
+                self.calls.clear()
+
+                def database(*arguments, error=error):
+                    self.calls.append(arguments)
+                    if arguments[0] in ("backup", "copy-damaged"):
+                        raise error
+
+                for path in (fleet.COMPOSE_FILE, fleet.ENVIRONMENT_FILE):
+                    fleet.write_file(path, "of the new version", 0o600)
+                # Seen working now, or by an earlier try.
+                switching = {**self.state["switching"], **({} if is_running else {"wasUsed": True})}
+                fleet.write_state({**self.state, "switching": switching})
+                with self.subTest(error=error, is_running=is_running), mock.patch.multiple(
+                    fleet, wait_for_answer=lambda is_running=is_running: is_running, run_database_command=database,
+                ), self.assertRaises(raised):
+                    fleet.finish_interrupted_switch(fleet.read_state())
+                self.assertNotIn("restore", [call[0] for call in self.calls])
+                self.assertTrue(fleet.read_state()["switching"]["wasUsed"])
+                self.assertEqual(fleet.read_running_files()[fleet.COMPOSE_FILE][0], "of the new version")
+
+    def test_a_copy_from_before_fleet_was_used_again_is_not_enough(self):
+        self.state["switching"].update(wasUsed=True, isDataSaved=True)
+        with mock.patch.object(fleet, "wait_for_answer", lambda: True):
+            fleet.finish_interrupted_switch(self.state)
+        self.assertIn(("backup", "before-undo"), self.calls)
+
+    def test_notes_that_fleet_was_used_also_without_a_byte_free(self):
+        write, tries = fleet.write_state, []
+
+        def no_room_at_first(state):
+            tries.append(state)
+            if len(tries) == 1:
+                raise disk_full()
+            write(state)
+
+        with mock.patch.multiple(fleet, write_state=no_room_at_first, release_reserve=mock.DEFAULT) as replaced:
+            fleet.note_that_fleet_was_used(self.state)
+        replaced["release_reserve"].assert_called_once()
+        self.assertTrue(fleet.read_state()["switching"]["wasUsed"])
+
+    def test_needs_no_backup_once_the_data_is_back(self):
+        self.state["switching"].update(isDataBack=True, backup="deleted.sqlite", loss=" Lost.")
+        fleet.finish_interrupted_switch(self.state)
+        self.assertEqual(self.report()["result"], "undone")
+        self.assertIn(" Lost.", self.report()["message"])
+
+    def test_the_reserve_does_not_grow_while_an_undo_waits(self):
+        fleet.write_state(self.state)
+        fleet.is_done()
+        self.assertFalse(os.path.exists(fleet.RESERVE_FILE))
+
+    def test_another_try_saves_and_restores_nothing_again(self):
+        def cannot_start():
+            raise fleet.DiskFullError
+
+        fleet.write_state(self.state)
+        for _ in range(3):
+            with mock.patch.object(fleet, "start_containers", cannot_start), self.assertRaises(fleet.DiskFullError):
+                fleet.finish_interrupted_switch(fleet.read_state())
+        self.assertEqual([call for call in self.calls if call[0] in ("backup", "restore")], [
+            ("backup", "before-undo"), ("restore", "before-update-x.sqlite"),
+        ])
+        fleet.finish_interrupted_switch(fleet.read_state())
+        self.assertEqual(self.report()["result"], "undone")
+
+    def test_brings_a_stopped_fleet_back_also_without_room(self):
+        with mock.patch.object(fleet, "check_room", self.refuse_room):
+            fleet.finish_interrupted_switch(self.state)
+        self.assertEqual(self.report()["result"], "undone")
+
+    def test_a_full_disk_is_not_taken_for_a_damaged_database(self):
+        def database(*arguments):
+            self.calls.append(arguments)
+            if arguments[0] == "backup":
+                raise fleet.DiskFullError
+
+        with mock.patch.object(fleet, "run_database_command", database), self.assertRaises(fleet.DiskFullError):
+            self.switch("restore")
+        self.assertEqual(self.calls, [("backup", "before-update"), ("watch",)])
+        self.assertIn("The disk of this machine is full", self.report()["message"])
 
     def test_a_damaged_database_can_be_replaced_but_not_updated(self):
         self.fails = {"backup"}
@@ -467,6 +586,7 @@ class Downgrades(unittest.TestCase):
 
         patches = mock.patch.multiple(
             fleet, STATE_FILE=f"{folder.name}/state", REPORT_FILE=f"{folder.name}/report", INSTALLED_FILE=f"{folder.name}/installed",
+            RESERVE_FILE=f"{folder.name}/reserve", UNSAVED_REPORT_FILE=f"{folder.name}/unsaved", check_room=lambda *_, **__: None,
             SETTINGS_FILE=f"{folder.name}/settings", BACKUP_FOLDER=folder.name, check_compose=lambda _: None,
             check_that_no_job_runs=lambda: None, run_database_command=database, watch=watch, compose=lambda *_, **__: None,
             use_release=use_release, load_release=lambda name: {"version": name}, start_containers=lambda: True,
@@ -542,7 +662,7 @@ class Settings(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as output, mock.patch.multiple(
             fleet, COMPOSE_FILE=f"{folder}/compose.yaml", ENVIRONMENT_FILE=f"{folder}/.env", describe_environment=lambda _: "A=1\n",
             load_release=lambda _: {"compose": "name: fleet\n"}, check_that_no_job_runs=lambda: None, watch=lambda *_, **__: None,
-            start_containers=lambda: containers_changed,
+            start_containers=lambda: containers_changed, check_room=lambda *_, **__: None,
         ):
             fleet.write_file(fleet.ENVIRONMENT_FILE, "A=1\n", 0o600)
             if content is not None:
@@ -578,7 +698,129 @@ class Leftovers(unittest.TestCase):
         self.assertEqual(commands, ["ps", "rm", "ps", "rm", "ps"])
 
 
+class Room(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+        patches = mock.patch.multiple(
+            fleet, SHARED_FOLDER=folder.name, UPDATER_FOLDER=folder.name, IMAGE_FOLDER=folder.name, DATABASE_FILES=(f"{folder.name}/database",),
+            RESERVE_FILE=f"{folder.name}/reserve", RELEASED_FILE=f"{folder.name}/released",
+            REPORT_FILE=f"{folder.name}/report", UNSAVED_REPORT_FILE=f"{folder.name}/unsaved",
+            RESERVE_BYTES=8192, RELEASE_BYTES=4096, RESERVE_STEP_BYTES=4096, count_image_bytes=lambda: 500 * fleet.MEGABYTE,
+        )
+        patches.start()
+        self.addCleanup(patches.stop)
+        self.output = io.StringIO()
+        output = contextlib.redirect_stdout(self.output)
+        output.__enter__()
+        self.addCleanup(output.__exit__, None, None, None)
+
+    def test_counts_the_copies_of_the_database_and_the_images(self):
+        fleet.keep_reserve()
+        with open(f"{self.folder}/database", "wb") as file:
+            file.truncate(100 * fleet.MEGABYTE)
+        for free, copies, with_images, is_enough in (
+            (200, 0, False, True), (199, 0, False, False), (500, 3, False, True), (499, 3, False, False),
+            (1000, 3, True, True), (999, 3, True, False),
+        ):
+            with self.subTest(free=free, copies=copies), mock.patch.object(
+                fleet, "count_free_bytes", lambda _, free=free: free * fleet.MEGABYTE,
+            ):
+                if is_enough:
+                    fleet.check_room(copies, with_images)
+                else:
+                    with self.assertRaisesRegex(fleet.FleetError, "Nothing was changed"):
+                        fleet.check_room(copies, with_images)
+
+    def test_keeps_space_and_gives_it_away_only_when_the_disk_is_full(self):
+        self.assertTrue(fleet.keep_reserve())
+        self.assertEqual(os.stat(fleet.RESERVE_FILE).st_size, 8192)
+        fleet.release_reserve()
+        self.assertTrue(os.path.exists(fleet.RESERVE_FILE))
+        with mock.patch.object(fleet.os, "posix_fallocate", side_effect=disk_full()):
+            fleet.release_reserve()
+            self.assertEqual(os.stat(fleet.RESERVE_FILE).st_size, 4096)
+            fleet.release_reserve()
+            self.assertEqual(os.stat(fleet.RESERVE_FILE).st_size, 0)
+            fleet.release_reserve()
+        self.assertFalse(fleet.keep_reserve(), "taken back while the other containers still start")
+        os.utime(fleet.RELEASED_FILE, (0, 0))
+        self.assertTrue(fleet.keep_reserve())
+        self.assertEqual(sorted(os.listdir(self.folder)), ["released", "reserve"])
+
+    def test_leaves_the_app_what_the_owner_just_freed(self):
+        for free, is_taken in ((1, False), (fleet.APP_ROOM_BYTES, False), (0, True)):
+            with self.subTest(free=free), mock.patch.object(fleet, "count_free_bytes", lambda _, free=free: free):
+                self.assertEqual(fleet.keep_reserve(), is_taken)
+
+    def test_takes_what_there_is(self):
+        with mock.patch.object(fleet.os, "posix_fallocate", side_effect=disk_full()):
+            self.assertFalse(fleet.keep_reserve())
+            self.assertFalse(fleet.is_done())
+        self.assertTrue(fleet.is_done())
+
+    def test_a_file_that_did_not_fit_leaves_nothing(self):
+        with mock.patch.object(fleet.os, "fsync", side_effect=disk_full()), self.assertRaises(OSError):
+            fleet.write_file(f"{self.folder}/state", "text", 0o600)
+        self.assertEqual(os.listdir(self.folder), [])
+
+    def run_main(self, command, error):
+        """Its exit code and what it says."""
+        errors = io.StringIO()
+        with mock.patch.multiple(fleet, LOCK_FILE=f"{self.folder}/lock", run_command=mock.Mock(side_effect=error)), mock.patch.object(
+            fleet.os, "geteuid", lambda: 0,
+        ), mock.patch.object(fleet.signal, "signal"), mock.patch.object(fleet, "run") as run, mock.patch.object(
+            fleet.sys, "argv", ["fleet", command],
+        ), contextlib.redirect_stderr(errors), self.assertRaises(SystemExit) as ended:
+            fleet.main()
+        return ended.exception.code, errors.getvalue(), run.called
+
+    def test_a_full_disk_gives_a_plain_message_and_another_try(self):
+        for error in (disk_full(), fleet.DiskFullError()):
+            self.assertEqual(self.run_main("handle-request", error), (75, f"Error: {fleet.DISK_FULL}\n", False))
+        self.assertEqual(self.run_main("backup", disk_full()), (1, f"Error: {fleet.DISK_FULL}\n", True))
+        self.assertEqual(self.run_main("handle-request", fleet.FleetError("refused")), (1, "Error: refused\n", False))
+        self.assertEqual(self.run_main("handle-request", None), (0, "", False))
+
+    def test_other_errors_of_a_file_are_not_hidden(self):
+        with mock.patch.multiple(fleet, LOCK_FILE=f"{self.folder}/lock", run_command=mock.Mock(side_effect=PermissionError())):
+            with mock.patch.object(fleet.os, "geteuid", lambda: 0), mock.patch.object(fleet.signal, "signal"), mock.patch.object(
+                fleet.sys, "argv", ["fleet", "backup"],
+            ), self.assertRaises(PermissionError):
+                fleet.main()
+
+    def test_recognizes_a_full_disk_in_the_answer_of_a_program(self):
+        for text in (
+            "Error response from daemon: mkdir /var/lib/docker/x: no space left on device", "database or disk is full",
+            "ENOSPC: no space left on device, copyfile", "The disk of the central machine is full, so nothing was saved.",
+        ):
+            with self.assertRaises(fleet.DiskFullError):
+                fleet.run("sh", "-c", 'echo "$1" >&2; exit 1', "sh", text)
+        with self.assertRaises(fleet.FleetError) as other:
+            fleet.run("sh", "-c", "echo broken >&2; exit 1")
+        self.assertNotIsInstance(other.exception, fleet.DiskFullError)
+
+
 class Containers(unittest.TestCase):
+    def test_makes_a_container_again_that_docker_lost_track_of(self):
+        for is_running, listed, is_lost in (
+            ("false", "running", True), ("false", "", True), ("false", "exited", False), ("true", "running", False), (None, "", False),
+        ):
+            removed = []
+
+            def docker(*arguments, check=True, is_running=is_running, listed=listed, removed=removed):
+                if arguments[0] == "rm":
+                    removed.append(arguments[-1])
+                is_inspect = arguments[:2] == ("container", "inspect")
+                return mock.Mock(returncode=int(is_inspect and is_running is None), stdout=is_running or "" if is_inspect else listed)
+
+            with self.subTest(is_running=is_running, listed=listed), mock.patch.object(
+                fleet, "docker", docker,
+            ), contextlib.redirect_stdout(io.StringIO()):
+                fleet.remove_forgotten_containers()
+            self.assertEqual(removed, ["fleet-web-1", "fleet-worker-1"] if is_lost else [])
+
     def test_a_backup_at_the_same_time_is_not_taken_for_fleet(self):
         def docker(*arguments, **_):
             if arguments[0] == "inspect":

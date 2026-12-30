@@ -128,6 +128,8 @@ const longestCursor = 400;
 const largestPort = 65_535;
 export const defaultSshPort = 22;
 export const proxmoxPanelPort = 8006;
+/** Where the normal SSH server of a machine listens after its setup: `fleet_ssh_port` in `bootstrap/`. */
+export const fleetSshPort = 5822;
 
 const oneLine = /^[^\r\n\0]*$/;
 const passwordSchema = z.string().min(1).max(longestPassword).regex(oneLine, 'A password is one line');

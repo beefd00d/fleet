@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.27.0 |
+| Version | 0.29.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:40 CST |
+| Last modified | 2026-12-30 03:56 CST |
 
 ## The web app
 
@@ -85,6 +85,8 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/tailnet.test.ts` | The key for joining by hand, finding a machine by its name, Fleet's own address |
 | `tests/unit/ansible.test.ts`, `secrets.test.ts` | The inventory, the lines made from Ansible's events, locked files, what `hideSecrets` finds |
 | `tests/end-to-end/job.spec.ts` | Start a setup, follow it live, run again, cancel. The test plays the worker |
+| `tests/end-to-end/setUpMachine.spec.ts` | The screens before a setup, on `machine-07` of `addManyMachines`: password, key, Tailscale, home, changed fingerprint, refused logins. Also that the password is in no answer, log or file |
+| `tests/unit/setupCommands.test.ts` | The commands that the owner copies. The ones for the key and the port run in a temporary folder. Nothing runs them on a real machine |
 | `tests/unit/jobs.test.ts` | Claiming a job, jobs that were cut off, how a job ends |
 | `tests/unit/schedules.test.ts` | First schedules, switched off, missed runs, failures, runs that were cut off, 90 days. Of `scheduledTasks.ts` only that nothing starts during an update, in `updates.test.ts` |
 | `tests/unit/dbIpCityLite.test.ts` | Lookup and download of the location database, also `fetchMissingLocationDatabase` of the worker |
@@ -98,6 +100,9 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/porkbunAccess.test.ts` | Saving, testing and removing the keys, and that they are nowhere else |
 | `tests/unit/machineNames.test.ts` | The names of a machine in DNS: conflicts, changes outside Fleet, answers that were lost |
 | `tests/end-to-end/integrations.spec.ts` | The keys in the first-run setup and in Settings |
+| `tests/unit/saveFinding.test.ts` | What a job learned about a login is saved after a wait, and also when the job is stopped |
+| `tests/unit/pagesFromCopy.test.ts` | On a full disk the pages of jobs, integrations, disks and ways into a machine read the same from the copy |
+| `tests/unit/fullDisk.test.ts` | What the app does with the errors of a full disk: reading from a copy, restoring in place, the worker that waits. The errors are made up, the disk is not full |
 | `bootstrap/roles/fleet_app/tests/test_install_ports.py` | How `install.sh` learns and checks the ports, whether an address is on the tailnet, that its defaults are those of the roles, and the files that `start.sh` writes for `--build` and `--allow-downgrade` |
 | `tests/unit/version.test.ts` | The same version in `package.json` and `bootstrap/VERSION`, with notes |
 
@@ -313,6 +318,23 @@ else is the same code. Never sign a test with cosign's defaults, because that wr
 | `install.sh --build`, twice | Second time `changed=0` |
 | The same with `fleet_build: false` in `/etc/fleet/bootstrap.yml` and a changed commit | The new images run |
 | Delete `/opt/fleet/compose.yaml`, then run | `changed=1`, the file is back, same container start times. Then `changed=0` |
+
+`tests/integration/worker.test.ts` starts the real worker with `tests/fakeFreeSpace.mjs`, which makes up the free space.
+
+**A full disk** needs a real machine too. Use a disposable one: Docker and the system also suffer.
+
+- Fill it with `fallocate`, then with `dd` until not one byte fits. ext4 keeps 5 % for root, so filling it as an ordinary
+  user is another case than filling it as root. Test both.
+- The system frees some space during a restart. To have none when Docker starts, fill the disk in a service with
+  `Before=fleet-reserve.service`.
+
+| Test | Expected |
+|---|---|
+| Full while Fleet runs | Every page loads with the notice. Saving gives the plain message. After space is free, saving works and the containers were not restarted |
+| Restart of the machine with a full disk | The same, from a copy of the database |
+| Update, Go back, `fleet restore`, `fleet backup` on a full disk | Refused, the containers were not restarted |
+| Full while a job sets up a machine, also during "Create your user" | Once there is space the job goes on, or it failed in plain words and **Run again** works. Fleet still gets into the machine, unless the worker was stopped before there was space |
+| Full in the middle of an update, several times and in each phase | Fleet runs, every row is there, and the same update works when there is space |
 
 `scripts/test-bootstrap.sh debian:13` runs the roles that need no tailnet in a container with systemd. The container is
 privileged, so run it on a disposable machine. GitHub Actions runs it for each supported system. To check the workflows:

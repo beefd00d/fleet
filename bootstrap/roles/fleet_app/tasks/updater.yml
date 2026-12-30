@@ -45,13 +45,14 @@
     owner: root
     group: root
     mode: "0644"
-  loop: [fleet-updater.service, fleet-updater.path]
+  loop: [fleet-updater.service, fleet-updater.path, fleet-reserve.service]
 
-- name: Start the service at boot
+- name: Start the services at boot
   ansible.builtin.systemd_service:
-    name: fleet-updater.service
+    name: "{{ item }}"
     daemon_reload: true
     enabled: true
+  loop: [fleet-updater.service, fleet-reserve.service]
   ignore_errors: "{{ ansible_check_mode }}" # In a preview of a new machine it does not exist yet.
 
 - name: Wait for requests from now on

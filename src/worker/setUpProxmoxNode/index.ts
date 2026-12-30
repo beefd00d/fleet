@@ -1,8 +1,8 @@
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { machineAddress } from '../../server/database/schema';
 import { describeAddress } from '../../server/machines/addressScope';
-import { fleetSshPort, listAccess, setAccessStatus } from '../../server/ssh/access';
-import { defaultSshPort, proxmoxPanelPort, type JobStepKey } from '../../shared';
+import { listAccess, setAccessStatus } from '../../server/ssh/access';
+import { defaultSshPort, fleetSshPort, proxmoxPanelPort, type JobStepKey } from '../../shared';
 import { runPlaybook } from '../ansible';
 import { skipped, StepFailure, succeeded, type JobContext, type Step } from '../jobContext';
 import { defineSetup, finishSetup, isNotBuilt, publishNames } from '../setUpMachine';
@@ -10,6 +10,7 @@ import { detectMachine } from '../setUpMachine/detectMachine';
 import { logInFirst, openWayIn, proveAdminLogin } from '../setUpMachine/login';
 import { findTailnetHost, joinTailnet, verifyTailnet } from '../setUpMachine/tailnet';
 import { readVariables } from '../setUpMachine/variables';
+import { saveFinding } from '../saveFinding';
 import { findPortProblem } from '../ssh';
 import { createApiToken } from './apiToken';
 import { checkNode } from './checkNode';
@@ -45,7 +46,8 @@ const closeToInternet: Step = async (context) => {
 };
 
 /** Looks from here, because the node cannot see itself from the internet. */
-async function proveClosed({ database, job, log, signal }: JobContext) {
+async function proveClosed(context: JobContext) {
+  const { database, job, log, signal } = context;
   const machineId = job.machineId ?? '';
   const ownAddresses = database
     .select({ address: machineAddress.address })
@@ -78,9 +80,11 @@ async function proveClosed({ database, job, log, signal }: JobContext) {
       log(`Port ${port} of ${address} does not answer from here any more`);
     }
   }
-  for (const { id, host, status } of listAccess(database, machineId)) {
-    if (status === 'working' && !isOverTailnet(host)) setAccessStatus(database, id, 'unreachable');
-  }
+  await saveFinding(context, (transaction) => {
+    for (const { id, host, status } of listAccess(transaction, machineId)) {
+      if (status === 'working' && !isOverTailnet(host)) setAccessStatus(transaction, id, 'unreachable');
+    }
+  });
 }
 
 const work: Record<JobStepKey<'set_up_proxmox_node'>, Step> = {

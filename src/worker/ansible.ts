@@ -5,6 +5,7 @@ import { markUnreachable, recordRefusedLogin, setAccessStatus, type Access } fro
 import type { JsonValue } from '../shared';
 import { StepFailure, type JobContext } from './jobContext';
 import { runCommand } from './runCommand';
+import { saveFinding } from './saveFinding';
 import { commandEnvironment, sshOptions, type SshFiles } from './ssh';
 
 /** How a role begins the line that says why it does nothing. */
@@ -87,15 +88,17 @@ export async function runPlaybook(context: JobContext, run: PlaybookRun): Promis
   if (problems) log(problems);
   if (code === 0 && report.summary) {
     log(report.summary);
-    setAccessStatus(context.database, run.access.id, 'working');
+    await saveFinding(context, (transaction) => setAccessStatus(transaction, run.access.id, 'working'));
     return { skipNote: report.skipNote };
   }
   if (report.isUnreachable) {
     const isRefused = /Permission denied/i.test(report.failure ?? '');
-    if (isRefused) {
-      setAccessStatus(context.database, run.access.id, 'refused');
-      recordRefusedLogin(context.database, run.access);
-    } else markUnreachable(context.database, run.access.id);
+    await saveFinding(context, (transaction) => {
+      if (isRefused) {
+        setAccessStatus(transaction, run.access.id, 'refused');
+        recordRefusedLogin(transaction, run.access);
+      } else markUnreachable(transaction, run.access.id);
+    });
     throw new StepFailure(`Ansible lost the connection to ${run.access.host}: ${report.failure ?? ''}`);
   }
   throw new StepFailure(report.failure ?? `Ansible ended with code ${String(code)}. The output has the reason`);

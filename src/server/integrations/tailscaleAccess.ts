@@ -128,16 +128,17 @@ export async function saveTailscaleClient(
   }
   try {
     const check = await checkClient(client, settings);
-    writeSealedFile(clientFileIn(settings), JSON.stringify(client), secretKey);
-    database.transaction((transaction) => {
-      writeSavedSetting(transaction, checkKey, check);
-      recordEvent(transaction, {
-        machineId: null,
-        type: 'integration_changed',
-        message: 'Saved the client of Tailscale',
-        actor,
-      });
-    });
+    writeSealedFile(clientFileIn(settings), JSON.stringify(client), secretKey, () =>
+      database.transaction((transaction) => {
+        writeSavedSetting(transaction, checkKey, check);
+        recordEvent(transaction, {
+          machineId: null,
+          type: 'integration_changed',
+          message: 'Saved the client of Tailscale',
+          actor,
+        });
+      }),
+    );
     return { ok: true };
   } catch (error) {
     return describeTailscaleFailure(error);
@@ -180,12 +181,13 @@ export function describeTailscaleFailure(error: unknown): { ok: false; problem: 
 
 /** Removes what was entered. A client from the installer is used again then. */
 export function removeTailscaleClient(database: Database, settings: TailscaleSettings, actor: string): ChangeResult {
-  rmSync(clientFileIn(settings), { force: true });
   recordEvent(database, {
     machineId: null,
     type: 'integration_changed',
     message: 'Removed the client of Tailscale',
     actor,
   });
+  // Last, because it also works on a full disk, where the event does not.
+  rmSync(clientFileIn(settings), { force: true });
   return { ok: true };
 }

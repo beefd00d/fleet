@@ -9,6 +9,7 @@ import { openFleetKeys } from '../server/ssh/fleetKeys';
 import type { FleetKeyType } from '../shared';
 import { StepFailure, type JobContext } from './jobContext';
 import { runCommand, type CommandResult } from './runCommand';
+import { saveFinding } from './saveFinding';
 
 const portWaitMilliseconds = 30_000;
 const portAnswerMilliseconds = 10_000;
@@ -181,7 +182,7 @@ export async function runOnMachine(
   const mustChangePassword = expiredPassword.test(result.problems);
   if (mustChangePassword || result.code === sshFailed || (isWithPassword && result.code === sshpassWrongPassword)) {
     const isRefused = result.code === sshpassWrongPassword || /Permission denied/i.test(result.problems);
-    throw explainLoginFailure(context, access, { problems: result.problems, isWithPassword, isRefused });
+    throw await explainLoginFailure(context, access, { problems: result.problems, isWithPassword, isRefused });
   }
   return result;
 }
@@ -196,19 +197,21 @@ export const commandEnvironment = ({ directory }: Pick<JobContext, 'directory'>)
 });
 
 /** Finds out why a login failed, remembers it, and counts a refused one. */
-export function explainLoginFailure(
-  { database, log }: JobContext,
+async function explainLoginFailure(
+  context: JobContext,
   access: Access,
   { problems, isWithPassword, isRefused }: { problems: string; isWithPassword: boolean; isRefused: boolean },
-): StepFailure {
+): Promise<StepFailure> {
   const { host, port, username } = access;
-  log(problems);
-  const save = (status: Access['status']) => {
-    // The step before may have found a better way in and removed this one.
-    if (readAccess(database, access.id)) setAccessStatus(database, access.id, status);
-  };
+  context.log(problems);
+  const save = (status: Access['status'], { isCounted = false } = {}) =>
+    saveFinding(context, (transaction) => {
+      // The step before may have found a better way in and removed this one.
+      if (readAccess(transaction, access.id)) setAccessStatus(transaction, access.id, status);
+      if (isCounted) recordRefusedLogin(transaction, access);
+    });
   if (/HOST IDENTIFICATION HAS CHANGED|Host key verification failed|host key is known/i.test(problems)) {
-    save('host_key_changed');
+    await save('host_key_changed');
     return new StepFailure(
       `The fingerprint of ${host} is not the one that you confirmed, so Fleet stopped before the login. If the ` +
         'machine was installed again, read its fingerprint again. If not, somebody may be between Fleet and the machine',
@@ -216,15 +219,14 @@ export function explainLoginFailure(
     );
   }
   if (expiredPassword.test(problems)) {
-    save('refused');
+    await save('refused');
     return new StepFailure(
       `${host} wants a new password for ${username} at the first login. Log in once yourself, choose one, and enter it here`,
       'password_expired',
     );
   }
   if (isWithPassword && isRefused) {
-    save('refused');
-    recordRefusedLogin(database, access);
+    await save('refused', { isCounted: true });
     if (/Permission denied \((?!.*password)/.test(problems)) {
       return new StepFailure(
         `${host} does not accept passwords for ${username}. Add Fleet's public key to the machine and log in with that`,
@@ -237,14 +239,13 @@ export function explainLoginFailure(
     );
   }
   if (isRefused || /Too many authentication failures/i.test(problems)) {
-    save('refused');
-    recordRefusedLogin(database, access);
+    await save('refused', { isCounted: true });
     return new StepFailure(
       `${host} refused Fleet's key for ${username}. Check the user name, and that Fleet's public key is on the machine`,
       'key_refused',
     );
   }
-  markUnreachable(database, access.id);
+  await saveFinding(context, (transaction) => markUnreachable(transaction, access.id));
   return new StepFailure(
     `Fleet could not connect to port ${port} of ${host}: ${problems.split('\n').at(-1) ?? ''}`,
     'no_answer',

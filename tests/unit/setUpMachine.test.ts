@@ -296,6 +296,30 @@ describe('setting up a machine', () => {
     expect(read(started.jobId)?.state).toBe('succeeded');
   });
 
+  it('waits for space to save that root is closed and how to log in now', async () => {
+    const started = await start(passwordLogin);
+    if (!started.ok) throw new Error(started.problem);
+    let hasSpace = false;
+    let refusals = 0;
+    database.$client.function('check_space', () => {
+      if (hasSpace) return null;
+      refusals += 1;
+      throw Object.assign(new Error('database or disk is full'), { code: 'SQLITE_FULL' });
+    });
+    database.$client.exec(
+      `create trigger full_disk before update on ssh_access when new.status = 'refused' begin select check_space(); end`,
+    );
+    const running = runNext();
+    await vi.waitFor(() => expect(refusals).toBeGreaterThan(0), 5000);
+    expect(stateOf(started.jobId).users).toEqual({ state: 'running', note: null });
+    hasSpace = true;
+    await running;
+    expect(read(started.jobId)?.state).toBe('succeeded');
+    const ways = database.select().from(sshAccess).all();
+    expect(ways.find(({ username }) => username === 'root')?.status).toBe('refused');
+    expect(ways.find(({ username, port }) => username === adminUser && port === 5822)?.status).toBe('working');
+  });
+
   it('starts an active machine from the beginning only when no login works any more', async () => {
     await setUp(passwordLogin);
     const problem = () => readMachineAccess(database, machineId, settings)?.problem;

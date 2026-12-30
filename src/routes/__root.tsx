@@ -1,5 +1,7 @@
 import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from '@tanstack/react-router';
 import { AppShell } from '../components/AppShell';
+import { DiskNotice } from '../components/disk/DiskNotice';
+import { diskStateQuery } from '../functions/disk';
 import type { RouterContext } from '../router';
 import { colorSchemeScript, readColorScheme, useColorScheme } from '../theme/colorScheme';
 import stylesheet from '../theme/styles.css?url';
@@ -8,6 +10,7 @@ import { ThemeProvider } from '../theme/ThemeProvider';
 
 export const Route = createRootRouteWithContext<RouterContext>()({
   beforeLoad: () => ({ colorScheme: readColorScheme() }),
+  loader: ({ context: { queryClient } }) => queryClient.query({ ...diskStateQuery(), staleTime: 'static' }),
   head: () => ({
     meta: [
       { charSet: 'utf-8' },
@@ -32,6 +35,7 @@ function Root() {
       <body>
         <ThemeProvider colorScheme={colorScheme}>
           <AppShell>
+            <DiskNotice />
             <Outlet />
           </AppShell>
         </ThemeProvider>

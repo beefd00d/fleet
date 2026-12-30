@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.17.0 |
+| Version | 0.19.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:13 CST |
+| Last modified | 2026-12-30 03:48 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -59,10 +59,8 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 55 | `release.yml` has one concurrency group for all tags, so a third tag pushed quickly cancels the waiting second release | A release is skipped | Push one tag at a time |
 | 56 | The browser tests fail now and then: a free port can be taken by another process between finding and using it (`tests/startFleet.ts`), and the browser reports a network change when Docker changes interfaces | A test run, also in CI, can fail without a fault | Run again |
 | 57 | A power failure during the download of an update leaves Docker with a broken image, and the same update fails on every retry (3 of 3 tries). A cut after the download is handled | That update cannot be installed until the image is removed | `sudo docker image prune --all --force`, then press the button again. In `docs/operations.md` |
-| 58 | Seen once in three runs, cause unknown: after the disk was filled by root during an update, Fleet stayed down even after space was freed and `systemctl restart fleet-updater` was run. The updater does not check free space before it stops Fleet | Fleet is down until a restore | Free space, then `sudo fleet restore <file>` |
 | 59 | After an update or go back that was not started with the button, the Updates page shows no progress or result and still offers to go back to the version it now runs. The change itself works | Confusing page | Reload after the change, read `sudo fleet status` |
 | 60 | When the backup of a cut-off change is missing or damaged, `fleet status` advises `systemctl restart fleet-updater`, which fails again | Wrong advice | `sudo fleet restore <file>` |
-| 61 | A full disk gives a Python traceback in the journal instead of a plain message | Hard to read | None needed |
 | 62 | `install.sh --build` does not wait for the disk after the build, so a power failure right after it may leave a broken image as in 57. Not tested | Unknown | Run `--build` again |
 | 63 | A folder or dead link whose name ends in `.unfinished` or `-wal` in the backups folder may stop the nightly cleanup. From reading, not tested. The same for a backup's own name is fixed | Old backups pile up | Remove the odd entry |
 | 64 | A correctly signed release decides everything about the containers: a test release with a privileged container, the Docker socket and a public port was installed as written. The updater checks the signer, not the content | Whoever can make `release.yml` sign at a `v*` tag has root on every central machine. The tags are protected by a ruleset | Keep the ruleset and the account safe |
@@ -86,3 +84,9 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 85 | A machine joined to the tailnet by hand needs its SSH server on port 5822 too, because the central machine blocks port 22 over the tailnet for containers. Tailscale SSH as Fleet's login is not supported | Fleet refuses at once and names 5822 |
 | 86 | Whoever takes over the `web` container can add devices with `tag:server` to the tailnet until the Tailscale client is revoked. Accepted, see `docs/security.md` | Revoke the client in Tailscale |
 | 87 | Installer: everything after the droplet test was only checked statically (the second merge of `phase-1`, and the removal of `build.yml` at the end of a run). A timezone name that is a link, such as `US/Central`, was fixed by reading only. The entries 39 and 41 are not built | None needed in normal use |
+| 88 | Inline editing: tested only in Chromium with a simulated phone. Not tested: a half-entered date, typing while the same field is saved. Several quick saves stack several "Saved" messages. Cost fields are shown for machines at home too, although the spec hides them by default. The fixes after its review had no second review | None needed |
+| 89 | A lockout without a full disk: if the `users` step of a setup fails or is stopped after `sshd` has closed root, the admin login is never recorded, so "Run again" cannot get in. The same happens if the worker is stopped while it waits on a full disk | Start a new setup as the admin user on port 5822, see `docs/operations.md` |
+| 90 | Full disk, small faults: a full `/tmp` in the container is also reported as a full central disk. If replacing the key file fails after the database has saved, the two differ. Suspected: when the disk fills between two writes of a login test, a working login can stay marked as refused | Free space and test the login again |
+| 91 | Full disk, not proven on a machine: a job running while the disk really fills (above all during "Create your user"), making Fleet's SSH keys after a first start on a full disk, the pages for jobs, disks and integrations after a restart with a full disk, and the button's refusal at 0 bytes. The last merge of the installer and the last full-disk fix had no further review. Dokploy's containers did not always come back after a restart with a full disk | None yet |
+| 92 | Wizard: nothing of it was tried against a real machine. First to prove: the command that opens port 5822 on a machine joined by hand (a mistake could stop SSH), then the join command, adding Fleet's key, `findOnTailnet` in the browser and the unban command. After a reload the form preselects "password" even when Fleet's key worked. `SETUP_GUIDES.md` still has `--ssh` in its join commands, which the screen no longer uses. A machine at home cannot be added yet | None yet |
+| 93 | Browser tests are unstable under load: "stays usable with 50 machines" goes over its 5 s limit in about 1 of 8 runs, and "edits a choice, a switch and lists" failed 1 time in 20 at a load of 36 | Run again, or with `--workers=5` |

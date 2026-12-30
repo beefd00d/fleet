@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.20.0 |
+| Version | 0.21.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:40 CST |
+| Last modified | 2026-12-30 03:56 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -625,11 +625,13 @@ installation and an update with the button use the same code and the same checks
 |---|---|---|
 | `/usr/local/sbin/fleet` | The updater and the `fleet` command. Python without packages | The role |
 | `fleet-updater.path`, `.service` | Start the updater when the app asks for a version, and at boot | The role |
+| `fleet-reserve.service` | Frees the reserve before Docker starts, when the disk is full | The role |
 | `/etc/fleet/updater.json` | Repository, addresses, name of the images, and the version of the setup | The role |
 | `/opt/fleet/bin/cosign` | Checks signatures. Pinned with a checksum | The role |
 | `/opt/fleet/settings.env` | Owner login, timezone, address of the list of releases, what the first-run setup starts with, and the secrets below | The role |
 | `/opt/fleet/compose.yaml`, `.env`, `releases/` | What runs now, from the signed release | The updater |
 | `/var/lib/fleet/updater/state.json` | Installed version, the one from before, and a change that is not finished | The updater |
+| `/var/lib/fleet/updater/reserve` | 256 MB that are kept for a full disk | The updater |
 
 Folders in `/var/lib/fleet/app`, which only root can open, and what the containers see:
 
@@ -659,6 +661,27 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
   wins.
 - **For tests only:** `fleet_releases_address`, `fleet_release_list_address`, `fleet_image_name` and
   `fleet_release_public_key` point to other releases, signed with a key. With a key set, the real signer is not accepted.
+
+### A full disk
+
+What the owner sees is in `docs/operations.md`. This is why the updater does what it does:
+
+- **Room is checked before Fleet is stopped** (`check_room`): 200 MB, three times the database, what the reserve still
+  misses, and for a download the size of the installed images. The numbers are constants at the top of `files/fleet`.
+- **Docker needs space to start and stop a container.** Without any, it forgets its containers when it starts, and none
+  runs. So the updater keeps a file of 256 MB, and when the disk is full takes 64 MB from it: before Docker starts, and before an undo.
+  Other containers can use that up within seconds, so the rest is for the next starts.
+  It makes the file again as far as that leaves room for a backup and 20 MB for the app, and not while an undo waits.
+- **Only root can use what the file frees,** when root filled the disk. Fleet's own user cannot, so the app does not count on it.
+- **Docker's list of containers can be wrong after a full disk.** It could not save that a container stopped, still lists it
+  as running, and `docker compose up` then starts nothing, also when there is space again. `remove_forgotten_containers`
+  compares the list with `docker inspect` and removes such a container.
+- **A result that cannot be saved** waits in `/run/fleet-unsaved-report.json`. A restart of the machine loses it.
+- **An undo that is tried again** restores and saves the data once: `isDataBack` and `isDataSaved` in `state.json`. `wasUsed` says that
+  Fleet worked since the change was cut off. Its data is then never replaced without a copy, unless the owner chooses a
+  backup with `fleet restore` after a copy failed for another reason than a full disk.
+- **Exit code 75** means that something waits for space. `fleet-updater.service` then starts again after 30 seconds. After
+  exit code 1, an ordinary refusal, it does not.
 
 ### What the first-run setup knows
 

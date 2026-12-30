@@ -1,5 +1,6 @@
 import { and, asc, eq } from 'drizzle-orm';
 import {
+  fleetSshPort,
   jobStepKeys,
   jobStepTitles,
   type JobStepKey,
@@ -13,7 +14,6 @@ import { findNamesSkip } from '../dns/machineNames';
 import type { PorkbunSettings } from '../integrations/porkbunAccess';
 import { readTailscaleClient, type TailscaleSettings } from '../integrations/tailscaleAccess';
 import type { WorkerSettings } from '../settings';
-import { fleetSshPort } from '../ssh/access';
 
 type SetupStepKey = JobStepKey<SetupJobType>;
 

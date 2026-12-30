@@ -3,11 +3,12 @@ import { machine } from '../../server/database/schema';
 import { publishMachineNames } from '../../server/dns/machineNames';
 import { recordEvent } from '../../server/events/events';
 import { findStepSkip } from '../../server/jobs/setupPlan';
-import { findAccess, fleetSshPort, rootUser, saveAccess, setAccessStatus } from '../../server/ssh/access';
-import type { JobStepKey, SetupJobType } from '../../shared';
+import { findAccess, rootUser, saveAccess, setAccessStatus } from '../../server/ssh/access';
+import { fleetSshPort, type JobStepKey, type SetupJobType } from '../../shared';
 import { runPlaybook } from '../ansible';
 import { skipped, StepFailure, succeeded, type JobContext, type Step } from '../jobContext';
 import type { JobDefinition } from '../jobDefinitions';
+import { saveFinding } from '../saveFinding';
 import { checkMachine } from './checkMachine';
 import { detectMachine } from './detectMachine';
 import { logInFirst, openWayIn, proveAdminLogin } from './login';
@@ -78,7 +79,7 @@ const work: Record<SetupStepKey, Step> = {
     const adminWay = { machineId, host, port: fleetSshPort, username: adminUser };
     // The roles have turned off root and passwords, and have tested the other login on the machine itself. Remembered
     // before the proof from outside, because nothing else is left when that one is cut off.
-    context.database.transaction((transaction) => {
+    await saveFinding(context, (transaction) => {
       if (username === rootUser) setAccessStatus(transaction, id, 'refused');
       if (findAccess(transaction, adminWay)?.status !== 'working') {
         saveAccess(transaction, adminWay, { method: 'fleet_key', status: 'unreachable', hostKey });
