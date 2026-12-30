@@ -161,6 +161,18 @@ class Releases(unittest.TestCase):
         self.assertNotIn("--rekor-threshold=0", arguments)
 
 
+    def test_images_are_on_disk_before_the_release_counts_as_downloaded(self):
+        steps = []
+        with tempfile.TemporaryDirectory() as folder, mock.patch.multiple(
+            fleet, RELEASES_FOLDER=folder, REPORT_FILE=f"{folder}/report", download=lambda _: self.release().encode(),
+            run_cosign=lambda *_: None, docker=lambda command, *_: steps.append(command),
+            save_release=lambda _: steps.append("save_release"),
+        ), mock.patch.object(fleet.os, "sync", lambda: steps.append("sync")), contextlib.redirect_stdout(io.StringIO()):
+            settings = {"releasesAddress": "http://192.0.2.1", "publicKeyFile": "key", "imageName": IMAGE_NAME}
+            fleet.fetch_release(settings, "1.2.3", fleet.Report("update", "1.2.3", "1.2.2"))
+        self.assertEqual(steps, ["pull", "pull", "sync", "save_release"])
+
+
 class Files(unittest.TestCase):
     def test_the_mode_does_not_depend_on_the_umask(self):
         with tempfile.TemporaryDirectory() as folder:

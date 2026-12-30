@@ -6,6 +6,7 @@ import {
   openSync,
   readdirSync,
   statSync,
+  symlinkSync,
   writeFileSync,
   writeSync,
 } from 'node:fs';
@@ -114,6 +115,18 @@ it('does not list a backup that was cut off, and removes it after a day', () => 
   expect(readdirSync(join(directory, 'backups'))).toHaveLength(2);
   removeOldBackups(directory, Date.now() + 2 * millisecondsPerDay);
   expect(readdirSync(join(directory, 'backups'))).toEqual([]);
+});
+
+it('leaves out a folder and a dead link with the name of a backup, and still removes the old copies', () => {
+  const directory = createTemporaryDirectory();
+  const backups = join(directory, 'backups');
+  const oldName = (reason: string) => `${reason}-2020-01-01T00-00-00.000Z.sqlite`;
+  mkdirSync(join(backups, oldName('folder')), { recursive: true });
+  symlinkSync('/nowhere', join(backups, oldName('link')));
+  writeFileSync(join(backups, oldName('scheduled')), '');
+  expect(listBackups(directory).map(({ name }) => name)).toEqual([oldName('scheduled')]);
+  expect(removeOldBackups(directory)).toEqual([oldName('scheduled')]);
+  expect(readdirSync(backups).sort()).toEqual([oldName('folder'), oldName('link')]);
 });
 
 it('has no backups before the first one', () => {
