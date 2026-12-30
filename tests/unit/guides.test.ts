@@ -17,6 +17,8 @@ import {
   fleetSshPort,
   proxmoxPanelPort,
   tailscaleSshRule,
+  stopProgramsCommand,
+  turnLingeringOnCommand,
   turnOffCommand,
   turnOnCommand,
 } from '../../src/shared';
@@ -127,6 +129,8 @@ describe('commands that Fleet also shows', () => {
     expect(textOf('first-run-setup').replaceAll(/^ {3}/gm, '')).toContain(tailscaleSshRule);
     expect(textOf('closing-public-ssh')).toContain(turnOffCommand('ubuntu'));
     expect(textOf('closing-public-ssh')).toContain(turnOnCommand('ubuntu'));
+    expect(textOf('closing-public-ssh')).toContain(stopProgramsCommand('ubuntu'));
+    expect(textOf('closing-public-ssh')).toContain(turnLingeringOnCommand('ubuntu'));
     expect(textOf('adding-a-proxmox-node')).toContain(`ts.net:${proxmoxPanelPort}`);
   });
 

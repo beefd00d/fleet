@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.27.0 |
+| Version | 0.28.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 13:02 CST |
+| Last modified | 2026-12-30 14:28 CST |
 
 ## Standing rules for everyone working on this
 
@@ -89,7 +89,7 @@ Open points:
 | Guides | Merged: a Guides page with search, a guide per way of adding or recovering a machine, each checked against the code, and links from the screens that open a guide at the right heading. A tester followed all nine on machines; the faults it found are fixed and merged (empty sudo password, a stopped SSH server, the join command on a fresh Proxmox node, restore on a new central machine, `--owner-login`, the installer's output, the Updates page). A second tester follows the changed steps. None is marked as tested |
 | DNS preview on the review screen | Merged: the review of a setup and of a new identifier shows each record as new, staying, changing, removed or in the way, from the same plan the job uses. Tested against the test double of Porkbun only |
 | The updater after a cut | Fixed, merged and released as 0.1.3: 42 of 42 cuts recovered, where 11 of 16 stayed down before |
-| Break-it test of the lockdown | Running on droplets. Five faults so far, all in every release, being fixed on the branch `p2-undo-safety`: the automatic undo needs free disk space; a reload of systemd starts its wait again; it deletes live files without checking its copy; the page can say "closed" while SSH answers on another port; nothing looks at IPv6 from outside. See `KNOWN_ISSUES.md` |
+| Break-it test of the lockdown | Done on droplets: the lockdown held; five faults of the undo and of the "closed" state were found, all in the releases up to 0.1.3. Fixed and merged, shown on guests of all three systems. A second tester tries to break the fixes on droplets, and the port to the released line for 0.1.4 is in work |
 
 - **Test machines:** VMs on the owner's Proxmox server by `~/fleet-build/scripts/pve.sh` where the test allows it (owner, 2026-12-30). Droplets only for what needs a public address or IPv6.
 

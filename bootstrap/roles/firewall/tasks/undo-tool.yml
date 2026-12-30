@@ -8,10 +8,19 @@
     group: root
     mode: "0755"
 
-- name: Set how long the undo waits
+- name: Set how long the undo waits, and the ports that it opens when nothing else works
   ansible.builtin.copy:
-    content: "MINUTES={{ fleet_rollback_minutes }}\n"
+    content: |
+      MINUTES={{ fleet_rollback_minutes }}
+      SSH_PORTS={{ [22, fleet_ssh_port | int] | unique | join(',') }}
     dest: /etc/default/fleet-rollback
     owner: root
     group: root
     mode: "0644"
+
+# A machine that an older version locked down has no copies for a full disk yet.
+- name: Make the state for fleet-restore-ssh ready for a full disk
+  ansible.builtin.command: fleet-rollback prepare
+  register: firewall_prepared
+  changed_when: "'Prepared' in firewall_prepared.stdout"
+  when: not ansible_check_mode

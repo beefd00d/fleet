@@ -1,8 +1,8 @@
 ---
 title: Locked out
-version: 1.1.0
+version: 1.2.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 09:58 CST
+modified: 2026-12-30 10:57 CST
 tested:
 tested_versions:
 ---
@@ -13,7 +13,7 @@ tested_versions:
 
 ## Try these in order
 
-1. Did you close public SSH just now? Wait 5 minutes. The machine opens it again by itself, unless somebody proved that they can still get in. When the job or the installer was cut off in the middle, wait 15 minutes. Then log in on the public address. When you closed ports 22 and 5822 in the provider's firewall, open them there first:
+1. Did you close public SSH just now? Wait 5 minutes. The machine opens it again by itself, unless somebody proved that they can still get in. When it does not, or when the job or the installer was cut off in the middle, wait 15 minutes. This works with a full disk too. Then log in on the public address. When you closed ports 22 and 5822 in the provider's firewall, open them there first:
    ```sh On your computer
    ssh -p 5822 alex@<ip>
    ```
@@ -45,7 +45,7 @@ tested_versions:
    ```sh In the provider's console
    sudo fleet-restore-ssh
    ```
-   SSH then answers on the public address, on ports 22 and 5822, with your key, unless the provider's firewall blocks them. The firewall is as it was before public SSH was closed. Rules that were added since then are gone.
+   SSH then answers on the public address, on ports 22 and 5822, with your key, unless the provider's firewall blocks them. This works with a full disk too. The firewall is as it was before public SSH was closed. Rules that were added since then are gone.
 
 ## No console password
 
@@ -99,4 +99,4 @@ sudo du -xh --max-depth=3 / | sort -h | tail -20
    ```sh On your computer
    ./bootstrap/install.sh root@<ip>
    ```
-3. **You:** close public SSH again. Fleet does not notice by itself that it is open: the page of the machine says "closed". Press **Check it now**, then **Close public SSH**. The setup of a rented machine has done this already when it ends well. The central machine is closed from your workstation: [Closing public SSH](closing-public-ssh.md#the-central-machine).
+3. **You:** close public SSH again. Fleet can need a day to notice that it is open, and the page of the machine says "closed" until then. Press **Check it now**, then **Close public SSH**. The setup of a rented machine has done this already when it ends well. The central machine is closed from your workstation: [Closing public SSH](closing-public-ssh.md#the-central-machine).

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.43.0 |
+| Version | 0.47.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 14:20 CST |
+| Last modified | 2026-12-30 15:20 CST |
 
 ## The web app
 
@@ -148,7 +148,7 @@ In `bootstrap/`, with a virtual environment in `.venv` (ignored by Git) that has
 
 ```
 ansible-lint --offline --profile production central.yml machine.yml
-shellcheck -x -P .. install.sh remote/*.sh roles/firewall/files/* roles/lockdown/files/*
+shellcheck -x -P .. install.sh remote/*.sh roles/firewall/files/* roles/firewall/tests/*.sh roles/lockdown/files/*
 ```
 
 What else runs without a server, all of it also in `.github/workflows/ci.yml`:
@@ -157,6 +157,7 @@ What else runs without a server, all of it also in `.github/workflows/ci.yml`:
 |---|---|
 | `python3 -m unittest discover bootstrap/roles/audit/tests` | The program `fleet-audit` |
 | `python3 -m unittest discover bootstrap/roles/proxmox_firewall/tests` | The firewall rules of a Proxmox node, for made-up nodes. Ansible works out the real variables, so `ansible-playbook` must be in the `PATH`. Whether Proxmox accepts the rules shows only on a node |
+| `python3 -m unittest discover bootstrap/roles/firewall/tests` | The undo tool, in a namespace with its own `/etc` and `/var/lib` of a fixed size, and stand-ins for systemd, UFW, the clocks and Proxmox: a full disk, a damaged state, the deadline, the tries. It shows nothing about the real firewall. Needs `unshare` for a normal user, or root |
 | `python3 -m unittest discover bootstrap/roles/fleet_app/tests` | The `fleet` program, and three parts of the installer: the check for an older clone, the ports, and the options for one run. Needs only Python and bash |
 | `scripts/test-bootstrap.sh debian:13` | The roles `base`, `user`, `sshd` and `audit` in a container, and that a repeated run changes nothing. See "Releases, updates and backups" |
 
@@ -276,7 +277,14 @@ before each test and compare them after it.
 | `fleet-restore-ssh` from a systemd unit, with every interface down | Public SSH is back after a restart, no fact, and a normal run keeps it open |
 | `fleet_sshd_mode: off`, then a restart | `ssh.service` inactive and masked, `ssh.socket` inactive and disabled, also after a second restart. Tailscale SSH works. The undo brings SSH back |
 | Cut the power (`echo b > /proc/sysrq-trigger`) as soon as `install.sh` prints "Confirmed" | Still locked down after the start, no undo armed |
-| A rule for 5822 in `/etc/ufw/before6.rules` before `--lockdown` | Fails and is undone at once |
+| A rule for 5822 in `/etc/ufw/before6.rules` before `--lockdown`, also with `-i` and the public interface | Fails, names the rule, and is undone at once |
+| Fill `/` to 0 bytes before `--lockdown` | Refused, nothing changed |
+| Fill `/` to 0 bytes with `tailscaled` stopped: after the undo is armed, while it runs, and before a restart | SSH answers on the public address by the deadline, and `last_run` says `restored` |
+| `fleet-restore-ssh` with 0 bytes free | Public SSH is back |
+| Change one byte below `/var/lib/fleet/rollback/saved/files`, then wait | SSH answers, nothing is deleted, `last_run` says `damaged` |
+| `systemctl daemon-reload` every 10 seconds during the wait | Undone by the same deadline |
+| Set the clock 2 hours ahead, and back | Undone at once, and by the same deadline |
+| `ListenStream=443` in `/etc/systemd/system/ssh.socket.d/`, and `Port 443` in `sshd_config.d`, before `--lockdown` | Turned off and named, on every system |
 | Kill `ufw-init start` in the middle of `ufw reload` | The guard stays, nothing new opens. `ufw --force enable` or a restart takes it down |
 | `ENABLED=no` in `ufw.conf` with the rules loaded, then the firewall role | Changed, and `ENABLED=yes` again |
 | `fleet_lockdown_reboot: false` | Confirmed without a restart |

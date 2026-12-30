@@ -1,5 +1,14 @@
 import { and, eq } from 'drizzle-orm';
-import { findSetupExclusion, fleetSshPort, isProxmoxNode, isServer, isTrueNas, type PublicSsh } from '../../shared';
+import {
+  addressFamilyLabels,
+  defaultSshPort,
+  findSetupExclusion,
+  fleetSshPort,
+  isProxmoxNode,
+  isServer,
+  isTrueNas,
+  type PublicSsh,
+} from '../../shared';
 import type { Database, Reader } from '../database/connection';
 import { machine, machineAddress, role } from '../database/schema';
 import { formatMoment } from '../formatMoment';
@@ -8,7 +17,14 @@ import { findHomeNetwork, unknownHomeNetworkProblem } from '../machines/homeNetw
 import { readMainRoleCode } from '../machines/mainRole';
 import { readCentralDetection } from '../setup/centralFacts';
 import { findWayIn, listAccess, rootUser, type Access } from './access';
-import { readLockdownState } from './lockdownState';
+import {
+  explainOpenings,
+  findOpenings,
+  listPublicAddresses,
+  readLockdownState,
+  type DetectedLockdown,
+  type LockdownState,
+} from './lockdownState';
 
 interface Settings {
   FLEET_ADMIN_USER?: string | undefined;
@@ -119,6 +135,85 @@ export function findFirstLoginProblem(
   return null;
 }
 
+/**
+ * What this machine says about itself now. The installer can give its SSH server another port, and a lockdown leaves only
+ * that one in the settings.
+ */
+function describeCentralLockdown({ isLockedDown, since, configuredPorts, ...evidence }: DetectedLockdown) {
+  const state: LockdownState = {
+    isLockedDown,
+    since,
+    seenAddresses: [],
+    openPorts: [],
+    unexpectedPorts: [],
+    openings: [],
+    hasCheckFinished: true,
+  };
+  if (!isLockedDown) return state;
+  const found = findOpenings(evidence, 'provider', configuredPorts.length === 1 ? configuredPorts : undefined);
+  return found && { ...state, ...found };
+}
+
+const describeAddresses = (addresses: ReturnType<typeof listPublicAddresses>) =>
+  addresses.map(({ address, family }) => `${addressFamilyLabels[family]} (${address})`).join(' and ');
+
+const openedAgainAdvice =
+  'Either somebody opened it on the machine, such as with fleet-restore-ssh or "ufw disable", or a rule that Fleet did not find ' +
+  'lets the internet in. "Check it now" closes it again, or says what is in the way.';
+
+type DescribedState = Pick<PublicSsh, 'state' | 'openPorts' | 'finding'>;
+
+function describeState(
+  database: Reader,
+  target: typeof machine.$inferSelect,
+  lockdown: LockdownState | null,
+): DescribedState {
+  const { isCentral, hosting } = target;
+  if (!lockdown) {
+    const finding = isCentral
+      ? 'The last look at this machine did not say on which ports SSH listens and which rules of the firewall let it in. If the ' +
+        'machine was set up by an older version, run install.sh again.'
+      : null;
+    return { state: 'unknown', openPorts: [], finding };
+  }
+  if (!lockdown.isLockedDown) return { state: 'open', openPorts: [defaultSshPort, fleetSshPort], finding: null };
+  const { openPorts, seenAddresses, hasCheckFinished } = lockdown;
+  const problem = explainOpenings(lockdown);
+  if (openPorts.length > 0) {
+    return {
+      state: 'open',
+      openPorts,
+      finding: `The machine was locked down, but SSH answers from outside. ${problem ?? openedAgainAdvice}`,
+    };
+  }
+  if (problem)
+    return { state: 'unknown', openPorts, finding: `The machine is locked down, but that is not enough. ${problem}` };
+  const reasons: string[] = [];
+  if (!hasCheckFinished) {
+    reasons.push(
+      'No check of Fleet has got to its end since the last change or problem. If a job failed, it says why.',
+    );
+  }
+  const addresses = listPublicAddresses(database, target);
+  const isSeen = ({ address }: { address: string }) => seenAddresses.includes(address);
+  const unseen = addresses.filter((one) => !isSeen(one));
+  if (isCentral) {
+    reasons.push('Fleet cannot look from outside at the machine that it runs on.');
+  } else if (unseen.length > 0) {
+    const seen = addresses.filter(isSeen);
+    const families = [...new Set(unseen.map(({ family }) => addressFamilyLabels[family]))].join(' and ');
+    reasons.push(
+      (seen.length > 0 ? `From outside, Fleet has seen it closed over ${describeAddresses(seen)}. ` : '') +
+        `Nobody has looked from outside over ${describeAddresses(unseen)}. To be sure, try it from another computer that has ${families}.`,
+    );
+  } else if (addresses.length === 0 && hosting !== 'home') {
+    reasons.push('Fleet knows no public address of this machine, so it has not looked from outside.');
+  }
+  if (reasons.length === 0) return { state: 'closed', openPorts, finding: null };
+  reasons.push('On the machine itself, SSH listens on no other port, and no rule of the firewall lets a stranger in.');
+  return { state: 'closed_unseen', openPorts, finding: reasons.join(' ') };
+}
+
 export function readPublicSsh(
   database: Database,
   machineId: string,
@@ -134,13 +229,15 @@ export function readPublicSsh(
   const adminUser = settings.FLEET_ADMIN_USER;
   // The saved answer about this machine can be a day old, and the file an hour.
   const central = isCentral ? readCentralDetection(settings.FLEET_AUDIT_DIRECTORY) : null;
-  const lockdown = central?.detection.lockdown
-    ? { ...central.detection.lockdown, seenAt: central.seenAt }
-    : readLockdownState(database, machineId);
+  const seenByCentral = central?.detection.lockdown ? describeCentralLockdown(central.detection.lockdown) : null;
+  const readNow = seenByCentral && central ? { ...seenByCentral, seenAt: central.seenAt } : null;
+  const lockdown = central?.detection.lockdown ? readNow : readLockdownState(database, machineId);
   if (!isActive && !lockdown) return null;
+  const described = describeState(database, target, lockdown);
   return {
-    state: lockdown === null ? 'unknown' : lockdown.isLockedDown ? 'closed' : 'open',
-    closedSince: lockdown?.isLockedDown && lockdown.since ? formatMoment(new Date(lockdown.since)) : null,
+    ...described,
+    closedSince:
+      described.state.startsWith('closed') && lockdown?.since ? formatMoment(new Date(lockdown.since)) : null,
     checkedAt: lockdown ? formatMoment(lockdown.seenAt) : null,
     problem:
       isCentral && isJobRunning(database)

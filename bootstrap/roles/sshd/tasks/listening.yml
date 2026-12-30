@@ -1,13 +1,28 @@
 ---
 - name: See which ports SSH listens on
   ansible.builtin.shell:
-    cmd: "{{ sshd_listening_command }}"
+    cmd: |
+      for attempt in {1..10}; do
+        ports=$({{ sshd_listening_command }})
+        [ "$(echo $ports)" != "$EXPECTED_PORTS" ] || break
+        sleep 1
+      done
+      echo "$ports"
     executable: /bin/bash
+  environment:
+    EXPECTED_PORTS: "{{ sshd_expected_ports | join(' ') }}"
   register: sshd_listening
   changed_when: false
   check_mode: false
-  until: ansible_check_mode or sshd_listening.stdout_lines | map('int') | list == sshd_expected_ports
-  retries: 10
-  delay: 1
+
+- name: Stop when SSH listens on other ports than it should
+  ansible.builtin.assert:
+    that: sshd_listening_ports == sshd_expected_ports
+    fail_msg: >-
+      SSH should listen on {{ sshd_expected_ports | join(' and ') or 'no port' }}, but it listens on
+      {{ sshd_listening_ports | join(' and ') or 'no port' }}. A second SSH server or a .socket unit that is not from Fleet can
+      open another port. This shows the program: sudo ss -Hltnp. Turn it off and run this again
+    quiet: true
   vars:
-    sshd_expected_ports: "{{ [] if sshd_turned_off else sshd_ports | sort }}"
+    sshd_listening_ports: "{{ sshd_listening.stdout_lines | map('int') | list }}"
+  when: not ansible_check_mode

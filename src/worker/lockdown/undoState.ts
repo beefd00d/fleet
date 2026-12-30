@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import { listAccess, type Access } from '../../server/ssh/access';
-import type { LockdownState } from '../../server/ssh/lockdownState';
+import type { LockdownState, SshEvidence } from '../../server/ssh/lockdownState';
+import { describeAudit } from '../../server/detection/describeAudit';
 import { describeAddress } from '../../server/machines/addressScope';
 import { StepFailure, type JobContext } from '../jobContext';
+import { runAudit } from '../setUpMachine/detectMachine';
 import { readFromMachine, type WayIn } from '../setUpMachine/login';
 import { probePort } from '../ssh';
 
@@ -20,14 +22,16 @@ const undoSchema = z.object({
 });
 const markSchema = z.object({ locked_down: z.boolean(), confirmed_at: z.iso.datetime() });
 
+export type LockdownMark = Pick<LockdownState, 'isLockedDown' | 'since'>;
+
 export interface UndoState {
   isArmed: boolean;
   secondsLeft: number | null;
   lastUndoAt: string | null;
-  /** The last undo could not put everything back. It stays armed then. */
+  /** The last undo could not put everything back. It stays armed then, or SSH was opened instead. */
   hasUndoFailed: boolean;
   /** What `fleet-rollback confirm lockdown` left behind. */
-  lockdown: LockdownState;
+  lockdown: LockdownMark;
 }
 
 /** What the machine itself says about its undo and its lockdown. */
@@ -59,10 +63,14 @@ export async function readUndoState(context: JobContext, wayIn: WayIn): Promise<
 const isOnTailnet = ({ host }: Access) => describeAddress(host).scope === 'tailnet';
 
 /**
- * Reads the state over whichever way answers, the tailnet first. After an undo that can be the public address only. Null
+ * Asks the machine over whichever way answers, the tailnet first. After an undo that can be the public address only. Null
  * when none does. A login that was refused once is not tried again, because servers ban an address after a few.
  */
-export async function readUndoStateFromAnywhere(context: JobContext, wayIn: WayIn): Promise<UndoState | null> {
+export async function askFromAnywhere<Answer>(
+  context: JobContext,
+  wayIn: WayIn,
+  ask: (context: JobContext, wayIn: WayIn) => Promise<Answer>,
+): Promise<Answer | null> {
   const { database, signal } = context;
   const { machineId, username, port } = wayIn.access;
   const ways = listAccess(database, machineId)
@@ -78,10 +86,18 @@ export async function readUndoStateFromAnywhere(context: JobContext, wayIn: WayI
   for (const access of ways) {
     if ((await probePort(access.host, access.port, signal)) !== 'open') continue;
     try {
-      return await readUndoState(context, { ...wayIn, access });
+      return await ask(context, { ...wayIn, access });
     } catch (error) {
       if (!(error instanceof StepFailure)) throw error;
     }
   }
   return null;
 }
+
+/** Which ports SSH listens on and which rules let it in, as the machine says it now. */
+export async function readSshEvidence(context: JobContext, wayIn: WayIn): Promise<SshEvidence> {
+  return describeEvidence(await runAudit(context, wayIn));
+}
+
+export const describeEvidence = (audit: unknown): SshEvidence =>
+  describeAudit(audit)?.ssh ?? { sshPorts: null, openings: null };

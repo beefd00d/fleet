@@ -331,9 +331,19 @@ export interface HomeNetwork {
   address: string;
 }
 
+export const listPorts = (ports: readonly number[]) => `port${ports.length === 1 ? '' : 's'} ${ports.join(' and ')}`;
+
 /** Whether SSH answers the internet, and who can still log in. For the page of a machine. */
 export interface PublicSsh {
-  state: 'open' | 'closed' | 'unknown';
+  /**
+   * `closed` only when Fleet has seen it from outside, over IPv4 and IPv6 where the machine has both. `closed_unseen` when the
+   * machine has closed it and nothing on it speaks against that, but Fleet has not seen all of it from outside.
+   */
+  state: 'open' | 'closed' | 'closed_unseen' | 'unknown';
+  /** Where it is open, as far as Fleet knows. */
+  openPorts: number[];
+  /** What Fleet has found that the owner has to know or do, as whole sentences, or null. */
+  finding: string | null;
   /** When it was closed, ready to show. */
   closedSince: string | null;
   /** When the machine said so, ready to show. It can have changed since, such as by `fleet-restore-ssh`. */

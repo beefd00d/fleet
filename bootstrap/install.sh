@@ -56,6 +56,8 @@ readonly DROPPED_LOGIN_SECONDS=60
 readonly PORT_CHECK_SECONDS=5
 readonly DEFAULT_UNDO_MINUTES=5
 readonly RESTART_MINUTES=5
+# lockdown_apply_minutes of the role lockdown
+readonly LONGEST_UNDO_MINUTES=15
 readonly PROOF_ATTEMPTS=3
 readonly NOT_ARMED=3
 readonly SUDO_REFUSED=4
@@ -933,7 +935,7 @@ lockdown_unconfirmed() {
   run_started=false
   say ""
   say "This workstation could not log in over Tailscale ($tailnet_address), so nothing was confirmed."
-  say "The machine undoes the change by itself $undo_minutes minutes after it was made, or after its restart. Then log in as before:"
+  say "The machine undoes the change by itself within $undo_minutes minutes after it was made or after its restart. If it does not come back from the restart, that is at the latest $LONGEST_UNDO_MINUTES minutes after it was made, or as soon as it starts. Then log in as before:"
   say "  ssh -p $fleet_ssh_port $admin_user@$target_host"
   if is_port_open "$target_host" "$fleet_ssh_port"; then say "It answers there again now."; fi
   die "lockdown is not confirmed"

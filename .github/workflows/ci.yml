@@ -56,7 +56,7 @@ jobs:
           persist-credentials: false
       - name: Check the scripts
         working-directory: bootstrap
-        run: shellcheck -x -P .. install.sh remote/*.sh roles/firewall/files/* roles/lockdown/files/*
+        run: shellcheck -x -P .. install.sh remote/*.sh roles/firewall/files/* roles/firewall/tests/*.sh roles/lockdown/files/*
       - name: Check the workflows
         run: >-
           docker run --rm --volume "$PWD:/repository:ro" --workdir /repository
@@ -65,6 +65,7 @@ jobs:
         run: |
           python3 -m unittest discover bootstrap/roles/audit/tests
           python3 -m unittest discover bootstrap/roles/fleet_app/tests
+          python3 -m unittest discover bootstrap/roles/firewall/tests
       - name: Check the roles
         working-directory: bootstrap
         run: |

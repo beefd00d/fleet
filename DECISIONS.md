@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.49.0 |
+| Version | 0.50.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 13:49 CST |
+| Last modified | 2026-12-30 14:28 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -213,3 +213,9 @@ Choices made where the spec left room, with the reason. Newest last.
 | 201 | `install.sh` repeats a login that the SSH server dropped for 60 seconds of real time and stops at once on a refused key; `reconnect` counts real time | Bots fill `MaxStartups` on a new public address |
 | 202 | The connection form adds an address through the existing address form, and offers the Tailscale address when a public one does not answer; nothing is saved before the owner presses | The owner could not correct a wrong address (2026-12-30) |
 | 203 | `preflight.sh` reads SSH's ports with `sshd -G` | `sshd -T` fails without `/run/sshd`, so the check ended without a word on a stopped server |
+| 204 | The automatic undo keeps its deadline on disk on two clocks (the machine's time and the time since its start) and a timer looks every 15 seconds; the earlier reading counts. Tries repeat after 15 to 300 seconds until complete | `OnActiveSec` started again with every reload of systemd; early is safe, late is not |
+| 205 | Everything the undo needs is made and checked when arming, and arming refuses without room. With a damaged copy the tool only opens SSH and deletes nothing | A full disk or a damaged copy left a machine with no way in |
+| 206 | "Closed" needs every public address of the machine seen silent from outside by a check that got to its end. Otherwise "closed, not seen from outside" with the addresses, or "Fleet does not know". The central machine never shows "closed" | The page said closed while SSH was open |
+| 207 | No IPv6 route for the worker | It needs IPv6 and address translation in Docker, the worker's exception in the firewall is IPv4 only on purpose, and a central machine may have no IPv6 |
+| 208 | Extra `Port` and `ListenStream` lines of the main SSH server are turned off and named on all systems. A second SSH server is reported and makes the lockdown fail, never changed. A public address that Fleet has under another machine fails the lockdown | Fleet changes only what it manages |
+| 209 | After `fleet-restore-ssh` the page is corrected by the daily look from outside, not by a mark on the machine | No schedule logs in to other servers |

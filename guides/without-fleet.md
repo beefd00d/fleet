@@ -1,8 +1,8 @@
 ---
 title: Setting up a machine without Fleet
-version: 1.2.0
+version: 1.3.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 10:25 CST
+modified: 2026-12-30 10:57 CST
 tested:
 tested_versions:
 ---
@@ -55,7 +55,7 @@ Do not use this on a Proxmox node. The installer stops there.
    ssh -p 5822 alex@<tailnet address>
    ansible-playbook -i hosts.yml machine.yml --tags lockdown --limit atlas
    ```
-   The machine restarts and opens SSH again after 5 minutes, unless you log in over Tailscale and confirm it before that:
+   The machine restarts and opens SSH again after 15 minutes at the latest, unless you log in over Tailscale and confirm it before that:
    ```sh On the machine
    sudo fleet-rollback confirm lockdown
    ```
