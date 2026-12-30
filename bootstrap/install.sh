@@ -29,6 +29,8 @@ Answers. Whatever is given here is not asked:
   --roles <codes>              With --machine-only: role codes such as app,prx
   --timezone <zone>            Default: this workstation's
   --owner-login <login>        Tailscale login that may use Fleet. Default: whoever signs the machine in
+  --fleet-ssh-port <port>      Port of the normal SSH server from now on (default 5822). For a machine that was set up from
+                               another workstation: the port that it has
   --admin-key-file <file>      Public SSH keys for your user. Default: found in ~/.ssh and the SSH agent
   --yes                        Accept every suggestion and ask nothing
 
@@ -43,7 +45,8 @@ TEXT
 }
 
 readonly DEFAULT_SSH_PORT=22
-readonly FLEET_SSH_PORT=5822
+# Defaults of the roles, in group_vars/all.yml. A value in the machine's own settings wins: see learn_ports.
+readonly DEFAULT_FLEET_SSH_PORT=5822 DEFAULT_FLEET_PORT=8443 DEFAULT_PANEL_PORT=8444
 readonly SSH_LOST=255
 readonly RUN_FAILED=3
 readonly RECONNECT_SECONDS=900
@@ -56,12 +59,13 @@ readonly PROOF_ATTEMPTS=3
 readonly NOT_ARMED=3
 readonly SUDO_REFUSED=4
 readonly COMMAND_NOT_FOUND=127
-# Traefik, Dokploy's panel, and Fleet and the panel as served on the tailnet. None may answer from the internet on the central machine.
-readonly PRIVATE_PORTS="80 443 3000 8443 8444 8700"
-readonly FLEET_PORT=8443 PANEL_PORT=8444
+# SSH until lockdown and Tailscale SSH, Traefik, Docker Swarm, Dokploy's panel, and Fleet. As in check-ports.yml
+# of the base role.
+readonly USED_PORTS="22 80 443 2377 3000 7946 8700"
 readonly REMOTE_DIR=/opt/fleet-bootstrap
 readonly REMOTE_SCRIPTS=$REMOTE_DIR/source/remote
 readonly ANSWERS_FILE=/etc/fleet/bootstrap.yml
+readonly CHANGE_ANSWER="Change it in $ANSWERS_FILE on the machine, then run the same command again"
 readonly PENDING_FILE=/var/lib/fleet/bootstrap/pending
 readonly PLAYBOOK_FILE=/var/lib/fleet/bootstrap/playbook
 readonly LOCKDOWN_FACT=/etc/ansible/facts.d/fleet_lockdown.fact
@@ -70,6 +74,7 @@ readonly UPDATER_SETTINGS_FILE=/etc/fleet/updater.json
 readonly UPDATER_STATE_FILE=/var/lib/fleet/updater/state.json
 readonly INSTALLED_FILE=/var/lib/fleet/app/status/installed.json # Written together with the state, for the page in Fleet
 
+readonly PORT_PATTERN='^[1-9][0-9]{0,4}$'
 # Stricter than the roles, because a hostname cannot end with a hyphen.
 readonly NAME_PATTERN='^[a-z][a-z0-9-]{0,61}[a-z0-9]$'
 readonly LOCATION_PATTERN='^[a-z0-9]{3}$'
@@ -90,6 +95,7 @@ step() { current_step=$*; printf '\n== %s\n' "$*"; }
 warn() { printf 'Warning: %s\n' "$*" >&2; }
 die() { is_failure_explained=true; printf 'Error: %s\n' "$*" >&2; exit 1; }
 matches() { [[ $1 =~ $2 ]]; }
+is_port() { matches "$1" "$PORT_PATTERN" && [ "$1" -le 65535 ]; }
 quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
 # --- Options
@@ -101,7 +107,7 @@ build=false
 allow_downgrade=false
 lockdown=false
 accept_suggestions=false
-name="" location="" admin_user="" domain="" roles="" timezone="" owner_login=""
+name="" location="" admin_user="" domain="" roles="" timezone="" owner_login="" given_ssh_port=""
 admin_key_file="" auth_key_file="" sudo_password_file="" ssh_identity="" target=""
 domain_given=false roles_given=false
 ssh_options=()
@@ -109,8 +115,8 @@ connection_arguments="" # The options that a later command needs too
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    -p | --name | --location | --admin-user | --domain | --roles | --timezone | --owner-login | --admin-key-file | \
-      --tailscale-auth-key | --sudo-password-file | --ssh-identity | --ssh-option)
+    -p | --name | --location | --admin-user | --domain | --roles | --timezone | --owner-login | --fleet-ssh-port | \
+      --admin-key-file | --tailscale-auth-key | --sudo-password-file | --ssh-identity | --ssh-option)
       [ $# -ge 2 ] || die "$1 needs a value"
       ;;
   esac
@@ -130,6 +136,7 @@ while [ $# -gt 0 ]; do
     --roles) roles=$2 roles_given=true; shift ;;
     --timezone) timezone=$2; shift ;;
     --owner-login) owner_login=$2; shift ;;
+    --fleet-ssh-port) given_ssh_port=$2; shift ;;
     --admin-key-file) admin_key_file=$2; shift ;;
     --tailscale-auth-key) auth_key_file=$2; shift ;;
     --sudo-password-file) sudo_password_file=$2; shift ;;
@@ -144,14 +151,16 @@ done
 # Remembers, per machine, which user to come back as. The first run turns off the login it started with.
 state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/fleet
 
-# find_by_name <name>: the address a machine was set up at. A name can be there twice after a reinstall: the newest counts.
+# find_by_name <name>: the address a machine was set up at. A name can be there twice, after a reinstall or a run over the
+# tailnet: the newest counts, and a public address first, because lockdown looks at it from outside.
 find_by_name() {
-  local file
+  local file addresses
   [ -d "$state_dir" ] || return 0
   # shellcheck disable=SC2012 # the file names have no special characters
-  ls -t "$state_dir" 2> /dev/null | while IFS= read -r file; do
-    if grep -qx "name=$1" "$state_dir/$file"; then sed -n 's/^address=//p' "$state_dir/$file"; break; fi
-  done
+  addresses=$(ls -t "$state_dir" 2> /dev/null | while IFS= read -r file; do
+    if grep -qx "name=$1" "$state_dir/$file"; then sed -n 's/^address=//p' "$state_dir/$file"; fi
+  done)
+  { printf '%s\n' "$addresses" | grep -E "$ADDRESS_PATTERN" | grep -vE '^(100\.|fd7a:115c:a1e0:)' || true; printf '%s\n' "$addresses"; } | sed -n 1p
 }
 
 [ -n "$target" ] || { usage >&2; exit 1; }
@@ -163,7 +172,7 @@ fi
 matches "$target" '^[A-Za-z0-9_.-]+@[A-Za-z0-9_.:-]+$' || die "give the machine as root@<ip>"
 login_user=${target%%@*}
 target_host=${target#*@}
-matches "$initial_port" '^[1-9][0-9]{0,4}$' && [ "$initial_port" -le 65535 ] || die "-p needs a port number"
+is_port "$initial_port" || die "-p needs a port number"
 if [ "$playbook" = machine ]; then
   [ "$build" = false ] || die "--build has no use with --machine-only"
 elif [ "$roles_given" = true ]; then
@@ -180,6 +189,25 @@ check_answer --domain "$domain" "$DOMAIN_PATTERN"
 check_answer --roles "$roles" "$ROLES_PATTERN"
 check_answer --timezone "$timezone" "$TIMEZONE_PATTERN"
 check_answer --owner-login "$owner_login" "$LOGIN_PATTERN"
+
+fleet_ssh_port=${given_ssh_port:-$DEFAULT_FLEET_SSH_PORT} fleet_port=$DEFAULT_FLEET_PORT panel_port=$DEFAULT_PANEL_PORT
+# check_port <setting> <port> <ports of others> <what to do about it>
+check_port() {
+  is_port "$2" || die "$1 must be a port number from 1 to 65535, not \"$2\". Nothing was changed. $4"
+  case " $3 " in
+    *" $2 "*) die "$1 cannot be $2, because another service of the machine uses that port. Nothing was changed. $4" ;;
+  esac
+}
+# check_ports <what to do about it>. The base role checks the same, for runs without this script.
+check_ports() {
+  check_port fleet_app_serve_port "$fleet_port" "$USED_PORTS" "$1"
+  check_port fleet_dokploy_panel_serve_port "$panel_port" "$USED_PORTS $fleet_port" "$1"
+  check_port fleet_ssh_port "$fleet_ssh_port" "$USED_PORTS $fleet_port $panel_port" "$1"
+}
+readonly CHANGE_OPTION="Give another one with --fleet-ssh-port"
+# The Serve ports of a machine that is set up are not known yet.
+[ -z "$given_ssh_port" ] || check_port fleet_ssh_port "$given_ssh_port" "$USED_PORTS" "$CHANGE_OPTION"
+
 [ -z "$admin_key_file" ] || [ -r "$admin_key_file" ] || die "cannot read $admin_key_file"
 [ -z "$ssh_identity" ] || [ -r "$ssh_identity" ] || die "cannot read $ssh_identity"
 
@@ -265,7 +293,7 @@ if [ -n "$ssh_identity" ]; then
 fi
 ssh_options+=(-o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4)
 
-# The same host key is expected on port 22, on 5822 and on the Tailscale address, so all are checked
+# The same host key is expected on port 22, on Fleet's SSH port and on the Tailscale address, so all are checked
 # under one name. Without this, ssh would ask about an "unknown" host again for each of them.
 resolved_name=$(ssh "${ssh_options[@]}" -G "$login_user@$target_host" 2> /dev/null |
   awk '$1 == "hostname" {host = $2} $1 == "hostkeyalias" {alias = $2} END {print (alias != "" && alias != "none") ? alias : host}')
@@ -275,8 +303,18 @@ memory_file=$state_dir/$(printf '%s' "$host_key_name" | tr -c 'A-Za-z0-9.-' '_')
 
 remembered() { sed -n "s/^$1=//p" "$memory_file" 2> /dev/null || true; }
 remember() {
-  printf 'admin_user=%s\ntailnet_address=%s\nname=%s\naddress=%s\n' "$admin_user" "$1" "$name" "$target_host" > "$memory_file"
+  printf 'admin_user=%s\ntailnet_address=%s\nname=%s\naddress=%s\nssh_ports=%s\n' \
+    "$admin_user" "$1" "$name" "$target_host" "$fleet_ssh_ports" > "$memory_file"
 }
+
+# Every port on which the normal SSH server may answer, the likeliest first. Two while a run changes the port.
+fleet_ssh_ports=""
+is_fleet_ssh_port() { case " $fleet_ssh_ports " in *" $1 "*) ;; *) return 1 ;; esac; }
+add_fleet_ssh_port() { is_fleet_ssh_port "$1" || fleet_ssh_ports="${fleet_ssh_ports:+$fleet_ssh_ports }$1"; }
+for known_port in $given_ssh_port $(remembered ssh_ports); do
+  if is_port "$known_port"; then add_fleet_ssh_port "$known_port"; fi
+done
+[ -n "$fleet_ssh_ports" ] || fleet_ssh_ports=$fleet_ssh_port
 
 readonly LOGIN_WORKED=0 LOGIN_REFUSED=1 LOGIN_UNREACHABLE=2
 # try_login <user> <host> <port> any|key: opens the shared connection. "key" never asks for a password.
@@ -305,11 +343,10 @@ try_login() {
   return "$LOGIN_UNREACHABLE"
 }
 
-# try_ports <host>: as the admin user. On the tailnet, 22 is Tailscale SSH, the only way in after a lockdown with
-# fleet_sshd_mode off.
+# try_ports <host> [another port]: as the admin user
 try_ports() {
   local code port
-  for port in "$FLEET_SSH_PORT" "$DEFAULT_SSH_PORT"; do
+  for port in $fleet_ssh_ports ${2:-}; do
     code=0
     try_login "$admin_user" "$1" "$port" key || code=$?
     [ "$code" -eq "$LOGIN_UNREACHABLE" ] || return "$code"
@@ -327,7 +364,8 @@ try_admin() {
   if matches "$known_address" "$TAILNET_PATTERN"; then hosts="$hosts $known_address"; fi
   for host in $hosts; do
     code=0
-    try_ports "$host" || code=$?
+    # On the tailnet, 22 is Tailscale SSH, the only way in after a lockdown with fleet_sshd_mode off.
+    try_ports "$host" "$DEFAULT_SSH_PORT" || code=$?
     [ "$code" -eq "$LOGIN_UNREACHABLE" ] || return "$code"
   done
   return "$LOGIN_UNREACHABLE"
@@ -345,7 +383,7 @@ connect_once() {
     if [ "$code" -eq "$LOGIN_REFUSED" ]; then
       known_admin_refused=true
       # See below: root is closed on this machine, and one more refusal could mean a ban.
-      if [ "$attempted_port" = "$FLEET_SSH_PORT" ] && [ "$initial_port" != "$FLEET_SSH_PORT" ]; then
+      if is_fleet_ssh_port "$attempted_port" && ! is_fleet_ssh_port "$initial_port"; then
         refused_user=$admin_user
         return "$LOGIN_REFUSED"
       fi
@@ -356,10 +394,10 @@ connect_once() {
   fi
   # Set up earlier from another workstation? Only then does Fleet's port answer, and root is closed. So the admin user
   # is tried there first, and root not at all: fail2ban counts one refused root login as 3, and bans after 5.
-  if [ -z "$known_admin" ] && [ "$initial_port" != "$FLEET_SSH_PORT" ]; then
+  if [ -z "$known_admin" ] && [ "$initial_port" != "$fleet_ssh_port" ]; then
     local likely_admin=${admin_user:-$(id -un)}
     if matches "$likely_admin" "$USER_PATTERN" && [ "$likely_admin" != root ]; then
-      try_login "$likely_admin" "$target_host" "$FLEET_SSH_PORT" key || code=$?
+      try_login "$likely_admin" "$target_host" "$fleet_ssh_port" key || code=$?
       if [ "$code" -eq "$LOGIN_WORKED" ]; then admin_user=$likely_admin; fi
       if [ "$code" -eq "$LOGIN_REFUSED" ]; then refused_user=$likely_admin; fi
       [ "$code" -eq "$LOGIN_UNREACHABLE" ] || return "$code"
@@ -379,7 +417,7 @@ connect() {
       "$LOGIN_WORKED") return ;;
       "$LOGIN_REFUSED")
         cat "$work_dir/error" >&2
-        die "$refused_user@$target_host refused the login. If the machine was set up before, give your user on it with --admin-user"
+        die "$refused_user@$target_host refused the login. If the machine was set up before, give your user on it with --admin-user, and its SSH port with --fleet-ssh-port if that is not $DEFAULT_FLEET_SSH_PORT. A second refused root login can ban this workstation for 30 minutes"
         ;;
     esac
     # Only silence is tried again, never a refused login.
@@ -414,7 +452,7 @@ reconnect() {
         try_admin && return || admin_code=$?
       else
         # With -p, the port it started with is closed once the sshd role has run. Fleet's port then answers.
-        try_login "$admin_user" "$target_host" "$FLEET_SSH_PORT" key && return || admin_code=$?
+        try_ports "$target_host" && return || admin_code=$?
       fi
     fi
     if [ "$admin_code" -eq "$LOGIN_REFUSED" ]; then
@@ -561,6 +599,7 @@ ask_questions() {
     say "fleet_roles: [$role_list]"
     say "fleet_admin_user: \"$admin_user\""
     say "fleet_owner_login: \"$owner_login\""
+    say "fleet_ssh_port: $fleet_ssh_port"
     say "fleet_admin_ssh_keys:"
     printf '%s\n' "$admin_keys" | sed "s/'/''/g; s/^/  - '/; s/\$/'/"
   } > "$work_dir/answers.yml"
@@ -727,9 +766,25 @@ is_port_open() { # Uses bash itself, because neither nc nor timeout is always th
   wait "$process"
 }
 
+# Whether the address given on the command line is on the tailnet, where the ports that are closed to the internet answer.
+# Also for a name, as long as the shared connection goes to it.
+is_target_on_tailnet() {
+  local addresses reached_address
+  [ "$target_host" != "$tailnet_address" ] || return 0
+  addresses=" $(remote "tailscale ip 2> /dev/null || true" < /dev/null | tr '\n' ' ') "
+  case "$addresses" in *" $target_host "*) return ;; esac
+  [ "$connection_host" = "$target_host" ] || return 1
+  # shellcheck disable=SC2016 # expanded by the remote shell
+  reached_address=$(remote 'set -- $SSH_CONNECTION; echo "$3"' < /dev/null | tail -n 1)
+  [ -n "$reached_address" ] || return 1
+  case "$addresses" in *" $reached_address "*) ;; *) return 1 ;; esac
+}
+
 finish() {
-  local tailnet_address port open_ports="" password
+  local tailnet_address port open_ports="" private_ports password
   step "Checking from this workstation"
+  # The run has succeeded, so an earlier port is closed now.
+  fleet_ssh_ports=$fleet_ssh_port
   # A new login, as the admin user: the one this started with is now turned off.
   if ! try_admin; then
     cat "$work_dir/error" >&2
@@ -753,16 +808,21 @@ finish() {
     say "Until the next restart it can be read on the machine: sudo cat $CONSOLE_PASSWORD_FILE"
   fi
 
-  if [ "$playbook" = central ]; then
-    for port in $PRIVATE_PORTS; do
+  # Traefik, Dokploy's panel, Fleet, and both as served on the tailnet
+  private_ports="80 443 3000 $fleet_port $panel_port 8700"
+  if [ "$playbook" = central ] && is_target_on_tailnet; then
+    say "$target_host is on the tailnet, so whether the ports $private_ports are closed to the internet was not checked from here."
+    say "Give the public address for that"
+  elif [ "$playbook" = central ]; then
+    for port in $private_ports; do
       if is_port_open "$target_host" "$port"; then open_ports="$open_ports $port"; fi
     done
     [ -z "$open_ports" ] || die "these ports answer on the public address and must not:$open_ports"
-    say "Ports $PRIVATE_PORTS do not answer on $target_host"
+    say "Ports $private_ports do not answer on $target_host"
   fi
 
   if [ -n "$tailnet_address" ]; then
-    if try_ports "$tailnet_address"; then
+    if try_ports "$tailnet_address" "$DEFAULT_SSH_PORT"; then
       say "Login over Tailscale works: $admin_user@$tailnet_address, port $connection_port"
     else
       say "This workstation could not log in over Tailscale ($tailnet_address). Is it on the same tailnet?"
@@ -772,24 +832,28 @@ finish() {
 }
 
 say_what_is_next() {
-  local address
+  local address first_user_shell=""
   if [ "$playbook" = central ]; then
     for address in $(remote "sudo -n tailscale serve status 2> /dev/null | grep -o '^https*://[^ ]*'" < /dev/null); do
       case "$address" in
-        *:"$FLEET_PORT") say "Fleet:         $address" ;;
-        *:"$PANEL_PORT") say "Dokploy panel: $address" ;;
+        *:"$fleet_port") say "Fleet:         $address" ;;
+        *:"$panel_port") say "Dokploy panel: $address" ;;
       esac
     done
     say "If the Dokploy panel has no admin account yet, create it now. Until then, any device your Tailscale policy lets in can."
   fi
-  # An account that was turned off as advised below has an expiry date.
-  if [ "$login_user" != root ] && [ "$login_user" != "$admin_user" ] &&
-    remote_root "chage -l $login_user 2> /dev/null | grep -q '^Account expires.*: never\$'" < /dev/null; then
+  if [ "$login_user" != root ] && [ "$login_user" != "$admin_user" ]; then
+    # An account that was turned off as advised below has an expiry date.
+    first_user_shell=$(read_remote "if chage -l $login_user 2> /dev/null | grep -q '^Account expires.*: never\$'; then
+      shell=\$(getent passwd $login_user | cut -d : -f 7); echo \"\${shell:-/bin/sh}\"; else echo; fi")
+  fi
+  if [ -n "$first_user_shell" ]; then
     say ""
     say "The user $login_user, which this setup started with, can still log in with its key and use sudo."
     say "Once you have logged in as $admin_user yourself, turn that account off on the machine with:"
-    say "  sudo usermod --lock --expiredate 1 $login_user"
-    say "To turn it on again: sudo usermod --unlock --expiredate '' $login_user"
+    say "  sudo usermod --lock --expiredate 1 --shell /usr/sbin/nologin $login_user"
+    say "To turn it on again. A warning about a missing password does no harm:"
+    say "  sudo usermod --unlock --expiredate '' --shell $first_user_shell $login_user"
     say ""
   fi
   if is_marked_locked_down; then
@@ -825,8 +889,8 @@ lockdown_unconfirmed() {
   say ""
   say "This workstation could not log in over Tailscale ($tailnet_address), so nothing was confirmed."
   say "The machine undoes the change by itself $undo_minutes minutes after it was made, or after its restart. Then log in as before:"
-  say "  ssh -p $FLEET_SSH_PORT $admin_user@$target_host"
-  if is_port_open "$target_host" "$FLEET_SSH_PORT"; then say "It answers there again now."; fi
+  say "  ssh -p $fleet_ssh_port $admin_user@$target_host"
+  if is_port_open "$target_host" "$fleet_ssh_port"; then say "It answers there again now."; fi
   die "lockdown is not confirmed"
 }
 
@@ -859,7 +923,10 @@ confirm_lockdown() {
     die "the machine has already undone the lockdown. Run the same command again"
   fi
 
-  if [ "$target_host" = "$tailnet_address" ]; then return; fi
+  if is_target_on_tailnet; then
+    say "$target_host is on the tailnet, so whether SSH is closed to the internet was not checked from here"
+    return
+  fi
   if [ "$(saved_answer fleet_hosting)" = home ] && [ -n "$(saved_answer fleet_home_network)" ]; then
     say "SSH stays open to the home network, as set in $ANSWERS_FILE"
     return
@@ -868,11 +935,11 @@ confirm_lockdown() {
     say "$target_host is a name, so whether its public address is closed was not checked from here"
     return
   fi
-  for port in "$DEFAULT_SSH_PORT" "$FLEET_SSH_PORT"; do
+  for port in "$DEFAULT_SSH_PORT" "$fleet_ssh_port"; do
     if is_port_open "$target_host" "$port"; then open_ports="$open_ports $port"; fi
   done
   [ -z "$open_ports" ] || die "the lockdown is confirmed, but these ports still answer on the public address:$open_ports"
-  say "Ports $DEFAULT_SSH_PORT and $FLEET_SSH_PORT do not answer on $target_host"
+  say "Ports $DEFAULT_SSH_PORT and $fleet_ssh_port do not answer on $target_host"
 }
 
 lock_down() {
@@ -896,8 +963,12 @@ lock_down() {
     new) die "this machine was not set up by install.sh" ;;
     *) die "a setup is still running on this machine. Run install.sh for it without --lockdown to follow it" ;;
   esac
+  learn_ports
+  if [ "$machine_state" = configured ]; then check_ports "$CHANGE_ANSWER"; fi
+  name=$(saved_answer fleet_name)
+  remember "$tailnet_address"
   mode=$(saved_answer fleet_sshd_mode)
-  proof_port=$FLEET_SSH_PORT
+  proof_port=$fleet_ssh_port
   # Every way to write "off" without quotes that YAML reads as false.
   if matches "$mode" '^([Oo]ff|OFF|[Ff]alse|FALSE|[Nn]o|NO)$'; then proof_port=$DEFAULT_SSH_PORT; fi
   saved_minutes=$(saved_answer fleet_rollback_minutes)
@@ -905,7 +976,7 @@ lock_down() {
   for attempt in first second; do
     prove_tailnet_login "$proof_port" || {
       cat "$work_dir/error" >&2
-      die "the $attempt test login over Tailscale on port $proof_port failed. Nothing was changed"
+      die "the $attempt test login over Tailscale on port $proof_port failed. Nothing was changed. If fleet_ssh_port in $ANSWERS_FILE is new, run install.sh once without --lockdown first"
     }
     say "The $attempt new login as $admin_user on port $proof_port works, with sudo"
   done
@@ -932,6 +1003,23 @@ read_machine_state() {
   read_remote "if [ -e $PENDING_FILE ]; then echo pending-\$(cat $PENDING_FILE); elif [ -e $ANSWERS_FILE ]; then echo configured; else echo new; fi"
 }
 saved_answer() { read_remote "value=\$(sed -n 's/^$1: *//p' $ANSWERS_FILE); echo \"\$value\"" | sed 's/ *#.*//' | tr -d "\"' "; }
+
+# The ports of a machine that was set up before, from its own settings
+learn_ports() {
+  local saved
+  saved=$(saved_answer fleet_ssh_port)
+  fleet_ssh_port=${saved:-$DEFAULT_FLEET_SSH_PORT}
+  saved=$(saved_answer fleet_app_serve_port)
+  fleet_port=${saved:-$DEFAULT_FLEET_PORT}
+  saved=$(saved_answer fleet_dokploy_panel_serve_port)
+  panel_port=${saved:-$DEFAULT_PANEL_PORT}
+  if [ -n "$given_ssh_port" ] && [ "$given_ssh_port" != "$fleet_ssh_port" ]; then
+    warn "--fleet-ssh-port is not used, because $ANSWERS_FILE on the machine has the port $fleet_ssh_port. Change it there"
+  fi
+  # A changed port answers only once the run has come that far, so the one of this connection still counts.
+  fleet_ssh_ports=$fleet_ssh_port
+  [ "$connection_port" = "$DEFAULT_SSH_PORT" ] || add_fleet_ssh_port "$connection_port"
+}
 
 # A machine keeps the kind of its first run, unless this command names the other one.
 choose_playbook() {
@@ -986,7 +1074,7 @@ gain_root() {
 }
 
 main() {
-  local machine_state saved_admin
+  local machine_state saved_admin ignored_options=""
   warn_about_uncommitted_changes
 
   step "Connecting to $target_host"
@@ -1000,10 +1088,19 @@ main() {
     pending-*) playbook=${machine_state#pending-} machine_state=pending ;;
     configured) choose_playbook ;;
   esac
+  if [ "$machine_state" = new ]; then
+    # What is remembered belongs to the system from before a reinstall.
+    fleet_ssh_ports=$fleet_ssh_port
+  else
+    learn_ports
+  fi
   if [ "$machine_state" = pending ]; then
     step "A setup is already running here. Reconnecting to it"
-    [ "$allow_downgrade" = false ] || warn "--allow-downgrade has no effect on a setup that was started before. Run the same command again afterwards"
+    [ "$allow_downgrade" = false ] || ignored_options="$ignored_options --allow-downgrade"
+    [ "$build" = false ] || ignored_options="$ignored_options --build"
+    [ -z "$ignored_options" ] || warn "no effect on a setup that was started before:$ignored_options. Run the same command again afterwards"
   else
+    if [ "$machine_state" = new ]; then check_ports "$CHANGE_OPTION"; else check_ports "$CHANGE_ANSWER"; fi
     stop_before_downgrade
     copy_bootstrap
     [ "$build" = false ] || copy_app_source
