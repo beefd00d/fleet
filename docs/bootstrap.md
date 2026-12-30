@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.27.0 |
+| Version | 0.28.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 13:10 CST |
+| Last modified | 2026-12-30 13:26 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -371,7 +371,8 @@ With `--yes` or without a terminal it needs `--sudo-password-file`.
 
 `preflight.sh` refuses a machine when a program other than the SSH server accepts TCP connections on an address
 that is not loopback, when Docker or Podman containers exist, or when it finds Dokploy, Proxmox, Kubernetes or
-Coolify folders. It is checked only while `/etc/fleet/bootstrap.yml` does not exist. There is no override on
+Coolify folders. The ports of the SSH server and what Tailscale listens on do not count, and the SSH server may be stopped or
+missing. It is checked only while `/etc/fleet/bootstrap.yml` does not exist. There is no override on
 purpose: machines in use are for Phase 6.
 
 ### Secrets
@@ -453,7 +454,7 @@ Which ports, and who can reach them: "The SSH ports".
 - The proof sees no client address, so it cannot notice a `Match Address` block.
 - `Port` lines in `ssh_config.d` belong to the ssh client and are left alone.
 - **An SSH server that is installed but stopped is started and enabled,** with Fleet's settings from its first moment, such
-  as on a machine that Fleet reaches only through Tailscale SSH. The role makes `/run/sshd` before it checks the settings,
+  as on a machine that is reached only through Tailscale SSH. The role makes `/run/sshd` before it checks the settings,
   because only the running service makes that folder and `sshd -T` fails without it.
 - When a check fails, the last line is the message of `sshd` itself or names the setting, also for a check in a loop.
 - Ubuntu makes the ports of `ssh.socket` from `sshd_config` only when systemd reloads, so a restart of

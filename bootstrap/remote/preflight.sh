@@ -53,15 +53,16 @@ check_resources() {
 # or containers or a known panel exist.
 check_unused() {
   local ssh_ports listener address port path runtime
-  # sshd is not on the PATH of every sudo configuration.
-  ssh_ports=" $(PATH=$PATH:/usr/sbin sshd -T 2>/dev/null | awk '$1 == "port" {printf "%s ", $2}')"
+  # sshd is not on the PATH of every sudo configuration. Not -T, which fails while the SSH server is stopped, because only
+  # the running service has the folder /run/sshd. A machine without an SSH server has no ports of one.
+  ssh_ports=" $(PATH=$PATH:/usr/sbin sshd -G 2>/dev/null | awk '$1 == "port" {printf "%s ", $2}' || true)"
   while read -r listener; do
     [ -n "$listener" ] || continue
     address=$(awk '{print $4}' <<< "$listener")
     port=${address##*:}
     case "$address" in 127.* | '[::1]'* | '[::ffff:127.'* | *%lo:*) continue ;; esac
-    # Debian answers local name lookups (LLMNR) on every address.
-    case "$listener" in *'users:(("systemd-resolve"'*) continue ;; esac
+    # Debian answers local name lookups (LLMNR) on every address, and Tailscale listens for its own devices.
+    case "$listener" in *'users:(("systemd-resolve"'* | *'users:(("tailscaled"'*) continue ;; esac
     case "$ssh_ports" in *" $port "*) continue ;; esac
     problem "something already listens on port $port: $(awk '{print $6}' <<< "$listener")"
   done <<< "$(ss -Hltnp)"
