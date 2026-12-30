@@ -10,7 +10,7 @@ import {
 import { fleetSshPort } from '../../shared';
 import { succeeded, type JobContext, type Step } from '../jobContext';
 import { saveFinding } from '../saveFinding';
-import { doesPortAnswer } from '../ssh';
+import { probePort, waitForPort } from '../ssh';
 import { openWayIn, proveAdminLogin } from './login';
 import { runRoles } from './runRoles';
 
@@ -21,8 +21,8 @@ function describeAdminWay({ settings }: JobContext, { machineId, host }: { machi
 
 /**
  * Finds out how far an earlier try got. It can have been cut off just before or just after root was closed, and guessing
- * wrong costs a refused login. SSH keeps the port of the first login in both cases, so when that one answers and the
- * admin user's does not, root is still open.
+ * wrong costs a refused login. Only a refused connection says that the role has not opened its port. Silence says
+ * nothing, because a firewall of the provider can block that port on a machine where root is closed already.
  */
 async function continueEarlierTry(context: JobContext) {
   const wayIn = openWayIn(context);
@@ -31,16 +31,16 @@ async function continueEarlierTry(context: JobContext) {
   if (!admin || !isUsable(admin)) return;
   const isChosen = admin.id === wayIn.access.id;
   if (isChosen && admin.status === 'working') return;
-  if (await doesPortAnswer(context, admin)) {
-    if (!isChosen) await proveAdminLogin(context, wayIn, adminWay);
+  const answer = await probePort(admin.host, admin.port, context.signal);
+  const hasOtherWay = listAccess(context.database, admin.machineId).some(
+    (access) => access.id !== admin.id && access.host === admin.host && isUsable(access),
+  );
+  if (answer === 'refused' && hasOtherWay) {
+    await saveFinding(context, (transaction) => setAccessStatus(transaction, admin.id, 'untested'));
     return;
   }
-  const first = listAccess(context.database, admin.machineId).find(
-    ({ host, port }) => host === admin.host && port !== admin.port,
-  );
-  if (first && (await doesPortAnswer(context, first))) {
-    await saveFinding(context, (transaction) => setAccessStatus(transaction, admin.id, 'untested'));
-  }
+  if (answer !== 'open') await waitForPort(context, admin);
+  if (!isChosen) await proveAdminLogin(context, wayIn, adminWay);
 }
 
 /** Creates the admin user, then lets nobody else in. */
@@ -60,7 +60,8 @@ export const secureSsh: Step = async (context) => {
   } catch (error) {
     // The role stops with root still open when the admin user is refused. The owner then has to send a login again.
     const wasRefused = readAccess(context.database, id)?.status === 'refused';
-    if (wasRefused && !context.signal.aborted && !(await doesPortAnswer(context, adminWay))) {
+    const isRootOpen = async () => (await probePort(adminWay.host, adminWay.port, context.signal)) === 'refused';
+    if (wasRefused && !context.signal.aborted && (await isRootOpen())) {
       await saveFinding(context, (transaction) => {
         const admin = findAccess(transaction, adminWay);
         if (admin) setAccessStatus(transaction, admin.id, 'untested');

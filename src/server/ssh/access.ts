@@ -42,10 +42,10 @@ const findLastSetup = (database: Reader, machineId: string) =>
  * login over the tailnet only that one counts, because the public ones do not answer once public SSH is closed.
  */
 function isLostToFleet(database: Reader, machineId: string, ways: Access[]) {
+  const isLost = ({ status }: Access) => status === 'unreachable' || status === 'host_key_changed';
   const tailnetWays = ways.filter(({ host }) => describeAddress(host).scope === 'tailnet');
-  const hasLostLogin = (tailnetWays.length > 0 ? tailnetWays : ways).some(
-    ({ status }) => status === 'unreachable' || status === 'host_key_changed',
-  );
+  // An address from before the machine joined again stays on the list, so all of them must be lost.
+  const hasLostLogin = tailnetWays.length > 0 ? tailnetWays.every(isLost) : ways.some(isLost);
   return hasLostLogin && findLastSetup(database, machineId)?.status === 'failed';
 }
 

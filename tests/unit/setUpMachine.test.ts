@@ -62,10 +62,12 @@ echo '{"_event":"v2_playbook_on_stats","stats":{"atlas":{"ok":1,"changed":0}}}'`
 };
 
 // No test may ask a real port, and this computer can have an SSH server.
-vi.mock(import('../../src/worker/ssh'), async (importOriginal) => ({
-  ...(await importOriginal()),
-  probePort: () => Promise.resolve('silent' as const),
-}));
+const ports = vi.hoisted(() => ({ probe: vi.fn(), wait: vi.fn() }));
+vi.mock(import('../../src/worker/ssh'), async (importOriginal) => {
+  const original = await importOriginal();
+  ports.wait.mockImplementation(original.waitForPort);
+  return { ...original, probePort: ports.probe, waitForPort: ports.wait };
+});
 
 let database: Database;
 let settings: WorkerSettings;
@@ -74,6 +76,7 @@ let machineId: string;
 let connection: { addressId: string; port: number; username: string };
 
 beforeEach(async () => {
+  ports.probe.mockReset().mockResolvedValue('silent');
   vi.stubEnv('FLEET_OWNER_LOGINS', actor);
   fakes = createTemporaryDirectory();
   for (const [name, script] of Object.entries(programs)) {
@@ -298,6 +301,7 @@ describe('setting up a machine', () => {
     await running;
     expect(read(started.jobId)).toMatchObject({ state: 'interrupted', needsLogin: false });
     rmSync(join(fakes, 'slow-sudo -n true'));
+    ports.probe.mockResolvedValueOnce('open');
     runJobAgain(database, { jobId: started.jobId, login: null, tryAnyway: false }, options());
     await runNext();
     expect(read(started.jobId)?.state).toBe('succeeded');
@@ -310,12 +314,6 @@ describe('setting up a machine', () => {
         .from(sshAccess)
         .all()
         .find((way) => way.username === username);
-    /** The port that the role opens in the same moment in which it closes root. */
-    async function openFleetPort() {
-      const server = createServer((socket) => socket.destroy());
-      await new Promise<void>((resolve) => server.listen(fleetSshPort, '127.0.0.1', resolve));
-      onTestFinished(() => void server.close());
-    }
     const continueSetup = async (jobId: string) => {
       const again = runJobAgain(database, { jobId, login: null, tryAnyway: false }, options());
       expect(again).toMatchObject({ ok: true });
@@ -334,7 +332,7 @@ describe('setting up a machine', () => {
       expect(read(started.jobId)).toMatchObject({ state: 'interrupted', needsLogin: false });
       expect(wayOf(adminUser)).toMatchObject({ port: fleetSshPort, status: 'unreachable' });
 
-      await openFleetPort();
+      ports.probe.mockResolvedValueOnce('open');
       await continueSetup(started.jobId);
       expect(read(started.jobId)).toMatchObject({ state: 'succeeded', refusedLogins: 0 });
       expect(userOf('sshd')).toBe(adminUser);
@@ -360,6 +358,7 @@ describe('setting up a machine', () => {
       const id = await setUp(passwordLogin);
       expect(read(id)).toMatchObject({ state: 'failed', needsLogin: false });
       rmSync(join(fakes, 'fail-sshd'));
+      ports.probe.mockResolvedValueOnce('refused');
       await continueSetup(id);
       expect(userOf('sshd')).toBe('root');
       expect(read(id)).toMatchObject({ state: 'succeeded', refusedLogins: 0 });
@@ -371,14 +370,32 @@ describe('setting up a machine', () => {
       expect(wayOf('root')?.status).toBe('unreachable');
       expect(wayOf(adminUser)?.status).toBe('unreachable');
       repair();
+      ports.probe.mockResolvedValueOnce('refused');
       await continueSetup(id);
       expect(userOf('user')).toBe('root');
       expect(userOf('sshd')).toBe('root');
       expect(read(id)).toMatchObject({ state: 'succeeded', refusedLogins: 0 });
     });
 
+    it.each([
+      ['silent', 'refused'],
+      ['refused', 'refused'],
+      ['silent', 'working'],
+    ] as const)('waits for the port when it is %s and root was %s, and keeps the login', async (answer, rootStatus) => {
+      writeFileSync(join(fakes, 'fail-sshd'), '');
+      const id = await setUp(passwordLogin);
+      rmSync(join(fakes, 'fail-sshd'));
+      database.update(sshAccess).set({ status: rootStatus }).where(eq(sshAccess.username, 'root')).run();
+      ports.probe.mockResolvedValueOnce(answer);
+      ports.wait.mockResolvedValueOnce(undefined);
+      await continueSetup(id);
+      expect(ports.wait).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ port: fleetSshPort }));
+      expect(userOf('user')).toBe(adminUser);
+      expect(read(id)).toMatchObject({ state: 'succeeded', refusedLogins: 0 });
+    });
+
     it('keeps the login as the admin user when root is refused because it is closed', async () => {
-      await openFleetPort();
+      ports.probe.mockResolvedValueOnce('open');
       failLoginOfSshd('Permission denied');
       const id = await setUp(passwordLogin);
       expect(wayOf('root')?.status).toBe('refused');
@@ -387,6 +404,7 @@ describe('setting up a machine', () => {
     });
 
     it('asks for a login when the machine refuses the admin user and stays as it was', async () => {
+      ports.probe.mockResolvedValueOnce('refused');
       failLoginOfSshd('Permission denied');
       const id = await setUp(passwordLogin);
       expect(stateOf(id).users?.note).toContain('Permission denied');
@@ -443,6 +461,12 @@ describe('setting up a machine', () => {
         expect(problem()).toBeNull();
       },
     );
+
+    it('starts from the beginning when no login works any more', async () => {
+      await setUp(passwordLogin);
+      database.update(sshAccess).set({ status: 'unreachable' }).run();
+      expect(problem()).toBeNull();
+    });
 
     it('does not start from the beginning when only the closed public login does not answer', async () => {
       const id = await setUp(passwordLogin);
