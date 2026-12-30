@@ -1,12 +1,12 @@
 ---
 # sshd -T shows only the result. The order is the one in which sshd reads them when sshd_config is as Proxmox delivers it,
-# with its Include line at the top.
+# with its Include line at the top. Keyboard-interactive logins have two older names, which sshd still reads.
 - name: List the lines in other files that set what is not right
   ansible.builtin.shell:
     cmd: >-
       LC_ALL=C; export LC_ALL;
       grep --with-filename --line-number --ignore-case --extended-regexp --exclude=00-fleet.conf
-      '^[[:space:]]*({{ proxmox_ssh_wrong_options | join('|') }})([[:space:]=]|$)'
+      '^[[:space:]]*({{ proxmox_ssh_wrong_options | join('|') | replace('kbdinteractive', '(kbdinteractive|challengeresponse|skey)') }})([[:space:]=]|$)'
       /etc/ssh/sshd_config.d/*.conf /etc/ssh/sshd_config
   register: proxmox_ssh_other_settings
   changed_when: false
