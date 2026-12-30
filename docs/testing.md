@@ -156,6 +156,7 @@ What else runs without a server, all of it also in `.github/workflows/ci.yml`:
 | Command | Covers |
 |---|---|
 | `python3 -m unittest discover bootstrap/roles/audit/tests` | The program `fleet-audit` |
+| `python3 -m unittest discover bootstrap/roles/proxmox_firewall/tests` | The firewall rules of a Proxmox node, for made-up nodes. Ansible works out the real variables, so `ansible-playbook` must be in the `PATH`. Whether Proxmox accepts the rules shows only on a node |
 | `python3 -m unittest discover bootstrap/roles/firewall/tests` | The undo tool, in a namespace with its own `/etc` and `/var/lib` of a fixed size, and stand-ins for systemd, UFW, the clocks and Proxmox: a full disk, a damaged state, the deadline, the tries. It shows nothing about the real firewall. Needs `unshare` for a normal user, or root |
 | `python3 -m unittest discover bootstrap/roles/fleet_app/tests` | The `fleet` program, and three parts of the installer: the check for an older clone, the ports, and the options for one run. Needs only Python and bash |
 | `scripts/test-bootstrap.sh debian:13` | The roles `base`, `user`, `sshd` and `audit` in a container, and that a repeated run changes nothing. See "Releases, updates and backups" |
@@ -417,6 +418,11 @@ Add a second bridge with NAT and a container behind it, **with "Firewall" ticked
   the undo then only deletes. That hid a fault once.
 - Look from outside over IPv4 and IPv6, and from the container to the internet, before and after.
 - Compare `pveversion`, `uptime -s`, and the checksums of `/etc/ssh/sshd_config`, `/etc/hosts` and `/etc/hostname`.
+- **First show that a new port answers:** start a TCP and a UDP listener on ports that no rule names, and ask them from another machine on the public bridge
+  before and after, over IPv4 and IPv6. The other machine must be in the network of the node's own address, because Proxmox lets that one in by itself.
+- **From a guest on the private bridge:** an address by DHCP and a name from a `dnsmasq` on the node, a ping to the node, and the internet.
+- **The order counts, and only the kernel shows it:** look at `PVEFW-HOST-IN` in `iptables-save` and `ip6tables-save`, not at the files.
+- Do it on a fresh node and on one with the rules of an earlier version.
 - `machine.yml`, `central.yml` and each of their unsafe roles alone must stop with `changed=0`.
 - **Another file wins over Fleet's SSH settings:** `PasswordAuthentication yes` in `00-a.conf`, a `Match User root` block at the end of
   `sshd_config`, and no `Include` line. Each time `proxmox_ssh` must undo its change and name the line, or the missing `Include`.

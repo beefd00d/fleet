@@ -43,11 +43,9 @@ const skipRules: Partial<Record<SetupStepKey, SkipRule>> = {
     findTailnetSkip(...input) && 'Tailscale is not set up, so Fleet does not log in over the tailnet',
   proxmox_ssh: (...input) =>
     findTailnetSkip(...input) && 'Tailscale is not set up, so passwords stay on. They may be the only way in',
-  proxmox_firewall: (database, settings, machineId) =>
-    findMachine(database, machineId)?.hosting === 'home'
-      ? 'Off for a node at home. The router already blocks the internet'
-      : findTailnetSkip(database, settings, machineId) &&
-        'Tailscale is not set up, so the panel and SSH stay open to the internet. There is no other way in',
+  proxmox_firewall: (...input) =>
+    findTailnetSkip(...input) &&
+    'Tailscale is not set up, so no port of the node is closed. The panel and SSH may be the only way in',
   pulse: () => 'Pulse is not connected to Fleet yet',
   logs: () => 'There are no log servers yet',
   dokploy: () => 'Dokploy is not connected to Fleet yet',
@@ -137,9 +135,13 @@ export function readSetupPlan(database: Reader, machineId: string, settings: Pla
     proxmox_ssh:
       'Tries the keys first, then refuses passwords over SSH. Root still gets in with a key. Undoes itself if Fleet cannot log in. The panel keeps its password.',
     proxmox_firewall:
-      "Turns on Proxmox's own firewall and closes the panel, SSH, the consoles and rpcbind to the internet, over IPv4 and IPv6. " +
-      'Guests and their traffic stay as they are. Undoes itself if Fleet loses contact. From then on you open the panel ' +
-      'over Tailscale, at the name of the node on your tailnet and port 8006.',
+      "Turns on Proxmox's own firewall and closes every port of the node except to your tailnet and to guests on its private " +
+      'bridges, over IPv4 and IPv6. ' +
+      (isHome
+        ? `SSH from the home network ${homeNetwork} stays open, and the panel to the network of the node. `
+        : '') +
+      'Rules that you made yourself stay. The traffic of guests stays as it is. Undoes itself if Fleet loses contact. From then on ' +
+      'you open the panel over Tailscale, at the name of the node on your tailnet and port 8006.',
     proxmox_api: 'Creates an account in Proxmox that can only look, with an API token that Fleet keeps locked away.',
     lockdown:
       `Closes SSH to the internet${target.lifecycle === 'active' ? '' : ' and restarts the machine once'}. ` +
@@ -166,7 +168,9 @@ export function readSetupPlan(database: Reader, machineId: string, settings: Pla
         : []),
       ...(steps.some(({ key, skipped }) => key === 'proxmox_firewall' && !skipped)
         ? [
-            'After the panel and SSH are closed to the internet, only Tailscale and the console of the provider let you in.',
+            isHome
+              ? 'After the ports of the node are closed, only Tailscale, the home network and the screen of the node let you in.'
+              : 'After the ports of the node are closed, only Tailscale and the console of the provider let you in.',
           ]
         : []),
     ],

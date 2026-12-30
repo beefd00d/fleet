@@ -1,0 +1,9 @@
+---
+# Interfaces on which the node takes every connection, besides the tailnet: for guests that use its DNS, DHCP or a proxy.
+# "auto" finds the bridges that only guests are on. A list such as [vmbr1] replaces it, and [] closes all of them. A bridge
+# with a network card in it, such as one for storage, is closed unless it is in the list.
+proxmox_firewall_internal_interfaces: auto
+
+# Ports that stay open to everybody, such as ["443/tcp", "60000:61000/udp"]. Not SSH, the panel or another port that this
+# role closes. Fleet's own runs do not know this setting and take the rules away again. A rule made in Proxmox's panel stays.
+proxmox_firewall_open_ports: []

@@ -1213,12 +1213,14 @@ describe('setting up a Proxmox node', () => {
     });
   });
 
-  it('needs no home network at home, because no role of a node uses it', async () => {
+  it('is set up at home too, and tells the roles when the home network is not known instead of stopping', async () => {
     database.update(machine).set({ hosting: 'home' }).run();
     writeFileSync(join(fakes, 'audit.json'), JSON.stringify({ schema_version: 1, sections: {} }));
     const id = await setUp(passwordLogin);
     expect(read(id)?.state).toBe('succeeded');
-    expect(stateOf(id).proxmox_firewall?.state).toBe('skipped');
+    const inventory = readFileSync(join(fakes, 'inventory-proxmox_ssh,proxmox_firewall'), 'utf8');
+    expect(inventory).toContain('"fleet_hosting": !unsafe "home"');
+    expect(inventory).toContain('"fleet_home_network": !unsafe ""');
   });
 
   it('leaves every way in open without a tailnet', async () => {

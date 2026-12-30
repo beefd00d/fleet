@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.27.1 |
+| Version | 0.32.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 13:51 CST |
+| Last modified | 2026-12-30 15:00 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -148,8 +148,12 @@ second, private IPv4 address on the public interface, and other customers may sh
 | From | Can reach | Why |
 |---|---|---|
 | Tailnet | Every port, also the panel on 8006 | As everywhere |
-| Internet, after the setup | Not SSH, the panel, SPICE, the consoles and rpcbind. Every other port as before | Only what the node itself offers is closed. Closing everything would cut off guests |
-| Guests | As before | Fleet changes no guest, NAT or forwarding |
+| Internet, and neighbours at the provider | Ping, and what a rule of the owner allows. No rule under Datacenter > Firewall opens SSH, the panel, SPICE, the consoles, moving guests or rpcbind. One on top of the node's own list can, until the role runs again | A service that is started later must not be public by itself. Proxmox would let the neighbours in |
+| Home network, with `fleet_hosting: home` and `fleet_home_network` | 22 and `fleet_ssh_port`. The network of the node also the panel, through Proxmox's own rules | A way back in without the tailnet |
+| Guests on an internal bridge, which nobody else is on | Every port of the node. Not SSH and the panel on a bridge with public addresses | It can be their DNS, DHCP or proxy. `proxmox_firewall_internal_interfaces` narrows it |
+| Guests on the public bridge | As the internet | Nothing on the bridge tells them apart |
+| Other networks of the node, such as a private one at the provider | Nothing, unless the name of the node leads to an address there: then the panel and SSH, through Proxmox's own rules | Other customers can be in it |
+| Through the node, to and from guests | As before | Fleet changes no guest, NAT or forwarding |
 
 - **Root can log in with a key,** on 22 and 5822, unlike on other machines. Nodes of a cluster need it. From the internet neither port answers.
 - **The panel still takes the password of root,** over the tailnet only. Turn on two-factor sign-in there.

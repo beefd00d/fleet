@@ -23,7 +23,8 @@ readonly DEADLINE_BYTES=120
 # How often the last tries have failed, and when the next one is. In memory, so a restart tries again at once.
 readonly TRIES=/run/fleet-rollback.tries
 readonly DEFAULTS_FILE=/etc/default/fleet-rollback
-readonly LOCK=/run/lock/fleet-rollback.lock
+# Not in /run/lock, where every user can make and hold files: a user who held this lock kept the undo from running.
+readonly LOCK=/run/fleet-rollback.lock
 readonly LOCKDOWN_FACT=/etc/ansible/facts.d/fleet_lockdown.fact
 readonly EXIT_NOT_ARMED=3
 readonly EXIT_OPENED=4
@@ -787,7 +788,9 @@ command=${1:-}
 case $command in
   arm | extend | confirm | run | due | open | keep | prepare)
     install -d -m 700 "$STATE" || fail "cannot use $STATE"
-    exec 9> "$LOCK"
+    # Only root can open it, so only root can hold it.
+    if ! { (umask 077 && : >> "$LOCK") && chmod 600 "$LOCK"; }; then fail "cannot use $LOCK"; fi
+    exec 9< "$LOCK"
     flock -w 120 9 || fail "another fleet-rollback is still running"
     # The connection of whoever started it can break in the middle, because it changes the way in.
     trap '' HUP PIPE
