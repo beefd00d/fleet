@@ -5,25 +5,33 @@ import { serverTag, type Connection, type FleetKeyType } from '../../shared';
 const installTailscale = 'curl -fsSL https://tailscale.com/install.sh | sh';
 /** Nothing for root on a machine without sudo, which is usual on Debian. */
 const sudo = '$(command -v sudo)';
-const joinTailnet = ({ name, hasTailscaleSsh }: JoiningMachine) =>
-  `tailscale up ${hasTailscaleSsh ? '--ssh ' : ''}--hostname=${name}`;
+/**
+ * Tailscale's script stops on a node without a subscription, because Proxmox's paid package sources refuse it. By then it
+ * has added its own source, and apt has read that one, so only the package is missing.
+ */
+const installPackage = 'apt-get install -y tailscale';
+const joinTailnet = ({ name, isProxmoxNode }: JoiningMachine) =>
+  `tailscale up ${isProxmoxNode ? '' : '--ssh '}--hostname=${name}`;
 
 export interface JoiningMachine {
   name: string;
-  /** From `canUseTailscaleSsh` of `MachineAccess`. */
-  hasTailscaleSsh: boolean;
+  /** It keeps its own SSH server on port 22, so Tailscale SSH stays off. */
+  isProxmoxNode: boolean;
 }
 
 /** For the console of a provider, or for a machine at home. */
 export const joinCommand = (machine: JoiningMachine, authKey: string) =>
-  `${installTailscale} && ${sudo} ${joinTailnet(machine)} --auth-key=${authKey}`;
+  `${installTailscale}${machine.isProxmoxNode ? ` || ${sudo} ${installPackage}` : ''} && ${sudo} ${joinTailnet(machine)} --auth-key=${authKey}`;
 
 /** For a console that cannot paste. The second command prints a link to sign in with. */
-export const joinCommandsToType = (machine: JoiningMachine) => [
-  installTailscale,
+export const joinCommandsToType = (machine: JoiningMachine) => {
   // The key in the other command brings the tag. Without it, the policy does not let Fleet in.
-  `sudo ${joinTailnet(machine)} --advertise-tags=${serverTag}`,
-];
+  const join = `${joinTailnet(machine)} --advertise-tags=${serverTag}`;
+  // Proxmox comes without sudo, and its owner logs in as root.
+  return machine.isProxmoxNode
+    ? [`${installTailscale} || ${installPackage}`, join]
+    : [installTailscale, `sudo ${join}`];
+};
 
 export const turnOnTailscaleSshCommand = `${sudo} tailscale set --ssh`;
 

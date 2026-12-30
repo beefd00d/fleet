@@ -1,8 +1,8 @@
 ---
 title: Locked out
-version: 1.1.0
+version: 1.2.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 10:24 CST
+modified: 2026-12-30 10:57 CST
 tested:
 tested_versions:
 ---
@@ -51,7 +51,7 @@ tested_versions:
 
 Start the machine in the provider's rescue system, mount its disk and set a password for your user. At home, use a USB stick with a live system.
 
-Set one before you need it, on every machine: `sudo passwd alex`.
+Set one before you need it, on every machine: `sudo passwd alex`. The installer shows one only once and does not need you to save it, and Fleet shows none.
 
 ## A Proxmox node
 
@@ -74,11 +74,23 @@ sudo ufw --force enable && sudo ufw reload
 
 ## The disk is full
 
-Logins can fail then. In the console, look with `df -h`, and make space:
+Logins can fail then. In the console, see how full it is, and what is largest:
 
 ```sh In the provider's console
-sudo journalctl --vacuum-size=200M
+df -h /
+sudo du -xh --max-depth=3 / | sort -h | tail -20
 ```
+
+- **Large folders in `/var/lib/docker` or `/var/lib/containerd`:** see what Docker uses. The second command removes only what is left over from building images:
+  ```sh In the provider's console
+  sudo docker system df
+  sudo docker builder prune
+  ```
+- **A large `/var/log/journal`:** this keeps the newest 200 MB. It frees nothing when the journal is smaller:
+  ```sh In the provider's console
+  sudo journalctl --vacuum-size=200M
+  ```
+- **A large folder of your own:** delete what you do not need in it.
 
 ## Afterwards
 
@@ -87,4 +99,4 @@ sudo journalctl --vacuum-size=200M
    ```sh On your computer
    ./bootstrap/install.sh root@<ip>
    ```
-3. **You:** close public SSH again. Fleet does not notice by itself that it is open: the page of the machine says "closed". Press **Check it now**, then **Close public SSH**. The setup of a rented machine has done this already when it ends well. The central machine is closed from your workstation: [Closing public SSH](closing-public-ssh.md#the-central-machine).
+3. **You:** close public SSH again. Fleet can need a day to notice that it is open, and the page of the machine says "closed" until then. Press **Check it now**, then **Close public SSH**. The setup of a rented machine has done this already when it ends well. The central machine is closed from your workstation: [Closing public SSH](closing-public-ssh.md#the-central-machine).

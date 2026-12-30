@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.25.0 |
+| Version | 0.26.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 10:24 CST |
+| Last modified | 2026-12-30 10:57 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -304,7 +304,8 @@ With its key, Fleet can become root on every machine that it set up. **Whoever h
   fingerprint and accepts no other one, also when it is read again later, for every address of the machine, and stops before it sends anything when another one answers.
 - **A password is never in the database, a log or the arguments of a program.** `web` locks it into a file in
   `/data/queued-logins`. The worker hands it to `sshpass` through a pipe, adds Fleet's key to the machine and then erases it.
-  A sudo password stays until the job ends. Both are gone after a cancel, and a new start of the worker removes what was left.
+  A sudo password stays until the job ends. When none was entered for a user other than root, the password of the login
+  is tried for sudo, and it stays that long too, but only when sudo asks for one. Both are gone after a cancel, and a new start of the worker removes what was left.
 - One attempt with one method, never several keys. See "Setting up a machine" in `docs/architecture.md`.
 
 **The user of the first login stays after a setup,** when it is not root and not the admin user, such as `ubuntu`. It has Fleet's

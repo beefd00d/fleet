@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.32.0 |
+| Version | 0.33.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 10:24 CST |
+| Last modified | 2026-12-30 10:57 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -109,7 +109,7 @@ Each side must therefore keep working with the other:
 | Between them | Rule |
 |---|---|
 | `request/version` | Only `X.Y.Z`, for ever |
-| `status/installed.json`, `status/update.json` | The app ignores fields that it does not know. **A missing field, or a new value of `phase`, `action` or `result`, makes an older app ignore the whole file**, with a warning in its log |
+| `status/installed.json`, `status/update.json` | The app ignores fields that it does not know. **A missing field, or a new value of `phase`, `action` or `result`, makes an older app ignore the whole file**, with a warning in its log. A field that came later, such as `setupVersion`, is optional in the app |
 | `dist/web/database.js` | Keep the commands and what they print. A new command is missing in older images, which answer with exit code 1. A new `fleet` must say so in plain words, or do without: a failing `check-idle` counts as idle |
 | `fleet-release.json` | `format` is the only version number. Raise it when older updaters must refuse a release. The services must be exactly `web` and `worker` |
 | `compose.yaml` | Comes with the release, so Go back brings the old one back. A setting that it needs and the machine lacks stops the update before Fleet is stopped |
@@ -426,10 +426,12 @@ The step `lockdown` of a setup and the job `lock_down_machine` run the same func
 - **The page has four states** (`describeState` in `publicSsh.ts`): `open`, `closed`, `closed_unseen` and `unknown`. "Closed" needs all of: the mark on the machine, no port of SSH that Fleet does not expect, no rule
   that lets SSH in, and silence from outside at every public address of the machine. `closed_unseen` is the same without the last one, and names the addresses. Only a timeout is silence: another error means that Fleet could not ask. That is also the best state of the
   central machine, which cannot look at itself from outside, and of a machine that an older version has closed, until **Check it now**. Without an answer about the ports or the rules it is
-  `unknown`. What was found, and what to do, is in `finding`. A setup that reads the machine again can only make the state worse. A job forgets the state before its first login, so one that fails, is cancelled or cannot log in never leaves "closed".
+  `unknown`. What was found, and what to do, is in `finding`. A setup that reads the machine again can only make the state worse. The daily task `specs_refresh` asks 22 and 5822 on every
+  public address of the machines that are saved as locked down (`lookFromOutside.ts`), so it notices within a day that `fleet-restore-ssh` or `ufw disable` has opened SSH again. It logs in nowhere, does not see IPv6 without a route, and silence
+  changes nothing. A job forgets the state before its first login, so one that fails, is cancelled or cannot log in never leaves "closed".
 - **Whether a machine is closed** comes from the machine, never from the result of a job: the mark that the undo tool
   writes, also as `recovery.lockdown` in `fleet-audit`. It is kept in `snapshot`, and removed while the job runs, so the
-  page says "does not know" after a cut-off one. No schedule reads it again, so the page shows when it was read, and
+  page says "does not know" after a cut-off one. No schedule logs in to read it again, so the page shows when it was read, and
   **Check it now** starts the same job, which changes nothing on a closed machine, except the rule for a home network that has changed. For the central machine the page reads `latest.json` directly.
 
 **`turn_off_first_login`** turns off a user that a setup began with. Fleet proves its login as the admin user, the machine

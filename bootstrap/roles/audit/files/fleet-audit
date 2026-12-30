@@ -1273,14 +1273,35 @@ def read_ssh_units():
     return {"service": states["ssh.service"], "socket": states["ssh.socket"]}
 
 
+SSH_SERVERS = r"(sshd|dropbear|tinysshd)\b"
+
+
+def find_ssh_socket_ports(sockets, read_service):
+    """Ports of the socket units that start an SSH server, whatever the unit is called."""
+    ports = set()
+    for unit in sockets.split("\n\n"):
+        settings = dict(line.split("=", 1) for line in unit.splitlines() if "=" in line)
+        name = settings.get("Id", "").removesuffix(".socket")
+        found = {int(port) for port in re.findall(r":(\d+) \(Stream\)", unit)}
+        # A socket that starts one program for each connection has no service of its own name.
+        if found and (name == "ssh" or re.search(SSH_SERVERS, read_service([f"{name}.service", f"{name}@.service"]))):
+            ports |= found
+    return ports
+
+
+def read_service_files(names):
+    return "".join(run_command(["systemctl", "cat", name], accepted_codes=(0, 1)) for name in names)
+
+
 def read_ssh_listening():
-    """Sockets held by sshd, or by systemd on its behalf."""
-    output = run_command(["systemctl", "show", "--property=Listen", "--value", "ssh.socket"])
-    socket_ports = {int(port) for port in re.findall(r":(\d+) \(Stream\)", output)}
+    """Sockets held by any SSH server, or by systemd on its behalf. A container's own server, and a program with another
+    name, are not recognized."""
+    output = run_command(["systemctl", "show", "--type=socket", "--property=Id,Listen", "*.socket"])
+    socket_ports = find_ssh_socket_ports(output, read_service_files)
     return describe_sockets([
         entry for entry in read_listening_sockets()
         if any(
-            name.startswith("sshd") or (process_id == 1 and entry["port"] in socket_ports)
+            re.match(SSH_SERVERS[:-2], name) or (process_id == 1 and entry["port"] in socket_ports)
             for name, process_id in entry["processes"]
         )
     ])

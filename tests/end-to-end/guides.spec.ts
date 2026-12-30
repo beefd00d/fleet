@@ -61,6 +61,15 @@ test('a link opens the guide over the page at its heading, and what was typed st
   await expect(clientId).toHaveValue('typed-before');
 });
 
+test('a link brings a heading near the end of a guide to the top', async ({ page }) => {
+  const largestDistanceFromTop = 150;
+  await openPage(page, '/settings/setup');
+  await page.getByRole('button', { name: 'How to create the key' }).first().click();
+  const heading = page.getByRole('dialog', { name: 'First-run setup' }).getByRole('heading', { name: 'Porkbun' });
+  await expect(heading).toBeInViewport();
+  await expect.poll(async () => (await heading.boundingBox())?.y).toBeLessThan(largestDistanceFromTop);
+});
+
 test('the menu leads to the guides', async ({ page }, { project }) => {
   await openPage(page, '/');
   if (isPhone(project.name)) await page.getByRole('button', { name: 'Open the menu' }).click();

@@ -21,6 +21,7 @@ export const guideLinks = {
   lockedOut: { guide: 'locked-out' },
   updating: { guide: 'updating-fleet' },
   goingBack: { guide: 'updating-fleet', heading: 'going-back' },
+  restore: { guide: 'updating-fleet', heading: 'restoring-a-backup' },
   machineSetup: { guide: 'updating-fleet', heading: 'when-the-machines-setup-changes-too' },
 } as const satisfies Record<string, GuidePlace>;
 

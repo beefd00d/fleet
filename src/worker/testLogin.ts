@@ -5,7 +5,7 @@ import { StepFailure, succeeded, type Step } from './jobContext';
 import { readJobAccess } from './readHostKey';
 import { checkMachine } from './setUpMachine/checkMachine';
 import { checkNode } from './setUpProxmoxNode/checkNode';
-import { loginWithOf, readFirstLogin } from './setUpMachine/login';
+import { loginWithOf, readFirstLogin, sudoPasswordOf } from './setUpMachine/login';
 import { waitForPort, writeSshFiles } from './ssh';
 
 /** Logs in once as a setup would, and checks the machine. Leaves nothing on it, not even Fleet's key. */
@@ -18,7 +18,7 @@ export const testLogin: Step = async (context) => {
   const files = writeSshFiles(context, access);
   await waitForPort(context, access);
   try {
-    await check(context, { access, files, sudoPassword: login.sudoPassword }, loginWithOf(login));
+    await check(context, { access, files, sudoPassword: sudoPasswordOf(login, access) }, loginWithOf(login));
   } catch (error) {
     // The row says whether Fleet can log in alone, and the failure of another login does not change that.
     const isOwnLogin =

@@ -16,6 +16,7 @@ import { backupDirectoryIn, databaseFileIn, type WorkerSettings } from '../serve
 import { refreshCentralMachine } from '../server/setup/centralFacts';
 import { checkForReleases } from '../server/updates/releases';
 import { isUpdating } from '../server/updates/updates';
+import { lookAtLockedMachines } from './lockdown/lookFromOutside';
 import { readProxmoxNodes } from './readProxmoxNodes';
 
 type Task = (database: Database, settings: WorkerSettings, signal: AbortSignal) => Promise<void>;
@@ -38,9 +39,12 @@ const tasks: Record<TaskKey, Task> = {
       throw new Error(problem);
     }
   },
-  specs_refresh: async (database, { FLEET_AUDIT_DIRECTORY, NODE_ENV }) => {
+  specs_refresh: async (database, { FLEET_AUDIT_DIRECTORY, NODE_ENV }, signal) => {
     // First, because the other part does not depend on fleet-audit and must also run when that has no answer.
-    if (mayLookUpNames(NODE_ENV)) await refreshReverseNames(database, lookUpReverseNames);
+    if (mayLookUpNames(NODE_ENV)) {
+      await refreshReverseNames(database, lookUpReverseNames);
+      await lookAtLockedMachines(database, signal);
+    }
     refreshCentralMachine(database, FLEET_AUDIT_DIRECTORY);
   },
   proxmox_refresh: readProxmoxNodes,

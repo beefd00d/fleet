@@ -8,7 +8,7 @@ import {
 
 describe('the commands to copy', () => {
   it('join with one command that turns on Tailscale SSH', () => {
-    const machine = { name: 'atlas', hasTailscaleSsh: true };
+    const machine = { name: 'atlas', isProxmoxNode: false };
     expect(joinCommand(machine, 'example-key')).toBe(
       'curl -fsSL https://tailscale.com/install.sh | sh && ' +
         '$(command -v sudo) tailscale up --ssh --hostname=atlas --auth-key=example-key',
@@ -16,8 +16,12 @@ describe('the commands to copy', () => {
     expect(joinCommandsToType(machine)[1]).toBe('sudo tailscale up --ssh --hostname=atlas --advertise-tags=tag:server');
   });
 
-  it('leave Tailscale SSH off where the machine must not have it', () => {
-    const machine = { name: 'atlas', hasTailscaleSsh: false };
+  it('leave Tailscale SSH off on a Proxmox node, and go on when its paid package sources refuse', () => {
+    const machine = { name: 'atlas', isProxmoxNode: true };
+    expect(joinCommand(machine, 'example-key')).toContain(
+      'install.sh | sh || $(command -v sudo) apt-get install -y tailscale && $(command -v sudo) tailscale up ',
+    );
+    expect(joinCommandsToType(machine)[0]).toContain('install.sh | sh || apt-get install -y tailscale');
     expect(joinCommand(machine, 'example-key')).not.toContain('--ssh');
     expect(joinCommandsToType(machine).join()).not.toContain('--ssh');
   });

@@ -16,6 +16,7 @@ import { forgetLockdownState, saveLockdownState } from '../../src/server/ssh/loc
 import { readPublicSsh } from '../../src/server/ssh/publicSsh';
 import { jobDiskFullProblem, turnOffCommand, type JobType } from '../../src/shared';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
+import { lookAtLockedMachines } from '../../src/worker/lockdown/lookFromOutside';
 import { runJob } from '../../src/worker/runJob';
 import type { PortAnswer } from '../../src/worker/ssh';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
@@ -575,6 +576,31 @@ describe('closing public SSH', () => {
     await vi.waitFor(() => expect(readPublicSsh(database, machineId, settings)?.state).toBe('unknown'), 5000);
     cancelJob(database, id, options());
     await running;
+    expect(publicSsh()?.state).toBe('unknown');
+  });
+
+  it('notices once a day that SSH answers from outside again', async () => {
+    await lockDown();
+    const proven = publicSsh();
+    const look = () => lookAtLockedMachines(database, new AbortController().signal);
+    await look();
+    expect(publicSsh()).toEqual(proven);
+    answers.probe = (_host, port) => (port === 5822 ? 'open' : 'silent');
+    await look();
+    expect(publicSsh()).toMatchObject({
+      state: 'open',
+      openPorts: [5822],
+      finding: expect.stringContaining('fleet-restore-ssh') as string,
+    });
+  });
+
+  it('does not write over what a check has found meanwhile', async () => {
+    await lockDown();
+    answers.probe = () => {
+      forgetLockdownState(database, machineId);
+      return 'open';
+    };
+    await lookAtLockedMachines(database, new AbortController().signal);
     expect(publicSsh()?.state).toBe('unknown');
   });
 

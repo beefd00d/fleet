@@ -20,7 +20,6 @@ import { findWayIn, listAccess, rootUser, type Access } from './access';
 import {
   explainOpenings,
   findOpenings,
-  hiddenRuleAdvice,
   listPublicAddresses,
   readLockdownState,
   type DetectedLockdown,
@@ -158,6 +157,10 @@ function describeCentralLockdown({ isLockedDown, since, configuredPorts, ...evid
 const describeAddresses = (addresses: ReturnType<typeof listPublicAddresses>) =>
   addresses.map(({ address, family }) => `${addressFamilyLabels[family]} (${address})`).join(' and ');
 
+const openedAgainAdvice =
+  'Either somebody opened it on the machine, such as with fleet-restore-ssh or "ufw disable", or a rule that Fleet did not find ' +
+  'lets the internet in. "Check it now" closes it again, or says what is in the way.';
+
 type DescribedState = Pick<PublicSsh, 'state' | 'openPorts' | 'finding'>;
 
 function describeState(
@@ -180,7 +183,7 @@ function describeState(
     return {
       state: 'open',
       openPorts,
-      finding: `The machine is locked down, but SSH answers from outside. ${problem ?? hiddenRuleAdvice}`,
+      finding: `The machine was locked down, but SSH answers from outside. ${problem ?? openedAgainAdvice}`,
     };
   }
   if (problem)

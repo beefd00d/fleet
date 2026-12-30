@@ -57,6 +57,7 @@ export function getUpdateState(database: Database, hostDirectory: string | undef
   return {
     currentVersion: version,
     isBuilt: installed?.built ?? false,
+    isMachineSetupCurrent: Boolean(installed?.setupVersion && compareVersions(installed.setupVersion, version) >= 0),
     canUpdate: Boolean(installed),
     newerReleases:
       known?.releases

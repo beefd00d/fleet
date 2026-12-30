@@ -825,6 +825,16 @@ class Firewall(unittest.TestCase):
         self.assertEqual(self.find_openings(policy="ACCEPT", ports=[22, 5822])[0]["ports"], [22, 5822])
         self.assertEqual(audit.find_ssh_openings({}, [], [22])[0]["rule"], "-P INPUT ACCEPT")
 
+    def test_every_ssh_server_behind_a_socket_unit_is_found(self):
+        sockets = (
+            "Listen=0.0.0.0:22 (Stream)\nListen=[::]:22 (Stream)\nId=ssh.socket\n\n"
+            "Listen=[::]:2322 (Stream)\nId=mine.socket\n\nListen=[::]:9090 (Stream)\nId=cockpit.socket\n\n"
+            "Listen=/run/dbus/system_bus_socket (Stream)\nId=dbus.socket\n"
+        )
+        services = {"mine@.service": "ExecStart=-/usr/sbin/sshd -i\n", "cockpit.service": "ExecStart=/usr/lib/cockpit/cockpit-tls\n"}
+        found = audit.find_ssh_socket_ports(sockets, lambda names: "".join(services.get(name, "") for name in names))
+        self.assertEqual(found, {22, 2322})
+
     def test_rule_without_a_target_is_not_understood(self):
         with self.assertRaises(audit.Unknown):
             self.find_openings("INPUT -i eth0 -p tcp")

@@ -1,8 +1,8 @@
 ---
 title: Adding a new VPS
-version: 1.1.0
+version: 1.3.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 10:24 CST
+modified: 2026-12-30 10:57 CST
 tested:
 tested_versions:
 ---
@@ -19,10 +19,12 @@ This is for an empty machine, also for a rented dedicated server without Proxmox
 
 ## If you have not ordered it yet
 
-1. **You:** choose **Add a machine**, and **Rented, or somewhere else**. Say what it is, choose **I haven't ordered it yet**, say what it is for, confirm the location, choose a name and press **Reserve this name**.
+1. **You:** choose **Add a machine**, and **Rented, or somewhere else**. Say what it is, choose **I haven't ordered it yet**, say what it is for, choose the location, press the button that begins with **Confirm**, choose a name and press **Reserve this name**.
 2. **Fleet:** shows a card with what the order form asks for: the hostname, the label, Fleet's SSH key and the system.
 3. **You:** copy these into the order form. With Fleet's key on the machine you need no password.
 4. **You:** when the provider sends the address, press **I have its IP address** on the page of the machine and enter it. Continue with [Connect it](#connect-it).
+
+   Fleet may then say that the address seems to be in another city than the one you chose. It only informs you, and your choice stays. Lookups are often wrong, so ask your provider when you are not sure.
 
 If you do not order it after all, press **Cancel the order**. The name is free again.
 
@@ -30,7 +32,7 @@ If you do not order it after all, press **Cancel the order**. The name is free a
 
 1. **You:** choose **Add a machine**, and **Rented, or somewhere else**. Under **What is it?** choose **VPS** or **Dedicated server**.
 2. **You:** enter the public IP address. Under **What is it for?** choose its role, such as **Applications**. Press **Continue**.
-3. **You:** check the location, and confirm it.
+3. **You:** check the location, and press the button that begins with **Confirm** and has the city in it.
 4. **You:** accept the name or choose another. It is permanent. If it is one of your reserved names, tick **Yes, this is atlas**. Press **Add this machine**.
 
 ## Connect it
@@ -48,7 +50,7 @@ If you do not order it after all, press **Cancel the order**. The name is free a
   ```sh On your computer
   ssh-copy-id -f -i ./fleet-ed25519.pub -p 22 root@<ip>
   ```
-- **With another user than root:** it must be allowed to use sudo. Under **Password for sudo**, enter a password only when sudo asks for one that Fleet does not have yet: with a key, the password of the user. With a password login, only when it is another one. Leave it empty when sudo asks for nothing, as is usual at cloud providers.
+- **With another user than root:** it must be allowed to use sudo. Under **Password for sudo**, enter a password only when sudo asks for one that Fleet does not have yet: with a key, the password of the user. With a password login, only when it is not the same as the one you log in with: Fleet tries that one by itself. Leave it empty when sudo asks for nothing, as is usual at cloud providers.
 
 Fleet erases every password after the test and again after the setup.
 

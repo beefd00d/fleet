@@ -20,12 +20,13 @@ async function prepareFleet() {
   }
   const writeStatus = (name: string, value: unknown) =>
     writeFileSync(join(hostDirectory, 'status', name), JSON.stringify(value));
-  writeStatus('installed.json', {
+  const installedVersion = {
     version: installed,
     built: false,
     installedAt: new Date().toISOString(),
     previous: null,
-  });
+  };
+  writeStatus('installed.json', installedVersion);
   const environment = {
     NODE_ENV: 'test',
     FLEET_DEVELOPMENT_LOGIN: ownerLogin,
@@ -35,7 +36,8 @@ async function prepareFleet() {
   };
   const start = () => startFleet(environment);
   const fleet = await start();
-  const database = openDatabase(join(dataDirectory, 'fleet.sqlite'));
+  const databaseFile = join(dataDirectory, 'fleet.sqlite');
+  const database = openDatabase(databaseFile);
   writeSavedSetting(database, 'fleet_releases', {
     checkedAt: new Date().toISOString(),
     problem: null,
@@ -56,6 +58,8 @@ async function prepareFleet() {
     worker,
     start,
     writeStatus,
+    installedVersion,
+    databaseFile,
     requestFile: join(hostDirectory, 'request', 'version'),
     remove: () => rmSync(directory, { recursive: true }),
   };
@@ -111,6 +115,65 @@ test('updates, connects again after the restart, and says how it went', async ({
   }
 });
 
+test('says that it goes back, also with the database from before the update', async ({ page }) => {
+  const { fleet, worker, writeStatus, databaseFile, remove } = await prepareFleet();
+  try {
+    // The older database still has the request of the update.
+    const database = openDatabase(databaseFile);
+    const requestedAt = new Date(Date.now() - 60_000).toISOString();
+    writeSavedSetting(database, 'fleet_update', { version: newer, requestedAt, isRunning: true, problem: null });
+    database.$client.close();
+    writeStatus('update.json', {
+      action: 'go_back',
+      version: installed,
+      from: newer,
+      phase: 'checking',
+      result: null,
+      message: '',
+      changesMachineSetup: false,
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+    });
+    await page.goto(`${fleet.address}/settings/updates`);
+    await expect(page.getByText(`Going back to Fleet ${installed}`)).toBeVisible();
+    await expect(page.getByText(`Changing to Fleet ${newer}`)).toBeHidden();
+  } finally {
+    await worker.stop();
+    await fleet.stop();
+    remove();
+  }
+});
+
+test('asks for the setup of the machine only until it was run', async ({ page }) => {
+  const { fleet, worker, writeStatus, installedVersion, remove } = await prepareFleet();
+  try {
+    const now = new Date().toISOString();
+    const message = `Fleet ${newer} is installed.`;
+    writeStatus('update.json', {
+      action: 'update',
+      version: newer,
+      from: installed,
+      phase: 'checking',
+      result: 'succeeded',
+      message,
+      changesMachineSetup: true,
+      startedAt: now,
+      finishedAt: now,
+    });
+    const notice = page.getByRole('alert').filter({ hasText: message });
+    await page.goto(`${fleet.address}/settings/updates`);
+    await expect(notice).toContainText('git pull');
+    writeStatus('installed.json', { ...installedVersion, setupVersion: newer });
+    await page.reload();
+    await expect(notice).toBeVisible();
+    await expect(notice).not.toContainText('git pull');
+  } finally {
+    await worker.stop();
+    await fleet.stop();
+    remove();
+  }
+});
+
 test('does not call a failed restore a failed update', async ({ page }) => {
   const { fleet, worker, writeStatus, remove } = await prepareFleet();
   try {
@@ -139,6 +202,7 @@ test('makes a backup and shows it', async ({ page }) => {
   const { fleet, worker, remove } = await prepareFleet();
   try {
     await openPage(page, `${fleet.address}/settings/backups`);
+    await expect(page.getByRole('button', { name: 'Backups and restore' })).toBeVisible();
     await page.getByRole('button', { name: 'Back up now' }).click();
     await expect(page.getByText(/^manual-.*\.sqlite$/)).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
