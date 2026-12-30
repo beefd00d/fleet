@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.29.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 14:49 CST |
+| Last modified | 2026-12-30 14:56 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -592,6 +592,8 @@ skips such a node, and lockdown stops on it.
   it has passed. systemd counts `OnActiveSec` again from every `daemon-reload`, and package updates reload systemd, so a timer with the
   whole wait in it could be put off for ever.
 - The undo begins up to 20 seconds before the deadline, so that SSH is open by then.
+- **Only root can hold its lock.** One `fleet-rollback` runs at a time, by a lock on `/run/fleet-rollback.lock`, which only root can open. It was in
+  `/run/lock` up to 0.1.3, where any user of the machine could hold it and so keep the undo from running.
 - **The earlier of two clocks counts:** the time of day, and the time since the start of the machine. So a clock that jumps ahead makes the undo
   come early, and one that jumps back does not make it late. A deadline that cannot be read has passed.
 - **A restart does not begin the wait again.** When the deadline passes while the machine is off, the undo runs at its start. When the clock is wrong after the

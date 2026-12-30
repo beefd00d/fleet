@@ -239,6 +239,11 @@ class Undo(unittest.TestCase):
             "meanwhile: 22 5822", "code 3", "after: 22 5822", '"armed":true',
         )
 
+    def test_lock_is_for_root_alone(self):
+        output = self.run_machine("arm\nstat -c '%n %a %u' /run/fleet-rollback.lock\necho \"in the folder for all: [$(ls /run/lock)]\"")
+        self.assertIn("/run/fleet-rollback.lock 600 0\n", output)
+        self.assertIn("in the folder for all: []", output)
+
     def test_timer_alone_opens_nothing(self):
         self.expect(
             "arm\nclose_ssh\n$undo confirm lockdown\nsystemctl enable fleet-rollback.timer\nsystemctl start fleet-rollback.timer\nrestart 60\nask\n"
