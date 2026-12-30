@@ -282,8 +282,9 @@ Afterwards:
 ## Turning off the first login
 
 If a setup started with a user such as `ubuntu`, that user can still log in. First log in as your own user once. Then press
-**Turn off ubuntu** on the page of the machine, or run `sudo usermod --lock --expiredate 1 ubuntu` on it. To turn it on
-again: `sudo usermod --unlock --expiredate '' ubuntu`.
+**Turn off ubuntu** on the page of the machine, or run `sudo usermod --lock --expiredate 1 ubuntu` on it. Tailscale SSH does not look
+at this: your Tailscale policy decides whether it still opens a session as that user, without sudo. To turn the user on again:
+`sudo usermod --unlock --expiredate '' ubuntu`.
 
 ## Locked out
 

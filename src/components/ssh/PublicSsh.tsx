@@ -89,7 +89,7 @@ function FirstLogin({ machineId, username, adminUser }: FirstLoginProperties) {
       </p>
       <Popconfirm
         title={`Turn off ${username}?`}
-        description={`Fleet first proves that it can log in as ${adminUser}. The files of ${username} stay, but its scheduled commands stop.`}
+        description={`Fleet first proves that it can log in as ${adminUser}. The files of ${username} stay, but its scheduled commands stop. Tailscale SSH still follows your Tailscale policy.`}
         okText={`Turn off ${username}`}
         cancelText="Keep it"
         onConfirm={() => void turnOff()}

@@ -20,7 +20,7 @@ script=/var/lib/fleet/login-undo/$user
 is_off() { expiry=$(getent shadow "$user" | cut -d: -f8); [ -n "$expiry" ] && [ "$expiry" -le "$(($(date +%s) / 86400))" ]; }
 `;
 
-/** A past date refuses every kind of login, also with a key. The password is locked too, as `install.sh` advises. */
+/** With a past date the SSH server refuses the user, also with a key, and so does sudo. Tailscale SSH does not look at it. The password is locked too, as `install.sh` advises. */
 const turnOff = `
 set -eu${undoOf}
 if ! getent passwd "$user" > /dev/null; then echo result=missing; exit 0; fi
@@ -127,5 +127,7 @@ async function keepTurnedOff(
   if (result !== 'off') {
     throw new StepFailure(`Fleet could not see whether ${username} stays turned off. Run this job again. ${problems}`);
   }
-  context.log(`${username} stays turned off. To turn it on again: sudo usermod --unlock --expiredate '' ${username}`);
+  context.log(
+    `${username} stays turned off: SSH and sudo refuse it. Tailscale SSH still follows your Tailscale policy. To turn it on again: sudo usermod --unlock --expiredate '' ${username}`,
+  );
 }
