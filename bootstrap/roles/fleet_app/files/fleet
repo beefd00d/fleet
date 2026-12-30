@@ -689,7 +689,8 @@ def downgrade(state, version, backup):
     # The app knows only the actions it had in its first version. An older one would not read the report of another.
     report = Report("go_back", version, current_version)
     try:
-        if backup:
+        # An empty name, such as from a variable that is not set, must not pass for "with the present data".
+        if backup is not None:
             check_backup_name(backup)
         release = fetch_release(read_json(SETTINGS_FILE), version, report)
         switch(
@@ -743,9 +744,9 @@ def install(version, allow_downgrade=False, backup=None):
     current = state["current"]
     is_older = bool(current) and parse_version(version) < parse_version(current["version"])
     is_downgrade = is_older and allow_downgrade
-    if backup and is_older and not allow_downgrade:
+    if backup is not None and is_older and not allow_downgrade:
         raise FleetError(f"Fleet {version} is older than the installed {current['version']}. To install it anyway, add --allow-downgrade")
-    if backup and not is_older:
+    if backup is not None and not is_older:
         raise FleetError("--backup is only for a downgrade. To keep the version, use: sudo fleet restore <file>")
     if is_downgrade:
         downgrade(state, version, backup)
