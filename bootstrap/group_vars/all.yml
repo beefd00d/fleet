@@ -29,6 +29,7 @@ fleet_is_locked_down: >-
 fleet_tailscale_auth_key: ""      # Optional. Empty means print a sign-in link and wait
 fleet_tailscale_tags: []          # Such as ["tag:server"]. Needs an auth key that allows them
 fleet_tailscale_ssh: true
+fleet_tailscale_accept_dns: true  # Off on Proxmox nodes, whose containers copy the DNS settings
 
 # --- Lockdown and firewall undo
 fleet_rollback_minutes: 5         # Lockdown needs at least 5

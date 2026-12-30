@@ -1,0 +1,64 @@
+---
+- name: Log in with a key before anything is changed
+  ansible.builtin.include_tasks: login.yml
+  loop: ["{{ fleet_admin_user }}", root]
+  loop_control:
+    loop_var: proxmox_ssh_user
+  when: not ansible_check_mode
+
+- name: Remember the ports
+  ansible.builtin.set_fact:
+    proxmox_ssh_ports: "{{ proxmox_ssh_settings.results[0].stdout_lines | select('match', '^port ') | list }}"
+
+- name: Arm the automatic undo
+  ansible.builtin.command: fleet-rollback arm {{ fleet_rollback_minutes }}
+  changed_when: true
+
+- name: Change the settings, and keep them only when both users can still log in
+  when: not ansible_check_mode
+  block:
+    - name: Write the settings
+      ansible.builtin.template:
+        src: 00-fleet.conf.j2
+        dest: /etc/ssh/sshd_config.d/00-fleet.conf
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Read the new settings
+      ansible.builtin.include_tasks: read.yml
+
+    - name: Check the new settings
+      ansible.builtin.assert:
+        that:
+          - proxmox_ssh_is_right
+          - proxmox_ssh_settings.results[0].stdout_lines | select('match', '^port ') | list == proxmox_ssh_ports
+        fail_msg: "/etc/ssh/sshd_config overrides 00-fleet.conf or does not read it"
+        quiet: true
+
+    # Not a restart, so that a mistake in the files leaves the running server alone.
+    - name: Load the settings
+      ansible.builtin.systemd_service:
+        name: ssh.service
+        state: reloaded
+
+    - name: Log in with the new settings
+      ansible.builtin.include_tasks: login.yml
+      loop: ["{{ fleet_admin_user }}", root]
+      loop_control:
+        loop_var: proxmox_ssh_user
+
+    - name: Keep the changes
+      ansible.builtin.command: fleet-rollback confirm
+      changed_when: true
+  rescue:
+    # When the node cannot be reached any more, its timer does this.
+    - name: Undo the changes now
+      ansible.builtin.command: fleet-rollback run
+      changed_when: true
+
+    - name: Stop
+      ansible.builtin.fail:
+        msg: >-
+          Password logins stay on, because this failed and was undone:
+          {{ ansible_failed_result.msg | default('a login with the new settings') }}

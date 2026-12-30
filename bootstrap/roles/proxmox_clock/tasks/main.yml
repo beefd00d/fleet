@@ -1,0 +1,36 @@
+---
+# The base role does this on every other machine, and does not run here. The name of the timezone comes from there.
+- name: Read the timezone that every machine uses
+  ansible.builtin.include_vars:
+    file: "{{ role_path }}/../base/vars/main.yml"
+
+# The clock of every machine is in UTC, so that logs of different machines line up. fleet_timezone is only how Fleet
+# shows times. Guests have clocks of their own, which stay as they are.
+- name: Set the clock to UTC
+  community.general.timezone:
+    name: "{{ base_machine_timezone }}"
+  notify: Tell the scheduler of Proxmox about the timezone
+
+- name: Check time sync
+  ansible.builtin.command: timedatectl show --property NTP --value
+  register: proxmox_clock_sync
+  changed_when: false
+  check_mode: false
+
+# Proxmox comes with chrony, which nodes of a cluster rely on. Never systemd-timesyncd here: it would replace chrony.
+- name: Set up time sync where it is off
+  when: proxmox_clock_sync.stdout != 'yes'
+  block:
+    - name: Install chrony
+      ansible.builtin.apt:
+        name: chrony
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+        lock_timeout: 300
+
+    - name: Start chrony
+      ansible.builtin.systemd_service:
+        name: chrony.service
+        enabled: true
+        state: started

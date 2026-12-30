@@ -1,19 +1,13 @@
 ---
+# Not a dependency of the role, because the roles for Proxmox nodes install the undo tool from here.
+- name: Stop on a Proxmox node, which has its own firewall
+  ansible.builtin.import_role:
+    name: not_proxmox
+
 - name: Check the ports
   ansible.builtin.import_role:
     name: base
     tasks_from: check-ports
 
-- name: Look for Proxmox
-  ansible.builtin.stat:
-    path: /etc/pve
-  register: firewall_proxmox
-
-- name: Skip Proxmox nodes
-  ansible.builtin.debug:
-    msg: "Skipped: this is a Proxmox node, which has its own firewall. UFW is not used here."
-  when: firewall_proxmox.stat.exists
-
 - name: Set up UFW
   ansible.builtin.include_tasks: ufw.yml
-  when: not firewall_proxmox.stat.exists

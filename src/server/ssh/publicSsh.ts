@@ -4,6 +4,7 @@ import type { Database, Reader } from '../database/connection';
 import { machine, machineAddress, role } from '../database/schema';
 import { formatMoment } from '../formatMoment';
 import { isJobRunning } from '../jobs/runningJobs';
+import { readMainRoleCode } from '../machines/mainRole';
 import { readCentralDetection } from '../setup/centralFacts';
 import { findWayIn, kindsToSetUp, listAccess, rootUser, type Access } from './access';
 import { readLockdownState } from './lockdownState';
@@ -54,9 +55,9 @@ export function findLockdownProblem(database: Reader, machineId: string, setting
   if (target.isCentral) {
     return 'Fleet runs on this machine, and would cut itself off in the middle. Your workstation closes it instead';
   }
-  if (isProxmoxNode(mainRoleCode)) {
-    return 'The nodes of a Proxmox cluster need SSH between each other, so Fleet does not close it';
-  }
+  // UFW would cut off the guests.
+  if (isProxmoxNode(mainRoleCode))
+    return 'The setup of a Proxmox node closes SSH to the internet itself. Run it again from Jobs';
   if (isTrueNas(mainRoleCode)) return 'Fleet only watches a TrueNAS system, and does not manage SSH on it';
   if (!kindsToSetUp.includes(target.kind)) return 'Fleet does not manage SSH on this kind of machine';
   if (target.lifecycle !== 'active') return 'Set the machine up first';
@@ -88,6 +89,7 @@ export function findFirstLoginProblem(
   if (!target) return 'This machine no longer exists';
   if (target.isCentral)
     return 'Fleet runs on this machine and does not change it. Use the command that install.sh showed';
+  if (isProxmoxNode(readMainRoleCode(database, machineId))) return 'Fleet does not turn off users of a Proxmox node';
   if (target.lifecycle !== 'active') return 'Set the machine up first';
   if (!adminUser || username === adminUser || username === rootUser) {
     return `${username} is not turned off, because you and Fleet need it to get in`;
@@ -108,7 +110,8 @@ export function readPublicSsh(
   settings: Settings & { FLEET_AUDIT_DIRECTORY?: string | undefined },
 ): PublicSsh | null {
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
-  if (!target) return null;
+  // The setup of a node closes SSH with Proxmox's own firewall, and has its own way back.
+  if (!target || isProxmoxNode(readMainRoleCode(database, machineId))) return null;
   const { isCentral, name } = target;
   const isActive = target.lifecycle === 'active';
   const adminUser = settings.FLEET_ADMIN_USER;

@@ -1,0 +1,28 @@
+---
+proxmox_repositories_has_subscription: "{{ proxmox_repositories_subscription.stdout is search('(?m)^status: active$') }}"
+proxmox_repositories_path: "/nodes/{{ proxmox_node_name }}/apt/repositories"
+proxmox_repositories_found: "{{ proxmox_repositories_answer.stdout | from_json }}"
+
+# Every entry that is on and comes from the server for customers, with the place where Proxmox finds it.
+proxmox_repositories_enabled: >-
+  {%- set found = [] -%}
+  {%- for file in proxmox_repositories_found.files -%}
+  {%- for repository in file.repositories -%}
+  {%- if repository.Enabled and repository.URIs | select('search', '^https?://enterprise\\.proxmox\\.com/') | list -%}
+  {%- set _ = found.append({'path': file.path, 'index': loop.index0}) -%}
+  {%- endif -%}
+  {%- endfor -%}
+  {%- endfor -%}
+  {{ found }}
+
+# Ceph's packages are only needed where Ceph runs. The one without a subscription is of the same release.
+proxmox_repositories_wanted: >-
+  {{ ['no-subscription']
+     + (proxmox_repositories_found['standard-repos'] | selectattr('status', 'defined') | selectattr('status', 'equalto', 1)
+        | map(attribute='handle') | select('match', '^ceph-.*-enterprise$')
+        | map('regex_replace', '-enterprise$', '-no-subscription') | list
+        if proxmox_repositories_ceph.stat.exists else []) }}
+proxmox_repositories_missing: >-
+  {{ proxmox_repositories_wanted
+     | difference(proxmox_repositories_found['standard-repos'] | selectattr('status', 'defined')
+                  | selectattr('status', 'equalto', 1) | map(attribute='handle') | list) }}

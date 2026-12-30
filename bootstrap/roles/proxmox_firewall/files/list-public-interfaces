@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""Prints the interfaces that lead to the internet as a JSON list: those with a default route or a public address."""
+
+import ipaddress
+import json
+import subprocess
+
+# Not the tailnet, whatever its addresses are.
+LEFT_OUT = {"lo", "tailscale0"}
+
+
+def ask_ip(*arguments):
+    return json.loads(subprocess.run(["ip", "-json", *arguments], check=True, capture_output=True).stdout or "[]")
+
+
+def find_public_interfaces(routes, interfaces):
+    with_route = {route["dev"] for route in routes if route.get("dst") == "default" and "dev" in route}
+    # A default route over several ways names the interface of each one apart.
+    with_route |= {hop["dev"] for route in routes if route.get("dst") == "default" for hop in route.get("nexthops", [])}
+    with_address = {
+        interface["ifname"]
+        for interface in interfaces
+        for address in interface.get("addr_info", [])
+        if ipaddress.ip_address(address["local"]).is_global
+    }
+    return sorted((with_route | with_address) - LEFT_OUT)
+
+
+if __name__ == "__main__":
+    routes = ask_ip("-4", "route", "show", "default") + ask_ip("-6", "route", "show", "default")
+    print(json.dumps(find_public_interfaces(routes, ask_ip("address", "show"))))

@@ -4,7 +4,7 @@ import { publishMachineNames } from '../../server/dns/machineNames';
 import { recordEvent } from '../../server/events/events';
 import { findStepSkip } from '../../server/jobs/setupPlan';
 import { findAccess, rootUser, saveAccess, setAccessStatus } from '../../server/ssh/access';
-import { fleetSshPort, jobStepKeys, type JobStepKey } from '../../shared';
+import { fleetSshPort, type JobStepKey, type SetupJobType } from '../../shared';
 import { runPlaybook } from '../ansible';
 import { skipped, StepFailure, succeeded, type JobContext, type Step } from '../jobContext';
 import type { JobDefinition } from '../jobDefinitions';
@@ -31,9 +31,9 @@ const runsRoles =
   };
 
 /** Not built yet. `findStepSkip` has the reason that the owner sees. */
-const isNotBuilt: Step = () => Promise.reject(new StepFailure('Fleet cannot do this step yet'));
+export const isNotBuilt: Step = () => Promise.reject(new StepFailure('Fleet cannot do this step yet'));
 
-const publishNames: Step = async ({ database, settings, job, log, signal }) => {
+export const publishNames: Step = async ({ database, settings, job, log, signal }) => {
   const result = await publishMachineNames(database, settings, {
     machineId: job.machineId ?? '',
     actor: 'fleet',
@@ -44,6 +44,21 @@ const publishNames: Step = async ({ database, settings, job, log, signal }) => {
   if (result.status === 'failed') throw new StepFailure(result.problem);
   if (result.lines.length === 0) log('The names were right already');
   return succeeded;
+};
+
+export const finishSetup: Step = ({ database, job }) => {
+  database.transaction((transaction) => {
+    const [ready] = transaction
+      .update(machine)
+      .set({ lifecycle: 'active', manageLevel: 'manage' })
+      .where(and(eq(machine.id, job.machineId ?? ''), eq(machine.lifecycle, 'bootstrapping')))
+      .returning({ id: machine.id })
+      .all();
+    if (!ready) return;
+    const message = 'The setup has finished';
+    recordEvent(transaction, { machineId: ready.id, type: 'machine_set_up', message, actor: 'fleet' });
+  });
+  return Promise.resolve(succeeded);
 };
 
 type SetupStepKey = JobStepKey<'set_up_machine'>;
@@ -74,7 +89,7 @@ const work: Record<SetupStepKey, Step> = {
     await proveAdminLogin(context, wayIn, adminWay);
     return succeeded;
   },
-  tailscale: joinTailnet,
+  tailscale: joinTailnet(),
   verify_tailnet: verifyTailnet,
   firewall: runsRoles('firewall'),
   docker: runsRoles('docker'),
@@ -86,38 +101,25 @@ const work: Record<SetupStepKey, Step> = {
     return succeeded;
   },
   lockdown: lockDownNewMachine,
-  finalize: ({ database, job }) => {
-    database.transaction((transaction) => {
-      const [ready] = transaction
-        .update(machine)
-        .set({ lifecycle: 'active', manageLevel: 'manage' })
-        .where(and(eq(machine.id, job.machineId ?? ''), eq(machine.lifecycle, 'bootstrapping')))
-        .returning({ id: machine.id })
-        .all();
-      if (!ready) return;
-      const message = 'The setup has finished';
-      recordEvent(transaction, { machineId: ready.id, type: 'machine_set_up', message, actor: 'fleet' });
-    });
-    return Promise.resolve(succeeded);
-  },
+  finalize: finishSetup,
 };
 
 /** Asks first whether to skip the step, with the same rules as the plan that the owner read. */
 const withSkipRule =
-  (key: SetupStepKey): Step =>
+  (key: JobStepKey<SetupJobType>, step: Step): Step =>
   async (context) => {
     const { database, settings, job } = context;
     const note = findStepSkip(key, database, settings, job.machineId ?? '');
-    return note ? skipped(note) : work[key](context);
+    return note ? skipped(note) : step(context);
   };
 
-const steps = Object.fromEntries(jobStepKeys.set_up_machine.map((key) => [key, withSkipRule(key)])) as Record<
-  SetupStepKey,
-  Step
->;
-
-export const setUpMachine: JobDefinition & { steps: typeof steps } = {
-  steps,
+/** A job that takes a machine from its first login to `active`. */
+export const defineSetup = <Key extends JobStepKey<SetupJobType>>(
+  steps: Record<Key, Step>,
+): JobDefinition & { steps: Record<Key, Step> } => ({
+  steps: Object.fromEntries(
+    Object.entries<Step>(steps).map(([key, step]) => [key, withSkipRule(key as Key, step)]),
+  ) as Record<Key, Step>,
   // A machine that is set up already stays active while the job runs again.
   begin: ({ database, job }) => {
     database
@@ -135,4 +137,6 @@ export const setUpMachine: JobDefinition & { steps: typeof steps } = {
       .where(and(eq(machine.id, machineId ?? ''), eq(machine.lifecycle, 'bootstrapping')))
       .run();
   },
-};
+});
+
+export const setUpMachine = defineSetup(work);

@@ -1,7 +1,6 @@
 import { and, desc, eq, gt, ne, sql } from 'drizzle-orm';
 import {
   fleetSshPort,
-  isProxmoxNode,
   isTrueNas,
   refusedLoginMinutes,
   type AddressFamily,
@@ -31,11 +30,10 @@ export interface AccessSettings extends SecretSettings {
 export const kindsToSetUp: readonly string[] = ['vps', 'dedicated', 'vm', 'lxc', 'other'];
 const lifecyclesToSetUp: readonly string[] = ['draft', 'bootstrapping', 'failed'];
 
-/** Why the normal setup must not touch what this machine is, or null. */
+/** Why Fleet never sets up what this machine is, or null. */
 function findSystemProblem(kind: string, mainRoleCode: string | null): string | null {
   if (!kindsToSetUp.includes(kind)) return 'Fleet cannot set up this kind of machine';
   if (isTrueNas(mainRoleCode)) return 'Fleet only watches a TrueNAS system, and never sets it up';
-  if (isProxmoxNode(mainRoleCode)) return 'Fleet cannot set up a Proxmox node yet';
   return null;
 }
 

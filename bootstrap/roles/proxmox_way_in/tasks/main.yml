@@ -1,0 +1,81 @@
+---
+# For the roles that close another way in. A change is kept only after a new login from outside the node, so somebody has
+# to be there for it, and has to come over the way that stays.
+- name: Stop when this run is on the node itself
+  ansible.builtin.assert:
+    that: ansible_connection | default('ssh') != 'local'
+    fail_msg: >-
+      Run this from another machine. Nothing was changed. On the node itself nobody can prove that a login from outside
+      still works
+    quiet: true
+
+# Without become, because sudo drops the variable.
+- name: Read the connection of this run
+  ansible.builtin.command: printenv SSH_CONNECTION
+  become: false
+  register: proxmox_way_in_connection
+  changed_when: false
+  check_mode: false
+
+- name: Read the state of Tailscale
+  ansible.builtin.command: tailscale status --json --peers=false
+  register: proxmox_way_in_status
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Stop unless this run comes over the tailnet
+  ansible.builtin.assert:
+    that:
+      - proxmox_way_in_status.rc == 0
+      - proxmox_way_in_address in (proxmox_way_in_status.stdout | from_json).Self.TailscaleIPs | default([], true)
+    fail_msg: >-
+      This run is not connected over Tailscale. Nothing was changed. The other ways in are closed only over the one that
+      stays open
+    quiet: true
+
+- name: Stop when the login over Tailscale will end by itself
+  ansible.builtin.assert:
+    that: proxmox_way_in_key_days | int >= proxmox_way_in_minimum_key_days
+    fail_msg: >-
+      The Tailscale key of this node expires in {{ proxmox_way_in_key_days }} days. After that nobody could log in.
+      Nothing was changed. Turn off key expiry for it in the Tailscale admin console and run this again
+    quiet: true
+
+- name: Read whether Tailscale starts at boot # noqa: command-instead-of-module
+  ansible.builtin.command: systemctl is-enabled tailscaled.service
+  register: proxmox_way_in_boot
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Stop when Tailscale does not start at boot
+  ansible.builtin.assert:
+    that: proxmox_way_in_boot.stdout == 'enabled'
+    fail_msg: >-
+      Tailscale does not start at boot, so nobody could log in after a restart. Nothing was changed. Run
+      "systemctl enable tailscaled" on the node and run this again
+    quiet: true
+
+- name: Read the settings of Tailscale
+  ansible.builtin.command: tailscale debug prefs
+  register: proxmox_way_in_settings
+  changed_when: false
+  check_mode: false
+
+# Port 22 of the tailnet address would then be Tailscale's own server, and a login there says nothing about the one of
+# the node. Nodes of a cluster could not use it either.
+- name: Stop when Tailscale SSH has taken over the port
+  ansible.builtin.assert:
+    that: not (proxmox_way_in_settings.stdout | from_json).RunSSH
+    fail_msg: >-
+      Tailscale SSH answers on this node instead of its own SSH server. Nothing was changed. Turn it off on the node with
+      "tailscale set --ssh=false" and run this again
+    quiet: true
+
+- name: Install the undo tool
+  ansible.builtin.include_role:
+    name: firewall
+    tasks_from: undo-tool.yml
+    apply:
+      tags: always
