@@ -1,5 +1,6 @@
 import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from '@tanstack/react-router';
 import { AppShell } from '../components/AppShell';
+import { ConnectionNotice } from '../components/connection/ConnectionNotice';
 import { DiskNotice } from '../components/disk/DiskNotice';
 import { diskStateQuery } from '../functions/disk';
 import type { RouterContext } from '../router';
@@ -34,6 +35,7 @@ function Root() {
       </head>
       <body>
         <ThemeProvider colorScheme={colorScheme}>
+          <ConnectionNotice />
           <AppShell>
             <DiskNotice />
             <Outlet />

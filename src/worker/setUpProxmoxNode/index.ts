@@ -21,8 +21,9 @@ const playbook = 'proxmox.yml';
 const runsRole =
   (...tags: string[]): Step =>
   async (context) => {
-    const variables = readVariables(context);
-    const { skipNote } = await runPlaybook(context, { ...openWayIn(context), tags, variables, playbook });
+    const wayIn = openWayIn(context);
+    const variables = readVariables(context, wayIn.access);
+    const { skipNote } = await runPlaybook(context, { ...wayIn, tags, variables, playbook });
     return skipNote ? skipped(skipNote) : succeeded;
   };
 

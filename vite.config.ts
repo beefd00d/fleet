@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import tailwindcss from '@tailwindcss/vite';
 import { tanstackStart } from '@tanstack/react-start/plugin/vite';
 import react from '@vitejs/plugin-react';
@@ -24,6 +25,8 @@ export default defineConfig({
   },
   environments: {
     ssr: {
+      // Not for the browser files: their names would then change with each build, although their content did not.
+      define: { fleetBuildId: JSON.stringify(randomUUID()) },
       // Also in `pnpm dev`. Left to Node, some packages around Ant Design load as CommonJS and others as ES modules,
       // and pages then fail to render on the server.
       resolve: { external: installedPackages, noExternal: true },

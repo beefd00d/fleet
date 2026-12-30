@@ -1,9 +1,9 @@
 import { PageContainer } from '@ant-design/pro-components';
 import { Alert, Card, Space, Tabs, Tag, Timeline } from 'antd';
-import type { MouseEvent } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import type { MachineEvent } from '../../server/events/events';
 import type { MachinePage as MachinePageData } from '../../server/machines/readMachine';
-import type { JobSummary } from '../../shared';
+import { isServer, type JobSummary } from '../../shared';
 import { SetUpButton } from '../bootstrap/SetUpButton';
 import { JobList } from '../jobs/JobList';
 import { AddressList } from './AddressList';
@@ -34,6 +34,23 @@ function keepTabsInPlace(event: MouseEvent) {
 
 /** Everything Fleet knows about one machine. */
 export function MachinePage({ machine, events, jobs, tab = 'overview', onTab }: MachinePageProps) {
+  const { kind } = machine.details;
+  const server = isServer(kind);
+  const tabs: { key: MachineTab; label: string; children: ReactNode; isHidden?: boolean }[] = [
+    { key: 'overview', label: 'Overview', children: <MachineOverview machine={machine} /> },
+    { key: 'costs', label: server ? 'Costs and traffic' : 'Costs', children: <MachineCosts machine={machine} /> },
+    {
+      key: 'addresses',
+      label: 'Addresses',
+      children: <AddressList machine={machine} />,
+      isHidden: kind === 'sftp' && machine.addresses.length === 0,
+    },
+    { key: 'disks', label: 'Disks', children: <DiskList machine={machine} />, isHidden: !server },
+    { key: 'guests', label: 'Guests', children: <GuestList machine={machine} />, isHidden: !machine.guests },
+    { key: 'jobs', label: 'Jobs', children: <JobList jobs={jobs} />, isHidden: !server },
+    { key: 'events', label: 'Events', children: <EventList events={events} /> },
+  ];
+  const shownTabs = tabs.filter(({ isHidden }) => !isHidden);
   return (
     <PageContainer
       title={machineTitle(machine)}
@@ -42,10 +59,8 @@ export function MachinePage({ machine, events, jobs, tab = 'overview', onTab }: 
       extra={
         <Space wrap>
           <SetUpButton machine={machine} />
-          {machine.primaryRoleId && machine.locationId && (
-            <AssignMachine
-              machine={{ ...machine, primaryRoleId: machine.primaryRoleId, locationId: machine.locationId }}
-            />
+          {machine.locationId && (machine.primaryRoleId || !server) && (
+            <AssignMachine machine={{ ...machine, locationId: machine.locationId }} />
           )}
         </Space>
       }
@@ -53,6 +68,7 @@ export function MachinePage({ machine, events, jobs, tab = 'overview', onTab }: 
         <>
           <StatusText status={machine.status} />
           <span className="text-text-secondary"> · {machine.reasons.join('. ')}</span>
+          {machine.setupExclusion && <p className="mt-1 mb-0 text-text-secondary">{machine.setupExclusion}.</p>}
         </>
       }
     >
@@ -61,18 +77,9 @@ export function MachinePage({ machine, events, jobs, tab = 'overview', onTab }: 
       <Card size="small">
         <Tabs
           onMouseDown={keepTabsInPlace}
-          // A link to the guests of a machine that is no Proxmox node any more.
-          activeKey={tab === 'guests' && !machine.guests ? 'overview' : tab}
+          activeKey={shownTabs.some(({ key }) => key === tab) ? tab : 'overview'}
           onChange={(key) => isMachineTab(key) && onTab(key)}
-          items={[
-            { key: 'overview', label: 'Overview', children: <MachineOverview machine={machine} /> },
-            { key: 'costs', label: 'Costs and traffic', children: <MachineCosts machine={machine} /> },
-            { key: 'addresses', label: 'Addresses', children: <AddressList machine={machine} /> },
-            { key: 'disks', label: 'Disks', children: <DiskList machine={machine} /> },
-            ...(machine.guests ? [{ key: 'guests', label: 'Guests', children: <GuestList machine={machine} /> }] : []),
-            { key: 'jobs', label: 'Jobs', children: <JobList jobs={jobs} /> },
-            { key: 'events', label: 'Events', children: <EventList events={events} /> },
-          ]}
+          items={shownTabs.map(({ key, label, children }) => ({ key, label, children }))}
         />
       </Card>
     </PageContainer>

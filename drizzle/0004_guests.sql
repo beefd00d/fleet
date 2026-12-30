@@ -112,7 +112,7 @@ CREATE TABLE `__new_machine` (
 	CONSTRAINT "machine_identifier_format" CHECK("__new_machine"."identifier" glob '[a-z][a-z][a-z][0-9][0-9].[a-z0-9][a-z0-9][a-z0-9]'),
 	CONSTRAINT "machine_sequence_range" CHECK("__new_machine"."sequence" between 1 and 99),
 	CONSTRAINT "machine_identifier_complete" CHECK(("__new_machine"."identifier" is null and "__new_machine"."sequence" is null) or ("__new_machine"."identifier" is not null and "__new_machine"."sequence" is not null and "__new_machine"."primary_role_id" is not null and "__new_machine"."location_id" is not null)),
-	CONSTRAINT "machine_assigned_complete" CHECK("__new_machine"."lifecycle" = 'unassigned' or ("__new_machine"."name" is not null and "__new_machine"."primary_role_id" is not null and "__new_machine"."location_id" is not null)),
+	CONSTRAINT "machine_assigned_complete" CHECK("__new_machine"."lifecycle" = 'unassigned' or ("__new_machine"."name" is not null and "__new_machine"."location_id" is not null and ("__new_machine"."primary_role_id" is not null or "__new_machine"."kind" = 'network_device'))),
 	CONSTRAINT "machine_central_not_retired" CHECK(not ("__new_machine"."is_central" = 1 and "__new_machine"."lifecycle" = 'retired')),
 	CONSTRAINT "machine_home_gateway_at_home" CHECK("__new_machine"."is_home_gateway" = 0 or "__new_machine"."hosting" = 'home'),
 	CONSTRAINT "machine_unmetered_has_no_allowance" CHECK("__new_machine"."traffic_unmetered" = 0 or "__new_machine"."traffic_allowance_tb" is null),

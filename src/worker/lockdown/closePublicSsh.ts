@@ -88,7 +88,7 @@ async function closePublicSsh(context: JobContext, access: Access, { mayRestart 
   let hasSentConfirmation = false;
   try {
     const variables = {
-      ...readVariables(context),
+      ...readVariables(context, access),
       fleet_lockdown_reboot: mayRestart,
       fleet_rollback_minutes: undoMinutes,
     };

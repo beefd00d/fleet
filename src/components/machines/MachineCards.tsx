@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import { Card, Descriptions, Tag } from 'antd';
 import type { MachineSummary } from '../../server/machines/listMachines';
-import { diskText, machineTitle, memoryText, unknownText } from './machineText';
+import { diskText, machineTitle, memoryText, providerText, specText, unknownText } from './machineText';
 import { StatusText } from './StatusText';
 
 /** The machines on a phone, where the table is too wide. */
@@ -36,10 +36,10 @@ export function MachineCards({ machines }: { machines: readonly MachineSummary[]
               colon={false}
               column={2}
               items={[
-                { key: 'provider', label: 'Provider', children: machine.providerName ?? unknownText },
+                { key: 'provider', label: 'Provider', children: providerText(machine) },
                 { key: 'location', label: 'Location', children: machine.city ?? unknownText },
-                { key: 'ram', label: 'RAM', children: memoryText(machine) },
-                { key: 'disk', label: 'Disk', children: diskText(machine) },
+                { key: 'ram', label: 'RAM', children: specText(machine, memoryText) },
+                { key: 'disk', label: 'Disk', children: specText(machine, diskText) },
               ]}
             />
           </Card>

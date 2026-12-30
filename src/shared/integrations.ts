@@ -25,6 +25,18 @@ export type PorkbunCheck = z.infer<typeof porkbunCheckSchema>;
 /** `unreadable` are keys that Fleet's secret key does not open. The keys themselves never leave the server. */
 export type SavedKeysState = 'missing' | 'unreadable' | 'set';
 
+/** The tag of every server that Fleet sets up. The Tailscale policy decides by it who may reach the machine. */
+export const serverTag = 'tag:server';
+/** The tag of the machine that Fleet runs on. */
+export const centralTag = 'tag:fleet';
+/** For the owner to add to `ssh` in the policy file. With `check` in place of `accept`, Tailscale would wait for a browser. */
+export const tailscaleSshRule = `{
+  "action": "accept",
+  "src":    ["${centralTag}"],
+  "dst":    ["${serverTag}"],
+  "users":  ["root"],
+},`;
+
 /** An OAuth client of Tailscale, which can make keys for new machines. The form allows only what its website shows. */
 export const tailscaleClientSchema = z.strictObject({
   clientId: z

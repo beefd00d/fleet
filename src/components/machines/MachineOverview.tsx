@@ -1,15 +1,19 @@
 import { ProDescriptions } from '@ant-design/pro-components';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Tag, Typography } from 'antd';
-import type { ReactNode } from 'react';
+import { Button, Tag, Typography } from 'antd';
+import { useState, type ReactNode } from 'react';
 import { rolesQuery } from '../../functions/catalog';
 import { CopyableAddress } from '../common/CopyableAddress';
 import type { MachinePage } from '../../server/machines/readMachine';
 import {
   addressFamilyLabels,
+  describeHosting,
   detailLabel,
   formatPrice,
+  hasField,
+  isRented,
+  isServer,
   machineKindLabels,
   proxmoxPanelPort,
   trafficCountingLabels,
@@ -29,6 +33,7 @@ const emptyText = '-';
 interface Item {
   label: string;
   children: ReactNode;
+  isHidden?: boolean;
 }
 
 const orUnknown = (value: string | number | null, unit = '') =>
@@ -37,7 +42,8 @@ const orUnknown = (value: string | number | null, unit = '') =>
 const yesOrNo = (value: boolean) => (value ? 'Yes' : 'No');
 
 /** A field that the owner enters. One without it is detected, calculated or part of the identifier. */
-const editable = (machine: MachinePage, field: DetailField, shown: ReactNode): Item => ({
+const editable = (machine: MachinePage, field: DetailField, shown: ReactNode): Item & { field: DetailField } => ({
+  field,
   label: detailLabel(field),
   children: (
     <EditableDetail machine={machine} field={field}>
@@ -45,6 +51,35 @@ const editable = (machine: MachinePage, field: DetailField, shown: ReactNode): I
     </EditableDetail>
   ),
 });
+
+/** What a machine that is not rented has only now and then. */
+const rentalFields = [
+  'providerName',
+  'consoleUrl',
+  'priceCents',
+  'termMonths',
+  'renewalDate',
+  'trafficAllowanceTb',
+] as const satisfies DetailField[];
+type RentalField = (typeof rentalFields)[number];
+
+/** For what is not rented, the fields about renting it are shown when they have a value or the owner asks for them. */
+function useRentalFields({ hosting, details }: MachinePage, fieldsHere: readonly RentalField[]) {
+  const [areShown, setAreShown] = useState(false);
+  const machine = { kind: details.kind, hosting };
+  const isHidden = (field: RentalField) =>
+    !isRented(machine) && hasField(field, machine) && !areShown && details[field] === null;
+  const button = fieldsHere.some(isHidden) && (
+    <Button className="mb-4" onClick={() => setAreShown(true)}>
+      Show the fields for a rented machine
+    </Button>
+  );
+  return { isHidden, button };
+}
+
+/** Only the fields that mean something for this kind of machine at this place. */
+const applicable = ({ hosting, details: { kind } }: MachinePage, items: (Item & { field?: DetailField })[]) =>
+  items.filter(({ field }) => !field || hasField(field, { kind, hosting }));
 
 function Details({ title, items }: { title: string; items: Item[] }) {
   return (
@@ -55,7 +90,12 @@ function Details({ title, items }: { title: string; items: Item[] }) {
       column={1}
       className="machine-details mb-4"
       dataSource={{}}
-      columns={items.map(({ label, children }) => ({ title: label, key: label, render: () => children }))}
+      columns={items.map(({ label, children, isHidden }) => ({
+        title: label,
+        key: label,
+        render: () => children,
+        className: isHidden ? 'empty-rental-detail' : undefined,
+      }))}
     />
   );
 }
@@ -78,15 +118,19 @@ function DiskCount({ machine: { id, storage } }: { machine: MachinePage }) {
 export function MachineOverview({ machine }: { machine: MachinePage }) {
   const { data: roles } = useSuspenseQuery(rolesQuery());
   const { details } = machine;
+  const rental = useRentalFields(machine, ['providerName', 'consoleUrl']);
+  const isDevice = details.kind === 'network_device';
   const mainRole = roles.find(({ id }) => id === machine.primaryRoleId);
   const additionalRoles = roles.filter(({ code }) => details.additionalRoleCodes.includes(code));
   return (
     <>
       <Details
         title="Inventory"
-        items={[
+        items={applicable(machine, [
           editable(machine, 'purpose', details.purpose ?? emptyText),
-          { label: 'Role', children: mainRole ? <Tag color={mainRole.color}>{mainRole.name}</Tag> : emptyText },
+          ...(isDevice && !mainRole
+            ? []
+            : [{ label: 'Role', children: mainRole ? <Tag color={mainRole.color}>{mainRole.name}</Tag> : emptyText }]),
           editable(
             machine,
             'additionalRoleCodes',
@@ -99,28 +143,37 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
                 )),
           ),
           { label: 'Location', children: machine.city ? `${machine.city}, ${machine.country ?? ''}` : unknownText },
+          { label: 'Hosting', children: describeHosting({ kind: details.kind, hosting: machine.hosting }) },
           editable(machine, 'kind', machineKindLabels[details.kind]),
-          editable(machine, 'providerName', details.providerName ?? unknownText),
+          ...(isDevice ? [editable(machine, 'productName', orUnknown(details.productName))] : []),
+          {
+            ...editable(machine, 'providerName', details.providerName ?? unknownText),
+            isHidden: rental.isHidden('providerName'),
+          },
           editable(
             machine,
             'tags',
             details.tags.length === 0 ? emptyText : details.tags.map((tag) => <Tag key={tag}>{tag}</Tag>),
           ),
           editable(machine, 'alwaysOn', yesOrNo(details.alwaysOn)),
+          editable(machine, 'isHomeGateway', yesOrNo(details.isHomeGateway)),
           editable(machine, 'acceptsNewServices', yesOrNo(details.acceptsNewServices)),
           editable(machine, 'placementNotes', details.placementNotes ?? emptyText),
           editable(machine, 'providerLabel', details.providerLabel ?? emptyText),
-          editable(
-            machine,
-            'consoleUrl',
-            details.consoleUrl ? (
-              <a href={details.consoleUrl} target="_blank" rel="noreferrer">
-                Open the console
-              </a>
-            ) : (
-              emptyText
+          {
+            ...editable(
+              machine,
+              'consoleUrl',
+              details.consoleUrl ? (
+                <a href={details.consoleUrl} target="_blank" rel="noreferrer">
+                  Open the console
+                </a>
+              ) : (
+                emptyText
+              ),
             ),
-          ),
+            isHidden: rental.isHidden('consoleUrl'),
+          },
           // What can appear later stays below the fields, so that none of them moves while it is edited.
           ...(machine.detectedLocation ? [{ label: 'Detected from IP', children: machine.detectedLocation }] : []),
           ...(machine.hostname ? [{ label: 'Full hostname', children: machine.hostname }] : []),
@@ -128,8 +181,9 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
             label: `Public ${addressFamilyLabels[family]}`,
             children: <CopyableAddress address={address} />,
           })),
-        ]}
+        ])}
       />
+      {rental.button}
       {machine.proxmox && machine.tailnetName && (
         <p className="mb-4">
           Proxmox panel over Tailscale:{' '}
@@ -147,7 +201,7 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
         </p>
       )}
       <PublicSsh machine={machine} />
-      {machine.specsSource === 'none' ? (
+      {!isServer(details.kind) ? null : machine.specsSource === 'none' ? (
         <Details title="Hardware" items={[{ label: 'CPU, RAM and disk', children: notDetectedText }]} />
       ) : (
         <Details
@@ -186,35 +240,60 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
 export function MachineCosts({ machine }: { machine: MachinePage }) {
   const { details } = machine;
   const { priceCents, termMonths } = details;
+  const rental = useRentalFields(machine, ['priceCents', 'termMonths', 'renewalDate', 'trafficAllowanceTb']);
+  const isPriceHidden = rental.isHidden('priceCents');
   const monthlyCents = priceCents === null || termMonths === null ? null : priceCents / termMonths;
   return (
     <>
       <Details
         title="Costs"
         items={[
-          editable(machine, 'productName', orUnknown(details.productName)),
-          editable(machine, 'priceCents', priceCents === null ? unknownText : formatPrice(priceCents)),
-          editable(machine, 'termMonths', orUnknown(termMonths, 'months')),
-          { label: 'Per month', children: monthlyCents === null ? unknownText : formatPrice(monthlyCents) },
+          // The brand of a device is on the overview.
+          ...(details.kind === 'network_device'
+            ? []
+            : [editable(machine, 'productName', orUnknown(details.productName))]),
+          {
+            ...editable(machine, 'priceCents', priceCents === null ? unknownText : formatPrice(priceCents)),
+            isHidden: isPriceHidden,
+          },
+          {
+            ...editable(machine, 'termMonths', orUnknown(termMonths, 'months')),
+            isHidden: rental.isHidden('termMonths'),
+          },
+          {
+            label: 'Per month',
+            children: monthlyCents === null ? unknownText : formatPrice(monthlyCents),
+            isHidden: isPriceHidden,
+          },
           {
             label: 'Per year',
             children: monthlyCents === null ? unknownText : formatPrice(monthlyCents * monthsPerYear),
+            isHidden: isPriceHidden,
           },
-          editable(machine, 'renewalDate', orUnknown(details.renewalDate)),
+          {
+            ...editable(machine, 'renewalDate', orUnknown(details.renewalDate)),
+            isHidden: rental.isHidden('renewalDate'),
+          },
         ]}
       />
-      <Details
-        title="Network"
-        items={[
-          editable(machine, 'networkGbps', orUnknown(details.networkGbps, 'Gbit/s')),
-          editable(machine, 'trafficUnmetered', yesOrNo(details.trafficUnmetered)),
-          details.trafficUnmetered
-            ? { label: detailLabel('trafficAllowanceTb'), children: 'No limit' }
-            : editable(machine, 'trafficAllowanceTb', orUnknown(details.trafficAllowanceTb, 'TB a month')),
-          editable(machine, 'trafficResetDay', orUnknown(details.trafficResetDay)),
-          editable(machine, 'trafficCounting', trafficCountingLabels[details.trafficCounting]),
-        ]}
-      />
+      {isServer(details.kind) && (
+        <Details
+          title="Network"
+          items={[
+            editable(machine, 'networkGbps', orUnknown(details.networkGbps, 'Gbit/s')),
+            editable(machine, 'trafficUnmetered', yesOrNo(details.trafficUnmetered)),
+            {
+              ...(details.trafficUnmetered
+                ? { label: detailLabel('trafficAllowanceTb'), children: 'No limit' }
+                : editable(machine, 'trafficAllowanceTb', orUnknown(details.trafficAllowanceTb, 'TB a month'))),
+              isHidden: rental.isHidden('trafficAllowanceTb'),
+            },
+            editable(machine, 'trafficResetDay', orUnknown(details.trafficResetDay)),
+            editable(machine, 'trafficCounting', trafficCountingLabels[details.trafficCounting]),
+          ]}
+        />
+      )}
+      {rental.button}
     </>
   );
 }

@@ -25,7 +25,7 @@ import {
   registerCentralMachineSchema,
   updateMachineSchema,
   type MachineUpdate,
-  type NewMachine,
+  type NewServer,
 } from '../../src/shared';
 import { createDatabase, exampleSeedDirectory } from '../testDatabase';
 
@@ -35,7 +35,9 @@ let database: Database;
 
 const roleId = (code: string) => database.select().from(role).where(eq(role.code, code)).get()?.id ?? '';
 const placeId = (city: string) => database.select().from(location).where(eq(location.city, city)).get()?.id ?? '';
-const order = (values: Partial<NewMachine> = {}): NewMachine => ({
+const order = (values: Partial<NewServer> = {}): NewServer => ({
+  hosting: 'provider',
+  alwaysOn: true,
   address: '203.0.113.10',
   kind: 'vps',
   primaryRoleId: roleId('app'),
@@ -45,10 +47,10 @@ const order = (values: Partial<NewMachine> = {}): NewMachine => ({
   ...values,
 });
 
-const node = (values: Partial<NewMachine> = {}) =>
+const node = (values: Partial<NewServer> = {}) =>
   order({ kind: 'dedicated', primaryRoleId: roleId('pve'), identifier: 'pve01.nyc', ...values });
 
-function add(values: Partial<NewMachine> = {}) {
+function add(values: Partial<NewServer> = {}) {
   const result = addMachine(database, order(values), origin);
   if (!result.ok) throw new Error(result.problem);
   return result.machineId;
@@ -78,7 +80,7 @@ describe('addMachine', () => {
   it('refuses names, identifiers and addresses that are taken, and changes nothing', () => {
     add();
     saveReservedNames(database, { text: 'marble app05.nyc', seen: '' }, actor);
-    const refused: Partial<NewMachine>[] = [
+    const refused: Partial<NewServer>[] = [
       { name: 'copper' },
       { name: 'marble' },
       { identifier: 'app01.nyc' },
@@ -186,7 +188,7 @@ describe('addMachine', () => {
 });
 
 describe('a machine with a name on the list of reserved names', () => {
-  const reserved = (values: Partial<NewMachine> = {}) => order({ name: 'marble', usesReservedName: true, ...values });
+  const reserved = (values: Partial<NewServer> = {}) => order({ name: 'marble', usesReservedName: true, ...values });
   const reserve = (text: string) => expect(saveReservedNames(database, { text, seen: '' }, actor).ok).toBe(true);
   const list = () => listReservedNames(database).map(({ name }) => name);
   const history = () => database.select().from(identifierHistory).all();

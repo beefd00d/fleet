@@ -29,3 +29,7 @@ firewall_rules: >-
      + ([] if fleet_is_locked_down | bool else firewall_rules_public_ssh)
      + (firewall_rules_web if firewall_is_web else [])
      + (firewall_rules_home_ssh if firewall_allows_home_ssh else []) }}
+
+# The network of the worker alone, in roles/fleet_app/files/compose.yaml. A bridge has at most 15 characters, and one
+# that does not start with br- would be closed by the rules for Docker.
+firewall_worker_bridge: br-fleet-worker

@@ -189,12 +189,12 @@ describe('the migrations in the repository', () => {
   });
 });
 
-/** The migrations as they were when this one was the last. */
-function copyMigrationsUntil(last: string, directory: string) {
+/** The migrations up to and including the given one. */
+function copyMigrationsUntil(lastOne: string, directory: string) {
   const copy = join(directory, 'earlier');
   cpSync(migrationsDirectory, copy, { recursive: true });
   const journal = readJournal(copy);
-  const count = journal.entries.findIndex(({ tag: name }) => name === last) + 1;
+  const count = journal.entries.findIndex(({ tag: name }) => name === lastOne) + 1;
   writeFileSync(
     join(copy, 'meta/_journal.json'),
     JSON.stringify({ ...journal, entries: journal.entries.slice(0, count) }),
@@ -276,6 +276,41 @@ describe('the migration that makes Proxmox and TrueNAS roles and no kinds', () =
   });
 });
 
+describe('the migration for machines at home and network devices', () => {
+  it('makes what Fleet never sets up active, and lets only a network device be without a role', async () => {
+    const directory = createTemporaryDirectory();
+    const database = openDatabase(join(directory, 'fleet.sqlite'));
+    onTestFinished(() => {
+      database.$client.close();
+    });
+    const backupDirectory = join(directory, 'backups');
+    const earlier = copyMigrationsUntil('0002_kind_is_hardware', directory);
+    await migrateDatabase(database, { migrationsDirectory: earlier, backupDirectory });
+    const { addMachine, trueNas } = prepareMachines(database);
+    addMachine({ name: 'atlas', lifecycle: 'draft' });
+    addMachine({ name: 'copper', lifecycle: 'draft', kind: 'network_device' });
+    addMachine({ name: 'harbor', lifecycle: 'draft', kind: 'sftp' });
+    addMachine({ name: 'marble', lifecycle: 'draft', primaryRoleId: trueNas.id });
+    addMachine({ name: 'pepper', lifecycle: 'failed', primaryRoleId: trueNas.id });
+    addMachine({ name: 'storm', lifecycle: 'awaiting_ip', kind: 'sftp' });
+    const withoutRole = { lifecycle: 'active', primaryRoleId: null } as const;
+    expect(() => addMachine({ ...withoutRole, name: 'anchor', kind: 'network_device' })).toThrow(/assigned_complete/);
+
+    await migrateDatabase(database, { migrationsDirectory, backupDirectory });
+    const rows = database.select({ name: machine.name, lifecycle: machine.lifecycle }).from(machine);
+    expect(rows.orderBy(machine.name).all()).toEqual([
+      { name: 'atlas', lifecycle: 'draft' },
+      { name: 'copper', lifecycle: 'active' },
+      { name: 'harbor', lifecycle: 'active' },
+      { name: 'marble', lifecycle: 'active' },
+      { name: 'pepper', lifecycle: 'active' },
+      { name: 'storm', lifecycle: 'awaiting_ip' },
+    ]);
+    addMachine({ ...withoutRole, name: 'anchor', kind: 'network_device' });
+    expect(() => addMachine({ ...withoutRole, name: 'beacon', kind: 'dedicated' })).toThrow(/assigned_complete/);
+  });
+});
+
 describe('the migration that makes guests of the machines inside a Proxmox node', () => {
   it('removes those that Fleet had made, and keeps each one that somebody changed', async () => {
     const directory = createTemporaryDirectory();
@@ -284,7 +319,7 @@ describe('the migration that makes guests of the machines inside a Proxmox node'
       database.$client.close();
     });
     const backupDirectory = join(directory, 'backups');
-    const earlier = copyMigrationsUntil('0002_kind_is_hardware', directory);
+    const earlier = copyMigrationsUntil('0003_home_and_devices', directory);
     await migrateDatabase(database, { migrationsDirectory: earlier, backupDirectory });
     const { addMachine, addNode } = prepareMachines(database);
     const { id: nodeId } = addNode({ name: 'atlas', lifecycle: 'active' });

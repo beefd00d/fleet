@@ -2,11 +2,19 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { markUnreachable, readAccess, recordRefusedLogin, setAccessStatus, type Access } from '../server/ssh/access';
+import {
+  isTailscaleSsh,
+  markUnreachable,
+  readAccess,
+  recordRefusedLogin,
+  rootUser,
+  setAccessStatus,
+  type Access,
+} from '../server/ssh/access';
 import { jobParametersSchema } from '../server/jobs/jobParameters';
 import { fingerprintOf } from '../server/ssh/fingerprint';
 import { openFleetKeys } from '../server/ssh/fleetKeys';
-import type { FleetKeyType } from '../shared';
+import { centralTag, fleetSshPort, serverTag, type FleetKeyType } from '../shared';
 import { StepFailure, type JobContext } from './jobContext';
 import { runCommand, type CommandResult } from './runCommand';
 import { saveFinding } from './saveFinding';
@@ -14,6 +22,8 @@ import { saveFinding } from './saveFinding';
 const portWaitMilliseconds = 30_000;
 const portAnswerMilliseconds = 10_000;
 const longestPortWaitMilliseconds = 10 * 60_000;
+/** A machine that has joined the tailnet is no longer being installed. It may only be starting again. */
+const longestTailscaleWaitMilliseconds = 2 * 60_000;
 const connectSeconds = 15;
 const commandMilliseconds = 60_000;
 const privateFolderMode = 0o700;
@@ -21,27 +31,61 @@ const privateFileMode = 0o600;
 const sshFailed = 255;
 const sshpassWrongPassword = 5;
 const refusedConnection = 'refused the connection';
+const tailscaleRefusal = /tailnet policy does not permit/i;
+/** Tailscale then waits until somebody approves the login in a browser. */
+const tailscaleCheck = /requires an additional check/i;
 const expiredPassword = /password change required|password has expired/i;
 
 /** Waits until something accepts connections, without trying to log in. A new server may still be starting. */
-export async function waitForPort({ database, log, signal }: JobContext, { id, host, port }: Access) {
-  const until = Date.now() + longestPortWaitMilliseconds;
+export async function waitForPort({ database, log, signal }: JobContext, access: Access) {
+  const { id, host, port } = access;
+  const isTailscale = isTailscaleSsh(database, access);
+  const until = Date.now() + (isTailscale ? longestTailscaleWaitMilliseconds : longestPortWaitMilliseconds);
   let problem = await tryPort(host, port, signal);
   while (problem) {
+    if (isTailscale) await stopWithoutTailscaleSsh(host, problem, signal);
     if (Date.now() + portWaitMilliseconds > until) {
+      markUnreachable(database, id);
+      if (isTailscale) {
+        throw new StepFailure(
+          `${host} does not answer over Tailscale. Check that the machine is on, and that "tailscale status" on it shows ` +
+            `it as connected. The Tailscale policy must also let ${centralTag} reach ${serverTag}`,
+          'not_on_tailnet',
+        );
+      }
       const advice =
         problem === refusedConnection
           ? 'Its SSH server is not running, or uses another port'
           : 'Check the address, that the machine is on, and that no firewall of the provider blocks the port';
-      markUnreachable(database, id);
       const reason = problem === refusedConnection ? 'connection_refused' : 'no_answer';
       throw new StepFailure(`Port ${port} of ${host} ${problem}. ${advice}`, reason);
     }
-    log(`Port ${port} of ${host} ${problem}. Fleet tries again in 30 seconds, for up to 10 minutes`);
+    log(
+      `Port ${port} of ${host} ${problem}. Fleet tries again in 30 seconds, for up to ${isTailscale ? 2 : 10} minutes`,
+    );
     await wait(portWaitMilliseconds, undefined, { signal });
     problem = await tryPort(host, port, signal);
   }
 }
+
+/** Throws when waiting cannot help. A port that nothing listens on is refused at once, and a firewall says nothing. */
+async function stopWithoutTailscaleSsh(host: string, problem: string, signal: AbortSignal) {
+  if (problem === refusedConnection) throw tailscaleSshIsOff(host);
+  const otherProblem = await tryPort(host, fleetSshPort, signal);
+  if (otherProblem !== null && otherProblem !== refusedConnection) return;
+  throw new StepFailure(
+    `${host} is on the tailnet, but does not answer on port 22. Either the firewall of the central machine keeps Fleet away: ` +
+      'run install.sh for the central machine again, which opens it for Fleet only. Or your Tailscale policy does not let ' +
+      `${centralTag} reach port 22 of ${serverTag}`,
+    'tailscale_ssh_blocked',
+  );
+}
+
+const tailscaleSshIsOff = (host: string) =>
+  new StepFailure(
+    `Tailscale SSH is off on ${host}. Run "sudo tailscale set --ssh" on the machine, and try again`,
+    'tailscale_ssh_off',
+  );
 
 /** Null when it answers. */
 async function tryPort(host: string, port: number, signal: AbortSignal): Promise<string | null> {
@@ -156,7 +200,22 @@ const passwordOptions = [
   'NumberOfPasswordPrompts=1',
 ];
 
-export type LoginWith = { keyType: FleetKeyType } | { password: string };
+/** Tailscale knows who connects, so nothing is offered and the login succeeds or fails at once. */
+const tailscaleOptions = [
+  '-o',
+  'BatchMode=yes',
+  '-o',
+  'PubkeyAuthentication=no',
+  '-o',
+  'PreferredAuthentications=none',
+];
+
+export type LoginWith = { keyType: FleetKeyType } | { password: string } | 'tailscale_ssh';
+
+function optionsFor(loginWith: LoginWith, { keyFiles }: SshFiles): string[] {
+  if (loginWith === 'tailscale_ssh') return tailscaleOptions;
+  return 'password' in loginWith ? passwordOptions : keyOptions(keyFiles[loginWith.keyType]);
+}
 
 interface MachineCommand {
   command: string;
@@ -172,13 +231,22 @@ export async function runOnMachine(
   files: SshFiles,
   command: MachineCommand,
 ): Promise<CommandResult> {
-  const isWithPassword = 'password' in command.loginWith;
-  const result = await runSsh(context, access, files, command);
-  if (result.hasTimedOut) throw new StepFailure(`${access.host} did not answer in time`, 'no_answer');
+  // Without this, an SSH server that answers there after Tailscale SSH was turned off would be asked for Fleet's key.
+  const loginWith = isTailscaleSsh(context.database, access) ? 'tailscale_ssh' : command.loginWith;
+  const isWithPassword = loginWith !== 'tailscale_ssh' && 'password' in loginWith;
+  const result = await runSsh(context, access, files, { ...command, loginWith });
+  if (result.hasTimedOut && !tailscaleCheck.test(result.problems)) {
+    throw new StepFailure(`${access.host} did not answer in time`, 'no_answer');
+  }
   const mustChangePassword = expiredPassword.test(result.problems);
-  if (mustChangePassword || result.code === sshFailed || (isWithPassword && result.code === sshpassWrongPassword)) {
+  if (
+    result.hasTimedOut ||
+    mustChangePassword ||
+    result.code === sshFailed ||
+    (isWithPassword && result.code === sshpassWrongPassword)
+  ) {
     const isRefused = result.code === sshpassWrongPassword || /Permission denied/i.test(result.problems);
-    throw await explainLoginFailure(context, access, { problems: result.problems, isWithPassword, isRefused });
+    throw await explainLoginFailure(context, access, { problems: result.problems, loginWith, isRefused });
   }
   return result;
 }
@@ -190,13 +258,13 @@ export function runSsh(
   files: SshFiles,
   { command, input, loginWith, timeoutMilliseconds = commandMilliseconds }: MachineCommand,
 ): Promise<CommandResult> {
-  const isWithPassword = 'password' in loginWith;
+  const isWithPassword = loginWith !== 'tailscale_ssh' && 'password' in loginWith;
   const parameters = [
     '-F',
     '/dev/null',
     '-T',
     ...sshOptions(access, files),
-    ...(isWithPassword ? passwordOptions : keyOptions(files.keyFiles[loginWith.keyType])),
+    ...optionsFor(loginWith, files),
     '-p',
     String(access.port),
     '-l',
@@ -231,7 +299,7 @@ export const commandEnvironment = ({ directory }: Pick<JobContext, 'directory'>)
 async function explainLoginFailure(
   context: JobContext,
   access: Access,
-  { problems, isWithPassword, isRefused }: { problems: string; isWithPassword: boolean; isRefused: boolean },
+  { problems, loginWith, isRefused }: { problems: string; loginWith: LoginWith; isRefused: boolean },
 ): Promise<StepFailure> {
   const { host, port, username } = access;
   context.log(problems);
@@ -249,6 +317,27 @@ async function explainLoginFailure(
       'host_key_changed',
     );
   }
+  if (tailscaleRefusal.test(problems) || tailscaleCheck.test(problems)) {
+    await save('refused');
+    if (username !== rootUser) {
+      return new StepFailure(
+        `Port ${port} of ${host} belongs to Tailscale SSH, which Fleet uses only as root. Choose Tailscale SSH as the way to log ` +
+          `in, or the port of the SSH server of the machine for ${username}`,
+      );
+    }
+    const fault = tailscaleCheck.test(problems)
+      ? `wants somebody to approve each login of Fleet to ${host} in a browser`
+      : `does not let Fleet log in to ${host} as root`;
+    return new StepFailure(
+      `Your Tailscale policy ${fault}. It needs the SSH rule from ${centralTag} to ${serverTag} with the user root and ` +
+        `the action accept. The central machine needs the tag ${centralTag}, and this machine ${serverTag}`,
+      'tailscale_ssh_refused',
+    );
+  }
+  if (loginWith === 'tailscale_ssh' && isRefused) {
+    await save('refused');
+    return tailscaleSshIsOff(host);
+  }
   if (expiredPassword.test(problems)) {
     await save('refused');
     return new StepFailure(
@@ -256,7 +345,7 @@ async function explainLoginFailure(
       'password_expired',
     );
   }
-  if (isWithPassword && isRefused) {
+  if (typeof loginWith === 'object' && 'password' in loginWith && isRefused) {
     await save('refused', { isCounted: true });
     if (/Permission denied \((?!.*password)/.test(problems)) {
       return new StepFailure(

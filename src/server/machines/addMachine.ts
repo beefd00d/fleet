@@ -2,7 +2,11 @@ import { eq } from 'drizzle-orm';
 import {
   centralRoleCode,
   describeReservedOrder,
+  findSetupExclusion,
+  isOrder,
+  needsPublicAddress,
   splitIdentifier,
+  storageRoleCode,
   type ChangeResult,
   type NewMachine,
 } from '../../shared';
@@ -10,6 +14,7 @@ import type { Database, Reader } from '../database/connection';
 import { location, machine, machineAddress, role } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { addAddressTo, findAddressProblem } from './addresses';
+import { findOrAddProvider } from './changeMachine';
 import {
   findIdentifierProblem,
   findLocationProblem,
@@ -22,19 +27,33 @@ import {
 
 interface Origin {
   actor: string;
-  /** What the lookup said about the address, kept for reference only. */
+  /** What the lookup said about the address, kept for reference only. Null at home, where nothing is looked up. */
   detectedLocation: string | null;
 }
 
 const applicationRoleCode = 'app';
 
 /** A name on the list belongs to a machine that exists. So it is refused for an order, and otherwise until the owner confirms it. */
-function findNewNameProblem(database: Reader, { name, address, usesReservedName }: NewMachine): string | null {
-  if (address === null && findReservation(database, name)) return describeReservedOrder(name);
+function findNewNameProblem(database: Reader, input: NewMachine): string | null {
+  const { name, usesReservedName } = input;
+  if (isOrder(input) && findReservation(database, name)) return describeReservedOrder(name);
   return usesReservedName ? findNameInUse(database, name) : findNameProblem(database, name);
 }
 
-/** Adds a machine by its address, or an order that waits for one. The owner has seen the identifier it gets. */
+/** Undefined when there is no such role any more, and null for a network device, which has none. */
+function findMainRole(database: Reader, input: NewMachine) {
+  if (input.kind === 'network_device') return null;
+  const condition = input.kind === 'sftp' ? eq(role.code, storageRoleCode) : eq(role.id, input.primaryRoleId);
+  return database.select().from(role).where(condition).get();
+}
+
+function describeAdded(input: NewMachine, address: string | null) {
+  const label = 'identifier' in input ? `${input.name} (${input.identifier})` : input.name;
+  if (isOrder(input)) return `Reserved ${label} for a machine that is not ordered yet`;
+  return `Added as ${label}${address === null ? '' : ` with the address ${address}`}`;
+}
+
+/** Adds a machine, or an order that waits for its address. The owner has seen the identifier it gets. */
 export function addMachine(
   database: Database,
   input: NewMachine,
@@ -42,54 +61,64 @@ export function addMachine(
 ): ChangeResult<{ machineId: string }> {
   return database.transaction(
     (transaction) => {
-      const chosenRole = transaction.select().from(role).where(eq(role.id, input.primaryRoleId)).get();
+      const mainRole = findMainRole(transaction, input);
       const chosenLocation = transaction.select().from(location).where(eq(location.id, input.locationId)).get();
-      if (!chosenRole || !chosenLocation) {
+      if (mainRole === undefined || !chosenLocation) {
         return { ok: false, problem: 'This role or location no longer exists. Load the page again' };
       }
-      if (chosenRole.code === centralRoleCode) {
-        return { ok: false, problem: `${chosenRole.name} is only for the machine that Fleet runs on` };
+      if (mainRole?.code === centralRoleCode) {
+        return { ok: false, problem: `${mainRole.name} is only for the machine that Fleet runs on` };
       }
+      const address = 'address' in input ? input.address : null;
+      const identifier = 'identifier' in input ? input.identifier : null;
       const problem =
         findNewNameProblem(transaction, input) ??
         findLocationProblem(transaction, chosenLocation) ??
-        findIdentifierProblem(transaction, { ...input, role: chosenRole, location: chosenLocation }) ??
-        (input.address === null ? null : findAddressProblem(transaction, input.address, { mustBePublic: true }));
+        (mainRole && identifier
+          ? findIdentifierProblem(transaction, {
+              identifier,
+              name: input.name,
+              role: mainRole,
+              location: chosenLocation,
+            })
+          : null) ??
+        (address === null
+          ? null
+          : findAddressProblem(transaction, address, { mustBePublic: needsPublicAddress(input) }));
       if (problem) return { ok: false, problem };
 
       transaction.update(location).set({ inUse: true }).where(eq(location.id, chosenLocation.id)).run();
-      const { id: machineId, hosting } = transaction
+      const hasNothingToSetUp = findSetupExclusion(input.kind, mainRole?.code ?? null) !== null;
+      const { id: machineId } = transaction
         .insert(machine)
         .values({
           name: input.name,
           kind: input.kind,
-          primaryRoleId: chosenRole.id,
+          hosting: input.hosting,
+          primaryRoleId: mainRole?.id ?? null,
           locationId: chosenLocation.id,
-          identifier: input.identifier,
-          sequence: splitIdentifier(input.identifier).sequence,
-          lifecycle: input.address === null ? 'awaiting_ip' : 'draft',
-          acceptsNewServices: chosenRole.code === applicationRoleCode,
+          identifier,
+          sequence: identifier === null ? null : splitIdentifier(identifier).sequence,
+          lifecycle: isOrder(input) ? 'awaiting_ip' : hasNothingToSetUp ? 'active' : 'draft',
+          acceptsNewServices: mainRole?.code === applicationRoleCode,
           // The order card tells the owner to use the name there.
-          providerLabel: input.address === null ? input.name : null,
+          providerLabel: isOrder(input) ? input.name : null,
           detectedLocation,
+          ...('alwaysOn' in input && { alwaysOn: input.alwaysOn }),
+          ...('notes' in input && { notes: input.notes }),
+          ...('productName' in input && { productName: input.productName }),
+          ...(input.kind === 'sftp' && {
+            providerId: input.providerName && findOrAddProvider(transaction, input.providerName),
+            priceCents: input.priceCents,
+            termMonths: input.termMonths,
+            renewalDate: input.renewalDate,
+          }),
         })
-        .returning({ id: machine.id, hosting: machine.hosting })
+        .returning({ id: machine.id })
         .get();
-      if (input.usesReservedName) {
-        releaseReservation(transaction, { machineId, name: input.name, identifier: input.identifier });
-      }
-      if (input.address !== null) {
-        addAddressTo(transaction, { machineId, address: input.address, label: null, hosting });
-      }
-      recordEvent(transaction, {
-        machineId,
-        type: 'machine_added',
-        message:
-          input.address === null
-            ? `Reserved ${input.name} (${input.identifier}) for a machine that is not ordered yet`
-            : `Added as ${input.name} (${input.identifier}) with the address ${input.address}`,
-        actor,
-      });
+      if (input.usesReservedName) releaseReservation(transaction, { machineId, name: input.name, identifier });
+      if (address !== null) addAddressTo(transaction, { machineId, address, label: null, hosting: input.hosting });
+      recordEvent(transaction, { machineId, type: 'machine_added', message: describeAdded(input, address), actor });
       return { ok: true, machineId };
     },
     { behavior: 'immediate' },

@@ -19,7 +19,11 @@ export interface RunningFleet extends RunningProcess {
   dataDirectory: string;
 }
 
-export async function startFleet(environment: Record<string, string> = {}): Promise<RunningFleet> {
+/** `directory` has the folders of another build. */
+export async function startFleet(
+  environment: Record<string, string> = {},
+  directory = process.cwd(),
+): Promise<RunningFleet> {
   const dataDirectory = environment.FLEET_DATA_DIRECTORY ?? mkdtempSync(join(tmpdir(), 'fleet-test-'));
   const port = environment.FLEET_PORT ?? (await findFreePort());
   const running = await startProcess(
@@ -32,6 +36,7 @@ export async function startFleet(environment: Record<string, string> = {}): Prom
       ...environment,
     },
     'Fleet is ready',
+    directory,
   );
   return {
     ...running,
@@ -52,9 +57,11 @@ export function startProcess(
   file: string,
   environment: Record<string, string>,
   readyText: string,
+  directory = process.cwd(),
 ): Promise<RunningProcess> {
   // Not the environment of the test, which could hold settings of the person who runs it.
   const child = spawn(process.execPath, ['--import', 'tsx', file], {
+    cwd: directory,
     env: { PATH: `node_modules/.bin:${process.env.PATH ?? ''}`, ...environment },
   });
   let output = '';

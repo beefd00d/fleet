@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.20.0 |
+| Version | 0.21.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 06:13 CST |
+| Last modified | 2026-12-30 07:07 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -38,7 +38,7 @@ each time with the owner's own login in the header:
 | The central machine itself through Serve. It has a tag | 401 |
 | A tagged server through Serve | No connection, because the Tailscale policy does not let it |
 | A container on another network, also `dokploy-network`: to the app's address or name, every gateway, the public and tailnet addresses, Serve, or with `NET_ADMIN` and a route of its own | No connection |
-| A container on `fleet-private`, or inside the network of Fleet's own container | 401 |
+| A container on `fleet-private`, or inside the network of the container `web` | 401 |
 | The internet, on the public IPv4 and IPv6 addresses | No connection |
 | Any local user of the machine, to `127.0.0.1:8700` or the container's address | **200. Forged login accepted** |
 | A container with `--network host` | **200. Forged login accepted** |
@@ -74,7 +74,7 @@ hole of a container on the same network**, which connects from its own address. 
 **It does not stop a program on the machine itself**, or a container with `--network host`. Both also seem to come from the
 gateway. The list above still applies to them.
 
-- **Without a sign-in** Fleet answers `GET` and `HEAD` of `/healthz`, which says only whether it works, the files in
+- **Without a sign-in** Fleet answers `GET` and `HEAD` of `/healthz`, which says only whether it works (and, like every page, the random id of the build, which tells nothing about the version), the files in
   `dist/client`, which are the same for every installation, and `//path`, which redirects to `/path`. A test goes
   through every route and server function and fails when another one answers.
 - **Requests from other sites are refused** for every change and every server function, from `Sec-Fetch-Site` or `Origin`.
@@ -138,7 +138,7 @@ The keys of Porkbun and the client of Tailscale are entered in the app and saved
 | Internet, roles `app` and `prx`, but never with `fleet_hosting: home` | 80/tcp, 443/tcp and 443/udp (HTTP/3) | Only these machines serve public sites. A service at home is published through a `prx` machine |
 | Home network, with `fleet_hosting: home` | 22 and `fleet_ssh_port` | A way back in without the tailnet |
 | Containers | The internet and each other as Docker allows | |
-| Fleet's `worker` | Other machines: the port of the first login, and `fleet_ssh_port`, over the public address until the machine is on the tailnet. The Tailscale API | It sets them up. Port 22 on the tailnet stays closed to it like to any container |
+| Fleet's `worker` | Other machines: the port of the first login, and `fleet_ssh_port`, over the public address until the machine is on the tailnet. The Tailscale API | It sets them up. It is the only container that also reaches port 22 on the tailnet: see "Containers must not use the machine's Tailscale SSH rights" |
 
 Rules match the **interface** a packet arrives on, never a private or `100.x` source address. Some providers put a
 second, private IPv4 address on the public interface, and other customers may share that network.
@@ -260,12 +260,18 @@ and IPv6.
 - **Test it with a connection from a container,** after a restart of `tailscaled`. That the rule is there proves nothing.
 - **No other rule depends on that order.** `ts-forward` and `ts-input` accept only what comes in on `tailscale0`, which Fleet allows
   anyway, what leaves through it, and Tailscale's own UDP port. Traffic from the internet still reaches Fleet's rules.
-
 - **This does not stop a local user of the central machine**, or a container with `--network host`. Only the admin
   user should have an account there.
 - `fleet_ssh_port` on servers is not blocked for containers. It needs a key.
-- **Fleet's worker has no exception.** It logs in to `fleet_ssh_port` with its own key, so no container gets the rights of
-  the machine's tag.
+- **Fleet's worker is the one exception,** for the first login to a machine that joined the tailnet with one command. The rule
+  before the drop rule lets through only what comes from the bridge `br-fleet-worker` and leaves through `tailscale0` to a
+  tailnet IPv4 address on TCP port 22. It matches the bridge and not a source address, which a container could forge.
+- **What this widens:** whoever controls the worker can be root on every server with `tag:server`, also one that Fleet has never set
+  up. Before, it was root only on machines that have Fleet's key. The owner accepted that a takeover of the central
+  machine is a takeover of all servers.
+- **The worker is alone on its network `fleet-worker`.** `web` is not on it, because `web` answers requests. Any container that joins
+  this network gets the same rights, so nothing else may. Only somebody with the Docker socket can do that, and they are root anyway.
+- The exception is only on the central machine: `fleet_firewall_allows_worker_ssh`, which only `central.yml` sets.
 
 ## Fleet's SSH keys
 

@@ -15,13 +15,6 @@ export type ChangeResult<Value = unknown> = ({ ok: true } & Value) | { ok: false
 /** The role of the one machine that Fleet runs on. No other machine may have it. */
 export const centralRoleCode = 'mgt';
 
-/**
- * The answers to "What is it?", in this order. What runs inside a Proxmox node is no machine but a `guest`, which nobody
- * enters. "Other" can be saved and is shown, and no screen offers it.
- */
-export const kindsToAdd = ['vps', 'dedicated', 'sftp', 'network_device'] as const;
-export const kindToAddSchema = z.enum(kindsToAdd);
-
 const proxmoxRoleCode = 'pve';
 const trueNasRoleCode = 'nas';
 
@@ -57,7 +50,7 @@ const positiveNumberText = 'Enter a number above 0';
 const positiveNumber = z.number(positiveNumberText).positive(positiveNumberText).nullable();
 
 /** The fields that the owner enters. Detected ones are not here, because they are read-only. */
-const machineDetailFields = z.strictObject({
+export const machineDetailFields = z.strictObject({
   kind: machineKindSchema,
   purpose: optionalText(longestLine),
   additionalRoleCodes: z.array(roleCodeSchema),
@@ -65,6 +58,7 @@ const machineDetailFields = z.strictObject({
     .array(z.string().trim().min(1).max(longestTag, `A tag has at most ${longestTag} characters`))
     .max(mostTags, `Use at most ${mostTags} tags`),
   alwaysOn: z.boolean(),
+  isHomeGateway: z.boolean(),
   acceptsNewServices: z.boolean(),
   placementNotes: optionalText(longestText),
   notes: optionalText(longestText),
@@ -83,13 +77,15 @@ const machineDetailFields = z.strictObject({
   trafficCounting: trafficCountingMethodSchema,
 });
 
-export const machineDetailsSchema = machineDetailFields.refine(
-  ({ trafficUnmetered, trafficAllowanceTb }) => !trafficUnmetered || trafficAllowanceTb === null,
-  {
+export const machineDetailsSchema = machineDetailFields
+  .refine(({ trafficUnmetered, trafficAllowanceTb }) => !trafficUnmetered || trafficAllowanceTb === null, {
     path: ['trafficAllowanceTb'],
     message: 'Unmetered traffic has no allowance',
-  },
-);
+  })
+  .refine(({ isHomeGateway, alwaysOn }) => !isHomeGateway || alwaysOn, {
+    path: ['isHomeGateway'],
+    message: 'The home gateway must be a machine that is always on',
+  });
 export type MachineDetails = z.infer<typeof machineDetailsSchema>;
 
 /** Says which version of the machine the owner saw, so that a confirmed change is the one that happens. */
@@ -102,7 +98,8 @@ export type MachineUpdate = z.infer<typeof updateMachineSchema>;
 
 export const assignMachineSchema = z.strictObject({
   ...seenVersion,
-  primaryRoleId: idSchema,
+  // Null only for a network device, which has no role.
+  primaryRoleId: idSchema.nullable(),
   locationId: idSchema,
   // Null keeps the identifier that the machine has.
   newIdentifier: machineIdentifierSchema.nullable(),
@@ -114,26 +111,12 @@ export const addressSchema = z.union([z.ipv4(), z.ipv6()], { error: 'Enter an IP
 const longestAddressLabel = 60;
 const addressLabelSchema = optionalText(longestAddressLabel);
 
-export const addMachineSchema = z.strictObject({
-  // Null when the machine is not ordered yet.
-  address: addressSchema.nullable(),
-  kind: kindToAddSchema,
-  primaryRoleId: idSchema,
-  locationId: idSchema,
-  name: machineNameSchema,
-  // The owner confirmed that this is the machine for which the name is on the list of reserved names.
-  usesReservedName: z.boolean().optional(),
-  identifier: machineIdentifierSchema,
-});
-export type NewMachine = z.infer<typeof addMachineSchema>;
-
 export const machineIdSchema = z.strictObject({ machineId: idSchema });
 export const addAddressSchema = z.strictObject({
   machineId: idSchema,
   address: addressSchema,
   label: addressLabelSchema,
 });
-export const checkAddressSchema = z.strictObject({ address: addressSchema });
 export const labelAddressSchema = z.strictObject({ addressId: idSchema, label: addressLabelSchema });
 export const addressIdSchema = z.strictObject({ addressId: idSchema });
 

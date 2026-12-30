@@ -1,7 +1,9 @@
 import { and, desc, eq, gt, ne, sql } from 'drizzle-orm';
 import {
+  defaultSshPort,
+  findSetupExclusion,
   fleetSshPort,
-  isTrueNas,
+  isProxmoxNode,
   refusedLoginMinutes,
   type AddressFamily,
   type MachineAccess,
@@ -13,6 +15,7 @@ import { event, job, machine, machineAddress, role, sshAccess } from '../databas
 import { recordEvent } from '../events/events';
 import { jobParametersSchema } from '../jobs/jobParameters';
 import { describeAddress } from '../machines/addressScope';
+import { readMainRoleCode } from '../machines/mainRole';
 import type { SecretSettings } from '../secrets/queuedLogins';
 import { fingerprintOf } from './fingerprint';
 import { readFleetPublicKeys } from './fleetKeys';
@@ -27,17 +30,9 @@ export interface AccessSettings extends SecretSettings {
   FLEET_ADMIN_SSH_KEYS: string[];
 }
 
-export const kindsToSetUp: readonly string[] = ['vps', 'dedicated', 'other'];
 const lifecyclesToSetUp: readonly string[] = ['draft', 'bootstrapping', 'failed'];
 
-/** Why Fleet never sets up what this machine is, or null. */
-function findSystemProblem(kind: string, mainRoleCode: string | null): string | null {
-  if (!kindsToSetUp.includes(kind)) return 'Fleet cannot set up this kind of machine';
-  if (isTrueNas(mainRoleCode)) return 'Fleet only watches a TrueNAS system, and never sets it up';
-  return null;
-}
-
-/** The same for a job that ran before, because the kind or the main role can be another one since then. */
+/** `findSetupExclusion` for a job that ran before, because the kind or the main role can be another one since then. */
 export function findSystemProblemOf(database: Reader, machineId: string): string | null {
   const found = database
     .select({ kind: machine.kind, mainRoleCode: role.code })
@@ -45,7 +40,7 @@ export function findSystemProblemOf(database: Reader, machineId: string): string
     .leftJoin(role, eq(machine.primaryRoleId, role.id))
     .where(eq(machine.id, machineId))
     .get();
-  return found ? findSystemProblem(found.kind, found.mainRoleCode) : 'This machine no longer exists';
+  return found ? findSetupExclusion(found.kind, found.mainRoleCode) : 'This machine no longer exists';
 }
 
 /** Why a machine cannot be set up, or null. */
@@ -59,8 +54,8 @@ export function findSetupProblem(database: Reader, machineId: string, settings: 
   if (!found) return 'This machine no longer exists';
   const { target, mainRoleCode } = found;
   if (target.isCentral) return 'Fleet runs on this machine. The installer sets it up';
-  const systemProblem = findSystemProblem(target.kind, mainRoleCode);
-  if (systemProblem) return systemProblem;
+  const exclusion = findSetupExclusion(target.kind, mainRoleCode);
+  if (exclusion) return exclusion;
   const isActive = target.lifecycle === 'active';
   // One that no login works on any more, such as after a new installation, starts from the beginning.
   if (isActive && listAccess(database, machineId).some(({ status }) => status === 'working')) {
@@ -98,8 +93,10 @@ export function readMachineAccess(
     refusedLogins: countRefusedLogins(database, machineId),
     publicKeys: readFleetPublicKeys(database),
     fleetAddresses: { ipv4: findFleetAddress(database, 'ipv4'), ipv6: findFleetAddress(database, 'ipv6') },
+    canUseTailscaleSsh: canUseTailscaleSsh(database, machineId),
     ways: listAccess(database, machineId).map((access) => {
-      const { host, port, username, method, hostKey, status } = access;
+      const { host, port, username, hostKey, status } = access;
+      const method = isTailscaleSsh(database, access) ? 'tailscale_ssh' : access.method;
       const shownKey = readShownHostKey(database, access);
       return {
         host,
@@ -169,6 +166,20 @@ export const findHostKey = (database: Reader, { machineId, host, port }: Way): s
   return (known.find((access) => access.host === host && access.port === port) ?? known[0])?.hostKey ?? null;
 };
 
+const canUseTailscaleSsh = (database: Reader, machineId: string) =>
+  !isProxmoxNode(readMainRoleCode(database, machineId));
+
+/**
+ * Whether Tailscale answers there and not the SSH server of the machine, as far as Fleet can know without asking: it
+ * takes port 22 of the tailnet address when it is on. Only IPv4, because the firewall of the central machine lets no more
+ * through. No other login is accepted there, so that this answer is the same for every job.
+ */
+export function isTailscaleSsh(database: Reader, { machineId, host, port, username }: Way): boolean {
+  const { scope, family } = describeAddress(host);
+  if (port !== defaultSshPort || username !== rootUser || scope !== 'tailnet' || family !== 'ipv4') return false;
+  return canUseTailscaleSsh(database, machineId);
+}
+
 export const readAccess = (database: Reader, accessId: string) =>
   database.select().from(sshAccess).where(eq(sshAccess.id, accessId)).get();
 
@@ -180,6 +191,7 @@ interface Way {
 }
 
 interface WayResult {
+  /** `fleet_key` also for Tailscale SSH: Fleet gets in without anything from the owner. See `isTailscaleSsh`. */
   method: SshMethod;
   status: SshAccessStatus;
   hostKey: string | null;
@@ -222,7 +234,7 @@ export const forgetOtherAccess = (database: Pick<Database, 'delete'>, { id, mach
 
 const usableStatuses: readonly SshAccessStatus[] = ['working', 'unreachable'];
 
-/** Whether Fleet's key has worked there, as far as is known. */
+/** Whether Fleet got in there by itself, as far as is known. */
 export const isUsable = ({ method, status }: Access) => method === 'fleet_key' && usableStatuses.includes(status);
 
 /** Whether the user can become root without a password: root, or the admin user on the port that only Fleet opens. */

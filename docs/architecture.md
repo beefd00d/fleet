@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.24.0 |
+| Version | 0.26.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 06:13 CST |
+| Last modified | 2026-12-30 07:07 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -175,7 +175,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | Address | Route | Made of | Server functions |
 |---|---|---|---|
 | `/` | `index.tsx` | `machines/SummaryStrip`, `machines/MachineTable` with `MachineCards` and `MachineFilters`, `updates/UpdateNotice` | `machines.ts`, `setup.ts`, `updates.ts` |
-| `/machines/new` | `machines.new.tsx` | `machines/AddMachine`: machine, location, name. Saves nothing before the last step | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
+| `/machines/new` | `machines.new.tsx` | `machines/AddMachine`: machine (`NewMachineForm`), location, name. What the first step asks follows from the place and the kind. Saves nothing before the last step | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
 | `/machines/<id>` | `machines.$machineId.tsx` | `machines/MachinePage`: order card while it waits for an address, then the tabs. See "The page of a machine" | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
 | `/machines/<id>/setup` | `machines.$machineId_.setup.tsx` | `bootstrap/SetUpMachine`: connection, fingerprint, login, review. See "Before a setup starts" | `jobs.ts`, `machines.ts` |
 | `/jobs/<id>` | `jobs.$jobId.tsx` | `jobs/JobPage`: steps, output, cancel, run again | `jobs.ts` |
@@ -189,7 +189,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 
 - **Search and filters are in the address of the dashboard**, so they survive going back and can be a bookmark.
 - **Every change answers with a `ChangeResult`.** `common/useChange` runs it, shows the problem or a message, and loads
-  the data of the page again.
+  the data of the page again. A new message of success takes the place of the last one, so quick changes do not pile up.
 - **A field of a machine is edited where it is shown.** See "Editing a field". Role, location and identifier change together in the drawer
   of `AssignMachine`, which always asks with old and new values.
 - **"What is it?" is about the hardware and "What is it for?" about the software.** The first is `machines/KindSelect` wherever a
@@ -282,11 +282,19 @@ Server functions for the pages, in `src/functions/jobs.ts`:
 - **The plan and the job skip the same steps:** both ask `findStepSkip` in `src/server/jobs/setupPlan.ts`. Its rules depend on
   settings and on what the owner entered, never on what the job finds out.
   Only what nobody knows before the first login is left to the job: a machine without a public address gets no names.
-- **Tailscale SSH is no way in for Fleet.** It answers on port 22 of the Tailscale address when it is on, and Fleet logs in
-  only with a password or its own key at a normal SSH server. A command that joins a machine by hand must not have `--ssh`.
-  The setup turns it on later, when Fleet uses port 5822.
-- **Over the tailnet, Fleet reaches no port 22.** The central machine blocks it for containers (`docs/security.md`), so
-  `startHostKeyReading` refuses it at once. A machine that joined by hand needs its SSH server on 5822 too before Fleet can go on.
+- **Tailscale SSH (`tailscale_ssh`) is only for the first login,** as root on port 22 of the tailnet address. Nothing is entered:
+  the Tailscale policy decides. The fingerprint is confirmed as for every other login.
+  - It is not in the database. `isTailscaleSsh` in `src/server/ssh/access.ts` knows it from address, port, user and kind of
+    machine, and its row has the method `fleet_key`, which means that Fleet gets in without the owner.
+  - The step `users` proves the login of the admin user on port 5822 and then puts the row on `untested`. Later jobs use the
+    key, and do not need the rule in the policy.
+  - Tailscale SSH stays on afterwards, for the owner.
+  - The rule in the policy names only root, so the role `sshd` does not switch to the admin user while it runs over Tailscale
+    SSH (`fleet_sshd_keeps_first_user`).
+  - No other login is accepted for root on that port, and tailnet IPv6 addresses are not offered: the worker reaches only IPv4.
+  - A Proxmox node never has it (`canUseTailscaleSsh`), because it takes port 22 of the tailnet address from the node.
+  - A machine without an SSH server has only the host keys that Tailscale made. `keepHostKeys` copies them to `/etc/ssh` after the system was checked, so
+    the SSH server that is installed later keeps the fingerprint.
 - A step ends as `succeeded`, as `skipped` with a note, or throws. Skipped never fails the job. After a failure the later
   steps stay `pending`, and running it again starts with the first step that has not succeeded. Skipped steps are tried
   again too.
@@ -322,7 +330,7 @@ copy in `/app/bootstrap`.
 
 | Step | Does |
 |---|---|
-| `preflight` | Waits up to 10 minutes for the port, logs in, adds Fleet's key when the login was a password or the RSA key, checks the system. Changes nothing else. Then detects the machine, because `dns` needs its public addresses |
+| `preflight` | Waits up to 10 minutes for the port (2 for Tailscale SSH), logs in, adds Fleet's key when the login was a password or the RSA key, checks the system. Changes nothing else, except the host keys of a machine without an SSH server. Then detects the machine, because `dns` needs its public addresses |
 | `dns` | `publishMachineNames`. Skipped without the keys of Porkbun, at home, and without a public address |
 | `base`, `firewall`, `docker` | The roles with these names |
 | `users` | `user` and `sshd`, then proves a login as the admin user on port 5822 |
@@ -394,8 +402,8 @@ up, and always for a draft or a failed setup: the screens then say what is missi
 
 | Step | Component in `src/components/bootstrap/` | What happens |
 |---|---|---|
-| Connection | `ConnectionForm` | Address, port, user, and a password or Fleet's key. Checked with the schemas of the contract |
-| Connection, without SSH | `JoinTailnet` | Commands for the provider's console, or for a machine at home. It starts here when `hosting` is `home` |
+| Connection | `ConnectionForm` | Address, port, user, and a password, Fleet's key or Tailscale SSH. Checked with the schemas of the contract |
+| Connection, without SSH | `JoinTailnet` | The command for the provider's console, or for a machine at home. It starts here when `hosting` is `home` |
 | Fingerprint | `FingerprintStep` | Follows the job `read_host_key` and shows the result |
 | Login | `JobWait`, `JobFailure` | Follows the job `test_login`. A success opens the review by itself |
 | Review | `ReviewStep` | Every step, what is skipped and why, and what cannot be undone. Its button calls `startSetup` |
@@ -411,14 +419,14 @@ up, and always for a draft or a failed setup: the screens then say what is missi
 - **What to do after a failure** is in `JobProgress.tsx`, by `failureReason`. No answer or a refused connection after refused logins
   can be a ban, and the commands that end it have the address in `fleetAddresses`. Over the tailnet the owner fills it in,
   because Fleet comes from another address there.
-- **A machine that joins by hand** needs three things: Tailscale without `--ssh`, its SSH server on 5822 too, and
-  a login that works there. `JoinTailnet` has a command for each. The one for the port writes `00-fleet.conf`, the file that the
-  role `sshd` replaces later. A second file with a `Port` line would add a port to the ones of Fleet. It leaves a file that is
-  there alone, because that one also refuses root and passwords.
-- `findOnTailnet` then finds the machine, and the form opens with its address and port 5822. When it cannot, the owner enters the
-  address. One from before a reinstall may still be on the list.
+- **A machine that joins by hand** needs one command, which turns on Tailscale SSH. For a Proxmox node the command leaves it off.
+- `findOnTailnet` then finds the machine, and the form opens with its address and "Through Tailscale SSH", which fixes port 22 and
+  root. When it cannot, the owner enters the address. One from before a reinstall may still be on the list.
+- **Why Tailscale SSH fails** is in `src/worker/ssh.ts`: `tailscale_ssh_refused` (the page shows the rule for the policy),
+  `tailscale_ssh_off`, `tailscale_ssh_blocked` (an install from before the exception in the firewall) and `not_on_tailnet`.
 - Private addresses are not offered, because Fleet is outside those networks.
-- A machine at home cannot be added in Fleet yet: no screen sets `hosting`.
+- Every other machine at home joins in the same way. Fleet does not connect through the home gateway yet.
+- The setup never tells the firewall what the home network is (`fleet_home_network`), so closing public SSH later also closes SSH from there.
 
 ## Reading and changing a machine
 
@@ -516,6 +524,10 @@ identifier. Empty fields are shown as `-` or `Unknown`, because without a place 
 - **An item of `Details` never moves to another row of the table,** because React would then drop a field that is being edited. So
   `ProDescriptions` gets one column, `styles.css` puts the rows beside each other, and items that can appear later come after the fields.
 - While a field is edited, a rule in `styles.css` puts its label above it.
+- **Fields that a kind does not have are not on its page,** and neither are tabs and sections without content for it. See "What each kind has,
+  and where" in `docs/data-model.md`.
+- **For a machine at home, and for every network device,** the provider, console, price, term, renewal date and traffic allowance are hidden while they are empty, with a
+  button that shows them (`useRentalFields` in `MachineOverview.tsx`). They stay in the table and CSS hides their rows, because of the rule about rows above.
 
 ### The dashboard
 
@@ -525,9 +537,35 @@ purpose, roles, provider, location, RAM and disk, in that order (`MachineCards.t
 makes the card tall. Columns in `hiddenAtFirst` are off until the owner turns them on. The search looks at name,
 identifier, purpose and `alsoSearched` (`machineFilters.ts`). The guests of a Proxmox node are no machines, and are only on the page of the node.
 
+### A page that is open while Fleet restarts or is updated
+
+The code for this is in `src/components/connection/`. Three things failed before, and the log had nothing about the first two:
+
+| What the open page did | What it got |
+|---|---|
+| Any request while Fleet restarts | No answer, or 502 from Tailscale Serve |
+| Load a page or part that it had not used yet, after an update | 404: the names of the files change with their content |
+| Call a server function that was renamed or moved, after an update | 500: its address is made from its file and name |
+
+- **Every build has a random id** (`vite.config.ts`). `server.ts` puts it into the header `x-fleet-build` of each page, server function and route, and `renderPage.tsx`
+  into the page. When the two differ, `ConnectionNotice` loads the page again after a second. It is not part of the browser files, because
+  a new name for all of them would then come with each build.
+- **It does not do that while something would be lost:** text in a field, a change that is still running, or a component that called `useHeldPage`. Then it shows a
+  notice with a button. **Call `useHeldPage` in a new form that keeps choices or earlier steps in its state,** because only typed text is noticed by itself.
+- **Once for each build**, and for the error page once after each time that Fleet was away, otherwise at most once a minute (`reloadUnless`, in `sessionStorage`). When the page is still from another build after that, there is only the notice.
+- **All server functions are sent through `fetchFromFleet`** (`serverFns.fetch` in `start.ts`). A `GET` waits until `/healthz` answers and is then
+  repeated. Before a `POST` it asks `/healthz`, so a change that is made during a restart waits too. A `POST` whose answer was lost is **never sent again**,
+  because it may have worked: the owner is told to look.
+- **An answer with status 502, 503 or 504 and without the header** is not from Fleet. `/healthz` itself says 503 when the database is broken.
+- **A missing file** is renamed in `renameMissingFile`. TanStack Router otherwise loads the page again at once, which ends on
+  an empty page while Fleet is away.
+- **The error page** loads itself again when Fleet is back, under the same rule, and not when the owner has gone to another page. It says that the reason is in the log only for what `errorMiddleware` wrote there. Failures in the browser are shown with their
+  text and are not sent to the server.
+- `useUpdateProgress` asks `/update-progress` by itself and does not use any of this.
+
 ### The first picture is the last one
 
-On a computer a page must not move or change color while its scripts start: what the server sends has to look like the
+A page must not move or change color while its scripts start: what the server sends has to look like the
 page after that. `tests/end-to-end/reload.spec.ts` checks it, also with scripts off. The styles of Ant Design are not
 the difficulty: `renderPage.tsx` sends all of them. The trouble is what components find out in the browser after the first
 picture. This keeps both the same:
@@ -539,13 +577,17 @@ picture. This keeps both the same:
 | A sticky table is two tables, and the header gets the widths of the rows after they are measured | Every column in `MachineTable.tsx` has a `width`, and `scroll.x` is their sum. **A column without one makes the header jump** |
 | The padding around a `PageContainer`, the color of an open group in the menu, and the line under an open tab | Rules in `styles.css`, under "The next rules give the page" |
 | The light edge of a table with hidden columns | Switched off in `styles.css`. In dark colors it was a white glow that appeared on each reload |
+| ProLayout shows a menu button on a phone, and no title. The server sends the title for a computer | A button and a title of our own in `headerContentRender` of `AppShell.tsx`, which CSS shows on a phone. The ones of ProLayout are hidden there |
+| The shadow at the end of a row of tabs that does not fit on a phone | Switched off in `styles.css` |
 | The height of a text area with `autoSize` | Also give it `rows`, with the number of lines that its text has |
 
 - Ant Design adds its four elements with variables a second time when the scripts start, because the server and the browser
   number them differently. Their text is the same, so nothing changes. An element that is **removed** is a sign of a
   difference.
-- On a phone the server cannot be right about everything: the menu button and the tabs that do not
-  fit still change once.
+- **One change is left on a phone:** when the open tab does not fit, a script scrolls the row of tabs to it. The server cannot know how
+  wide the tabs are.
+- **Leave the menu uncontrolled** (`defaultCollapsed`, and `onCollapse` as ProLayout passes it on). With `collapsed` from a state of our own the
+  menu opens for a moment at each load on a phone. It then keeps the focus, and the browser draws a line around the whole page, white in dark colors.
 
 ## How to add
 
@@ -577,8 +619,8 @@ error goes to the log and the browser gets a general message, so return what the
 5. Add an input to `DetailInput.tsx`. `pnpm typecheck` fails without it. A value that the input holds in another way is
    converted there, as the price is.
 6. Show it in `MachineOverview.tsx` with `editable(machine, '<field>', <value as shown>)`, also when it is empty.
-   **Nothing fails without it,** but the owner then cannot reach the field. `AddMachine` asks only
-   for what a new machine needs and has a schema of its own. For the dashboard, add it to the `select` in
+   **Nothing fails without it,** but the owner then cannot reach the field. When only servers have it, add it to `serverFields` in
+   `machineRules.ts`. `NewMachineForm` asks only for what a new machine needs, and `addMachineSchema` has one shape per kind. For the dashboard, add it to the `select` in
    `listMachines`, then to `MachineCards.tsx` for phones and to `columns` in `MachineTable.tsx` for computers. To search
    it without showing it, add it to `alsoSearched`.
 7. Extend the tests, listed under "Tests of the machine screens" in `docs/testing.md`. `pnpm typecheck` finds steps 3
