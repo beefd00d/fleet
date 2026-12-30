@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.17.0 |
+| Version | 0.18.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 05:55 CST |
+| Last modified | 2026-12-30 06:55 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -150,12 +150,40 @@ lists both as kinds, which made the owner answer the same question twice (`DECIS
 - To make a machine a Proxmox node, or to stop it being one, its main role is changed. Its identifier follows unless the owner
   keeps the old one, so a node can still be called `app01.nyc`.
 - "What is it?" offers `kindsToAdd`: VPS, dedicated server, SFTP storage and network device. `other` is valid and shown, and not offered.
+  What each kind has is under "What each kind has, and where".
 - **`vm` and `lxc` are never entered by hand.** No screen offers them or puts a machine inside another. `listMachines` leaves out every
   machine with a parent, and so do the counts and filters of the dashboard. It is on the page of its parent.
 - The migration `0002_kind_is_hardware` turned the old kinds into `dedicated` and added the role `nas`. A machine with one of these kinds
   and another main role kept that role and its identifier, so for Fleet it is an ordinary server that can be set up. An event on its
   page says what it was and which main role to choose. It can have machines inside although its role says otherwise, so the
   triggers only refuse a change away from such a role.
+
+## What each kind has, and where
+
+`src/shared/machineRules.ts` is the only place that decides this. The add screen, the page of a machine, the dashboard and the
+server ask it. `hosting` is chosen when a machine is added, and nothing changes it afterwards.
+
+| | Rented server | Server at home | SFTP storage | Network device |
+|---|---|---|---|---|
+| Kinds | `vps`, `dedicated` | `dedicated` | `sftp` | `network_device` |
+| Address when added | Public, or none for an order | Any, or none | Never asked | Any, required |
+| Main role | Asked | Asked | Always `sto` | None |
+| Identifier | Yes | Yes | Yes | None |
+| `lifecycle` when added | `draft`, or `awaiting_ip` for an order | `draft` | `active` | `active` |
+| Fields it does not have (`hasField`) | `isHomeGateway` | | Those of a server, `alwaysOn`, `isHomeGateway` | Those of a server, `isHomeGateway` |
+
+- **What Fleet never sets up is `active` from the start,** because nothing is left to do: SFTP storage, network devices and
+  TrueNAS. `findSetupExclusion` has the reasons, which the setup and the page show. When a new kind or main role makes a machine one of
+  these, or no longer one, `updateMachine` and `assignMachine` change `lifecycle` with it.
+- **Only a network device may be without a main role.** The constraint `machine_assigned_complete` allows it. Without a role it has no
+  identifier, and it cannot become a server. A server that is changed into a device keeps its role and identifier.
+- The code `sto` of the storage role must not be changed. Adding SFTP storage looks for it.
+- `updateMachine` refuses a change to a field that the kind does not have. A value from before a change of kind stays in the table, hidden.
+- **The home gateway** (`is_home_gateway`) must be a server at home that is always on and has an active address on the tailnet. There is one.
+  It is only a mark for now: Fleet connects through nothing yet.
+- A machine is not found by a private address, so two of them can have the same one.
+- The location of a machine at home is suggested from the last one that was added there (`findHomeLocation`). Its address is never looked up.
+- The migration `home_and_devices` made drafts of these kinds, and those with the main role `nas`, active.
 
 ## Names and identifiers
 

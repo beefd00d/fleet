@@ -1,7 +1,7 @@
-import { and, asc, eq, ne, or } from 'drizzle-orm';
+import { and, asc, desc, eq, ne, or } from 'drizzle-orm';
 import type { LocationChoice, LocationInput, SavedLocation } from '../../shared';
 import type { Database, Reader } from '../database/connection';
-import { location } from '../database/schema';
+import { location, machine } from '../database/schema';
 import { normalizePlaceName } from './placeNames';
 import { locationColumns } from './searchLocations';
 
@@ -13,6 +13,17 @@ export const listLocations = (database: Database): LocationChoice[] =>
     .where(or(eq(location.common, true), eq(location.inUse, true)))
     .orderBy(asc(location.city), asc(location.country))
     .all();
+
+/** Where the last machine at home was added. The next one is most likely there too. */
+export const findHomeLocation = (database: Database): LocationChoice | null =>
+  database
+    .select(locationColumns)
+    .from(machine)
+    .innerJoin(location, eq(machine.locationId, location.id))
+    .where(eq(machine.hosting, 'home'))
+    .orderBy(desc(machine.createdAt))
+    .limit(1)
+    .get() ?? null;
 
 /** The other place that uses this code now. Codes repeat between countries, and only one place may use a code. */
 export const findCodeUser = (database: Reader, { id, code }: { id: string; code: string }) =>

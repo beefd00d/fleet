@@ -4,7 +4,9 @@ import {
   describeAddressPlace,
   diskSectionSchema,
   filesystemSectionSchema,
+  findSetupExclusion,
   isProxmoxNode,
+  isServer,
   type MachineDetails,
 } from '../../shared';
 import { readKernel } from '../detection/readKernel';
@@ -59,6 +61,7 @@ export function readDetails(database: Reader, machineId: string): MachineDetails
       .all()
       .map(({ name }) => name),
     alwaysOn: values.alwaysOn,
+    isHomeGateway: values.isHomeGateway,
     acceptsNewServices: values.acceptsNewServices,
     placementNotes: values.placementNotes,
     notes: values.notes,
@@ -146,7 +149,8 @@ export function readMachine(database: Database, machineId: string) {
     .all()) {
     addressesOf.set(childId, [...(addressesOf.get(childId) ?? []), address]);
   }
-  const isNode = isProxmoxNode(readMainRoleCode(database, machineId));
+  const mainRoleCode = readMainRoleCode(database, machineId);
+  const isNode = isProxmoxNode(mainRoleCode);
   const isGuestOnly = row.lifecycle === 'unassigned' && row.parentId !== null;
   const { FLEET_BASE_DOMAIN: baseDomain, FLEET_ADMIN_USER: adminUser } = getWebSettings();
   return {
@@ -154,6 +158,7 @@ export function readMachine(database: Database, machineId: string) {
     ...describeStatus(row.lifecycle),
     ...(isGuestOnly && { reasons: ['Found on its Proxmox node. Fleet only shows it, and never logs in to it'] }),
     details,
+    setupExclusion: findSetupExclusion(details.kind, mainRoleCode),
     seenUpdatedAt: updatedAt.getTime(),
     specsDetectedAt: specsDetectedAt && formatMoment(specsDetectedAt),
     storage: describeStorage({
@@ -170,7 +175,11 @@ export function readMachine(database: Database, machineId: string) {
     roleNote: findRoleNote({ isNode, hasProxmox: proxmox !== null, wasRead: specsDetectedAt !== null }),
     // Only over the tailnet, because that is the only way in that stays open.
     sshCommand: row.tailnetName && adminUser ? `ssh ${adminUser}@${row.tailnetName}` : null,
-    hostname: row.name && baseDomain ? `${row.name}.${baseDomain}` : null,
+    // Nothing else gets this name in DNS. At home it is the name on the tailnet.
+    hostname:
+      row.name && baseDomain && row.hosting === 'provider' && isServer(details.kind)
+        ? `${row.name}.${baseDomain}`
+        : null,
     publicKey:
       row.lifecycle === 'awaiting_ip'
         ? (database

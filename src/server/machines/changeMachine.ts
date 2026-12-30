@@ -1,20 +1,31 @@
 import { and, eq, sql } from 'drizzle-orm';
 import {
   centralRoleCode,
+  detailLabel,
+  findKindProblem,
+  findSetupExclusion,
+  hasField,
   isHostRole,
   isSameDetail,
+  isServer,
   kindsWithParent,
   listChanges,
   machineDetailsSchema,
+  machineKindLabels,
   splitIdentifier,
+  storageRoleCode,
   type ChangeResult,
+  type DetailField,
   type FieldChange,
   type MachineAssignment,
+  type MachineDetails,
+  type MachineLifecycle,
   type MachineUpdate,
 } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
-import { location, machine, machineRole, machineTag, provider, role, tag } from '../database/schema';
+import { location, machine, machineAddress, machineRole, machineTag, provider, role, tag } from '../database/schema';
 import { recordEvent } from '../events/events';
+import { isUsable, listAccess } from '../ssh/access';
 import { findIdentifierProblem, findLocationProblem, findNumberProblem, releaseUnusedLocations } from './labelRules';
 import { readDetails } from './readMachine';
 
@@ -56,6 +67,14 @@ export function updateMachine(database: Database, input: MachineUpdate, actor: s
       if (details.kind !== target.kind && [details.kind, target.kind].some((kind) => kindsWithParent.includes(kind))) {
         return { ok: false, problem: 'A virtual machine or container cannot become something else, or the other way' };
       }
+      const mainRole = readRole(transaction, target.primaryRoleId);
+      const problem =
+        (details.kind === target.kind
+          ? null
+          : findKindChangeProblem(transaction, target, mainRole?.code, details.kind)) ??
+        (before && findFieldProblem(target, before, details)) ??
+        (details.isHomeGateway && !target.isHomeGateway ? findGatewayProblem(transaction, machineId) : null);
+      if (problem) return { ok: false, problem };
       // One that was saved before this rule does not keep the other fields from being changed.
       if (
         before &&
@@ -73,7 +92,11 @@ export function updateMachine(database: Database, input: MachineUpdate, actor: s
       const { providerName, additionalRoleCodes: _codes, tags, ...columns } = details;
       transaction
         .update(machine)
-        .set({ ...columns, providerId: providerName && findOrAddProvider(transaction, providerName) })
+        .set({
+          ...columns,
+          providerId: providerName && findOrAddProvider(transaction, providerName),
+          lifecycle: findNextLifecycle(target, mainRole?.code, { kind: details.kind, mainRoleCode: mainRole?.code }),
+        })
         .where(eq(machine.id, machineId))
         .run();
       transaction.delete(machineRole).where(eq(machineRole.machineId, machineId)).run();
@@ -90,6 +113,85 @@ export function updateMachine(database: Database, input: MachineUpdate, actor: s
     },
     { behavior: 'immediate' },
   );
+}
+
+type Machine = typeof machine.$inferSelect;
+
+/** Why a machine cannot become something else than it was entered as, or null. */
+function findKindChangeProblem(
+  database: Reader,
+  target: Machine,
+  mainRoleCode: string | undefined,
+  kind: MachineDetails['kind'],
+): string | null {
+  const problem = findKindProblem({ kind, hosting: target.hosting, isCentral: target.isCentral });
+  if (problem) return problem;
+  if (isServer(kind)) {
+    return mainRoleCode || target.lifecycle === 'unassigned'
+      ? null
+      : 'A server has a main role and an identifier, and this one has none. Add the server as a new machine';
+  }
+  const label = machineKindLabels[kind];
+  if (target.lifecycle === 'awaiting_ip') return `This is the order of a server. Cancel it, and then add the ${label}`;
+  if (
+    target.lifecycle === 'bootstrapping' ||
+    target.manageLevel === 'manage' ||
+    listAccess(database, target.id).some(isUsable)
+  ) {
+    return `Fleet logs in to this machine, so it is a server and no ${label}`;
+  }
+  if (target.isHomeGateway) return 'This machine is the home gateway, so it is a server. Turn that off first';
+  if (isHostRole(mainRoleCode)) return `Its main role is the system of a server, so it is no ${label}`;
+  return kind === 'sftp' && mainRoleCode !== storageRoleCode
+    ? 'SFTP storage has the main role for storage and backups. Change the role first'
+    : null;
+}
+
+/** Refuses what means nothing for such a machine. A value from before its kind was changed stays and is not shown. */
+function findFieldProblem(
+  { hosting }: Pick<Machine, 'hosting'>,
+  before: MachineDetails,
+  details: MachineDetails,
+): string | null {
+  const { kind } = details;
+  const field = (Object.keys(details) as DetailField[]).find(
+    (name) => !hasField(name, { kind, hosting }) && !isSameDetail(name, before, details),
+  );
+  return field ? `${detailLabel(field)} does not apply to this machine` : null;
+}
+
+/** Fleet reaches the gateway over the tailnet, and the rest of the home through it. There is one home, so one is enough. */
+function findGatewayProblem(database: Reader, machineId: string): string | null {
+  const other = database.select({ name: machine.name }).from(machine).where(eq(machine.isHomeGateway, true)).get();
+  if (other) return `${other.name ?? 'Another machine'} is the home gateway. Turn that off there first`;
+  const isOnTailnet = database
+    .select({ id: machineAddress.id })
+    .from(machineAddress)
+    .where(
+      and(
+        eq(machineAddress.machineId, machineId),
+        eq(machineAddress.scope, 'tailnet'),
+        eq(machineAddress.status, 'active'),
+      ),
+    )
+    .get();
+  return isOnTailnet ? null : 'The home gateway must be on your tailnet. Set this machine up first';
+}
+
+/**
+ * What Fleet never sets up has nothing left to do, so it is active. When a new kind or main role makes it a machine that
+ * Fleet can set up, it is a draft again, unless Fleet had set it up before.
+ */
+function findNextLifecycle(
+  { kind, lifecycle, manageLevel }: Machine,
+  mainRoleCode: string | undefined,
+  next: { kind: Machine['kind']; mainRoleCode: string | undefined },
+): MachineLifecycle {
+  const wasExcluded = findSetupExclusion(kind, mainRoleCode ?? null) !== null;
+  const isExcluded = findSetupExclusion(next.kind, next.mainRoleCode ?? null) !== null;
+  if (isExcluded && !wasExcluded && (lifecycle === 'draft' || lifecycle === 'failed')) return 'active';
+  if (wasExcluded && !isExcluded && lifecycle === 'active' && manageLevel !== 'manage') return 'draft';
+  return lifecycle;
 }
 
 const readRole = (database: Reader, id: string | null) =>
@@ -114,7 +216,7 @@ function findAdditionalRoles(
   return { ids };
 }
 
-function findOrAddProvider(transaction: Transaction, name: string): string {
+export function findOrAddProvider(transaction: Transaction, name: string): string {
   const known = transaction
     .select({ id: provider.id })
     .from(provider)
@@ -128,7 +230,7 @@ function findOrAddTag(transaction: Transaction, name: string): string {
   return (known ?? transaction.insert(tag).values({ name }).returning({ id: tag.id }).get()).id;
 }
 
-/** Changes the main role or the location, and the identifier only when the owner took the new one. */
+/** Changes the main role or the location, which is all that a machine without a role has, and the identifier only when the owner took the new one. */
 export function assignMachine(database: Database, input: MachineAssignment, actor: string): ChangeResult {
   const { machineId, primaryRoleId, locationId } = input;
   return database.transaction(
@@ -141,20 +243,26 @@ export function assignMachine(database: Database, input: MachineAssignment, acto
       const findLocation = (id: string | null) =>
         id === null ? undefined : transaction.select().from(location).where(eq(location.id, id)).get();
       const [oldRole, newRole] = [readRole(transaction, target.primaryRoleId), readRole(transaction, primaryRoleId)];
+      const hasNoRole = target.kind === 'network_device' && target.primaryRoleId === null;
       const [oldLocation, newLocation] = [findLocation(target.locationId), findLocation(locationId)];
-      if (!newRole || !newLocation) {
+      if ((primaryRoleId !== null && !newRole) || !newLocation) {
         return { ok: false, problem: 'This role or location no longer exists. Load the page again' };
       }
-      if (!oldRole || !oldLocation) {
+      if ((!oldRole && !hasNoRole) || !oldLocation) {
         return { ok: false, problem: 'This machine has no role and location yet' };
       }
-      if ((newRole.code === centralRoleCode) !== target.isCentral) {
+      if (!isServer(target.kind) && newRole?.id !== oldRole?.id) {
+        return { ok: false, problem: `The role of ${machineKindLabels[target.kind]} cannot be changed` };
+      }
+      if (!newRole && !hasNoRole) return { ok: false, problem: 'Choose what the machine is for' };
+      if (!newRole && newIdentifier) return { ok: false, problem: 'A machine without a role has no identifier' };
+      if ((newRole?.code === centralRoleCode) !== target.isCentral) {
         return { ok: false, problem: 'The management role belongs to the machine that Fleet runs on, and only to it' };
       }
-      if (newRole.id === oldRole.id && newLocation.id === oldLocation.id) {
+      if (newRole?.id === oldRole?.id && newLocation.id === oldLocation.id) {
         return { ok: false, problem: 'Neither the role nor the location is different' };
       }
-      if (newRole.id !== oldRole.id && !isHostRole(newRole.code) && hasChildren(transaction, machineId)) {
+      if (newRole?.id !== oldRole?.id && !isHostRole(newRole?.code) && hasChildren(transaction, machineId)) {
         return {
           ok: false,
           problem: 'There are machines inside this one, so its main role can only be Proxmox node or TrueNAS',
@@ -162,26 +270,30 @@ export function assignMachine(database: Database, input: MachineAssignment, acto
       }
       const problem =
         findLocationProblem(transaction, newLocation) ??
-        (newIdentifier === null
-          ? findNumberProblem(transaction, { role: newRole, location: newLocation, sequence: target.sequence })
-          : findIdentifierProblem(transaction, {
-              identifier: newIdentifier,
-              name: target.name,
-              role: newRole,
-              location: newLocation,
-            }));
+        (newRole &&
+          (newIdentifier === null
+            ? findNumberProblem(transaction, { role: newRole, location: newLocation, sequence: target.sequence })
+            : findIdentifierProblem(transaction, {
+                identifier: newIdentifier,
+                name: target.name,
+                role: newRole,
+                location: newLocation,
+              })));
       if (problem) return { ok: false, problem };
 
       transaction.update(location).set({ inUse: true }).where(eq(location.id, newLocation.id)).run();
-      transaction
-        .delete(machineRole)
-        .where(and(eq(machineRole.machineId, machineId), eq(machineRole.roleId, newRole.id)))
-        .run();
+      if (newRole) {
+        transaction
+          .delete(machineRole)
+          .where(and(eq(machineRole.machineId, machineId), eq(machineRole.roleId, newRole.id)))
+          .run();
+      }
       transaction
         .update(machine)
         .set({
           primaryRoleId,
           locationId,
+          lifecycle: findNextLifecycle(target, oldRole?.code, { kind: target.kind, mainRoleCode: newRole?.code }),
           ...(newIdentifier && { identifier: newIdentifier, sequence: splitIdentifier(newIdentifier).sequence }),
         })
         .where(eq(machine.id, machineId))
@@ -189,7 +301,7 @@ export function assignMachine(database: Database, input: MachineAssignment, acto
       releaseUnusedLocations(transaction, target);
       const oldIdentifier = target.identifier ?? 'none';
       const changes = [
-        { label: 'Role', before: oldRole.name, after: newRole.name },
+        { label: 'Role', before: oldRole?.name ?? 'none', after: newRole?.name ?? 'none' },
         { label: 'Location', before: oldLocation.city, after: newLocation.city },
         { label: 'Identifier', before: oldIdentifier, after: newIdentifier ?? oldIdentifier },
       ].filter(({ before, after }) => before !== after);

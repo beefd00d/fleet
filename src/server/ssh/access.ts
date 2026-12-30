@@ -1,7 +1,7 @@
 import { and, desc, eq, gt, ne, sql } from 'drizzle-orm';
 import {
+  findSetupExclusion,
   fleetSshPort,
-  isTrueNas,
   refusedLoginMinutes,
   type AddressFamily,
   type MachineAccess,
@@ -27,17 +27,9 @@ export interface AccessSettings extends SecretSettings {
   FLEET_ADMIN_SSH_KEYS: string[];
 }
 
-export const kindsToSetUp: readonly string[] = ['vps', 'dedicated', 'vm', 'lxc', 'other'];
 const lifecyclesToSetUp: readonly string[] = ['draft', 'bootstrapping', 'failed'];
 
-/** Why Fleet never sets up what this machine is, or null. */
-function findSystemProblem(kind: string, mainRoleCode: string | null): string | null {
-  if (!kindsToSetUp.includes(kind)) return 'Fleet cannot set up this kind of machine';
-  if (isTrueNas(mainRoleCode)) return 'Fleet only watches a TrueNAS system, and never sets it up';
-  return null;
-}
-
-/** The same for a job that ran before, because the kind or the main role can be another one since then. */
+/** `findSetupExclusion` for a job that ran before, because the kind or the main role can be another one since then. */
 export function findSystemProblemOf(database: Reader, machineId: string): string | null {
   const found = database
     .select({ kind: machine.kind, mainRoleCode: role.code })
@@ -45,7 +37,7 @@ export function findSystemProblemOf(database: Reader, machineId: string): string
     .leftJoin(role, eq(machine.primaryRoleId, role.id))
     .where(eq(machine.id, machineId))
     .get();
-  return found ? findSystemProblem(found.kind, found.mainRoleCode) : 'This machine no longer exists';
+  return found ? findSetupExclusion(found.kind, found.mainRoleCode) : 'This machine no longer exists';
 }
 
 /** Why a machine cannot be set up, or null. */
@@ -59,8 +51,8 @@ export function findSetupProblem(database: Reader, machineId: string, settings: 
   if (!found) return 'This machine no longer exists';
   const { target, mainRoleCode } = found;
   if (target.isCentral) return 'Fleet runs on this machine. The installer sets it up';
-  const systemProblem = findSystemProblem(target.kind, mainRoleCode);
-  if (systemProblem) return systemProblem;
+  const exclusion = findSetupExclusion(target.kind, mainRoleCode);
+  if (exclusion) return exclusion;
   const isActive = target.lifecycle === 'active';
   // One that no login works on any more, such as after a new installation, starts from the beginning.
   if (isActive && listAccess(database, machineId).some(({ status }) => status === 'working')) {

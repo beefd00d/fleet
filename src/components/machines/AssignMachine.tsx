@@ -5,7 +5,7 @@ import { rolesQuery } from '../../functions/catalog';
 import { locationsQuery } from '../../functions/locationsQuery';
 import { saveAssignment } from '../../functions/machines';
 import type { MachinePage } from '../../server/machines/readMachine';
-import type { FieldChange } from '../../shared';
+import { isServer, type FieldChange } from '../../shared';
 import { useChange, useConfirmChanges } from '../common/useChange';
 import { useHeldPage } from '../connection/heldPage';
 import { LocationSelect } from '../locations/LocationSelect';
@@ -14,12 +14,15 @@ import { IdentifierField } from '../naming/IdentifierField';
 import { useIdentifier } from '../naming/useIdentifier';
 import { RolePicker } from '../roles/RolePicker';
 
-type AssignedMachine = MachinePage & { primaryRoleId: string; locationId: string };
+type AssignedMachine = MachinePage & { locationId: string };
+
+/** The role of the central machine and of SFTP storage is fixed, and a network device has none. */
+const canChangeRole = ({ isCentral, details }: AssignedMachine) => !isCentral && isServer(details.kind);
 
 /** Changes the main role or the location. Both are part of the identifier, so a new one is offered with them. */
 export function AssignMachine({ machine }: { machine: AssignedMachine }) {
   const [isOpen, setIsOpen] = useState(false);
-  const label = machine.isCentral ? 'Change location' : 'Change role or location';
+  const label = canChangeRole(machine) ? 'Change role or location' : 'Change location';
   return (
     <>
       <Button onClick={() => setIsOpen(true)}>{label}</Button>
@@ -45,21 +48,22 @@ function AssignmentForm({ machine: current, onDone }: { machine: AssignedMachine
   const oldLocation = places.find(({ id }) => id === machine.locationId) ?? null;
   const [roleId, setRoleId] = useState(machine.primaryRoleId);
   const [location, setLocation] = useState(oldLocation);
+  const hasIdentifier = roleId !== null;
   const [takesNewIdentifier, setTakesNewIdentifier] = useState(true);
   const change = useChange();
   useHeldPage();
   const confirmChanges = useConfirmChanges();
   const isDifferent = roleId !== machine.primaryRoleId || (location !== null && location.id !== machine.locationId);
   const { suggested, identifier, identifierProblem, setIdentifier } = useIdentifier({
-    roles: [roleId],
+    roles: roleId === null ? [] : [roleId],
     locationId: location?.id ?? null,
     name: machine.name ?? '',
   });
-  const roleName = (id: string) => roles.find((role) => role.id === id)?.name ?? '';
+  const roleName = (id: string | null) => roles.find((role) => role.id === id)?.name ?? '';
 
   const save = async () => {
     if (!location) return;
-    const newIdentifier = takesNewIdentifier ? identifier : null;
+    const newIdentifier = takesNewIdentifier && hasIdentifier ? identifier : null;
     const changes: FieldChange[] = [
       { label: 'Role', before: roleName(machine.primaryRoleId), after: roleName(roleId) },
       { label: 'Location', before: oldLocation ? locationText(oldLocation) : '', after: locationText(location) },
@@ -82,9 +86,9 @@ function AssignmentForm({ machine: current, onDone }: { machine: AssignedMachine
 
   return (
     <Form layout="vertical" onFinish={() => void save()}>
-      {!machine.isCentral && (
+      {canChangeRole(machine) && (
         <Form.Item label="What is it for?">
-          <RolePicker value={roleId} onChange={setRoleId} />
+          <RolePicker value={roleId ?? undefined} onChange={setRoleId} />
         </Form.Item>
       )}
       <Form.Item label="Where is it?" htmlFor="new-location">
@@ -113,7 +117,11 @@ function AssignmentForm({ machine: current, onDone }: { machine: AssignedMachine
         </Form.Item>
       )}
       {isDifferent && identifierProblem && <Alert className="mb-4" type="warning" showIcon title={identifierProblem} />}
-      <Button type="primary" htmlType="submit" disabled={!isDifferent || (takesNewIdentifier && !identifier)}>
+      <Button
+        type="primary"
+        htmlType="submit"
+        disabled={!isDifferent || (hasIdentifier && takesNewIdentifier && !identifier)}
+      >
         Review changes
       </Button>
     </Form>

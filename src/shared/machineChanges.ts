@@ -31,6 +31,7 @@ const descriptions: Descriptions = {
   additionalRoleCodes: ['Additional roles', list],
   tags: ['Tags', list],
   alwaysOn: ['Always on', yesOrNo],
+  isHomeGateway: ['Home gateway', yesOrNo],
   acceptsNewServices: ['Accepts new services', yesOrNo],
   placementNotes: ['Placement notes', text],
   notes: ['Notes', text],

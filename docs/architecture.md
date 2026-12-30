@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.24.0 |
+| Version | 0.25.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 06:08 CST |
+| Last modified | 2026-12-30 06:55 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -175,7 +175,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | Address | Route | Made of | Server functions |
 |---|---|---|---|
 | `/` | `index.tsx` | `machines/SummaryStrip`, `machines/MachineTable` with `MachineCards` and `MachineFilters`, `updates/UpdateNotice` | `machines.ts`, `setup.ts`, `updates.ts` |
-| `/machines/new` | `machines.new.tsx` | `machines/AddMachine`: machine, location, name. Saves nothing before the last step | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
+| `/machines/new` | `machines.new.tsx` | `machines/AddMachine`: machine (`NewMachineForm`), location, name. What the first step asks follows from the place and the kind. Saves nothing before the last step | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
 | `/machines/<id>` | `machines.$machineId.tsx` | `machines/MachinePage`: order card while it waits for an address, then the tabs. See "The page of a machine" | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
 | `/machines/<id>/setup` | `machines.$machineId_.setup.tsx` | `bootstrap/SetUpMachine`: connection, fingerprint, login, review. See "Before a setup starts" | `jobs.ts`, `machines.ts` |
 | `/jobs/<id>` | `jobs.$jobId.tsx` | `jobs/JobPage`: steps, output, cancel, run again | `jobs.ts` |
@@ -418,7 +418,8 @@ up, and always for a draft or a failed setup: the screens then say what is missi
 - `findOnTailnet` then finds the machine, and the form opens with its address and port 5822. When it cannot, the owner enters the
   address. One from before a reinstall may still be on the list.
 - Private addresses are not offered, because Fleet is outside those networks.
-- A machine at home cannot be added in Fleet yet: no screen sets `hosting`.
+- Every other machine at home joins in the same way. Fleet does not connect through the home gateway yet.
+- The setup never tells the firewall what the home network is (`fleet_home_network`), so closing public SSH later also closes SSH from there.
 
 ## Reading and changing a machine
 
@@ -504,7 +505,9 @@ identifier. Empty fields are shown as `-` or `Unknown`, because without a place 
 - **An item of `Details` never moves to another row of the table,** because React would then drop a field that is being edited. So
   `ProDescriptions` gets one column, `styles.css` puts the rows beside each other, and items that can appear later come after the fields.
 - While a field is edited, a rule in `styles.css` puts its label above it.
-- **For a machine at home** the provider, console, price, term, renewal date and traffic allowance are hidden while they are empty, with a
+- **Fields that a kind does not have are not on its page,** and neither are tabs and sections without content for it. See "What each kind has,
+  and where" in `docs/data-model.md`.
+- **For a machine at home, and for every network device,** the provider, console, price, term, renewal date and traffic allowance are hidden while they are empty, with a
   button that shows them (`useRentalFields` in `MachineOverview.tsx`). They stay in the table and CSS hides their rows, because of the rule about rows above.
 
 ### The dashboard
@@ -597,8 +600,8 @@ error goes to the log and the browser gets a general message, so return what the
 5. Add an input to `DetailInput.tsx`. `pnpm typecheck` fails without it. A value that the input holds in another way is
    converted there, as the price is.
 6. Show it in `MachineOverview.tsx` with `editable(machine, '<field>', <value as shown>)`, also when it is empty.
-   **Nothing fails without it,** but the owner then cannot reach the field. `AddMachine` asks only
-   for what a new machine needs and has a schema of its own. For the dashboard, add it to the `select` in
+   **Nothing fails without it,** but the owner then cannot reach the field. When only servers have it, add it to `serverFields` in
+   `machineRules.ts`. `NewMachineForm` asks only for what a new machine needs, and `addMachineSchema` has one shape per kind. For the dashboard, add it to the `select` in
    `listMachines`, then to `MachineCards.tsx` for phones and to `columns` in `MachineTable.tsx` for computers. To search
    it without showing it, add it to `alsoSearched`.
 7. Extend the tests, listed under "Tests of the machine screens" in `docs/testing.md`. `pnpm typecheck` finds steps 3

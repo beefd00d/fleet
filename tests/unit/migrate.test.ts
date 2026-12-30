@@ -179,22 +179,20 @@ describe('the migrations in the repository', () => {
   });
 });
 
+/** The migrations up to and including the given one. */
+function copyMigrationsUntil(lastOne: string, directory: string) {
+  const copy = join(directory, 'earlier');
+  cpSync(migrationsDirectory, copy, { recursive: true });
+  const journal = readJournal(copy);
+  const count = journal.entries.findIndex(({ tag: name }) => name === lastOne) + 1;
+  writeFileSync(
+    join(copy, 'meta/_journal.json'),
+    JSON.stringify({ ...journal, entries: journal.entries.slice(0, count) }),
+  );
+  return copy;
+}
+
 describe('the migration that makes Proxmox and TrueNAS roles and no kinds', () => {
-  const lastBefore = '0001_describe_addresses';
-
-  /** The migrations as they were before this one. */
-  function copyEarlierMigrations(directory: string) {
-    const copy = join(directory, 'earlier');
-    cpSync(migrationsDirectory, copy, { recursive: true });
-    const journal = readJournal(copy);
-    const count = journal.entries.findIndex(({ tag: name }) => name === lastBefore) + 1;
-    writeFileSync(
-      join(copy, 'meta/_journal.json'),
-      JSON.stringify({ ...journal, entries: journal.entries.slice(0, count) }),
-    );
-    return copy;
-  }
-
   it('keeps every role and identifier, and lets the machines be changed afterwards', async () => {
     const directory = createTemporaryDirectory();
     const database = openDatabase(join(directory, 'fleet.sqlite'));
@@ -202,7 +200,10 @@ describe('the migration that makes Proxmox and TrueNAS roles and no kinds', () =
       database.$client.close();
     });
     const backupDirectory = join(directory, 'backups');
-    await migrateDatabase(database, { migrationsDirectory: copyEarlierMigrations(directory), backupDirectory });
+    await migrateDatabase(database, {
+      migrationsDirectory: copyMigrationsUntil('0001_describe_addresses', directory),
+      backupDirectory,
+    });
     // The triggers are those of today, and the old kind may have no children by them.
     removeTriggers(database.$client);
     const { addMachine, addNode } = prepareMachines(database);
@@ -260,6 +261,39 @@ describe('the migration that makes Proxmox and TrueNAS roles and no kinds', () =
       const input = { machineId: id, seenUpdatedAt: updatedAt.getTime(), changes: { purpose: 'Tests' } };
       expect(updateMachine(database, input, 'owner@example.dev')).toEqual({ ok: true });
     }
+  });
+});
+
+describe('the migration for machines at home and network devices', () => {
+  it('makes what Fleet never sets up active, and lets only a network device be without a role', async () => {
+    const directory = createTemporaryDirectory();
+    const database = openDatabase(join(directory, 'fleet.sqlite'));
+    onTestFinished(() => {
+      database.$client.close();
+    });
+    const backupDirectory = join(directory, 'backups');
+    const earlier = copyMigrationsUntil('0002_kind_is_hardware', directory);
+    await migrateDatabase(database, { migrationsDirectory: earlier, backupDirectory });
+    const { addMachine, trueNas } = prepareMachines(database);
+    addMachine({ name: 'atlas', lifecycle: 'draft' });
+    addMachine({ name: 'copper', lifecycle: 'draft', kind: 'network_device' });
+    addMachine({ name: 'harbor', lifecycle: 'draft', kind: 'sftp' });
+    addMachine({ name: 'marble', lifecycle: 'draft', primaryRoleId: trueNas.id });
+    addMachine({ name: 'storm', lifecycle: 'awaiting_ip', kind: 'sftp' });
+    const withoutRole = { lifecycle: 'active', primaryRoleId: null } as const;
+    expect(() => addMachine({ ...withoutRole, name: 'anchor', kind: 'network_device' })).toThrow(/assigned_complete/);
+
+    await migrateDatabase(database, { migrationsDirectory, backupDirectory });
+    const rows = database.select({ name: machine.name, lifecycle: machine.lifecycle }).from(machine);
+    expect(rows.orderBy(machine.name).all()).toEqual([
+      { name: 'atlas', lifecycle: 'draft' },
+      { name: 'copper', lifecycle: 'active' },
+      { name: 'harbor', lifecycle: 'active' },
+      { name: 'marble', lifecycle: 'active' },
+      { name: 'storm', lifecycle: 'awaiting_ip' },
+    ]);
+    addMachine({ ...withoutRole, name: 'anchor', kind: 'network_device' });
+    expect(() => addMachine({ ...withoutRole, name: 'beacon', kind: 'dedicated' })).toThrow(/assigned_complete/);
   });
 });
 
