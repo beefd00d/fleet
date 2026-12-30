@@ -57,4 +57,19 @@ describe('readSetupPlan', () => {
     expect(readStep('tailscale')?.skipped).toBeNull();
     expect(readStep('verify_tailnet')?.skipped).toBeNull();
   });
+
+  it('describes the own steps of a Proxmox node, and leaves the ways in open when nothing else is sure', () => {
+    database.update(machine).set({ kind: 'proxmox_node' }).where(eq(machine.id, machineId)).run();
+    settings = { ...settings, FLEET_TAILSCALE_CLIENT_ID: 'client', FLEET_TAILSCALE_CLIENT_SECRET: 'secret' };
+    const plan = readSetupPlan(database, machineId, settings);
+    expect(plan?.steps.map(({ key }) => key)).toEqual(jobStepKeys.set_up_proxmox_node);
+    expect(plan?.warning).toContain('does not update Proxmox, restart the node or touch a guest');
+    expect(plan?.permanent.join()).toContain('only Tailscale and the console of the provider let you in');
+    expect(readStep('proxmox_firewall')).toMatchObject({ skipped: null });
+
+    settings = { ...settings, FLEET_TAILSCALE_CLIENT_ID: undefined, FLEET_TAILSCALE_CLIENT_SECRET: undefined };
+    expect(readStep('proxmox_firewall')?.skipped).toContain('stay open to the internet');
+    expect(readStep('proxmox_ssh')?.skipped).toContain('passwords stay on');
+    expect(readSetupPlan(database, machineId, settings)?.permanent.join()).not.toContain('only Tailscale');
+  });
 });
