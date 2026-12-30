@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import { event, fleetKey, jobStep, machine, machineAddress, sshAccess } from '../../src/server/database/schema';
@@ -373,13 +373,23 @@ describe('setting up a machine', () => {
     expect(ways.find(({ username, port }) => username === adminUser && port === 5822)?.status).toBe('working');
   });
 
-  it('starts an active machine from the beginning only when no login works any more', async () => {
-    await setUp(passwordLogin);
-    const problem = () => readMachineAccess(database, machineId, settings)?.problem;
-    expect(problem()).toContain('set up already');
-    database.update(sshAccess).set({ status: 'unreachable' }).run();
-    expect(problem()).toBeNull();
-  });
+  it.each(['unreachable', 'host_key_changed'] as const)(
+    'starts an active machine from the beginning once one of its logins is %s',
+    async (status) => {
+      await setUp(passwordLogin);
+      const problem = () => readMachineAccess(database, machineId, settings)?.problem;
+      expect(problem()).toContain('set up already');
+      const adminWays = and(eq(sshAccess.username, adminUser), eq(sshAccess.port, fleetSshPort));
+      const way = database.select().from(sshAccess).where(adminWays).get();
+      database
+        .update(sshAccess)
+        .set({ status })
+        .where(eq(sshAccess.id, way?.id ?? ''))
+        .run();
+      expect(database.select().from(sshAccess).where(eq(sshAccess.status, 'working')).all()).not.toHaveLength(0);
+      expect(problem()).toBeNull();
+    },
+  );
 
   it('remembers a changed fingerprint until the owner starts a setup that accepts it', async () => {
     writeFileSync(join(fakes, 'occupied'), '');

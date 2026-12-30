@@ -36,8 +36,10 @@ export function findSetupProblem(database: Reader, machineId: string, settings: 
   if (target.isCentral) return 'Fleet runs on this machine. The installer sets it up';
   if (!kindsToSetUp.includes(target.kind)) return 'Fleet cannot set up this kind of machine';
   const isActive = target.lifecycle === 'active';
-  // One that no login works on any more, such as after a new installation, starts from the beginning.
-  if (isActive && listAccess(database, machineId).some(({ status }) => status === 'working')) {
+  // After a new installation one login has failed, and the others only look as if they still work.
+  const statuses = listAccess(database, machineId).map(({ status }) => status);
+  const hasLostLogin = statuses.some((status) => status === 'unreachable' || status === 'host_key_changed');
+  if (isActive && statuses.includes('working') && !hasLostLogin) {
     return 'This machine is set up already. Run its last setup again from Jobs';
   }
   if (!isActive && !lifecyclesToSetUp.includes(target.lifecycle)) return 'This machine is not ready to be set up';

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.14.0 |
+| Version | 0.14.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 03:39 CST |
+| Last modified | 2026-12-30 04:51 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -183,8 +183,9 @@ write new settings.
 - **A machine that asks for a new password at the first login** cannot be set up with that password. Log in once yourself,
   choose another, and enter that one.
 - **The console password** of your user is on the new machine until its next restart: `sudo cat /run/fleet/console-password`.
-- **When Fleet's logins are all refused,** or an active machine was installed again, press **Set up** on its page and start from
-  the beginning. After a setup that got past "Create your user", log in as your admin user on port 5822 with Fleet's key.
+- **When Fleet's logins are all refused,** press **Set up** on its page and start from the beginning. An active machine that was
+  installed again gets that button once one of Fleet's logins has failed: use **Run again** first, and wait until it gives up,
+  which takes up to 10 minutes. After a setup that got past "Create your user", log in as your admin user on port 5822 with Fleet's key.
 - **Names in DNS** need the keys of Porkbun in **Settings > Integrations**. Without them that step is skipped, and **Run again**
   creates the names later.
 - **After a failure** use **Run again** on the page of the job. It goes on where it stopped.
