@@ -18,18 +18,21 @@
   when: item.stat.exists
   register: fleet_app_version_contents
 
-# The updater writes the last two together, and only after the role wrote the first. A missing one must not pass for a machine
-# without Fleet, because the older version would then start without a backup.
+# The updater writes the last two together, and only after the role wrote the first. A missing or empty one must not pass for a
+# machine without Fleet, because the older version would then start without a backup.
 - name: Stop when it is not known what is installed
   ansible.builtin.assert:
     that: >-
       fleet_allow_downgrade | bool
-      or (fleet_app_version_files.results[1].stat.exists or not fleet_app_version_files.results[2].stat.exists)
-      and (fleet_app_version_files.results[0].stat.exists or not fleet_app_version_files.results[1].stat.exists)
+      or (fleet_app_state_size > 0 or not fleet_app_version_files.results[2].stat.exists)
+      and (fleet_app_settings_size > 0 or fleet_app_state_size == 0)
     fail_msg: >-
-      Fleet is installed on this machine, but /etc/fleet/updater.json or {{ fleet_app_updater_folder }}/state.json is missing, so its
-      version is not known. Read "When something is wrong" in docs/operations.md
+      Fleet is installed on this machine, but /etc/fleet/updater.json or {{ fleet_app_updater_folder }}/state.json is missing or
+      empty, so its version is not known. Read "When something is wrong" in docs/operations.md
     quiet: true
+  vars:
+    fleet_app_settings_size: "{{ fleet_app_version_files.results[0].stat.size | default(0) | int }}"
+    fleet_app_state_size: "{{ fleet_app_version_files.results[1].stat.size | default(0) | int }}"
 
 # The button and "Go back" change the version that runs, but not the fleet program, so both are compared.
 - name: Stop before an older version replaces a newer one
@@ -45,7 +48,7 @@
     - { installed: "{{ fleet_app_installed_version }}", wanted: "{{ fleet_app_newest_wanted_version }}" }
   vars:
     fleet_app_nothing: e30= # {} in base64
-    fleet_app_updater_settings: "{{ fleet_app_version_contents.results[0].content | default(fleet_app_nothing) | b64decode | from_json }}"
+    fleet_app_updater_settings: "{{ fleet_app_version_contents.results[0].content | default(fleet_app_nothing, true) | b64decode | from_json }}"
     fleet_app_installed_setup: "{{ fleet_app_updater_settings.setupVersion | default('0.0.0') }}"
     fleet_app_installed_version: "{{ (fleet_app_updater_state.current | default({}, true)).version | default('0.0.0') }}"
-    fleet_app_updater_state: "{{ fleet_app_version_contents.results[1].content | default(fleet_app_nothing) | b64decode | from_json }}"
+    fleet_app_updater_state: "{{ fleet_app_version_contents.results[1].content | default(fleet_app_nothing, true) | b64decode | from_json }}"

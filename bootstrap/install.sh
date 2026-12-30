@@ -592,11 +592,12 @@ is_older() {
 # On one line: the version of the setup that installed the fleet program, and the version of Fleet that runs. The button
 # and "Go back" change only the second. 0.0.0 stands for one that was never there, and "unreadable" for one whose file is
 # damaged, or missing although another file shows that Fleet was installed.
+# An empty settings file alone is what a power failure during a first setup leaves, so it counts as not there.
 read_installed_versions() {
   read_remote "setup=\$(sed -n 's/.*\"setupVersion\": \"\\([^\"]*\\)\".*/\\1/p' $UPDATER_SETTINGS_FILE 2> /dev/null)
     current=\$(sed -n '/\"current\": {/,/}/s/.*\"version\": \"\\([^\"]*\\)\".*/\\1/p' $UPDATER_STATE_FILE 2> /dev/null)
     if [ -e $UPDATER_STATE_FILE ] || [ -e $INSTALLED_FILE ]; then current=\${current:-unreadable}; fi
-    if [ -e $UPDATER_SETTINGS_FILE ] || [ -n \"\$current\" ]; then setup=\${setup:-unreadable}; fi
+    if [ -s $UPDATER_SETTINGS_FILE ] || [ -n \"\$current\" ]; then setup=\${setup:-unreadable}; fi
     echo \"\${setup:-0.0.0} \${current:-0.0.0}\""
 }
 

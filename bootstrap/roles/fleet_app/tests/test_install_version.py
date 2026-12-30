@@ -66,6 +66,8 @@ class Check(unittest.TestCase):
     def test_an_installation_that_was_cut_off_before_fleet_ran(self):
         self.install(setup="0.1.0")
         self.assertEqual(self.check("0.1.0"), "")
+        (self.folder / "updater.json").write_text("")
+        self.assertEqual(self.check("0.1.0"), "")
 
     def test_the_same_or_a_newer_version(self):
         self.install(setup="0.9.0", current="0.9.0", previous="0.8.0")
