@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.12.0 |
+| Version | 0.13.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:13 CST |
+| Last modified | 2026-12-30 14:39 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -32,10 +32,10 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 23 | Scanners can fill sshd's `MaxStartups` on a new public machine. The installer's key check tries once | It could wrongly say that no key works. Seen only as dropped test logins, not in the installer | Run the same command again |
 | 24 | `ufw disable` or `ufw reset` on a locked machine opens 5822 at once, and on a central machine also the Dokploy panel (3000) over IPv6 | Open until the `firewall` role runs again | Never turn UFW off by hand. Run the setup again |
 | 25 | A locked machine whose Tailscale is taken down can be reached only through the provider's console | No remote way in | `fleet-restore-ssh` on the console |
-| 26 | After a power cut during lockdown, the undo waits its full 15 minutes again | Slow return of access | Wait |
+| 26 | Fixed in 0.1.4: after a power cut during lockdown, the undo waited its full time again. The deadline is now on disk and a restart does not move it | None | None needed |
 | 27 | A lockdown fact written by hand makes an ordinary run close public SSH without a login proof from outside | Possible lockout, only by the owner's own hand | Do not write the fact by hand |
 | 28 | An owner's `ufw reject` rule on 22 or 5822 makes lockdown fail, because a refused connection counts as open | Lockdown stops, the machine is as before | Use `ufw deny` |
-| 29 | Lockdown's check that SSH is closed does not see a rule in `before*.rules` for a single interface or source address, or a listener the owner allowed on another port | Something may stay reachable | Look from outside after lockdown |
+| 29 | Lockdown reads every loaded rule since 0.1.4 and stops at one that lets SSH in, but it does not notice an SSH server in a container, one with a name that is not `sshd`, `dropbear` or `tinysshd`, or another service that the owner allowed | Something may stay reachable | Look from outside after lockdown |
 | 30 | Once, on Debian 13, lockdown's own undo could not start sshd (`systemctl start ssh.service` failed) when `fleet-rollback run` was started by hand at the same moment. Not reproduced in 60 further tries | The machine stayed closed with Tailscale SSH working | Run the setup again |
 | 31 | If someone uses the undo during lockdown and lockdown's own undo then fails, an armed state can stay that later closes SSH without a login proof. On a locked machine with firewall drift, an undo within about a second of the re-arm could be confirmed as locked. Found by reading | Rare races | One job per machine |
 | 32 | `fleet-restore-ssh` run while a locked machine switches to `fleet_sshd_mode: off` is reversed by the failing run | Has to be run again | Run it again |
@@ -75,3 +75,5 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 66 | The downgrade check and `--allow-downgrade` have not run on a real machine yet | Unknown | A tester is doing it |
 | 67 | On a page reload, borders flash white for a moment around the sidebar and the tab labels of the machine page (owner, 2026-12-30, dark colours). Cause not found yet: the server sends antd's styles and the colour scheme from a cookie, so a style that only arrives in the browser is suspected | Cosmetic | None |
 | 68 | "Log in over Tailscale" shows the short machine name, not the full tailnet name. Fleet does not know the tailnet's suffix until `fleet-audit` reports it; in work with the detection of specs | The command works only where short names resolve | Add the suffix by hand |
+| 138 | Security, lockdown: nothing looks at IPv6 from outside. The machine reads the loaded rules of both families and tests itself, and the workstation tries only the address that it was given. Real IPv6 was not tested. The number is the one of the development line | A fault that only shows from outside over IPv6 goes unnoticed | Try the machine's IPv6 address from a network that has it |
+| 151 | The undo since 0.1.4, limits: an earlier `deny 22` or `deny 5822` rule of the owner in UFW beats the rule that opens SSH when the saved copy is damaged. Going back to an older release's setup while an undo is armed breaks that undo. An undo armed by an older version can come early after the upgrade. The number is the one of the development line | Rare | Let a lockdown end before you run the setup of another version |
