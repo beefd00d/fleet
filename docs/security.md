@@ -254,8 +254,10 @@ With its key, Fleet can become root on every machine that it set up. **Whoever h
 key, the key of the provider and often sudo. Turning off an account without being asked could lock the owner out, so the page of
 the machine shows the command and a button.
 
-- The button locks the password and lets the account expire, which refuses every login over SSH, also with a key and also
-  through Tailscale SSH. The files stay. Programs that already run as the user go on.
+- The button locks the password and lets the account expire. The normal SSH server then refuses it, also with a key, and so
+  does sudo. The files stay. Programs that already run as the user go on.
+- **Tailscale SSH does not look at the expiry.** It still opens a session as this user, without sudo, for whoever the Tailscale
+  policy lets in. Groups such as `lxd` can still give root there. Only the policy can refuse that: leave the user out of its `ssh` rules.
 - Fleet proves its own login before and after. In between, a timer on the machine turns the user on again.
 - **Never root or the admin user,** also not under another name with the same number. SSH refuses root after the setup, and
   its password is a last way in at the console of the provider.
