@@ -73,6 +73,8 @@ jobs:
           .venv/bin/ansible-galaxy collection install --no-deps --requirements-file requirements.yml --collections-path .venv/collections
           PATH="$PWD/.venv/bin:$PATH" ANSIBLE_COLLECTIONS_PATH="$PWD/.venv/collections" \
             ansible-lint --offline --profile production central.yml machine.yml roles/*
+      - name: Test the firewall rules of a Proxmox node
+        run: PATH="$PWD/bootstrap/.venv/bin:$PATH" python3 -m unittest discover bootstrap/roles/proxmox_firewall/tests
 
   systems:
     runs-on: ubuntu-24.04

@@ -1,21 +1,78 @@
 ---
 proxmox_firewall_mark: fleet
-proxmox_firewall_public: "{{ proxmox_firewall_interfaces.stdout | from_json }}"
+# One without a default route whose name cannot be in a rule, such as a bridge of Docker, is closed by the default alone.
+proxmox_firewall_public: >-
+  {{ proxmox_firewall_interfaces.stdout | from_json | select('match', proxmox_firewall_interface_name) | list }}
+proxmox_firewall_ways_out: "{{ proxmox_firewall_routes | proxmox_firewall_devices }}"
 
-# The panel, SPICE, the consoles, rpcbind, and wherever the SSH server listens.
+# The panel, SPICE, the consoles, moving guests, rpcbind, and wherever the SSH server listens. For most of them Proxmox has
+# rules of its own that let the network of the node in.
 proxmox_firewall_tcp_ports: >-
-  {{ (['111', '3128', '5900:5999', '8006'] + proxmox_firewall_ssh_ports) | unique | sort | join(',') }}
+  {{ (['111', '3128', '5900:5999', '60000:60050', '8006'] + proxmox_firewall_ssh_ports) | unique | sort | join(',') }}
 proxmox_firewall_udp_ports: "111"
 proxmox_firewall_ssh_ports: >-
   {{ proxmox_firewall_sshd.stdout_lines | select('match', '^port ') | map('regex_replace', '^port ', '') | list }}
 
-# Closed on the interfaces to the internet only, so guests on a private bridge keep everything. The first rule changes
-# nothing today, and keeps the way in open when the owner makes the default stricter.
-proxmox_firewall_rules: >-
-  {%- set rules = [{'action': 'ACCEPT', 'iface': 'tailscale0', 'proto': '', 'dport': ''}] -%}
-  {%- for interface in proxmox_firewall_public -%}
+proxmox_firewall_is_home: "{{ fleet_hosting == 'home' }}"
+
+# Proxmox refuses a rule for any other name, and leaves it out without a word when it is in the file.
+proxmox_firewall_interface_name: '^(?=.{1,15}$)[a-zA-Z][a-zA-Z0-9_]+([:.][0-9]+)?$'
+proxmox_firewall_routes: >-
+  {{ (proxmox_firewall_network.results[1].stdout | default('[]', true) | from_json)
+     + (proxmox_firewall_network.results[2].stdout | default('[]', true) | from_json) }}
+proxmox_firewall_network_interfaces: "{{ proxmox_firewall_network.results[0].stdout | from_json }}"
+proxmox_firewall_internal: >-
+  {{ proxmox_firewall_network_interfaces | proxmox_firewall_internal_interfaces(proxmox_firewall_routes)
+     | select('match', proxmox_firewall_interface_name) | list
+     if proxmox_firewall_internal_interfaces == 'auto' else proxmox_firewall_internal_interfaces }}
+# Neither open nor known as a way to the internet, so the owner has to hear that they are closed.
+proxmox_firewall_closed_interfaces: >-
+  {{ proxmox_firewall_network_interfaces | proxmox_firewall_addressed
+     | difference(proxmox_firewall_internal) | difference(proxmox_firewall_public) | sort }}
+proxmox_firewall_setting_problems: >-
+  {{ (fleet_home_network | proxmox_firewall_home_network_problems if proxmox_firewall_is_home else [])
+     + (proxmox_firewall_open_ports
+        | proxmox_firewall_open_port_problems({'tcp': proxmox_firewall_tcp_ports, 'udp': proxmox_firewall_udp_ports})) }}
+
+# What can be in a rule besides its action.
+proxmox_firewall_matches: [iface, source, dest, macro, proto, sport, dport, icmp-type]
+proxmox_firewall_lists:
+  node: "/nodes/{{ proxmox_node_name }}/firewall/rules"
+  cluster: /cluster/firewall/rules
+# For a loop over rules. The task says which list. Proxmox puts the new rule on top of it.
+proxmox_firewall_create: >-
+  pvesh create {{ proxmox_firewall_lists[proxmox_firewall_list] }} --type in --enable 1 --comment {{ proxmox_firewall_mark }}
+  {% for option, value in item.items() %} --{{ option }} {{ value }}{% endfor %}
+proxmox_firewall_cluster_file: /etc/pve/corosync.conf
+
+# Proxmox reads the list of the node, then the one of the datacenter, then its own rules that let the network of the node
+# reach the panel and SSH, and then the default, which is to drop. So these come first, before the owner's: Proxmox's panel puts
+# each new rule on top, and one that is too wide would open the panel and SSH.
+proxmox_firewall_first_rules: >-
+  {%- set rules = [{'action': 'ACCEPT', 'iface': 'tailscale0'}] -%}
+  {%- for interface in ([] if proxmox_firewall_is_home else proxmox_firewall_public) -%}
   {%- set _ = rules.append({'action': 'DROP', 'iface': interface, 'proto': 'tcp', 'dport': proxmox_firewall_tcp_ports}) -%}
   {%- set _ = rules.append({'action': 'DROP', 'iface': interface, 'proto': 'udp', 'dport': proxmox_firewall_udp_ports}) -%}
+  {%- endfor -%}
+  {{ rules }}
+
+# And these after the owner's, at the end of the list of the datacenter, so that a rule of the owner that closes something
+# wins. The first ones are what UFW lets in on other machines and Proxmox does not: ping, the answers of a DHCP server, and
+# the question of a switch which IPv6 groups the node is in. Without an answer the switch stops sending it neighbour discovery.
+proxmox_firewall_last_rules: >-
+  {%- set rules = [{'action': 'ACCEPT', 'macro': 'Ping'},
+                   {'action': 'ACCEPT', 'proto': 'udp', 'sport': '67', 'dport': '68'},
+                   {'action': 'ACCEPT', 'proto': 'udp', 'sport': '547', 'dport': '546'},
+                   {'action': 'ACCEPT', 'proto': 'icmpv6', 'dport': '130'}] -%}
+  {%- if proxmox_firewall_is_home -%}
+  {%- set _ = rules.append({'action': 'ACCEPT', 'source': fleet_home_network, 'proto': 'tcp',
+                            'dport': proxmox_firewall_ssh_ports | sort | join(',')}) -%}
+  {%- endif -%}
+  {%- for interface in proxmox_firewall_internal -%}
+  {%- set _ = rules.append({'action': 'ACCEPT', 'iface': interface}) -%}
+  {%- endfor -%}
+  {%- for port in proxmox_firewall_open_ports -%}
+  {%- set _ = rules.append({'action': 'ACCEPT', 'proto': port.split('/')[1], 'dport': port.split('/')[0]}) -%}
   {%- endfor -%}
   {{ rules }}
 
@@ -26,34 +83,70 @@ proxmox_firewall_node_rules: "{{ proxmox_firewall_answers.results[3].stdout | fr
 
 proxmox_firewall_is_on: >-
   {{ proxmox_firewall_cluster_options.enable | default(0) | int == 1 and proxmox_firewall_node_options.enable | default(1) | int == 1 }}
+# Without this setting Proxmox drops too. It is written down all the same, so that the panel shows it.
+proxmox_firewall_policy: DROP
+proxmox_firewall_has_policy: "{{ proxmox_firewall_cluster_options.policy_in | default('') == proxmox_firewall_policy }}"
 proxmox_firewall_waking_guests: >-
   {{ [] if proxmox_firewall_cluster_options.enable | default(0) | int == 1
      else proxmox_firewall_guest_files.stdout_lines | map('basename') | map('splitext') | map('first') | list }}
 proxmox_firewall_may_change: >-
-  {{ (proxmox_firewall_is_new or proxmox_firewall_own_rules | length > 0) and proxmox_firewall_waking_guests | length == 0 }}
-# "digest" is the checksum of the file, also of a missing one.
+  {{ (proxmox_firewall_is_new or proxmox_firewall_has_own_rules) and proxmox_firewall_waking_guests | length == 0
+     and not proxmox_firewall_uses_nftables }}
+proxmox_firewall_uses_nftables: "{{ proxmox_firewall_node_options.nftables | default(0) | int == 1 }}"
+# "digest" is the checksum of the file, also of a missing one. The default for incoming connections alone is no firewall yet.
 proxmox_firewall_is_new: >-
   {{ not proxmox_firewall_is_on
      and proxmox_firewall_cluster_rules | length == 0
      and proxmox_firewall_node_rules | length == 0
-     and proxmox_firewall_cluster_options | dict2items | rejectattr('key', 'in', ['digest', 'enable']) | list | length == 0
+     and proxmox_firewall_cluster_options | dict2items | rejectattr('key', 'in', ['digest', 'enable', 'policy_in']) | list | length == 0
      and proxmox_firewall_node_options | dict2items | rejectattr('key', 'in', ['digest', 'enable']) | list | length == 0 }}
-proxmox_firewall_own_rules: >-
+proxmox_firewall_has_own_rules: >-
   {{ proxmox_firewall_node_rules | selectattr('comment', 'defined')
-     | selectattr('comment', 'equalto', proxmox_firewall_mark) | list }}
+     | selectattr('comment', 'equalto', proxmox_firewall_mark) | list | length > 0 }}
+proxmox_firewall_owner_rules: >-
+  {{ (proxmox_firewall_node_rules + proxmox_firewall_cluster_rules)
+     | rejectattr('comment', 'defined') | list
+     + (proxmox_firewall_node_rules + proxmox_firewall_cluster_rules)
+     | selectattr('comment', 'defined') | rejectattr('comment', 'equalto', proxmox_firewall_mark) | list }}
 
-# Position and text of each own rule that is there and on.
+# List, position and text of each own rule. One that is off counts as another rule.
 proxmox_firewall_existing: >-
   {%- set found = [] -%}
-  {%- for rule in proxmox_firewall_own_rules -%}
-  {%- set _ = found.append({'pos': rule.pos | int, 'is_on': rule.enable | default(0) | int == 1 and rule.type == 'in',
-                            'rule': {'action': rule.action, 'iface': rule.iface | default(''), 'proto': rule.proto | default(''),
-                                     'dport': rule.dport | default('') | string}}) -%}
+  {%- for list, rules in [('node', proxmox_firewall_node_rules), ('cluster', proxmox_firewall_cluster_rules)] -%}
+  {%- for rule in rules if rule.comment | default('') == proxmox_firewall_mark -%}
+  {%- set text = {'action': rule.action} -%}
+  {%- for match in proxmox_firewall_matches if rule[match] | default('') | string -%}
+  {%- set _ = text.update({match: rule[match] | string}) -%}
+  {%- endfor -%}
+  {%- set _ = found.append({'list': list, 'pos': rule.pos | int, 'rule': text,
+                            'is_on': rule.enable | default(0) | int == 1 and rule.type == 'in'}) -%}
+  {%- endfor -%}
   {%- endfor -%}
   {{ found }}
-proxmox_firewall_missing: >-
-  {{ proxmox_firewall_rules
-     | reject('in', proxmox_firewall_existing | selectattr('is_on') | map(attribute='rule') | list) | list }}
+# The place counts too: on top of the list of the node, and at the end of the one of the datacenter. When a rule is missing,
+# changed or moved, all of that list are made again in their places, and then the others that have the mark go.
+proxmox_firewall_places:
+  node: 0
+  cluster: "{{ proxmox_firewall_cluster_rules | length - proxmox_firewall_last_rules | length }}"
+proxmox_firewall_in_place: >-
+  {%- set wanted = {'node': proxmox_firewall_first_rules, 'cluster': proxmox_firewall_last_rules} -%}
+  {%- set found = {'node': [], 'cluster': []} -%}
+  {%- for rule in proxmox_firewall_existing if rule.is_on -%}
+  {%- set index = rule.pos - proxmox_firewall_places[rule.list] | int -%}
+  {%- if 0 <= index < wanted[rule.list] | length and wanted[rule.list][index] == rule.rule -%}
+  {%- set _ = found[rule.list].append(rule.pos) -%}
+  {%- endif -%}
+  {%- endfor -%}
+  {{ found }}
+proxmox_firewall_missing_first: >-
+  {{ [] if proxmox_firewall_in_place.node | length == proxmox_firewall_first_rules | length else proxmox_firewall_first_rules }}
+proxmox_firewall_missing_last: >-
+  {{ [] if proxmox_firewall_in_place.cluster | length == proxmox_firewall_last_rules | length else proxmox_firewall_last_rules }}
 proxmox_firewall_stale: >-
-  {{ (proxmox_firewall_existing | rejectattr('rule', 'in', proxmox_firewall_rules) | list
-      + proxmox_firewall_existing | rejectattr('is_on') | list) | map(attribute='pos') | unique | list }}
+  {%- set found = [] -%}
+  {%- for rule in proxmox_firewall_existing if rule.pos not in proxmox_firewall_in_place[rule.list] -%}
+  {%- set _ = found.append({'list': rule.list, 'pos': rule.pos}) -%}
+  {%- endfor -%}
+  {{ found }}
+# Any number after the last rule means the end.
+proxmox_firewall_end: 9999

@@ -27,7 +27,7 @@ export function readVariables(
   if (!target?.name || !target.role || !fleetKey) throw new StepFailure('The machine has no name or role any more');
   const home =
     target.hosting === 'home' && confirmedHomeNetwork === null ? findNetworkForRoles(database, target.id) : null;
-  // No role of a Proxmox node uses it.
+  // The firewall of a Proxmox node then stays off, and its role says why.
   if (home?.problem && !isProxmoxNode(target.role)) throw new StepFailure(home.problem);
   const additionalRoles = database
     .select({ code: role.code })

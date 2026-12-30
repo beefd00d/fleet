@@ -95,7 +95,7 @@ export const jobStepTitles: Readonly<Record<JobStepKey, string>> = {
   proxmox_repositories: 'Switch to the updates without a subscription',
   proxmox_users: 'Create your user and add your keys',
   proxmox_ssh: 'Turn off password logins',
-  proxmox_firewall: 'Close the panel and SSH to the internet',
+  proxmox_firewall: 'Close the node to the internet',
   proxmox_api: 'Create the read-only account for monitoring',
   finalize: 'Finish',
   turn_off_first_login: 'Turn off the first login',
