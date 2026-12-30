@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.7.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:42 CST |
+| Last modified | 2026-12-29 21:45 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -18,7 +18,8 @@ On the central machine, with `sudo`:
 | `fleet backup` | Makes a backup now, while Fleet runs. Prints where it is |
 | `fleet restore <file>` | Goes back to a backup. `<file>` is a file name in the folder of backups, never a path |
 
-Every command ends with exit code 0, or 1 with `Error: ...` when it failed. Wrong arguments and a missing `sudo` give 2. `install`,
+Every command ends with exit code 0, or 1 with `Error: ...` when it failed. `status` lists `Problem: ...` lines instead, and a
+command that you stop says "It was stopped by hand." Wrong arguments and a missing `sudo` give 2. `install`,
 `install-built` and `handle-request` also exist, for the role and the service only.
 
 `journalctl -u fleet-updater` has every update, also refused ones. `docker compose --project-directory /opt/fleet logs`
@@ -32,7 +33,7 @@ without a message until the first has finished, then runs.
 | While this runs | Fleet | Jobs and scheduled tasks | Back up now | `fleet backup`, `fleet restore`, `install.sh` |
 |---|---|---|---|---|
 | `fleet backup` | Runs | Go on | Works | Wait |
-| Update or Go back, during the download | Runs | None starts. A running task goes on. If a job was running before `install.sh` was started, the update is refused after the download | Works | Wait |
+| Update or Go back, during the download | Runs | None starts, except a task that was due together with a running one. A running task goes on. If a job was running before `install.sh` was started, the update is refused after the download | Works | Wait |
 | Update, Go back or restore, after that | Stopped, then watched for 2 minutes | None starts. A task that was running is cut off | Only while Fleet runs. What it saves is lost if the change is undone, but the file stays | Wait |
 
 - **Back up now** and the nightly backup are made by the app and do not take the lock.
@@ -77,7 +78,7 @@ Everything is in `/var/lib/fleet/app/data` on the machine (`/data` in the contai
 | `manual` | With **Back up now** in Settings > Backups, or `sudo fleet backup` |
 | `before-update`, `before-go-back`, `before-restore` | By the updater, after Fleet has stopped |
 | `before-undo` | By the updater, before it undoes a change that was cut off. Has what was saved since then |
-| `damaged` | Instead of the one before a restore or undo, when the database cannot be read. For a rescue by hand, `fleet restore` refuses it |
+| `damaged` | Instead of the one before a restore or undo, when the database cannot be read. For a rescue by hand. Do not restore it: `fleet restore` usually refuses it, and otherwise the newest changes are missing |
 | `before-migration` | By `web`, before it changes the tables of an older database |
 
 - Every copy is made with SQLite's own backup and checked. Never copy `fleet.sqlite` alone while Fleet runs: the newest

@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.7.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:42 CST |
+| Last modified | 2026-12-29 21:45 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -40,7 +40,8 @@ fleet-updater on the machine -> checks, replaces both containers -> status/updat
 worker (old or new) -> settleUpdate: is there a result? -> clears fleet_update, writes an event
 ```
 
-- While `fleet_update` says that an update is running, `claimJob` returns nothing and no scheduled task starts. The same
+- While `fleet_update` says that an update is running, `claimJob` returns nothing and no scheduled task starts, except one
+  that was already due together with a task that is still running. The same
   while the updater's report has no result, for changes started on the machine itself.
 - The page asks `/update-progress` every second, also while Fleet is away. This is a route and not a server function,
   because it is asked by the old page and answered by the new version. **Keep its address and the names of its fields.**
@@ -52,7 +53,7 @@ What an update does to work that is running:
 | Work | What happens |
 |---|---|
 | A job | The button is refused, and so are `fleet restore` and an `install.sh` that would change what runs. The updater asks again after the download |
-| A scheduled task | Nobody waits for it. It goes on during the download. Then the worker is told to stop, and Docker kills it after 10 seconds (its default: `compose.yaml` sets no other). The next worker marks the run as `failed`, and it is not repeated before its next time |
+| A scheduled task | Nobody waits for it. It goes on during the download. Then the worker is told to stop, and Docker kills it after 10 seconds (its default: `compose.yaml` sets no other). The next worker marks the run as `failed`, and it is not repeated before its next time. After Go back or a restore the older database does not know the later runs, so a task can run again at once |
 | The download of the location database | It is cancelled, and the next worker starts it again from the beginning |
 
 ### The database command
@@ -78,12 +79,17 @@ What an update does to work that is running:
 What `restore` checks, in this order, before it replaces anything:
 
 1. The name has the form `<reason>-<time>.sqlite`. A path is refused.
-2. The file can be copied and opened, and SQLite's `integrity_check` says `ok`. A copy of a database that was damaged fails here.
+2. The file can be copied and opened, and SQLite's `integrity_check` says `ok`. A `damaged-` copy usually fails here. If it passes, what was only in
+   its `-wal` file is missing, because that file is not used.
 
 It does **not** check that the file is from Fleet or from which version. That shows when `web` starts: an older database is
 migrated, and one with a migration that this version does not know stops both processes with "The database was made by a
 newer or different version of Fleet". `fleet restore` watches the start and then undoes the restore. A backup from a
-newer version that added no migration works.
+newer version that added no migration works. **An empty file passes every check and becomes a new, empty Fleet,** and the
+restore counts as a success. The data from before is then in the `before-restore` backup.
+
+The checks and the replacing are one function, `restoreBackup` in `src/server/backups/backups.ts`. Nothing checks a backup
+without restoring it.
 
 ### When the updater and the images have different versions
 
@@ -258,7 +264,8 @@ and commit all of `drizzle/`. What belongs in `docs/data-model.md` is said there
    `cronExpression` or `intervalSeconds`, never both. A new name needs no migration and no list in `src/shared/values.ts`.
 2. In `src/worker/scheduledTasks.ts`, add the task to `tasks`. It gets the database and the settings of the worker.
    `pnpm typecheck` fails until both have the name. The worker adds the row to `schedule` at its next start.
-3. Throw an `Error` when it failed. It must be safe to run twice.
+3. Throw an `Error` when it failed. It must be safe to run twice. When a setting that it needs is not set, as in `pnpm dev`,
+   return without an error, as `fleet_release_check` does.
 4. Extend `tests/unit/schedules.test.ts`. It counts the schedules and lists the due tasks, so a new one changes what
    it expects. It works from today's date, so a monthly task is due there on some days and not on others: look only for the
    names that the test is about. Test the work itself next to its own code. No test calls `runDueTasks`.
@@ -283,13 +290,15 @@ How it runs:
 
 **Keep a task to a few seconds.** Tasks and jobs share one loop in `src/worker/main.ts`, one after the other. While a task
 runs, no job starts, no other task starts, and the result of an update is not noticed. A task gets no signal to stop, and an
-update cuts it off: see "Updating Fleet". The nightly backup is the longest today.
+update cuts it off: see "Updating Fleet".
 
 **Work that takes minutes runs beside the loop,** as the download of the location database does. That is no scheduled task
 and leaves no `schedule_run`. `work` in `src/worker/main.ts` starts `fetchMissingLocationDatabase` (`src/worker/locationDatabase.ts`)
 once, without waiting for it. It calls `downloadLocationDatabase` (`src/server/integrations/dbIpCityLite.ts`), which may take
 10 minutes and ends when its `signal` says that the worker stops. A task that waited for that function would hold up
-all jobs for as long.
+all jobs for as long. **The scheduler cannot start work beside the loop today:** a task counts as finished when its function
+returns, and it gets no signal. Work that is both long and scheduled needs a change to `scheduledTasks.ts` and `main.ts` first.
+Never run two downloads at once, because both write `dbip-city-lite.mmdb.new`.
 
 **A command of the `fleet` host program.** The program is one Python file without packages,
 `bootstrap/roles/fleet_app/files/fleet`.
@@ -301,7 +310,8 @@ all jobs for as long.
    a start without root, give 2.
 3. **Never open the database or a file of the app as root.** The app owns that folder and could put a link there. Add a
    command to `src/web/database.ts` and call it with `run_database_command`. See "The database command". An older image does
-   not have it: see "When the updater and the images have different versions".
+   not have it: see "When the updater and the images have different versions". An unknown command and a failed one both give
+   exit code 1. So let a new one print its answer and end with 0, also when the answer is bad, as `check-idle` does.
 4. Test with `python3 -m unittest discover bootstrap/roles/fleet_app/tests`, and a command of `database.ts` in
    `tests/integration/database.test.ts` with `pnpm test`. Containers are only tried on a real machine: see
    `docs/testing.md`.
@@ -312,7 +322,7 @@ all jobs for as long.
 **Something the app asks of the machine.** The app can ask for one thing only: a version of Fleet, through the file
 `request/version`. The updater ignores and removes anything else. This is a safety rule, explained under "The update
 button" in `docs/security.md`. **Everything else that a button does must run inside the app,** in `web` or as a job in
-`worker`. The app sees `/data`, the two status files and what `fleet-audit` found. It has no root, no Docker and no `fleet`
+`worker`. The app sees `/data`, the two status files and, in `web` only, what `fleet-audit` found. It has no root, no Docker and no `fleet`
 command. What needs those is a command for the owner, and the page shows the text to type, as the Backups page does for
 `fleet restore`.
 
@@ -327,7 +337,8 @@ in `src/server/database/migrate.ts`. No worker, job or updater takes part. `sudo
 4. Test the function in `tests/unit`, the command in `tests/integration/database.test.ts` and the button in
    `tests/end-to-end/update.spec.ts`, which has the test of the Backups page.
 
-SQLite's `integrity_check` holds up every other request of `web` while it runs, so keep such work short there.
+SQLite's `integrity_check` holds up every other request of `web` while it runs, so keep such work short there. During an
+update `web` is stopped and cuts off what a button started.
 
 **A setting from the environment.** Add it to `src/server/settings.ts`, `.env.example` and, for the machine,
 `bootstrap/roles/fleet_app/files/compose.yaml`. Give it a default there: see "Making a release" in `docs/operations.md`. Its name is then also searched

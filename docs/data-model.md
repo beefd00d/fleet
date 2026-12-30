@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.7.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-29 21:42 CST |
+| Last modified | 2026-12-29 21:45 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -51,7 +51,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | Key | Holds |
 |---|---|
 | `fleet_releases` | Known releases, when they were asked for, and why that failed |
-| `fleet_update` | The last version that was asked for. While `isRunning` is true, no job and no scheduled task starts |
+| `fleet_update` | The last version that was asked for. While `isRunning` is true, no job and no scheduled task starts. For the exception see "Updating Fleet" in `docs/architecture.md` |
 | `setup_skipped_items` | The skipped parts of the first-run setup |
 
 ### Machines (`machines.ts`)
@@ -99,7 +99,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 |---|---|---|
 | `job`, `job_step` | Work for the worker, and its progress | `machine`, or null |
 | `event` | What happened, only ever added to. `message` is text for the owner, with old and new values cut short | `machine`, null once deleted |
-| `schedule`, `schedule_run` | When tasks run, and the last runs. See "Schedules" | `machine`. Null for a task of Fleet itself |
+| `schedule`, `schedule_run` | When tasks run, and the last runs. See "Schedules" | `machine`. Null for a task of Fleet itself. The schema also means it as the default for all machines, which no code uses yet |
 
 ## Rules the database enforces across rows
 
@@ -185,7 +185,7 @@ The database does not check these.
 - Do not list the main role in `machine_role`.
 - **Removed today:** rows of `schedule_run` that started more than 90 days ago, after each nightly backup that worked
   (`removeOldRuns`). With the backup switched off nothing is removed.
-- **Not removed today:** everything else, such as `event` and `job`. The spec gives `monitor_result` 7 days and
+- **Not removed today:** no other table is cleaned by age, also not `event` and `job`. The spec gives `monitor_result` 7 days and
   `monitor_result_hour` 1 year, but no code fills or cleans those tables yet.
 
 ## Jobs
