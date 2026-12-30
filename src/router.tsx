@@ -9,7 +9,10 @@ export interface RouterContext {
 }
 
 export function getRouter() {
-  const queryClient = new QueryClient();
+  const queryClient = new QueryClient({
+    // Fleet can answer over Tailscale while the browser believes that it is offline. A query would then wait for ever.
+    defaultOptions: { queries: { networkMode: 'always' } },
+  });
   const router = createRouter({
     routeTree,
     context: { queryClient },

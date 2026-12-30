@@ -19,6 +19,9 @@ const draftName = 'machine-07';
 const draftAddress = '203.0.113.7';
 const password = 'pass word $`"\' example';
 
+// The page asks for the job once a second, and other work on this computer can slow the answer.
+const jobTime = { timeout: 15_000 };
+
 const steps = (page: Page) => page.getByRole('list', { name: 'Steps' }).getByRole('listitem');
 
 async function openSetup(page: Page, address: string) {
@@ -30,7 +33,7 @@ async function openSetup(page: Page, address: string) {
 
 async function readFingerprint(page: Page) {
   await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByTestId('fingerprint')).toBeVisible();
+  await expect(page.getByTestId('fingerprint')).toBeVisible(jobTime);
 }
 
 async function expectToFit(page: Page) {
@@ -62,7 +65,7 @@ test('sets up a machine with a password, which is kept nowhere', async ({ page, 
   await page.getByRole('button', { name: 'Continue' }).click();
 
   await expect(page.getByText(`Looking for ${draftAddress} on port 22`)).toBeVisible();
-  await expect(page.getByTestId('fingerprint')).toHaveText(/^SHA256:[A-Za-z0-9+/]{43}$/);
+  await expect(page.getByTestId('fingerprint')).toHaveText(/^SHA256:[A-Za-z0-9+/]{43}$/, jobTime);
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-fingerprint');
   await page.getByRole('button', { name: 'Continue' }).click();
@@ -119,7 +122,7 @@ test("shows Fleet's key and the command that copies it", async ({ page, startOwn
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-copy-key');
   await page.getByRole('button', { name: "I've run it" }).click();
-  await expect(page.getByTestId('fingerprint')).toBeVisible();
+  await expect(page.getByTestId('fingerprint')).toBeVisible(jobTime);
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByText("root, with Fleet's key")).toBeVisible();
 });
@@ -130,7 +133,7 @@ test('continues over Tailscale when SSH does not answer', async ({ page, startOw
   await page.getByLabel('SSH port').fill('9');
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByText(`${draftAddress} did not answer on port 9`)).toBeVisible();
+  await expect(page.getByText(`${draftAddress} did not answer on port 9`)).toBeVisible(jobTime);
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-no-answer');
   await page.getByRole('button', { name: 'Connect without SSH' }).click();
@@ -149,7 +152,7 @@ test('continues over Tailscale when SSH does not answer', async ({ page, startOw
   await dialog.getByRole('button', { name: 'Add' }).click();
   await expect(page.getByRole('radio', { name: '100.64.0.7' })).toBeChecked();
   await page.getByRole('button', { name: 'Continue' }).locator('visible=true').click();
-  await expect(page.getByTestId('fingerprint')).toBeVisible();
+  await expect(page.getByTestId('fingerprint')).toBeVisible(jobTime);
   await page.getByRole('button', { name: 'Continue' }).locator('visible=true').click();
   await expect(page.getByText('root, over Tailscale')).toBeVisible();
   await expect(page.getByText('100.64.0.7, port 22')).toBeVisible();
@@ -234,7 +237,7 @@ test('asks before a third login after two refused ones', async ({ page, startOwn
   await page.getByLabel('SSH port').fill('9');
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByText('The machine refused 3 logins shortly before')).toBeVisible();
+  await expect(page.getByText('The machine refused 3 logins shortly before')).toBeVisible(jobTime);
   await expect(page.getByText('sudo fail2ban-client status sshd')).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'set-up-banned');
@@ -249,4 +252,13 @@ test('does not set up the machine that Fleet runs on', async ({ page }) => {
   await expect(page.getByText('Fleet does not set up the machine that it runs on')).toBeVisible();
   expect((await page.request.get('/machines/00000000-0000-4000-8000-000000000000/setup')).status()).toBe(404);
   expect((await page.request.get('/jobs/00000000-0000-4000-8000-000000000000')).status()).toBe(404);
+});
+
+test('follows a job while the browser believes that it is offline', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet({ prepare: addManyMachines });
+  await openSetup(page, address);
+  // What the browser does when a network interface of the computer goes away. Tailscale can still work then.
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await readFingerprint(page);
 });

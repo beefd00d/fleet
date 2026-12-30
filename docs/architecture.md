@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.9.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:07 CST |
+| Last modified | 2026-12-30 01:42 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -423,6 +423,8 @@ for in the browser files.
   `useColumnChoice.ts` does it after the first picture.
 - **Give a form with fields that can be emptied `omitNil={false}`.** Pro Components otherwise leaves them out, and the old
   value stays.
+- **Queries run with `networkMode: 'always'`** (`src/router.tsx`). With the default, TanStack Query waits without an error for
+  as long as the browser says that it is offline, and a page that follows a job then stands still.
 - **The address of the page changes too late to be the value of a text field.** `useSearchText.ts` keeps the text itself.
 - **An error set with `setFields` stays** until something clears it. `EditMachine.tsx` does that when a field changes.
 - **`BlockList` of Node takes `::ffff:0:0/96` as every IPv4 address.** See `addressScope.ts`.
