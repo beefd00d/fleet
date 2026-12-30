@@ -272,6 +272,12 @@ class Undo(unittest.TestCase):
             "code 0", "after: 5822", "0",
         )
 
+    def test_undo_goes_on_when_nobody_reads_what_it_says(self):
+        self.expect(
+            "arm\nclose_ssh\n$undo run 2>&1 | head -c 1 > /dev/null\nshow_ssh after\nshow_armed\nshow_last_run",
+            "after: 22 5822", '"armed":false', '"restored"',
+        )
+
     def test_good_state_is_used_when_another_copy_is_damaged(self):
         output = self.expect_same_files("arm\nclose_ssh\necho x >> $own/files/etc/ufw/user.rules\n$undo run $own\necho code $?\nshow_armed")
         self.assertIn('code 0\n"armed":false', output)

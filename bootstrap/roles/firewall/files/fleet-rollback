@@ -787,6 +787,8 @@ case $command in
     install -d -m 700 "$STATE" || fail "cannot use $STATE"
     exec 9> "$LOCK"
     flock -w 120 9 || fail "another fleet-rollback is still running"
+    # The connection of whoever started it can break in the middle, because it changes the way in.
+    trap '' HUP PIPE
     "$command" "$@"
     ;;
   status) status ;;
