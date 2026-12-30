@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.29.2 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 09:07 CST |
+| Last modified | 2026-12-30 09:18 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -297,13 +297,15 @@ about an unknown host again for Fleet's SSH port.
 
 ### Coming back from another workstation
 
-What decides how the installer connects is the file that `remember` wrote on this workstation, found by the host name that was
-given. The machine is not asked, because nothing is known before a login.
+What decides how the installer connects is the file that `remember` wrote on this workstation, found by the host name that
+ssh uses for the given one. The machine is not asked, because nothing is known before a login.
 
 | Workstation | It tries, in order |
 |---|---|
-| Has the file | The admin user on the given address, then on the remembered Tailscale address |
-| Does not have it | The admin user (`--admin-user`, otherwise your name on this workstation) on Fleet's SSH port of the given address, then the login that was given |
+| Has the file | The admin user on the given address, then on the remembered Tailscale address, each on Fleet's SSH port and 22. If all are silent, the login that was given |
+| Does not have it | The admin user (`--admin-user`, otherwise your name on this workstation) on Fleet's SSH port of the given address. If it is silent, the login that was given |
+
+A refused login on Fleet's SSH port ends the run, because `fail2ban` counts it. `--lockdown` never tries the given address.
 
 So after a lockdown, a workstation without the file must be given the Tailscale address. It never learns it from the public one:
 

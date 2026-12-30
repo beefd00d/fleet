@@ -2,7 +2,7 @@
 title: Updating Fleet and going back
 version: 1.0.1
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 09:12 CST
+modified: 2026-12-30 09:18 CST
 tested:
 tested_versions:
 ---
@@ -34,7 +34,7 @@ git pull && ./bootstrap/install.sh --admin-user <user> root@<Tailscale address>
 ```
 
 - On the computer that installed Fleet, write `root` and the public address, as for the installation, also when both are closed. The installer remembers your user and the Tailscale address there, and only there.
-- The other computer needs an SSH key that the machine accepts.
+- The other computer needs an SSH key that the machine accepts, and asks once whether you trust the machine.
 - It takes 5 to 20 minutes, changes only what is different, and also installs the newest Fleet.
 - It stops when a job runs. Wait for the job, and run it again.
 
@@ -52,7 +52,13 @@ git pull && ./bootstrap/install.sh --admin-user <user> root@<Tailscale address>
 sudo fleet status
 ```
 
-It shows the version, the last backup and what is wrong. To put back a backup, choose one from this list, and give only its file name. Everything after it is lost:
+It shows the version, the last backup and what is wrong. This puts a Fleet in order that is stopped or was cut off:
+
+```sh On the central machine
+sudo systemctl restart fleet-updater
+```
+
+To put back a backup, choose one from this list, and give only its file name. Everything after it is lost:
 
 ```sh On the central machine
 sudo ls /var/lib/fleet/app/data/backups
@@ -65,5 +71,7 @@ To install an older version on purpose, take that version in your clone and allo
 git checkout v<version>
 ./bootstrap/install.sh --allow-downgrade root@<ip>
 ```
+
+On another computer, use `--admin-user` and the Tailscale address, as [above](#when-the-machines-setup-changes-too).
 
 When the older version cannot read the database, the command ends with an error and the newer Fleet comes back. The setup of the machine is then the older one. Repair that by running the installer again from the newer version. In both cases, `git switch master` brings your clone back, and updates work from there.

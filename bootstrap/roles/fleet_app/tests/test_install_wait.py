@@ -29,6 +29,7 @@ class Wait(unittest.TestCase):
         self.assertEqual((result.returncode, result.stderr), (1, ""))
         message, waited = result.stdout.splitlines()
         self.assertIn("Trying for 3 minutes", message)
+        self.assertGreaterEqual(int(waited), 180)
         # The last login may begin just before the time is over.
         self.assertLess(int(waited), 180 + 30 + 5)
 
