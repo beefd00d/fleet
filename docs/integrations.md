@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.10.0 |
+| Version | 0.11.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:12 CST |
+| Last modified | 2026-12-30 02:25 CST |
 
 | Service | Client |
 |---|---|
@@ -14,6 +14,7 @@
 | GitHub, list of releases | `checkForReleases` in `src/server/updates/releases.ts` |
 | GitHub, files of a release, signatures and images | Not in the app. `bootstrap/roles/fleet_app/files/fleet`, on the machine |
 | Tailscale, keys for new machines | `src/server/integrations/tailscale.ts` |
+| Tailscale, addresses of a name | `src/server/integrations/tailnetNames.ts`, through DNS and not the API |
 | Tailscale otherwise, Dokploy | None in the app. The roles use the commands on the machine |
 
 A new client goes into `src/server/integrations/`. For Tailscale and Dokploy, this file records what was
@@ -146,7 +147,7 @@ Tested: client 1.106.6 on Linux, API v2.
 | Purpose | Call |
 |---|---|
 | Join | `tailscale up --auth-key=file:/run/ts.key --ssh --hostname=atlas`. The `file:` form keeps the key out of `ps` |
-| Key for one new machine, made by the worker | `POST /oauth/token`, then `POST /tailnet/-/keys` with `reusable: false`, `preauthorized: true`, `tags: ["tag:server"]`, `expirySeconds: 900`. The client needs scope `auth_keys` and that tag |
+| Key for one new machine, made by the worker. `web` makes the same with 3600 seconds for joining by hand | `POST /oauth/token`, then `POST /tailnet/-/keys` with `reusable: false`, `preauthorized: true`, `tags: ["tag:server"]`, `expirySeconds: 900`. The client needs scope `auth_keys` and that tag |
 | Publish on the machine's own name | `tailscale serve --bg --https=443 http://127.0.0.1:PORT`. Fleet uses 8443 and 8444 instead: "Publishing on the tailnet" in `docs/bootstrap.md` says why |
 | Publish as a Service | `tailscale serve --service=svc:fleet --https=443 http://127.0.0.1:PORT` |
 | Stop hosting a Service | `tailscale serve drain svc:fleet`, then `tailscale serve clear svc:fleet` |

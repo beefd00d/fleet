@@ -1,7 +1,7 @@
 import type { Database } from '../server/database/connection';
 import type { Job } from '../server/jobs/claimJob';
 import type { WorkerSettings } from '../server/settings';
-import type { StepResult } from '../shared';
+import type { FailureReason, StepResult } from '../shared';
 
 /** What the steps of a job work with. */
 export interface JobContext {
@@ -22,7 +22,15 @@ export interface JobContext {
 export type Step = (context: JobContext) => Promise<StepResult>;
 
 /** A failure that says in a sentence for the owner what went wrong. Any other error is shown as an unexpected one. */
-export class StepFailure extends Error {}
+export class StepFailure extends Error {
+  /** `reason` is for the page, which gives advice for it. */
+  constructor(
+    message: string,
+    readonly reason?: FailureReason,
+  ) {
+    super(message);
+  }
+}
 
 export const succeeded: StepResult = { status: 'succeeded' };
 export const skipped = (note: string): StepResult => ({ status: 'skipped', note });

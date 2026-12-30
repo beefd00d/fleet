@@ -1,5 +1,11 @@
 import { and, desc, eq, gt, ne, sql } from 'drizzle-orm';
-import { refusedLoginMinutes, type MachineAccess, type SshAccessStatus, type SshMethod } from '../../shared';
+import {
+  refusedLoginMinutes,
+  type AddressFamily,
+  type MachineAccess,
+  type SshAccessStatus,
+  type SshMethod,
+} from '../../shared';
 import type { Database, Reader } from '../database/connection';
 import { event, job, machine, machineAddress, sshAccess } from '../database/schema';
 import { recordEvent } from '../events/events';
@@ -66,6 +72,7 @@ export function readMachineAccess(
     problem: findSetupProblem(database, machineId, settings),
     refusedLogins: countRefusedLogins(database, machineId),
     publicKeys: readFleetPublicKeys(database),
+    fleetAddresses: { ipv4: findFleetAddress(database, 'ipv4'), ipv6: findFleetAddress(database, 'ipv6') },
     ways: listAccess(database, machineId).map((access) => {
       const { host, port, username, method, hostKey, status } = access;
       const shownKey = readShownHostKey(database, access);
@@ -81,6 +88,23 @@ export function readMachineAccess(
     }),
   };
 }
+
+/** The primary public address of the central machine. Detection prefers the one that its traffic goes out from. */
+const findFleetAddress = (database: Reader, family: AddressFamily): string | null =>
+  database
+    .select({ address: machineAddress.address })
+    .from(machineAddress)
+    .innerJoin(machine, eq(machineAddress.machineId, machine.id))
+    .where(
+      and(
+        eq(machine.isCentral, true),
+        eq(machineAddress.family, family),
+        eq(machineAddress.scope, 'public'),
+        eq(machineAddress.isPrimary, true),
+        eq(machineAddress.status, 'active'),
+      ),
+    )
+    .get()?.address ?? null;
 
 /**
  * The host key that the machine showed last. The row keeps the old one after a change, until the owner starts a setup
@@ -169,6 +193,9 @@ export const forgetOtherAccess = (database: Pick<Database, 'delete'>, { id, mach
 
 const usableStatuses: readonly SshAccessStatus[] = ['working', 'unreachable'];
 
+/** Whether Fleet's key has worked there, as far as is known. */
+export const isUsable = ({ method, status }: Access) => method === 'fleet_key' && usableStatuses.includes(status);
+
 /** Whether the user can become root without a password: root, or the admin user on the port that only Fleet opens. */
 const needsNoPassword = ({ username, port }: Access, adminUser: string | undefined) =>
   username === rootUser || (username === adminUser && port === fleetSshPort);
@@ -184,7 +211,7 @@ export function findWayIn(database: Reader, machineId: string, adminUser: string
     (describeAddress(access.host).scope === 'tailnet' ? 2 : 0) +
     (access.username === adminUser ? 1 : 0);
   return listAccess(database, machineId)
-    .filter(({ method, status }) => method === 'fleet_key' && usableStatuses.includes(status))
+    .filter(isUsable)
     .sort((first, second) => rank(second) - rank(first))[0];
 }
 

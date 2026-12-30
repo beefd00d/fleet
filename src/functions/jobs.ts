@@ -5,9 +5,13 @@ import {
   cancelJob as cancel,
   runJobAgain as runAgain,
   startHostKeyReading as readKey,
+  startLoginTest as testLogin,
   startSetup as start,
 } from '../server/jobs/changeJobs';
 import { listMachineJobs, readJob, readJobLog } from '../server/jobs/readJobs';
+import { readSetupPlan } from '../server/jobs/setupPlan';
+import { lookUpTailnetAddresses } from '../server/integrations/tailnetNames';
+import { createJoinKey as makeJoinKey, findOnTailnet as findJoined } from '../server/machines/tailnet';
 import { getWebSettings } from '../server/settings';
 import { actorOf } from '../server/signIn/actorOf';
 import { readMachineAccess } from '../server/ssh/access';
@@ -84,6 +88,34 @@ export const startHostKeyReading = createServerFn({ method: 'POST' })
 export const startSetup = createServerFn({ method: 'POST' })
   .validator(startSetupSchema)
   .handler(({ data, context }) => start(getDatabase(), data, { actor: actorOf(context), settings: getWebSettings() }));
+
+/** The same input as `startSetup`. The job tries the login and changes nothing. `JobPage.failureReason` says what is wrong. */
+export const startLoginTest = createServerFn({ method: 'POST' })
+  .validator(startSetupSchema)
+  .handler(({ data, context }) =>
+    testLogin(getDatabase(), data, { actor: actorOf(context), settings: getWebSettings() }),
+  );
+
+/** The steps of a setup, with those that the job will skip. */
+export const fetchSetupPlan = createServerFn({ method: 'GET' })
+  .validator(machineIdSchema)
+  .handler(({ data }) => readSetupPlan(getDatabase(), data.machineId, getWebSettings()));
+
+/** The answer has a secret that is shown once, so call it directly and never through a query. */
+export const createJoinKey = createServerFn({ method: 'POST' })
+  .validator(machineIdSchema)
+  .handler(({ data }) => makeJoinKey(getDatabase(), data.machineId, getWebSettings()));
+
+/** After the owner ran the command that joins the machine. */
+export const findOnTailnet = createServerFn({ method: 'POST' })
+  .validator(machineIdSchema)
+  .handler(({ data, context }) =>
+    findJoined(getDatabase(), {
+      machineId: data.machineId,
+      actor: actorOf(context),
+      lookUp: lookUpTailnetAddresses,
+    }),
+  );
 
 export const cancelJob = createServerFn({ method: 'POST' })
   .validator(jobIdSchema)

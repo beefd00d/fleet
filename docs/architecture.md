@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.12.0 |
+| Version | 0.13.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:12 CST |
+| Last modified | 2026-12-30 02:25 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -178,8 +178,8 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 ## Names of machines in DNS
 
 `publishMachineNames(database, settings, { machineId, actor, signal })` in `src/server/dns/machineNames.ts` gives a machine its
-names under `FLEET_BASE_DOMAIN`. **Every change to these records goes through it. Nothing calls it yet:** it is meant for the `dns`
-step of the job that sets up a machine.
+names under `FLEET_BASE_DOMAIN`. **Every change to these records goes through it.** The `dns` step of
+the job that sets up a machine calls it.
 
 | Record | Value |
 |---|---|
@@ -209,7 +209,8 @@ It throws only when `signal` is aborted, and for a fault in Fleet or its databas
 | Another TTL | Kept |
 | The machine's primary address has the status `missing` | Its record stays as it is |
 
-Never run two calls at once: the second would settle the open changes of the first. The worker runs one job at a time.
+Never run two calls for one machine at once: the second would settle the open changes of the first. The worker never runs two
+jobs for one machine.
 
 Each record gets a note at Porkbun, `Created by Fleet (<id of dns_record>)`, which is not served in DNS. By it Fleet knows a
 record again when the answer with its ID was lost, and never mistakes one that the owner typed for its own.
@@ -225,6 +226,10 @@ Server functions for the pages, in `src/functions/jobs.ts`:
 | `fetchMachineAccess` | GET | `machineIdSchema` | `MachineAccess` or null |
 | `startHostKeyReading` | POST | `startHostKeyReadingSchema` | `ChangeResult<{ jobId }>` |
 | `startSetup` | POST | `startSetupSchema` | `ChangeResult<{ jobId }>` |
+| `startLoginTest` | POST | `startSetupSchema` | `ChangeResult<{ jobId }>`. Tries the login of a setup and checks the machine |
+| `fetchSetupPlan` | GET | `machineIdSchema` | `SetupPlan` or null: every step, with the reason when it will be skipped |
+| `createJoinKey` | POST | `machineIdSchema` | `ChangeResult<JoinKey>`. Works once, for an hour. Never through a query, which would keep it |
+| `findOnTailnet` | POST | `machineIdSchema` | `ChangeResult<TailnetMachine>`. Saves the Tailscale addresses of the machine |
 | `fetchJob` | GET | `jobIdSchema` | `JobPage` or null |
 | `fetchMachineJobs` | GET | `machineIdSchema` | `JobSummary[]`, newest first |
 | `fetchJobLog` | GET | `readJobLogSchema` | `JobLog`: the lines after a cursor |
@@ -232,7 +237,14 @@ Server functions for the pages, in `src/functions/jobs.ts`:
 | `runJobAgain` | POST | `runJobAgainSchema` | `ChangeResult<{ jobId }>`. A new job when the old one had succeeded, else the same one |
 
 - **Setting up a machine takes two jobs.** `read_host_key` reads the fingerprint without a login. The owner sees it, and
-  sends it back with `startSetup`.
+  sends it back with `startSetup`. `test_login` can come in between. It leaves nothing on the machine, not even Fleet's key.
+- **`JobPage.failureReason`** is a code from `failureReasons` for advice on a page. It is null when a failure has no code. The
+  note of the step has the sentence.
+- **The plan and the job cannot disagree about skipped steps:** both ask `findStepSkip` in `src/server/jobs/setupPlan.ts`.
+  Only what nobody knows before the first login is left to the job: a machine without a public address gets no names.
+- **Tailscale SSH is no way in for Fleet.** It answers on port 22 of the Tailscale address when it is on, and Fleet logs in
+  only with a password or its own key at a normal SSH server. A command that joins a machine by hand must not have `--ssh`.
+  The setup turns it on later, when Fleet uses port 5822.
 - A step ends as `succeeded`, as `skipped` with a note, or throws. Skipped never fails the job. After a failure the later
   steps stay `pending`, and running it again starts with the first step that has not succeeded. Skipped steps are tried
   again too.
@@ -247,6 +259,8 @@ Server functions for the pages, in `src/functions/jobs.ts`:
 | Which function runs which step | `src/worker/jobDefinitions.ts`, `src/worker/setUpMachine/` |
 | Logging in with `ssh`, and explaining a failure | `src/worker/ssh.ts` |
 | Running the roles, and turning Ansible's events into lines | `src/worker/ansible.ts` |
+| Which steps are skipped, and the plan before the setup | `src/server/jobs/setupPlan.ts` |
+| Joining the tailnet by hand, finding a machine there | `src/server/machines/tailnet.ts` |
 | Ways into a machine, refused logins | `src/server/ssh/access.ts` |
 | Fleet's keys, passwords that wait for a job | `src/server/ssh/fleetKeys.ts`, `src/server/secrets/` |
 
@@ -265,14 +279,15 @@ copy in `/app/bootstrap`.
 
 | Step | Does |
 |---|---|
-| `preflight` | Waits up to 10 minutes for the port, logs in, adds Fleet's key when the login was a password or the RSA key, checks the system. Changes nothing else |
+| `preflight` | Waits up to 10 minutes for the port, logs in, adds Fleet's key when the login was a password or the RSA key, checks the system. Changes nothing else. Then detects the machine, because `dns` needs its public addresses. A failure of that is only logged |
+| `dns` | `publishMachineNames`. Skipped without the keys of Porkbun, at home, and without a public address |
 | `base`, `firewall`, `docker` | The roles with these names |
 | `users` | `user` and `sshd`, then proves a login as the admin user on port 5822 |
 | `tailscale` | Asks Tailscale for a key that works once, joins, saves the tailnet addresses. Skipped without a Tailscale client |
 | `verify_tailnet` | Logs in over the tailnet. Later steps use that way |
-| `facts` | Installs `fleet-audit`. Nothing reads its result yet |
+| `facts` | Installs `fleet-audit` and detects the machine again, now with its full name on the tailnet |
 | `finalize` | Makes the machine active |
-| `dns`, `pulse`, `logs`, `dokploy`, `lockdown` | Always skipped with a note. Not built yet |
+| `pulse`, `logs`, `dokploy`, `lockdown` | Always skipped with a note. Not built yet |
 
 - **The way in gets better during the setup:** first login, then the admin user on 5822, then the same over the tailnet.
   `findWayIn` picks the best one that worked, and then one that did not
@@ -320,7 +335,11 @@ takes what is there. What it writes, and why, is under "What is detected" in `do
 
 For the central machine, `refreshCentralMachine` in `src/server/setup/centralFacts.ts` reads the file. This happens at registration
 (`web`), after each start of the worker, and daily with the task `specs_refresh`. A file older than 3 hours, or from the future, is refused and the
-task fails. After a start the worker tries again every 5 minutes until there is an answer. No other machine is read yet. The same task looks up the reverse DNS names of all machines.
+task fails. After a start the worker tries again every 5 minutes until there is an answer. The same task looks up the reverse DNS names of all machines.
+
+Another machine is read while it is set up: `detectMachine` in `src/worker/setUpMachine/detectMachine.ts` sends the program
+through the SSH connection and runs it as root, so it needs nothing installed but Python. The reverse names of new addresses
+follow within seconds, from the loop of the worker. After the setup nothing reads the machine again yet.
 
 ### The page of a machine
 

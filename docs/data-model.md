@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.10.0 |
+| Version | 0.11.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 02:12 CST |
+| Last modified | 2026-12-30 02:25 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -270,7 +270,7 @@ would fail the jobs of the first.
 
 | Column | Rule |
 |---|---|
-| `job.parameters` | `accessId`, the row of `ssh_access` that the job uses, for a setup the `fingerprint` that the owner confirmed, and for a reading that found another host key `changedHostKey`. Never a secret |
+| `job.parameters` | `accessId`, the row of `ssh_access` that the job uses, for a setup or a login test the `fingerprint` that the owner confirmed, for a reading that found another host key `changedHostKey`, and `failureReason` of the last failure. Never a secret |
 | `job.status` | `cancelled` while a step is still `running` means that the worker has not let go yet. The machine stays taken |
 | `job_step.output` | Lines, only ever added to. Running a step again adds a line that says so. Secrets are hidden before it is saved |
 | `job_step.error` | The sentence for the owner, also for a `skipped` step |

@@ -1,12 +1,15 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { machine } from '../../server/database/schema';
+import { publishMachineNames } from '../../server/dns/machineNames';
 import { recordEvent } from '../../server/events/events';
+import { findStepSkip } from '../../server/jobs/setupPlan';
 import { findAccess, fleetSshPort, rootUser, saveAccess, setAccessStatus } from '../../server/ssh/access';
-import type { JobStepKey } from '../../shared';
+import { jobStepKeys, type JobStepKey } from '../../shared';
 import { runPlaybook } from '../ansible';
-import { skipped, succeeded, type JobContext, type Step } from '../jobContext';
+import { skipped, StepFailure, succeeded, type JobContext, type Step } from '../jobContext';
 import type { JobDefinition } from '../jobDefinitions';
 import { checkMachine } from './checkMachine';
+import { detectMachine } from './detectMachine';
 import { logInFirst, openWayIn, proveAdminLogin } from './login';
 import { joinTailnet, verifyTailnet } from './tailnet';
 import { readVariables } from './variables';
@@ -25,18 +28,38 @@ const runsRoles =
     return succeeded;
   };
 
-const isSkipped =
-  (note: string): Step =>
-  () =>
-    Promise.resolve(skipped(note));
+/** Not built yet. `findStepSkip` has the reason that the owner sees. */
+const isNotBuilt: Step = () => Promise.reject(new StepFailure('Fleet cannot do this step yet'));
 
-const steps: Record<JobStepKey<'set_up_machine'>, Step> = {
+const publishNames: Step = async ({ database, settings, job, log, signal }) => {
+  const result = await publishMachineNames(database, settings, {
+    machineId: job.machineId ?? '',
+    actor: 'fleet',
+    signal,
+  });
+  if (result.status === 'skipped') return skipped(result.note);
+  result.lines.forEach(log);
+  if (result.status === 'failed') throw new StepFailure(result.problem);
+  if (result.lines.length === 0) log('The names were right already');
+  return succeeded;
+};
+
+type SetupStepKey = JobStepKey<'set_up_machine'>;
+
+const work: Record<SetupStepKey, Step> = {
   preflight: async (context) => {
-    const { access, files, sudoPassword } = await logInFirst(context);
-    await checkMachine(context, access, files, sudoPassword);
+    const wayIn = await logInFirst(context);
+    await checkMachine(context, wayIn);
+    try {
+      // Already here, because the names in DNS need the public addresses.
+      await detectMachine(context, wayIn);
+    } catch (error) {
+      if (!(error instanceof StepFailure)) throw error;
+      context.log(`${error.message}. Fleet tries again near the end of the setup`);
+    }
     return succeeded;
   },
-  dns: isSkipped('Fleet has no access to your domain yet, so it created no names'),
+  dns: publishNames,
   base: runsRoles('base'),
   users: async (context) => {
     const wayIn = await runRoles(context, 'user', 'sshd');
@@ -58,11 +81,14 @@ const steps: Record<JobStepKey<'set_up_machine'>, Step> = {
   verify_tailnet: verifyTailnet,
   firewall: runsRoles('firewall'),
   docker: runsRoles('docker'),
-  pulse: isSkipped('Pulse is not connected to Fleet yet'),
-  logs: isSkipped('There are no log servers yet'),
-  dokploy: isSkipped('Dokploy is not connected to Fleet yet'),
-  facts: runsRoles('audit'),
-  lockdown: isSkipped('Fleet cannot close public SSH from here yet. Use install.sh --lockdown'),
+  pulse: isNotBuilt,
+  logs: isNotBuilt,
+  dokploy: isNotBuilt,
+  facts: async (context) => {
+    await detectMachine(context, await runRoles(context, 'audit'));
+    return succeeded;
+  },
+  lockdown: isNotBuilt,
   finalize: ({ database, job }) => {
     database.transaction((transaction) => {
       const [ready] = transaction
@@ -78,6 +104,20 @@ const steps: Record<JobStepKey<'set_up_machine'>, Step> = {
     return Promise.resolve(succeeded);
   },
 };
+
+/** Asks first whether to skip the step, with the same rules as the plan that the owner read. */
+const withSkipRule =
+  (key: SetupStepKey): Step =>
+  async (context) => {
+    const { database, settings, job } = context;
+    const note = findStepSkip(key, database, settings, job.machineId ?? '');
+    return note ? skipped(note) : work[key](context);
+  };
+
+const steps = Object.fromEntries(jobStepKeys.set_up_machine.map((key) => [key, withSkipRule(key)])) as Record<
+  SetupStepKey,
+  Step
+>;
 
 export const setUpMachine: JobDefinition & { steps: typeof steps } = {
   steps,

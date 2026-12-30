@@ -1,9 +1,11 @@
 import { z } from 'zod';
+import type { WorkerSettings } from '../settings';
 
 const apiAddress = 'https://api.tailscale.com/api/v2';
 const answerMilliseconds = 30_000;
-/** Long enough for the installation of Tailscale on a slow machine. */
-const authKeySeconds = 15 * 60;
+const secondsPerMinute = 60;
+/** The tag of every server that Fleet sets up. The Tailscale policy decides by it who may reach the machine. */
+export const serverTag = 'tag:server';
 
 const tokenSchema = z.object({ access_token: z.string().min(1) });
 const authKeySchema = z.object({ key: z.string().startsWith('tskey-') });
@@ -13,22 +15,32 @@ export interface TailscaleClient {
   clientSecret: string;
 }
 
-/** Makes a key with which one machine can join the tailnet once, with this tag. */
-export async function createAuthKey(client: TailscaleClient, tag: string, signal: AbortSignal): Promise<string> {
+type ClientSettings = Pick<WorkerSettings, 'FLEET_TAILSCALE_CLIENT_ID' | 'FLEET_TAILSCALE_CLIENT_SECRET'>;
+
+export const findTailscaleClient = ({
+  FLEET_TAILSCALE_CLIENT_ID: clientId,
+  FLEET_TAILSCALE_CLIENT_SECRET: clientSecret,
+}: ClientSettings): TailscaleClient | null => (clientId && clientSecret ? { clientId, clientSecret } : null);
+
+/** Makes a key with which one server can join the tailnet once. */
+export async function createAuthKey(
+  client: TailscaleClient,
+  { validMinutes, signal }: { validMinutes: number; signal?: AbortSignal },
+): Promise<string> {
   const { access_token: token } = await ask(
     '/oauth/token',
     { body: new URLSearchParams({ client_id: client.clientId, client_secret: client.clientSecret }) },
     tokenSchema,
     signal,
   );
-  const create = { reusable: false, ephemeral: false, preauthorized: true, tags: [tag] };
+  const create = { reusable: false, ephemeral: false, preauthorized: true, tags: [serverTag] };
   const { key } = await ask(
     '/tailnet/-/keys',
     {
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         capabilities: { devices: { create } },
-        expirySeconds: authKeySeconds,
+        expirySeconds: validMinutes * secondsPerMinute,
         description: 'Fleet machine setup',
       }),
     },
@@ -42,12 +54,12 @@ async function ask<Schema extends z.ZodType>(
   path: string,
   request: Pick<RequestInit, 'body' | 'headers'>,
   schema: Schema,
-  signal: AbortSignal,
+  signal: AbortSignal | undefined,
 ): Promise<z.infer<Schema>> {
   const response = await fetch(apiAddress + path, {
     ...request,
     method: 'POST',
-    signal: AbortSignal.any([signal, AbortSignal.timeout(answerMilliseconds)]),
+    signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(answerMilliseconds)]),
   });
   // Never the text of the answer, because it could repeat what was sent.
   if (!response.ok) throw new Error(`Tailscale answered ${response.status} to ${path}`);

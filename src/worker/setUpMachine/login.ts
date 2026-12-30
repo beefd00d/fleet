@@ -9,11 +9,12 @@ import {
   type Access,
 } from '../../server/ssh/access';
 import { readFleetPublicKeys } from '../../server/ssh/fleetKeys';
+import type { Login } from '../../shared';
 import { StepFailure, type JobContext } from '../jobContext';
 import { readJobAccess } from '../readHostKey';
 import { runOnMachine, waitForPort, writeSshFiles, type LoginWith, type SshFiles } from '../ssh';
 
-const loginWithFleetKey: LoginWith = { keyType: 'ed25519' };
+export const loginWithFleetKey: LoginWith = { keyType: 'ed25519' };
 
 /** Adds the key from the input, also when the last line of the file has no end. */
 const addKeyCommand =
@@ -23,6 +24,21 @@ const addKeyCommand =
   `printf "%s\\n" "$key" >> ~/.ssh/authorized_keys; }; }'`;
 const sudoCommand = 'sudo -n true';
 
+/**
+ * Runs what follows the first line of the input as root. The first line is the sudo password, or empty. sudo gets it
+ * from a pipe and remembers the login for the shell that asked, so the second sudo needs none.
+ */
+const asRoot = [
+  `sh -c 'IFS= read -r password`,
+  `if [ "$(id -u)" = 0 ]; then sh -s`,
+  `elif ! command -v sudo > /dev/null; then echo sudo=missing`,
+  `elif sudo -n true 2> /dev/null; then sudo -n sh -s`,
+  `elif [ -z "$password" ]; then echo sudo=password`,
+  `elif printf "%s\\n" "$password" | sudo -S -p "" -v 2> /dev/null; then sudo -n sh -s`,
+  `else echo sudo=refused; fi`,
+  `exit $?'`,
+].join('; ');
+
 export interface WayIn {
   access: Access;
   files: SshFiles;
@@ -30,12 +46,15 @@ export interface WayIn {
   sudoPassword: string | null;
 }
 
-function readLogin({ settings, job, protectSecret }: JobContext) {
+export function readLogin({ settings, job, protectSecret }: JobContext) {
   const login = readQueuedLogin(settings, job.id);
   if (login?.sudoPassword) protectSecret(login.sudoPassword);
   if (login?.method === 'password') protectSecret(login.password);
   return login;
 }
+
+export const loginWithOf = (login: Login): LoginWith =>
+  login.method === 'password' ? { password: login.password } : { keyType: login.keyType };
 
 /** The best way in that Fleet knows. For every step after the first. */
 export function openWayIn(context: JobContext): WayIn {
@@ -68,12 +87,11 @@ export async function logInFirst(context: JobContext): Promise<WayIn> {
   if (login.method === 'password' || login.keyType !== 'ed25519') {
     const publicKey = readFleetPublicKeys(database)?.ed25519;
     if (!publicKey) throw new StepFailure("Fleet's SSH keys are missing. The log of the worker has the reason");
-    const loginWith = login.method === 'password' ? { password: login.password } : { keyType: login.keyType };
     log(`Logging in as ${access.username} with ${login.method === 'password' ? 'the password' : "Fleet's RSA key"}`);
     const { code, problems } = await runOnMachine(context, access, files, {
       command: addKeyCommand,
       input: `${publicKey}\n`,
-      loginWith,
+      loginWith: loginWithOf(login),
     });
     if (code !== 0) throw new StepFailure(`Fleet's key could not be added for ${access.username}: ${problems}`);
     // The password is not needed any more.
@@ -112,3 +130,23 @@ export async function proveAdminLogin(context: JobContext, from: WayIn, { host, 
 export async function readFromMachine(context: JobContext, { access, files }: WayIn, command: string) {
   return runOnMachine(context, access, files, { command, loginWith: loginWithFleetKey });
 }
+
+interface RootScript {
+  /** Fixed. Never put a value from outside into it. */
+  script: string;
+  loginWith?: LoginWith;
+  timeoutMilliseconds?: number;
+}
+
+/** Runs a shell script as root. When the user cannot become root, the output is only `sudo=` and why. */
+export const runAsRoot = (
+  context: JobContext,
+  { access, files, sudoPassword }: WayIn,
+  { script, loginWith = loginWithFleetKey, ...limit }: RootScript,
+) =>
+  runOnMachine(context, access, files, {
+    command: asRoot,
+    input: `${sudoPassword ?? ''}\n${script}`,
+    loginWith,
+    ...limit,
+  });

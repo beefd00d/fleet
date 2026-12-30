@@ -1,18 +1,20 @@
-import { and, eq, notInArray } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { setTimeout as wait } from 'node:timers/promises';
 import { z } from 'zod';
-import type { Transaction } from '../../server/database/connection';
-import { machine, machineAddress } from '../../server/database/schema';
-import { createAuthKey } from '../../server/integrations/tailscale';
+import { machineAddress } from '../../server/database/schema';
+import { createAuthKey, findTailscaleClient } from '../../server/integrations/tailscale';
+import { noTailscaleNote } from '../../server/jobs/setupPlan';
 import { describeError } from '../../server/log';
-import { describeAddress } from '../../server/machines/addressScope';
+import { saveTailnetMembership } from '../../server/machines/tailnet';
 import { fleetSshPort } from '../../server/ssh/access';
 import { runPlaybook } from '../ansible';
 import { skipped, StepFailure, succeeded, type JobContext, type Step } from '../jobContext';
 import { openWayIn, proveAdminLogin, readFromMachine, type WayIn } from './login';
-import { readVariables, serverTag } from './variables';
+import { readVariables } from './variables';
 
 const statusCommand = 'tailscale status --json --peers=false';
+/** Long enough for the installation of Tailscale on a slow machine. */
+const authKeyMinutes = 15;
 const waitsBetweenLogins = [0, 5000, 15_000, 30_000];
 
 const statusSchema = z.object({
@@ -31,7 +33,8 @@ async function readTailnet(context: JobContext, wayIn: WayIn) {
   }
   const status = statusSchema.safeParse(answer).data;
   if (status?.BackendState !== 'Running') return null;
-  return { name: status.Self.DNSName.split('.')[0] ?? null, addresses: status.Self.TailscaleIPs ?? [] };
+  const { DNSName: name, TailscaleIPs: addresses } = status.Self;
+  return { tailnetName: name.replace(/\.$/, '') || null, addresses: addresses ?? [] };
 }
 
 export const joinTailnet: Step = async (context) => {
@@ -39,14 +42,12 @@ export const joinTailnet: Step = async (context) => {
   const wayIn = openWayIn(context);
   let authKey = '';
   if (!(await readTailnet(context, wayIn))) {
-    const { FLEET_TAILSCALE_CLIENT_ID: clientId, FLEET_TAILSCALE_CLIENT_SECRET: clientSecret } = settings;
-    if (!clientId || !clientSecret) {
-      return skipped('Tailscale is not connected to Fleet yet, so the machine did not join the tailnet');
-    }
-    protectSecret(clientSecret);
+    const client = findTailscaleClient(settings);
+    if (!client) return skipped(noTailscaleNote);
+    protectSecret(client.clientSecret);
     log('Asking Tailscale for a key that works once');
     try {
-      authKey = await createAuthKey({ clientId, clientSecret }, serverTag, signal);
+      authKey = await createAuthKey(client, { validMinutes: authKeyMinutes, signal });
     } catch (error) {
       throw new StepFailure(`Fleet got no key for the machine from Tailscale. ${describeError(error)}`);
     }
@@ -58,41 +59,10 @@ export const joinTailnet: Step = async (context) => {
   const tailnet = await readTailnet(context, wayIn);
   const { machineId } = job;
   if (!tailnet || !machineId) throw new StepFailure('The machine is not on the tailnet after joining it');
-  database.transaction((transaction) => {
-    transaction.update(machine).set({ tailnetName: tailnet.name }).where(eq(machine.id, machineId)).run();
-    saveTailnetAddresses(transaction, machineId, tailnet.addresses);
-  });
-  log(`On the tailnet as ${tailnet.name} with ${tailnet.addresses.join(' and ')}`);
+  database.transaction((transaction) => saveTailnetMembership(transaction, machineId, tailnet));
+  log(`On the tailnet as ${tailnet.tailnetName ?? 'a machine without a name'} with ${tailnet.addresses.join(' and ')}`);
   return succeeded;
 };
-
-/** The addresses that the machine has now. It has other ones after it was installed again. */
-function saveTailnetAddresses(transaction: Transaction, machineId: string, found: string[]) {
-  const addresses = found.map(describeAddress);
-  const ofMachine = and(eq(machineAddress.machineId, machineId), eq(machineAddress.scope, 'tailnet'));
-  transaction
-    .update(machineAddress)
-    .set({ status: 'missing', isPrimary: false })
-    .where(
-      and(
-        ofMachine,
-        notInArray(
-          machineAddress.address,
-          addresses.map(({ address }) => address),
-        ),
-      ),
-    )
-    .run();
-  const seenAt = new Date();
-  const isSeen = { status: 'active', isPrimary: true, lastSeenAt: seenAt } as const;
-  for (const { address, family } of addresses) {
-    transaction
-      .insert(machineAddress)
-      .values({ machineId, address, family, scope: 'tailnet', source: 'detected', firstSeenAt: seenAt, ...isSeen })
-      .onConflictDoUpdate({ target: [machineAddress.machineId, machineAddress.address], set: isSeen })
-      .run();
-  }
-}
 
 export const verifyTailnet: Step = async (context) => {
   const { database, job, log, signal } = context;

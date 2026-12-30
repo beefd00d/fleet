@@ -16,6 +16,7 @@ import { formatMoment } from '../formatMoment';
 import { countRefusedLogins } from '../ssh/access';
 import { needsLogin } from './changeJobs';
 import { interruptedNote, type Job } from './claimJob';
+import { jobParametersSchema } from './jobParameters';
 
 const jobsShown = 50;
 
@@ -87,7 +88,7 @@ export function readJob(database: Database, jobId: string, adminUser: string | u
       .where(eq(job.id, jobId))
       .get();
     if (!row || !isKnownType(row.job)) return null;
-    const { status, machineId } = row.job;
+    const { status, machineId, parameters } = row.job;
     const steps = readSteps(transaction, jobId);
     const isWaitingOrRunning = status === 'queued' || status === 'running';
     const isActive = isWaitingOrRunning || steps.some((step) => step.status === 'running');
@@ -109,6 +110,8 @@ export function readJob(database: Database, jobId: string, adminUser: string | u
       isActive,
       canCancel: isWaitingOrRunning,
       canRunAgain: !isActive,
+      failureReason:
+        status === 'failed' ? (jobParametersSchema.safeParse(parameters).data?.failureReason ?? null) : null,
       needsLogin: needsLogin(transaction, row.job, adminUser),
       refusedLogins: machineId ? countRefusedLogins(transaction, machineId) : 0,
     };

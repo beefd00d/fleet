@@ -39,6 +39,10 @@ x-environment: &environment
   # Without these two, Fleet runs but cannot set up machines.
   FLEET_ADMIN_SSH_KEYS: ${FLEET_ADMIN_SSH_KEYS:-}
   FLEET_SECRET_KEY: ${FLEET_SECRET_KEY:-}
+  # Without this client, new machines do not join the tailnet by themselves. The worker uses it in a setup, and the web
+  # process for the command that joins a machine by hand.
+  FLEET_TAILSCALE_CLIENT_ID: ${FLEET_TAILSCALE_CLIENT_ID:-}
+  FLEET_TAILSCALE_CLIENT_SECRET: ${FLEET_TAILSCALE_CLIENT_SECRET:-}
   FLEET_AUDIT_DIRECTORY: /host/audit
 
 services:
@@ -60,10 +64,7 @@ services:
   worker:
     <<: *both
     image: ${FLEET_WORKER_IMAGE:?}
-    environment:
-      <<: *environment
-      FLEET_TAILSCALE_CLIENT_ID: ${FLEET_TAILSCALE_CLIENT_ID:-}
-      FLEET_TAILSCALE_CLIENT_SECRET: ${FLEET_TAILSCALE_CLIENT_SECRET:-}
+    environment: *environment
     # ssh leaves processes behind that only a real init cleans up.
     init: true
     mem_limit: 1g

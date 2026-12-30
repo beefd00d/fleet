@@ -1,6 +1,4 @@
-import { eq } from 'drizzle-orm';
-import { job as jobTable } from '../server/database/schema';
-import { jobParametersSchema } from '../server/jobs/jobParameters';
+import { jobParametersSchema, saveJobParameters } from '../server/jobs/jobParameters';
 import { readAccess, saveAccess, setAccessStatus } from '../server/ssh/access';
 import { fingerprintOf } from '../server/ssh/fingerprint';
 import { StepFailure, succeeded, type JobContext, type Step } from './jobContext';
@@ -42,9 +40,8 @@ export const readHostKey: Step = async (context) => {
   if (before && before !== hostKey) {
     log(`It was ${fingerprintOf(before)} before. Fleet does not log in until you accept the new one`);
     // The row keeps the old key, so that the change is not forgotten.
-    const parameters = { ...jobParametersSchema.parse(job.parameters), changedHostKey: hostKey };
     database.transaction((transaction) => {
-      transaction.update(jobTable).set({ parameters }).where(eq(jobTable.id, job.id)).run();
+      saveJobParameters(transaction, job.id, { changedHostKey: hostKey });
       setAccessStatus(transaction, access.id, 'host_key_changed');
     });
     return succeeded;

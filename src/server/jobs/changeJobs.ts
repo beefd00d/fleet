@@ -24,6 +24,7 @@ import {
   findHostKey,
   findSetupProblem,
   forgetOtherAccess,
+  isUsable,
   readShownHostKey,
   saveAccess,
   type AccessSettings,
@@ -112,10 +113,25 @@ function findKnownWay(database: Reader, machineId: string, { addressId, port, us
   return { way, access: findAccess(database, way) };
 }
 
-export function startSetup(
+type LoginJobType = Extract<JobType, 'test_login' | 'set_up_machine'>;
+
+export const startSetup = (database: Database, start: SetupStart, options: StartOptions) =>
+  startWithLogin(database, 'set_up_machine', start, options);
+
+/** Tries the login that a setup would use, and checks the machine. Changes nothing on it. */
+export const startLoginTest = (database: Database, start: SetupStart, options: StartOptions) =>
+  startWithLogin(database, 'test_login', start, options);
+
+interface StartOptions {
+  actor: string;
+  settings: AccessSettings;
+}
+
+function startWithLogin(
   database: Database,
+  type: LoginJobType,
   { machineId, connection, fingerprint, login, tryAnyway }: SetupStart,
-  { actor, settings }: { actor: string; settings: AccessSettings },
+  { actor, settings }: StartOptions,
 ): JobStarted {
   return withLogin(database, settings, login, (transaction) => {
     const problem =
@@ -125,20 +141,17 @@ export function startSetup(
     if (problem) return { ok: false, problem };
     const known = findKnownWay(transaction, machineId, connection);
     const hostKey = known?.access && readShownHostKey(transaction, known.access);
-    if (!hostKey || fingerprintOf(hostKey) !== fingerprint) {
+    if (!known?.access || !hostKey || fingerprintOf(hostKey) !== fingerprint) {
       return { ok: false, problem: 'The fingerprint is no longer the one that you saw. Read it again' };
     }
-    const access = saveAccess(transaction, known.way, {
-      method: login.method,
-      status: 'untested',
-      hostKey,
-    });
-    forgetOtherAccess(transaction, access);
-    recordJobEvent(transaction, 'set_up_machine', { machineId, actor });
-    return {
-      ok: true,
-      jobId: queueJob(transaction, 'set_up_machine', machineId, { accessId: access.id, fingerprint }),
-    };
+    // A test keeps what is known about a login that worked, so that a wrong password does not lose it.
+    const isKept = type === 'test_login' && isUsable(known.access) && known.access.hostKey === hostKey;
+    const access = isKept
+      ? known.access
+      : saveAccess(transaction, known.way, { method: login.method, status: 'untested', hostKey });
+    if (type === 'set_up_machine') forgetOtherAccess(transaction, access);
+    recordJobEvent(transaction, type, { machineId, actor });
+    return { ok: true, jobId: queueJob(transaction, type, machineId, { accessId: access.id, fingerprint }) };
   });
 }
 
@@ -195,7 +208,8 @@ export function cancelJob(
 
 /** Whether running a job again has to send a login, because no way in works without one. */
 export const needsLogin = (database: Reader, { type, machineId }: Job, adminUser: string | undefined) =>
-  type === 'set_up_machine' && machineId !== null && !canLogInAlone(database, machineId, adminUser);
+  type === 'test_login' ||
+  (type === 'set_up_machine' && machineId !== null && !canLogInAlone(database, machineId, adminUser));
 
 /**
  * Continues with the first step that has not succeeded. A job that had succeeded stays as it is, and a new one with
@@ -237,7 +251,12 @@ export function runJobAgain(
         ),
       )
       .run();
-    transaction.update(job).set({ status: 'queued', finishedAt: null }).where(eq(job.id, jobId)).run();
+    const { failureReason: _, ...kept } = parameters.data;
+    transaction
+      .update(job)
+      .set({ status: 'queued', finishedAt: null, parameters: kept })
+      .where(eq(job.id, jobId))
+      .run();
     return { ok: true, jobId };
   });
 }
