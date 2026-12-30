@@ -28,6 +28,7 @@ import {
   findActiveAddress,
   findHostKey,
   findSetupProblem,
+  findSystemProblemOf,
   findWayIn,
   forgetOtherAccess,
   isUsable,
@@ -346,7 +347,7 @@ function findRepetitionProblem(
   if (type === 'turn_off_first_login') {
     return findFirstLoginProblem(database, { machineId, username: parameters.firstLogin ?? '' }, settings);
   }
-  return null;
+  return findSystemProblemOf(database, machineId);
 }
 
 function recordJobEvent(

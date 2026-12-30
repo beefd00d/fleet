@@ -3,17 +3,7 @@ import { z } from 'zod';
 // Every list of allowed values in the database. The schema builds its constraints from these lists, so adding a
 // value here needs a migration.
 
-export const machineKinds = [
-  'vps',
-  'dedicated',
-  'proxmox_node',
-  'truenas',
-  'network_device',
-  'sftp',
-  'vm',
-  'lxc',
-  'other',
-] as const;
+export const machineKinds = ['vps', 'dedicated', 'network_device', 'sftp', 'vm', 'lxc', 'other'] as const;
 export const machineKindSchema = z.enum(machineKinds);
 export type MachineKind = z.infer<typeof machineKindSchema>;
 

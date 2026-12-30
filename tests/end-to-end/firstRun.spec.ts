@@ -75,7 +75,7 @@ test('from an empty database to the first new machine', async ({ page, startOwnF
   for (const taken of ['atlas', 'copper', 'marble']) {
     await expect(names.getByRole('radio', { name: taken })).toHaveCount(0);
     await page.getByLabel('Choose a name').fill(taken);
-    await expect(page.getByText(new RegExp(`^${taken} is `))).toBeVisible();
+    await expect(page.getByText(new RegExp(`^${taken} is (already|on your list)`))).toBeVisible();
     await expect(page.getByRole('button', { name: 'Add this machine' })).toBeDisabled();
   }
   await page.getByLabel('Choose a name').fill('harbor');
@@ -91,6 +91,59 @@ test('from an empty database to the first new machine', async ({ page, startOwnF
   await expect(page.locator('.ant-page-header-heading')).toContainText('app02.nyc');
   await page.getByRole('tab', { name: 'Addresses' }).click();
   await expect(page.getByRole('tabpanel', { name: 'Addresses' }).getByText('198.51.100.20')).toBeVisible();
+});
+
+test('a machine that has a reserved name already is added with it', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet({
+    prepare: (database) =>
+      database
+        .insert(reservedLabel)
+        .values([
+          { name: 'marble', identifier: 'app05.lon' },
+          { name: 'copper', identifier: 'sto03.fra' },
+        ])
+        .run(),
+  });
+  const goToName = async (choice: string) => {
+    await openPage(page, `${address}/machines/new`);
+    await page.getByRole('radio', { name: choice }).check();
+    const field = page.getByLabel('IP address', { exact: true });
+    if (await field.isVisible()) await field.fill('198.51.100.20');
+    await page.getByRole('radio', { name: /Applications/ }).check();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('combobox', { name: 'Where is it?' }).fill('Lond');
+    await page.getByTitle('London, LND, GB (lon)').last().click();
+    await page.getByRole('button', { name: 'Confirm London' }).click();
+  };
+
+  // A machine that does not exist yet cannot have a name already.
+  await goToName("I haven't ordered it yet");
+  await page.getByLabel('Choose a name').fill('marble');
+  await expect(page.getByText('so a machine has it already')).toBeVisible();
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Reserve this name' })).toBeDisabled();
+
+  await goToName('Yes, I have its IP address');
+  const save = page.getByRole('button', { name: 'Add this machine' });
+  await page.getByLabel('Choose a name').fill('copper');
+  await page.getByRole('checkbox', { name: 'Yes, this is copper' }).check();
+  await expect(page.getByText('It gets app01.lon, and not sto03.fra')).toBeVisible();
+  await expect(save).toBeEnabled();
+  // The answer was about the other name.
+  await page.getByLabel('Choose a name').fill('marble');
+  const confirmation = page.getByRole('checkbox', { name: 'Yes, this is marble' });
+  await expect(confirmation).not.toBeChecked();
+  await expect(save).toBeDisabled();
+  await confirmation.check();
+  await expect(page.getByTestId('identifier')).toHaveText('app05.lon');
+  await expect(page.getByText('It gets app05.lon, which is reserved with the name')).toBeVisible();
+  await expectNoSidewaysScrolling(page);
+  await expectCardsToHoldTheirContent(page);
+  await takeScreenshot(page, 'add-reserved-name');
+  await save.click();
+  await expect(page.locator('.ant-page-header-heading')).toContainText('app05.lon');
+  await openPage(page, `${address}/settings/setup`);
+  await expect(page.getByTestId('reserved_names')).not.toContainText('marble');
 });
 
 test('parts can be skipped and done later', async ({ page, startOwnFleet }) => {
