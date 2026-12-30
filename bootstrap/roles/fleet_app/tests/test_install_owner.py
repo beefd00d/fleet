@@ -27,7 +27,7 @@ class OwnerLogin(unittest.TestCase):
             ["bash", "-c", f"""set -euo pipefail
             say() {{ echo "$*"; }}
             die() {{ echo "Error: $*"; exit 1; }}
-            ANSWERS_FILE={self.answers} owner_login={owner_login}
+            ANSWERS_FILE={self.answers} owner_login={owner_login} playbook=central
             {CHANGE_ANSWER}
             read_remote() {{ bash -c "$1" | tail -n 1; }}
             remote_root() {{ bash -c "$1"; }}
@@ -62,6 +62,11 @@ class OwnerLogin(unittest.TestCase):
         self.assertEqual(self.run_script("use_owner_login"), "")
         self.assertEqual(self.run_script("use_owner_login", owner_login='""'), "")
         self.assertEqual(self.answers.read_text(), answers)
+
+    def test_is_refused_on_a_machine_without_fleet(self):
+        self.answers.write_text("")
+        self.assertIn("a machine without Fleet", self.run_script("playbook=machine; use_owner_login"))
+        self.assertEqual(self.answers.read_text(), "")
 
     def test_a_new_machine_has_no_answers_and_no_error(self):
         self.assertEqual(self.run_script("saved_answer fleet_version"), "")

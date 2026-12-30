@@ -1013,6 +1013,7 @@ saved_answer() { read_remote "value=; if [ -e $ANSWERS_FILE ]; then value=\$(sed
 use_owner_login() {
   local saved
   [ -n "$owner_login" ] || return 0
+  [ "$playbook" = central ] || die "--owner-login has no use on a machine without Fleet"
   saved=$(saved_answer fleet_owner_login)
   [ "$saved" != "$owner_login" ] || return 0
   [ -z "$saved" ] || die "--owner-login names $owner_login, but the machine has $saved as fleet_owner_login. Nothing was changed. $CHANGE_ANSWER"

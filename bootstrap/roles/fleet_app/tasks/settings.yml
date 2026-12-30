@@ -14,8 +14,6 @@
     # Closed for every user of the machine. Docker opens the folders below it as root.
     - { path: "{{ fleet_app_shared_folder }}", mode: "0700" }
     - { path: "{{ fleet_app_shared_folder }}/data", mode: "0700", owner: "{{ fleet_app_container_user }}" }
-    # The app makes it with its first backup. A backup from another machine can come before that.
-    - { path: "{{ fleet_app_shared_folder }}/data/backups", mode: "0700", owner: "{{ fleet_app_container_user }}" }
     - { path: "{{ fleet_app_shared_folder }}/request", mode: "0700", owner: "{{ fleet_app_container_user }}" }
     - { path: "{{ fleet_app_shared_folder }}/status", mode: "0755" }
 
@@ -31,7 +29,7 @@
   when: fleet_app_earlier_settings.stat.exists
 
 # The machine loses its owner in Tailscale once it gets a tag, so the first answer is kept. Every login has an @. Without
-# one it is the name of the machine, which Fleet 0.1.2 and older saved for a machine that had a tag from the start.
+# one it is the name of the machine, which Fleet 0.1.3 and older saved for a machine that had a tag from the start.
 - name: Find out who may use Fleet
   ansible.builtin.set_fact:
     fleet_app_owner_logins: >-

@@ -793,7 +793,8 @@ class BackupsFromElsewhere(unittest.TestCase):
         self.backups = self.folder / "backups"
         self.backups.mkdir()
         self.given = self.folder / "my copy.sqlite"
-        self.given.write_bytes(b"database")
+        self.content = fleet.DATABASE_START + b"rows"
+        self.given.write_bytes(self.content)
         patches = mock.patch.multiple(
             fleet, BACKUP_FOLDER=str(self.backups), STATE_FILE=f"{folder.name}/state", check_room=mock.DEFAULT, log=mock.DEFAULT,
         )
@@ -806,10 +807,10 @@ class BackupsFromElsewhere(unittest.TestCase):
         fleet.check_backup_name(name)
         # The app takes only names with milliseconds: `backupName` in src/server/backups/backups.ts.
         self.assertRegex(name, r"^[a-z-]+-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z\.sqlite$")
-        self.assertEqual((self.backups / name).read_bytes(), b"database")
+        self.assertEqual((self.backups / name).read_bytes(), self.content)
         self.assertEqual((self.backups / name).stat().st_mode & 0o777, 0o600)
         self.assertEqual([path.name for path in self.backups.iterdir()], [name])
-        self.room.assert_called_once_with(fleet.DATABASE_COPIES_OF_A_CHANGE, other_bytes=2 * len(b"database"))
+        self.room.assert_called_once_with(fleet.DATABASE_COPIES_OF_A_CHANGE, other_bytes=2 * len(self.content))
 
     def test_a_name_or_a_path_in_the_folder_is_not_copied(self):
         name = "manual-2026-12-29T10-00-00.000Z.sqlite"
@@ -818,10 +819,27 @@ class BackupsFromElsewhere(unittest.TestCase):
         self.assertEqual(list(self.backups.iterdir()), [])
 
     def test_refuses_what_is_no_backup(self):
-        for given, reason in ((f"{self.folder}/missing.sqlite", "There is no file"), (str(self.backups), "There is no file"),
-                              (f"{self.folder}/damaged-2026.sqlite", "damaged database")):
-            with self.subTest(given), self.assertRaisesRegex(fleet.FleetError, reason):
-                fleet.bring_backup(given)
+        (self.folder / "link.sqlite").symlink_to(self.given)
+        (self.folder / "settings.env").write_text("SECRET=1\n")
+        os.mkfifo(self.folder / "pipe")
+        for name, reason in (
+            ("missing.sqlite", "cannot be read"), ("link.sqlite", "not of a link"), ("backups", "Is a directory"),
+            ("settings.env", "not a database"), ("pipe", "not a database"), ("damaged-2026.sqlite", "damaged database"),
+        ):
+            with self.subTest(name), self.assertRaisesRegex(fleet.FleetError, reason):
+                fleet.bring_backup(f"{self.folder}/{name}")
+        self.assertEqual(list(self.backups.iterdir()), [])
+
+    def test_refuses_a_database_whose_newest_changes_are_in_another_file(self):
+        (self.folder / "my copy.sqlite-wal").write_bytes(b"changes")
+        with self.assertRaisesRegex(fleet.FleetError, "newest changes"):
+            fleet.bring_backup(str(self.given))
+
+    def test_makes_the_folder_before_the_first_backup(self):
+        self.backups.rmdir()
+        name = fleet.bring_backup(str(self.given))
+        self.assertTrue((self.backups / name).exists())
+        self.assertEqual(self.backups.stat().st_mode & 0o777, 0o700)
 
     def test_follows_no_link_in_the_place_of_the_folder(self):
         self.backups.rmdir()
@@ -832,10 +850,19 @@ class BackupsFromElsewhere(unittest.TestCase):
             fleet.bring_backup(str(self.given))
         self.assertEqual(list(elsewhere.iterdir()), [])
 
-    def test_leaves_nothing_when_the_disk_becomes_full(self):
-        with mock.patch.object(fleet.shutil, "copyfileobj", side_effect=disk_full()), self.assertRaises(OSError):
+    def test_leaves_nothing_when_it_is_cut_off(self):
+        for error in (disk_full(), KeyboardInterrupt()):
+            with self.subTest(error), mock.patch.object(fleet.shutil, "copyfileobj", side_effect=error), self.assertRaises(type(error)):
+                fleet.bring_backup(str(self.given))
+            self.assertEqual(list(self.backups.iterdir()), [])
+
+    def test_does_not_write_through_a_link_in_the_place_of_the_copy(self):
+        moment = datetime.datetime(2026, 12, 30, tzinfo=datetime.timezone.utc)
+        target = self.folder / "target"
+        (self.backups / "from-elsewhere-2026-12-30T00-00-00.000Z.sqlite.unfinished").symlink_to(target)
+        with mock.patch.object(fleet, "now", lambda: moment), self.assertRaises(FileExistsError):
             fleet.bring_backup(str(self.given))
-        self.assertEqual(list(self.backups.iterdir()), [])
+        self.assertFalse(target.exists())
 
 
 class Settings(unittest.TestCase):
