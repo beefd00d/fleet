@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.24.0 |
+| Version | 0.25.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:19 CST |
+| Last modified | 2026-12-30 01:52 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -116,3 +116,9 @@ Choices made where the spec left room, with the reason. Newest last.
 | 104 | Fleet looks up and shows the reverse name (PTR) of each public address, display only. Not in the spec. Owner, 2026-12-30 | A wrong or missing reverse name is a silent cause of rejected mail, and it shows which addresses still have the provider's default name. A warning on a mismatch waits for the Domains work |
 | 105 | Up to 6 subagents at once, and testing does not hold up the next work: findings are recorded and fixed later. Owner, 2026-12-30 | The build was too slow with 3 and with each test round awaited |
 | 106 | No fixed number of subagents. The lead starts one when there is independent work and the workstation has room, and staggers heavy test runs. Owner, 2026-12-30. Replaces the number in 105 | The real limits are the workstation's load, the droplets, shared files and the lead's review, not a count |
+| 107 | Phase 2 work is merged into the branch `phase-2`, which starts from `phase-1`. Fixes for Phase 1 still go into `phase-1` and are merged forward | The first release is cut from `phase-1` while Phase 2 goes on |
+| 108 | The Porkbun keys are kept in a sealed file (AES-256-GCM with `FLEET_SECRET_KEY`), never in the database | Section 11 of the spec. A copy of the database must not hold keys |
+| 109 | Fleet calls Porkbun's IPv4-only API host, which differs from the spec | A key at Porkbun can be limited to the machine's address, and that works only with a known address family |
+| 110 | The base domain must itself be a domain in the Porkbun account. A subdomain of one is not supported | Simplest. The owner's base domain is a domain of its own |
+| 111 | A record that Fleet made and that was changed outside Fleet stops the DNS step with a plain message. A deleted one is made again. A record Fleet did not make is never changed or claimed, also when it already has the right value. Fleet marks its own records with a note at Porkbun | The spec: never overwrite a change made at Porkbun, never touch records Fleet does not manage |
+| 112 | Home machines get no names in DNS from the setup | They have no public address |

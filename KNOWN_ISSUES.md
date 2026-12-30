@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.12.0 |
+| Version | 0.13.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 01:13 CST |
+| Last modified | 2026-12-30 01:52 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -75,3 +75,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 66 | The downgrade check and `--allow-downgrade` have not run on a real machine yet | Unknown | A tester is doing it |
 | 67 | On a page reload, borders flash white for a moment around the sidebar and the tab labels of the machine page (owner, 2026-12-30, dark colours). Cause not found yet: the server sends antd's styles and the colour scheme from a cookie, so a style that only arrives in the browser is suspected | Cosmetic | None |
 | 68 | "Log in over Tailscale" shows the short machine name, not the full tailnet name. Fleet does not know the tailnet's suffix until `fleet-audit` reports it; in work with the detection of specs | The command works only where short names resolve | Add the suffix by hand |
+| 69 | Nothing calls the function that publishes machine names in DNS yet: the job engine's DNS step is not merged. `FLEET_SECRET_KEY` is not set by the installer either, so the Porkbun keys cannot be saved on an installed machine | DNS works only in tests and in the proof script | Wait for the job engine |
+| 70 | Not done for DNS in Phase 2: a preview of the DNS changes on the review screen, a warning when a chosen name already exists in DNS, the 15-minute read of records | The owner sees DNS changes only in the job log | None |
+| 71 | A click on a button right after a page loads can be lost before the page's scripts are ready, seen with "Back up now" on a slow connection | The owner has to click again | Click again |
+| 72 | The browser test "stays usable with 50 machines" sometimes misses its 5-second limit when the workstation is busy | A test run fails without a fault | Run again |
