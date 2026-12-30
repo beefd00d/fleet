@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.8.0 |
+| Version | 0.8.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 00:43 CST |
+| Last modified | 2026-12-30 00:48 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -75,7 +75,7 @@ go back too.
 
 `install.sh` compares `bootstrap/VERSION` of its clone with two versions on the machine: the one that runs, and the one of the
 last setup. If the clone is older than either, it stops, names both versions, and the machine stays as it was. This also
-goes for `--lockdown`. After **Go back**, the setup can be newer than what runs, so an old clone is stopped then too. To
+goes for `--lockdown`. A newer `fleet_version` in the settings counts as the clone's when it is compared with what runs. After **Go back**, the setup can be newer than what runs, so an old clone is stopped then too. To
 go on:
 
 ```

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.14.0 |
+| Version | 0.14.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 00:43 CST |
+| Last modified | 2026-12-30 00:48 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -168,8 +168,11 @@ machine before anything is copied to it:
 | Of the setup, so of the `fleet` program | `setupVersion` in `/etc/fleet/updater.json` | The `fleet_app` role |
 | That runs | `current` in `/var/lib/fleet/updater/state.json` | The updater, also for the button and Go back |
 
-- If the clone is older than either, the run stops. `--allow-downgrade` skips the check and sets `fleet_allow_downgrade` for this
+- If the clone is older than either, the run stops. When `fleet_version` names a newer release than the clone's, that one is
+  compared with what runs, so a repeated run does not stop. `--allow-downgrade` skips the check and sets `fleet_allow_downgrade` for this
   run. What then happens is in "Downgrading" in `docs/operations.md`.
+- `start.sh` writes the option to `host_vars/localhost/downgrade.yml`. In `hosts.yml` it would lose to a value in
+  `/etc/fleet/bootstrap.yml`. A run that is already going on does not get it, and `install.sh` warns about that.
 - `--lockdown` checks too, because it copies `bootstrap/` and runs a role. Reconnecting to a run does not: it copies nothing.
 - `tasks/version.yml` of `fleet_app` checks the same, for a playbook without `install.sh`. **There, the roles before `fleet_app`
   have run already** when it stops, unless only that tag is asked for.
@@ -183,7 +186,7 @@ machine before anything is copied to it:
 | Source | What | When it is known |
 |---|---|---|
 | Constants at its top | `FLEET_SSH_PORT` (5822), `PRIVATE_PORTS`, `FLEET_PORT` (8443), `PANEL_PORT` (8444), `DEFAULT_UNDO_MINUTES` (5). They repeat defaults of the roles, so change both | Always |
-| `saved_answer <name>` | One setting from `/etc/fleet/bootstrap.yml`: `fleet_admin_user`, `fleet_name`, `fleet_sshd_mode`, `fleet_rollback_minutes`, `fleet_hosting`, `fleet_home_network` | Only after a login |
+| `saved_answer <name>` | One setting from `/etc/fleet/bootstrap.yml`: `fleet_admin_user`, `fleet_name`, `fleet_version`, `fleet_sshd_mode`, `fleet_rollback_minutes`, `fleet_hosting`, `fleet_home_network` | Only after a login |
 | `remember` and `remembered` | `admin_user`, `tailnet_address`, `name` and `address`, in a file per machine in `~/.local/state/fleet/` | Before the first connection, on this workstation only |
 
 - `saved_answer` is one line of `sed`, not a YAML parser. It reads `name: value` on one line, and gives nothing for a

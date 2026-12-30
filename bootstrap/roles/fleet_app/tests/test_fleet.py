@@ -503,6 +503,11 @@ class Downgrades(unittest.TestCase):
         self.assertEqual(self.calls, [])
         self.assertEqual(fleet.read_json(fleet.REPORT_FILE)["result"], "refused")
 
+    def test_a_backup_does_not_replace_the_flag(self):
+        with self.assertRaisesRegex(fleet.FleetError, "add --allow-downgrade"):
+            fleet.install("0.9.0", backup=self.backup)
+        self.assertEqual(self.calls, [])
+
     def test_the_flag_changes_nothing_for_the_same_or_a_newer_version(self):
         fleet.install("0.10.0", allow_downgrade=True)
         self.assertEqual(self.calls, [("settings",)])

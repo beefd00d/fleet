@@ -738,8 +738,11 @@ def install(version, allow_downgrade=False, backup=None):
     state = read_state()
     finish_interrupted_switch(state)
     current = state["current"]
-    is_downgrade = allow_downgrade and current and parse_version(version) < parse_version(current["version"])
-    if backup and not is_downgrade:
+    is_older = bool(current) and parse_version(version) < parse_version(current["version"])
+    is_downgrade = is_older and allow_downgrade
+    if backup and is_older and not allow_downgrade:
+        raise FleetError(f"Fleet {version} is older than the installed {current['version']}. To install it anyway, add --allow-downgrade")
+    if backup and not is_older:
         raise FleetError("--backup is only for a downgrade. To keep the version, use: sudo fleet restore <file>")
     if is_downgrade:
         downgrade(state, version, backup)

@@ -20,16 +20,18 @@
 # The button and "Go back" change the version that runs, but not the fleet program, so both are compared.
 - name: Stop before an older version replaces a newer one
   ansible.builtin.assert:
-    that: fleet_allow_downgrade | bool or fleet_app_setup_version is version(item, '>=')
+    that: fleet_allow_downgrade | bool or item.wanted is version(item.installed, '>=')
     fail_msg: >-
-      This copy of bootstrap/ has Fleet {{ fleet_app_setup_version }}, which is older than Fleet {{ item }} on this machine.
+      This copy of bootstrap/ has Fleet {{ fleet_app_setup_version }}, which is older than Fleet {{ item.installed }} on this machine.
       Use a newer copy. To install the older version on purpose, read "Downgrading" in docs/operations.md, then use
       install.sh --allow-downgrade, or -e fleet_allow_downgrade=true for a playbook
     quiet: true
-  loop: "{{ [fleet_app_installed_setup, fleet_app_installed_version] | select | list }}"
+  loop:
+    - { installed: "{{ fleet_app_installed_setup }}", wanted: "{{ fleet_app_setup_version }}" }
+    - { installed: "{{ fleet_app_installed_version }}", wanted: "{{ fleet_app_newest_wanted_version }}" }
   vars:
     fleet_app_nothing: e30= # {} in base64
     fleet_app_updater_settings: "{{ fleet_app_version_contents.results[0].content | default(fleet_app_nothing) | b64decode | from_json }}"
-    fleet_app_installed_setup: "{{ fleet_app_updater_settings.setupVersion | default('') }}"
-    fleet_app_installed_version: "{{ (fleet_app_updater_state.current | default({}, true)).version | default('') }}"
+    fleet_app_installed_setup: "{{ fleet_app_updater_settings.setupVersion | default('0.0.0') }}"
+    fleet_app_installed_version: "{{ (fleet_app_updater_state.current | default({}, true)).version | default('0.0.0') }}"
     fleet_app_updater_state: "{{ fleet_app_version_contents.results[1].content | default(fleet_app_nothing) | b64decode | from_json }}"

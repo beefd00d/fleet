@@ -589,29 +589,35 @@ is_older() {
 }
 
 # On one line: the version of the setup that installed the fleet program, and the version of Fleet that runs. The button
-# and "Go back" change only the second. Prints nothing for a machine without Fleet.
+# and "Go back" change only the second. 0.0.0 stands for one that is not there.
 read_installed_versions() {
-  read_remote "echo \$(
-    sed -n 's/.*\"setupVersion\": \"\\([^\"]*\\)\".*/\\1/p' $UPDATER_SETTINGS_FILE 2> /dev/null
-    sed -n '/\"current\": {/,/}/s/.*\"version\": \"\\([^\"]*\\)\".*/\\1/p' $UPDATER_STATE_FILE 2> /dev/null)"
+  read_remote "setup=\$(sed -n 's/.*\"setupVersion\": \"\\([^\"]*\\)\".*/\\1/p' $UPDATER_SETTINGS_FILE 2> /dev/null)
+    current=\$(sed -n '/\"current\": {/,/}/s/.*\"version\": \"\\([^\"]*\\)\".*/\\1/p' $UPDATER_STATE_FILE 2> /dev/null)
+    echo \"\${setup:-0.0.0} \${current:-0.0.0}\""
 }
 
 # Comes before copy_bootstrap, which is the first change to the machine. The fleet_app role checks the same again, for
 # runs without this script.
 stop_before_downgrade() {
-  local own_version installed_versions installed_version
+  local own_version wanted_version saved_version installed_versions setup_version current_version newer_version=""
   [ "$allow_downgrade" = false ] || return 0
   # From the commit, because that is what is copied.
   own_version=$(git -C "$repository" show HEAD:./bootstrap/VERSION)
   matches "$own_version" "$VERSION_PATTERN" || die "bootstrap/VERSION has no version such as 1.2.3"
   installed_versions=$(read_installed_versions)
-  for installed_version in $installed_versions; do
-    matches "$installed_version" "$VERSION_PATTERN" ||
-      die "cannot tell which version of Fleet is on the machine. Nothing was changed. --allow-downgrade skips this check"
-    if is_older "$own_version" "$installed_version"; then
-      die "this clone has Fleet $own_version, which is older than Fleet $installed_version on the machine. Nothing was changed. Update the clone with: git pull. To install the older version on purpose, read \"Downgrading\" in docs/operations.md, then add --allow-downgrade"
-    fi
-  done
+  setup_version=${installed_versions% *} current_version=${installed_versions#* }
+  matches "$setup_version" "$VERSION_PATTERN" && matches "$current_version" "$VERSION_PATTERN" ||
+    die "cannot tell which version of Fleet is on the machine. Nothing was changed. --allow-downgrade skips this check"
+  # fleet_version can name a newer release than the one of this clone.
+  wanted_version=$own_version
+  saved_version=$(saved_answer fleet_version)
+  if matches "$saved_version" "$VERSION_PATTERN" && is_older "$own_version" "$saved_version"; then wanted_version=$saved_version; fi
+
+  if is_older "$own_version" "$setup_version"; then newer_version=$setup_version; fi
+  if is_older "$wanted_version" "$current_version"; then newer_version=$current_version; fi
+  if [ -n "$newer_version" ]; then
+    die "this clone has Fleet $own_version, which is older than Fleet $newer_version on the machine. Nothing was changed. Update the clone with: git pull. To install the older version on purpose, read \"Downgrading\" in docs/operations.md, then add --allow-downgrade"
+  fi
 }
 
 copy_bootstrap() {
@@ -990,6 +996,7 @@ main() {
   esac
   if [ "$machine_state" = pending ]; then
     step "A setup is already running here. Reconnecting to it"
+    [ "$allow_downgrade" = false ] || warn "--allow-downgrade has no effect on a setup that was started before. Run the same command again afterwards"
   else
     stop_before_downgrade
     copy_bootstrap

@@ -39,7 +39,7 @@ class Check(unittest.TestCase):
                    for name, version in (("current", current), ("previous", previous))}
         (self.folder / "state.json").write_text(json.dumps({**entries, "switching": None}, indent=2))
 
-    def check(self, own_version, allow_downgrade="false"):
+    def check(self, own_version, allow_downgrade="false", saved_version=""):
         """What install.sh says when it stops, or an empty text when it goes on."""
         script = f"""set -euo pipefail
             {VERSION_PATTERN}
@@ -47,6 +47,7 @@ class Check(unittest.TestCase):
             repository=/ allow_downgrade={allow_downgrade}
             git() {{ echo {own_version}; }}
             read_remote() {{ bash -c "$1" | tail -n 1; }}
+            saved_answer() {{ echo {saved_version}; }}
             matches() {{ [[ $1 =~ $2 ]]; }}
             die() {{ echo "$*"; exit 1; }}
             {FUNCTIONS}
@@ -78,6 +79,14 @@ class Check(unittest.TestCase):
     def test_older_than_the_program_after_going_back(self):
         self.install(setup="0.10.0", current="0.9.0")
         self.assertIn("Fleet 0.10.0", self.check("0.9.0"))
+
+    def test_a_newer_release_named_in_the_settings(self):
+        self.install(setup="0.9.0", current="0.10.0")
+        self.assertEqual(self.check("0.9.0", saved_version="0.10.0"), "")
+        self.install(setup="0.9.0", current="0.11.0")
+        self.assertIn("Fleet 0.11.0", self.check("0.9.0", saved_version="0.10.0"))
+        self.install(setup="0.10.0", current="0.10.0")
+        self.assertIn("Fleet 0.10.0", self.check("0.9.0", saved_version="0.10.0"))
 
     def test_a_version_that_cannot_be_read(self):
         self.install(setup="0.9.0", current="unknown")
