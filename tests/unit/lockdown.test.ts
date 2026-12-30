@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import { event, job, jobStep, machine, machineAddress, role, sshAccess } from '../../src/server/database/schema';
@@ -89,7 +89,24 @@ const sshSections = (ports: number[] | null = [5822], openings: Opening[] | null
   },
   firewall: { ssh_openings: openings ? known(openings) : unread },
 });
-const auditOf = (sections: Record<string, unknown>) => ({ schema_version: 1, sections });
+/** The addresses are the ones that Fleet knows, unless the sections say others. */
+const auditOf = (sections: Record<string, unknown>) => ({
+  schema_version: 1,
+  sections: { network: { addresses: known(listKnownAddresses()) }, ...sections },
+});
+const listKnownAddresses = () =>
+  database
+    .select()
+    .from(machineAddress)
+    .where(and(eq(machineAddress.machineId, machineId), eq(machineAddress.status, 'active')))
+    .all()
+    .map(({ address, family, scope }) => ({
+      address,
+      family,
+      interface: scope === 'tailnet' ? 'tailscale0' : 'eth0',
+      scope: scope === 'lan' ? 'private' : scope,
+      prefix_length: family === 'ipv4' ? 24 : 64,
+    }));
 
 const { answers } = vi.hoisted(() => ({ answers: { probe: (_host: string, _port: number): PortAnswer => 'silent' } }));
 vi.mock(import('../../src/worker/ssh'), async (importOriginal) => ({
@@ -115,7 +132,6 @@ beforeEach(async () => {
     set(name, `#!/bin/sh\nhere=$(dirname "$0")\n${script}\n`);
     chmodSync(join(fakes, name), 0o700);
   }
-  set('closed.json', JSON.stringify(auditOf(sshSections())));
   vi.stubEnv('PATH', `${fakes}:${process.env.PATH ?? ''}`);
   onTestFinished(() => void vi.unstubAllEnvs());
   // Over the tailnet it always answers. From the internet only while it is open.
@@ -165,6 +181,7 @@ async function runNext(stopping = new AbortController().signal) {
   await runJob(next, { database, settings, definitions: jobDefinitions, stopping });
 }
 const start = (mayRestart = false, homeNetwork: string | null = null) => {
+  set('closed.json', JSON.stringify(auditOf(sshSections())));
   const result = startLockdown(database, { machineId, mayRestart, homeNetwork }, options());
   if (!result.ok) throw new Error(result.problem);
   return result.jobId;
@@ -446,16 +463,16 @@ describe('closing public SSH', () => {
         'no_route',
         'succeeded',
         'closed_unseen',
-        'seen it closed over IPv4. Nobody has looked from outside over IPv6',
+        'seen it closed over IPv4 (192.0.2.10). Nobody has looked from outside over IPv6 (2001:db8::10)',
       ],
       [
         'no_route',
         'silent',
         'succeeded',
         'closed_unseen',
-        'seen it closed over IPv6. Nobody has looked from outside over IPv4',
+        'seen it closed over IPv6 (2001:db8::10). Nobody has looked from outside over IPv4 (192.0.2.10)',
       ],
-      ['no_route', 'no_route', 'succeeded', 'closed_unseen', 'Nobody has looked from outside over IPv4 and IPv6'],
+      ['no_route', 'no_route', 'succeeded', 'closed_unseen', 'over IPv4 (192.0.2.10) and IPv6 (2001:db8::10)'],
       ['silent', 'open', 'failed', 'open', null],
       ['silent', 'refused', 'failed', 'open', null],
       ['open', 'silent', 'failed', 'open', null],
@@ -487,6 +504,32 @@ describe('closing public SSH', () => {
       expect(publicSsh()).toMatchObject({ state: 'closed_unseen', closedSince: expect.any(String) as string });
     });
 
+    it('asks an address that only the machine knows', async () => {
+      const id = start();
+      const { sections } = auditOf(sshSections());
+      const other = { address: publicIpv6, family: 'ipv6', interface: 'eth0', scope: 'public', prefix_length: 64 };
+      const network = { addresses: known([...listKnownAddresses(), other]) };
+      set('audit.json', JSON.stringify(auditOf({ ...sections, network })));
+      const isClosed = () => has('armed') || has('mark');
+      answers.probe = (host) => (host === tailnetAddress || host === publicIpv6 || !isClosed() ? 'open' : 'silent');
+      set('undo-after', '3');
+      await runNext();
+      expect(stepOf(id)).toMatchObject({
+        state: 'failed',
+        note: expect.stringContaining(`port 22 of ${publicIpv6}`) as string,
+      });
+      expect(publicSsh()?.state).toBe('open');
+    });
+
+    it('is not closed any more with a second address of the same family', async () => {
+      await lockDown();
+      addPublicAddress('192.0.2.11', 'ipv4');
+      expect(publicSsh()).toMatchObject({
+        state: 'closed_unseen',
+        finding: expect.stringContaining('Nobody has looked from outside over IPv4 (192.0.2.11)') as string,
+      });
+    });
+
     it('does not know what an older version has seen', () => {
       saveLockdownState(database, machineId, { isLockedDown: true, since: '2026-12-30T08:10:00Z' });
       expect(publicSsh()?.state).toBe('closed_unseen');
@@ -513,6 +556,26 @@ describe('closing public SSH', () => {
     };
     expect(stepOf(await lockDown()).note).toContain('at 2026-12-30T08:15:00Z it opened SSH instead');
     expect(publicSsh()?.state).toBe('open');
+  });
+
+  it('does not stay closed when Fleet cannot log in for another check', async () => {
+    await lockDown();
+    expect(publicSsh()?.state).toBe('closed');
+    // As after fleet-restore-ssh on a machine without its tailnet.
+    set('cut-tailnet');
+    expect(stepOf(await lockDown()).state).toBe('failed');
+    expect(publicSsh()?.state).toBe('unknown');
+  });
+
+  it('does not stay closed when another check is cancelled', async () => {
+    await lockDown();
+    set('slow');
+    const id = start();
+    const running = runNext();
+    await vi.waitFor(() => expect(stepOf(id).output).toContain('Two separate new logins'), 5000).catch(() => null);
+    cancelJob(database, id, options());
+    await running;
+    expect(publicSsh()?.state).toBe('unknown');
   });
 
   describe('what the daily look at the machine changes', () => {

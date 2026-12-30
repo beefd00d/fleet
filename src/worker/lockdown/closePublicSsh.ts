@@ -2,6 +2,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { eq } from 'drizzle-orm';
 import type { Transaction } from '../../server/database/connection';
 import { machine } from '../../server/database/schema';
+import { applyDetection } from '../../server/detection/applyDetection';
 import { recordEvent } from '../../server/events/events';
 import { jobParametersSchema } from '../../server/jobs/jobParameters';
 import { isDiskFull } from '../../server/disk';
@@ -28,14 +29,21 @@ import {
 } from '../../shared';
 import { runPlaybook } from '../ansible';
 import { StepFailure, succeeded, type JobContext, type Step } from '../jobContext';
-import { detectMachine } from '../setUpMachine/detectMachine';
+import { detectMachine, runAudit } from '../setUpMachine/detectMachine';
 import { readFromMachine, type WayIn } from '../setUpMachine/login';
 import { proveTailnetLogin } from '../setUpMachine/tailnet';
 import { readVariables } from '../setUpMachine/variables';
 import { saveFinding } from '../saveFinding';
 import { probePort, writeSshFiles, type PortAnswer } from '../ssh';
 import { explainCutOff } from './explainCutOff';
-import { askFromAnywhere, readSshEvidence, readUndoState, type LockdownMark, type UndoState } from './undoState';
+import {
+  askFromAnywhere,
+  describeEvidence,
+  readSshEvidence,
+  readUndoState,
+  type LockdownMark,
+  type UndoState,
+} from './undoState';
 
 const confirmCommand = 'sudo -n /usr/local/sbin/fleet-rollback confirm lockdown';
 /** The least that the role `lockdown` accepts. It has to cover Tailscale's start and one login. */
@@ -67,6 +75,7 @@ export const lockDownMachine: Step = async (context) => {
   const access = findTailnetAccess(database, machineId, settings.FLEET_ADMIN_USER);
   if (problem || !access) throw new StepFailure(problem ?? noTailnetLogin);
   const { mayRestart = false, homeNetwork = null } = jobParametersSchema.parse(job.parameters);
+  forgetLockdownState(database, machineId);
   if (readTarget(context).hosting === 'home') {
     context.log('Looking at the machine for its home network, because it can have moved since the last time');
     const wayIn = { access, files: writeSshFiles(context, access), sudoPassword: null };
@@ -106,20 +115,20 @@ async function closePublicSsh(
 ) {
   const { database, log } = context;
   const { machineId, host } = access;
+  // Until the machine has answered to all of this, Fleet does not know, also when it was closed before.
+  forgetLockdownState(database, machineId);
   const wayIn: WayIn = { access, files: writeSshFiles(context, access), sudoPassword: null };
   const before = await waitForEarlierUndo(context, wayIn);
   log('Two separate new logins over Tailscale have to work before anything is changed');
   await proveTailnetLogin(context, wayIn, host);
   await proveTailnetLogin(context, wayIn, host);
-  const publicPorts = listPublicPorts(context);
-  const answersBefore = await askPorts(context, publicPorts);
+  const answersBefore = await askPorts(context, listPublicPorts(context));
   explainPlan(context, mayRestart);
-  // Until the machine has answered again, Fleet does not know. With a full disk this fails, and nothing was changed yet. To
-  // wait for space here would make the proofs above old.
-  if (!before.lockdown.isLockedDown) forgetLockdownState(database, machineId);
+  // With a full disk this fails, and nothing was changed yet. To wait for space here would make the proofs above old.
+  forgetLockdownState(database, machineId);
 
   let lockdown: LockdownMark;
-  let seenFamilies: AddressFamily[] = [];
+  let seenAddresses: string[] = [];
   let hasSentConfirmation = false;
   try {
     const variables = {
@@ -137,7 +146,8 @@ async function closePublicSsh(
     }
     if (state.isArmed) log(`The undo is armed. Without the confirmation of Fleet it runs ${describeWait(state)}`);
     await expectNoOpening(context, wayIn);
-    seenFamilies = await expectSilence(context, publicPorts, answersBefore);
+    // Again, because the machine has just said which addresses it has.
+    seenAddresses = await expectSilence(context, listPublicPorts(context), answersBefore);
     if (state.isArmed) {
       log('Sending the confirmation');
       hasSentConfirmation = true;
@@ -157,7 +167,7 @@ async function closePublicSsh(
     log('The confirmation had reached the machine after all');
     lockdown = outcome.confirmed;
   }
-  await saveClosed(context, { ...lockdown, seenFamilies }, before.lockdown);
+  await saveClosed(context, { ...lockdown, seenAddresses }, before.lockdown);
 }
 
 /** An undo that waits belongs to a change that was cut off. It has to run first, because two changes cannot share one. */
@@ -234,7 +244,7 @@ async function followUndo(
   if (first?.isArmed) log(`The undo runs ${describeWait(first)}. Fleet waits for it`);
   if (!first)
     log(
-      `The machine does not answer. Its undo runs by itself, at the latest ${longestUndoMinutes} minutes after its last change`,
+      `The machine does not answer. Its undo runs by itself, at the latest ${longestUndoMinutes} minutes after its last change or restart`,
     );
   const state = first && !first.isArmed ? first : await waitUntilSettled(context, wayIn);
   if (!state || state.isArmed) {
@@ -305,8 +315,14 @@ function judgeLockedMachine(
 ): { seen: NewLockdownState | null; problem: string | null } {
   const openPorts = [...new Set(answers.filter(({ answer }) => answer === 'open').map(({ port }) => port))];
   const { unexpectedPorts, openings } = found ?? { unexpectedPorts: [], openings: [] };
-  const seenFamilies = listSilentFamilies(answers);
-  const seen = { ...lockdown, seenFamilies, openPorts, unexpectedPorts, openings, hasCheckFailed: true };
+  const seen = {
+    ...lockdown,
+    seenAddresses: listSilentAddresses(answers),
+    openPorts,
+    unexpectedPorts,
+    openings,
+    hasCheckFailed: true,
+  };
   const remembers = 'The machine remembers that it is locked down, but';
   const reason = explainOpenings({ unexpectedPorts, openings });
   const answering = answers.filter(isReachable);
@@ -325,7 +341,17 @@ function judgeLockedMachine(
 
 /** The role has looked at this too. Here the answer is as new as the look from outside. */
 async function expectNoOpening(context: JobContext, wayIn: WayIn) {
-  const found = findOpenings(await readSshEvidence(context, wayIn), readTarget(context).hosting);
+  const { database, job } = context;
+  const machineId = job.machineId ?? '';
+  const audit = await runAudit(context, wayIn);
+  const result = applyDetection(database, { machineId, audit });
+  if (!result.ok) throw new StepFailure(result.problem);
+  // That was the machine alone. The look from outside is still missing.
+  forgetLockdownState(database, machineId);
+  if (!result.areAddressesRead) {
+    throw new StepFailure('The machine does not say which addresses it has, so Fleet cannot look at all of them');
+  }
+  const found = findOpenings(describeEvidence(audit), readTarget(context).hosting);
   if (!found) throw new StepFailure('The machine does not say on which ports SSH listens and which rules let it in');
   const reason = explainOpenings(found);
   if (reason) throw new StepFailure(reason);
@@ -353,8 +379,8 @@ const describePort = ({ host, port }: Pick<PublicPort, 'host' | 'port'>) => `por
 /** A refused connection has passed the firewall, so only silence counts as closed. */
 const isReachable = ({ answer }: AskedPort) => answer === 'open' || answer === 'refused';
 
-/** Gives the families that Fleet has seen closed. */
-async function expectSilence(context: JobContext, ports: PublicPort[], before: AskedPort[]): Promise<AddressFamily[]> {
+/** Gives the addresses that Fleet has seen closed. */
+async function expectSilence(context: JobContext, ports: PublicPort[], before: AskedPort[]): Promise<string[]> {
   const { log } = context;
   if (ports.length === 0) {
     log(
@@ -374,25 +400,23 @@ async function expectSilence(context: JobContext, ports: PublicPort[], before: A
       log(`Fleet's machine has no way to ask ${describePort(port)}, so nobody has seen from outside that it is closed`);
     } else log(`From the internet, ${describePort(port)} does not answer${couldAnswer ? ' any more' : ', as before'}`);
   }
-  return listSilentFamilies(asked);
+  return listSilentAddresses(asked);
 }
 
-/** Those in which every port of every address was asked and stayed silent. */
-const listSilentFamilies = (asked: AskedPort[]): AddressFamily[] =>
-  [...new Set(asked.map(({ family }) => family))].filter((family) =>
-    asked.every((port) => port.family !== family || port.answer === 'silent'),
+/** Those of which every port was asked and stayed silent. */
+const listSilentAddresses = (asked: AskedPort[]): string[] =>
+  [...new Set(asked.map(({ host }) => host))].filter((host) =>
+    asked.every((port) => port.host !== host || port.answer === 'silent'),
   );
 
-function saveClosed(
-  context: JobContext,
-  lockdown: LockdownMark & { seenFamilies: AddressFamily[] },
-  before: LockdownMark,
-) {
+function saveClosed(context: JobContext, lockdown: LockdownMark & { seenAddresses: string[] }, before: LockdownMark) {
   const { id: machineId, hosting } = readTarget(context);
-  const families = new Set(listPublicPorts(context).map(({ family }) => family));
-  const unseen = [...families].filter((family) => !lockdown.seenFamilies.includes(family));
-  const isSeen = unseen.length === 0 && (families.size > 0 || hosting === 'home');
-  const over = unseen.length > 0 ? ` over ${unseen.map((family) => addressFamilyLabels[family]).join(' and ')}` : '';
+  const ports = listPublicPorts(context);
+  const unseen = new Set(
+    ports.filter(({ host }) => !lockdown.seenAddresses.includes(host)).map(({ family }) => family),
+  );
+  const isSeen = unseen.size === 0 && (ports.length > 0 || hosting === 'home');
+  const over = unseen.size > 0 ? ` over ${[...unseen].map((family) => addressFamilyLabels[family]).join(' and ')}` : '';
   return saveFinding(context, (transaction) => {
     saveLockdownState(transaction, machineId, lockdown);
     listAccess(transaction, machineId)
@@ -419,7 +443,7 @@ function describeWait({ secondsLeft }: UndoState): string {
 const cutOffText =
   'Fleet stopped in the middle, so it does not know how this ended. Either the login over Tailscale worked and public SSH is ' +
   'closed for good, or nothing was confirmed: then a machine that had begun to close SSH opens it again by itself, at the ' +
-  `latest ${longestUndoMinutes} minutes after its last change. Run the job again to finish. Fleet then waits for ` +
+  `latest ${longestUndoMinutes} minutes after its last change or restart. Run the job again to finish. Fleet then waits for ` +
   'the undo first\n';
 
 export const explainCutOffLockdown = (transaction: Transaction, jobId: string) =>

@@ -96,5 +96,8 @@ export async function askFromAnywhere<Answer>(
 
 /** Which ports SSH listens on and which rules let it in, as the machine says it now. */
 export async function readSshEvidence(context: JobContext, wayIn: WayIn): Promise<SshEvidence> {
-  return describeAudit(await runAudit(context, wayIn))?.ssh ?? { sshPorts: null, openings: null };
+  return describeEvidence(await runAudit(context, wayIn));
 }
+
+export const describeEvidence = (audit: unknown): SshEvidence =>
+  describeAudit(audit)?.ssh ?? { sshPorts: null, openings: null };

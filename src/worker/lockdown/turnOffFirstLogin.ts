@@ -30,7 +30,7 @@ deadline=$script.deadline
 start_wait() {
   seconds=${undoMinutes * 60}
   running=$(cut -d. -f1 /proc/uptime)
-  printf 'wall=%s boot=%s running=%s\\n' "$(($(date +%s) + seconds))" "$(cat /proc/sys/kernel/random/boot_id)" "$((running + seconds))" > "$deadline"
+  printf '%s %s %s\\n' "$(($(date +%s) + seconds))" "$(cat /proc/sys/kernel/random/boot_id)" "$((running + seconds))" > "$deadline"
 }
 is_off() {
   expiry=$(getent shadow "$user" | cut -d: -f8)
@@ -50,7 +50,9 @@ if [ "$(id -u "$user")" = 0 ] || [ "$(id -u "$user")" = "$(id -u "$SUDO_USER")" 
 if is_off; then
   if [ -e "$script" ] && [ -e "$units/$unit.timer" ]; then
     start_wait
+    systemctl enable --quiet "$unit.timer"
     systemctl restart "$unit.timer"
+    sync
     echo result=armed
   else echo result=off; fi
   exit 0
@@ -64,8 +66,9 @@ start_wait
 cat > "$script" << END
 set -e
 early=${undoEarlySeconds}
-wall=0 running=0 boot=
-if [ -e $deadline ]; then . $deadline; fi
+wall= boot= running=
+read -r wall boot running < $deadline || true
+case "\\$wall\\$running" in '' | *[!0-9]*) wall=0 running=0 ;; esac
 now=\\$(cut -d. -f1 /proc/uptime)
 [ "\\$boot" = "\\$(cat /proc/sys/kernel/random/boot_id)" ] || running=${undoMinutes * 60}
 if [ "\\$((\\$(date +%s) + early))" -lt "\\$wall" ] && [ "\\$((now + early))" -lt "\\$running" ]; then exit 0; fi

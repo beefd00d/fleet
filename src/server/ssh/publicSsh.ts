@@ -144,7 +144,7 @@ function describeCentralLockdown({ isLockedDown, since, configuredPorts, ...evid
   const state: LockdownState = {
     isLockedDown,
     since,
-    seenFamilies: [],
+    seenAddresses: [],
     openPorts: [],
     unexpectedPorts: [],
     openings: [],
@@ -154,6 +154,9 @@ function describeCentralLockdown({ isLockedDown, since, configuredPorts, ...evid
   const found = findOpenings(evidence, 'provider', configuredPorts.length === 1 ? configuredPorts : undefined);
   return found && { ...state, ...found };
 }
+
+const describeAddresses = (addresses: ReturnType<typeof listPublicAddresses>) =>
+  addresses.map(({ address, family }) => `${addressFamilyLabels[family]} (${address})`).join(' and ');
 
 type DescribedState = Pick<PublicSsh, 'state' | 'openPorts' | 'finding'>;
 
@@ -171,7 +174,7 @@ function describeState(
     return { state: 'unknown', openPorts: [], finding };
   }
   if (!lockdown.isLockedDown) return { state: 'open', openPorts: [defaultSshPort, fleetSshPort], finding: null };
-  const { openPorts, seenFamilies, hasCheckFailed } = lockdown;
+  const { openPorts, seenAddresses, hasCheckFailed } = lockdown;
   const problem = explainOpenings(lockdown);
   if (openPorts.length > 0) {
     return {
@@ -184,19 +187,19 @@ function describeState(
     return { state: 'unknown', openPorts, finding: `The machine is locked down, but that is not enough. ${problem}` };
   const reasons: string[] = [];
   if (hasCheckFailed) reasons.push('The last check ended with a problem. Its job says which one.');
-  const families = new Set(listPublicAddresses(database, target).map(({ family }) => family));
-  const unseen = [...families]
-    .filter((family) => !seenFamilies.includes(family))
-    .map((family) => addressFamilyLabels[family]);
+  const addresses = listPublicAddresses(database, target);
+  const isSeen = ({ address }: { address: string }) => seenAddresses.includes(address);
+  const unseen = addresses.filter((one) => !isSeen(one));
   if (isCentral) {
     reasons.push('Fleet cannot look from outside at the machine that it runs on.');
   } else if (unseen.length > 0) {
-    const seen = seenFamilies.filter((family) => families.has(family)).map((family) => addressFamilyLabels[family]);
+    const seen = addresses.filter(isSeen);
+    const families = [...new Set(unseen.map(({ family }) => addressFamilyLabels[family]))].join(' and ');
     reasons.push(
-      (seen.length > 0 ? `From outside, Fleet has seen it closed over ${seen.join(' and ')}. ` : '') +
-        `Nobody has looked from outside over ${unseen.join(' and ')}. To be sure, try it from another computer that has ${unseen.join(' and ')}.`,
+      (seen.length > 0 ? `From outside, Fleet has seen it closed over ${describeAddresses(seen)}. ` : '') +
+        `Nobody has looked from outside over ${describeAddresses(unseen)}. To be sure, try it from another computer that has ${families}.`,
     );
-  } else if (families.size === 0 && hosting !== 'home') {
+  } else if (addresses.length === 0 && hosting !== 'home') {
     reasons.push('Fleet knows no public address of this machine, so it has not looked from outside.');
   }
   if (reasons.length === 0) return { state: 'closed', openPorts, finding: null };

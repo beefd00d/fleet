@@ -1,13 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import {
-  addressFamilyLabels,
-  addressFamilySchema,
-  fleetSshPort,
-  listPorts,
-  type AddressFamily,
-  type HostingKind,
-} from '../../shared';
+import { addressFamilyLabels, fleetSshPort, listPorts, type AddressFamily, type HostingKind } from '../../shared';
 import type { Database, Reader } from '../database/connection';
 import { machineAddress, snapshot, type machine } from '../database/schema';
 import { describeAddress } from '../machines/addressScope';
@@ -21,8 +14,8 @@ const lockdownStateSchema = z.object({
   /** The mark on the machine. Alone it does not make public SSH closed. */
   isLockedDown: z.boolean(),
   since: z.iso.datetime().nullable(),
-  /** In which every public address was silent when Fleet asked it. An older version of Fleet did not keep this. */
-  seenFamilies: z.array(addressFamilySchema).default([]),
+  /** The public addresses that were silent when Fleet asked them. An older version of Fleet did not keep this. */
+  seenAddresses: z.array(z.string()).default([]),
   /** Ports that answered from outside although the machine is locked down. */
   openPorts: z.array(z.number().int()).default([]),
   /** Ports on which SSH listens and that the roles have not opened. */

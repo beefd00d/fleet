@@ -397,7 +397,7 @@ The step `lockdown` of a setup and the job `lock_down_machine` run the same func
 1. An undo that is still armed, such as after a job that was cut off, runs first. Fleet waits for it, up to 20 minutes.
 2. Two separate new logins over the tailnet, as the admin user on 5822, with sudo. If one fails, nothing is changed.
 3. The role arms the undo on the machine, makes the change, tests it from the inside, and restarts if that is allowed.
-4. A new login over the tailnet. The machine then says on which ports SSH listens and which rules let it in, and Fleet asks each of those ports, 22 and 5822 on each public address. Only silence counts as closed.
+4. A new login over the tailnet. The machine then says which addresses it has, on which ports SSH listens and which rules let it in, and Fleet asks each of those ports, 22 and 5822 on each public address. Only silence counts as closed.
 5. `fleet-rollback confirm lockdown`, and a last look at whether the machine remembers it.
 
 - **Nothing is confirmed when any of this fails,** when the job is cancelled or when the worker dies. After a failure Fleet
@@ -424,11 +424,11 @@ The step `lockdown` of a setup and the job `lock_down_machine` run the same func
   - So the rule does not follow when the home network changes later. **Check it now** on the page puts the new one in, after the owner has confirmed it.
   - Only an IPv4 network counts. SSH over IPv6 from the home network is closed with the rest.
 - **The page has four states** (`describeState` in `publicSsh.ts`): `open`, `closed`, `closed_unseen` and `unknown`. "Closed" needs all of: the mark on the machine, no port of SSH that Fleet does not expect, no rule
-  that lets SSH in, and silence from outside in every family for which the machine has a public address. `closed_unseen` is the same without the last one, and names the family. That is also the best state of the
+  that lets SSH in, and silence from outside at every public address of the machine. `closed_unseen` is the same without the last one, and names the addresses. Only a timeout is silence: another error means that Fleet could not ask. That is also the best state of the
   central machine, which cannot look at itself from outside, and of a machine that an older version has closed, until **Check it now**. Without an answer about the ports or the rules it is
-  `unknown`. What was found, and what to do, is in `finding`. The daily look at a machine can only make the state worse. A job that fails never leaves "closed".
+  `unknown`. What was found, and what to do, is in `finding`. A setup that reads the machine again can only make the state worse. A job forgets the state before its first login, so one that fails, is cancelled or cannot log in never leaves "closed".
 - **Whether a machine is closed** comes from the machine, never from the result of a job: the mark that the undo tool
-  writes, also as `recovery.lockdown` in `fleet-audit`. It is kept in `snapshot`, and removed while a change runs, so the
+  writes, also as `recovery.lockdown` in `fleet-audit`. It is kept in `snapshot`, and removed while the job runs, so the
   page says "does not know" after a cut-off one. No schedule reads it again, so the page shows when it was read, and
   **Check it now** starts the same job, which changes nothing on a closed machine, except the rule for a home network that has changed. For the central machine the page reads `latest.json` directly.
 
