@@ -199,8 +199,8 @@ def take_request(path=REQUEST_FILE):
     try:
         os.unlink(path)
     except IsADirectoryError:
-        # Left there, it would start this service again for ever.
-        shutil.rmtree(path)
+        # Left there, it would start this service again for ever. shutil.rmtree fails at about 1000 folders in each other.
+        run("rm", "--recursive", "--force", path)
     if content is not None and len(content) <= LARGEST_REQUEST_BYTES:
         text = content.decode("ascii", errors="replace").removesuffix("\n")
         if parse_version(text):

@@ -81,6 +81,17 @@ class Requests(unittest.TestCase):
         self.assertIsNone(self.take())
         self.assertTrue((outside / "kept").exists())
 
+    def test_removes_folders_that_are_too_deep_for_python(self):
+        self.path.mkdir()
+        descriptor = os.open(self.path, os.O_RDONLY)
+        for _ in range(3000):
+            os.mkdir("deeper", dir_fd=descriptor)
+            deeper = os.open("deeper", os.O_RDONLY, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = deeper
+        os.close(descriptor)
+        self.assertIsNone(self.take())
+
     def test_no_request(self):
         self.assertIsNone(self.take())
         self.assertEqual(self.output.getvalue(), "")
