@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.90.0 |
+| Version | 0.91.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 13:43 CST |
+| Last modified | 2026-12-31 14:37 CST |
 
 ## The web app
 
@@ -35,8 +35,6 @@
   (`error-context.md`, and `page.yaml` when the test had a Fleet of its own) for each failed test. The last number is the attempt. **Everyone who is signed in to GitHub can download it**, so tests use example data only. Traces and videos are
   off in `playwright.config.ts`. Hidden files are left out, and with them the database in `test-results/.data`.
 - Open pages there with `openPage`. It waits for the scripts of the page. A click before that is lost.
-- Open a tab with `openTab` from there when the test then goes back to an earlier one. On a phone it swipes, as a finger does. A plain click makes Playwright
-  scroll the row itself, and the tabs before that place cannot be reached any more.
 - The entries of the menu move while Settings opens. A pointer on one of them stays behind and can come to lie on another, whose page is then loaded in
   advance. A test that needs a page to be missing waits until the menu stands still: `openSettings` in `restart.spec.ts`.
 - `ERR_NETWORK_CHANGED` in a browser test means that a network interface of this computer changed, such as when Docker

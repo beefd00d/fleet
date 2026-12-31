@@ -60,7 +60,7 @@ export const themeFor = (colorScheme: ColorScheme): ThemeConfig => ({
     ...readableColors[colorScheme],
   },
   components: {
-    // Closer than antd has them, so that all tabs of a machine fit beside the menu. When they do not, a script adds a button for the rest.
+    // Closer than antd has them, so that the many tabs of a machine take fewer rows.
     Tabs: { itemSelectedColor: readableColors[colorScheme].colorLink, horizontalItemGutter: 20 },
     ...readableComponents[colorScheme],
   },

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.103.0 |
+| Version | 0.104.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 14:28 CST |
+| Last modified | 2026-12-31 14:37 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -61,7 +61,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 62 | `install.sh --build` does not wait for the disk after the build, so a power failure right after it may leave a broken image as in 57. Not tested | Unknown | Run `--build` again |
 | 63 | A folder or dead link whose name ends in `.unfinished` or `-wal` in the backups folder may stop the nightly cleanup. From reading, not tested. The same for a backup's own name is fixed | Old backups pile up | Remove the odd entry |
 | 64 | A correctly signed release decides everything about the containers: a test release with a privileged container, the Docker socket and a public port was installed as written. The updater checks the signer, not the content | Whoever can make `release.yml` sign at a `v*` tag has root on every central machine. The tags are protected by a ruleset | Keep the ruleset and the account safe |
-| 67 | On a reload, a phone still shows one change: the tab row scrolls to an open tab that does not fit, because the server does not know the width. On a computer the picture is steady since the fix; a pure white border was never reproduced, so the owner still has to confirm that it is gone | Cosmetic | None |
+| 67 | The owner once saw a pure white border on a reload. It was never reproduced, and the picture is steady in every test since the fix, so the owner still has to confirm that it is gone | Cosmetic | None |
 | 70 | Solved in 0.2.0: the worker reads the records of all managed domains every 15 minutes, and a record that was changed elsewhere is shown with both values | In the releases up to 0.1.4 Fleet has no Domains pages | None needed |
 | 71 | A click on a button right after a page loads can be lost before the page's scripts are ready, seen with "Back up now" on a slow connection | The owner has to click again | Click again |
 | 74 | Not detected yet: maker, model, serial number, BIOS, disk model and health, and the other sections of "System details". Specs of machines other than the central one wait for the job engine. No warning when a missing address is still used | Those fields stay empty | Type them |

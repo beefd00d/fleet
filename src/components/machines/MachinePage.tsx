@@ -7,7 +7,6 @@ import type { ShownSchedule } from '../../server/schedules/listSchedules';
 import { isServer, type JobSummary } from '../../shared';
 import { SetUpButton } from '../bootstrap/SetUpButton';
 import { MachineCheckList } from '../checks/MachineCheckList';
-import { keepTabsInPlace } from '../common/keepTabsInPlace';
 import { FirewallTab } from '../firewall/FirewallTab';
 import { JobList } from '../jobs/JobList';
 import { MachineUpdates } from '../machineUpdates/MachineUpdates';
@@ -122,7 +121,6 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
       <PulseWarning machineId={machine.id} />
       <Card size="small">
         <Tabs
-          onMouseDown={keepTabsInPlace}
           activeKey={shownTabs.some(({ key }) => key === tab) ? tab : 'overview'}
           onChange={(key) => isMachineTab(key) && onTab(key)}
           items={shownTabs.map(({ key, label, children }) => ({ key, label, children }))}

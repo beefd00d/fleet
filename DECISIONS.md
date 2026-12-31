@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.92.0 |
+| Version | 0.93.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 13:43 CST |
+| Last modified | 2026-12-31 14:37 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -396,3 +396,4 @@ Choices made where the spec left room, with the reason. Newest last.
 | 426 | Only a job that succeeded brings something into the expected state, and only the rules that it says it made or that the role lists | A preview and a comment prove nothing. A test keeps the second list of the role's rules the same as the first |
 | 427 | The undo of `remove_access` reserves its space before the change and writes the files of accounts by itself | `usermod` writes new files and fails on a full disk. An undo that waits for space leaves the owner locked out |
 | 428 | After SSH answered from outside, silence alone makes the state "not known" and never "closed" | A stale "open" is wrong, and so is "closed" without a look at the machine |
+| 454 | Tabs that do not fit go to the next line, on every page and at every width. A machine has up to 13 | Every tab stays in sight without a script, so the first picture is the last one, and the open tab is never out of sight. It costs one more row on a narrow computer and two or three on a phone. A row that scrolls hides tabs, and only a script can scroll it to the open one. Groups would put what the spec names one step further away. A list at the side takes width from the tables and needs another answer for a phone |

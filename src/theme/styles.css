@@ -149,8 +149,19 @@
   .ant-pro-sider .ant-menu-submenu:has(.ant-menu-item-selected) > .ant-menu-submenu-title {
     color: var(--ant-menu-sub-menu-item-selected-color);
   }
-  /* The line under the open tab is measured by a script, which then gives it a style. This one is there until then. */
-  .ant-tabs-top > .ant-tabs-nav .ant-tabs-nav-list:has(> .ant-tabs-ink-bar:not([style])) > .ant-tabs-tab-active::after {
+  /* Tabs that do not fit go to the next line. antd would measure them with a script, and then hide the rest behind a button. */
+  .ant-tabs-top > .ant-tabs-nav .ant-tabs-nav-list {
+    flex-wrap: wrap;
+    column-gap: var(--ant-tabs-horizontal-item-gutter);
+    & > .ant-tabs-tab {
+      margin: 0;
+    }
+    /* A script places antd's line under the open tab, and only below the last row. */
+    & > .ant-tabs-ink-bar {
+      display: none;
+    }
+  }
+  .ant-tabs-top > .ant-tabs-nav .ant-tabs-tab-active::after {
     position: absolute;
     inset-inline: 0;
     bottom: 0;
@@ -180,10 +191,9 @@
     .ant-pro-global-header > .ant-pro-global-header-logo {
       display: none;
     }
-    /* The same for the shadow at the end of a row of tabs. The tab that is cut off already says that there are more. */
-    .ant-tabs-top > .ant-tabs-nav .ant-tabs-nav-wrap::before,
-    .ant-tabs-top > .ant-tabs-nav .ant-tabs-nav-wrap::after {
-      display: none;
+    /* The tabs of a machine take several rows here. */
+    .ant-tabs-top > .ant-tabs-nav .ant-tabs-tab {
+      padding-block: 8px;
     }
     /* Density and columns belong to the table. A phone shows cards. */
     .machine-table .ant-pro-table-list-toolbar-setting-items {

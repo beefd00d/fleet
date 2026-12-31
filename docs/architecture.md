@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.88.0 |
+| Version | 0.89.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 14:28 CST |
+| Last modified | 2026-12-31 14:37 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1015,18 +1015,15 @@ picture. This keeps both the same:
 | ProLayout guesses a narrow screen on the server, starts with a narrow menu, and opens it with an animation. Everything beside it shrinks | `defaultCollapsed={false}` and `breakpoint="md"` in `AppShell.tsx`. Between 768 and 992 px the menu therefore starts open too |
 | ProLayout selects and opens entries of the menu in an effect | `selectedKeys` and `openKeys` in `AppShell.tsx`, from the address. A new group in `navigation` needs nothing more |
 | A sticky table is two tables, and the header gets the widths of the rows after they are measured | Every column in `MachineTable.tsx` has a `width`, and `scroll.x` is their sum. **A column without one makes the header jump** |
-| The padding around a `PageContainer`, the color of an open group in the menu, and the line under an open tab | Rules in `styles.css`, under "The next rules give the page" |
+| The padding around a `PageContainer`, the color of an open group in the menu, and the line under an open tab, which antd can only place below the last row of tabs | Rules in `styles.css`, under "The next rules give the page" |
 | The light edge of a table with hidden columns | Switched off in `styles.css`. In dark colors it was a white glow that appeared on each reload |
 | ProLayout shows a menu button on a phone, and no title. The server sends the title for a computer | A button and a title of our own in `headerContentRender` of `AppShell.tsx`, which CSS shows on a phone. The ones of ProLayout are hidden there |
-| The shadow at the end of a row of tabs that does not fit on a phone | Switched off in `styles.css` |
-| The button for the tabs that do not fit on a computer | The gaps between tabs are 20 px and not 32 (`horizontalItemGutter` in `theme.ts`), so that the 12 tabs of an active server fit in a window of 1280 px, also with a wide font such as DejaVu Sans. **There is hardly room for more:** a Proxmox node has the tab Guests as well, and with such a font the button is back there, and in a narrower window it still appears a moment late |
+| antd measures the tabs, hides those that do not fit behind a button, and scrolls to the open one | Tabs go to the next line instead, with a rule in `styles.css`. All of them are then always in sight, at every width and with every font, and antd finds nothing to hide or to scroll. On a phone the rows are closer together |
 | The height of a text area with `autoSize` | Also give it `rows`, with the number of lines that its text has |
 
 - Ant Design adds its four elements with variables a second time when the scripts start, because the server and the browser
   number them differently. Their text is the same, so nothing changes. An element that is **removed** is a sign of a
   difference.
-- **One change is left on a phone:** when the open tab does not fit, a script scrolls the row of tabs to it. The server cannot know how
-  wide the tabs are.
 - **Leave the menu uncontrolled** (`defaultCollapsed`, and `onCollapse` as ProLayout passes it on). With `collapsed` from a state of our own the
   menu opens for a moment at each load on a phone. It then keeps the focus, and the browser draws a line around the whole page, white in dark colors.
 
