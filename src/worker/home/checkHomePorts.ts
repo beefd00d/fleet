@@ -13,7 +13,7 @@ import { listCheckedMachines } from '../../server/machines/checkedMachines';
 import { describeAddress } from '../../server/machines/addressScope';
 import type { WorkerSettings } from '../../server/settings';
 import { fleetSshPort, homePortsCheckKey, readAuditCheck, type HomePortsSnapshot } from '../../shared';
-import { probePort } from '../ssh';
+import { probePort, type PortAnswer } from '../ssh';
 import type { FleetTask } from '../tasks/task';
 import { withGateway, type AskGateway, type GatewayRunning } from './gatewaySession';
 
@@ -183,7 +183,7 @@ function choosePorts(
   database: Reader,
   { id: gatewayId, locationId }: HomeMachine,
   before: HomePortsSnapshot | null,
-): number[] {
+): AskedPorts {
   const listening = database
     .select({ id: machine.id })
     .from(machine)
@@ -198,7 +198,7 @@ function choosePorts(
             .map(({ port }) => port)
         : [];
     });
-  const known = before?.openPorts.map(({ port }) => port) ?? [];
+  const open = before?.openPorts.map(({ port }) => port) ?? [];
   const accepted = database
     .select()
     .from(expectedState)
@@ -206,19 +206,46 @@ function choosePorts(
     .get();
   // One that is closed for a moment must be asked again, or nobody sees that it came back.
   const expected = (readExpected(accepted) ?? []).flatMap(({ id }) => readHomePortId(id) ?? []);
-  return [...new Set([...known, ...expected, ...usualPorts, ...listening])].slice(0, mostPorts);
+  const ports = [...new Set([...open, ...expected, ...usualPorts, ...listening])].slice(0, mostPorts);
+  return { ports, known: ports.filter((port) => open.includes(port) || expected.includes(port)) };
 }
 
-async function findOpenPorts(address: string, ports: number[], signal: AbortSignal): Promise<number[]> {
-  const waiting = [...ports];
-  const open: number[] = [];
-  const askNext = async () => {
-    for (let port = waiting.shift(); port !== undefined; port = waiting.shift()) {
-      if ((await probePort(address, port, signal)) === 'open') open.push(port);
-    }
+interface AskedPorts {
+  /** All of them. */
+  ports: number[];
+  /** Those that were open before or that the owner accepted. */
+  known: number[];
+}
+
+/** Null when the central machine could not even try. */
+interface AskedPorts {
+  /** All of them. */
+  ports: number[];
+  /** Those that were open before or that the owner accepted. */
+  known: number[];
+}
+
+/** Null when the central machine could not even try. */
+async function findOpenPorts(
+  address: string,
+  { ports, known }: AskedPorts,
+  signal: AbortSignal,
+): Promise<number[] | null> {
+  const answers = new Map<number, PortAnswer>();
+  const askAll = async (wanted: number[]) => {
+    const waiting = [...wanted];
+    const askNext = async () => {
+      for (let port = waiting.shift(); port !== undefined; port = waiting.shift()) {
+        answers.set(port, await probePort(address, port, signal));
+      }
+    };
+    await Promise.all(Array.from({ length: portsAtOnce }, askNext));
   };
-  await Promise.all(Array.from({ length: portsAtOnce }, askNext));
-  return open.sort((first, second) => first - second);
+  await askAll(ports);
+  // One lost answer would end a finding, and the next look would tell it again as a new one.
+  await askAll(known.filter((port) => ['silent', 'no_route'].includes(answers.get(port) ?? '')));
+  if ([...answers.values()].every((answer) => answer === 'no_route')) return null;
+  return ports.filter((port) => answers.get(port) === 'open').sort((first, second) => first - second);
 }
 
 type Look = { openPorts: number[] } | { problem: string };
@@ -227,18 +254,19 @@ async function lookAtHome(
   database: Reader,
   ask: AskGateway,
   name: string,
-  ports: number[],
+  asked: AskedPorts,
   signal: AbortSignal,
 ): Promise<Look> {
   for (let look = 0; look < mostLooks; look += 1) {
     const before = await readHomeAddress(database, ask, name);
     if ('problem' in before) return before;
-    const openPorts = await findOpenPorts(before.address, ports, signal);
+    const openPorts = await findOpenPorts(before.address, asked, signal);
+    if (openPorts === null) return { problem: 'The central machine could not connect to the internet' };
     // The provider can have given the address to a stranger meanwhile, whose ports these would be.
     const after = await readHomeAddress(database, ask, name);
     if ('problem' in after) return after;
     if (after.address !== before.address) continue;
-    if (openPorts.length > ports.length * mostBelievedShare) {
+    if (openPorts.length > asked.ports.length * mostBelievedShare) {
       return { problem: 'Nearly every port answers, so something at the internet provider answers for the home' };
     }
     return { openPorts };
@@ -291,26 +319,26 @@ async function checkHome(
   running: GatewayRunning,
 ): Promise<string | null> {
   const route = findRouteIntoHome(database, gatewayMachine);
-  const ports = choosePorts(database, gatewayMachine, readHomePorts(database, gatewayMachine.id)?.data ?? null);
+  const asked = choosePorts(database, gatewayMachine, readHomePorts(database, gatewayMachine.id)?.data ?? null);
   // At its own home Fleet can never look from outside, which is no failure.
   const canLook = route.kind !== 'direct';
-  const look = await askHome(database, route, ports, running);
+  const look = await askHome(database, route, asked, running);
   database.transaction(
     (transaction) => {
       const current = transaction.select().from(machine).where(eq(machine.id, gatewayMachine.id)).get();
       // It can have moved to another home during the look.
       if (!current?.isHomeGateway || current.locationId !== gatewayMachine.locationId) return;
-      saveLook(transaction, running.settings, current, { look, askedPorts: ports.length, canLook });
+      saveLook(transaction, running.settings, current, { look, askedPorts: asked.ports.length, canLook });
     },
     { behavior: 'immediate' },
   );
   return 'problem' in look && canLook ? look.problem : null;
 }
 
-function askHome(database: Reader, route: Route, ports: number[], running: GatewayRunning): Promise<Look> {
+function askHome(database: Reader, route: Route, asked: AskedPorts, running: GatewayRunning): Promise<Look> {
   if (route.kind === 'gateway') {
     const { gateway } = route;
-    return withGateway(gateway, running, (ask) => lookAtHome(database, ask, gateway.name, ports, running.signal));
+    return withGateway(gateway, running, (ask) => lookAtHome(database, ask, gateway.name, asked, running.signal));
   }
   const problem =
     route.kind === 'blocked' ? route.problem : 'Fleet runs at this home itself, so it cannot look at it from outside';

@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.89.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:39 CST |
+| Last modified | 2026-12-31 09:49 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -206,4 +206,4 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 249 | After a downgrade that was undone, with `install.sh --allow-downgrade` from an older clone, the last line says to run the same command again. That fails again. The right hint is higher up: `sudo fleet install X.Y.Z --allow-downgrade --backup <file>` | Use the command with `--backup`, or run `install.sh` from the newer clone to repair the setup |
 | 250 | On one of two machines, the first save of the Porkbun keys showed "Fleet stopped answering. Look whether this was done before you try again", although the keys were saved. The cause is not known | Load the page again and look at the card of Porkbun. Enter the keys again only when they are missing |
 | 251 | The browser test "deletes an extra address of a name, which can move again then" (`tests/end-to-end/domains.spec.ts:605`) failed once in CI, in the project "phone, dark": after 5 seconds the page did not show exactly one entry of the name (`toHaveCount(1)`). It passed when it was run again. Nobody has looked for the cause | Run it again. If it fails more often, look whether the page or only the test is too slow |
-| 252 | **Check now** on a home gateway also asks for a new look at the open ports of the home, but the page says "Fleet checks now" only while the check of the machine itself runs. The look at the home can take a minute longer | A port that was closed is still shown for a moment. Load the page again after a minute |
+| 252 | **Check now** on a home gateway also asks for a new look at the open ports of the home, but the page says "Fleet checks now" only while the check of the machine itself runs. The look at the home can take a minute longer, and is left out without a word when a home was looked at within the last hour | A port that was closed is still shown for a moment | Load the page again after a minute, or use **Run now** of the task in Settings > Schedules |

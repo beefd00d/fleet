@@ -578,6 +578,31 @@ describe('the open ports of a home', () => {
     expect(messages()).toHaveLength(1);
   });
 
+  it('asks a known port again before it counts as closed, and believes a refusal', async () => {
+    await look(443);
+    say(publicAddress, publicAddress);
+    let lost = 1;
+    ports.probe.mockImplementation((_, port) => Promise.resolve(port === 443 && (lost -= 1) < 0 ? 'open' : 'silent'));
+    await check();
+    expect(findings()).toEqual([[describePort(443), 'warning']]);
+    say(publicAddress, publicAddress);
+    ports.probe.mockReset().mockResolvedValue('refused');
+    await check();
+    expect(findings()).toEqual([]);
+    expect(ports.probe.mock.calls.filter(([, port]) => port === 443)).toHaveLength(1);
+  });
+
+  it('keeps a finding when the central machine itself has no way out', async () => {
+    await look();
+    await look(22);
+    say(publicAddress, publicAddress);
+    ports.probe.mockResolvedValue('no_route');
+    await expect(check()).rejects.toThrow('could not connect to the internet');
+    expect(readPorts()).toMatchObject({ state: 'unknown', differences: [{ severity: 'critical' }] });
+    await look(22);
+    expect(messages()).toHaveLength(1);
+  });
+
   it('keeps asking an accepted port that is none of the usual ones', async () => {
     const unusual = 45_001;
     const expected = { items: [{ id: `home-port|${unusual}`, value: describePort(unusual) }] };
@@ -632,12 +657,16 @@ describe('the open ports of a home', () => {
     expect(readHomePorts(database, gatewayId)).toBeNull();
   });
 
-  it('looks at the home again with Check now on its gateway', () => {
+  it('looks at the home again with Check now on its gateway, but not within an hour', async () => {
     const asked = () => database.select({ taskKey: taskRequest.taskKey }).from(taskRequest).all();
     expect(checkNow(database, serverId, actor)).toEqual({ ok: true });
     expect(asked()).toEqual([{ taskKey: 'full_check' }]);
     expect(checkNow(database, gatewayId, actor)).toEqual({ ok: true });
     expect(asked()).toContainEqual({ taskKey: 'home_ports_check' });
+    database.delete(taskRequest).run();
+    await look();
+    expect(checkNow(database, gatewayId, actor)).toEqual({ ok: true });
+    expect(asked()).toEqual([{ taskKey: 'full_check' }]);
   });
 
   it('looks again when the address changed during the look, and gives up after the second time', async () => {

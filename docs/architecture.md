@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.73.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:39 CST |
+| Last modified | 2026-12-31 09:49 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -765,8 +765,9 @@ its home it sends a ping and asks ports 443 and 80. One with a public address is
 result is thrown away and it looks once more. The snapshot `home_ports` of the gateway has the ports and never the address. The same transaction calls `saveResults` for the check `exposure_home_ports` alone, which makes each port a finding of the gateway:
 a warning when it was open at the first look (`isFromFirstLook`), because the owner can have opened it on purpose, and critical when it came later. Choosing a gateway asks for both tasks at once.
 
-- **Only this task judges that check.** `checkKeys` in `saveResults.ts`, what a full check goes through, leaves it out, because an audit of the gateway says nothing about its home. **Check now** on a gateway asks for `home_ports_check` too.
-- A look that failed keeps the open findings and makes the check `unknown`. The home that Fleet itself is in is "not checked".
+- **Only this task judges that check.** `checkKeys` in `saveResults.ts`, what a full check goes through, leaves it out, because an audit of the gateway says nothing about its home. **Check now** on a gateway asks for `home_ports_check` too, unless a home was looked at within the last hour.
+- A known port that stays silent is asked once more in the same look, because one lost answer would end its finding and tell it again.
+- A look that failed, also because the central machine had no way out, keeps the open findings and makes the check `unknown`. The home that Fleet itself is in is "not checked".
 - A port that the owner accepted is asked at each look, and is forgotten when it is closed for more than 24 hours.
 - A gateway that Fleet has not set up yet gets the snapshot and no findings, as it gets no other checks.
 - `forgetHome` deletes the snapshot, the findings and what was accepted when the machine is no gateway any more or moves to another home.
