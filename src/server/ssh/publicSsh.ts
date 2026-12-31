@@ -162,9 +162,10 @@ function describeCentralLockdown({ isLockedDown, since, configuredPorts, ...evid
 const describeAddresses = (addresses: ReturnType<typeof listPublicAddresses>) =>
   addresses.map(({ address, family }) => `${addressFamilyLabels[family]} (${address})`).join(' and ');
 
-const openedAgainAdvice =
-  'Either somebody opened it on the machine, such as with fleet-restore-ssh or "ufw disable", or a rule that Fleet did not find ' +
-  'lets the internet in. "Check it now" closes it again, or says what is in the way.';
+const openedAgainReasons =
+  'The machine may have undone its last change by itself, because nobody confirmed it in time. Otherwise somebody opened SSH on ' +
+  'the machine, such as with fleet-restore-ssh or "ufw disable", or a rule that Fleet did not find lets the internet in.';
+const closeAgainAdvice = '"Close public SSH" closes it again, or says what is in the way.';
 
 type DescribedState = Pick<PublicSsh, 'state' | 'openPorts' | 'finding'>;
 
@@ -172,6 +173,7 @@ function describeState(
   database: Reader,
   target: typeof machine.$inferSelect,
   lockdown: LockdownState | null,
+  canClose: boolean,
 ): DescribedState {
   const { isCentral, hosting } = target;
   if (!lockdown) {
@@ -185,6 +187,8 @@ function describeState(
   const { openPorts, closedAddresses, unprovenAddresses, hasCheckFinished, failure } = lockdown;
   const problem = explainOpenings(lockdown);
   if (openPorts.length > 0) {
+    // Without its button the page says why Fleet cannot close SSH.
+    const openedAgain = canClose ? `${openedAgainReasons} ${closeAgainAdvice}` : openedAgainReasons;
     return {
       state: 'open',
       openPorts,
@@ -192,7 +196,7 @@ function describeState(
       finding:
         failure && !lockdown.since
           ? `SSH answers from outside. ${problem ?? `The last check did not get to its end. ${failure}`}`
-          : `The machine was locked down, but SSH answers from outside. ${problem ?? openedAgainAdvice}`,
+          : `The machine was locked down, but SSH answers from outside. ${problem ?? openedAgain}`,
     };
   }
   if (problem)
@@ -265,7 +269,8 @@ export function readPublicSsh(
   const readNow = seenByCentral && central ? { ...seenByCentral, seenAt: central.seenAt } : null;
   const lockdown = central?.detection.lockdown ? readNow : readLockdownState(database, machineId);
   if (!isActive && !lockdown) return null;
-  const described = describeState(database, target, lockdown);
+  const lockdownProblem = findLockdownProblem(database, machineId, settings);
+  const described = describeState(database, target, lockdown, lockdownProblem === null);
   return {
     ...described,
     closedSince:
@@ -274,7 +279,7 @@ export function readPublicSsh(
     problem:
       isCentral && isJobRunning(database)
         ? 'A job is running, and the restart would cut it off. Wait until it has ended'
-        : findLockdownProblem(database, machineId, settings),
+        : lockdownProblem,
     command: isCentral && name ? `./bootstrap/install.sh --lockdown ${name}` : null,
     adminUser: adminUser ?? null,
     homeNetwork: findHomeNetwork(database, machineId),

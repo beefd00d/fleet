@@ -3,3 +3,4 @@ tailscale_up_command: >-
   {{ ['tailscale', 'up', '--hostname=' ~ fleet_name, '--ssh=' ~ (fleet_tailscale_ssh | bool | lower),
       '--accept-dns=' ~ (fleet_tailscale_accept_dns | bool | lower)]
      + (['--advertise-tags=' ~ (fleet_tailscale_tags | join(','))] if fleet_tailscale_tags | length > 0 else []) }}
+tailscale_has_joined: "{{ (tailscale_status.stdout | default('{}', true) | from_json).BackendState | default('') == 'Running' }}"

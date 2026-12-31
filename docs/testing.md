@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.60.0 |
+| Version | 0.61.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 23:14 CST |
+| Last modified | 2026-12-31 00:57 CST |
 
 ## The web app
 
@@ -294,8 +294,8 @@ Test on Debian 13, Ubuntu 24.04 and Ubuntu 26.04. They differ in how SSH starts,
   Log in as the admin user, run the command it prints, and see that the first user is refused on every port, gets
   no shell with Tailscale SSH, and that the next run does not mention it. Keep a session of the admin user open meanwhile.
 - **The Tailscale address:** the same command with `root@<tailscale-ip>` on a central machine must end with "Done".
-- **Preview:** `ansible-playbook -i hosts.yml machine.yml --check --diff` must reach the end, both on a new machine
-  and on a finished one.
+- **Preview:** `ansible-playbook -i hosts.yml machine.yml --check --diff` must reach the end on a new machine, on a finished one, and on
+  one with Tailscale installed that has not joined or whose `tailscaled` is stopped. Only the finished one shows the rules of the firewall and Docker.
 - **Names in the containers:** a central machine at a provider that Tailscale does not recognize, such as on Proxmox, in a tailnet
   without a global nameserver. Once with `systemd-resolved`, which shows the fault, and once without it. Both must end with "Done", and
   `getent hosts ghcr.io` must work in the `worker` container. DigitalOcean cannot show this fault: see "Role: fleet_app" in

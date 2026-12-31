@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.25.1 |
+| Version | 0.26.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 16:41 CST |
+| Last modified | 2026-12-31 00:57 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -385,7 +385,7 @@ the restart would cut it off, and run the command that the page of the central m
 If the central machine is at home, first set `fleet_hosting: home` and `fleet_home_network`, such as `192.0.2.0/24`, in
 `/etc/fleet/bootstrap.yml` on it. Fleet does not fill them in there, and without them SSH from your home network is closed too.
 
-The command asks nothing, takes about 2 minutes and restarts the machine once. For a machine in use, set
+The command asks nothing, takes a few minutes and restarts the machine once. For a machine in use, set
 `fleet_lockdown_reboot: false` in `/etc/fleet/bootstrap.yml` on it first. The page shows the result a few minutes
 after the restart, when `fleet-audit` has run again. Without a restart that can take an hour.
 
@@ -441,7 +441,7 @@ sudo fleet-restore-ssh
 It needs no network and no free disk space. SSH answers on the public address again, on 22 and 5822, with your key. The firewall is as it was
 before the first lockdown, so UFW rules added since then are gone. When it says that the saved settings are damaged, SSH is open and everything else is as it was. When it says "remove it" and shows a rule, SSH is open until the next restart only: remove that rule, and the machine finishes by itself. Repair Tailscale, run `install.sh` again for that machine, because newer rules of Fleet
 are gone too, and then run `--lockdown` again.
-Fleet notices it by itself within a day, over IPv4. **Check it now** and then **Close public SSH** closes it again.
+Fleet notices it by itself within a day, over IPv4. **Close public SSH** on the page of the machine closes it again.
 
 **A Proxmox node** has no `fleet-restore-ssh`. In the provider's console, log in as root with its password and run this. It opens the panel and SSH
 to the internet again, and passwords over SSH:

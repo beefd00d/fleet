@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.52.0 |
+| Version | 0.53.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 22:02 CST |
+| Last modified | 2026-12-31 00:57 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -408,7 +408,9 @@ dependency of `community.general` is only for inventory plugins, and would be fe
 need the user or `fail2ban` ignore errors in check mode only. Without that, `--check --diff` stopped halfway, on
 new and finished machines alike. Keep it that way: the preview is a step of `guides/without-fleet.md`.
 
-`dokploy_panel`, `dokploy_remote` and `fleet_app` cannot be previewed before Docker is installed. They say so and end.
+These cannot be previewed before a program is installed. They say "No preview" and end: `tailscale` before Tailscale, `firewall` before UFW and
+the undo tool, `docker`, `dokploy_panel`, `dokploy_remote` and `fleet_app` before Docker. On a machine that has not joined the tailnet, or whose
+`tailscaled` is stopped, `tailscale` previews everything but the joining and the record of the addresses.
 Only in a preview, the panel's firewall check reports a missing firewall and continues.
 
 ## Role: base
@@ -700,9 +702,12 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
 - **A saved state that a release of Fleet up to 0.1.3 has made** has no `paths`. What it lacks can be damage, so it only adds and replaces files and never removes one, except the mark of the lockdown. The first run of the firewall or
   the lockdown role adds a manifest (`prepare`), which protects what is there but does not make true that the rest did not exist. That is the same task that brings this version of the tool, so no
   machine has the new tool and an unprotected state, unless its disk was too full for `prepare`.
+- **Fleet's own `00-fleet.conf` must be whole in such a state,** also when it has a manifest, because `prepare` of 0.1.4 made one for a damaged state too. Every version up to 0.1.3 wrote the same settings in it, the
+  last one at the end, so the file is whole when it has them all: a port, no root login, no passwords, keys. Cut off or empty it is still valid for sshd, and then SSH listens on 22 alone and root can log in where another file allows
+  that, as in images of DigitalOcean. The file may be missing only when the live machine has none either. Otherwise the state counts as damaged: the live files stay and SSH is opened.
 - **Such a state cannot show that its `sshd_config` was cut off,** and a short one is valid: sshd then uses its defaults, such as port 22 alone and passwords. So its settings of SSH are used only when all of this is true: a
   main file that differs from the live one ends with a line break and has the `Include` line for `sshd_config.d` when that folder has files, sshd uses one of the ports that the undo opens, no kind of password login goes on that was off,
-  no `AllowUsers`, `AllowGroups`, `DenyUsers` or `DenyGroups` is gone, and `PermitRootLogin`, `UsePAM` and `Subsystem` differ from the live ones only when a file says so. Else the live files stay, SSH is opened, and `last_run` says `incomplete` and `damaged`. So it does not turn passwords on again where that was intended. Other settings, such as `Match` and `ListenAddress`, are not compared: a file that was cut exactly at a line break and lost only those is used.
+  no `AllowUsers`, `AllowGroups`, `DenyUsers` or `DenyGroups` is gone, root does not get in further than with the live settings, and `PermitRootLogin`, `UsePAM` and `Subsystem` differ from the live ones only when a file says so. Else the live files stay, SSH is opened, and `last_run` says `incomplete` and `damaged`. So it does not turn passwords on again where that was intended. Other settings, such as `Match` and `ListenAddress`, are not compared: a file that was cut exactly at a line break and lost only those is used.
 - **An undo that an older version has armed** has no deadline that this tool can read, so it counts as due: it runs at the next look of the timer, early and never late. Until systemd has loaded the new units, its old timer goes on, so nobody knows how long it still waits. No role takes it over or confirms it. Every setup stops at it, in the role `sshd`,
   and has to be started again once it has run. **Do not just repeat `install.sh`:** `start.sh` reloads systemd, and on a machine on which no lockdown was ever started the old timer stays, whose whole wait every reload begins again. Wait
   without starting a setup, or run `sudo fleet-rollback run`, which is the new tool once a setup has stopped at "Stop while an earlier change waits". After `--lockdown`, or a setup that failed earlier, it can still be the old one: do not use it then.

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.60.0 |
+| Version | 0.61.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 23:48 CST |
+| Last modified | 2026-12-31 00:57 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -87,7 +87,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 99 | Lockdown from the app: the last fixes after review had unit tests and a run on two droplets, but no isolated review. The browser tests never passed in one full run on the loaded workstation; each failure passed alone | None |
 | 100 | `tests/integration/development.test.ts` can leave its development server running when the test run is cut off, and the next run then fails with "Found another Vite dev process" | Stop the leftover `scripts/dev.ts` process |
 | 103 | Kinds: Dashboard links that filter on the former kinds Proxmox node and TrueNAS match nothing. The migration of the kinds ran only on test databases and the live machine; the fixes after its review were not reviewed again | None needed |
-| 105 | The preview (`--check`) of the firewall role stopped at "Stop when another firewall is active". The task that looks for other firewalls now runs in a preview too; the preview was not run to its end on a machine after that | Run the role without `--check`; the automatic undo protects the change |
+| 105 | The preview (`--check`) of the firewall role stopped at "Stop when another firewall is active". Fixed in 0.1.4. In 0.1.3 it still stops there | With 0.1.3: preview with `--skip-tags firewall`, and see 173 |
 | 107 | Proxmox nodes are not tested on a cluster, a node with a subscription, real hardware, a node at home, with many guests or with a VM that gets its address by DHCP. The proofs ran on a droplet and on a node inside a VM, both Proxmox VE 9. The warning after 15 minutes without a list and the removal of a gone guest after 7 days are covered by unit tests only. The fixes to the SSH roles for a node whose port 5822 was opened by the app's command were not run again on a node with only the default port, and not reviewed separately | None |
 | 108 | On a Proxmox node set up by hand with the first version of the roles, port 5822 can be open to the internet if it was opened after the firewall, and the undo tool there cannot restore existing firewall files. The setup from the app replaces the tool before it arms anything and closes the port | Add the node from the app; do not run the old firewall role on it again |
 | 109 | A page that stays open across an update: after the update, any change that fails says "Fleet was updated. Reload this page, and look whether this was done before you try again", also when the real reason was another one. Text left in the reserved names form after "Save names" still stops the automatic reload; the notice with its button appears. The last fix after review and the merge were not reviewed again. Cost fields at home: no test for a field that empties while it is edited | Press Reload on the notice |
@@ -150,4 +150,6 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 170 | Undo on Debian with `ssh.socket` turned on by hand: when somebody deletes the file with its ports and leaves the unit running, the undo starts the unit again and it listens on port 22 only. The next setup stops because SSH listens on another port than it should | `sudo systemctl disable --now ssh.socket`, `sudo systemctl enable --now ssh.service`, then the setup again |
 | 171 | `fleet-restore-ssh` cut off by a hard reset in its first second leaves nothing armed and SSH as it was | Run it again after the restart |
 | 172 | Fixed on the development branch and in 0.1.4, not yet in a release: the role `sshd` ran before `firewall` and did not look whether an undo waits, so the undo could take its changes away again afterwards. Now it stops first | In a release: run the setup again after the undo has run |
-| 173 | A preview of a setup (`ansible-playbook machine.yml --check`) stops in the `tailscale` role at "Read whether this machine has joined already" on a machine that has joined, because the task does not run in a preview. In 0.1.3 and on the development branch | Preview with `--skip-tags tailscale` |
+| 173 | Fixed on the development branch, not yet in a release: a preview of a setup (`ansible-playbook machine.yml --check`) stopped in the `tailscale` role on a machine that has joined, and on a new one in `tailscale`, `firewall` and `docker`. It now reaches the end on both. Shown on guests of Debian 13, Ubuntu 24.04 and 26.04 | On a machine that has joined: with 0.1.4 `--skip-tags tailscale`, with 0.1.3 `--skip-tags tailscale,firewall` |
+| 174 | Undo, fixed on the development branch, not yet in a release: a state that 0.1.3 or older saved, with a damaged `00-fleet.conf` in it, counted as good. `fleet-restore-ssh` then said "Restored", but SSH listened on 22 alone, and root could log in with a key where the image allows it. Nobody was locked out, and passwords stayed off | In a release: run the setup again afterwards. It writes the file again |
+| 175 | Found by reading, not tried: a preview of `proxmox.yml` (`--check`) on a node without Tailscale should stop in the role `proxmox_dns`, which asks `tailscale` for its settings | Preview with `--skip-tags proxmox_dns`, or after the first setup |

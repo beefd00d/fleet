@@ -51,6 +51,7 @@ readonly MODE_FINISHED=400
 readonly STEP_SECONDS=30
 readonly SYNC_SECONDS=20
 readonly LOCKDOWN_FACT=/etc/ansible/facts.d/fleet_lockdown.fact
+readonly FLEET_SSH_FILE=/etc/ssh/sshd_config.d/00-fleet.conf
 readonly EXIT_NOT_ARMED=3
 readonly EXIT_OPENED=4
 readonly EXIT_IPTABLES_LOCKED=4
@@ -391,18 +392,33 @@ is_same() {
 # replaces files and never removes one. It had no manifest either, until "prepare" has added it.
 is_older_state() { [ ! -e "$1/paths" ]; }
 
-# Without a manifest, only the most important files can be looked for.
+# Every version before 0.1.4 wrote these lines, the last one at the end, before the firewall role saved its first state. Cut
+# off, the file is still valid: the rest of the settings then let root in, and SSH listens on 22 alone.
+is_older_fleet_file_whole() {
+  local file=$1/files$FLEET_SSH_FILE line
+  [ -e "$file" ] || { [ ! -e "$FLEET_SSH_FILE" ]; return; }
+  for line in 'Port [0-9]+' 'PermitRootLogin no' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' 'PubkeyAuthentication yes'; do
+    grep -qxE "$line" "$file" || return 1
+  done
+}
+
+# It cannot say itself what is missing, so the most important files are looked for.
 is_older_state_whole() {
   local file files=(/etc/ssh/sshd_config)
   is_proxmox || files+=(/etc/default/ufw /etc/ufw/ufw.conf /etc/ufw/user.rules /etc/ufw/before.rules /etc/ufw/after.rules)
   for file in "${files[@]}"; do [ -s "$1/files$file" ] || return 1; done
+  is_proxmox || is_older_fleet_file_whole "$1" || return 1
   [ "$(grep -cE '^(ssh\.socket|ssh\.service|ufw\.service|pve-firewall\.service) ' "$1/units")" -eq "${#UNITS[@]}" ]
 }
 
 is_usable() {
   local from=$1 found
   [ -e "$from/complete" ] || return 1
-  if is_older_state "$from" && [ ! -e "$from/manifest" ]; then is_older_state_whole "$from"; return; fi
+  if is_older_state "$from"; then
+    # Also with a manifest: "prepare" of 0.1.4 made one for a state that was damaged already.
+    is_older_state_whole "$from" || return 1
+    [ -e "$from/manifest" ] || return 0
+  fi
   [ -s "$from/manifest" ] && found=$(describe_state "$from") && [ "$found" = "$(cat "$from/manifest")" ]
 }
 
@@ -702,11 +718,11 @@ arm() {
   is_role_name "$role" || { usage >&2; exit 2; }
   if [ -L "$BEGUN" ]; then
     turn_on_timer
-    fail "an undo has begun and is not finished. It goes on by itself, and fleet-rollback status shows how far it is. Nothing was changed"
+    fail "an undo has begun and is not finished. It goes on by itself, and fleet-rollback status shows how far it is. This has changed neither SSH nor the firewall"
   fi
   # Otherwise the confirmation of one role would keep what another one has left half done.
   if is_armed && [ -n "$role" ] && [ "$role" != "$(owner)" ]; then
-    fail "an earlier change by $(describe_owner) is not confirmed. Nothing was changed. It is undone $(describe_wait). Try again then, or undo it now: sudo fleet-rollback run"
+    fail "an earlier change by $(describe_owner) is not confirmed. This has changed neither SSH nor the firewall. It is undone $(describe_wait). Try again then, or undo it now: sudo fleet-rollback run"
   fi
   note_unfinished
   if is_armed; then
@@ -1410,12 +1426,18 @@ restore_ufw() {
   fi
 }
 
+# How far root gets with this value of PermitRootLogin.
+root_login_rank() {
+  case $1 in no) echo 0 ;; forced-commands-only) echo 1 ;; prohibit-password | without-password) echo 2 ;; *) echo 3 ;; esac
+}
+
 # setting_of <output of "sshd -T"> <name>
 setting_of() { awk -v name="$2" 'tolower($1) == name {print tolower($2); exit}' <<< "$1"; }
 
 # is_older_ssh_whole <settings before, as "sshd -T" gives them>: a sshd_config that was cut off is still valid, and
 # what it lacks has the default of the program, such as passwords. An older state cannot show that it is damaged. So its
-# settings, which are in place by now, may not lose what every system ships or let in with a password that was off.
+# settings, which are in place by now, may not lose what every system ships, let in with a password that was off, or let
+# root in further than now.
 is_older_ssh_whole() {
   local before=$1 after setting folder=/etc/ssh/sshd_config.d
   after=$(sshd -T 2>/dev/null) || return 1
@@ -1429,6 +1451,8 @@ is_older_ssh_whole() {
   for setting in passwordauthentication kbdinteractiveauthentication permitemptypasswords; do
     [ "$(setting_of "$before" "$setting") $(setting_of "$after" "$setting")" != "no yes" ] || return 1
   done
+  setting=$(setting_of "$before" permitrootlogin)
+  [ -z "$setting" ] || [ "$(root_login_rank "$(setting_of "$after" permitrootlogin)")" -le "$(root_login_rank "$setting")" ] || return 1
   # Who may log in at all.
   for setting in allowusers allowgroups denyusers denygroups; do
     [ -z "$(setting_of "$before" "$setting")" ] || [ -n "$(setting_of "$after" "$setting")" ] || return 1
