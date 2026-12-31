@@ -570,6 +570,7 @@ describe('the login of a job', () => {
     web.$client.exec('BEGIN IMMEDIATE');
     const name = `${crypto.randomUUID()}.1`;
     writeFileSync(join(directory(), name), 'x');
+    const log = vi.spyOn(process.stdout, 'write');
     const lockWait = database.$client.pragma('busy_timeout');
     const start = Date.now();
     eraseLeftLogins(database, settings);
@@ -577,6 +578,8 @@ describe('the login of a job', () => {
     expect(Date.now() - start).toBeLessThan(1000);
     expect(database.$client.pragma('busy_timeout')).toEqual(lockWait);
     expect(readdirSync(directory())).toContain(name);
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
     web.$client.exec('ROLLBACK');
     eraseLeftLogins(database, settings);
     expect(readdirSync(directory())).not.toContain(name);

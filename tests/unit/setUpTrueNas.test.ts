@@ -651,6 +651,14 @@ it('leaves a connection of Pulse to another system at the same address alone, an
 });
 
 describe('a connection that Pulse has already', () => {
+  /** Runs `act` before the answer of a method of TrueNAS. */
+  const keepAnswer = (method: string, act: () => void) => {
+    const handle = trueNas.handlers[method];
+    return (parameters: unknown[], username: string) => {
+      act();
+      return handle?.(parameters, username);
+    };
+  };
   const otherFingerprint = `${'AB:'.repeat(31)}AB`;
   const saved = (change: Partial<FakePulse['connections'][number]>) => ({
     id: 'truenas-1',
@@ -685,7 +693,7 @@ describe('a connection that Pulse has already', () => {
     pulse.canLogIn = () => false;
     expect(await planWith({ ...place, fingerprint })).toMatchObject({
       pulse: { action: 'add' },
-      unsure: [{ id: 'truenas-1', works: false }],
+      unsure: [{ id: 'truenas-1', state: 'broken' }],
     });
     // Pulse does not compare it then, so it can be an old one.
     pulse.canLogIn = () => true;
@@ -699,7 +707,7 @@ describe('a connection that Pulse has already', () => {
       expect((await planWith({ host })).pulse).toEqual({ action: 'none' });
     }
     expect((await planWith({ host: '[fd7a:115c:a1e0::7]:8443' })).unsure).toMatchObject([
-      { host: '[fd7a:115c:a1e0::7]', port: 8443, works: true },
+      { host: '[fd7a:115c:a1e0::7]', port: 8443, state: 'works' },
     ]);
   });
 
@@ -729,7 +737,7 @@ describe('a connection that Pulse has already', () => {
     addPulseKey();
     for (const place of [{ host: address, port: trueNas.port }, {}]) {
       const plan = await planWith({ ...place, fingerprint: otherFingerprint });
-      expect(plan).toMatchObject({ key: 'replace', pulse: { action: 'add' }, unsure: [{ works: true }] });
+      expect(plan).toMatchObject({ key: 'replace', pulse: { action: 'add' }, unsure: [{ state: 'works' }] });
       expect(findUndecided(plan)).toContain('"basalt", which works now');
     }
   });
@@ -746,7 +754,7 @@ describe('a connection that Pulse has already', () => {
     for (const host of ['100.64.0.9', 'Basalt.tail1234.ts.net.']) {
       expect(await planWith({ host, fingerprint: otherFingerprint })).toMatchObject({
         unsure: [],
-        notes: [expect.stringContaining('basalt')],
+        notes: [],
       });
     }
   });
@@ -774,7 +782,7 @@ describe('a connection that Pulse has already', () => {
     addPulseKey();
     pulse.connections = [saved({})];
     const { jobId, plan } = await readPlan();
-    expect(plan).toMatchObject({ key: 'replace', unsure: [{ id: 'truenas-1', works: true }] });
+    expect(plan).toMatchObject({ key: 'replace', unsure: [{ id: 'truenas-1', state: 'works' }] });
     const refusal = { ok: false, problem: expect.stringContaining('"basalt", which works now') };
     expect(approve(jobId, true)).toEqual(refusal);
     expect(approve(jobId, true, 'truenas-7')).toMatchObject({ ok: false });
@@ -809,6 +817,12 @@ describe('a connection that Pulse has already', () => {
     const { plan } = await readPlan();
     const textOf = (id: string) => listTrueNasChanges(decideConnection(plan, id), { withoutTailscale: true })[0];
     expect(plan).toMatchObject({ pulse: { action: 'update', name: 'first' }, losingKey: ['second'] });
+    // In one order, whatever the order of Pulse is.
+    pulse.connections = pulse.connections.toReversed();
+    const { plan: reversed } = await readPlan();
+    expect(listTrueNasChanges(decideConnection(reversed, 'truenas-3'), { withoutTailscale: true })[0]).toBe(
+      textOf('truenas-3'),
+    );
     expect(textOf('truenas-3')).toContain('In Pulse this can be "first" and "second"');
   });
 
@@ -823,6 +837,72 @@ describe('a connection that Pulse has already', () => {
     expect(show(setupId)).toMatchObject({ state: 'succeeded' });
   });
 
+  it.each(['look', 'job'])('is still the approved one when Pulse could not test it during the %s', async (moment) => {
+    addPulseKey();
+    pulse.connections = [saved({})];
+    const failing = ['truenas-1'];
+    pulse.failingTests = moment === 'look' ? failing : [];
+    const { jobId, plan } = await readPlan();
+    expect(findUndecided(plan)).toContain(moment === 'look' ? 'which Pulse could not test now' : 'which works now');
+    const setupId = jobIdOf(approve(jobId, true, 'truenas-1'));
+    pulse.failingTests = moment === 'job' ? failing : [];
+    // The test after the change has to work.
+    trueNas.handlers['api_key.create'] = keepAnswer('api_key.create', () => {
+      pulse.failingTests = [];
+    });
+    await work();
+    expect(show(setupId)).toMatchObject({ state: 'succeeded' });
+  });
+
+  it('of this system is found although Pulse fails to test one before it', async () => {
+    const own = { host: address, port: trueNas.port };
+    pulse.failingTests = ['truenas-1'];
+    const tied = saved({ fingerprint: trueNas.fingerprint });
+    pulse.connections = [tied, saved({ id: 'truenas-2', ...own })];
+    expect((await readPlan()).plan).toMatchObject({ pulse: { action: 'none' }, problems: [] });
+    pulse.connections = [saved(own), { ...tied, id: 'truenas-2' }];
+    expect((await readPlan()).plan).toMatchObject({ pulse: { action: 'none' }, problems: [] });
+    pulse.connections = [saved(own)];
+    expect((await readPlan()).plan.problems).toEqual([expect.stringContaining('502')]);
+  });
+
+  it('stays the approved one when another one of this system comes first, and is replaced beside it', async () => {
+    addPulseKey();
+    trueNas.handlers['system.general.config'] = () => ({ ui_httpsport: 443 });
+    const own = Object.assign(saved({ id: 'truenas-1', name: 'aye', host: address, port: trueNas.port }), {
+      enabled: false,
+    });
+    const later = Object.assign(saved({ id: 'truenas-2', name: 'bee', host: '100.64.0.7' }), { enabled: false });
+    addAddress(machineId, '100.64.0.7');
+    pulse.connections = [own, later];
+    const { jobId } = await readPlan();
+    const setupId = jobIdOf(approve(jobId, true));
+    pulse.connections = [later, own];
+    await work();
+    expect(show(setupId)).toMatchObject({ state: 'succeeded' });
+    expect(pulse.connections.map(({ name, apiKey }) => [name, apiKey === '8-old'])).toEqual([
+      ['bee', true],
+      ['aye', false],
+    ]);
+  });
+
+  it('that Fleet recognised can be chosen beside one in doubt', async () => {
+    addPulseKey();
+    const own = Object.assign(saved({ id: 'truenas-2', name: 'first', host: address, port: trueNas.port }), {
+      enabled: false,
+    });
+    pulse.connections = [saved({}), own];
+    const { jobId, plan } = await readPlan();
+    expect(approve(jobId, true)).toMatchObject({ ok: false });
+    expect(listTrueNasChanges(decideConnection(plan, 'truenas-2'), { withoutTailscale: true })[0]).toContain(
+      'this can be "basalt"',
+    );
+    const setupId = jobIdOf(approve(jobId, true, 'truenas-2'));
+    await work();
+    expect(show(setupId)).toMatchObject({ state: 'succeeded' });
+    expect(pulse.connections[0]).toMatchObject({ name: 'basalt', apiKey: '8-old' });
+  });
+
   it('of another system cannot stop the setup when Pulse fails to test it', async () => {
     addPulseKey();
     const own = saved({ id: 'truenas-2', host: address, port: trueNas.port });
@@ -830,13 +910,13 @@ describe('a connection that Pulse has already', () => {
     pulse.failingTests = ['truenas-1'];
     expect((await readPlan()).plan).toMatchObject({ pulse: { action: 'none' }, problems: [] });
     pulse.connections = [saved({})];
-    expect((await readPlan()).plan).toMatchObject({ unsure: [{ works: false }], problems: [] });
+    expect((await readPlan()).plan).toMatchObject({ unsure: [{ state: 'unknown' }], problems: [] });
   });
 
-  it('that works is named in the changes when it is replaced', async () => {
+  it('that the owner chose is named in the changes', async () => {
     addPulseKey();
     const plan = decideConnection(await planWith({}), 'truenas-1');
-    expect(listTrueNasChanges(plan, { withoutTailscale: true }).at(-1)).toContain('which works now and is this system');
+    expect(listTrueNasChanges(plan, { withoutTailscale: true }).at(-1)).toContain('which is this system, as you say');
   });
 
   it('of another user keeps no key, and one without a key in TrueNAS leaves the choice', async () => {

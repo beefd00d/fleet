@@ -45,8 +45,9 @@ export function openTrueNasMachine({ database, job }: Pick<SetupContext, 'databa
   const machineId = job.machineId ?? '';
   const name = database.select({ name: machine.name }).from(machine).where(eq(machine.id, machineId)).get()?.name;
   if (!name || !isActiveTrueNas(database, machineId)) throw new StepFailure(notTrueNasProblem);
-  const { address, port, fingerprint = '', replacedConnectionId = null } = readTrueNasJob(database, job.id);
-  return { machineId, name, address, port, fingerprint, replacedConnectionId };
+  const { address, port, fingerprint = '', replacedConnectionId = null, plan } = readTrueNasJob(database, job.id);
+  const approvedConnectionId = plan?.pulse.action === 'update' ? plan.pulse.id : null;
+  return { machineId, name, address, port, fingerprint, replacedConnectionId, approvedConnectionId };
 }
 
 export function openAccess(context: SetupContext): TrueNasAccess {

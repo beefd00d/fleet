@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.102.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 14:27 CST |
+| Last modified | 2026-12-31 14:37 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -244,3 +244,4 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 343 | Two TrueNAS systems with the same certificate, such as a copied virtual machine or one certificate for all names, look like one when Pulse reads one of them | Fleet says that Pulse reads this system already, and connects nothing. It changes nothing either | Give each system its own certificate, or connect it in Pulse by hand |
 | 344 | A login that waits with a job in the queue while Fleet is updated from 0.2.0 or older is lost, because its file has another name now | The job fails and says that it needs the login | Enter the login again |
 | 345 | A disk that was full when Fleet stopped can keep the worker from opening the database, and so from erasing a login that it left | The encrypted file stays until there is room | Free the disk |
+| 346 | A connection of Pulse to the tailnet address or name of another TrueNAS system in Fleet counts as that system, also when a proxy there leads to this one or the same system is in Fleet twice | When it uses the key `fleet-pulse` of this system, a setup that replaces the key does not name it, and it stops working | Give it the address of the system itself in Pulse, or keep only one entry in Fleet |

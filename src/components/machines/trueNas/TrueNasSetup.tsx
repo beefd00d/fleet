@@ -8,9 +8,11 @@ import {
   trueNasLookQuery,
 } from '../../../functions/trueNas';
 import {
+  connectionStateTexts,
   decideConnection,
   findUndecided,
   httpsPort,
+  listCandidates,
   listTrueNasChanges,
   pulseKeyName,
   previewTrueNasSetupSchema,
@@ -342,7 +344,8 @@ interface ConnectionChoiceProps {
 /** For connections of Pulse that Fleet cannot tell apart from this system. */
 function ConnectionChoice({ plan, chosenId, onChoose }: ConnectionChoiceProps) {
   const undecided = findUndecided(plan);
-  const none = { value: noConnection, label: 'None of them is this system' };
+  const [recognised] = plan.pulse.action === 'update' ? [plan.pulse] : [];
+  const assumed = recognised?.id ?? noConnection;
   return (
     <Alert
       className="mb-3"
@@ -354,22 +357,23 @@ function ConnectionChoice({ plan, chosenId, onChoose }: ConnectionChoiceProps) {
           <p className="mt-0 mb-2 wrap-anywhere">
             {undecided ?? 'Fleet cannot tell whether one of these connections of Pulse is this system'}. Choose the one
             that is.
+            {recognised && ` Fleet recognised "${recognised.name}" by its address.`}
           </p>
           <Radio.Group
             vertical
             aria-label="The connection of this system in Pulse"
-            value={chosenId ?? (undecided ? undefined : noConnection)}
+            value={chosenId ?? (undecided ? undefined : assumed)}
             onChange={({ target }) => onChoose(target.value === noConnection ? null : String(target.value))}
             options={[
-              ...plan.unsure.map(({ id, name, host, port, works }) => ({
+              ...listCandidates(plan).map(({ id, name, host, port, state }) => ({
                 value: id,
                 label: (
                   <span className="wrap-anywhere">
-                    {name} at {host}:{port}, which {works ? 'works now' : 'does not work now'}
+                    {name} at {host}:{port}, {connectionStateTexts[state]}
                   </span>
                 ),
               })),
-              ...(undecided ? [] : [none]),
+              ...(undecided || recognised ? [] : [{ value: noConnection, label: 'None of them is this system' }]),
             ]}
           />
           {undecided && (

@@ -3,6 +3,7 @@ import {
   decideConnection,
   describeTemporaryKey,
   findUndecided,
+  listCandidates,
   trueNasSetupJob,
   type TrueNasJob,
   type TrueNasLook,
@@ -110,7 +111,7 @@ export function startTrueNasSetup(
     if (!machineId || found.row.status !== 'succeeded') return { ok: false, problem: lookGoneProblem };
     const { plan: shown, address, port, username, fingerprint } = found.trueNas;
     if (!shown || !username || !fingerprint) return { ok: false, problem: lookGoneProblem };
-    if (replacedConnectionId !== null && !shown.unsure.some(({ id }) => id === replacedConnectionId)) {
+    if (replacedConnectionId !== null && !listCandidates(shown).some(({ id }) => id === replacedConnectionId)) {
       return { ok: false, problem: lookGoneProblem };
     }
     const plan = decideConnection(shown, replacedConnectionId);

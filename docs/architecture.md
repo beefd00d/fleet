@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.87.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 14:27 CST |
+| Last modified | 2026-12-31 14:37 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1219,7 +1219,7 @@ There is one form of the data, `TrueNasData` in `src/shared/trueNas.ts`, and two
   | It is | When |
   |---|---|
   | this system | its address and port can only be this system: the entered ones, the tailnet, or a private address in the home of Fleet. Or it works and is tied to the confirmed certificate |
-  | another system | it does not show the signs above, and uses another user than `pulse` or leads to the tailnet address or name of another TrueNAS system in Fleet. A note names it |
+  | another system | it does not show the signs above, and uses another user than `pulse` or leads to the tailnet address or name of another TrueNAS system in Fleet. A note names those with another user, when a new connection would be added |
   | unsure | anything else: a hostname, another public address, one that works with another certificate, such as behind a proxy, and one with the same certificate that does not work |
 
   A public address is never paired with the port of the web page, because a router can lead that port to another system. The ID of a connection that is changed is compared too, because its text has only the name.

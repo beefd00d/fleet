@@ -14,13 +14,21 @@ export const tailscaleApp = 'tailscale';
 
 const versionSchema = z.string().regex(/^[\w.+-]{1,60}$/);
 
+/** Whether Pulse can log in with a connection now. `unknown` when Pulse could not test it. */
+const connectionStates = ['works', 'broken', 'unknown'] as const;
+export type ConnectionState = (typeof connectionStates)[number];
+export const connectionStateTexts: Record<ConnectionState, string> = {
+  works: 'which works now',
+  broken: 'which does not work now',
+  unknown: 'which Pulse could not test now',
+};
+
 const connectionShape = {
   id: z.string(),
   name: z.string(),
   host: z.string(),
   port: z.int(),
-  /** Whether Pulse can log in with it now. */
-  works: z.boolean().default(false),
+  state: z.enum(connectionStates).default('unknown'),
 };
 
 /** What the setup would do now. Everything in it was read by Fleet, and nothing is secret. */
@@ -61,8 +69,15 @@ export type TrueNasPlan = z.infer<typeof trueNasPlanSchema>;
 
 type Undecided = Pick<TrueNasPlan, 'key' | 'pulse' | 'unsure' | 'losingKey'>;
 
+/** The connections of Pulse that the owner can choose from. The one that Fleet recognised is the first. */
+export const listCandidates = ({ pulse, unsure }: Pick<TrueNasPlan, 'pulse' | 'unsure'>) =>
+  pulse.action === 'update' ? [pulse, ...unsure] : unsure;
+
 /** The plan after the owner said which connection of Pulse is this system. */
 export function decideConnection<Plan extends Undecided>(plan: Plan, connectionId: string | null): Plan {
+  if (plan.pulse.action === 'update' && plan.pulse.id === connectionId) {
+    return { ...plan, pulse: { ...plan.pulse, isChosen: true } };
+  }
   const chosen = plan.unsure.find(({ id }) => id === connectionId);
   if (!chosen || plan.pulse.action === 'none') return plan;
   const unsure = plan.unsure.filter((one) => one !== chosen);
@@ -74,7 +89,7 @@ export function decideConnection<Plan extends Undecided>(plan: Plan, connectionI
 export function findUndecided({ key, pulse, unsure }: Omit<Undecided, 'losingKey'>): string | null {
   if (key !== 'replace' || pulse.action === 'none' || unsure.length === 0) return null;
   if (pulse.action === 'update' && pulse.isChosen) return null;
-  const names = unsure.map(({ name, works }) => `"${name}"${works ? ', which works now' : ''}`).join(' and ');
+  const names = unsure.map(({ name, state }) => `"${name}", ${connectionStateTexts[state]}`).join(' and ');
   return `Fleet would delete the API key "${pulseKeyName}" in TrueNAS, but cannot tell whether Pulse uses it for ${names}`;
 }
 
@@ -110,7 +125,7 @@ export function listTrueNasChanges(
   }
   if (pulse.action === 'update') {
     changes.push(
-      `In Pulse: changes the connection "${pulse.name}" to ${pulse.host}:${pulse.port}, which ${pulse.works ? 'works' : 'does not work'} now${pulse.isChosen ? ' and is this system, as you say' : ''}. It gets an address that works, the user "${pulseUsername}", that key and the fingerprint, and is turned on with all that Pulse can watch`,
+      `In Pulse: changes the connection "${pulse.name}" to ${pulse.host}:${pulse.port}, ${pulse.isChosen ? 'which is this system, as you say' : connectionStateTexts.broken}. It gets an address that works, the user "${pulseUsername}", that key and the fingerprint, and is turned on with all that Pulse can watch`,
     );
   }
   return changes;
