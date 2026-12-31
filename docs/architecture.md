@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.63.0 |
+| Version | 0.64.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:43 CST |
+| Last modified | 2026-12-31 08:01 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -996,6 +996,24 @@ Of a job, `queued_at` was added for the wait. **Run again** uses the row of the 
 `readDiagnostics` (`src/server/diagnostics/`) counts all rows of the period in one pass. With 100 machines and 90 days (286,560 runs, 3,000 setups with 60 kB of output for each step) it took, on a workstation, about
 190 ms for 30 days of tasks, 120 ms for 30 days of steps and 20 ms for one day of tasks. The two indexes and the plus before `task_key` are what makes that so: SQLite has no statistics here, and takes the wrong index without it.
 
+### The updates of a machine
+
+The tab **Updates** (`src/components/machineUpdates/`) shows `update_state`, which `readers/updates.ts` fills from each audit. The rules are in `src/server/updatesOfMachines/`.
+
+- **Never "zero" without proof.** A count is null when the machine could not list its updates. With package lists older than 3 days, or of unknown age, the page says that it cannot say what waits.
+- **`findUpdatesProblem`** says why Fleet changes nothing: the central machine and a Proxmox node only get commands to copy. Each job asks it again when it starts.
+- **`data/os-support.json`** has the end of support of each system, with sources. `checkedOn` is when somebody compared all dates. After 183 days the page says that they can be out of date. Compare them for each release.
+  For Debian the end is that of LTS, whose updates come from the same source.
+- **The schedule** `automatic_updates` is kept by the machine. `readWantedUpdates` turns the row into what the role gets: an interval means the time of the system, `M H * * *` that time, and a window or a time of the
+  default row is spread over the machines. Any other expression, such as weekly, is refused with a reason on the page. `readVariables` passes it, so a repeated setup changes nothing.
+  `runRoles` saves what was written, and the page compares that with what is wanted.
+- **`install_updates`** starts `fleet-updates.service` on the machine with `systemd-run` and reads its output every 3 seconds. dpkg goes on when the connection breaks, when the worker stops and when the job is cancelled. Script, output and result are in `/run/fleet-updates`,
+  in memory, so a full disk does not lose them. It waits up to 10 minutes for the locks of apt, and refuses when less than 500 MB are free (150 MB on a separate `/boot`). `security` runs `unattended-upgrade`, so it leaves out the
+  same packages as the timer. `all` runs `apt-get upgrade --with-new-pkgs`, which removes nothing. Neither changes the release or restarts the machine.
+- **`restart_machine`** runs only when the owner asks. It is refused while packages are being installed, and while another machine with the same main role restarts. It waits for a new boot ID.
+- Both compare the enabled services and the containers that run with those before (`runningServices.ts`), and fail with the names of what is missing. Docker is asked at its socket: `docker ps` refuses a daemon that is older than itself, which
+  is the normal state after `docker.io` of Ubuntu was updated.
+
 ### Where each package plugs in
 
 A stand-in is there to be replaced: keep its file, its key and its signature. To switch on a task set `isBuilt: true`. To show a tab, give it `children` and take `isHidden` away in `MachinePage.tsx`.
@@ -1008,7 +1026,7 @@ A stand-in is there to be replaced: keep its file, its key and its signature. To
 | D, schedules and notifications | `src/worker/sendNotifications.ts`, `tasks/sendDailySummary.ts`, `src/server/notifications/`, `src/components/schedules/`, `src/components/notifications/` | Tasks `notifications_send`, `daily_summary`; `notification.severity`; `intervalChoices`, `toCronExpression`, `minimumSeconds`, `offWarning`; `requestTask`; tab `schedules`; table `notification` |
 | E, Pulse and traffic | `tasks/readPulse.ts`, `src/worker/pulse/`, `src/server/integrations/`, roles `pulse_agent` and `tailnet_services` | `Integration`, `UsageSnapshot`; task `pulse_read`; job `install_pulse_agent`; setting `fleet_tailnet_services`; tab `usage`; tables `traffic_period`, `traffic_counter`, `snapshot`, `integration_state` |
 | G, system details | `readMachine/readers/systemDetails.ts`, `src/server/systemDetails/`, `src/components/system/` | Tab `system`; table `system_details`. Software: the newest list whole, older ones as differences, kept 1 year, which the reader also cleans |
-| H, updates | `readMachine/readers/updates.ts`, `src/worker/updates/`, `tasks/restartInWindow.ts`, role `automatic_updates` | Jobs `install_updates`, `restart_machine`, `apply_update_schedule`, `update_machines`; tasks `automatic_updates`, `restart_window`; `schedule.applied_at` and `apply_problem`; tab `updates`; table `update_state`. **`readVariables` in `src/worker/setUpMachine/variables.ts` must then pass `fleet_automatic_updates` and its time,** or the step `base` of a setup that runs again puts back the defaults. `restart_needed_since`, `last_auto_success_at` and `firstSeenAt` of a waiting package are for "since when" |
+| H2, updates of several machines | `tasks/restartInWindow.ts`, `src/worker/updates/updateMachines.ts` | Job `update_machines`; task `restart_window`. For one machine see "The updates of a machine" |
 | I, Tailscale, matching, dashboard | `tasks/readTailscale.ts`, matching and health in `src/server/` | `ExternalItem`, `IntegrationHealth`; tasks `tailscale_read` and `location_database_refresh`, which is monthly and has no file yet; tables `integration_link`, `discovered_item`. When a machine is back online, `requestTask` for `full_check` |
 | J, home gateway; K, TrueNAS | Clients in `src/server/integrations/` | `Integration`. For a new poll add its key to `fleetTaskKeys` |
 

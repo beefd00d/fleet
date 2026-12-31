@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.26.0 |
+| Version | 0.27.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:43 CST |
+| Last modified | 2026-12-31 08:01 CST |
 
 ## What Fleet is
 
@@ -28,7 +28,8 @@ to build. This file and `docs/` describe only what exists now.
   detected (the specs and addresses of the central machine, and the reverse DNS names of all public addresses, and whether SSH answers from outside again on a
   machine where it was closed), and a look at
   every Proxmox node each 5 minutes, and a reading of the records of all managed domains each 15 minutes. And every 6 hours a read-only audit of each managed machine over SSH.
-- Monitoring is being built (Phase 3). Only its foundation exists: schedules for each machine, the saved audit, types, tables and stand-ins. Nothing judges, shows or sends yet.
+- Monitoring is being built (Phase 3). Its foundation exists: schedules for each machine, the saved audit, types, tables and stand-ins. Nothing judges or sends yet.
+- Updates of machines: a tab on the page of each machine with what waits, the end of support and the schedule of the automatic updates. Installing and restarting are jobs, for one machine at a time. See "The updates of a machine" in `docs/architecture.md`.
   "Monitoring: the foundation" in `docs/architecture.md` says where each part plugs in.
 - The `fleet` command on the central machine: `status`, `backup`, `restore`. The same program is the updater. See
   `docs/operations.md`.

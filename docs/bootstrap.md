@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.56.0 |
+| Version | 0.57.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:24 CST |
+| Last modified | 2026-12-31 08:01 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -443,8 +443,12 @@ Security updates every day with `unattended-upgrades`, only from the security so
 
 - `52fleet-unattended-upgrades` clears the distribution's own list first, because apt adds lists together.
 - `fleet_automatic_updates: false` writes "off" and leaves both timers of apt running: `apt-daily.timer` refreshes the lists, without which nobody can count what waits.
-- `fleet_automatic_updates_time`, such as `"03:40"`, is in UTC as the clock of the machine. It replaces the time of `apt-daily-upgrade.timer` with a file in
+- `fleet_automatic_updates_time`, such as `"03:40"`, is in `fleet_timezone`, so it follows summer time although the clock of the machine is UTC. The role stops when the machine does not know that timezone. It replaces the time of `apt-daily-upgrade.timer` with a file in
   its `.d` folder. Empty takes that file away, and the system's own time with its random delay counts again.
+- **A new time never starts the updates at once.** The timers are `Persistent`, so systemd would catch up a time that has passed since the last run. The handler first sets the stamp of the timer to now.
+- Left out are all packages whose name starts with `docker`, `containerd`, `runc` or `tailscale`. Those of the distribution count too, and Ubuntu and Debian do have them in their security sources. `leftOutPackages` in
+  `src/shared/machineUpdates.ts` has the same list for the page, and a test compares them.
+- `Automatic-Reboot` is `false`, also when a file of the image says otherwise. `/run/reboot-required` is only reported.
 - The role runs with the tag `base` too, so the step `base` of a setup in Fleet does what it did before.
 
 ## Role: user

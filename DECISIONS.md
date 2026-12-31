@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.70.0 |
+| Version | 0.71.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:43 CST |
+| Last modified | 2026-12-31 08:01 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -288,3 +288,9 @@ Choices made where the spec left room, with the reason. Newest last.
 | 276 | `specs_refresh` stays a task of Fleet itself. The specs of other machines are read with each full check, so they have no schedule of their own | The audit has the specs in it already. A second login would bring nothing new. Differs from the table of schedules in the spec |
 | 277 | How many machines tasks work on at once is a setting from 1 to 10, at first 4, and how many jobs run at once from 2 to 4, at first 3. Replaces the fixed numbers of 122 and of the foundation | The owner asked for it. `worker` has 1 GB: about 200 MB for itself, 150 MB for each job and an estimated 10 MB for each login, so 4 jobs and 10 logins fit. The logins of `proxmox_refresh` come on top. With one job at a time a long setup would hold up all others |
 | 278 | For each run of a task Fleet saves why it waited and the parts of each login, for a job when it was queued again. Nothing for polls, and no wait between the steps of a job | The times of runs, jobs and steps were there already. Polls have no rows (271), and steps follow each other at once. Asked for by the owner, not in the spec |
+| 279 | The time of the automatic updates is in the timezone of the settings, not UTC, and a time that has passed today waits for tomorrow | The owner chooses a time of day, and it should not move with summer time. systemd would otherwise install in the moment the time is saved |
+| 280 | The distribution's own `docker.io`, `containerd` and `runc` are left out of automatic updates too, by the beginning of the name | Their updates are in the security sources and restart containers. The spec names Docker and containerd, not where they come from |
+| 281 | An installation runs as a service of its own on the machine, and cancelling the job does not stop it | dpkg that is cut off leaves a broken machine. An update of Tailscale cuts the connection of the job |
+| 282 | After an installation or a restart the job fails when a service or container that ran before does not run | Otherwise a machine whose site is down would look updated |
+| 283 | The end of support of Debian is the end of LTS | Updates keep coming from the same source until then |
+| 284 | Automatic updates are daily only. Another rhythm is refused with a reason | The spec says daily. A weekly time would leave known holes open for a week |

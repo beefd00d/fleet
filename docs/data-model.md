@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.36.0 |
+| Version | 0.37.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:43 CST |
+| Last modified | 2026-12-31 08:01 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -500,7 +500,7 @@ task" in `docs/architecture.md`.
 | `enabled` | False switches the task off |
 | `cron_expression`, `interval_seconds` | Exactly one is filled. The database refuses both or none |
 | `window_start`, `window_end` | Minutes after midnight between which the task may start. The end can be before the start, for a window over midnight |
-| `applied_at`, `apply_problem` | Only for a schedule that the machine keeps itself (`automatic_updates`): when it was last saved there, and why that failed. No code fills them yet |
+| `applied_at`, `apply_problem` | Only for a schedule that the machine keeps itself (`automatic_updates`): when it was last saved there, and why that failed. Only in the machine's own row. What the role wrote last on each machine, also without such a row, is in `snapshot` (`automatic_updates`) |
 
 At its start the worker adds a row that is missing, switched on. An existing row is never changed, so the row counts and not
 the code.
@@ -517,7 +517,7 @@ the code.
 
 ## Checks and notifications
 
-The tables are there and nothing fills them yet. What the columns are for:
+`update_state` is filled by the reader of the audit. Nothing fills the others yet. What the columns are for:
 
 | Column | Means |
 |---|---|
@@ -526,7 +526,8 @@ The tables are there and nothing fills them yet. What the columns are for:
 | `check_result.last_known_status`, `last_known_severity` | What it was before that, so that a machine that does not answer hides no open finding |
 | `firewall_state.ipv6` | Whether the firewall covers IPv6 too |
 | `update_state.held_packages`, `paid_plan_count` | Names of packages that are held back, and how many security updates need a paid plan |
-| `update_state.restart_needed_since`, `last_auto_success_at` | For the warnings about a restart that waits for long and updates that fail for days. `packages` has `firstSeenAt` for each package |
+| `update_state.restart_needed_since`, `last_auto_success_at` | For the warnings about a restart that waits for long and updates that fail for days. `packages` has `firstSeenAt` for each package. It stays when a newer version comes out, and starts again when an update becomes a security update |
+| `update_state.security_count`, `other_count` | Null when the machine could not say, never zero. `packages` then keeps what was known |
 | `notification.severity` | How loud it is. Null when it is about no finding |
 | `notification.dedupe_key` | Unique. The same finding is put there once |
 | `notification.next_attempt_at`, `attempts`, `last_error`, `sent_at` | For the sender: when to try, how often it failed and why, and when it was sent |

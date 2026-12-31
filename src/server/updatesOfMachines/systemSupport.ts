@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import supportFile from '../../../data/os-support.json';
+import supportFile from '../../../data/os-support.json' with { type: 'json' };
 import { readAuditCheck, type Audit, type SystemSupport } from '../../shared';
 
 const millisecondsPerDay = 86_400_000;

@@ -471,7 +471,9 @@ describe('the jobs', () => {
     const { id } = database.select().from(job).get() ?? {};
     writeFileSync(join(fakes, 'ssh'), `#!/bin/sh\nhere='${fakes}'\n${fakeSsh.replace('packages-busy', 'never')}\n`);
     write('away', '');
-    expect(runJobAgain(database, { jobId: id ?? '' }, options())).toMatchObject({ ok: true });
+    expect(runJobAgain(database, { jobId: id ?? '', login: null, tryAnyway: false }, options())).toMatchObject({
+      ok: true,
+    });
     expect(await run()).toMatchObject({ status: 'succeeded' });
   }, 20_000);
 });

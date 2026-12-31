@@ -16,6 +16,8 @@ export function MachineUpdates({ machineId }: { machineId: string }) {
   const { data: updates } = useSuspenseQuery(machineUpdatesQuery(machineId));
   if (!updates) return null;
   const { found, support, automatic, problem, commands } = updates;
+  // apt leaves the held ones alone, whoever asks.
+  const installable = (found?.packages ?? []).filter(({ name }) => !found?.heldPackages.includes(name));
   return (
     <>
       <SupportNote support={support} newRelease={found?.newRelease ?? null} />
@@ -31,8 +33,8 @@ export function MachineUpdates({ machineId }: { machineId: string }) {
         <p className="mb-4 text-text-secondary">{problem}.</p>
       ) : (
         <div className="mb-4 flex flex-wrap gap-2">
-          <InstallUpdates machineId={machineId} scope="security" packages={found?.packages ?? []} />
-          <InstallUpdates machineId={machineId} scope="all" packages={found?.packages ?? []} />
+          <InstallUpdates machineId={machineId} scope="security" packages={installable} />
+          <InstallUpdates machineId={machineId} scope="all" packages={installable} />
           <RestartMachine machineId={machineId} />
         </div>
       )}

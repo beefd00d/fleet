@@ -1502,7 +1502,7 @@ describe('setting up a Proxmox node', () => {
     expect(read(id)?.state).toBe('succeeded');
     const inventory = readFileSync(join(fakes, 'inventory-proxmox_ssh,proxmox_firewall'), 'utf8');
     expect(inventory).toContain('"fleet_hosting": !unsafe "home"');
-    expect(inventory).toContain('"fleet_home_network": !unsafe ""');
+    expect(inventory).toContain('"fleet_home_network": ""');
   });
 
   it('leaves every way in open without a tailnet', async () => {
