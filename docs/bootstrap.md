@@ -623,15 +623,18 @@ skips such a node, and lockdown stops on it.
 Once the time is over, nothing that another process holds or waits for keeps SSH closed.
 
 - **A `fleet-rollback` that does not end:** the undo waits 5 seconds for the lock. Then it opens SSH in memory without the lock, which is safe beside another
-  run because it only adds rules, and ends whoever has the lock: first with TERM, then with KILL. Another undo gets 120 seconds first. So SSH is open by the deadline or a few seconds after it.
+  run because it only adds rules, and only then looks who has the lock and ends it: first with TERM, then with KILL. Another undo gets 120 seconds first. So SSH is open by the deadline or a few seconds after it.
   `blocked_by` in `status` and the journal name the holder.
 - **The undo does not depend on ending anybody.** Whether a holder was found and ended or not, the undo puts a new lock file, which it has locked already, in the place of the old one, and does everything. A
   process that no signal ends, one that nobody can see, and many that take the lock again and again hold nothing then, or wait behind the undo. When it cannot make a new file, it goes on without a lock.
+- **An ordinary user cannot delay it.** Before SSH is open, the undo looks at no other process. The search for holders reads only processes of root, because only root can open the lock, and ends after 3 seconds. The undo does not
+  depend on what it finds. Listening ports are asked for by number, so ports that a user opens make no difference.
 - **Holders are found by the device and number of the file,** in `/proc/<process>/fdinfo`, and not by its name. A container that has the `/run` of the machine under another name is found and that process ended. One that
   has a file of the same name in a `/run` of its own is left alone. When the holder is in a container, or cannot be found, `blocked_by` says so.
 - **A run whose lock was replaced writes nothing any more.** `arm`, `extend`, `confirm` and an undo look before every step that arms, confirms or forgets whether the file that they have locked is still the one in
-  `/run`. If not, they stop with exit code 3. So a confirmation that comes too late neither marks the machine as locked down nor cancels the undo. For the moment between that look and the step, the undo removes
-  such a mark at its end, and arms itself again when it has to be tried again.
+  `/run`. If not, they stop: `arm`, `extend` and `confirm` with exit code 3. So a confirmation that comes too late neither marks the machine as locked down nor cancels the undo. For the moment between that look and the step, the undo removes
+  such a mark at its end, and arms itself again when it has to be tried again. A confirmation that the undo ends or replaces before it is through counts as none, also when it has turned the timer off already: the undo then puts the state back that was armed when it began to wait.
+  An undo that is replaced by another one stops with exit code 1.
 - **A holder that goes on after all** and confirms or extends before the lock is replaced: the next look of the timer takes the opening away again.
 - **`arm`, `extend`, `confirm`, `keep` and `prepare`** wait 20 seconds for the lock, then fail, name the holder and have done nothing. `run`, `open` and
   `fleet-restore-ssh` get past it as the timer does.
@@ -674,8 +677,11 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
 - **A saved state from before 0.1.4** has no `paths`. What it lacks can be damage, so it only adds and replaces files and never removes one, except the mark of the lockdown. The first run of the firewall or
   the lockdown role adds a manifest (`prepare`), which protects what is there but does not make true that the rest did not exist. That is the same task that brings this version of the tool, so no
   machine has the new tool and an unprotected state, unless its disk was too full for `prepare`.
-- **An undo that an older version has armed** has no deadline that this tool can read, so it counts as due. It runs early once systemd has loaded the new units, which are written with the state for `fleet-restore-ssh`: the start
-  of the next setup reloads systemd. On a machine on which no lockdown was ever started the old timer stays, and each reload starts its wait again, as before. No role takes it over or confirms it. Until it has run, every setup stops at "Arm the automatic undo", and then has to be started again.
+- **Such a state cannot show that its `sshd_config` was cut off,** and a short one is valid: sshd then uses its defaults, such as port 22 alone and passwords. So its settings of SSH are used only when all of this is true: a
+  main file that differs from the live one ends with a line break and has the `Include` line for `sshd_config.d` when that folder has files, sshd uses one of the ports that the undo opens, no kind of password login goes on that was off, and
+  `PermitRootLogin`, `UsePAM` and `Subsystem` differ from the live ones only when a file says so. Else the live files stay, SSH is opened, and `last_run` says `incomplete` and `damaged`. So it does not turn passwords on again where that was intended.
+- **An undo that an older version has armed** has no deadline that this tool can read, so it counts as due: it runs at the next look of the timer, early and never late. No role takes it over or confirms it. A setup that has
+  to change the firewall stops until it has run, and then has to be started again.
 
 **What it restores**
 

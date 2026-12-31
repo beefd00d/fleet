@@ -59,10 +59,11 @@ cat > /usr/local/sbin/sshd <<'FAKE'
 #!/bin/bash
 files=(/etc/ssh/sshd_config)
 [ -e "${files[0]}" ] || exit 1
-if grep -q ^Include "${files[0]}"; then for file in /etc/ssh/sshd_config.d/*.conf; do [ ! -e "$file" ] || files+=("$file"); done; fi
+if grep -q '^Include .*conf$' "${files[0]}"; then for file in /etc/ssh/sshd_config.d/*.conf; do [ ! -e "$file" ] || files+=("$file"); done; fi
 ! grep -q broken "${files[@]}" || exit 255
 [ "$1" = -t ] || cat "${files[@]}"
 [ "$1" = -t ] || grep -q ^Port "${files[@]}" || echo Port 22
+[ "$1" = -t ] || printf 'PermitRootLogin without-password\nPasswordAuthentication yes\nKbdInteractiveAuthentication yes\nUsePAM no\n'
 FAKE
 
 cat > /usr/local/sbin/iptables <<'FAKE'
