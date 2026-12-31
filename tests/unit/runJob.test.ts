@@ -377,7 +377,13 @@ describe('runCommand', () => {
   it('hands over input and a secret, and gives back output and code', async () => {
     const script = 'cat; read -r secret <&3; echo "$secret"; echo problem >&2; exit 3';
     const result = await runCommand('sh', ['-c', script], { ...options, input: 'one\n', secret: 'two\n' });
-    expect(result).toEqual({ code: 3, output: 'one\ntwo', problems: 'problem', hasTimedOut: false });
+    expect(result).toEqual({
+      code: 3,
+      output: 'one\ntwo',
+      problems: 'problem',
+      hasTimedOut: false,
+      firstOutputAfter: expect.any(Number) as number,
+    });
   });
 
   it('gives the program nothing of the environment of the worker', async () => {

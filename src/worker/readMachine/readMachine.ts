@@ -54,10 +54,13 @@ export async function readMachine(reading: MachineReading): Promise<TaskOutcome>
   const audit = 'audit' in answer ? parseAudit(answer.audit) : null;
   const detection = audit && describeAudit(audit);
 
+  // The look from outside can add a login on another machine after this one.
+  const read = reading.reads?.at(-1);
   const problem = 'problem' in answer ? answer.problem : unknownForm;
   // Also when the machine does not answer Fleet, because everybody else may still reach it.
   const known = audit ?? readSavedAudit(database, machineId)?.audit;
   const outside = await lookFromOutside(reading, target, known ? listPortsInUse(known) : []);
+  const savingFrom = performance.now();
   const outcome = database.transaction(
     (transaction): TaskOutcome => {
       // Asked in the same step that saves, so that no job can start in between.
@@ -84,6 +87,7 @@ export async function readMachine(reading: MachineReading): Promise<TaskOutcome>
     },
     { behavior: 'immediate' },
   );
+  if (read && !outcome && detection) read.save = Math.round(performance.now() - savingFrom);
   if (!outcome && !detection) throw new Error(`${target.name}: ${problem}`);
   return outcome;
 }

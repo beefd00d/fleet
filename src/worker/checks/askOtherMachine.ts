@@ -21,6 +21,9 @@ const mostProblemCharacters = 300;
 const program = `
 import concurrent.futures, json, socket
 
+# The empty line marks the end of the login.
+print(flush=True)
+
 def ask(target):
     family = socket.AF_INET6 if ":" in target["address"] else socket.AF_INET
     is_ssh = False
@@ -57,7 +60,7 @@ const answersSchema = z.array(
 
 /** Lets another machine try the ports. What it says is used only for what it was asked. */
 export async function askOtherMachine(
-  { database, settings, signal, machineId }: MachineReading,
+  { database, settings, signal, machineId, reads }: MachineReading,
   asked: AskedPort[],
 ): Promise<PortFound[] | { problem: string }> {
   const adminUser = settings.FLEET_ADMIN_USER;
@@ -69,13 +72,22 @@ export async function askOtherMachine(
   try {
     const files = writeKnownSshFiles({ directory, settings, protectSecret: () => undefined }, access);
     const targets = JSON.stringify(asked.map(({ address, port }) => ({ address, port })));
-    const { output, problems, hasTimedOut } = await runSsh({ directory, signal }, access, files, {
+    const startedAt = performance.now();
+    const { output, problems, hasTimedOut, firstOutputAfter } = await runSsh({ directory, signal }, access, files, {
       command: 'python3 -IB -',
       // JSON in JSON is a text of Python too.
       input: `ASKED = ${JSON.stringify(targets)}\n${program}`,
       loginWith: loginWithFleetKey,
       // Each port can take the time for the connection and for the greeting.
       timeoutMilliseconds: loginMilliseconds + Math.ceil(asked.length / portsAtOnce) * 2 * secondsForPort * 1000,
+    });
+    const total = performance.now() - startedAt;
+    reads?.push({
+      machineId,
+      login: Math.round(firstOutputAfter ?? total),
+      program: firstOutputAfter === null ? null : Math.round(total - firstOutputAfter),
+      save: null,
+      answerBytes: Buffer.byteLength(output.trim()),
     });
     if (hasTimedOut) return { problem: 'no answer in time' };
     const found = parseAnswers(output);

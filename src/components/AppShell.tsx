@@ -30,6 +30,7 @@ const navigation = [
       { path: '/settings/backups', name: 'Backups' },
       { path: '/settings/integrations', name: 'Integrations' },
       { path: '/settings/checks', name: 'Checks' },
+      { path: '/settings/diagnostics', name: 'Diagnostics' },
     ],
   },
 ];

@@ -16,7 +16,7 @@ import {
 import { readSavedAudit } from '../../src/server/detection/savedAudit';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
-import { readAuditCheck } from '../../src/shared';
+import { readAuditCheck, type MachineRead } from '../../src/shared';
 import { readMachine } from '../../src/worker/readMachine/readMachine';
 import { checksReader } from '../../src/worker/readMachine/readers/checks';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
@@ -90,6 +90,27 @@ describe('readMachine', () => {
     expect(found && readAuditCheck(found.audit, 'services.docker')).toMatchObject({ status: 'known' });
     expect(database.select().from(machine).get()).toMatchObject({ os: 'Ubuntu 24.04.5 LTS', specsSource: 'detected' });
     expect(saved().access).toEqual(access);
+  });
+
+  it('says how long each part took, and nothing that the machine wrote', async () => {
+    writeFileSync(join(fakes, 'audit.json'), audit);
+    answerWith(`echo Welcome; sleep 0.3; cat "${fakes}/audit.json"`);
+    const reads: MachineRead[] = [];
+    await readMachine({ database, settings, signal, machineId, reads });
+    expect(reads).toEqual([
+      {
+        machineId,
+        login: expect.any(Number) as number,
+        program: expect.any(Number) as number,
+        save: expect.any(Number) as number,
+        answerBytes: Buffer.byteLength(`Welcome\n${audit}`),
+      },
+    ]);
+    expect(reads[0]?.program).toBeGreaterThanOrEqual(250);
+
+    answerWith('echo "Permission denied" >&2; exit 255');
+    await expect(readMachine({ database, settings, signal, machineId, reads })).rejects.toThrow();
+    expect(reads[1]).toMatchObject({ program: null, save: null, answerBytes: 0 });
   });
 
   it.each([
