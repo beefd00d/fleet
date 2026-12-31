@@ -8,11 +8,12 @@ import { listPortsInUse } from '../../server/checks/judges/exposure';
 import { hasJobWorkedSince, readSavedAudit, saveAudit } from '../../server/detection/savedAudit';
 import { describeError, writeLog } from '../../server/log';
 import { logProblems, readCentralAudit } from '../../server/setup/centralFacts';
+import { saveClosedAgain } from '../../server/ssh/lockdownState';
 import { listCheckedMachines } from '../../server/machines/checkedMachines';
 import { requestTask, type TaskOutcome } from '../../server/schedules/schedules';
 import { parseAudit } from '../../shared';
 import { lookAtTrueNasFromOutside } from '../checks/lookAtTrueNasFromOutside';
-import { lookFromOutside } from '../checks/lookFromOutside';
+import { lookFromOutside, toPortSeen } from '../checks/lookFromOutside';
 import { auditAlone, type MachineReading } from './auditAlone';
 import type { AuditReader } from './auditReader';
 import { checksReader } from './readers/checks';
@@ -85,6 +86,9 @@ export async function readMachine(reading: MachineReading): Promise<TaskOutcome>
       const { seenAt } = answer;
       saveAudit(transaction, machineId, audit, seenAt);
       logProblems(saveDetection(transaction, current, detection, seenAt));
+      if (detection.lockdown && !current.isCentral) {
+        saveClosedAgain(transaction, current, detection.lockdown, outside.answers.map(toPortSeen), seenAt);
+      }
       callReaders(transaction, (reader, inner) =>
         reader.read(inner, { machine: current, audit, seenAt, outside, settings }),
       );

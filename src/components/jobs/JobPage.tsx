@@ -37,6 +37,10 @@ export function JobPage({ jobId }: { jobId: string }) {
     void queryClient.invalidateQueries({ predicate: isOther });
   }, [hasEnded, jobId, queryClient]);
   if (!job) return null;
+  // The setup went on without it, and only the checks can put it right.
+  const leftBehind = job.steps.find(
+    ({ key, state, note }) => key === 'finalize' && state === 'succeeded' && note,
+  )?.note;
   const problemGuide = job.state === 'failed' ? failedJobLinks[job.type] : null;
   return (
     <PageContainer
@@ -78,6 +82,23 @@ export function JobPage({ jobId }: { jobId: string }) {
         <Card size="small" className="mb-4">
           <UpdateRunMachines run={job.updateRun} />
         </Card>
+      )}
+      {leftBehind && job.machineId && (
+        <Alert
+          className="mb-4"
+          type="warning"
+          showIcon
+          title="The setup is done, but something is left"
+          description={
+            <>
+              <span className="wrap-anywhere">{leftBehind}. </span>
+              <Link to="/machines/$machineId" params={{ machineId: job.machineId }} search={{ tab: 'checks' }}>
+                The checks of this machine
+              </Link>{' '}
+              show it soon, with <strong>Fix it</strong>.
+            </>
+          }
+        />
       )}
       {job.temporaryKey && (
         <Alert

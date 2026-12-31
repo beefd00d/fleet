@@ -34,6 +34,8 @@ const lockdownStateSchema = z.object({
   unprovenAddresses: z.array(z.string()).default([]),
   /** Ports that answered from outside although the machine is locked down. */
   openPorts: z.array(z.number().int()).default([]),
+  /** When a later look got no answer from any of them. Whether they are closed is then not known, because silence can have other reasons. */
+  silentAt: z.iso.datetime().nullable().default(null),
   /** Ports on which SSH listens and that the roles have not opened. */
   unexpectedPorts: z.array(z.number().int()).default([]),
   /** Rules of the firewall that let SSH in from elsewhere than the tailnet. */
@@ -184,18 +186,22 @@ const wasClosedBefore = (database: Reader, machineId: string): boolean =>
     .limit(1)
     .get() !== undefined;
 
-/** The machines where a port of SSH has answered from outside since a job closed it or tried to, or that have gone back. */
-export const listMachinesReachedFromOutside = (database: Reader): string[] =>
+/**
+ * The machines where a port of SSH has answered from outside since a job closed it or tried to, or that have gone back. `isSilentNow` when
+ * the last look got no answer any more.
+ */
+export const listMachinesReachedFromOutside = (database: Reader): { machineId: string; isSilentNow: boolean }[] =>
   database
     .select({ machineId: snapshot.machineId, payload: snapshot.payload })
     .from(snapshot)
     .where(eq(snapshot.integration, snapshotKey))
     .all()
-    .filter(({ machineId, payload }) => {
+    .flatMap(({ machineId, payload }) => {
       const state = lockdownStateSchema.safeParse(payload).data;
-      return state && (state.isLockedDown ? state.openPorts.length > 0 : wasClosedBefore(database, machineId));
-    })
-    .map(({ machineId }) => machineId);
+      const isReached =
+        state && (state.isLockedDown ? state.openPorts.length > 0 : wasClosedBefore(database, machineId));
+      return isReached ? [{ machineId, isSilentNow: state.isLockedDown && state.silentAt !== null }] : [];
+    });
 
 const lookedAtPorts = [defaultSshPort, fleetSshPort];
 
@@ -289,6 +295,7 @@ export function saveDetectedLockdown(
   const saved = readLockdownState(database, id);
   // Also with another date: nobody has looked from outside since.
   const openPorts = saved?.isLockedDown ? saved.openPorts : [];
+  const silentAt = saved?.silentAt ?? null;
   if (!isLockedDown) {
     // In the middle of a job this is no news, and the job needs the ports again.
     saveLockdownState(database, id, { isLockedDown, since, openPorts }, seenAt);
@@ -306,5 +313,63 @@ export function saveDetectedLockdown(
   const hadFound = known && explainOpenings(known) !== null;
   if (known && !hasFound && !hadFound) return;
   // Whatever lets SSH in now can have come after the last look from outside.
-  saveLockdownState(database, id, { isLockedDown, since, openPorts, failure, ...found }, seenAt);
+  saveLockdownState(database, id, { isLockedDown, since, openPorts, silentAt, failure, ...found }, seenAt);
+}
+
+export interface PortSeenFromOutside extends PublicPort {
+  answer: 'open' | 'refused' | 'silent' | 'no_route';
+}
+
+/** The addresses of which every port was asked and stayed silent. Only an earlier answer of each port makes that a proof. */
+export function judgeSilence(database: Reader, machineId: string, looked: readonly PortSeenFromOutside[]) {
+  const readLastAnswer = readLastAnswers(database, machineId);
+  const ofHost = (host: string) => looked.filter((port) => port.host === host);
+  const silent = [...new Set(looked.map(({ host }) => host))].filter((host) =>
+    ofHost(host).every(({ answer }) => answer === 'silent'),
+  );
+  const isProven = (host: string) => ofHost(host).every((port) => readLastAnswer(port) !== null);
+  return {
+    closedAddresses: silent.filter(isProven),
+    unprovenAddresses: silent.filter((host) => !isProven(host)),
+  };
+}
+
+/** Every port that was open was asked again, also at each address where it has answered, and none of them answered. */
+export function areSilentNow(
+  database: Reader,
+  machineId: string,
+  { openPorts }: Pick<LockdownState, 'openPorts'>,
+  looked: readonly PortSeenFromOutside[],
+): boolean {
+  const readLastAnswer = readLastAnswers(database, machineId);
+  const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
+  const addresses = target ? listPublicAddresses(database, target).map(({ address }) => address) : [];
+  const answerOf = (host: string, port: number) => looked.find((one) => one.host === host && one.port === port)?.answer;
+  const isSilent = (port: number) => {
+    const hosts = addresses.filter(
+      (host) => answerOf(host, port) !== undefined || readLastAnswer({ host, port }) !== null,
+    );
+    return hosts.length > 0 && hosts.every((host) => answerOf(host, port) === 'silent');
+  };
+  return openPorts.length > 0 && openPorts.every(isSilent);
+}
+
+/**
+ * Takes back that SSH is open, after one check in which Fleet logged in, the machine said that nothing lets SSH in, and the ports that were
+ * open did not answer from outside. That is as much as **Close public SSH** knows when it says that SSH is closed.
+ */
+export function saveClosedAgain(
+  database: Reader & Pick<Database, 'insert'>,
+  { id, hosting }: Pick<Machine, 'id' | 'hosting'>,
+  { isLockedDown, since, ...evidence }: DetectedLockdown,
+  looked: readonly PortSeenFromOutside[],
+  seenAt: Date,
+) {
+  const saved = readLockdownState(database, id);
+  if (!isLockedDown || !saved?.isLockedDown || saved.openPorts.length === 0) return;
+  const found = findOpenings(evidence, hosting);
+  if (!found || explainOpenings(found) || !areSilentNow(database, id, saved, looked)) return;
+  const ofSsh = looked.filter(({ port }) => lookedAtPorts.includes(port));
+  const silence = judgeSilence(database, id, ofSsh);
+  saveLockdownState(database, id, { isLockedDown, since, ...silence, ...found, hasCheckFinished: true }, seenAt);
 }

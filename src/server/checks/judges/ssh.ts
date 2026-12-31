@@ -279,7 +279,9 @@ export const judgeSetupKey: Judge = (subject) => {
           value: `Fleet's key still lets ${who} in`,
           expected: 'Removed',
           severity: 'critical' as const,
-          meaning: `The first login of the setup left it in ${showText(path)}. Fleet logs in as ${adminUser ?? 'your user'} now and does not need it there.`,
+          meaning:
+            `It is in ${showText(path)}. The first login of a setup leaves it behind when the setup could not take it away. If no setup began with ${who}, ` +
+            `somebody else put it there. Fleet logs in as ${adminUser ?? 'your user'} and does not need it there.`,
         };
       }),
   );

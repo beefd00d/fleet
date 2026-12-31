@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { isProxmoxNode, type AuditValue } from '../../../shared';
+import { isProxmoxNode, type AddressFamily, type AuditValue } from '../../../shared';
 import { Evidence, makeId, portId, showText, type ItemOrigin, type Judge, type ObservedItem } from '../observation';
 
 const refusing = ['deny', 'reject'];
@@ -100,7 +100,7 @@ export const judgeFirewallDefaults: Judge = (subject) => {
 type UfwRule = AuditValue<'firewall.ufw_rules'>['rules'][number];
 
 /** As `ufw status` would say it. Every field is in it, so that no difference goes unseen. */
-function describeRule(rule: UfwRule): string {
+export function describeRule(rule: UfwRule): string {
   const anywhere = ['0.0.0.0/0', '::/0', 'any'];
   const place = (address: string, port: string, application: string | null) =>
     [
@@ -143,9 +143,20 @@ export function itemOfRule(rule: UfwRule): { id: string; value: string } {
   return { id: idOfRule(rule, value), value };
 }
 
-/** The loaded rules and their order follow the files, so after a job of Fleet they differ whenever a rule does. */
-export const isDerivedFromRules = ({ id, value }: { id: string; value: string }) =>
-  id === 'order' || value.startsWith(loadedMark);
+export const orderId = makeId('order');
+export const isRuleOfUfw = ({ value }: { value: string }) => /^IPv[46]: /.test(value);
+
+/** Stands for the order of these rules, as `describeRule` writes them. It decides only when one of them refuses. */
+export const orderOfRules = (rules: readonly string[]): { id: string; value: string } | null =>
+  rules.some((rule) => !/^IPv[46]: allow /.test(rule))
+    ? { id: orderId, value: `Order of the rules: ${shortHash(rules.join('\n'))}` }
+    : null;
+
+/** The rule of iptables in the text of a finding about what is loaded, or null for another finding. */
+export function readLoadedText(value: string): { family: AddressFamily; line: string } | null {
+  const match = /^Loaded over IPv([46]): (.*)$/s.exec(value);
+  return match && { family: match[1] === '6' ? 'ipv6' : 'ipv4', line: match[2] ?? '' };
+}
 
 export const judgeFirewallRules: Judge = (subject) => {
   const evidence = new Evidence(subject);
@@ -182,15 +193,8 @@ export const judgeFirewallRules: Judge = (subject) => {
       const { id, value } = itemOfRule(rule);
       add(id, value, ruleMeaning, originOfComment(rule.comment));
     }
-    // The order decides only when some rule refuses.
-    if (answer.rules.some(({ action }) => action !== 'allow')) {
-      const order = answer.rules.map(describeRule).join('\n');
-      add(
-        makeId('order'),
-        `Order of the rules: ${shortHash(order)}`,
-        'The first rule that fits counts, so another order lets in others.',
-      );
-    }
+    const order = orderOfRules(answer.rules.map(describeRule));
+    if (order) add(order.id, order.value, 'The first rule that fits counts, so another order lets in others.');
     for (const [path, hash] of Object.entries(answer.other_files_sha256)) {
       add(
         makeId('file', path),

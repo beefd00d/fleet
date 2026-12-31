@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.85.0 |
+| Version | 0.88.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 13:43 CST |
+| Last modified | 2026-12-31 14:28 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1300,8 +1300,27 @@ them all the same.
 
 **This is expected** (`acceptCheck`) gets the marks of what the page showed. A mark is a hash of ID and value, so a thing that changed or came meanwhile is refused and nothing is accepted.
 
-**After a job of Fleet** `adoptOwnChanges` puts into the expected state what the job made. Only when the job succeeded, only in the checks that it changes (`changesOfJobs`), only items that carry a mark of Fleet (`origin`: the comment `fleet` or `fleet owner` of a rule, Fleet's own key and user), and never what was a finding before it.
-The rules that are loaded are adopted when all rules in the files are expected. A new job that changes a machine needs a row in `changesOfJobs`, or its work alerts. For the jobs of "Fixes" `findOwnChange` says it from their parameters.
+**After a job of Fleet** `adoptOwnChanges` (`src/server/checks/adoptOwnChanges.ts`) puts into the expected state what the job made, and nothing else. `listOwnChanges` says for each kind of job what that is:
+
+| Job | What it may bring |
+|---|---|
+| `set_up_machine` | Fleet's own key and user, and the rules that the role `firewall` wants on this machine |
+| `lock_down_machine`, a fix with the role `firewall` | The rules that the role `firewall` wants |
+| `change_firewall`, a fix with rules | Exactly the rules that the preview named as added |
+| `set_up_proxmox_node` | Fleet's key and user, and rules with the comment `fleet`. Its firewall is another one, whose list is not known here |
+| Every other job, also `preview_change`, which has the same parameters and only looks | Nothing |
+
+- **Only a job that succeeded counts,** because that is after the undo was confirmed. A check that runs while the undo is armed finds the rule and calls it a finding. The check after the job takes it back, because the finding is not older than the job.
+- **What was a finding before the job began is never its work.**
+- **A comment proves nothing.** Everybody with root can write `fleet`. So the rules are compared with `listFleetRules` (`src/server/firewall/fleetRules.ts`), which has the list of the role a second time. A test compares it with `vars/main.yml` of the role.
+- **What is loaded follows the rules.** A loaded line is expected when it is made of a rule that was just adopted (`isMadeOf`), and is not expected any more when its rule was removed (`mayBelongTo`). Findings about other rules do not matter for that. After a job with the role `firewall` the lines for UFW's logging are expected too, and lines of rules that let something in, or of a rule that the role took away, may be gone. Every other loaded line stays a finding: one in `ufw-before-input` can open SSH and is in no list of rules. The order is compared only among the rules that are expected. A job makes a new order expected only when the rules that were there before it still stand in the expected order, those of Fleet too, and no finding about the order was open.
+
+A new job that changes a machine needs a place in `listOwnChanges`, or its work alerts.
+
+**After SSH answered from outside** the state of the machine says "open" until a later look says something else (`src/server/ssh/lockdownState.ts`). There are two:
+
+- A full check that logged in, that found nothing on the machine which lets SSH in, and that got no answer on every port that was open (each has to be asked), makes it closed again (`saveClosedAgain`). That is what a job that closes public SSH needs too.
+- A look that got no answer, without that proof, stores `silentAt`. The page then says "not known", with the time, and the warning on the dashboard says that SSH was open. It is never called closed, because silence can have other reasons.
 
 **From outside.** The worker has no IPv6 and cannot see its own machine from outside. Both are asked of the machine that the owner chose in Settings > Checks (`askOtherMachine`): a fixed Python program goes over SSH as the admin user, without sudo, with the targets as JSON. Its answer is checked with Zod, and only
 targets that were asked count. A target that it left out is a problem, never "closed". Tried are 22, 5822, 80, 443, 3000, 8006, the ports that the audit names and those that answered before, at most 300. It happens only with `NODE_ENV=production`.
@@ -1316,8 +1335,10 @@ To add a check: a key in `checkDefinitions` (`src/shared/checks.ts`), a judge in
 
 1. `startFix` (`src/server/fixes/startFixes.ts`) finds the open finding by its mark. `resolveFinding` makes a `MachineChange` of it, from the saved audit, or a reason with commands for the owner. The three kinds are a role of the setup with its tag (`fixTags`), rules of
    the firewall, and one user, key, container or SSH server to take away.
-2. `findChangeProblem` refuses the central machine (its commands are in `centralCommands.ts`, and `findCentralRuleProblem` refuses there what the role refuses elsewhere), a Proxmox node, a machine that Fleet only watches, and one without a proven login over the tailnet. **A machine that is reached only through the home gateway is refused:** the change could not
+2. `findChangeProblem` refuses the central machine (its commands are in `centralCommands.ts`), a Proxmox node, a machine that Fleet only watches, and one without a proven login over the tailnet. **A machine that is reached only through the home gateway is refused:** the change could not
    prove the way in that has to stay. A machine at home that is in the tailnet itself works as any other. The job asks the same again when it starts.
+   For a change of rules `findRuleProblem` judges the rules as they would be afterwards, before any job starts, and also for the commands of the central machine. `compareWaysIn.ts` is the same calculation as in `fleet-firewall-rules`, and both are tested with one table, `bootstrap/roles/firewall_rules/tests/results.json`. The machine judges again by its own rules.
+   On a machine whose public SSH is not closed, `needsLockdown` sends the owner to **Close public SSH** for port 22 and for `fleet-restore-ssh`, because no role alone puts these right.
 3. `lookAtChange` runs the role with `--check --diff` (`isPreview` of `runPlaybook`). A role can say what it would do in words: a `debug` task whose message has `changes` and `notes`. Everything else is made from the events of Ansible, with the differences of files. What cannot be shown before it runs is a note.
    A preview that a refusal or an error ended without a change fails the job; one that got further shows what it found and says where it ended.
 4. The answer is saved with a hash in the parameters of the job. `applyChange` looks again and stops when the hash is another one, so what is made is what was seen.
@@ -1333,11 +1354,11 @@ To add a check: a key in `checkDefinitions` (`src/shared/checks.ts`), a judge in
 
 A worker that dies in between confirms nothing. `explainCutOffChange` says so in the job, and a second run of it waits for the undo first (`waitForEarlierUndo`, `waitForEarlierAccessUndo`).
 
-After a rule was removed `forgetRules` takes it out of the expected state, or its absence would be the next finding. `findOwnChange` (`saveResults.ts`) lets the check expect exactly the rules that the preview named, so a rule that somebody else made meanwhile is a finding. The other fixes bring nothing into the expected state, except the role `firewall` the rules of Fleet.
+After a rule was removed `forgetRules` takes it out of the expected state, or its absence would be the next finding. What the check takes for the work of a job is in "After a job of Fleet" above.
 
 **The tab Firewall** is made by `readFirewallPage` from the saved audit: `firewall_state` for the rules, and the listening ports with their program, whether UFW lets them in, and whether they answered from outside. UFW makes one rule for each address family; `groupRules` shows both as one. A Proxmox node shows its own firewall in the same layout, without buttons.
 
-**To add a fix:** put the action of the check into `tagOfAction` for a role, or a function into `resolvers` (`src/server/fixes/resolveFinding.ts`). A tag must be safe to run alone, and one that can cut off the owner needs an undo in `guard` (`applyChange.ts`). If it changes what a check expects, say so in `findOwnChange`.
+**To add a fix:** put the action of the check into `tagOfAction` for a role, or a function into `resolvers` (`src/server/fixes/resolveFinding.ts`). A tag must be safe to run alone, and one that can cut off the owner needs an undo in `guard` (`applyChange.ts`). If it changes what a check expects, say so in `listOwnChanges`.
 
 ## How to add
 

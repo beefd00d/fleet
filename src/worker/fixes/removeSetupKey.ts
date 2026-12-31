@@ -13,16 +13,16 @@ type KeyToRemove = Extract<AccessToRemove, { kind: 'key' }>;
 
 /**
  * Takes Fleet's key away from the user of the first login, now that the admin user gets in. A failure does not cost the setup: the check
- * of the machine then reports the key, with **Fix it**.
+ * of the machine then reports the key, with **Fix it**. Returns why the key can still be there, or null.
  */
-export async function removeSetupKey(context: JobContext) {
+export async function removeSetupKey(context: JobContext): Promise<string | null> {
   const { database, settings, job, signal, log } = context;
   const adminUser = settings.FLEET_ADMIN_USER;
   // The role is not for a node, whose cluster also uses the file of root.
-  if (!job.machineId || isProxmoxNode(readMainRoleCode(database, job.machineId))) return;
+  if (!job.machineId || isProxmoxNode(readMainRoleCode(database, job.machineId))) return null;
   try {
     const wayIn = openWayIn(context);
-    if (!adminUser || wayIn.access.username !== adminUser) return;
+    if (!adminUser || wayIn.access.username !== adminUser) return null;
     const keys = findSetupKeys(await runAudit(context, wayIn), {
       adminUser,
       fingerprints: new Set(
@@ -33,7 +33,7 @@ export async function removeSetupKey(context: JobContext) {
           .map(({ fingerprint }) => fingerprint),
       ),
     });
-    if (keys.length === 0) return;
+    if (keys.length === 0) return null;
     await proveBeforeChange(context, wayIn);
     for (const access of keys) {
       log(`Taking Fleet's key for the setup out of ${JSON.stringify(access.path)}`);
@@ -46,9 +46,12 @@ export async function removeSetupKey(context: JobContext) {
         ways.forEach(({ id }) => setAccessStatus(transaction, id, 'refused')),
       );
     }
+    return null;
   } catch (error) {
     signal.throwIfAborted();
-    log(`Fleet's key for the setup may still be there: ${describeError(error)}`);
+    const problem = `Fleet's key for the setup may still be there: ${describeError(error)}`;
+    log(problem);
+    return problem;
   }
 }
 

@@ -64,7 +64,7 @@ function describe(preview: ShownPreview): ReactNode {
     );
   }
   if (preview.state === 'failed') {
-    return <Alert type="error" showIcon title="Nothing was changed" description={preview.problem} />;
+    return <Alert type="error" showIcon title="Fleet cannot do this" description={preview.problem} />;
   }
   const { changes, notes } = preview;
   return (

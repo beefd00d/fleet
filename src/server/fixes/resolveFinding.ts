@@ -13,10 +13,17 @@ import {
   type MachineChange,
   type OwnerRule,
 } from '../../shared';
-import { itemOfRule } from '../checks/judges/firewall';
+import { describeRule, itemOfRule, readLoadedText } from '../checks/judges/firewall';
 import { makeId, portId, showText } from '../checks/observation';
+import { mayBelongTo } from '../firewall/loadedRules';
 import { fleetComment, groupRules, ownerComment } from '../firewall/rules';
 import { isPlainText } from './centralCommands';
+
+/** Only a lockdown puts these right on a machine whose public SSH is not closed: until then the roles keep port 22 open. */
+export function needsLockdown(key: CheckKey, difference: CheckDifference, audit: Audit): boolean {
+  if (valueOf(audit, 'recovery.lockdown')?.locked_down) return false;
+  return key === 'recovery_restore_ssh' || (key === 'ssh_listening' && difference.id === portId('tcp', defaultSshPort));
+}
 
 /** What puts a finding right, or why Fleet cannot do it, with commands for the owner. */
 export type Resolution = { change: MachineChange } | { reason: string; commands?: string[] };
@@ -27,6 +34,8 @@ interface Finding {
   audit: Audit;
   adminUser: string | undefined;
   fleetFingerprints: ReadonlySet<string>;
+  /** Of the keys with which the owner logs in as the admin user. */
+  adminFingerprints: ReadonlySet<string>;
 }
 
 const changedMeanwhile =
@@ -105,9 +114,16 @@ function resolveSshServer({ audit, difference }: Finding): Resolution {
   return { change: { type: 'remove_access', access: { kind: 'ssh_server', port, units: strangers } } };
 }
 
-function resolveKey({ audit, difference }: Finding): Resolution {
+function resolveKey({ audit, difference, adminUser, fleetFingerprints, adminFingerprints }: Finding): Resolution {
   for (const { user, path, keys } of valueOf(audit, 'ssh.authorized_keys') ?? []) {
     const found = keys.find(({ fingerprint }) => makeId('key', path, fingerprint) === difference.id);
+    const isNeeded = [fleetFingerprints, adminFingerprints].some((needed) => needed.has(found?.fingerprint ?? ''));
+    if (found && user === adminUser && isNeeded) {
+      return byHand(
+        `You or Fleet log in as ${showText(adminUser)} with this key, so Fleet does not take it out. Leave the line that has only the key, and take out others with the same key, such as one with options in front`,
+        ...(isPlainText(path) ? [`sudo nano ${path}`] : []),
+      );
+    }
     if (found) {
       return {
         change: { type: 'remove_access', access: { kind: 'key', user, path, fingerprints: [found.fingerprint] } },
@@ -238,6 +254,17 @@ function resolveRule({ audit, difference }: Finding): Resolution {
     if (missing) return { change: { type: 'firewall_rules', add: [missing], remove: [] } };
     return byHand(
       'Fleet did not make this rule, so it does not know how to. Add it on the tab Firewall if you need it',
+    );
+  }
+  const loaded = readLoadedText(actual ?? expected ?? '');
+  const source = loaded && rules.find((rule) => mayBelongTo(rule, loaded.family, loaded.line));
+  if (source) {
+    return byHand(
+      `${actual === null ? 'UFW has not loaded all of this rule' : 'UFW made this of a rule that it shows'}: ${describeRule(source)}. ` +
+        (actual === null
+          ? 'Load the files again'
+          : 'If that rule is a finding too, put that one right, and this goes with it. Otherwise press "This is expected"'),
+      actual === null ? 'sudo ufw reload' : 'sudo ufw status numbered',
     );
   }
   return byHand(

@@ -27,11 +27,13 @@ import {
   readLockdownState,
   saveDetectedLockdown,
   saveUnfinishedCheck,
+  saveClosedAgain,
   saveLockdownState,
 } from '../../src/server/ssh/lockdownState';
 import { readPublicSsh } from '../../src/server/ssh/publicSsh';
 import { jobDiskFullProblem, turnOffCommand, turnOnCommand, type JobType } from '../../src/shared';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
+import { listMachines } from '../../src/server/machines/listMachines';
 import { lookAtLockedMachines } from '../../src/worker/lockdown/lookFromOutside';
 import { runJob } from '../../src/worker/runJob';
 import type { PortAnswer } from '../../src/worker/ssh';
@@ -1063,6 +1065,90 @@ describe('closing public SSH', () => {
         expect(detect(ports)).toMatchObject({ state: 'open', openPorts: [443] });
       }
       expect(detect([22, 5822], [], false)).toMatchObject({ state: 'open', openPorts: [22, 5822] });
+    });
+
+    describe('after SSH answered from outside', () => {
+      const look = () => lookAtLockedMachines(database, new AbortController().signal);
+      const looked = (answer: PortAnswer) => [22, 5822].map((port) => ({ host: publicAddress, port, answer }));
+      const evidence = (openings: Opening[] | null = []) => ({
+        isLockedDown: true,
+        since,
+        configuredPorts: [5822],
+        sshPorts: [5822],
+        openings,
+        portsAtStart: [5822],
+        publicPorts: [],
+        hasUnread: false,
+      });
+      const saveClosed = (answer: PortAnswer, openings?: Opening[] | null) => {
+        const target = { id: machineId, hosting: 'provider' } as const;
+        saveClosedAgain(database, target, evidence(openings), looked(answer), new Date());
+        return publicSsh();
+      };
+      const reasons = () => listMachines(database).find(({ id }) => id === machineId)?.reasons;
+
+      beforeEach(async () => {
+        await lockDown();
+        answers.probe = () => 'open';
+        await look();
+        expect(publicSsh()).toMatchObject({ state: 'open', openPorts: [22, 5822] });
+        expect(reasons()).toContain('SSH is open to the internet');
+      });
+
+      it('never calls the old answer the present one when a later look is silent, and does not call it closed', async () => {
+        answers.probe = () => 'silent';
+        await look();
+        expect(publicSsh()).toMatchObject({ state: 'unknown', openPorts: [] });
+        expect(publicSsh()?.finding).toContain('was open to the internet on ports 22 and 5822');
+        expect(reasons()).toContain('SSH was open to the internet, and is silent now');
+        answers.probe = () => 'open';
+        await look();
+        expect(publicSsh()).toMatchObject({ state: 'open', openPorts: [22, 5822] });
+        expect(reasons()).toContain('SSH is open to the internet');
+      });
+
+      it('says what the machine had said before, when a later look is silent', async () => {
+        detect([5822], [rule]);
+        expect(publicSsh()?.state).toBe('open');
+        answers.probe = () => 'silent';
+        await look();
+        expect(publicSsh()).toMatchObject({ state: 'unknown', openPorts: [] });
+        expect(publicSsh()?.finding).toContain('IPv6: -A INPUT -j ACCEPT');
+      });
+
+      it('stays open while one of the ports answers', async () => {
+        answers.probe = (_host, port) => (port === 22 ? 'silent' : 'open');
+        await look();
+        expect(publicSsh()?.state).toBe('open');
+      });
+
+      it('is not silent while a port that was open was not asked', async () => {
+        saveLockdownState(database, machineId, { isLockedDown: true, since, openPorts: [22, 2222] });
+        expect(saveClosed('silent')).toMatchObject({ state: 'open', openPorts: [22, 2222] });
+        const asked: number[] = [];
+        answers.probe = (_host, port) => {
+          asked.push(port);
+          return 'silent';
+        };
+        await look();
+        expect(asked.sort((first, second) => first - second)).toEqual([22, 2222, 5822]);
+        expect(publicSsh()?.state).toBe('unknown');
+      });
+
+      it('is closed after a check that found nothing on the machine, and silence outside', () => {
+        expect(saveClosed('silent')).toMatchObject({ state: 'closed', openPorts: [] });
+        expect(reasons()).not.toContain('SSH is open to the internet');
+      });
+
+      it.each<[string, PortAnswer, Opening[] | null]>([
+        ['a rule still lets it in', 'silent', [rule]],
+        ['the machine did not say its rules', 'silent', null],
+        ['a port answers', 'open', []],
+        ['a port refuses', 'refused', []],
+        ['there was no way to ask', 'no_route', []],
+      ])('is not closed when %s', (_name, answer, openings) => {
+        expect(saveClosed(answer, openings)?.state).toBe('open');
+      });
     });
 
     it('lets a rule for the home network pass only at home', () => {
