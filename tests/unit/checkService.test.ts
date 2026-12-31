@@ -6,6 +6,7 @@ import type { Job } from '../../src/server/jobs/claimJob';
 import { queueServiceCheck } from '../../src/server/jobs/changeJobs';
 import { readServiceCheck } from '../../src/server/jobs/readJobs';
 import { job } from '../../src/server/database/schema';
+import { addAddressTo } from '../../src/server/machines/addresses';
 import type { CheckRequest } from '../../src/shared';
 import { askSite, type SiteAnswer } from '../../src/worker/domains/askSite';
 import { checkService } from '../../src/worker/domains/checkService';
@@ -60,9 +61,10 @@ describe('asking an address for a site by its name', () => {
 describe('the check before a name points at a machine', () => {
   let database: Database;
   let machineId: string;
+  let addMachine: ReturnType<typeof prepareMachines>['addMachine'];
   beforeEach(async () => {
     database = await createDatabase(createTemporaryDirectory());
-    const { addMachine } = prepareMachines(database);
+    ({ addMachine } = prepareMachines(database));
     machineId = addMachine({ name: 'silver', identifier: 'app02.nyc', sequence: 2, lifecycle: 'active' }).id;
   });
 
@@ -98,6 +100,20 @@ describe('the check before a name points at a machine', () => {
     expect(linesOf(result, 'passed')).toHaveLength(3);
     expect(linesOf(result, 'unchecked').join()).toMatch(/healthy.*Dokploy.*certificate/);
     expect(linesOf(result, 'warning')).toEqual([]);
+  });
+
+  it('does not check an address of the machine that Fleet runs on, because it asks from behind the firewall', async () => {
+    const { id } = addMachine({ name: 'atlas', isCentral: true, lifecycle: 'active' });
+    database.transaction((transaction) =>
+      addAddressTo(transaction, { machineId: id, address: '203.0.113.10', label: null, hosting: 'provider' }),
+    );
+    const targets = [{ family: 'ipv4' as const, address: '203.0.113.10' }];
+    const result = await check({ machineId: id, targets }, { '203.0.113.10': 'open' }, { '203.0.113.10': working });
+    expect(result.answers).toEqual({ ipv4: null, ipv6: null });
+    expect(linesOf(result, 'passed')).toEqual([]);
+    expect(linesOf(result, 'unchecked').join()).toContain(
+      '203.0.113.10: not checked, because Fleet runs on this machine',
+    );
   });
 
   it('does not check IPv6 when Fleet has none', async () => {

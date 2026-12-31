@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.61.0 |
+| Version | 0.63.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 01:10 CST |
+| Last modified | 2026-12-31 02:15 CST |
 
 ## The web app
 
@@ -120,10 +120,11 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/domains.test.ts` | Reading the domains, **Managed**, taking over records, and records that were changed outside, against the fake Porkbun |
 | `tests/unit/searchRecords.test.ts` | The search in the tabs of the page Domains, and the domains in its address |
 | `tests/unit/findings.test.ts` | What the page Domains says once about all records with the same finding |
-| `tests/unit/changeNames.test.ts` | Pointing a name with every kind of address, moving it, other records, undo, and new addresses, against the fake Porkbun |
+| `tests/unit/changeNames.test.ts` | Pointing a name with every kind of address, moving it, other records, undo, new addresses, extra records of others, two managed domains, and the names of a machine, against the fake Porkbun |
 | `tests/unit/checkService.test.ts` | The check before a name points at a machine. `askSite` asks a server of the test, and the rest plays its answers |
-| `tests/unit/movingService.test.ts` | Moving a name with the real job and the fake Porkbun: waiting for public DNS, testing the site, **Point back**. The DNS servers and the sites are played, and the clock is moved by hand |
-| `tests/unit/askPublicDns.test.ts` | Asking a DNS server, which the test runs on this computer. No test asks a real one |
+| `tests/unit/movingService.test.ts` | Moving a name with the real job and the fake Porkbun: waiting for the nameservers and then public DNS, testing the site, a worker that stops in the middle, **Point back**. The DNS servers and the sites are played, and the clock is moved by hand |
+| `tests/unit/silentDns.test.ts` | Another job starts at once beside 12 that wait for a DNS server without an answer. With real time and a silent server of the test |
+| `tests/unit/askDns.test.ts` | Asking a DNS server, which the test runs on this computer. No test asks a real one |
 | `tests/end-to-end/domains.spec.ts` | The page Domains. `runJob` does the next job with the real steps of the worker and the fake Porkbun, except the check of a service, the wait for public DNS and the test of the site, which it plays |
 | `tests/end-to-end/integrations.spec.ts` | The keys in the first-run setup and in Settings |
 | `tests/unit/saveFinding.test.ts` | What a job learned about a login is saved after a wait, and also when the job is stopped |
@@ -295,8 +296,8 @@ Test on Debian 13, Ubuntu 24.04 and Ubuntu 26.04. They differ in how SSH starts,
   Log in as the admin user, run the command it prints, and see that the first user is refused on every port, gets
   no shell with Tailscale SSH, and that the next run does not mention it. Keep a session of the admin user open meanwhile.
 - **The Tailscale address:** the same command with `root@<tailscale-ip>` on a central machine must end with "Done".
-- **Preview:** `ansible-playbook -i hosts.yml machine.yml --check --diff` must reach the end, both on a new machine
-  and on a finished one.
+- **Preview:** `ansible-playbook -i hosts.yml machine.yml --check --diff` must reach the end on a new machine, on a finished one, and on
+  one with Tailscale installed that has not joined or whose `tailscaled` is stopped. Only the finished one shows the rules of the firewall and Docker.
 - **Names in the containers:** a central machine at a provider that Tailscale does not recognize, such as on Proxmox, in a tailnet
   without a global nameserver. Once with `systemd-resolved`, which shows the fault, and once without it. Both must end with "Done", and
   `getent hosts ghcr.io` must work in the `worker` container. DigitalOcean cannot show this fault: see "Role: fleet_app" in

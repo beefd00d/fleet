@@ -1,8 +1,8 @@
 ---
 title: Setting up a machine without Fleet
-version: 1.4.0
+version: 1.5.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 15:44 CST
+modified: 2026-12-31 00:57 CST
 tested: 2026-12-30
 tested_versions: Ubuntu 24.04 and Debian 13
 tested_limits: A key took the place of the sign-in link of Tailscale. IPv6 and a computer with macOS were not tested. The way in which public SSH opens again by itself was changed after this test.
@@ -48,7 +48,7 @@ Do not use this on a Proxmox node. The installer stops there.
    ansible-playbook -i hosts.yml machine.yml --check --diff
    ansible-playbook -i hosts.yml machine.yml
    ```
-   On a new machine the first one is not complete, because later steps need what earlier ones install. It ends in a red error about the package `tailscale`. That is normal, and nothing was changed. The second one prints a link for each machine. Open it within 15 minutes, to add the machine to your tailnet, and turn off its key expiry as above.
+   The first one changes nothing. On a new machine it is not complete, because later steps need what earlier ones install: it says "No preview" where it leaves something out. A red error with "...ignoring" after it is normal there. The second one prints a link for each machine. Open it within 15 minutes, to add the machine to your tailnet, and turn off its key expiry as above.
 5. **You:** in `hosts.yml`, change the user to your own and the port to 5822. `root` cannot log in any more.
 6. **You:** if you like, log in to each machine and read the console password with `sudo cat /run/fleet/console-password`. It is gone after the next restart, and `sudo passwd alex` sets another.
 7. **You:** close public SSH. In `hosts.yml`, change the address to the Tailscale address of the machine. Log in once with that address too, because your computer does not know it yet. Then run the second command for one machine at a time:

@@ -41,7 +41,7 @@ export const unknownHomeNetworkProblem =
 
 const unfinishedLockdownProblem =
   'The last time that public SSH was closed on this machine did not end well, so Fleet does not know which home network can still ' +
-  'reach SSH. Press "Check it now" on the page of the machine first';
+  'reach SSH. On the page of the machine, press "Close public SSH" or "Check it now" first, whichever it shows';
 
 /** The lockdown that began last, of all or only of those that succeeded. */
 const findLastLockdown = (database: Reader, machineId: string, status?: 'succeeded') => {

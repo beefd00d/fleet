@@ -15,7 +15,7 @@ export async function fetchMissingLocationDatabase(settings: WorkerSettings, sig
   const { FLEET_LOCATION_DATABASE_ADDRESS: address, FLEET_DATA_DIRECTORY: dataDirectory } = settings;
   if (!address) return;
   const databaseFile = locationDatabaseFileIn(dataDirectory);
-  while (!(await isLocationDatabaseUsable(databaseFile))) {
+  while (!isLocationDatabaseUsable(databaseFile)) {
     try {
       if (readDiskState(dataDirectory) !== 'enough') throw new Error('The disk is nearly full');
       await downloadLocationDatabase({ address, databaseFile, signal });

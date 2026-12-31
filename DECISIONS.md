@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.61.0 |
+| Version | 0.64.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 23:14 CST |
+| Last modified | 2026-12-31 02:15 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -251,3 +251,12 @@ Choices made where the spec left room, with the reason. Newest last.
 | 239 | Point back works while Fleet still waits for public DNS; the earlier job then ends its steps as skipped | A broken site should not have to wait 20 minutes |
 | 240 | All domains are on one page, with a choice of domains above everything, instead of a page for each. NS and SOA records are filtered out at first, and the page says so | The owner asked for it. Most questions are about a name or an address, not about one domain |
 | 241 | "N to look at" opens the tab Names, or Other records when only those need the owner | On the tab Names there would be nothing to see for them |
+| 242 | After a change Fleet asks the nameservers of the domain first, and a public DNS server only once they all have it. Without an answer from them no public server is asked | Porkbun publishes after about 3.5 seconds. A public server that is asked earlier keeps "no such name" for 30 minutes, and hides the name from everybody who uses it |
+| 243 | All jobs that look again share one of the three places, and a look takes at most 4.5 seconds | With DNS silent, 12 waiting jobs held up all other work |
+| 244 | An extra A or AAAA record of others can be deleted from the page, although Fleet does not manage it. It is not taken over first | The owner saw it and chose, and the job still compares it before. Taking it over would give the name two entries of Fleet when the job then fails |
+| 245 | The worker finishes a DNS change that it was stopped in, at most 3 times and within an hour, and does not roll it back | Half a change sends visitors to two machines. Finishing repeats what the owner asked for and stops at anything unexpected. Rolling back would need its own record of what was undone, and can be cut off just the same |
+| 246 | The colors of links, the main button, tags and descriptions differ from those of antd, on all pages | Antd's have a contrast down to 1.8. One set of colors is simpler than one for the page Domains |
+| 247 | A saved state from 0.1.3 or older counts as whole only when Fleet's own SSH file in it is complete, and root login may not get further than it is now. Ports are not compared with the live ones | A cut-off file is still valid for sshd and let root in on port 22; a complete file names its ports, and a changed port is legitimate |
+| 248 | Release 0.1.4 was published with the fault of row 247 in it, stated in its notes; the fix waits for the next release | 0.1.3 has much worse faults, nobody is locked out by this one, and it needs a file that is damaged already |
+| 249 | After a failed lockdown Fleet may log in at a public address where it never logged in before, on ports 5822 and 22, and only with the host key that was confirmed for the job. One refusal ends that for the job, and nothing about it is saved as a login | A machine that joined with a command has no other saved way back. A wrong key ends the login before anything is sent |
+| 250 | A machine whose first lockdown was undone, and where Fleet saw that, gets no warning on the dashboard. One that was closed before does | It was never closed, as every machine that nobody has closed yet. Its page and the job say that SSH is open |

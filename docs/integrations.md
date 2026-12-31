@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.23.0 |
+| Version | 0.24.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 01:10 CST |
+| Last modified | 2026-12-31 02:15 CST |
 
 | Service | Client |
 |---|---|
@@ -15,7 +15,7 @@
 | GitHub, files of a release, signatures and images | Not in the app. `bootstrap/roles/fleet_app/files/fleet`, on the machine |
 | Tailscale, keys for new machines | `src/server/integrations/tailscale.ts`. The saved client and its test: `tailscaleAccess.ts` |
 | Tailscale, addresses of a name | `src/server/integrations/tailnetNames.ts`, through DNS and not the API |
-| Public DNS servers | `src/worker/domains/askPublicDns.ts` |
+| Nameservers of a domain, and public DNS servers | `src/worker/domains/askDns.ts` |
 | Tailscale otherwise, Dokploy | None in the app. The roles use the commands on the machine |
 
 A new client goes into `src/server/integrations/`. For Tailscale and Dokploy, this file records what was
@@ -43,9 +43,9 @@ the worker image sets, so tests and `pnpm dev` never download. **The monthly ref
 - **Fleet does not record which month is installed.** The date of the file on the machine
   (`sudo ls -l /var/lib/fleet/app/data/dbip-city-lite.mmdb`) is the day of the download, so it holds that month or the one
   before. The file itself has the moment it was made, `buildEpoch` in the `metadata` of `mmdb-lib`, which no code reads.
-- `web` reads the whole file for each lookup, about 0.1 seconds, instead of keeping 125 MB in memory. Lookups at the
-  same moment share one copy. The worker reads it too, at its start and after a download, so both need room for it. In `web` that is a quarter of its
-  limit of 512 MB, for a moment.
+- `web` and the worker read only the few hundred places of the file that an answer needs, about 1 millisecond for each
+  lookup, and keep nothing. `withFileBuffer` in `fileBuffer.ts` shows the file to `mmdb-lib` as a `Buffer`, with only what the
+  library calls. Compare that when its version changes. For 20,000 random addresses the answers were those of the whole file in memory.
 - A failed lookup is a note for the owner, never an error. The reason is in the log of `web`.
 
 Surprises in the data:
@@ -73,15 +73,23 @@ Finds the names of the public addresses of all machines, to show them. Nothing i
 
 ## Public DNS servers
 
-After a name was pointed at a machine, the worker asks 1.1.1.1 (Cloudflare), 8.8.8.8 (Google) and 9.9.9.9 (Quad9) for its A and AAAA records.
+After a name was pointed at a machine, the worker asks for its A and AAAA records in two stages:
+
+1. **The nameservers of the domain at Porkbun,** from its NS records in the database. Their own addresses come from the DNS server of the central machine.
+2. **1.1.1.1 (Cloudflare), 8.8.8.8 (Google) and 9.9.9.9 (Quad9),** only when every nameserver gives the new addresses.
+
+**Never ask a public server before that.** Porkbun publishes a change after about 3.5 seconds. A public server that is asked for a new name earlier learns "no such name", keeps that for 30 minutes, and gives
+it to everybody who uses it. So the first look is 5 seconds after the change, and nothing else in Fleet looks a name up in public DNS.
 
 | | |
 |---|---|
-| How | Plain DNS over UDP port 53, with the resolver of Node (`askPublicDns.ts`). No key |
-| How often | Every 15 seconds until all agree, at most 20 minutes for each change |
-| Time limit | 5 seconds for each try, 2 tries |
+| How | Plain DNS over UDP port 53, with the resolver of Node (`askDns.ts`). No key |
+| How often | Every 15 seconds until all agree, at most 20 minutes for each change. When no server answered, the pause doubles up to a minute |
+| Time limit | 1.5 seconds for each stage, all servers at once. With finding the nameservers a look takes at most 4.5 seconds |
 | Tested | 2026-12-30 with `example.com`: an address, and a name that does not exist |
 
+- One address of a nameserver is enough: it has several, and one without an answer does not hold up the change. One that gives an old address does.
+- When the nameservers do not answer, or Fleet has read no NS records, no public server is asked, and the step ends as skipped.
 - "No such name" and "no record of this type" are answers. A refusal, a server error and silence are "does not answer", which never counts as agreement.
 - Each company has many servers with a memory of their own, so the same address can give the old answer again after a new one. Fleet asks once more only while they disagree.
 - An answer that was asked for before the change stays there until its TTL is over, which is at least 10 minutes at Porkbun.
@@ -139,12 +147,17 @@ Surprises:
 - Changes are accepted for a domain whose nameservers are elsewhere, and have no effect. Porkbun says so in `warnings`
   (from the documentation, not seen).
 - The priority is `"0"` for A and CNAME records, and null for NS. Fleet keeps it only for MX and SRV.
-- A CNAME comes back without the dot at the end.
+- A CNAME comes back with the dot at the end when it was sent with one, and without it otherwise.
+- Host names, and the values of CAA records, come back in lower case. TXT and SRV come back as they were sent.
+- A change is at Porkbun's nameservers after about 3.5 seconds.
+- A single backslash in a TXT record is lost in DNS, although Porkbun shows it. Two of them give one.
+- Many refusals say only "We were unable to create the DNS record". Fleet then says what it sent, and that Porkbun gives no reason.
 - SOA records and the NS records of the domain cannot be changed, and a domain can have 2,500 records (both from the documentation).
 - A key that starts with `pk1_sb_` belongs to Porkbun's sandbox and sees no real domain.
 
-Not tested: a key limited to an address, API access switched off, reaching the limit, and how the content of TXT, SRV and CAA records comes back. After a change
-to such a record Fleet reads it again and keeps the spelling of Porkbun.
+Not tested: a key limited to an address, API access switched off, and reaching the limit.
+
+After a change to a record that is no address, Fleet reads it again and keeps the spelling of Porkbun.
 
 ## GitHub releases and signatures
 

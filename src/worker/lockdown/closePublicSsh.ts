@@ -268,10 +268,11 @@ async function followUndo(
     );
   const state = first && !first.isArmed ? first : await waitUntilSettled(context, wayIn);
   if (!state || state.isArmed) {
-    // Nobody could log in, but whoever answers on a port of SSH can be seen without that.
+    // Whatever answers on a port of SSH can be seen without a login.
     const reachable = (await askPorts(context, listPublicPorts(context))).filter(({ answer }) => answer === 'open');
     const openPorts = [...new Set(reachable.map(({ port }) => port))];
     await saveFinding(context, (transaction) => saveUnfinishedCheck(transaction, machineId, failure, openPorts));
+    const reach = reachable.length > 0 ? `the internet reaches ${reachable.map(describePort).join(' and ')}. ` : '';
     const isIncomplete = state?.hasUndoFailed && state.lastUndoAt !== before.lastUndoAt;
     return {
       confirmed: null,
@@ -279,11 +280,11 @@ async function followUndo(
         ? `The undo ran at ${state.lastUndoAt} but could not put everything back. ` +
           `${state.isSshDown ? 'SSH does not answer there either, and the machine' : 'The machine has opened SSH meanwhile and'} ` +
           'tries again by itself. If its disk is full, free some space'
-        : `Fleet could not see whether the machine has undone the change. ${
-            reachable.length > 0
-              ? `${state ? 'The' : 'It could not log in, but the'} internet reaches ${reachable.map(describePort).join(' and ')}. `
-              : ''
-          }If you cannot log in either, open the console of the provider and run: sudo fleet-restore-ssh`,
+        : state
+          ? `Fleet can log in, but the machine has not undone the change yet: its undo is still armed and runs ${describeWait(state)}. ` +
+            `${reach && 'From outside, '}${reach}To open SSH now, run on the machine: sudo fleet-restore-ssh`
+          : `Fleet could not see whether the machine has undone the change. ${reach && 'It could not log in, but '}${reach}` +
+            'If you cannot log in either, open the console of the provider and run: sudo fleet-restore-ssh',
     };
   }
   const { lockdown, lastUndoAt } = state;

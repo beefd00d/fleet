@@ -28,6 +28,8 @@ export const jobParametersSchema = z.object({
   checkResult: serviceCheckSchema.optional(),
   /** When a job that waits for something looks again, in milliseconds since 1970. */
   notBefore: z.number().optional(),
+  /** How often the worker went on with it by itself after a stop in the middle. */
+  timesContinued: z.number().optional(),
   /** Of the last failure. */
   failureReason: failureReasonSchema.optional(),
 });

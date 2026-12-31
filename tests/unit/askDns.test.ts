@@ -1,6 +1,6 @@
 import { createSocket } from 'node:dgram';
 import { expect, it, onTestFinished } from 'vitest';
-import { askPublicDns } from '../../src/worker/domains/askPublicDns';
+import { askDnsServer } from '../../src/worker/domains/askDns';
 
 const headerBytes = 12;
 const refused = 5;
@@ -28,9 +28,9 @@ const question = { name: 'photos.example.com', type: 'A' } as const;
 const { signal } = new AbortController();
 
 it('tells an address, no record and no answer apart', async () => {
-  expect(await askPublicDns(await serve({ address: '203.0.113.30' }), question, signal)).toEqual(['203.0.113.30']);
-  expect(await askPublicDns(await serve({ code: missing }), question, signal)).toEqual([]);
-  expect(await askPublicDns(await serve({ code: refused }), question, signal)).toBeNull();
+  expect(await askDnsServer(await serve({ address: '203.0.113.30' }), question, signal)).toEqual(['203.0.113.30']);
+  expect(await askDnsServer(await serve({ code: missing }), question, signal)).toEqual([]);
+  expect(await askDnsServer(await serve({ code: refused }), question, signal)).toBeNull();
 });
 
 it('stops with the job', async () => {
@@ -38,7 +38,7 @@ it('stops with the job', async () => {
   await new Promise<void>((resolve) => silent.bind(0, '127.0.0.1', resolve));
   onTestFinished(() => void silent.close());
   const stopping = new AbortController();
-  const asking = askPublicDns(`127.0.0.1:${silent.address().port}`, question, stopping.signal);
+  const asking = askDnsServer(`127.0.0.1:${silent.address().port}`, question, stopping.signal);
   stopping.abort(new Error('Stopping'));
   await expect(asking).rejects.toThrow('Stopping');
 });

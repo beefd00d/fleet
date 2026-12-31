@@ -359,10 +359,10 @@ class Undo(unittest.TestCase):
         )
         write = "printf '%s\\n' {} > {}/etc/ssh/sshd_config\n"
         start = write.format(" ".join(f"'{line}'" for line in whole), "") + self.BEFORE
-        for lacks in (None, "Include", "UsePAM", "PermitRootLogin", "AllowUsers", "Subsystem", "Port"):
+        for lacks in (None, "Include", "UsePAM", "AllowUsers", "Subsystem", "Port"):
             with self.subTest(lacks=lacks):
                 lines = " ".join(f"'{line}'" for line in whole if not line.startswith(str(lacks)))
-                change = "echo 'Port 2222' > $kept/files/etc/ssh/sshd_config.d/00-fleet.conf\n" if lacks == "Port" else ""
+                change = "fleet_file 2222 > $kept/files/etc/ssh/sshd_config.d/00-fleet.conf\n" if lacks == "Port" else ""
                 self.expect(
                     start + write.format(lines, "$kept/files") + change + "fleet-restore-ssh\nshow_ssh after\ngrep -c . /etc/ssh/sshd_config",
                     *(("SSH would be weaker", "after: 5822") if lacks else ("Restored.", "after: 22 5822")), "7", missing=["Restored."] if lacks else [],
@@ -372,7 +372,7 @@ class Undo(unittest.TestCase):
         self.expect(
             self.MAIN_SETTINGS + self.BEFORE + "sed -i 's/^files=/[ -d \\/run\\/sshd ] || exit 255\\n&/' /usr/local/sbin/sshd\n"
             "mkdir -p $kept/files/etc/ansible/facts.d\ncp /etc/ansible/facts.d/fleet_lockdown.fact $kept/files/etc/ansible/facts.d/\n"
-            "echo 'PasswordAuthentication yes' > $kept/files/etc/ssh/sshd_config.d/20-keys.conf\nrm -rf /run/sshd\n$undo run $kept\ncat /etc/ssh/sshd_config.d/20-keys.conf",
+            "echo 'PasswordAuthentication yes' > $kept/files/etc/ssh/sshd_config.d/00-early.conf\nrm -rf /run/sshd\n$undo run $kept\nsshd -T | grep -m 1 PasswordAuth",
             "SSH would be weaker", "PasswordAuthentication no", missing=["Restored."],
         )
 
@@ -385,8 +385,8 @@ class Undo(unittest.TestCase):
 
     def test_older_state_does_not_turn_passwords_on(self):
         self.expect(
-            self.MAIN_SETTINGS + self.BEFORE + "echo 'PasswordAuthentication yes' > $kept/files/etc/ssh/sshd_config.d/20-keys.conf\nfleet-restore-ssh\n"
-            "echo code $?\nshow_ssh after\ncat /etc/ssh/sshd_config.d/20-keys.conf",
+            self.MAIN_SETTINGS + self.BEFORE + "echo 'PasswordAuthentication yes' > $kept/files/etc/ssh/sshd_config.d/00-early.conf\nfleet-restore-ssh\n"
+            "echo code $?\nshow_ssh after\nsshd -T | grep -m 1 PasswordAuth",
             "SSH would be weaker", "SSH is open. The other settings", "after: 5822", "PasswordAuthentication no", missing=["Restored."],
         )
 
@@ -433,9 +433,9 @@ class Undo(unittest.TestCase):
     def test_older_state_removes_nothing_that_it_lacks(self):
         self.expect(
             "echo six > /etc/ufw/user6.rules\necho six > /etc/ufw/after6.rules\n" + self.BEFORE
-            + "rm -r $kept/files/etc/ssh/sshd_config.d $kept/files/etc/ufw/{user6,after6}.rules\nfleet-restore-ssh\necho code $?\nshow_ssh after\n"
-            "cat /etc/ssh/sshd_config.d/00-fleet.conf\nls /etc/ufw\nls /etc/ansible/facts.d | wc -l",
-            "code 0", "after: 5822", "Port 5822", "after6.rules", "user6.rules", "0",
+            + "rm $kept/files/etc/ufw/{user6,after6}.rules\nfleet-restore-ssh\necho code $?\nshow_ssh after\n"
+            "ls /etc/ssh/sshd_config.d\nls /etc/ufw\nls /etc/ansible/facts.d | wc -l",
+            "code 0", "after: 22 5822", "10-added.conf", "after6.rules", "user6.rules", "0",
         )
 
     def test_older_state_adds_and_replaces(self):
@@ -450,7 +450,52 @@ class Undo(unittest.TestCase):
     def test_damage_from_before_the_manifest_is_not_made_true_by_it(self):
         self.expect(
             self.BEFORE + "rm -r $kept/files/etc/ssh/sshd_config.d\n$undo prepare\nls $kept\nfleet-restore-ssh\nls /etc/ssh/sshd_config.d",
-            "Prepared", "manifest", "00-fleet.conf",
+            "is damaged", "SSH is open. The other settings", "00-fleet.conf", missing=["Prepared", "manifest", "Restored."],
+        )
+
+    def test_older_state_whose_fleet_file_is_damaged_is_not_used(self):
+        root_login = "echo 'PermitRootLogin yes' >> /etc/ssh/sshd_config\n"
+        file = "$kept/files/etc/ssh/sshd_config.d/00-fleet.conf"
+        damages = {
+            "empty": f": > {file}", "ports only": f"truncate -s 18 {file}", "one port": f"sed -i '2,$d' {file}",
+            "no end": f"sed -i '$d' {file}", "cut in the last line": f"truncate -s -4 {file}", "gone": f"rm {file}",
+            "zeros": f"size=$(stat -c %s {file}); : > {file}; truncate -s $size {file}",
+        }
+        # What 0.1.4 did: it wrote a manifest for a state that was damaged already.
+        prepare_before = "sed 's/^is_older_fleet_file_whole() {/&\\n  return 0/' /usr/local/sbin/fleet-rollback > /usr/local/sbin/before\nbash /usr/local/sbin/before prepare\n"
+        for damage, command in damages.items():
+            for prepare, says in (("", "SSH"), ("$undo prepare\n", "is damaged"), (prepare_before, "Prepared")):
+                with self.subTest(damage=damage, prepare=prepare):
+                    self.expect(
+                        root_login + self.BEFORE + command + "\n" + prepare + "cp /etc/ssh/sshd_config.d/00-fleet.conf /run/live\nfleet-restore-ssh\n"
+                        "show_ssh after\ncmp /run/live /etc/ssh/sshd_config.d/00-fleet.conf && echo same\nsshd -T | grep -m 1 PermitRootLogin\nshow_armed\nshow_last_run",
+                        says, "SSH is open. The other settings", "after: 5822", "same", "PermitRootLogin no", '"armed":false',
+                        '"result":"incomplete" "saved_state":"damaged"', missing=["Restored.", "PermitRootLogin yes"],
+                    )
+
+    def test_waiting_older_state_with_a_damaged_fleet_file_is_not_used(self):
+        saved = "/var/lib/fleet/rollback/saved"
+        self.expect(
+            "arm\nclose_ssh\n" + self.OLDER.format(saved) + f": > {saved}/files/etc/ssh/sshd_config.d/00-fleet.conf\nfire\nshow_ssh after\nshow_last_run",
+            "SSH is open. The other settings", "after: 5822", '"result":"incomplete" "saved_state":"damaged"', missing=["Restored."],
+        )
+
+    def test_older_state_does_not_let_root_in_further(self):
+        # Without a file of Fleet, neither now nor in the saved state.
+        start = "echo 'PermitRootLogin {}' > /etc/ssh/sshd_config.d/20-root.conf\n"
+        remove = "rm /etc/ssh/sshd_config.d/00-fleet.conf $kept/files/etc/ssh/sshd_config.d/00-fleet.conf\necho 'PermitRootLogin {}' > /etc/ssh/sshd_config.d/20-root.conf\n"
+        for before, now, is_used in (("yes", "no", False), ("yes", "prohibit-password", False), ("prohibit-password", "without-password", True), ("no", "yes", True)):
+            with self.subTest(before=before, now=now):
+                self.expect(
+                    start.format(before) + "echo 'Port 5822' >> /etc/ssh/sshd_config\n" + self.BEFORE + remove.format(now) + "fleet-restore-ssh\nsshd -T | grep -m 1 PermitRootLogin",
+                    "Restored." if is_used else "SSH would be weaker", f"PermitRootLogin {before if is_used else now}",
+                    missing=[] if is_used else ["Restored."],
+                )
+        # Gone, and not only stricter.
+        self.expect(
+            "echo 'PermitRootLogin yes' > /etc/ssh/sshd_config.d/20-root.conf\necho 'Port 5822' >> /etc/ssh/sshd_config\n" + self.BEFORE
+            + remove.format("yes") + "echo > $kept/files/etc/ssh/sshd_config.d/20-root.conf\nfleet-restore-ssh\nsshd -T | grep -m 1 PermitRootLogin",
+            "SSH would be weaker", "PermitRootLogin yes", missing=["Restored."],
         )
 
     # --- Something else that stands still

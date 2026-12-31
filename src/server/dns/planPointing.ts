@@ -12,6 +12,7 @@ import type { Reader } from '../database/connection';
 import { dnsRecord, domain, machine } from '../database/schema';
 import type { PlannedChange } from './applyChanges';
 import { findConflict } from './findConflict';
+import { findTakeOverProblem } from './takeOver';
 import { machineNamePurpose } from './machineNames';
 import { isAddressType, seenValuesOf, wholeName, type ManagedRecord } from './planRecords';
 import { readAddresses } from './recordAddresses';
@@ -34,11 +35,12 @@ export interface PointingPlan {
   current: { family: AddressFamily; address: string }[];
 }
 
-/** The rows that the owner saw, when Fleet may change them and nothing about them is open. */
+/** The rows that the owner saw, when nothing about them is open. Fleet may change only its own, and delete an address of others. */
 export function findSeenRows(
   database: Reader,
   { id: domainId, name: domainName }: { id: string; name: string },
   seen: readonly SeenRecord[],
+  { mayDelete = false }: { mayDelete?: boolean } = {},
 ): { rows: ManagedRecord[] } | { problem: string } {
   const ids = seen.map(({ recordId }) => recordId);
   const rows = database
@@ -51,7 +53,7 @@ export function findSeenRows(
     rows.some(
       (row) =>
         row.id === recordId &&
-        row.owner === 'fleet' &&
+        (row.owner === 'fleet' || (mayDelete && isAddressType(row.type))) &&
         row.ttl === ttl &&
         isDeepStrictEqual(seenValuesOf(domainName, row), values),
     ),
@@ -118,11 +120,14 @@ export function planPointing(
     domainId,
     rows.map(({ id }) => id),
   );
-  const occupied = others.find((other) => other.name === name && isAddressType(other.type));
+  const ofName = others.filter((other) => other.name === name && isAddressType(other.type));
+  const [occupied] = ofName;
   if (occupied) {
     const advice =
       occupied.owner === 'external'
-        ? 'Choose "Manage in Fleet" for it, and edit it then'
+        ? findTakeOverProblem([...rows, ...ofName]) === null
+          ? 'Choose "Manage in Fleet" for it, and edit it then'
+          : 'Delete the records that should not be there on the page Domains first'
         : occupied.purpose === machineNamePurpose
           ? 'It is the name of a machine, so choose another one'
           : rows.length > 0

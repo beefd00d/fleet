@@ -5,7 +5,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Database, Transaction } from '../server/database/connection';
 import { job as jobTable, jobStep } from '../server/database/schema';
 import { isDiskFull } from '../server/disk';
-import { cancelledNote, endInterruptedJob, interruptedNote, type Job } from '../server/jobs/claimJob';
+import { cancelledNote, interruptedNote, settleInterruptedJob, type Job } from '../server/jobs/claimJob';
 import { saveJobParameters } from '../server/jobs/jobParameters';
 import { describeError, writeLog } from '../server/log';
 import { hideSecrets } from '../server/secrets/hideSecrets';
@@ -210,7 +210,7 @@ function endJob(database: Database, jobId: string, { hasFailed, isStopping, defi
       }
       const row = transaction.select().from(jobTable).where(eq(jobTable.id, jobId)).get();
       if (row?.status === 'running' && isStopping) {
-        endInterruptedJob(transaction, jobId);
+        settleInterruptedJob(transaction, row);
       } else if (row?.status === 'running') {
         transaction
           .update(jobTable)

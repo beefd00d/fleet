@@ -84,7 +84,7 @@ function CentralCommand({ command, problem }: { command: string; problem: string
       </p>
       <p className="mb-2 text-text-secondary">
         It proves a login over Tailscale before and after, and the machine undoes everything if that fails. The machine
-        restarts once, so Fleet is away for about 2 minutes. This page shows the result a few minutes later.
+        restarts once, so Fleet is away for a few minutes. This page shows the result a few minutes later.
       </p>
       <GuideLink to={guideLinks.closeCentralSsh}>Guide for the central machine</GuideLink>
     </>

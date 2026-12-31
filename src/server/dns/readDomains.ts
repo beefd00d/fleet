@@ -16,7 +16,14 @@ import { readPorkbunKeys, type PorkbunSettings } from '../integrations/porkbunAc
 import { writeSavedSetting } from '../savedSettings';
 import { listUnfinishedChanges, recordForMachines, settleChanges, type Zone } from './changeRecords';
 import { findOrAddBaseDomain } from './machineNames';
-import { describeRecord, findCurrentRecords, isUnchanged, type ManagedRecord } from './planRecords';
+import {
+  describeBeside,
+  describeRecord,
+  describeValue,
+  findCurrentRecords,
+  isUnchanged,
+  type ManagedRecord,
+} from './planRecords';
 
 export const readingKey = 'dns_reading';
 /** What the last reading found out about the domains themselves. Their records are in `dns_record`. */
@@ -140,7 +147,15 @@ async function readRecords({ database, provider, domainId, domainName, signal }:
     return { areNameserversOk: null };
   });
   signal.throwIfAborted();
-  const zone: Zone = { database, provider, domainId, domainName, actor: provider.key, say: () => undefined };
+  const zone: Zone = {
+    database,
+    provider,
+    domainId,
+    domainName,
+    actor: provider.key,
+    saveId: null,
+    say: () => undefined,
+  };
   return database.transaction(
     (transaction) => {
       const row = transaction.select().from(domain).where(eq(domain.id, domainId)).get();
@@ -201,16 +216,30 @@ function noteOutside(transaction: Transaction, zone: Zone, row: ManagedRecord, o
   const name = describeRecord(zone.domainName, row);
   const messages = {
     changed: () =>
-      `${name} was changed outside Fleet: ${row.content} → ${outside?.state === 'changed' ? outside.content : ''}`,
+      `${name} was changed outside Fleet: ${describeValue(row)} → ${outside?.state === 'changed' ? describeBeside(zone.domainName, outside, row) : ''}`,
     deleted: () => `${name} was deleted outside Fleet`,
     same: () => `${name} is again as Fleet saved it`,
   };
   recordForMachines(transaction, [row.machineId], messages[outside?.state ?? 'same'](), zone.provider.key);
 }
 
-/** After the owner turned **Managed** off, Fleet keeps only its own records, which stay at the provider. */
+/**
+ * After the owner turned **Managed** off, Fleet keeps only its own records, which stay at the provider. One whose deletion
+ * has no answer yet stays too, because the next reading finds out by it whether it was made.
+ */
 export const forgetForeignRecords = (transaction: Transaction, domainId: string) =>
   transaction
     .delete(dnsRecord)
-    .where(and(eq(dnsRecord.domainId, domainId), eq(dnsRecord.owner, 'external')))
+    .where(
+      and(
+        eq(dnsRecord.domainId, domainId),
+        eq(dnsRecord.owner, 'external'),
+        notExists(
+          transaction
+            .select({ id: dnsChange.id })
+            .from(dnsChange)
+            .where(and(eq(dnsChange.dnsRecordId, dnsRecord.id), eq(dnsChange.result, 'pending'))),
+        ),
+      ),
+    )
     .run();

@@ -139,7 +139,7 @@ export const deleteRecords = (
       records.map(({ recordId }) => recordId),
     );
     if (!managed) return { ok: false, problem: goneProblem };
-    const found = findSeenRows(transaction, managed.domain, records);
+    const found = findSeenRows(transaction, managed.domain, records, { mayDelete: true });
     if ('problem' in found) return { ok: false, problem: found.problem };
     const [first] = found.rows;
     if (!first || found.rows.some(({ purpose }) => purpose === machineNamePurpose)) {
@@ -148,7 +148,14 @@ export const deleteRecords = (
     if (!isEmailConfirmed && found.rows.some(isUsedForEmail)) return { ok: false, problem: emailProblem };
     const changes = found.rows.map((row) => {
       const seen = savedRecordOf(row);
-      return { domainId: row.domainId, recordId: row.id, seen, saved: seen, after: null };
+      return {
+        domainId: row.domainId,
+        recordId: row.id,
+        seen,
+        saved: seen,
+        after: null,
+        ...(row.owner === 'external' && { isForeign: true }),
+      };
     });
     if (listSiblingsOf(transaction, changes).length > 0) return { ok: false, problem: goneProblem };
     return queueSave(transaction, {

@@ -834,6 +834,20 @@ describe('closing public SSH', () => {
     });
   });
 
+  it('says that the undo is still armed when it can log in and ask', async () => {
+    let time = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => (time += 60_000));
+    onTestFinished(() => void vi.restoreAllMocks());
+    set('undo-after', '999');
+    answers.probe = () => 'open';
+    const { state, note } = stepOf(await lockDown());
+    expect(state).toBe('failed');
+    expect(note).toContain('Fleet can log in, but the machine has not undone the change yet: its undo is still armed');
+    expect(note).toContain(`From outside, the internet reaches port 22 of ${publicAddress}`);
+    expect(note).not.toContain('could not see');
+    expect(publicSsh()).toMatchObject({ state: 'open', openPorts: [22, 5822] });
+  });
+
   it('says that the undo opened SSH because its copy was damaged', async () => {
     set('undo-after', '9');
     answers.probe = (host) => {
@@ -878,8 +892,16 @@ describe('closing public SSH', () => {
     expect(publicSsh()).toMatchObject({
       state: 'open',
       openPorts: [5822],
-      finding: expect.stringContaining('fleet-restore-ssh') as string,
+      finding: expect.stringMatching(
+        /undone its last change by itself.*fleet-restore-ssh.*"Close public SSH" closes it again/,
+      ) as string,
     });
+    expect(publicSsh()?.finding).not.toContain('Check it now');
+    // Then the page has no button.
+    const withoutAdmin = readPublicSsh(database, machineId, { ...settings, FLEET_ADMIN_USER: undefined });
+    expect(withoutAdmin?.problem).toBeTruthy();
+    expect(withoutAdmin?.finding).toContain('undone its last change by itself');
+    expect(withoutAdmin?.finding).not.toContain('Close public SSH');
   });
 
   it('does not say that a machine was locked down when its first check never ended', async () => {
