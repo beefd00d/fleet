@@ -36,7 +36,7 @@ interface SendOptions {
 }
 
 const answerLimitMilliseconds = 10_000;
-/** Docker ends the worker 10 seconds after it asked it to stop. */
+/** Docker ends the worker 1 minute after it asked it to stop, and other work needs most of that. */
 const lastMomentMilliseconds = 5000;
 
 const longestTitleBytes = 200;
