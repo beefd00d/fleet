@@ -2,7 +2,7 @@
 title: Setting up a machine without Fleet
 version: 1.6.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-31 15:09 CST
+modified: 2026-12-31 15:31 CST
 tested: 2026-12-30
 tested_versions: Ubuntu 24.04 and Debian 13
 tested_limits: A key took the place of the sign-in link of Tailscale. IPv6 and a computer with macOS were not tested. The way in which public SSH opens again by itself was changed after this test, and so were the commands that copy the old secret and put it in place.

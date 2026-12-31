@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.66.0 |
+| Version | 0.67.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 15:09 CST |
+| Last modified | 2026-12-31 15:31 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -855,7 +855,7 @@ panel. Any other name in that list stops the role. A new machine refuses `--puls
 
 **How `fleet-pulse-backup` works.** `sudo fleet backup` and `sudo fleet restore` end in it with `exec`, so that Ctrl-C and its undo work as if it was started alone.
 
-1. **Backup:** writes the journal, asks for a start of the service, which waits for the lock and so notices when this program is killed, stops Pulse, copies the folder of the volume, starts Pulse, removes the journal. After that it checks every database of the copy with `integrity_check`, as the user `nobody`, which also takes in what is still in a `-wal` file, and packs it. The file gets its name when it is complete and on the disk.
+1. **Backup:** writes the journal, asks for a start of the service, which waits for the lock and so notices when this program is killed, stops Pulse, copies the folder of the volume, starts Pulse, removes the journal. After that it checks every database of the copy with `integrity_check`, as the user `nobody` in `/var/lib/fleet-pulse-check` (outside `/var/lib/fleet`, which can be closed for that user), which also takes in what is still in a `-wal` file, and packs it. The file gets its name when it is complete and on the disk.
 2. **The file** begins with `manifest.json`: the version of Pulse, each path with its owner, mode, size and SHA-256, and Fleet's password and tokens. `format` is raised when an older program could not read it.
 3. **Restore:** unpacks beside the data, in `_fleet-restored` of the volume's folder, and compares everything. Only then it stops Pulse, saves the present data, and renames twice: the data to `_fleet-before`, the backup to `_data`. Then it starts Pulse, runs `fleet-pulse access` and tries Fleet's token. The journal gets `done` before the old data is removed.
 4. **Cut off anywhere,** the service puts back `_fleet-before` when it is there, with the old password and tokens. It tries 3 times, and for ever on a full disk. A test cuts it off at every change of a file: `test_a_power_cut_at_any_point_leaves_the_old_data_or_the_restored_data`.

@@ -273,7 +273,7 @@ class BackupTest(PulseBackupTest):
         with open(self.data / "metrics.db", "r+b") as file:
             file.seek(8192)
             file.write(b"\xff" * 8192)
-        with self.assertRaisesRegex(self.pulse.Problem, "metrics.db of Pulse is damaged"):
+        with self.assertRaisesRegex(self.pulse.Problem, "metrics.db of Pulse did not pass its check"):
             self.pulse.run_backup("scheduled")
         self.assertEqual(self.names(), [old])
 
@@ -288,6 +288,18 @@ class BackupTest(PulseBackupTest):
             run.side_effect = check
             self.back_up()
         run.assert_called_once()
+
+    def test_a_checked_database_has_its_owner_and_mode_again(self):
+        (self.data / "metrics.db").chmod(0o640)
+        with mock.patch.object(os, "fchown") as fchown, mock.patch.object(self.pulse.subprocess, "run") as run:
+            def check(command, cwd, **_):
+                os.chmod(f"{cwd}/database", 0o600)
+                return mock.Mock(stdout="ok\n")
+            run.side_effect = check
+            name = self.back_up()
+        self.assertIn(mock.call(mock.ANY, os.getuid(), os.getgid()), fchown.call_args_list)
+        with tarfile.open(self.backups / name) as archive:
+            self.assertEqual(archive.getmember("data/metrics.db").mode, 0o640)
 
     def test_opens_no_link_that_took_the_place_of_a_file(self):
         (self.data / "link").symlink_to(self.folder / "private/pulse.json")
@@ -369,7 +381,7 @@ class RestoreTest(PulseBackupTest):
         (self.data / "random").write_bytes(os.urandom(200_000))
         name = self.back_up()
         content = (self.backups / name).read_bytes()
-        for damaged in (content[:len(content) // 2], content[:-3000], content[:100_000] + b"x" + content[100_001:], b"", b"no archive"):
+        for damaged in (content[:len(content) // 2], content[:-3000], content[:100_000] + bytes([content[100_000] ^ 1]) + content[100_001:], b"", b"no archive"):
             (self.backups / name).write_bytes(damaged)
             self.refuse(name, "damaged, or no backup of Pulse")
         self.refuse("pulse-manual-2020-01-01T00-00-00.000Z.tar.gz", "cannot be read")
@@ -468,6 +480,39 @@ class RestoreTest(PulseBackupTest):
         self.assertEqual(self.machine.state, "exited")
         self.assertEqual([(self.folder / path).read_text() for path in ("status/pulse.json", "private/agent-token", "agent/token")],
                          [handover, "agent-2\n", "agent-2\n"])
+
+    def test_refuses_while_data_from_an_earlier_restore_is_there(self):
+        name = self.back_up()
+        (self.folder / "volume/_fleet-before").mkdir()
+        with self.assertRaisesRegex(self.pulse.Problem, "from an earlier restore"):
+            self.pulse.run_restore(name)
+        self.assertNotIn("docker stop", self.machine.commands[-2:])
+
+    def test_what_cannot_be_deleted_does_not_stop_the_undo(self):
+        self.write_settings(password="first", token="read-1", works=False)
+        broken = self.make_archive()
+        self.change_after_backup()
+        before = self.snapshot()
+        remove = self.pulse.remove_folder
+
+        def remove_folder(path):
+            if path.endswith("_fleet-restored"):
+                raise OSError(errno.EMFILE, "Too many open files")
+            remove(path)
+
+        with mock.patch.object(self.pulse, "remove_folder", remove_folder), self.assertRaisesRegex(self.pulse.Problem, "undone"):
+            self.pulse.run_restore(broken)
+        self.assertEqual((self.snapshot(), self.machine.state), (before, "running"))
+        self.assertFalse(os.path.exists(self.pulse.JOURNAL_FILE))
+
+    def test_pulse_can_be_deployed_again_when_it_does_not_start_after_an_undo(self):
+        self.write_settings(password="first", token="read-1", works=False)
+        broken = self.make_archive()
+        self.machine.on_command = lambda command: command == "docker start" and setattr(self.machine, "cannot_start", 100) if (
+            self.machine.commands.count("docker start") > 1) else None
+        with self.assertRaises(self.pulse.Problem):
+            self.pulse.run_restore(broken)
+        self.assertEqual(self.pulse.read_json(self.pulse.JOURNAL_FILE)["phase"], "starting")
 
     def test_present_data_that_cannot_be_packed_does_not_stop_a_restore(self):
         name = self.back_up()
@@ -668,7 +713,7 @@ class ProgramTest(PulseBackupTest):
         self.assertEqual(self.main("restore", name), 1)
         self.assertEqual(self.snapshot(), before)
         self.assertFalse(os.path.exists(self.pulse.JOURNAL_FILE))
-        self.assertIn("The container of Pulse is gone", self.output.getvalue())
+        self.assertIn("The container of Pulse is gone", self.report()["last"]["message"])
 
     def test_names_get_to_the_disk_before_the_backup_counts(self):
         synced = []
@@ -698,6 +743,13 @@ class RequestTest(PulseBackupTest):
         self.assertTrue((self.folder / "private/pulse.json").exists())
         self.assertNotIn("docker stop", self.machine.commands)
         self.assertNotIn("etc", self.output.getvalue())
+
+    def test_puts_things_in_order_also_when_the_request_cannot_be_read(self):
+        self.pulse.write_json(self.pulse.JOURNAL_FILE, {"action": "backup"})
+        self.machine.state = "exited"
+        with mock.patch.object(self.pulse, "take_request", side_effect=OSError("gone")), self.assertRaises(OSError):
+            self.pulse.handle_request()
+        self.assertEqual(self.machine.state, "running")
 
     def age_attempts(self, **age):
         attempts = json.loads((self.backups / ".attempts.json").read_text())
