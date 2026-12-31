@@ -18,7 +18,14 @@ import {
   type Zone,
 } from './changeRecords';
 import { findConflict } from './findConflict';
-import { describeRecord, findCurrentRecords, isAddressType, isUnchanged, type ManagedRecord } from './planRecords';
+import {
+  describeRecord,
+  findCurrentRecords,
+  isAddressType,
+  isUnchanged,
+  wholeName,
+  type ManagedRecord,
+} from './planRecords';
 import { columnsOf, savedRecordOf, savedRecordSchema, type SavedRecord } from './savedRecord';
 
 /** One record that a job changes. It is decided before the job is queued, from what the owner saw. */
@@ -41,6 +48,8 @@ export const recordsSaveSchema = z.object({
   reason: z.string(),
   actor: z.string(),
   changes: z.array(plannedChangeSchema),
+  /** The save that this one puts back. */
+  undoes: idSchema.optional(),
 });
 export type RecordsSave = z.infer<typeof recordsSaveSchema>;
 
@@ -138,6 +147,16 @@ const findPresent = (present: readonly PresentDnsRecord[], row: ManagedRecord | 
 const isMade = (found: PresentDnsRecord, seen: SavedRecord | null, after: SavedRecord) =>
   isUnchanged(found, after) && (seen === null || seen.ttl === after.ttl || found.ttl === after.ttl);
 
+/** An address of the same name that somebody added on its own. Together they would send visitors to two machines. */
+function findRival(database: Reader, { type, name, link }: SavedRecord, present: readonly PresentDnsRecord[]) {
+  if (!isAddressType(type)) return undefined;
+  return present.find((other) => {
+    if (!isAddressType(other.type) || other.name !== name) return false;
+    const row = database.select().from(dnsRecord).where(eq(dnsRecord.externalId, other.externalId)).get();
+    return !row?.groupId || row.groupId !== link?.groupId;
+  });
+}
+
 function decide(
   { database, domainName }: Zone,
   change: PlannedChange,
@@ -161,12 +180,17 @@ function decide(
     if (found && isMade(found, seen, after)) return { state: 'done' };
     // Records that this save changes or deletes are judged by what they will be.
     const own = new Set(ofZone.flatMap((other) => findRow(database, other)?.externalId ?? []));
+    const presentOthers = present.filter(({ externalId }) => !own.has(externalId));
     const others = [
-      ...present.filter(({ externalId }) => !own.has(externalId)),
+      ...presentOthers,
       ...ofZone.flatMap((other) => (other !== change && other.after ? [other.after] : [])),
     ];
     const conflict = findConflict(domainName, after, others);
     if (conflict) return { state: 'problem', problem: conflict };
+    const rival = row ? undefined : findRival(database, after, presentOthers);
+    if (rival) {
+      return { state: 'problem', problem: `${wholeName(domainName, after)} points at ${rival.content} already` };
+    }
   }
   if (seen === null) {
     // A row that is there already belongs to a record that was deleted at the provider, and is made again.

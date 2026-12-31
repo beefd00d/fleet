@@ -18,7 +18,9 @@ import { readDomainPage } from '../../src/server/dns/domainPages';
 import { publishMachineNames } from '../../src/server/dns/machineNames';
 import { readDomains } from '../../src/server/dns/readDomains';
 import { savePorkbunKeys, type PorkbunSettings } from '../../src/server/integrations/porkbunAccess';
+import { runJobAgain } from '../../src/server/jobs/changeJobs';
 import { jobParametersSchema } from '../../src/server/jobs/jobParameters';
+import { parseWebSettings } from '../../src/server/settings';
 import { addAddressTo } from '../../src/server/machines/addresses';
 import { readMachine } from '../../src/server/machines/readMachine';
 import {
@@ -91,12 +93,13 @@ const nameOf = (name: string) => {
   if (!found) throw new Error(`There is no name ${name}`);
   return found;
 };
-const asSeen = ({ id, type, name, content, prio }: ShownRecord): SeenRecord => ({
+const asSeen = ({ id, type, name, content, prio, ttl }: ShownRecord): SeenRecord => ({
   recordId: id,
   type,
   name,
   content,
   prio,
+  ttl,
 });
 const addressIdOf = (address: string) =>
   database.select().from(machineAddress).where(eq(machineAddress.address, address)).get()?.id ?? '';
@@ -111,12 +114,19 @@ const pointing = (values: Partial<Pointing> = {}): Pointing =>
     addresses: { ipv4: 'primary', ipv6: 'primary' },
     ...values,
   });
-/** Runs the changes that were queued last, as the worker does. */
-async function runSave() {
-  const row = database.select().from(job).where(eq(job.type, 'change_records')).all().at(-1);
+/** Runs one of the changes that were queued, the last one by default, as the worker does. */
+async function runSave(position = -1) {
+  const row = database.select().from(job).where(eq(job.type, 'change_records')).all().at(position);
   const { save } = jobParametersSchema.parse(row?.parameters);
-  if (!save) throw new Error('No change is queued');
-  await applyChanges(database, settings, save, { say: () => undefined, signal });
+  if (!row || !save) throw new Error('No change is queued');
+  const end = (status: 'succeeded' | 'failed') => database.update(job).set({ status }).where(eq(job.id, row.id)).run();
+  try {
+    await applyChanges(database, settings, save, { say: () => undefined, signal });
+  } catch (error) {
+    end('failed');
+    throw error;
+  }
+  end('succeeded');
   return save.saveId;
 }
 async function point(values: Partial<Pointing> = {}) {
@@ -214,7 +224,14 @@ describe('pointing a name at a machine', () => {
     const [row] = rows;
     if (!row) throw new Error('The machine has no name');
     const seen = [
-      { recordId: row.id, type: row.type, name: `${row.name}.example.dev`, content: row.content, prio: row.prio },
+      {
+        recordId: row.id,
+        type: row.type,
+        name: `${row.name}.example.dev`,
+        content: row.content,
+        prio: row.prio,
+        ttl: row.ttl,
+      },
     ];
     expect(deleteRecords(database, { records: seen, isEmailConfirmed: false }, actor)).toMatchObject({ ok: false });
     const input = pointing({ domainId: row.domainId, seen, name: row.name, machineId: silverId });
@@ -313,6 +330,108 @@ describe('editing a name', () => {
   });
 });
 
+describe('two changes of one name', () => {
+  const ipv4Only = { ipv4: 'primary', ipv6: null } as const;
+  const seen = () => nameOf('photos.example.com').records.map(asSeen);
+  beforeEach(() => {
+    addAddress(silverId, '2001:db8::30');
+  });
+
+  it('can drop one family of a name that stays where it is', async () => {
+    await point();
+    const input = pointing({ seen: seen() });
+    expect(startServiceCheck(database, input)).toMatchObject({ ok: true });
+    await point({ seen: seen(), addresses: ipv4Only });
+    expect(present()).toEqual(['A photos.example.com 192.0.2.20']);
+  });
+
+  it('never end up at two machines when both were queued from the same page', async () => {
+    await point({ addresses: ipv4Only });
+    const before = seen();
+    pointName(database, pointing({ seen: before, machineId: silverId, addresses: ipv4Only }), actor);
+    pointName(database, pointing({ seen: before }), actor);
+    await runSave(-2);
+    await expect(runSave(-1)).rejects.toThrow('You decided something else');
+    expect(present()).toEqual(['A photos.example.com 192.0.2.30']);
+  });
+
+  it('never create one name twice', async () => {
+    pointName(database, pointing({ machineId: silverId, addresses: ipv4Only }), actor);
+    pointName(database, pointing({ addresses: { ipv4: null, ipv6: 'primary' } }), actor);
+    await runSave(-2);
+    await expect(runSave(-1)).rejects.toThrow('points at 192.0.2.30 already');
+    expect(present()).toEqual(['A photos.example.com 192.0.2.30']);
+  });
+
+  it('are not undone when the older one would split the name', async () => {
+    await point({ addresses: ipv4Only });
+    const moved = await point({ seen: seen(), machineId: silverId, addresses: ipv4Only });
+    const added = await point({ seen: seen(), machineId: silverId });
+    expect(undo(moved)).toMatchObject({ ok: false, problem: expect.stringContaining('Another record') as string });
+    expect(undo(added)).toMatchObject({ ok: true });
+    await runSave();
+    expect(undo(moved)).toMatchObject({ ok: true });
+    await runSave();
+    expect(present()).toEqual(['A photos.example.com 192.0.2.20']);
+  });
+
+  it('are not undone while the job still runs', async () => {
+    await point();
+    pointName(database, pointing({ seen: seen(), machineId: silverId }), actor);
+    let looks = 0;
+    const answers: ReturnType<typeof undo>[] = [];
+    porkbun.beforeRetrieve = () => {
+      looks += 1;
+      const saveId = page().history[0]?.saveId;
+      // Before the second change, when the first one is in the history already.
+      if (looks === 3 && saveId) answers.push(undo(saveId));
+    };
+    await runSave();
+    expect(answers).toMatchObject([{ ok: false, problem: expect.stringContaining('not ended') as string }]);
+    expect(present()).toEqual(['A photos.example.com 192.0.2.30', 'AAAA photos.example.com 2001:db8::30']);
+  });
+
+  it('are not made again after they were undone', async () => {
+    await point();
+    const saveId = await point({ seen: seen(), machineId: silverId });
+    const jobId = database.select().from(job).where(eq(job.type, 'change_records')).all().at(-1)?.id ?? '';
+    undo(saveId);
+    await runSave();
+    expect(
+      runJobAgain(
+        database,
+        { jobId, login: null, tryAnyway: false },
+        { actor, settings: parseWebSettings(process.env) },
+      ),
+    ).toMatchObject({
+      ok: false,
+      problem: expect.stringContaining('You undid') as string,
+    });
+  });
+
+  it('say so when one record is for the internet and the other for Tailscale only', async () => {
+    await point();
+    pointName(database, pointing({ seen: seen(), reach: 'tailnet' }), actor);
+    let made = 0;
+    porkbun.beforeAnswer = () => {
+      made += 1;
+      if (made === 1) porkbun.changesAre = 'refused';
+    };
+    await expect(runSave()).rejects.toThrow();
+    expect(present()).toEqual(['A photos.example.com 100.64.0.20', 'AAAA photos.example.com 2001:db8::20']);
+    const { reach, warnings } = nameOf('photos.example.com');
+    expect(reach).toBeNull();
+    expect(warnings.join()).toContain('One record of this name is for the internet');
+  });
+
+  it('are not undone to an address that the machine has lost', async () => {
+    await point({ addresses: { ipv4: addressIdOf('192.0.2.21'), ipv6: null } });
+    const saveId = await point({ seen: seen(), machineId: silverId, addresses: ipv4Only });
+    database.delete(machineAddress).where(eq(machineAddress.address, '192.0.2.21')).run();
+    expect(undo(saveId)).toMatchObject({ ok: false, problem: expect.stringContaining('192.0.2.21') as string });
+  });
+});
+
 describe('other records', () => {
   const save = (values: Partial<OtherRecordInput>) =>
     saveOtherRecord(
@@ -364,6 +483,19 @@ describe('other records', () => {
     expect(undo(saveId)).toMatchObject({ ok: false });
   });
 
+  it('are refused when the TTL was changed at Porkbun since the page was loaded', async () => {
+    save({});
+    await runSave();
+    const seen = asSeen(other());
+    porkbun.records.forEach((record) => (record.ttl = '7200'));
+    await read();
+    expect(save({ seen, content: 'other text' })).toMatchObject({ ok: false });
+  });
+
+  it('can say that the domain receives no email', () => {
+    expect(save({ type: 'MX', name: '', content: '.', prio: 0, isEmailConfirmed: true })).toMatchObject({ ok: true });
+  });
+
   it('cannot be a CNAME beside another record or on the bare domain', async () => {
     save({});
     await runSave();
@@ -380,6 +512,9 @@ describe('other records', () => {
     { type: 'CAA', content: 'letsencrypt.org' },
     { type: 'SRV', content: 'sip.example.net', prio: 1 },
     { type: 'CNAME', content: 'not a name' },
+    { type: 'CNAME', content: '192.0.2.1' },
+    { type: 'MX', content: '192.0.2.1', prio: 10 },
+    { type: 'SRV', content: '5 5060 192.0.2.1', prio: 1 },
     { name: 'a..b' },
     { ttl: 60 },
   ])('are not saved when they make no sense: %o', (values) => {

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, notInArray } from 'drizzle-orm';
 import {
   recordTypeOfFamily,
   type AddressChoice,
@@ -25,7 +25,9 @@ const families: readonly AddressFamily[] = ['ipv4', 'ipv6'];
 export interface PointingPlan {
   /** The whole name. */
   name: string;
+  /** Everything in the entry. A record that stays is there too, so that a job sees when it has changed in between. */
   changes: PlannedChange[];
+  changesNothing: boolean;
   /** Where the name points afterwards. */
   targets: { family: AddressFamily; address: string }[];
   /** Where it points now. Empty for a new name. */
@@ -45,9 +47,13 @@ export function findSeenRows(
     .where(and(inArray(dnsRecord.id, ids), eq(dnsRecord.domainId, domainId)))
     .orderBy(dnsRecord.type)
     .all();
-  const isAsSeen = seen.every(({ recordId, ...values }) =>
+  const isAsSeen = seen.every(({ recordId, ttl, ...values }) =>
     rows.some(
-      (row) => row.id === recordId && row.owner === 'fleet' && isDeepStrictEqual(seenValuesOf(domainName, row), values),
+      (row) =>
+        row.id === recordId &&
+        row.owner === 'fleet' &&
+        row.ttl === ttl &&
+        isDeepStrictEqual(seenValuesOf(domainName, row), values),
     ),
   );
   if (!isAsSeen) return { problem: goneProblem };
@@ -63,6 +69,14 @@ export const findManagedDomain = (database: Reader, domainId: string) =>
     .get();
 
 export const notManagedProblem = 'Fleet does not manage this domain any more';
+
+/** The A and AAAA records that are in the entries with these group IDs, except from the records with these IDs. */
+export const listSiblings = (database: Reader, groupIds: readonly string[], exceptIds: readonly string[]) =>
+  database
+    .select()
+    .from(dnsRecord)
+    .where(and(inArray(dnsRecord.groupId, [...groupIds]), notInArray(dnsRecord.id, [...exceptIds])))
+    .all();
 
 /** What visitors get now from everything in a domain, except from the records with these IDs. */
 export const listOthers = (database: Reader, domainId: string, exceptIds: readonly string[]) =>
@@ -114,7 +128,12 @@ export function planPointing(
   );
   const occupied = others.find((other) => other.name === name && isAddressType(other.type));
   if (occupied) {
-    const advice = occupied.owner === 'fleet' ? 'Edit it' : 'Choose "Manage in Fleet" for it, and edit it then';
+    const advice =
+      occupied.owner === 'external'
+        ? 'Choose "Manage in Fleet" for it, and edit it then'
+        : occupied.purpose === machineNamePurpose
+          ? 'It is the name of a machine, so choose another one'
+          : 'Edit it';
     return { ok: false, problem: `${whole} points at ${occupied.content} already. ${advice}` };
   }
 
@@ -150,14 +169,12 @@ export function planPointing(
     const conflict = findConflict(target.name, after, others);
     if (conflict) return { ok: false, problem: conflict };
     targets.push({ family, address: address.address });
-    if (!isDeepStrictEqual(before, after)) {
-      changes.push({ domainId, recordId: row?.id ?? randomUUID(), seen: before, saved: before, after });
-    }
+    changes.push({ domainId, recordId: row?.id ?? randomUUID(), seen: before, saved: before, after });
   }
-  if (changes.length === 0) return { ok: false, problem: `${whole} points there already, so nothing changes` };
+  const changesNothing = changes.every(({ saved, after }) => isDeepStrictEqual(saved, after));
   const current = rows.map((row) => ({
     family: row.type === 'AAAA' ? ('ipv6' as const) : ('ipv4' as const),
     address: row.content,
   }));
-  return { ok: true, plan: { name: whole, changes, targets, current } };
+  return { ok: true, plan: { name: whole, changes, changesNothing, targets, current } };
 }

@@ -181,7 +181,7 @@ const emailTexts = /^"?(v=spf1|v=dmarc1|v=dkim1|v=stsv1|v=tlsrptv1)/i;
 export const isUsedForEmail = ({ type, name, content }: { type: string; name: string; content: string }) =>
   type === 'MX' || emailNames.test(name) || (type === 'TXT' && emailTexts.test(content));
 
-const seenRecordSchema = seenValuesSchema.extend({ recordId: idSchema });
+const seenRecordSchema = seenValuesSchema.extend({ recordId: idSchema, ttl: z.number() });
 export type SeenRecord = z.infer<typeof seenRecordSchema>;
 
 const label = '[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?';
@@ -263,6 +263,8 @@ export type ServiceCheck = z.infer<typeof serviceCheckSchema>;
 export const otherRecordTypes = ['CNAME', 'ALIAS', 'TXT', 'MX', 'SRV', 'CAA'] as const;
 const otherRecordTypeSchema = z.enum(otherRecordTypes);
 export type OtherRecordType = (typeof otherRecordTypes)[number];
+export const isOtherRecordType = (type: string): type is OtherRecordType =>
+  otherRecordTypeSchema.safeParse(type).success;
 
 export const otherRecordHints: Readonly<Record<OtherRecordType, { purpose: string; example: string }>> = {
   CNAME: {
@@ -298,14 +300,17 @@ export const otherRecordHints: Readonly<Record<OtherRecordType, { purpose: strin
 /** The types whose records have a priority. */
 export const typesWithPriority: readonly string[] = ['MX', 'SRV'];
 
-const hostPattern = new RegExp(`^${label}(\\.${label})*\\.?$`, 'i');
+/** A name, and no IP address: the last part of a name is never a number. */
+const hostName = `(?!([^ ]*\\.)?\\d+\\.?$)${label}(\\.${label})*\\.?`;
+const hostPattern = new RegExp(`^${hostName}$`, 'i');
 const contentPatterns: Readonly<Record<OtherRecordType, RegExp>> = {
   CNAME: hostPattern,
   ALIAS: hostPattern,
-  MX: hostPattern,
+  // A single dot says that the domain receives no email.
+  MX: new RegExp(`^(\\.|${hostName})$`, 'i'),
   // Everything that can be typed, without line breaks.
   TXT: /^[^\p{Cc}]+$/u,
-  SRV: new RegExp(`^\\d{1,5} \\d{1,5} (\\.|${label}(\\.${label})*\\.?)$`, 'i'),
+  SRV: new RegExp(`^\\d{1,5} \\d{1,5} (\\.|${hostName})$`, 'i'),
   CAA: /^\d{1,3} (issue|issuewild|iodef) "[^"\p{Cc}]*"$/u,
 };
 const longestContent = 2048;

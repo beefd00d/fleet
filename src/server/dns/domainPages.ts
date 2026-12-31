@@ -123,6 +123,7 @@ function readRecords(database: Reader, { id, name: domainName }: Domain, known: 
     if (!first) return [];
     const records = group.map((row) => describeShown(domainName, row, known));
     const { runsOnMachineId } = first;
+    const isReachMixed = group.some(({ reach }) => reach !== first.reach);
     const ofName = rows.filter(({ type, name }) => isAddressType(type) && name === first.name);
     return [
       {
@@ -130,14 +131,19 @@ function readRecords(database: Reader, { id, name: domainName }: Domain, known: 
         name: wholeName(domainName, first),
         owner: first.owner,
         isMachineName: first.purpose === machineNamePurpose,
-        reach: first.reach,
+        reach: isReachMixed ? null : first.reach,
         machineId: first.machineId,
         runsOn:
           runsOnMachineId === null
             ? null
             : { machineId: runsOnMachineId, machineName: machineNames.get(runsOnMachineId) ?? '' },
         records,
-        warnings: listNameWarnings(records, ofName.length > group.length),
+        warnings: [
+          ...(isReachMixed
+            ? ['One record of this name is for the internet and the other for Tailscale only. Edit it to choose one']
+            : []),
+          ...listNameWarnings(records, ofName.length > group.length),
+        ],
         takeOverProblem: findTakeOverProblem(ofName),
       },
     ];

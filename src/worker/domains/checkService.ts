@@ -10,11 +10,14 @@ import { askSite, type SiteAnswer } from './askSite';
 
 const webPorts = [80, 443] as const;
 const wildcard = '*';
+const firstRedirectStatus = 300;
 const firstErrorStatus = 400;
 /** The site is there, and asks who you are. */
 const loginStatuses: readonly number[] = [401, 403];
 
-const isWorking = ({ status }: SiteAnswer) => status < firstErrorStatus || loginStatuses.includes(status);
+/** Without HTTPS a redirect proves little: it most likely leads to HTTPS, which did not answer. */
+const isWorking = ({ protocol, status }: SiteAnswer) =>
+  status < (protocol === 'https' ? firstErrorStatus : firstRedirectStatus) || loginStatuses.includes(status);
 
 /** Looks at the machine and asks it for the service. Changes nothing. The page shows the result before the owner saves. */
 export const checkService: Step = async ({ database, job, log, signal }) => {
@@ -104,6 +107,7 @@ async function lookAtSite(
     `${address} answers for ${name} with ${describeAnswer(answer)}${comparison}${advice}`,
   );
   if (isCompared && !before) add('unchecked', `${present}, where the name points now, gives no answer to compare with`);
+  if (answer.protocol === 'http') add('warning', `${address} gives no answer for ${name} over HTTPS`);
   if (answer.certificateProblem) {
     add('warning', `The certificate that ${address} shows for ${name} is not valid (${answer.certificateProblem})`);
   }

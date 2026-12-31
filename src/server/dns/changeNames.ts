@@ -18,7 +18,7 @@ import { queueRecordsSave, queueServiceCheck } from '../jobs/changeJobs';
 import type { PlannedChange } from './applyChanges';
 import { emailProblem, findManagedRows } from './changeDomains';
 import { findConflict } from './findConflict';
-import { findUndoProblem, isEmailSave, listSave } from './history';
+import { findUndoProblem, isEmailSave, listSave, listSiblingsOfSave } from './history';
 import { normalizeAddress } from '../machines/addressScope';
 import { machineNamePurpose } from './machineNames';
 import {
@@ -26,6 +26,7 @@ import {
   findSeenRows,
   goneProblem,
   listOthers,
+  listSiblings,
   notManagedProblem,
   planPointing,
 } from './planPointing';
@@ -42,8 +43,8 @@ const inTransaction = (database: Database, change: (transaction: Transaction) =>
 
 const queueSave = (
   transaction: Transaction,
-  { reason, actor, changes }: { reason: string; actor: string; changes: PlannedChange[] },
-): JobQueued => ({ ok: true, jobId: queueRecordsSave(transaction, { saveId: randomUUID(), reason, actor, changes }) });
+  save: { reason: string; actor: string; changes: PlannedChange[]; undoes?: string },
+): JobQueued => ({ ok: true, jobId: queueRecordsSave(transaction, { saveId: randomUUID(), ...save }) });
 
 /** The machines that a name can point at, or that a service can run on. */
 export function listPointTargets(database: Reader): PointTarget[] {
@@ -94,7 +95,8 @@ export const pointName = (database: Database, input: Pointing, actor: string): J
   inTransaction(database, (transaction) => {
     const planned = planPointing(transaction, input);
     if (!planned.ok) return planned;
-    const { name, changes } = planned.plan;
+    const { name, changes, changesNothing } = planned.plan;
+    if (changesNothing) return { ok: false, problem: `${name} points there already, so nothing changes` };
     const target = transaction.select().from(machine).where(eq(machine.id, input.machineId)).get();
     return queueSave(transaction, { reason: `Point ${name} at ${target?.name ?? 'a machine'}`, actor, changes });
   });
@@ -139,6 +141,9 @@ export const deleteRecords = (
       return { ok: false, problem: goneProblem };
     }
     if (!isEmailConfirmed && found.rows.some(isUsedForEmail)) return { ok: false, problem: emailProblem };
+    const groupIds = found.rows.flatMap(({ groupId }) => groupId ?? []);
+    const ids = found.rows.map(({ id }) => id);
+    if (listSiblings(transaction, groupIds, ids).length > 0) return { ok: false, problem: goneProblem };
     const changes = found.rows.map((row) => {
       const seen = savedRecordOf(row);
       return { domainId: row.domainId, recordId: row.id, seen, saved: seen, after: null };
@@ -163,7 +168,13 @@ export const undoSave = (database: Database, { saveId, isEmailConfirmed }: UndoR
         saved: after,
         after: before,
       }));
-    return queueSave(transaction, { reason: `Undo: ${save[0]?.reason ?? ''}`, actor, changes });
+    // Records of the same entries that stay are in the job too, so that it sees when one has changed in between.
+    const stay = listSiblingsOfSave(transaction, save).map((row) => {
+      const values = savedRecordOf(row);
+      return { domainId: row.domainId, recordId: row.id, seen: values, saved: values, after: values };
+    });
+    const reason = `Undo: ${save[0]?.reason ?? ''}`;
+    return queueSave(transaction, { reason, actor, changes: [...changes, ...stay], undoes: saveId });
   });
 
 /** The records whose machine has another address by now, in all managed domains. */

@@ -52,6 +52,7 @@ import {
 } from '../ssh/publicSsh';
 import { jobParametersSchema, type JobParameters } from './jobParameters';
 import type { Job } from './claimJob';
+import { isSaveUndone } from './runningJobs';
 import { setupJobTypeOf } from './setupPlan';
 
 type JobStarted = ChangeResult<{ jobId: string }>;
@@ -429,6 +430,9 @@ function runDomainJobAgain(
 ): JobStarted {
   if (['queued', 'running'].includes(target.status) || hasRunningStep(transaction, eq(job.id, target.id))) {
     return { ok: false, problem: 'This job is waiting or running' };
+  }
+  if (parameters.save && isSaveUndone(transaction, parameters.save.saveId)) {
+    return { ok: false, problem: 'You undid these changes. Make them again on the page of the domain' };
   }
   const type = target.type as JobType;
   recordJobEvent(transaction, type, { machineId: null, actor });

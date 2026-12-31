@@ -53,7 +53,7 @@ export function NameItem({ domainName, entry }: { domainName: string; entry: Poi
 
 function NameActions({
   domainName,
-  entry: { name, reach, machineId, records },
+  entry: { name, reach, machineId, runsOn, records },
 }: {
   domainName: string;
   entry: PointedName;
@@ -69,7 +69,7 @@ function NameActions({
         <Link
           to="/domains/$name/point"
           params={{ name: domainName }}
-          search={{ name: tailnetNameOf(place), machine: machineId, reach: 'tailnet' }}
+          search={{ name: tailnetNameOf(place), machine: runsOn?.machineId ?? machineId, reach: 'tailnet' }}
         >
           Add a name for Tailscale only
         </Link>

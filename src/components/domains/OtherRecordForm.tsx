@@ -3,6 +3,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { saveOtherRecord } from '../../functions/domains';
 import {
+  isOtherRecordType,
   isRecordContent,
   isUsableRecordName,
   isUsedForEmail,
@@ -31,7 +32,6 @@ interface OtherRecordFormProps {
   record: OtherRecord | null;
 }
 
-const isOtherType = (type: string): type is OtherRecordType => (otherRecordTypes as readonly string[]).includes(type);
 const defaultPriority = 10;
 const longestTtlSeconds = 86_400;
 const highestPriority = 65_535;
@@ -43,7 +43,7 @@ export function OtherRecordForm({ domain, record }: OtherRecordFormProps) {
   const change = useChange();
   const navigate = useNavigate();
   const confirmEmail = useConfirmEmail();
-  const presentType = record && isOtherType(record.type) ? record.type : 'CNAME';
+  const presentType = record && isOtherRecordType(record.type) ? record.type : 'CNAME';
   const type = Form.useWatch<Values['type'] | undefined>('type', form) ?? presentType;
   const { purpose, example } = otherRecordHints[type];
 

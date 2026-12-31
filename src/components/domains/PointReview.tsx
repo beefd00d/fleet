@@ -189,7 +189,7 @@ export function PointReview(props: PointReviewProps) {
   );
 }
 
-/** A name keeps the kinds of records that it has. A new one gets an AAAA record only when the service was seen on both. */
+/** A name keeps the kinds of records that it has, unless the service was seen to answer over IPv4 only. A new one gets an AAAA record only when the service was seen on both. */
 function suggestFamilies(
   available: readonly AddressFamily[],
   entry: PointedName | null,
@@ -198,7 +198,10 @@ function suggestFamilies(
   const isPresent = (type: string) => entry?.records.some((record) => record.type === type) ?? false;
   const has = (family: AddressFamily) => available.includes(family);
   const wantsIpv4 = entry ? isPresent('A') : true;
-  const wantsIpv6 = entry ? isPresent('AAAA') : check?.answers.ipv4 === true && check.answers.ipv6 === true;
+  const isIpv6Broken = check?.answers.ipv4 === true && check.answers.ipv6 === false;
+  const wantsIpv6 = entry
+    ? isPresent('AAAA') && !(isPresent('A') && isIpv6Broken)
+    : check?.answers.ipv4 === true && check.answers.ipv6 === true;
   if (!has('ipv4')) return 'ipv6';
   if (!has('ipv6') || !wantsIpv6) return 'ipv4';
   return wantsIpv4 ? 'both' : 'ipv6';

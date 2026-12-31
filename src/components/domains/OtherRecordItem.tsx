@@ -1,5 +1,5 @@
 import { Space, Tag } from 'antd';
-import type { DomainRow, OtherRecord } from '../../shared';
+import { isOtherRecordType, type DomainRow, type OtherRecord } from '../../shared';
 import { CopyableText } from '../common/CopyableText';
 import { DeleteButton } from './DeleteButton';
 import { OtherRecordForm } from './OtherRecordForm';
@@ -25,7 +25,7 @@ export function OtherRecordItem({ domain, record }: { domain: DomainRow; record:
         {owner === 'external' && !isReadOnly && <TakeOverButton recordIds={[id]} name={name} />}
         {owner === 'fleet' && !isMachineName && !outside && (
           <Space>
-            <OtherRecordForm domain={domain} record={record} />
+            {isOtherRecordType(type) && <OtherRecordForm domain={domain} record={record} />}
             <DeleteButton name={name} records={[record]} />
           </Space>
         )}

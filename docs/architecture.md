@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.39.1 |
+| Version | 0.40.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 21:51 CST |
+| Last modified | 2026-12-30 21:57 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -316,7 +316,7 @@ saved then) and `after`.
 
 1. It reads the records of each domain and settles changes that were cut off.
 2. It checks all changes before the first one. When a record is neither `seen` nor `after`, the owner decided something else about it since (`saved`), or another record is in
-   the way, nothing is changed.
+   the way, nothing is changed. Neither is a new A or AAAA record made when the name has one in another entry, which would send visitors to two machines.
 3. Before each change it reads the records again and compares once more. It changes, then creates, then deletes, so that a name is never without a record in between.
 4. A change that is there already counts as done. So a job can run again at any time.
 
@@ -339,16 +339,21 @@ showed them (`SeenRecord`), and are refused when one is something else by now or
 also choose the machine that visitors reach, such as one with the role `prx`: the records have its address (`machine_id`), and the first one is `runs_on_machine_id`. The address is `primary`, which follows
 the machine, or one address of it.
 
+A save has all records of the entry, also one that stays as it is, so that two saves from the same page can never leave the name at two machines.
+
 **The check before saving** is the job `check_service`, because `web` asks no machine for anything. It changes nothing, and its result is `checkResult` in the parameters of the job.
 
 - It tries ports 80 and 443 of each new address. Then `askSite` asks the address for the site by name, whatever DNS says, and compares the status with the one of where the name points now.
 - A line is `passed`, `warning` or `unchecked`. **What nobody looked at is never `passed`**: the health of the machine, Dokploy and the certificate on the new machine are `unchecked` until those phases exist, and so is
   IPv6 when the central machine has none.
-- For a new name IPv4 and IPv6 are both chosen only when the service answered on both. An existing name keeps its families, as far as the new machine has them.
+- For a new name IPv4 and IPv6 are both chosen only when the service answered on both. An existing name keeps its families, as far as the new machine has them,
+  but the AAAA record is not preselected when the service answered over IPv4 and not over IPv6. When IPv6 could not be checked it stays, with a warning, because removing it is a change that nobody asked for.
+- A site that answers only without HTTPS gets a warning, and a redirect there does not count as working: it most likely leads to HTTPS.
 - The owner can save in spite of a warning, and without waiting for the check.
 
 **Undo** puts back `before` of each change that was made, as a new save, which can be undone too. `findUndoProblem` in `history.ts` says when that does not work: a record was changed again, something else has the
-name by now, the answer of Porkbun is unknown, or it is the name of a machine.
+name by now, the answer of Porkbun is unknown, the job has not ended, a record of the name was added or moved
+since, the machine has lost the address, or it is the name of a machine. The new save has the ID of the old one in `undoes`, and a job whose save was undone cannot be run again.
 
 **A new address.** Nothing is saved about it: `listOutdatedRecords` compares each record of Fleet with the address that its machine has now. The page of the machine and the Domains pages show the list with one button for all.
 

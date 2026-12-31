@@ -5,9 +5,11 @@ import { dnsChange, dnsRecord, domain } from '../database/schema';
 import { formatMoment } from '../formatMoment';
 import { findConflict } from './findConflict';
 import { machineNamePurpose } from './machineNames';
-import { describeValue, isUnchanged, wholeName } from './planRecords';
-import { listOthers, outsideProblem } from './planPointing';
-import { savedRecordSchema } from './savedRecord';
+import { describeValue, isAddressType, isUnchanged, wholeName } from './planRecords';
+import { isSaveUnfinished } from '../jobs/runningJobs';
+import { listOthers, listSiblings, outsideProblem } from './planPointing';
+import { findOwners, readAddresses } from './recordAddresses';
+import { savedRecordSchema, type SavedRecord } from './savedRecord';
 
 /** The page shows the newest changes. Older ones stay in the database. */
 const shownChanges = 60;
@@ -34,17 +36,48 @@ export const listSave = (database: Reader, saveId: string): SavedChange[] =>
 export const isEmailSave = (changes: readonly SavedChange[]) =>
   changes.some(({ before, after }) => [before, after].some((record) => record !== null && isUsedForEmail(record)));
 
+/** What is in the same entries now, and was not changed by this save. */
+export const listSiblingsOfSave = (database: Reader, changes: readonly SavedChange[]) => {
+  const made = changes.filter(({ result }) => result === 'succeeded');
+  return listSiblings(
+    database,
+    made.flatMap(({ before }) => before?.link?.groupId ?? []),
+    made.flatMap(({ dnsRecordId }) => dnsRecordId ?? []),
+  );
+};
+
+/** Whether the machine that a record followed still has its address. True for a record that followed none. */
+function hasAddressStill(database: Reader, { type, content, link }: SavedRecord) {
+  if (!link?.machineId || !isAddressType(type)) return true;
+  return findOwners(readAddresses(database), { type, name: '', content }).some(
+    ({ address }) => address.machineId === link.machineId && address.status === 'active',
+  );
+}
+
 /** Why everything that was saved at once cannot be put back, or null. */
 export function findUndoProblem(database: Reader, changes: readonly SavedChange[]): string | null {
   const made = changes.filter(({ result }) => result === 'succeeded');
+  const saveId = changes[0]?.saveId;
+  if (saveId && isSaveUnfinished(database, saveId)) return 'The job that makes it has not ended yet';
   if (changes.some(({ result }) => result === 'pending')) {
     return 'Fleet does not know yet whether this was made. Choose "Read now" first';
   }
   if (made.length === 0) return 'Nothing was changed';
-  if (made.some(({ saveId }) => saveId === null)) return 'It was made before Fleet could undo changes';
+  if (made.some((change) => change.saveId === null)) return 'It was made before Fleet could undo changes';
   if (made.some(({ isManaged }) => !isManaged)) return 'Fleet does not manage this domain any more';
   if (made.some(({ before, after }) => (after ?? before)?.link?.purpose === machineNamePurpose)) {
     return 'The names of machines follow the machine';
+  }
+  const siblings = listSiblingsOfSave(database, made);
+  if (siblings.some(({ outside }) => outside !== null)) return outsideProblem;
+  for (const { before } of made) {
+    if (!before) continue;
+    const isElsewhere = siblings.some(
+      ({ groupId, machineId, reach }) =>
+        groupId === before.link?.groupId && (machineId !== before.link.machineId || reach !== before.link.reach),
+    );
+    if (isElsewhere) return 'Another record of this name was added or changed since then';
+    if (!hasAddressStill(database, before)) return `The machine does not have the address ${before.content} any more`;
   }
   const ownIds = made.flatMap(({ dnsRecordId }) => dnsRecordId ?? []);
   for (const { dnsRecordId, domainId, domainName, before, after } of made) {

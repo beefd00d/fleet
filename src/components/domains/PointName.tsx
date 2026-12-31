@@ -185,7 +185,9 @@ export function PointName({ domain, entry, targets, suggested }: PointNameProps)
             <Radio value="tailnet">Tailscale only</Radio>
           </Radio.Group>
         </Form.Item>
-        {reach === 'tailnet' && <TailnetNote isServingPublicly={runsOn?.servesPublicSites ?? false} />}
+        {reach === 'tailnet' && (
+          <TailnetNote isServingPublicly={[runsOn, reached].some((target) => target?.servesPublicSites)} />
+        )}
         {runsOn && (
           <Form.Item
             name="throughId"

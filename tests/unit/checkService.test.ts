@@ -131,6 +131,15 @@ describe('the check before a name points at a machine', () => {
     expect(warnings).toContain('DEPTH_ZERO_SELF_SIGNED_CERT');
   });
 
+  it('does not take plain HTTP for a site that works with HTTPS', async () => {
+    const http = { ...working, protocol: 'http' as const };
+    const redirect = await check({}, { '203.0.113.30': 'open' }, { '203.0.113.30': { ...http, status: 308 } });
+    expect(redirect.answers.ipv4).toBe(false);
+    const plain = await check({}, { '203.0.113.30': 'open' }, { '203.0.113.30': http });
+    expect(plain.answers.ipv4).toBe(true);
+    for (const result of [redirect, plain]) expect(linesOf(result, 'warning').join()).toContain('over HTTPS');
+  });
+
   it('asks nobody about a name that stands for many', async () => {
     const result = await check({ name: '*.example.com' }, { '203.0.113.30': 'open' });
     expect(result.answers.ipv4).toBeNull();
