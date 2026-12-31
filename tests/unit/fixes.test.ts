@@ -1,0 +1,511 @@
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { readMachineChecks } from '../../src/server/checks/readChecks';
+import { saveResults } from '../../src/server/checks/saveResults';
+import { readSubject } from '../../src/server/checks/subject';
+import type { Database } from '../../src/server/database/connection';
+import {
+  event,
+  expectedState,
+  firewallState,
+  fleetKey,
+  job,
+  jobStep,
+  machine,
+  machineAddress,
+  sshAccess,
+} from '../../src/server/database/schema';
+import { saveAudit } from '../../src/server/detection/savedAudit';
+import { readFirewallPage } from '../../src/server/firewall/readFirewallPage';
+import { applyPreview, readPreview, startFirewallChange, startFix } from '../../src/server/fixes/startFixes';
+import { claimJob, endInterruptedJobs } from '../../src/server/jobs/claimJob';
+import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
+import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
+import {
+  changeFirewallSchema,
+  parseAudit,
+  writeUfwCommand,
+  type CheckKey,
+  type JobType,
+  type OwnerRule,
+} from '../../src/shared';
+import { PlaybookReport } from '../../src/worker/ansible';
+import { jobDefinitions } from '../../src/worker/jobDefinitions';
+import { runJob } from '../../src/worker/runJob';
+import { createFullAudit, valueOf, type RecordedAudit } from '../systemAudit';
+import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
+
+const actor = 'owner@example.dev';
+const tailnetAddress = '100.64.0.9';
+
+/** Stand-ins that behave as one machine. `armed` exists while an undo waits, and `cut` makes each login after the change fail. */
+const programs = {
+  ssh: `for command; do :; done
+printf '%s\\n' "$command" >> "$here/log"
+if [ -e "$here/cut" ] && [ -e "$here/changed" ]; then
+  if [ -e "$here/armed" ]; then rm "$here/armed" "$here/changed"; echo '"2026-12-30T08:15:00Z"' > "$here/undone"; fi
+  echo 'Connection timed out' >&2; exit 255
+fi
+armed=false; if [ -e "$here/armed" ]; then armed=true; fi
+undone=null; if [ -e "$here/undone" ]; then undone=$(cat "$here/undone"); fi
+case "$command" in
+  *'fleet-remove-access status'*) echo "{\\"armed\\":$armed,\\"seconds_left\\":252,\\"last_undone\\":$undone}" ;;
+  *'fleet-rollback status'*)
+    if [ "$undone" != null ]; then undone="{\\"finished_at\\":$undone,\\"result\\":\\"restored\\"}"; fi
+    echo "{\\"armed\\":$armed,\\"seconds_left\\":252,\\"last_run\\":$undone}" ;;
+  *'fleet-rollback arm'*) touch "$here/armed" ;;
+  *confirm*) if [ ! -e "$here/armed" ]; then exit 3; fi; rm "$here/armed"; echo '{"confirmed":true,"notes":["All of it is done"]}' ;;
+esac`,
+  'ansible-playbook': `cat "$2" > "$here/inventory"
+case " $* " in
+  *' --check '*) printf 'preview %s\\n' "$4" >> "$here/log"; cat "$here/preview"
+    if grep -q runner_on_failed "$here/preview"; then exit 2; fi
+    echo '{"_event":"v2_playbook_on_stats","stats":{"atlas":{"ok":1,"changed":0}}}' ;;
+  *) printf 'role %s\\n' "$4" >> "$here/log"; touch "$here/changed"; if [ ! -e "$here/arms-nothing" ]; then touch "$here/armed"; fi
+    echo '{"_event":"v2_playbook_on_stats","stats":{"atlas":{"ok":1,"changed":1}}}' ;;
+esac`,
+};
+const say = (changes: string[], notes: string[] = []) =>
+  `${JSON.stringify({
+    _event: 'v2_runner_on_ok',
+    task: { name: 'Say what changes' },
+    hosts: { atlas: { action: 'ansible.builtin.debug', changed: false, msg: { changes, notes } } },
+  })}\n`;
+
+// A test never connects to an address, not even to an example one.
+vi.mock(import('../../src/worker/ssh'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  probePort: () => Promise.resolve('open' as const),
+  probeSshBanner: () => Promise.resolve(false),
+}));
+vi.mock(import('node:net'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  connect: () => {
+    throw new Error('A test must not connect to anything');
+  },
+}));
+// The waits are minutes long.
+vi.mock('node:timers/promises', () => ({ setTimeout: () => new Promise((resolve) => setImmediate(resolve)) }));
+
+let database: Database;
+let settings: WorkerSettings;
+let fakes: string;
+let machineId: string;
+let audit: RecordedAudit;
+let checkedAt: Date;
+
+const set = (name: string, content = '') => writeFileSync(join(fakes, name), content);
+const has = (name: string) => existsSync(join(fakes, name));
+const log = () => readFileSync(join(fakes, 'log'), 'utf8').trim().split('\n');
+const options = () => ({ actor, settings });
+
+beforeEach(async () => {
+  vi.stubEnv('FLEET_OWNER_LOGINS', actor);
+  fakes = createTemporaryDirectory();
+  for (const [name, script] of Object.entries(programs)) {
+    set(name, `#!/bin/sh\nhere=$(dirname "$0")\n${script}\n`);
+    chmodSync(join(fakes, name), 0o700);
+  }
+  vi.stubEnv('PATH', `${fakes}:${process.env.PATH ?? ''}`);
+  onTestFinished(() => void vi.unstubAllEnvs());
+  set('preview', say(['Locks the user sam']));
+
+  const directory = createTemporaryDirectory();
+  settings = parseWorkerSettings({
+    FLEET_DATA_DIRECTORY: directory,
+    FLEET_SECRET_KEY: 'a1'.repeat(32),
+    FLEET_ADMIN_USER: 'alex',
+    FLEET_ADMIN_SSH_KEYS: '["ssh-ed25519 AAAAexample alex"]',
+  });
+  database = await createDatabase();
+  mkdirSync(join(directory, 'keys'), { mode: 0o700 });
+  await makeMissingFleetKeys(database, settings);
+  machineId = prepareMachines(database).addMachine({ name: 'atlas', lifecycle: 'active', manageLevel: 'manage' }).id;
+  database
+    .insert(machineAddress)
+    .values({
+      machineId,
+      address: tailnetAddress,
+      family: 'ipv4',
+      scope: 'tailnet',
+      source: 'detected',
+      firstSeenAt: new Date(),
+    })
+    .run();
+  database
+    .insert(sshAccess)
+    .values({
+      machineId,
+      host: tailnetAddress,
+      port: 5822,
+      username: 'alex',
+      method: 'fleet_key',
+      status: 'working',
+      hostKey: 'ssh-ed25519 AAAAexample',
+    })
+    .run();
+  audit = createFullAudit();
+  checkedAt = new Date('2026-12-30T12:00:00Z');
+  check(true);
+});
+
+/** What a check of the machine finds now, with the first one as what is right. */
+function check(isSetUp = false) {
+  checkedAt = new Date(checkedAt.getTime() + 6 * 60 * 60 * 1000);
+  const parsed = parseAudit(audit);
+  const target = database.select().from(machine).get();
+  if (!parsed || !target) throw new Error('The sample has a wrong form');
+  const outside = { answers: [], problems: [], notChecked: [] };
+  database.transaction((transaction) => {
+    saveAudit(transaction, machineId, parsed, checkedAt);
+    const subject = readSubject(transaction, settings, { machine: target, audit: parsed, outside, now: checkedAt });
+    saveResults(transaction, subject, { isSetUp });
+  });
+}
+const add = (name: string, ...entries: object[]) => valueOf<object[]>(audit, name).push(...entries);
+function findMark(key: CheckKey, text = '') {
+  const found = readMachineChecks(database, machineId, checkedAt).checks.find((entry) => entry.key === key);
+  const difference = found?.differences.find(({ actual, expected }) => `${actual} ${expected}`.includes(text));
+  if (!difference) throw new Error(`Nothing is open in ${key}: ${JSON.stringify(found?.differences)}`);
+  return difference.mark;
+}
+const fix = (key: CheckKey, text = '') =>
+  startFix(database, { machineId, checkKey: key, mark: findMark(key, text) }, options());
+const lastChange = () => {
+  const { parameters } = database.select().from(job).all().at(-1) ?? {};
+  return (parameters as { change?: unknown }).change;
+};
+const addUser = (name = 'sam') =>
+  add('accounts.login_users', {
+    name,
+    user_id: 1001,
+    group_id: 1001,
+    home: `/home/${name}`,
+    shell: '/bin/bash',
+    password: 'set',
+  });
+
+async function runNext() {
+  const next = claimJob(database, Object.keys(jobDefinitions));
+  if (!next) throw new Error('There is no job');
+  await runJob(next, { database, settings, definitions: jobDefinitions, stopping: new AbortController().signal });
+  const step = database.select().from(jobStep).where(eq(jobStep.jobId, next.id)).get();
+  return { id: next.id, status: step?.status, error: step?.error ?? '', output: step?.output ?? '' };
+}
+async function preview(result: ReturnType<typeof startFix>) {
+  if (!result.ok || result.start.kind !== 'preview') throw new Error(JSON.stringify(result));
+  await runNext();
+  return result.start.jobId;
+}
+async function previewUser() {
+  addUser();
+  check();
+  return preview(fix('accounts_logins', 'sam'));
+}
+
+describe('what puts a finding right', () => {
+  it('knows the change for each of the five changes of the spec', () => {
+    addUser('x$(id)');
+    add('ssh.listening', {
+      protocol: 'tcp',
+      address: '0.0.0.0',
+      interface: null,
+      port: 2222,
+      scope: 'any',
+      processes: [{ program: 'sshd', executable: '/usr/sbin/sshd', user: 'root', unit: 'other.service' }],
+    });
+    valueOf<{ containers: object[] }>(audit, 'exposure.container_ports').containers.push({
+      protocol: 'tcp',
+      address: '0.0.0.0',
+      port: 8088,
+      container: 'web',
+      container_port: 80,
+      image: 'example/web:1',
+      scope: 'any',
+    });
+    const [, file] = valueOf<{ path: string; keys: object[] }[]>(audit, 'ssh.authorized_keys');
+    file?.keys.push({ type: 'ssh-ed25519', fingerprint: `SHA256:${'C'.repeat(43)}`, comment: '$(id)', options: [] });
+    const loaded = valueOf<Record<string, { active: boolean }>>(audit, 'firewall.ufw_loaded');
+    for (const family of Object.values(loaded)) family.active = false;
+    check();
+    const cases: [CheckKey, string, object][] = [
+      ['accounts_logins', 'x$(id)', { type: 'remove_access', access: { kind: 'user', name: 'x$(id)' } }],
+      ['firewall_on', '', { type: 'role', tag: 'firewall' }],
+      [
+        'ssh_listening',
+        '2222',
+        { type: 'remove_access', access: { kind: 'ssh_server', port: 2222, units: ['other.service'] } },
+      ],
+      [
+        'exposure_containers',
+        'web',
+        { type: 'remove_access', access: { kind: 'container', name: 'web', protocol: 'tcp', port: 8088 } },
+      ],
+      [
+        'ssh_keys',
+        '',
+        {
+          type: 'remove_access',
+          access: { kind: 'key', user: 'alex', path: file?.path, fingerprints: [`SHA256:${'C'.repeat(43)}`] },
+        },
+      ],
+    ];
+    for (const [key, text, change] of cases) {
+      database.delete(job).run();
+      expect(fix(key, text), key).toMatchObject({ ok: true, start: { kind: 'preview' } });
+      expect(lastChange(), key).toEqual(change);
+    }
+  });
+
+  it('takes only the keys of Fleet away from the user of the first login', () => {
+    const fingerprint = database.select().from(fleetKey).all()[0]?.fingerprint ?? '';
+    const [root] = valueOf<{ keys: { fingerprint: string }[] }[]>(audit, 'ssh.authorized_keys');
+    if (root?.keys[0]) root.keys.push({ ...root.keys[0], fingerprint });
+    check();
+    expect(fix('ssh_setup_key')).toMatchObject({ ok: true, start: { kind: 'preview' } });
+    expect(lastChange()).toMatchObject({ access: { kind: 'key', user: 'root', fingerprints: [fingerprint] } });
+  });
+
+  it('gives commands instead for the central machine, and refuses a finding that is gone', () => {
+    addUser();
+    check();
+    const mark = findMark('accounts_logins', 'sam');
+    database.update(machine).set({ isCentral: true }).run();
+    expect(startFix(database, { machineId, checkKey: 'accounts_logins', mark }, options())).toMatchObject({
+      ok: true,
+      start: { kind: 'by_hand', commands: [expect.stringContaining('sam')] },
+    });
+    expect(
+      startFix(database, { machineId, checkKey: 'accounts_logins', mark: 'f'.repeat(16) }, options()),
+    ).toMatchObject({ ok: false });
+    expect(database.select().from(job).all()).toEqual([]);
+  });
+
+  it('says that a machine behind a home gateway needs a login over Tailscale', () => {
+    addUser();
+    check();
+    database.update(sshAccess).set({ host: '192.168.50.9', port: 22 }).run();
+    database.update(machine).set({ hosting: 'home' }).run();
+    expect(fix('accounts_logins', 'sam')).toMatchObject({
+      ok: true,
+      start: { kind: 'by_hand', reason: expect.stringContaining('Tailscale') },
+    });
+  });
+});
+
+describe('making the change that the owner saw', () => {
+  it('proves the login, looks again, changes, proves another login, and only then confirms', async () => {
+    const id = await previewUser();
+    expect(readPreview(database, id)).toMatchObject({ state: 'ready', changes: ['Locks the user sam'] });
+    // Looking is no event, and changes nothing.
+    expect(database.select().from(event).where(eq(event.type, 'job_started')).all()).toEqual([]);
+    expect(log()).toEqual(['preview remove_access']);
+    expect(applyPreview(database, id, options())).toMatchObject({ ok: true });
+    const { status, output } = await runNext();
+    expect(status).toBe('succeeded');
+    expect(output).toContain('Confirmed');
+    expect(output).toContain('All of it is done');
+    const commands = log().slice(1);
+    const changedAt = commands.indexOf('role remove_access');
+    const isProof = (command: string) => command === 'sudo -n true';
+    expect(commands.slice(0, changedAt).filter(isProof)).toHaveLength(2);
+    expect(commands.slice(0, changedAt)).toContain('preview remove_access');
+    const confirmedAt = commands.findIndex((command) => command.includes('confirm'));
+    expect(commands.slice(changedAt, confirmedAt).filter(isProof)).toHaveLength(1);
+    expect(readFileSync(join(fakes, 'inventory'), 'utf8')).toContain('"remove_access_leave_undo_armed": true');
+  });
+
+  it('confirms nothing when the login fails, and says that the machine went back', async () => {
+    const id = await previewUser();
+    applyPreview(database, id, options());
+    set('cut');
+    const { status, error } = await runNext();
+    expect(status).toBe('failed');
+    expect(error).toContain('The machine has undone the change');
+    expect(log().some((command) => command.includes('confirm'))).toBe(false);
+    expect(has('changed')).toBe(false);
+  });
+
+  it('stops when the machine would do something else by now', async () => {
+    const id = await previewUser();
+    applyPreview(database, id, options());
+    set('preview', say(['Locks the user sam', 'Takes sam out of the groups sudo']));
+    expect(await runNext()).toMatchObject({ status: 'failed', error: expect.stringContaining('has changed since') });
+    expect(has('changed')).toBe(false);
+  });
+
+  it('changes nothing that nobody armed an undo for', async () => {
+    const id = await previewUser();
+    applyPreview(database, id, options());
+    set('arms-nothing');
+    expect(await runNext()).toMatchObject({ status: 'failed', error: expect.stringContaining('no longer armed') });
+    expect(log().some((command) => command.includes('confirm'))).toBe(false);
+  });
+
+  it('shows no preview of a program that broke', async () => {
+    set(
+      'preview',
+      `${JSON.stringify({
+        _event: 'v2_runner_on_failed',
+        task: { name: 'Compare' },
+        hosts: { atlas: { failed: true, action: 'ansible.builtin.script', msg: 'non-zero return code' } },
+      })}\n`,
+    );
+    expect(readPreview(database, await previewUser())).toMatchObject({ state: 'failed' });
+  });
+
+  it('starts nothing without a change, and nothing for a finding that is gone', async () => {
+    set('preview', say([], ['There is no user sam any more']));
+    expect(applyPreview(database, await previewUser(), options())).toMatchObject({ ok: false });
+    set('preview', say(['Locks the user sam']));
+    const id = await preview(fix('accounts_logins', 'sam'));
+    valueOf<object[]>(audit, 'accounts.login_users').pop();
+    check();
+    expect(applyPreview(database, id, options())).toMatchObject({ ok: false });
+  });
+
+  it('says after a stop of the worker that the machine decides by itself', async () => {
+    const id = await previewUser();
+    applyPreview(database, id, options());
+    const next = claimJob(database, Object.keys(jobDefinitions));
+    expect(next?.type).toBe('fix_check');
+    database
+      .update(jobStep)
+      .set({ status: 'running' })
+      .where(eq(jobStep.jobId, next?.id ?? ''))
+      .run();
+    endInterruptedJobs(database, (transaction, ended) =>
+      jobDefinitions[ended.type as JobType].end?.(transaction, ended),
+    );
+    const step = database
+      .select()
+      .from(jobStep)
+      .where(eq(jobStep.jobId, next?.id ?? ''))
+      .get();
+    expect(step?.output).toContain('the machine undoes it by itself');
+  });
+});
+
+describe('the tab Firewall', () => {
+  const rule: OwnerRule = { action: 'allow', protocol: 'tcp', port: '8080', source: null };
+  const ruleOnMachine = (values: object = {}) => ({
+    family: 'ipv4',
+    action: 'allow',
+    direction: 'in',
+    protocol: 'tcp',
+    to_address: '0.0.0.0/0',
+    to_port: '8080',
+    to_application: null,
+    from_address: '0.0.0.0/0',
+    from_port: 'any',
+    from_application: null,
+    interface_in: null,
+    interface_out: null,
+    log: null,
+    comment: 'fleet owner',
+    ...values,
+  });
+  const saveRules = (...rules: object[]) => {
+    const values = { active: true, defaultIn: 'deny', rules: rules as never, checkedAt: new Date() };
+    database
+      .insert(firewallState)
+      .values({ machineId, type: 'ufw', ...values })
+      .onConflictDoUpdate({ target: firewallState.machineId, set: values })
+      .run();
+  };
+  const page = () => {
+    const found = readFirewallPage(database, machineId, settings);
+    if (!found) throw new Error('No page');
+    return found;
+  };
+
+  it('shows the two rules of UFW for one port as one, with who made it', () => {
+    saveRules(
+      ruleOnMachine(),
+      ruleOnMachine({ family: 'ipv6', to_address: '::/0', from_address: '::/0' }),
+      ruleOnMachine({ to_port: '443', comment: 'fleet' }),
+      ruleOnMachine({ to_port: '3306', from_address: '192.0.2.77', comment: '\u001b[2J$(id)' }),
+    );
+    const { rules, problem } = page();
+    expect(problem).toBeNull();
+    expect(rules).toHaveLength(3);
+    expect(rules[0]).toMatchObject({ madeBy: 'owner', isUnused: true, problem: null, form: rule });
+    expect(rules[0]?.text).toBe('Lets in TCP port 8080 from everywhere');
+    expect(rules[1]).toMatchObject({ madeBy: 'fleet', problem: expect.stringContaining('setup'), form: null });
+    expect(rules[2]).toMatchObject({ madeBy: 'other', form: null });
+    expect(rules[2]?.comment).not.toContain('\u001b');
+  });
+
+  it('edits a rule by taking the old one and adding the new one, and then expects the old one no more', async () => {
+    saveRules(ruleOnMachine());
+    valueOf<{ rules: object[] }>(audit, 'firewall.ufw_rules').rules.push(ruleOnMachine());
+    check(true);
+    const expectsIt = () =>
+      JSON.stringify(
+        database.select().from(expectedState).where(eq(expectedState.checkKey, 'firewall_rules')).get(),
+      ).includes('8080');
+    expect(expectsIt()).toBe(true);
+    set('preview', say(['Removes a rule', 'Adds a rule']));
+    const mark = page().rules[0]?.mark ?? '';
+    const newRule = { ...rule, port: '8081' };
+    expect(startFirewallChange(database, { machineId, add: newRule, remove: mark }, options())).toMatchObject({
+      ok: true,
+    });
+    expect(lastChange()).toMatchObject({ add: [newRule], remove: [ruleOnMachine()] });
+    const { id } = await runNext();
+    applyPreview(database, id, options());
+    expect(await runNext()).toMatchObject({ status: 'succeeded' });
+    expect(log()).toContain('role firewall_rules');
+    expect(log().some((command) => command.includes('confirm firewall_rules'))).toBe(true);
+    expect(expectsIt()).toBe(false);
+  });
+
+  it('refuses a rule that is gone, a machine that Fleet only watches, and text that is no rule', () => {
+    saveRules();
+    expect(startFirewallChange(database, { machineId, add: null, remove: 'f'.repeat(16) }, options()).ok).toBe(false);
+    database.update(machine).set({ manageLevel: 'monitor' }).run();
+    expect(startFirewallChange(database, { machineId, add: rule, remove: null }, options()).ok).toBe(false);
+    for (const wrong of [
+      { port: '80; reboot' },
+      { port: '0' },
+      { port: '90:80' },
+      { port: '80:90', protocol: 'any' },
+      { source: '$(id)' },
+      { port: null },
+    ]) {
+      const parsed = changeFirewallSchema.safeParse({ machineId, add: { ...rule, ...wrong }, remove: null });
+      expect(parsed.success, JSON.stringify(wrong)).toBe(false);
+    }
+  });
+
+  it('writes the command for the central machine', () => {
+    expect(writeUfwCommand(rule)).toBe("sudo ufw allow proto tcp from any to any port 8080 comment 'fleet owner'");
+    expect(writeUfwCommand({ action: 'deny', protocol: 'any', port: null, source: '203.0.113.7' })).toBe(
+      "sudo ufw prepend deny from 203.0.113.7 to any comment 'fleet owner'",
+    );
+  });
+});
+
+it('reads from a preview what would change, without the names of temporary files', () => {
+  const report = new PlaybookReport(() => undefined, true);
+  const read = (name: string, result: object, kind = 'ok') =>
+    report.read(JSON.stringify({ _event: `v2_runner_on_${kind}`, task: { name }, hosts: { atlas: result } }));
+  read('Write the file', {
+    changed: true,
+    action: 'template',
+    diff: [{ before: 'a\nold\n', after: 'a\nnew\n', before_header: '/tmp/x' }],
+  });
+  read('Is right', { changed: false, action: 'template' });
+  read('Run it', { skipped: true, msg: 'Command would have run if not in check mode' }, 'skipped');
+  read('Needs the file', { failed: true, action: 'command', msg: 'not there' }, 'failed');
+  expect(report).toMatchObject({
+    changes: ['Write the file\n- old\n+ new'],
+    notes: ['Cannot be shown before it runs: Run it'],
+    reason: 'not there',
+    isRefused: false,
+  });
+  read('Stop', { failed: true, action: 'ansible.builtin.assert', msg: 'Not safe' }, 'failed');
+  expect(report).toMatchObject({ reason: 'Not safe', isRefused: true });
+});

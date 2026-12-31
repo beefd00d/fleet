@@ -138,7 +138,7 @@ export async function runPlaybook(
     throw new StepFailure(`Ansible lost the connection to ${run.access.host}: ${report.failure ?? ''}`);
   }
   if (run.isPreview && report.reason) {
-    if (report.isRefused) throw new StepFailure(report.reason);
+    if (report.isRefused || report.changes.length === 0) throw new StepFailure(report.reason);
     // A step can need what an earlier one would have made.
     report.notes.push(
       `The preview ended at "${report.failedTask}": ${report.reason}. What comes after it is not shown`,
@@ -163,8 +163,8 @@ async function closeConnections(context: JobContext, controlDirectory: string) {
 }
 
 /**
- * The inventory with everything in it, for a file that only Fleet can read. Texts are marked as `!unsafe`, so that
- * Ansible never takes something like `{{ }}` in them for a template.
+ * The inventory with everything in it, for a file that only Fleet can read. A text with something like `{{ }}` is marked as
+ * `!unsafe`, so that Ansible never takes it for a template.
  */
 export function describeInventory({ access, files, variables, sudoPassword }: PlaybookRun): string {
   const name = typeof variables.fleet_name === 'string' ? variables.fleet_name : access.machineId;
@@ -180,9 +180,12 @@ export function describeInventory({ access, files, variables, sudoPassword }: Pl
   return `${toYaml({ all: { hosts: { [name]: host } } })}\n`;
 }
 
-/** YAML reads JSON as it is. An empty text stays unmarked, because Ansible reads `!unsafe ""` as null. */
+/**
+ * YAML reads JSON as it is. Only a text that can hold a template is marked, because Ansible reads a marked text once more: `!unsafe "8443"`
+ * becomes a number, `!unsafe "true"` a boolean and `!unsafe ""` null.
+ */
 function toYaml(value: JsonValue): string {
-  if (typeof value === 'string' && value !== '') return `!unsafe ${JSON.stringify(value)}`;
+  if (typeof value === 'string' && value.includes('{')) return `!unsafe ${JSON.stringify(value)}`;
   if (Array.isArray(value)) return `[${value.map(toYaml).join(', ')}]`;
   if (value !== null && typeof value === 'object') {
     const entries = Object.entries(value).map(([key, entry]) => `${JSON.stringify(key)}: ${toYaml(entry)}`);

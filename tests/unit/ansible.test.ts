@@ -22,6 +22,7 @@ it('marks every text of the inventory as no template', () => {
     variables: {
       fleet_name: 'atlas',
       fleet_automatic_updates_time: '',
+      fleet_firewall_owner_rules: [{ port: '8443' }],
       fleet_admin_ssh_keys: ['ssh-ed25519 AAAA {{ lookup("env", "HOME") }}'],
     },
     tags: ['base'],
@@ -30,7 +31,8 @@ it('marks every text of the inventory as no template', () => {
   expect(inventory).toContain('"atlas": {');
   expect(inventory).toContain(`!unsafe ${JSON.stringify('ssh-ed25519 AAAA {{ lookup("env", "HOME") }}')}`);
   expect(inventory).toContain(`"ansible_become_password": !unsafe ${JSON.stringify('it\'s "{{ 1 }}"')}`);
-  // Ansible reads `!unsafe ""` as null, which the roles refuse.
+  // Ansible reads `!unsafe ""` as null, and a marked port as a number, which the roles refuse.
+  expect(inventory).toContain('"port": "8443"');
   expect(inventory).toContain('"fleet_automatic_updates_time": ""');
   expect(inventory).toContain('"ansible_port": 22');
   expect(inventory).toContain('StrictHostKeyChecking=yes');

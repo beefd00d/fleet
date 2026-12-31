@@ -138,6 +138,8 @@ class User:
         if changes:
             changes.append(f"Stops the programs that {shown} runs, once the change is confirmed")
             notes.append(f"The files of {shown} stay, and so do lines about it in /etc/sudoers")
+        else:
+            notes.append(f"{shown} is locked already, and is in no other group")
         if changes and account.pw_uid < FIRST_USUAL_USER:
             notes.append(f"{shown} has the number {account.pw_uid}, as users of the system have. A program may need it")
         if changes and account.pw_uid in (0, pwd.getpwnam(self.admin).pw_uid if self.admin else 0):
@@ -642,8 +644,8 @@ def apply(request, minutes):
         raise Refusal(f"The undo could not be armed: {show(error)}. Nothing was changed") from None
     try:
         target.change(saved)
-    except (OSError, Refusal) as error:
-        raise Refusal(f"{error}. The machine puts back what was changed by itself") from None
+    except (OSError, Refusal, subprocess.TimeoutExpired) as error:
+        raise Refusal(f"{show(error)}. The machine puts back what was changed by itself") from None
     os.sync()
     return answer
 

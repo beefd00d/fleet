@@ -15,6 +15,17 @@ const typeNames: Record<FirewallPage['type'], string> = {
 const unknown = 'Not known';
 const describeFlag = (value: boolean | null, yes: string, no: string) => (value === null ? unknown : value ? yes : no);
 
+/** Those of UFW and of Proxmox. */
+const policies: Readonly<Record<string, string>> = {
+  allow: 'Let through',
+  accept: 'Let through',
+  deny: 'Dropped',
+  drop: 'Dropped',
+  reject: 'Refused',
+};
+const describePolicy = (policy: string | null) =>
+  policy === null ? unknown : (policies[policy.toLowerCase()] ?? policy);
+
 /** What the firewall of a machine lets in, beside what listens there, with the rules of the owner to change. */
 export function FirewallTab({ machineId }: { machineId: string }) {
   const { data: firewall } = useSuspenseQuery(firewallQuery(machineId));
@@ -52,8 +63,8 @@ function listSettings(firewall: FirewallPage): { key: string; label: string; chi
   const shown = [
     { key: 'type', label: 'Firewall', children: `${typeNames[type]}, ${describeFlag(isActive, 'on', 'off')}` },
     { key: 'boot', label: 'Starts with the machine', children: describeFlag(startsAtBoot, 'Yes', 'No') },
-    { key: 'in', label: 'Coming in without a rule', children: defaultIn ?? unknown },
-    { key: 'out', label: 'Going out without a rule', children: defaultOut ?? unknown },
+    { key: 'in', label: 'Coming in without a rule', children: describePolicy(defaultIn) },
+    { key: 'out', label: 'Going out without a rule', children: describePolicy(defaultOut) },
   ];
   if (type !== 'ufw') return shown;
   return [
