@@ -113,6 +113,8 @@ test('the access to Pulse is entered, kept secret and removed', async ({ page, s
   const card = page.getByTestId('pulse');
   await expect(card).toContainText('install.sh --pulse');
   await enterAccess(page);
+  // The form is emptied just after the state has changed.
+  await expect(card.getByLabel('Token for reading')).toHaveValue('');
   expect(await page.content()).not.toContain('r'.repeat(64));
   await expectNoSidewaysScrolling(page);
   await card.getByRole('button', { name: 'Remove', exact: true }).click();

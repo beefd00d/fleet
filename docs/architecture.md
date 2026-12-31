@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.78.0 |
+| Version | 0.79.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 10:47 CST |
+| Last modified | 2026-12-31 10:50 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -206,6 +206,8 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 - **Search and filters are in the address of the dashboard**, so they survive going back and can be a bookmark.
 - **Every change answers with a `ChangeResult`.** `common/useChange` runs it, shows the problem or a message, and loads
   the data of the page again. A new message of success takes the place of the last one, so quick changes do not pile up.
+- **A job that has ended makes everything read before it old** (`JobPage`). A page with `useSuspenseQuery` does not ask again for what it read in the last
+  second (TanStack Query sets that minimum), so after a fast job the next page would show the state from before it until something else loads it.
 - **A field of a machine is edited where it is shown.** See "Editing a field". Role, location and identifier change together in the drawer
   of `AssignMachine`, which always asks with old and new values. So does `ChangeHosting`, the drawer behind the pencil of "Hosting".
 - **"What is it?" is about the hardware and "What is it for?" about the software.** The first is `machines/KindSelect` wherever a
@@ -874,7 +876,7 @@ reason is shown and there is no button.
 links to Disks that way. A new tab needs its key in that list too.
 
 On the Disks tab, what several disks hold together is shown with the group and not with each disk. A disk that belongs to a group as
-a whole has no list of parts. A member that is missing, or an array that is not running, is only stated there: it changes no status and raises no alert.
+a whole has no list of parts. The groups are sorted for this tab from the disks up (`sortGroups` in `describeStorage.ts`), because the stored section has them in an order that only serves to compare its versions. A member that is missing, or an array that is not running, is only stated there: it changes no status and raises no alert.
 
 #### Editing a field
 
@@ -1012,6 +1014,7 @@ picture. This keeps both the same:
 | The light edge of a table with hidden columns | Switched off in `styles.css`. In dark colors it was a white glow that appeared on each reload |
 | ProLayout shows a menu button on a phone, and no title. The server sends the title for a computer | A button and a title of our own in `headerContentRender` of `AppShell.tsx`, which CSS shows on a phone. The ones of ProLayout are hidden there |
 | The shadow at the end of a row of tabs that does not fit on a phone | Switched off in `styles.css` |
+| The button for the tabs that do not fit on a computer | The gaps between tabs are 20 px and not 32 (`horizontalItemGutter` in `theme.ts`), so that the 12 tabs that a machine can have fit in a window of 1280 px, also with a wide font such as DejaVu Sans. **One more tab or a long name can bring the button back**, and in a narrower window it still appears a moment late |
 | The height of a text area with `autoSize` | Also give it `rows`, with the number of lines that its text has |
 
 - Ant Design adds its four elements with variables a second time when the scripts start, because the server and the browser

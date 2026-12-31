@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.86.0 |
+| Version | 0.87.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 10:47 CST |
+| Last modified | 2026-12-31 10:50 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -215,7 +215,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 203 | `preflight.sh` reads SSH's ports with `sshd -G` | `sshd -T` fails without `/run/sshd`, so the check ended without a word on a stopped server |
 | 204 | The automatic undo keeps its deadline on disk on two clocks (the machine's time and the time since its start) and a timer looks every 15 seconds; the earlier reading counts. Tries repeat after 15 to 300 seconds until complete | `OnActiveSec` started again with every reload of systemd; early is safe, late is not |
 | 205 | Everything the undo needs is made and checked when arming, and arming refuses without room. With a damaged copy the tool only opens SSH and deletes nothing | A full disk or a damaged copy left a machine with no way in |
-| 206 | "Closed" needs every public address of the machine seen silent from outside by a check that got to its end. Otherwise "closed, not seen from outside" with the addresses, or "Fleet does not know". The central machine never shows "closed" | The page said closed while SSH was open |
+| 206 | "Closed" needs every public address of the machine seen silent from outside by a check that got to its end. Otherwise "The machine has closed SSH, but Fleet has not seen all of that from outside" with the addresses, or "Fleet does not know". The central machine never shows "closed" | The page said closed while SSH was open |
 | 207 | No IPv6 route for the worker | It needs IPv6 and address translation in Docker, the worker's exception in the firewall is IPv4 only on purpose, and a central machine may have no IPv6 |
 | 208 | Extra `Port` and `ListenStream` lines of the main SSH server are turned off and named on all systems. A second SSH server is reported and makes the lockdown fail, never changed. A public address that Fleet has under another machine fails the lockdown | Fleet changes only what it manages |
 | 209 | After `fleet-restore-ssh` the page is corrected by the daily look from outside, not by a mark on the machine | Replaced by 262, so the full check corrects it too. Was: no schedule logs in to other servers |
@@ -227,7 +227,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 215 | Release 0.1.4 waits for the fixes of the stuck run and of the saved state without its list | Machines locked down by 0.1.3 carry exactly such a state |
 | 216 | An undo that an older tool armed is left to run; no role takes it over | It then comes early, never late |
 | 217 | Silence from outside proves closed only at an address where ports 22 and 5822 have each answered Fleet before; ports count one by one | A provider that drops outgoing port 22 would otherwise look like a closed machine |
-| 218 | A machine that Fleet never saw open, and a home machine without a public address of its own, show "closed, not seen from outside" for good | The page says only what a check established |
+| 218 | A machine that Fleet never saw open, and a home machine without a public address of its own, show "The machine has closed SSH, but Fleet has not seen all of that from outside" for good | The page says only what a check established |
 | 219 | A stuck holder of the undo's lock is ended by the undo, after SSH was opened without the lock | Waiting for it would leave the machine closed |
 | 220 | Replaced by 262. Was: no scheduled check on the machine itself for now; waits for the owner | It would find saved rules and IPv6 openings within a day, but needs a scheduled sudo login on every locked machine |
 | 221 | Root switching off the undo's timer is not defended against | Root can defeat anything that runs as root |

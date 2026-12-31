@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:net';
 import type { ServerResponse } from 'node:http';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { eq, ne } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import {
@@ -491,6 +491,8 @@ describe('the outbox', () => {
   });
 
   it('is emptied by the worker, which logs a problem only once', async () => {
+    // Other tasks can become due in the minutes that pass, such as the first check of the machine, whose time depends on its ID.
+    database.update(schedule).set({ enabled: false }).where(ne(schedule.taskKey, 'notifications_send')).run();
     await useTargets('webhook');
     receiver.answer = answerWith(500);
     const run = async () => {

@@ -9,10 +9,11 @@ import {
   type Disk,
 } from '../../shared';
 import type { Database, Transaction } from '../database/connection';
-import { machine, machineAddress } from '../database/schema';
+import { dnsRecord, machine, machineAddress } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { findPublicOwner } from '../machines/addresses';
 import { scopeAt } from '../machines/addressScope';
+import { isDockerInterface } from '../systemDetails/describeSections';
 import { saveSystemDetails } from '../systemDetails/saveSystemDetails';
 import { saveProxmox } from './saveProxmox';
 import { saveDetectedLockdown } from '../ssh/lockdownState';
@@ -206,6 +207,7 @@ function saveAddresses(
   const change = (id: string, values: Partial<Address>) =>
     transaction.update(machineAddress).set(values).where(eq(machineAddress.id, id)).run();
 
+  removeDockerAddresses(transaction, listRows());
   const before = listRows();
   const wasDetected = before.some(({ lastSeenAt }) => lastSeenAt !== null);
   const known = new Map(before.map((row) => [row.address, row]));
@@ -267,6 +269,19 @@ function saveAddresses(
 
   changes.push(...choosePrimaryAddresses(listRows(), found, change));
   return { changes: wasDetected ? changes : [], problems, foreignAddresses };
+}
+
+/**
+ * Takes away the private addresses that an older version saved for a bridge of Docker. A public one stays, because the
+ * internet can reach the machine there.
+ */
+function removeDockerAddresses(transaction: Transaction, rows: Address[]) {
+  for (const { id, scope, interface: networkInterface, lastSeenAt } of rows) {
+    if (scope !== 'private' || lastSeenAt === null || !networkInterface || !isDockerInterface(networkInterface))
+      continue;
+    const isUsed = transaction.select().from(dnsRecord).where(eq(dnsRecord.machineAddressId, id)).get();
+    if (!isUsed) transaction.delete(machineAddress).where(eq(machineAddress.id, id)).run();
+  }
 }
 
 /** Whether the machine was not seen with the address for so long that another one can have it. A typed address stays. */

@@ -16,7 +16,7 @@ import {
 } from '../../shared';
 import type { guest, machine } from '../database/schema';
 import { normalizeAddress } from '../machines/addressScope';
-import { describeSections, type SectionAnswers } from '../systemDetails/describeSections';
+import { describeSections, isDockerInterface, type SectionAnswers } from '../systemDetails/describeSections';
 import type { DetectedLockdown, PublicTcpPort, SshEvidence } from '../ssh/lockdownState';
 
 const knownSchemaVersion = 1;
@@ -578,6 +578,8 @@ function describeAddresses(
     const address = normalizeAddress(written);
     // The same address can be on two interfaces. Documentation, test and Docker addresses belong to no machine.
     if (found.has(address) || !isReadScope(scope)) continue;
+    // `fleet-audit` before 1.7.1 takes the address of Fleet's own bridge for one of the machine.
+    if (scope === 'private' && isDockerInterface(networkInterface)) continue;
     found.set(address, {
       address,
       family,

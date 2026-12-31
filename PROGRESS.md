@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.46.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 10:22 CST |
+| Last modified | 2026-12-31 10:50 CST |
 
 ## Standing rules for everyone working on this
 
@@ -113,8 +113,10 @@ Open points:
 ## Next
 
 1. The rest of Phase 3, Monitoring, in the order of the table above. Its scope and "Done when" list are in section 13 of `FLEET_SPEC.md`.
-2. Look at the published 0.2.0 from the internet: a fresh installation, and the update from 0.1.4. Before the tag, the update passed on
-   virtual machines, with the button and with `install.sh`, and so did going back.
+
+The published 0.2.0 was looked at from the internet, on rented servers: a fresh installation, the update from 0.1.4 with the button and
+with `install.sh`, and a power cut. Not tested: an update of a Fleet that has already set up machines, one in which `install.sh` restarts
+the machine, and the limits of 7 and 14 days.
 
 Phase 2 and 2b are closed with these parts not tested: two managed domains with real data, a real provider's console, a real home router, and
 the Tailscale login of another person. They are in `KNOWN_ISSUES.md`.

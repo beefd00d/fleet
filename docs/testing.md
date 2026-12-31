@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.83.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 10:47 CST |
+| Last modified | 2026-12-31 10:50 CST |
 
 ## The web app
 
@@ -32,6 +32,8 @@
   measurement mostly tells how busy the computer is.
 - To see whether a test is stable, repeat it on a busy computer: `stress-ng --cpu 32` beside `pnpm test:e2e --repeat-each=30 --workers=16 -g '<title>'`.
 - Open pages there with `openPage`. It waits for the scripts of the page. A click before that is lost.
+- Open a tab with `openTab` from there when the test then goes back to an earlier one. On a phone it swipes, as a finger does. A plain click makes Playwright
+  scroll the row itself, and the tabs before that place cannot be reached any more.
 - `ERR_NETWORK_CHANGED` in a browser test means that a network interface of this computer changed, such as when Docker
   makes a network. Run the test again.
 - `SCREENSHOT_DIRECTORY=<folder> pnpm test:e2e` saves a picture of every screen, in both sizes and color schemes. Look at
@@ -163,6 +165,7 @@ The four projects share the server with the three machines, so a test that chang
 | `bootstrap/roles/fleet_app/tests/test_install_owner.py` | How `--owner-login` replaces an empty answer, and when it is refused |
 | `bootstrap/roles/fleet_app/tests/test_preflight.py` | Which listeners make `preflight.sh` refuse a machine, also while its SSH server is stopped or missing |
 | `bootstrap/roles/fleet_app/tests/test_install_ports.py` | How `install.sh` learns and checks the ports, whether an address is on the tailnet, that its defaults are those of the roles, and the files that `start.sh` writes for `--build` and `--allow-downgrade` |
+| `tests/unit/unwrapNotes.test.ts` | The notes of a release with one line for each paragraph, as GitHub needs them |
 | `tests/unit/version.test.ts` | The same version in `package.json` and `bootstrap/VERSION`, with notes |
 
 No test covers `fleet restore` or an update with real containers. That is done by hand: see "Releases, updates and backups".

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.61.0 |
+| Version | 0.62.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 10:47 CST |
+| Last modified | 2026-12-31 10:50 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -588,8 +588,10 @@ fail, although it is safe. Use `ufw deny` instead.
 Containers cannot reach port 22 on the tailnet. On the central machine `fleet_firewall_allows_worker_ssh` puts one rule before
 that, for the bridge `br-fleet-worker` and IPv4 only. `docs/security.md` says what it opens.
 
-- **The name of the bridge is in two places:** `firewall_worker_bridge` in `roles/firewall/vars/main.yml` and
-  `roles/fleet_app/files/compose.yaml`. A test of `fleet_app` compares them.
+- **The name of the bridge is in more places:** `FLEET_BRIDGE` in `fleet-audit`, `dockerInterface` in
+  `src/server/systemDetails/describeSections.ts`, `firewall_worker_bridge` in `roles/firewall/vars/main.yml`,
+  `tailnet_services_worker_bridge` in `roles/tailnet_services/vars/main.yml` and `roles/fleet_app/files/compose.yaml`. A test of
+  `fleet_app` compares the one of `firewall` with that file, and one of `audit` compares the one of `fleet-audit`.
 - `central.yml` sets it for the whole play, because `lockdown` applies the role `firewall` too, and would take the rule away.
   `run.sh` therefore uses `central.yml` for a lockdown of the central machine.
 - **A central machine cannot be turned back.** `install.sh --machine-only` on it takes the rule away, until the next run
@@ -1354,6 +1356,8 @@ Part of the answer of a machine that is locked down, with example values:
 - **It reads every table, not only `filter`.** A redirect in `nat` can open a closed SSH port under another number.
   Rules that Docker and Tailscale write into the built-in chains are recognized by their whole text. A new Docker or
   Tailscale version may write new ones, which then show up as `other_firewalls.rules`. Check that when raising a version.
+- **A bridge of Docker with a chosen name** is known because `fleet-audit` asks Docker for its networks. While Docker does not run, only
+  `br-fleet-worker` is known, and the address of another one is listed as private until the next look. A bridge that Docker shares with a network card, such as `vmbr0`, stays one of the machine.
 - **Docker is asked only while it runs.** Connecting to its socket would start a stopped Docker.
 - **`sshd -T` leaves out `Match` blocks and the options in `SSHD_OPTS`,** so either could turn passwords on unseen.
   They are listed separately.

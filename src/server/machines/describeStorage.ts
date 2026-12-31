@@ -2,6 +2,7 @@ import {
   describeDiskKind,
   describeGroupName,
   describeLevel,
+  diskGroupKinds,
   formatBytes,
   memberRoleLabels,
   type Disk,
@@ -171,7 +172,7 @@ export function describeStorage({ disks, diskSection, filesystemSection }: Sourc
   };
 
   const diskEntries = sortDisks(diskSection.disks).map(describeDisk);
-  const groupEntries = groups.map(describeGroup);
+  const groupEntries = sortGroups(groups).map(describeGroup);
   return {
     disks: diskEntries,
     groups: groupEntries,
@@ -191,6 +192,14 @@ const sortDisks = <Listed extends { device: string; mounts: string[] }>(disks: L
     (first, second) =>
       Number(second.mounts.includes(systemMount)) - Number(first.mounts.includes(systemMount)) ||
       first.device.localeCompare(second.device, 'en', { numeric: true }),
+  );
+
+/** From the disks up, as an array can hold a volume group. The section has them in an order for comparing its versions. */
+const sortGroups = (groups: DiskGroup[]): DiskGroup[] =>
+  groups.toSorted(
+    (first, second) =>
+      diskGroupKinds.indexOf(first.kind) - diskGroupKinds.indexOf(second.kind) ||
+      describeGroupName(first).localeCompare(describeGroupName(second), 'en', { numeric: true }),
   );
 
 const describeShortDisk = ({ device, type, sizeGb, mounts, raidMembership }: Disk): DiskEntry => ({
