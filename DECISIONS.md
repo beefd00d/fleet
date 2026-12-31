@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.88.0 |
+| Version | 0.89.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 11:06 CST |
+| Last modified | 2026-12-31 11:47 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -364,11 +364,12 @@ Choices made where the spec left room, with the reason. Newest last.
 | 354 | The open ports of a home are the check `exposure_home_ports` of its gateway, a rule with exceptions and not a list to review once. This replaces the messages of decision 333, and keeps its severities | A list that nobody has reviewed alerts nothing, so a port opened before the review would never be told. As a rule each port is accepted by itself, and a new one is critical from the second look on |
 | 355 | What was found and accepted at a home belongs to its location. The next gateway there gets it, also when it is another machine. It is forgotten when the location has had no gateway for more than 24 hours, and a gateway that moves to another location starts anew there. While the central machine is the gateway the 24 hours run on, because it cannot look at its own home | Switching the gateway off and on, or replacing it, must not turn a critical port into one of a first look. The same port at another home is another device behind another router |
 | 364 | In both setups the step `pulse` comes after every step that closes a way in, and its failure is a warning on the page of the machine, not the end of the setup. Only the other steps stop one. The step list of the spec has `pulse_agent` before `lockdown` | Monitoring must never keep public SSH open. The order alone would still leave a machine as failed, and going on alone would let a slow Pulse or a cancelled job delay the lockdown |
-| 374 | Fleet makes no user or key in TrueNAS. The owner makes both | The spec allows a temporary admin key for this, and manual steps with the same result. The guide has those, so no key that can change TrueNAS ever reaches Fleet |
+| 374 | Fleet makes no user or key in TrueNAS and does not connect it in Pulse. The owner does both with the guide | The spec allows a temporary admin key for this, and manual steps with the same result. Section 13 puts that setup into phase 3. It is not built until the owner says so |
 | 375 | The certificate of TrueNAS is trusted by its fingerprint only, also when an authority signed it, and the key is sent only after that | TrueNAS makes its own certificate, so there is nothing else to check against. Two ways would be easier to get wrong. The price is a new comparison after each renewal |
-| 376 | A pool that is not `ONLINE` is critical. Disks, replications and TrueNAS's own critical alerts are warnings | A degraded pool is one more failure away from loss, so it must be told at once. The spec lists it with the warnings; the task for this package asked for critical |
+| 376 | A pool that is `DEGRADED`, or `ONLINE` but not healthy, is a warning. Any other state, such as `FAULTED`, `SUSPENDED`, `UNAVAIL` or `OFFLINE`, is critical and comes first. Disks, replications and TrueNAS's own critical alerts are warnings | The spec wants a warning for a degraded pool, and "the strongest style" for a faulted one. The strongest that Fleet has is a critical finding, with "At risk" and a message at once. A pool that lost all its disks calls itself `SUSPENDED`, so the word `FAULTED` alone would miss it |
 | 377 | TrueNAS's alerts about pools and replications are no findings of their own when Fleet read that part itself | One failed disk would be told twice |
-| 378 | When TrueNAS does not answer, its checks are unknown and the old findings stay. It is not called down | The API can be off while the shares work. The network check says whether the machine is there |
-| 379 | Stopped services, apps and virtual machines of TrueNAS are only on its tab, not in Discovered or the list of services | Differs from the spec, which wants the apps in the list of services and the virtual machines in Discovered. Nothing fills that list yet, and Discovered links what Tailscale and Pulse know |
-| 380 | TrueNAS can also be added to Pulse, by hand and with a key of its own. Fleet does not do it | Differs from the spec, which reads everything through Pulse and has Fleet keep no key. The task for this package asked for TrueNAS's own API. Pulse gives no address and no boot pool of it, and adds only a history |
+| 378 | When there is no new answer of TrueNAS, its checks are unknown and the old findings stay. It is not called down | The API can be off while the shares work. The network check says whether the machine is there |
+| 379 | The apps of TrueNAS are services with the source `truenas`, as the spec says. Its virtual machines are only on its tab, and neither in Discovered nor rows of `guest` | The spec wants them in Discovered as child machines. The later decisions of the owner about guests (143, 158 and 269) win: guests are only on the page of their host. `guest` needs a number of Proxmox, which they do not have, and Pulse gives nothing but a name and a state |
+| 380 | Fleet reads TrueNAS through Pulse and needs no key. A key that the owner enters in Fleet is a second source that wins while it works | The first is the spec. The second goes beyond it, because Fleet then keeps a key, and waits for the owner's answer. It is apart, so that it can be deleted: see "TrueNAS" in `docs/architecture.md` |
 | 381 | The main role of a machine cannot become one that Fleet only watches while a job for it waits or runs | The job would still change the machine |
+| 382 | A TrueNAS system with a public address is tried from outside by the full check: the usual ports and those of its apps | Section 6 of the spec. Fleet has no list of what listens there, because it never logs in |

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.32.0 |
+| Version | 0.33.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 10:55 CST |
+| Last modified | 2026-12-31 11:47 CST |
 
 | Service | Client |
 |---|---|
@@ -21,7 +21,7 @@
 | Pulse, reading | `src/server/integrations/pulse.ts`. The saved access: `pulseAccess.ts` |
 | Pulse, tokens of agents and Proxmox nodes | `src/server/integrations/pulseSetup.ts` |
 | Pulse, its first setup | Not in the app. `bootstrap/roles/tailnet_services/files/fleet-pulse`, on the central machine |
-| TrueNAS | `src/worker/trueNas/trueNasClient.ts`. The saved access: `src/server/trueNas/trueNasAccess.ts` |
+| TrueNAS | Through Pulse: `src/server/integrations/pulseTrueNas.ts`. Directly, only with a key: `src/worker/trueNas/trueNasClient.ts`, with the access in `src/server/trueNas/trueNasAccess.ts` |
 | Tailscale otherwise, Dokploy | None in the app. The roles use the commands on the machine, and `fleet-pulse` the API of Dokploy |
 
 A new client goes into `src/server/integrations/`. For Tailscale and Dokploy, this file records what was
@@ -349,6 +349,37 @@ A wrong token: 401 with plain text. A missing scope: 403 `{"error":"missing_scop
 - One stopped agent gives two alerts, `host-offline` and `docker-host-offline`.
 - Pulse kept one entry for a machine that got another machine ID and an empty state of the agent. If it ever shows one twice, `leaveOutReplaced` leaves out the offline one when an online one has the same address on the tailnet.
 
+### What Pulse says about a TrueNAS system
+
+Asked with the token `fleet-read`. Measured with Pulse 6.11.1 and TrueNAS 25.10.10, connected as in section 8 of the spec: a user with "Readonly Admin", its key, and the fingerprint. `R` is `GET /api/resources?source=truenas` and `system` is its item of the type `agent`. `src/server/integrations/pulseTrueNas.ts` reads all of it, and `tests/recorded/pulseTrueNas.json` has the answers for a healthy, a degraded and a lost pool.
+
+| Item | Endpoint | Field |
+|---|---|---|
+| CPU | `R&type=agent` | `metrics.cpu.percent`, left out at 0. Threads: `agent.cpuCount`. The model of the processor: **Pulse does not return it** |
+| RAM, and the ZFS cache apart | `R&type=agent` | `agent.memory.total`, `used` (without the cache), `free`, and `cache` (the cache of ZFS) |
+| Version | `R&type=agent` | `truenas.version`, the same as `agent.osVersion` |
+| Uptime | `R&type=agent` | `agent.uptimeSeconds`, counted from `lastSeen` |
+| Pools: capacity | `R&type=storage&tags=pool` | `metrics.disk.used` and `total` |
+| Pools: state | `R&type=storage&tags=pool` | `storage.zfsPoolState`, `storage.poolHealth.severity`, the reason in `storage.zfsPool.status`, a scrub in `storage.zfsPool.scanDetails`. The pool of TrueNAS itself has the tag `boot-pool` |
+| Disks: health | `R&type=physical_disk`, and the pools | `physicalDisk.health`, `storageState`, `model`, `serial`, `sizeBytes`. Errors and disks that are gone are only in `storage.zfsPool.devices[]` of the pool: `state`, `readErrors`, `writeErrors`, `checksumErrors` |
+| Disks: temperature | `R&type=physical_disk` | `physicalDisk.temperature`, 0 when unknown. Only 0 was seen, because virtual disks have none |
+| Alerts of TrueNAS | `R&type=agent` | `incidents[]`: `nativeSeverity` (the level), `code`, `source`, `summary`, `startedAt`. One without `nativeSeverity` is of Pulse itself. One that was dismissed in TrueNAS is left out |
+| Results of replications | `GET /api/recovery/points?provider=truenas&kind=backup&mode=remote&limit=500` | `data[].details.taskName`, `lastState`, `lastError`, and `completedAt`. One for each run, kept 90 days. `details.connectionId` is `agent.agentId` of the system. Whether a replication is off or never ran: **Pulse does not return it** |
+| Stopped services | `R&type=agent` | `truenas.services[]`: `service`, `enabled`, `state` |
+| Apps | `R&type=app-container` | `truenas.app`: `name`, `state`, `upgradeAvailable`, `usedPorts[].hostPorts[].hostPort` |
+| Virtual machines | `R&type=vm` | `truenas.vm`: `name`, `state`. No address, disk or size |
+| Waiting update of TrueNAS | none | **Pulse does not return it.** Only `upgradeAvailable` of apps |
+| What the key may do | none | **Pulse does not return it** |
+| Address of the system | none | **Pulse does not return it.** Only `identity.hostnames` |
+
+- `parentId` ties a pool, an app or a virtual machine to the system, and a disk to its pool.
+- **"TLS fingerprint" alone does not work with the certificate that TrueNAS made itself:** Pulse refuses it, because it names no address. "Skip TLS verification" must be on too. Pulse then still compares the fingerprint, and refuses another one ("fingerprint mismatch"). Both were tried.
+- Pulse asks TrueNAS every 60 seconds. Pools, disks and alerts come all or not at all. When it could not read apps or virtual machines, its list is simply empty.
+- **When TrueNAS is off, all values stay as they were,** the status stays `warning`, and `sourceStatus.truenas.status` is `stale`. Seen for 5 minutes. Only `lastSeen` tells, so Fleet uses that.
+- **A replication that was deleted after it failed stays in Pulse as failed for 90 days.** TrueNAS ends its own alert, so Fleet shows a failed run only while that alert is there.
+- A pool that lost all its disks is `SUSPENDED` and not `FAULTED`. The first disk that is gone is in no answer but the one of the pool, by the ID of its partition.
+- Fleet's token `fleet-setup` can add and test a connection too (`POST /api/truenas/connections`, `/test`). Tried by hand; Fleet does not do it.
+
 ### What to know
 
 - **The agent's script of Pulse is not used.** It takes the newest version and sets up updates of its own. The role installs one program with a checksum.
@@ -378,6 +409,8 @@ The permissions are those of Pulse's own setup script, version 6.11.1 of `rcourt
 
 ## TrueNAS
 
+Fleet reads TrueNAS through Pulse and needs no key of its own: see "What Pulse says about a TrueNAS system" above. The rest of this section is about **the direct reader, an extra that goes beyond the spec.** It runs only for a system whose key the owner entered in Fleet. Only it gives: a waiting update of TrueNAS, the model of the processor, replications that are off or never ran, what the key may do, and an answer while Pulse is off.
+
 Tested: 25.10.10 and 27.0.1, on virtual machines on 2026-12-31. Fleet needs 25.04 or newer, which has the API below. The REST API is deprecated since 25.04 and gone in 27, so Fleet does not use it. In 28, `auth.login_with_api_key` goes too; Fleet uses `auth.login_ex`.
 
 | | |
@@ -394,7 +427,7 @@ Tested: 25.10.10 and 27.0.1, on virtual machines on 2026-12-31. Fleet needs 25.0
 - **Names such as `sda` change with a restart.** Findings use the serial number.
 - With a disk of a mirror offline: the pool is `DEGRADED` at once, and TrueNAS's own alert `VolumeStatus` comes about a minute later. Alert texts have HTML, which Fleet takes out.
 - **The certificate** made by TrueNAS is for `localhost` and lasts about 13 months. After an installation it changed once within the first minutes, and then not with a restart.
-- **Pulse 6.11.1** can read TrueNAS too. The system is an item of type `agent` with the source `truenas`, with its hostname and no address, no traffic counters, and the sum of all pools as its disk. `tests/recorded/trueNas.json` has the item and the answers of TrueNAS.
+- `tests/recorded/trueNas.json` has the answers of TrueNAS.
 
 ## Dokploy
 

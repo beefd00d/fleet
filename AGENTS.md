@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.34.0 |
+| Version | 0.35.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 11:06 CST |
+| Last modified | 2026-12-31 11:47 CST |
 
 ## What Fleet is
 
@@ -47,8 +47,8 @@ to build. This file and `docs/` describe only what exists now.
 - Domains: at `/domains`, the domains that the Porkbun key sees, which of them Fleet manages, and their records with the machine that each points at.
   A record that was changed at Porkbun is shown with both values, and the owner chooses. Names are pointed at machines, other records edited, and every change can be undone.
   After a name was pointed, the job watches public DNS and tests the site. A move can be pointed back in one step. Dokploy, certificates and monitors are not part of it yet.
-- TrueNAS: a machine with this main role is only watched. Every 5 minutes the worker reads its pools, disks, alerts and version with a read-only key,
-  entered on the tab TrueNAS of the machine. No job can be started for it.
+- TrueNAS: a machine with this main role is only watched. Its pools, disks, alerts, apps and version come from
+  Pulse, and its public addresses are tried from outside. With a read-only key on the tab TrueNAS, an extra beyond the spec, Fleet also asks it directly. No job can be started for it.
 - For a machine without SSH: server functions that make a key to join the tailnet, find the machine there and test a login.
   The screens before a setup use them.
 - Proxmox nodes have a setup of their own, `bootstrap/proxmox.yml`. Their guests are no machines but rows of `guest`, shown on the page of the

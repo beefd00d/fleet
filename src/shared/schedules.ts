@@ -183,13 +183,13 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     offWarning: 'Fleet does not notice when a router starts to let the internet in',
   },
   truenas_read: {
-    title: 'Read the TrueNAS systems',
+    title: 'Ask TrueNAS systems with a key directly',
     first: every(5 * minute),
     minimumSeconds: minute,
-    minimumReason: 'Each time Fleet logs in to every TrueNAS system',
+    minimumReason: 'Each time Fleet logs in to every TrueNAS system that it has a key of',
     isBuilt: true,
     integration: 'truenas',
-    offWarning: 'Fleet does not notice when a pool or a disk fails',
+    offWarning: 'Fleet shows only what Pulse says about TrueNAS',
   },
   full_check: {
     title: 'Full setup check',

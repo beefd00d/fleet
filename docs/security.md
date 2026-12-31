@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.51.0 |
+| Version | 0.52.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 11:06 CST |
+| Last modified | 2026-12-31 11:47 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -124,7 +124,7 @@ The keys of Porkbun, the client of Tailscale and the addresses for notifications
   Fleet and to the address of the machine. The page shows that address.
 - **They go to the server once and never come back.** The page knows only: not set, set, or cannot be opened.
   Of the Tailscale client it also gets the ID, which is no secret. The database has an HMAC of the ID, made with the secret, to know which client was tested.
-- **The key of a TrueNAS system** is in `integrations/truenas-<id of the machine>`, with the fingerprint of the certificate that you trusted. No authority is asked about the certificate, and the key goes only to that one. So the first comparison counts, and a renewed certificate must be compared again.
+- **Fleet needs no key of a TrueNAS system.** Pulse has it, and Fleet reads Pulse. Only when the owner enters one as an extra, which goes beyond the spec, it is in `integrations/truenas-<id of the machine>`, with the fingerprint of the certificate that you trusted. No authority is asked about the certificate, and the key goes only to that one. So the first comparison counts, and a renewed certificate must be compared again.
 - A key with the role "Readonly Admin" can change nothing in TrueNAS, but it can make more keys for its own user. After a break-in, delete all keys of that user, not only this one.
 - They are never logged. An error names the problem and not the request. The form accepts only letters, digits and `_` after the start,
   because Node repeats a header with a wrong character in its error message.

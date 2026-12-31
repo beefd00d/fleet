@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import {
+  outsideCheckKeys,
   readPulseTrueNas,
   trueNasCheckKeys,
   trueNasSnapshotSchema,
@@ -9,7 +10,7 @@ import {
 import { saveResults } from '../checks/saveResults';
 import { readSubject, type CheckSettings } from '../checks/subject';
 import type { Reader, Transaction } from '../database/connection';
-import { machine, service, snapshot } from '../database/schema';
+import { checkResult, machine, service, snapshot } from '../database/schema';
 import { readPollState } from '../integrations/integrationHealth';
 import { listTrueNasMachines, readTrueNasSnapshot } from './trueNasSnapshot';
 
@@ -111,6 +112,16 @@ export function applyTrueNasAnswer(
   const reading = readTrueNasReading(transaction, machineId, now);
   const own = readTrueNasSnapshot(transaction, machineId);
   if (!target || (!reading && !own)) return;
+  // Those of a machine that got this main role later.
+  transaction
+    .delete(checkResult)
+    .where(
+      and(
+        eq(checkResult.machineId, machineId),
+        notInArray(checkResult.checkKey, [...trueNasCheckKeys, ...outsideCheckKeys]),
+      ),
+    )
+    .run();
   // The task that reads the other one judges it.
   if (reading?.isCurrent && reading.source !== source && !own?.problem) return;
   if (reading?.isCurrent && reading.source === source) {
@@ -133,10 +144,14 @@ export function applyTrueNasAnswer(
 }
 
 /** What was saved about TrueNAS systems that are none any more, or no longer in use. */
-export function forgetFormerApps(transaction: Transaction) {
+export function forgetFormerTrueNas(transaction: Transaction) {
   const current = listTrueNasMachines(transaction).map(({ id }) => id);
   transaction
     .delete(service)
     .where(and(eq(service.source, 'truenas'), notInArray(service.machineId, current)))
+    .run();
+  transaction
+    .delete(checkResult)
+    .where(and(inArray(checkResult.checkKey, trueNasCheckKeys), notInArray(checkResult.machineId, current)))
     .run();
 }

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.47.0 |
+| Version | 0.48.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 11:06 CST |
+| Last modified | 2026-12-31 11:47 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -73,7 +73,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `sftp_endpoint` | Storage reached over SFTP, at most one per machine | `machine` |
 | `guest` | A virtual machine or container of a Proxmox node. See "Proxmox nodes and their guests" | the node, a `machine` |
 | `integration_link` | A machine's ID in another system, at most one per system. `match_method` is `manual` when the owner chose it | `machine` |
-| `snapshot` | Latest answer of an integration, overwritten. `truenas` is the last good answer of a TrueNAS system and the problem since then, if any (`trueNasSnapshotSchema`); `fetched_at` is the time of the good answer. `fleet_audit` is the whole last answer of `fleet-audit` (`saveAudit`, `readSavedAudit` in `src/server/detection/savedAudit.ts`), about 30 kB. `lockdown` is what Fleet knows about its public SSH, called "the saved row" under "Closing public SSH" in `docs/architecture.md`, and `public_ssh_answers` when its ports of SSH last answered Fleet from outside. `pulse` and `tailscale` are what these services said last, and go when the link changes. `network` is what a network device or a home machine without Tailscale answered, and `home_ports` the open ports of a home, on the row of its gateway and never with the address (both in `src/shared/home.ts`) | `machine` |
+| `snapshot` | Latest answer of an integration, overwritten. `pulse` of a TrueNAS system also has what Pulse says about its pools and disks (`trueNas`). `truenas` is only for one with a key in Fleet: the last good answer and the problem since then, if any (`trueNasSnapshotSchema`); `fetched_at` is the time of the good answer. `fleet_audit` is the whole last answer of `fleet-audit` (`saveAudit`, `readSavedAudit` in `src/server/detection/savedAudit.ts`), about 30 kB. `lockdown` is what Fleet knows about its public SSH, called "the saved row" under "Closing public SSH" in `docs/architecture.md`, and `public_ssh_answers` when its ports of SSH last answered Fleet from outside. `pulse` and `tailscale` are what these services said last, and go when the link changes. `network` is what a network device or a home machine without Tailscale answered, and `home_ports` the open ports of a home, on the row of its gateway and never with the address (both in `src/shared/home.ts`) | `machine` |
 | `discovered_item` | Everything an outside service listed last, with its `payload` (`ExternalItem`). `linked` belongs to a machine, `new` waits for the owner on the page Discovered, `ignored` is hidden and stays when the service no longer lists it | |
 | `traffic_period`, `traffic_counter` | Traffic per billing period, and the last counter read. `complete` is false when a part was not seen. See "Pulse and traffic" in `docs/architecture.md` | `machine` |
 | `guide_progress` | Steps of a guide that are done or overridden | `machine` |
@@ -92,7 +92,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 
 | Table | Holds | Relations |
 |---|---|---|
-| `service` | Cache of what runs on a machine | `machine` |
+| `service` | Cache of what runs on a machine | `machine`. Today only the apps of TrueNAS, with the source `truenas` and the name as `external_id`. No page lists them yet |
 | `log_ignore_rule` | Log lines to leave out | `machine`, or all when null |
 | `monitor`, `monitor_location` | What is checked, and from which machines | `machine`, `service` |
 | `monitor_result`, `monitor_result_hour` | Single results, and their sum per hour | `monitor`, `machine` |

@@ -13,7 +13,7 @@ import { readTrueNasOfPulse } from '../../server/integrations/pulseTrueNas';
 import { describeError, writeLog } from '../../server/log';
 import { saveItems } from '../../server/matching/saveItems';
 import { addTraffic } from '../../server/traffic/addTraffic';
-import { applyTrueNasAnswer, forgetFormerApps } from '../../server/trueNas/trueNasReading';
+import { applyTrueNasAnswer, forgetFormerTrueNas } from '../../server/trueNas/trueNasReading';
 import { listTrueNasMachines } from '../../server/trueNas/trueNasSnapshot';
 import { readPulseTrueNas, type PulseAccess, type PulseTrueNas } from '../../shared';
 import type { FleetTask } from './task';
@@ -98,7 +98,7 @@ export const readPulse: FleetTask = async (database, settings, signal) => {
         fillMissingSpecs(transaction, machineId, current);
         addTraffic(transaction, { machineId, snapshot: current, isSameSource: before !== undefined });
       }
-      forgetFormerApps(transaction);
+      forgetFormerTrueNas(transaction);
     },
     { behavior: 'immediate' },
   );

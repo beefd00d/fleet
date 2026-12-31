@@ -12,7 +12,7 @@ tested_versions:
 ## Steps
 
 1. **You:** choose **Add a machine**, say whether it is rented or at home, and what hardware it is. Under **What is it for?** choose **TrueNAS**. Enter its address, such as `192.168.1.20`.
-2. **You:** let Pulse reach it. Pulse runs on the machine of Fleet, so a TrueNAS system at home needs to be on your tailnet: install the app "Tailscale" in TrueNAS.
+2. **You:** let Pulse reach it. Pulse runs on the machine of Fleet, so a TrueNAS system at home needs to be on your tailnet: install the app "Tailscale" in TrueNAS, with "Userspace" off and "Host Network" on. Afterwards `tailscale0` is under "Network > Interfaces".
 3. **You:** [make a key](#make-a-key) in TrueNAS and [connect it in Pulse](#connect-it-in-pulse).
 4. **You:** when the hostname in TrueNAS is not the name of the machine in Fleet, open **Discovered** and link the system to it. Pulse tells Fleet no address, so this is needed once.
 5. **Fleet:** shows what Pulse says on the tab **TrueNAS** of the machine, within two minutes.

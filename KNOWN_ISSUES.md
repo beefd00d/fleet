@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.96.0 |
+| Version | 0.97.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 11:35 CST |
+| Last modified | 2026-12-31 11:47 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -222,11 +222,13 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 250 | On one of two machines, the first save of the Porkbun keys showed "Fleet stopped answering. Look whether this was done before you try again", although the keys were saved. The cause is not known | Load the page again and look at the card of Porkbun. Enter the keys again only when they are missing |
 | 252 | **Check now** on a home gateway also asks for a new look at the open ports of the home, but the page says "Fleet checks now" only while the check of the machine itself runs. The look at the home can take a minute longer, and is left out without a word when a home was looked at within the last hour | A port that was closed is still shown for a moment | Load the page again after a minute, or use **Run now** of the task in Settings > Schedules |
 | 262 | Settings > Diagnostics does not count a setup that went on without Pulse as a failure of that step, because the step is saved as skipped | A step that fails in every setup shows no failures there | The job, the page of the machine and the log of the worker have the reason |
-| 272 | A key of TrueNAS with the role "Readonly Admin" can make more keys for its own user | Somebody who got the key can keep access after it is deleted. Still only reading | Delete the user `fleet` in TrueNAS, not only the key |
-| 273 | Fleet logs in to TrueNAS every 5 minutes, and each login is in its audit log. With a refused key these are failed logins, about which TrueNAS can warn | A longer audit log, and perhaps an alert in TrueNAS | Remove or replace a key that no longer works |
-| 274 | A certificate of TrueNAS that is renewed every few months, such as one from Let's Encrypt, must be compared and trusted again each time | Fleet reads nothing until then. The page and the daily summary say so | Give TrueNAS a certificate that lasts longer, or use its own |
-| 275 | TrueNAS was tried on virtual machines only, with mirrors. Temperatures and errors of real disks, RAID-Z, spares, apps, virtual machines and a real update were tried only with made-up answers, or not at all | A value can be missing on the page. A pool that is not `ONLINE` is found in any layout, because TrueNAS itself says it | None needed |
-| 276 | Fleet connects to TrueNAS over IPv4 only | A system with only IPv6 cannot be read | Give it an IPv4 or a Tailscale address |
-| 277 | The public addresses of a rented TrueNAS system are not tried from outside, although section 6 of the spec wants that | A panel of TrueNAS that answers from the internet is not found | Look at it from outside once, and close it at the provider |
+| 272 | With a key in Fleet, or in Pulse: a key of TrueNAS with the role "Readonly Admin" can make more keys for its own user | Somebody who got the key can keep access after it is deleted. Still only reading | Delete its user in TrueNAS, not only the key |
+| 273 | With a key in Fleet, it logs in to TrueNAS every 5 minutes, and each login is in its audit log. With a refused key these are failed logins, about which TrueNAS can warn | A longer audit log, and perhaps an alert in TrueNAS | Remove or replace a key that no longer works |
+| 274 | With a key in Fleet: a certificate of TrueNAS that is renewed every few months, such as one from Let's Encrypt, must be compared and trusted again each time | Fleet has only what Pulse says until then. In Pulse the fingerprint has to be changed too. The page and the daily summary say so | Give TrueNAS a certificate that lasts longer, or use its own |
+| 275 | TrueNAS was tried on virtual machines only, with mirrors, one app and one virtual machine. Temperatures of real disks, their own tests, RAID-Z, spares and a real update were tried only with made-up answers, or not at all | A value can be missing on the page. A pool that is not `ONLINE` is found in any layout, because TrueNAS itself says it | None needed |
+| 276 | With a key in Fleet, it connects to TrueNAS over IPv4 only | A system with only IPv6 cannot be read | Give it an IPv4 or a Tailscale address |
+| 277 | From outside, only the usual ports and those of its apps are tried on a TrueNAS system, over TCP. The look was tried with made-up answers, not on a real public address | Another service on an unusual port is not found | Look at it from outside once, and close it at the provider |
+| 278 | Pulse does not say when it could not read the apps or virtual machines of TrueNAS: its list is empty | They are gone from the tab and from the services until the next answer | None needed |
+| 279 | Pulse does not say whether a newer version of TrueNAS waits, whether a replication is off, or that one never ran | The page Updates says that nobody checks it. A replication that never ran is not shown | Look in TrueNAS, or enter a key as the extra |
 | 292 | `install.sh` shows no line about the check of the signature. Only the step of an update in Settings > Updates names it | Somebody who installs cannot see that the images were checked. They are: the installation stops when the check fails | None needed |
 | 293 | The page Domains does not notice the end of a job that was started on another page. Somebody who starts a change in DNS and opens Domains before the job has ended sees the records from before it | The page shows old records until the browser window gets the focus again or the page is opened again. Nothing wrong is saved, because a change is compared with the records that were seen | Load the page again |

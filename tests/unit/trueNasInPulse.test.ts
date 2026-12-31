@@ -147,6 +147,17 @@ describe('a TrueNAS system that Pulse reads', () => {
     database.update(machine).set({ primaryRoleId: machines.applications.id }).run();
     await poll();
     expect(database.select().from(service).all()).toEqual([]);
+    // Nothing would ever judge its findings again.
+    expect(database.select().from(checkResult).all()).toEqual([]);
+  });
+
+  it('takes no finding along from a former main role', async () => {
+    await become('healthy');
+    database.update(checkResult).set({ checkKey: 'firewall_on' }).where(eq(checkResult.checkKey, 'truenas_disks')).run();
+    await poll();
+    const keys = readMachineChecks(database, machineId).checks.map(({ key }) => key);
+    expect(keys).not.toContain('firewall_on');
+    expect(keys).toContain('truenas_disks');
   });
 
   it('is linked by hand when its hostname is another name', async () => {
