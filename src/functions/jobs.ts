@@ -48,7 +48,7 @@ export const fetchMachineJobs = createServerFn({ method: 'GET' })
 
 export const fetchJob = createServerFn({ method: 'GET' })
   .validator(jobIdSchema)
-  .handler(({ data }) => readJob(getDatabase(), data.jobId, getWebSettings().FLEET_ADMIN_USER));
+  .handler(({ data }) => readJob(getDatabase(), data.jobId, getWebSettings()));
 
 export const fetchJobLog = createServerFn({ method: 'GET' })
   .validator(readJobLogSchema)

@@ -33,7 +33,7 @@ import type { PorkbunSettings } from '../integrations/porkbunAccess';
 import type { PulseSettings } from '../integrations/pulseAccess';
 import { findPulseProblem } from '../machines/pulseUsage';
 import { readMainRoleCode } from '../machines/mainRole';
-import { eraseQueuedLogin, queueLogin, type SecretSettings } from '../secrets/queuedLogins';
+import { eraseQueuedLogin, queueLogin, type JobRun, type SecretSettings } from '../secrets/queuedLogins';
 import {
   canLogInAlone,
   countRefusedLogins,
@@ -391,14 +391,18 @@ export function withLogin(
   login: Login | TemporaryKey | null,
   change: (transaction: Transaction) => JobStarted,
 ): JobStarted {
-  let queuedFor: string | undefined;
+  let queuedFor: JobRun | undefined;
   try {
     return database.transaction(
       (transaction) => {
         const result = change(transaction);
         if (result.ok && login) {
-          queuedFor = result.jobId;
-          queueLogin(settings, result.jobId, login);
+          queuedFor = transaction
+            .select({ id: job.id, queuedAt: job.queuedAt })
+            .from(job)
+            .where(eq(job.id, result.jobId))
+            .get();
+          if (queuedFor) queueLogin(settings, queuedFor, login);
         }
         return result;
       },
@@ -416,6 +420,7 @@ export function cancelJob(
   jobId: string,
   { actor, settings }: { actor: string; settings: AccessSettings },
 ): ChangeResult {
+  let cancelledRun: JobRun | undefined;
   const result = database.transaction(
     (transaction): ChangeResult => {
       const [target] = transaction
@@ -425,6 +430,7 @@ export function cancelJob(
         .returning()
         .all();
       if (!target) return { ok: false, problem: 'This job has ended already' };
+      cancelledRun = target;
       // A step that looks again later. One that runs now is ended by the worker.
       transaction
         .update(jobStep)
@@ -437,7 +443,7 @@ export function cancelJob(
     },
     { behavior: 'immediate' },
   );
-  if (result.ok) eraseQueuedLogin(settings, jobId);
+  if (cancelledRun) eraseQueuedLogin(settings, cancelledRun);
   return result;
 }
 

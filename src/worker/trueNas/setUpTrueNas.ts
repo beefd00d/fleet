@@ -17,6 +17,7 @@ import { hideSecrets } from '../../server/secrets/hideSecrets';
 import { cleanText } from '../../server/trueNas/plainText';
 import type { TrueNasAccess } from '../../server/trueNas/trueNasAccess';
 import {
+  findUndecided,
   listTrueNasChanges,
   pulseKeyName,
   pulseUsername,
@@ -42,6 +43,7 @@ import {
   planTailscale,
   readWebPort,
   runningState,
+  type PulsePlan,
 } from './planSetup';
 import { reachTrueNas } from './reachTrueNas';
 import {
@@ -84,6 +86,7 @@ function requireApproval({ database, job }: SetupContext, now: Partial<TrueNasPl
     user: 'none',
     key: 'none',
     pulse: { action: 'none' },
+    unsure: [],
     problems: [],
     notes: [],
   };
@@ -97,8 +100,10 @@ function requireApproval({ database, job }: SetupContext, now: Partial<TrueNasPl
   }
 }
 
-const requirePossible = ({ problems }: Pick<TrueNasPlan, 'problems'>) => {
-  if (problems.length > 0) throw new StepFailure(problems.join('. '));
+const requirePossible = (now: PulsePlan) => {
+  if (now.problems.length > 0) throw new StepFailure(now.problems.join('. '));
+  const undecided = findUndecided(now);
+  if (undecided) throw new StepFailure(`${undecided}. ${isDifferent}`);
 };
 
 const checkSystem: Step = async (context) => {

@@ -1,14 +1,22 @@
+import { isIPv6 } from 'node:net';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database, Reader } from '../../server/database/connection';
 import { machine, machineAddress } from '../../server/database/schema';
+import { findRoute } from '../../server/home/homeGateway';
 import { PulseError } from '../../server/integrations/pulse';
 import { readPulseAccess, unreadablePulseProblem } from '../../server/integrations/pulseAccess';
-import { doesTrueNasConnectionWork, listTrueNasConnections } from '../../server/integrations/pulseSetup';
+import {
+  doesTrueNasConnectionWork,
+  listTrueNasConnections,
+  type SavedTrueNasConnection,
+} from '../../server/integrations/pulseSetup';
 import { readTailscaleClient, unreadableClientProblem } from '../../server/integrations/tailscaleAccess';
+import { describeAddress } from '../../server/machines/addressScope';
 import type { WorkerSettings } from '../../server/settings';
 import { cleanText } from '../../server/trueNas/plainText';
 import {
+  decideConnection,
   pulseKeyName,
   pulseUsername,
   tailscaleApp,
@@ -156,34 +164,51 @@ export const readWebPort = async (client: TrueNasClient) =>
 
 const httpsPort = 443;
 
-/** Without the scheme and path that the owner can have entered in Pulse. A port in the address wins. */
+/** Without the scheme and path that the owner can have entered in Pulse. A port in the address wins. IPv6 gets brackets. */
 function placeOf({ host: entered, port }: { host: string; port: number | null }) {
-  const [host = '', portInHost] = entered
-    .replace(/^\w+:\/\//, '')
-    .replace(/\/.*$/, '')
-    .toLowerCase()
-    .split(':');
-  return { host, port: Number(portInHost ?? 0) || port || httpsPort };
+  const bare = entered
+    .trim()
+    .replace(/^[a-z][\w+.-]*:\/\//i, '')
+    .replace(/[/?#].*$/, '');
+  const authority = isIPv6(bare) ? `[${bare}]` : bare;
+  const portInHost = /^(?:\[.*\]|[^:]*):(\d+)$/.exec(authority)?.[1];
+  const address = `https://${authority}`;
+  // This also writes each IPv6 address in one way.
+  const host = URL.canParse(address) ? new URL(address).hostname : authority.toLowerCase();
+  return { host: host.replace(/\.$/, ''), port: Number(portInHost ?? 0) || port || httpsPort };
 }
 
-/** Where this system is for Pulse. At another port of the same public address it can be another system. */
+const keyOfPlace = ({ host, port }: ReturnType<typeof placeOf>) => `${host}:${port}`;
+
+/**
+ * Where Pulse can only find this system. Another public address than the entered one can lead to another system at the
+ * port of the web page, and a private one is another machine for Pulse unless Pulse runs in the same home.
+ */
 function listOwnPlaces(
   database: Reader,
   { machineId, address: entered, port }: SetupTarget,
   webPort: number,
 ): ReadonlySet<string> {
-  const addresses = database
+  const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
+  const isReachable = (address: string) => {
+    const { scope } = describeAddress(address);
+    if (scope !== 'private') return true;
+    return target?.hosting === 'home' && findRoute(database, { machineId, host: address }).kind === 'direct';
+  };
+  const others = database
     .select({ address: machineAddress.address })
     .from(machineAddress)
     .where(and(eq(machineAddress.machineId, machineId), eq(machineAddress.status, 'active')))
     .all()
-    .map(({ address }) => address);
-  const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
-  const others = [...addresses, ...(target?.tailnetName ? [target.tailnetName.toLowerCase()] : [])];
-  return new Set([
-    `${entered}:${port}`,
-    ...others.filter((host) => host !== entered).map((host) => `${host}:${webPort}`),
-  ]);
+    .map(({ address }) => address)
+    .filter((address) => address !== entered && describeAddress(address).scope !== 'public' && isReachable(address));
+  return new Set(
+    [
+      ...(isReachable(entered) ? [{ host: entered, port }] : []),
+      ...others.map((host) => ({ host, port: webPort })),
+      ...(target?.tailnetName ? [{ host: target.tailnetName, port: webPort }] : []),
+    ].map((place) => keyOfPlace(placeOf(place))),
+  );
 }
 
 export interface SetupTarget {
@@ -192,11 +217,39 @@ export interface SetupTarget {
   /** Where the owner says that TrueNAS is. */
   address: string;
   port: number;
+  /** Of the certificate that the owner confirmed. */
+  fingerprint: string;
+  /** The connection of Pulse that the owner says is this system. */
+  replacedConnectionId: string | null;
 }
 
-export type PulsePlan = Pick<TrueNasPlan, 'user' | 'key' | 'pulse' | 'problems' | 'notes'>;
+const isSameFingerprint = (first: string, second: string) =>
+  first.replaceAll(':', '').toUpperCase() === second.replaceAll(':', '').toUpperCase();
 
-const nothingToDo = { user: 'none', key: 'none', pulse: { action: 'none' }, problems: [], notes: [] } as const;
+/** Sorts the connections of Pulse by whether they lead to this system. */
+function tellApart(
+  connections: readonly SavedTrueNasConnection[],
+  { fingerprint }: SetupTarget,
+  places: ReadonlySet<string>,
+) {
+  const own: SavedTrueNasConnection[] = [];
+  const unsure: SavedTrueNasConnection[] = [];
+  const others: SavedTrueNasConnection[] = [];
+  for (const one of connections) {
+    const hasOwnCertificate = one.fingerprint !== null && isSameFingerprint(one.fingerprint, fingerprint);
+    if (hasOwnCertificate) own.unshift(one);
+    else if (places.has(keyOfPlace(placeOf(one)))) own.push(one);
+    // One that expects another certificate does not work with this system, and another user cannot use the key of this one.
+    else if (one.isTiedToCertificate || (one.username !== null && one.username !== pulseUsername)) others.push(one);
+    else unsure.push(one);
+  }
+  return { own, unsure, others };
+}
+
+export type PulsePlan = Pick<TrueNasPlan, 'user' | 'key' | 'pulse' | 'unsure' | 'problems' | 'notes'>;
+
+const nothingToDo = { user: 'none', key: 'none', pulse: { action: 'none' } } as const;
+const withoutChange = (problems: string[] = []): PulsePlan => ({ ...nothingToDo, unsure: [], problems, notes: [] });
 
 export function openPulse(settings: WorkerSettings): PulseAccess | { problem: string } {
   const saved = readPulseAccess(settings);
@@ -216,40 +269,48 @@ export async function planPulse(
   target: SetupTarget,
 ): Promise<PulsePlan> {
   const access = openPulse(settings);
-  if ('problem' in access) return { ...nothingToDo, problems: [access.problem], notes: [] };
+  if ('problem' in access) return withoutChange([access.problem]);
   let pulse: TrueNasPlan['pulse'];
+  let unsure: TrueNasPlan['unsure'];
   let others: string[];
   try {
     const asking = { access, signal };
-    const connections = await listTrueNasConnections(asking);
+    const works = async ({ id, isOn }: SavedTrueNasConnection) => isOn && (await doesTrueNasConnectionWork(asking, id));
     const places = listOwnPlaces(database, target, await readWebPort(client));
-    const own = connections.filter((one) => {
-      const { host, port } = placeOf(one);
-      return places.has(`${host}:${port}`);
-    });
-    for (const { id, isOn } of own)
-      if (isOn && (await doesTrueNasConnectionWork(asking, id))) return { ...nothingToDo, problems: [], notes: [] };
-    const [broken] = own;
+    const found = tellApart(await listTrueNasConnections(asking), target, places);
+    let broken: SavedTrueNasConnection | undefined;
+    for (const one of found.own) {
+      if (!(await works(one))) broken ??= one;
+      else if (!one.isTiedToCertificate || (one.fingerprint && isSameFingerprint(one.fingerprint, target.fingerprint)))
+        return withoutChange();
+      // Pulse finds another certificate there than Fleet does, so it is another system.
+      else found.others.push(one);
+    }
     pulse = broken
-      ? { action: 'update', id: broken.id, name: broken.name, ...placeOf(broken) }
+      ? { action: 'update', id: broken.id, name: broken.name, ...placeOf(broken), works: false }
       : { action: 'add', name: target.name };
-    others = connections.filter((one) => !own.includes(one)).map((one) => one.name);
+    unsure = await Promise.all(
+      found.unsure.map(async (one) => ({ id: one.id, name: one.name, ...placeOf(one), works: await works(one) })),
+    );
+    others = found.others.map((one) => one.name);
   } catch (error) {
     if (!(error instanceof PulseError)) throw error;
-    return { ...nothingToDo, problems: [error.message], notes: [] };
+    return withoutChange([error.message]);
   }
   const user = await planUser(client);
   const key = await planKey(client);
-  return {
+  const plan: PulsePlan = {
     user: 'action' in user ? user.action : 'none',
     key: 'action' in key ? key.action : 'none',
     pulse,
+    unsure,
     problems: [user, key].flatMap((one) => ('problem' in one ? [one.problem] : [])),
     notes:
       pulse.action === 'add' && others.length > 0
         ? [
-            `Pulse has other TrueNAS systems already: ${others.join(', ')}. If one of them is this one, add its address to this machine first, so that it is not there twice`,
+            `Pulse has other TrueNAS systems already: ${others.join(', ')}. If one of them is this one, delete it in Pulse first, so that it is not there twice`,
           ]
         : [],
   };
+  return decideConnection(plan, target.replacedConnectionId);
 }

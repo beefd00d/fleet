@@ -242,7 +242,7 @@ async function lockDown(mayRestart = false) {
   return id;
 }
 const stepOf = (jobId: string) => {
-  const step = readJob(database, jobId, adminUser)?.steps[0];
+  const step = readJob(database, jobId, settings)?.steps[0];
   const output = database.select().from(jobStep).where(eq(jobStep.jobId, jobId)).get()?.output ?? '';
   return { ...step, output };
 };

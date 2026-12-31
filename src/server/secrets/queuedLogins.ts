@@ -1,7 +1,10 @@
 import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { inArray } from 'drizzle-orm';
 import type { z } from 'zod';
 import { loginSchema, temporaryKeySchema, type Login, type TemporaryKey } from '../../shared';
+import type { Database } from '../database/connection';
+import { job } from '../database/schema';
 import { queuedLoginsDirectoryIn } from '../settings';
 import { readSealedFile, writeSealedFile } from './sealedFile';
 
@@ -11,39 +14,68 @@ export interface SecretSettings {
   FLEET_SECRET_KEY?: string | undefined;
 }
 
-const fileOf = ({ FLEET_DATA_DIRECTORY }: SecretSettings, jobId: string) =>
-  join(queuedLoginsDirectoryIn(FLEET_DATA_DIRECTORY), jobId);
+type JobStatus = (typeof job.$inferSelect)['status'];
+
+/** One time that a job runs. "Run again" keeps the ID of the job and changes the time. */
+export type JobRun = Pick<typeof job.$inferSelect, 'id' | 'queuedAt'>;
+
+/** Of one run, so that the end of the last one can never erase the login of the next. */
+const nameOf = ({ id, queuedAt }: JobRun) => `${id}.${queuedAt?.getTime() ?? 0}`;
+const fileOf = ({ FLEET_DATA_DIRECTORY }: Pick<SecretSettings, 'FLEET_DATA_DIRECTORY'>, run: JobRun) =>
+  join(queuedLoginsDirectoryIn(FLEET_DATA_DIRECTORY), nameOf(run));
 
 /** Keeps the passwords or the temporary key of a job until the worker has used them. Never in the database, because backups are copies of it. */
-export function queueLogin(settings: SecretSettings, jobId: string, login: Login | TemporaryKey) {
+export function queueLogin(settings: SecretSettings, run: JobRun, login: Login | TemporaryKey) {
   if (!settings.FLEET_SECRET_KEY) throw new Error('FLEET_SECRET_KEY is not set');
-  writeSealedFile(fileOf(settings, jobId), JSON.stringify(login), settings.FLEET_SECRET_KEY);
+  writeSealedFile(fileOf(settings, run), JSON.stringify(login), settings.FLEET_SECRET_KEY);
 }
 
 function readQueued<Schema extends z.ZodType>(
   settings: SecretSettings,
-  jobId: string,
+  run: JobRun,
   schema: Schema,
 ): z.infer<Schema> | null {
-  const file = fileOf(settings, jobId);
+  const file = fileOf(settings, run);
   if (!settings.FLEET_SECRET_KEY || !existsSync(file)) return null;
   return schema.parse(JSON.parse(readSealedFile(file, settings.FLEET_SECRET_KEY)));
 }
 
-export const readQueuedLogin = (settings: SecretSettings, jobId: string): Login | null =>
-  readQueued(settings, jobId, loginSchema);
+export const readQueuedLogin = (settings: SecretSettings, run: JobRun): Login | null =>
+  readQueued(settings, run, loginSchema);
 
-export const readQueuedTemporaryKey = (settings: SecretSettings, jobId: string): string | null =>
-  readQueued(settings, jobId, temporaryKeySchema)?.temporaryKey ?? null;
+export const readQueuedTemporaryKey = (settings: SecretSettings, run: JobRun): string | null =>
+  readQueued(settings, run, temporaryKeySchema)?.temporaryKey ?? null;
 
-export const eraseQueuedLogin = (settings: SecretSettings, jobId: string) =>
-  rmSync(fileOf(settings, jobId), { force: true });
+export const eraseQueuedLogin = (settings: SecretSettings, run: JobRun) =>
+  rmSync(fileOf(settings, run), { force: true });
 
-/** Removes what a worker or a server function that was cut off left behind. */
-export function eraseForgottenLogins(settings: SecretSettings, waitingJobIds: readonly string[]) {
+/** Whether the sealed file is still there, such as when it could not be erased. */
+export const isLoginLeft = (settings: Pick<SecretSettings, 'FLEET_DATA_DIRECTORY'>, run: JobRun) =>
+  existsSync(fileOf(settings, run));
+
+/**
+ * Erases every file but those of jobs in these states: what a worker or a server function that was cut off left behind,
+ * and what could not be erased before.
+ */
+export function eraseForgottenLogins(
+  database: Database,
+  settings: Pick<SecretSettings, 'FLEET_DATA_DIRECTORY'>,
+  keptStates: readonly JobStatus[],
+) {
   const directory = queuedLoginsDirectoryIn(settings.FLEET_DATA_DIRECTORY);
-  if (!existsSync(directory)) return;
-  readdirSync(directory)
-    .filter((name) => !waitingJobIds.includes(name))
-    .forEach((name) => rmSync(join(directory, name), { force: true }));
+  if (!existsSync(directory) || readdirSync(directory).length === 0) return;
+  // As one step, because the web process saves a login just before the job that it belongs to.
+  database.transaction(
+    (transaction) => {
+      const kept = transaction
+        .select({ id: job.id, queuedAt: job.queuedAt })
+        .from(job)
+        .where(inArray(job.status, [...keptStates]))
+        .all()
+        .map(nameOf);
+      const forgotten = readdirSync(directory).filter((name) => !kept.includes(name));
+      for (const name of forgotten) rmSync(join(directory, name), { force: true });
+    },
+    { behavior: 'immediate' },
+  );
 }

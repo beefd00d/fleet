@@ -1,16 +1,15 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { chmodSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { event, job, jobStep, machine, machineAddress } from '../../src/server/database/schema';
+import { event, job, jobStep, location, machine, machineAddress } from '../../src/server/database/schema';
 import { savePulseAccess } from '../../src/server/integrations/pulseAccess';
 import { cancelJob, runJobAgain } from '../../src/server/jobs/changeJobs';
-import { claimJob, endInterruptedJobs, listQueuedJobs } from '../../src/server/jobs/claimJob';
+import { claimJob } from '../../src/server/jobs/claimJob';
 import { removeAddress } from '../../src/server/machines/addresses';
 import { assignMachine } from '../../src/server/machines/changeMachine';
 import { readJob, readJobLog } from '../../src/server/jobs/readJobs';
-import { eraseForgottenLogins } from '../../src/server/secrets/queuedLogins';
 import { parseWorkerSettings, queuedLoginsDirectoryIn, type WorkerSettings } from '../../src/server/settings';
 import {
   readTrueNasLook,
@@ -19,6 +18,7 @@ import {
   startTrueNasSetup,
 } from '../../src/server/trueNas/trueNasSetup';
 import {
+  decideConnection,
   isTrueNasJob,
   previewTrueNasSetupSchema,
   jobStepKeys,
@@ -27,6 +27,7 @@ import {
   trueNasSetupJob,
   type JobType,
 } from '../../src/shared';
+import { cleanUp } from '../../src/worker/cleanUp';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
 import { runJob } from '../../src/worker/runJob';
 import { startFakePulse, type FakePulse } from '../fakePulse';
@@ -139,7 +140,7 @@ const preview = (change: { username?: string; apiKey?: string; fingerprint?: str
 async function look(change: Parameters<typeof preview>[0] = {}) {
   const jobId = jobIdOf(preview(change));
   await work();
-  return { jobId, look: readTrueNasLook(database, jobId) };
+  return { jobId, look: readTrueNasLook(database, jobId, settings) };
 }
 
 async function readPlan() {
@@ -148,8 +149,12 @@ async function readPlan() {
   return { jobId, plan: found.plan };
 }
 
-const approve = (previewJobId: string, withoutTailscale = false) =>
-  startTrueNasSetup(database, { previewJobId, apiKey: temporaryKeyText, withoutTailscale }, options());
+const approve = (previewJobId: string, withoutTailscale = false, replacedConnectionId: string | null = null) =>
+  startTrueNasSetup(
+    database,
+    { previewJobId, apiKey: temporaryKeyText, withoutTailscale, replacedConnectionId },
+    options(),
+  );
 
 async function setUp(withoutTailscale = false) {
   const { jobId: previewJobId } = await readPlan();
@@ -159,7 +164,7 @@ async function setUp(withoutTailscale = false) {
 }
 
 function show(jobId: string) {
-  const shown = readJob(database, jobId, undefined);
+  const shown = readJob(database, jobId, settings);
   if (!shown) throw new Error('There is no job');
   return {
     ...shown,
@@ -203,9 +208,12 @@ const keyNames = () => system.apiKeys.map(({ name }) => name);
 describe('looking', () => {
   it('reads the certificate without sending anything', async () => {
     const jobId = jobIdOf(startCertificateReading(database, { machineId, address, port: trueNas.port }, options()));
-    expect(readTrueNasLook(database, jobId)).toEqual({ state: 'looking' });
+    expect(readTrueNasLook(database, jobId, settings)).toEqual({ state: 'looking' });
     await work();
-    expect(readTrueNasLook(database, jobId)).toEqual({ state: 'certificate', fingerprint: trueNas.fingerprint });
+    expect(readTrueNasLook(database, jobId, settings)).toEqual({
+      state: 'certificate',
+      fingerprint: trueNas.fingerprint,
+    });
     expect(trueNas.received).toEqual([]);
     expect(show(jobId).temporaryKey).toBeNull();
   });
@@ -641,6 +649,154 @@ it('leaves a connection of Pulse to another system at the same address alone, an
   expect(system.changes).toEqual([]);
 });
 
+describe('a connection that Pulse has already', () => {
+  const otherFingerprint = `${'AB:'.repeat(31)}AB`;
+  const saved = (change: Partial<FakePulse['connections'][number]>) => ({
+    id: 'truenas-1',
+    name: 'basalt',
+    host: 'nas.example.dev',
+    port: 443,
+    username: 'pulse',
+    apiKey: '8-old',
+    fingerprint: '',
+    insecureSkipVerify: true,
+    ...change,
+  });
+  const addPulseKey = () => {
+    system.users.push({ id: 50, username: 'pulse', roles: ['READONLY_ADMIN'], locked: false });
+    system.apiKeys.push({ id: 8, name: 'fleet-pulse', username: 'pulse', key: '8-old' });
+  };
+  const planWith = async (change: Parameters<typeof saved>[0]) => {
+    pulse.connections = [saved(change)];
+    return (await readPlan()).plan;
+  };
+
+  it.each([
+    ['a hostname', { host: 'nas.example.dev' }],
+    ['an IPv6 address', { host: 'https://[2001:db8::5]:8443/' }],
+    ['another port outside', { host: address, port: 9443 }],
+  ])('is this system by its certificate, under %s', async (_, place) => {
+    addPulseKey();
+    const fingerprint = trueNas.fingerprint.replaceAll(':', '').toLowerCase();
+    const plan = await planWith({ ...place, fingerprint });
+    expect(plan).toMatchObject({ user: 'none', key: 'none', pulse: { action: 'none' }, unsure: [] });
+    pulse.canLogIn = () => false;
+    expect((await planWith({ ...place, fingerprint })).pulse).toMatchObject({ action: 'update', id: 'truenas-1' });
+  });
+
+  it('is found at an IPv6 address however it is written', async () => {
+    trueNas.handlers['system.general.config'] = () => ({ ui_httpsport: 443 });
+    addAddress(machineId, 'fd7a:115c:a1e0::7');
+    for (const host of ['fd7a:115c:a1e0::7', '[fd7a:115c:a1e0:0::7]', 'https://[FD7A:115C:A1E0::7]:443/ui']) {
+      expect((await planWith({ host })).pulse).toEqual({ action: 'none' });
+    }
+    expect((await planWith({ host: '[fd7a:115c:a1e0::7]:8443' })).unsure).toMatchObject([
+      { host: '[fd7a:115c:a1e0::7]', port: 8443, works: true },
+    ]);
+  });
+
+  it('is not this system at another public address, or a private one that is not in the home of Fleet', async () => {
+    trueNas.handlers['system.general.config'] = () => ({ ui_httpsport: 443 });
+    for (const host of ['203.0.113.9', '192.168.1.20']) {
+      addAddress(machineId, host);
+      expect((await planWith({ host })).pulse).toEqual({ action: 'add', name: 'granite' });
+      expect((await planWith({ host, fingerprint: otherFingerprint })).unsure).toEqual([]);
+    }
+    const { id: centralId } = machines.addMachine({
+      name: 'harbor',
+      isCentral: true,
+      lifecycle: 'active',
+      hosting: 'home',
+    });
+    const locationId = database.select().from(machine).where(eq(machine.id, centralId)).get()?.locationId;
+    database.update(machine).set({ isHomeGateway: true }).where(eq(machine.id, centralId)).run();
+    database.update(machine).set({ hosting: 'home', locationId }).where(eq(machine.id, machineId)).run();
+    expect((await planWith({ host: '192.168.1.20' })).pulse).toEqual({ action: 'none' });
+  });
+
+  it('is another system when Pulse finds another certificate there', async () => {
+    const plan = await planWith({ host: address, port: trueNas.port, fingerprint: otherFingerprint });
+    expect(plan).toMatchObject({ pulse: { action: 'add' }, notes: [expect.stringContaining('basalt')] });
+  });
+
+  it('loses no key while Fleet cannot tell it apart, until the owner says which it is', async () => {
+    addPulseKey();
+    pulse.connections = [saved({})];
+    const { jobId, plan } = await readPlan();
+    expect(plan).toMatchObject({ key: 'replace', unsure: [{ id: 'truenas-1', works: true }] });
+    const refusal = { ok: false, problem: expect.stringContaining('"basalt", which works now') };
+    expect(approve(jobId, true)).toEqual(refusal);
+    expect(approve(jobId, true, 'truenas-7')).toMatchObject({ ok: false });
+    expect(listSealed()).toEqual([]);
+    const setupId = jobIdOf(approve(jobId, true, 'truenas-1'));
+    await work();
+    expect(show(setupId)).toMatchObject({ state: 'succeeded' });
+    expect(pulse.connections).toEqual([
+      expect.objectContaining({ id: 'truenas-1', host: address, fingerprint: trueNas.fingerprint }),
+    ]);
+    expect(keyNames()).toEqual(['fleet-pulse']);
+  });
+
+  it('stops the job before the key is deleted when it appears after the approval', async () => {
+    addPulseKey();
+    const { jobId } = await readPlan();
+    pulse.connections = [saved({})];
+    const setupId = jobIdOf(approve(jobId, true));
+    await work();
+    expect(show(setupId)).toMatchObject({ state: 'failed' });
+    expect(system.changes).toEqual([]);
+  });
+
+  it('that works is named in the changes when it is replaced', async () => {
+    addPulseKey();
+    const plan = decideConnection(await planWith({}), 'truenas-1');
+    expect(listTrueNasChanges(plan, { withoutTailscale: true }).at(-1)).toContain('which works now and is this system');
+  });
+
+  it('of another user keeps no key, and one without a key in TrueNAS leaves the choice', async () => {
+    addPulseKey();
+    expect((await planWith({ username: 'other' })).unsure).toEqual([]);
+    system.apiKeys = system.apiKeys.filter(({ name }) => name !== 'fleet-pulse');
+    pulse.connections = [saved({})];
+    const { jobId, plan } = await readPlan();
+    expect(plan.unsure).toHaveLength(1);
+    jobIdOf(approve(jobId, true));
+    await work();
+    expect(pulse.connections).toHaveLength(2);
+  });
+});
+
+it('says so when the copy of the key could not be erased', async () => {
+  const jobId = jobIdOf(preview());
+  const directory = queuedLoginsDirectoryIn(dataDirectory);
+  chmodSync(directory, 0o500);
+  onTestFinished(() => chmodSync(directory, 0o700));
+  await work();
+  expect(show(jobId).temporaryKey?.text).toContain('could not erase its own copy yet');
+  expect(readTrueNasLook(database, jobId, settings)).toMatchObject({
+    temporaryKey: expect.stringContaining('could not erase its own copy yet'),
+  });
+  chmodSync(directory, 0o700);
+  cleanUp(database, settings);
+  expect(show(jobId).temporaryKey?.text).toContain('Fleet has erased its copy');
+});
+
+it('hides a Tailscale key that nothing but the job knows, and a password in an error of the clean-up', async () => {
+  trueNas.handlers['app.create'] = () => {
+    throw new Error(`refused x${exampleAuthKey}`);
+  };
+  expect((await setUp()).notes).toContain('refused x[hidden]');
+  pulse.canLogIn = () => {
+    trueNas.handlers['api_key.query'] = () => {
+      throw new Error('password=hunter22');
+    };
+    return false;
+  };
+  await setUp(true);
+  expect(output.join('')).toContain('could not be deleted again');
+  expect(output.join('')).not.toContain('hunter22');
+});
+
 it('keeps the role and the address of the machine while a job for it waits', async () => {
   const problem = expect.stringContaining('A job for this machine waits or runs');
   const { jobId } = await readPlan();
@@ -650,10 +806,16 @@ it('keeps the role and the address of the machine while a job for it waits', asy
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
   const { primaryRoleId } = machines.addMachine({ name: 'basalt', lifecycle: 'active' });
   const change = { machineId, primaryRoleId, locationId: target?.locationId ?? '', newIdentifier: null };
-  expect(assignMachine(database, { ...change, seenUpdatedAt: target?.updatedAt.getTime() ?? 0 }, actor)).toEqual({
-    ok: false,
-    problem,
-  });
+  const seenUpdatedAt = target?.updatedAt.getTime() ?? 0;
+  expect(assignMachine(database, { ...change, seenUpdatedAt }, actor)).toEqual({ ok: false, problem });
+  // The way through a home gateway depends on the location.
+  const { id: locationId } = database
+    .insert(location)
+    .values({ unlocode: 'US CHI', country: 'US', code: 'chi', city: 'Chicago', inUse: true })
+    .returning()
+    .get();
+  const move = { ...change, primaryRoleId: machines.trueNas.id, locationId };
+  expect(assignMachine(database, { ...move, seenUpdatedAt }, actor)).toEqual({ ok: false, problem });
 });
 
 describe('a setup that is cut off', () => {
@@ -669,7 +831,7 @@ describe('a setup that is cut off', () => {
   it('is cancelled before it begins, and forgets the key', async () => {
     const { jobId: previewJobId } = await readPlan();
     const jobId = jobIdOf(approve(previewJobId));
-    expect(listSealed()).toEqual([jobId]);
+    expect(listSealed()).toEqual([expect.stringContaining(jobId)]);
     expect(cancelJob(database, jobId, options())).toEqual({ ok: true });
     expect(show(jobId)).toMatchObject({
       state: 'cancelled',
@@ -711,9 +873,8 @@ describe('a setup that is cut off', () => {
     const { jobId: previewJobId } = await readPlan();
     const jobId = jobIdOf(approve(previewJobId));
     claimJob(database, jobTypes);
-    expect(listSealed()).toEqual([jobId]);
-    endInterruptedJobs(database, () => undefined);
-    eraseForgottenLogins(settings, listQueuedJobs(database));
+    expect(listSealed()).toEqual([expect.stringContaining(jobId)]);
+    cleanUp(database, settings);
     expect(show(jobId)).toMatchObject({ state: 'interrupted', temporaryKey: { isGone: false } });
     expectNoSecret();
   });

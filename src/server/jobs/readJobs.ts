@@ -21,6 +21,7 @@ import { formatMoment } from '../formatMoment';
 import { countRefusedLogins } from '../ssh/access';
 import { needsLogin } from './changeJobs';
 import { interruptedNote, stoppedNote, type Job } from './claimJob';
+import { isLoginLeft } from '../secrets/queuedLogins';
 import { jobParametersSchema } from './jobParameters';
 
 const jobsShown = 50;
@@ -41,12 +42,20 @@ function summarize({ id, type, status, createdAt, finishedAt }: Job, isInterrupt
   };
 }
 
-function describeKeyLeft({ type, parameters }: Job): JobPage['temporaryKey'] {
-  const trueNas = jobParametersSchema.safeParse(parameters).data?.trueNas;
+interface ReaderSettings {
+  FLEET_DATA_DIRECTORY: string;
+  FLEET_ADMIN_USER?: string | undefined;
+}
+
+function describeKeyLeft(row: Job, settings: ReaderSettings): JobPage['temporaryKey'] {
+  const trueNas = jobParametersSchema.safeParse(row.parameters).data?.trueNas;
   // Without a user only the certificate was read, and Fleet got no key.
-  if (!isTrueNasJob(type) || !trueNas?.username) return null;
+  if (!isTrueNasJob(row.type) || !trueNas?.username) return null;
   const { temporaryKey = null, keyName = null } = trueNas;
-  return { isGone: temporaryKey === 'dead', text: describeTemporaryKey(temporaryKey, keyName) };
+  return {
+    isGone: temporaryKey === 'dead',
+    text: describeTemporaryKey(temporaryKey, { name: keyName, isCopyLeft: isLoginLeft(settings, row) }),
+  };
 }
 
 const isKnownType = ({ type }: Job) => (jobTypes as readonly string[]).includes(type);
@@ -109,7 +118,7 @@ export function readServiceCheck(database: Reader, jobId: string): ServiceCheck 
   return jobParametersSchema.safeParse(row?.parameters).data?.checkResult ?? null;
 }
 
-export function readJob(database: Database, jobId: string, adminUser: string | undefined): JobPage | null {
+export function readJob(database: Database, jobId: string, settings: ReaderSettings): JobPage | null {
   // One moment for all of it, so that the page never sees a job that ended with a step that still runs.
   return database.transaction((transaction) => {
     const row = transaction
@@ -150,9 +159,9 @@ export function readJob(database: Database, jobId: string, adminUser: string | u
       canRunAgain: !isActive && !isTrueNasJob(row.job.type),
       failureReason:
         status === 'failed' ? (jobParametersSchema.safeParse(parameters).data?.failureReason ?? null) : null,
-      needsLogin: needsLogin(transaction, row.job, adminUser),
+      needsLogin: needsLogin(transaction, row.job, settings.FLEET_ADMIN_USER),
       refusedLogins: machineId ? countRefusedLogins(transaction, machineId) : 0,
-      temporaryKey: isActive ? null : describeKeyLeft(row.job),
+      temporaryKey: isActive ? null : describeKeyLeft(row.job, settings),
     };
   });
 }

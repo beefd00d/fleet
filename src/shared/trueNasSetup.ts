@@ -14,6 +14,15 @@ export const tailscaleApp = 'tailscale';
 
 const versionSchema = z.string().regex(/^[\w.+-]{1,60}$/);
 
+const connectionShape = {
+  id: z.string(),
+  name: z.string(),
+  host: z.string(),
+  port: z.int(),
+  /** Whether Pulse can log in with it now. */
+  works: z.boolean().default(false),
+};
+
 /** What the setup would do now. Everything in it was read by Fleet, and nothing is secret. */
 export const trueNasPlanSchema = z.object({
   tailscale: z.discriminatedUnion('action', [
@@ -34,18 +43,33 @@ export const trueNasPlanSchema = z.object({
     z.object({ action: z.literal('add'), name: z.string() }),
     z.object({
       action: z.literal('update'),
-      id: z.string(),
-      name: z.string(),
-      host: z.string(),
-      port: z.int(),
+      ...connectionShape,
     }),
     z.object({ action: z.literal('none') }),
   ]),
+  /** Connections of Pulse that can be this system or another one. */
+  unsure: z.array(z.object(connectionShape)).default([]),
   /** Why the setup cannot be done now. */
   problems: z.array(z.string()),
   notes: z.array(z.string()),
 });
 export type TrueNasPlan = z.infer<typeof trueNasPlanSchema>;
+
+type Undecided = Pick<TrueNasPlan, 'key' | 'pulse' | 'unsure'>;
+
+/** The plan after the owner said which connection of Pulse is this system. */
+export function decideConnection<Plan extends Undecided>(plan: Plan, connectionId: string | null): Plan {
+  const chosen = plan.unsure.find(({ id }) => id === connectionId);
+  if (!chosen || plan.pulse.action === 'none') return plan;
+  return { ...plan, pulse: { action: 'update', ...chosen }, unsure: [] };
+}
+
+/** Why the owner has to say first which connection is this system, or null. */
+export function findUndecided({ key, pulse, unsure }: Undecided): string | null {
+  if (key !== 'replace' || pulse.action === 'none' || unsure.length === 0) return null;
+  const names = unsure.map(({ name, works }) => `"${name}"${works ? ', which works now' : ''}`).join(' and ');
+  return `Fleet would delete the API key "${pulseKeyName}" in TrueNAS, but cannot tell whether Pulse uses it for ${names}`;
+}
 
 /** Every change, as the owner approves it. The job stops before a change whose text is not among the approved ones. */
 export function listTrueNasChanges(
@@ -71,7 +95,7 @@ export function listTrueNasChanges(
   }
   if (pulse.action === 'update') {
     changes.push(
-      `In Pulse: changes the connection "${pulse.name}" to ${pulse.host}:${pulse.port}, which does not work now. It gets an address that works, the user "${pulseUsername}", that key and the fingerprint, and is turned on with all that Pulse can watch`,
+      `In Pulse: changes the connection "${pulse.name}" to ${pulse.host}:${pulse.port}, ${pulse.works ? 'which works now and is this system, as you say' : 'which does not work now'}. It gets an address that works, the user "${pulseUsername}", that key and the fingerprint, and is turned on with all that Pulse can watch`,
     );
   }
   return changes;
@@ -95,9 +119,14 @@ export type TemporaryKeyState = (typeof temporaryKeyStates)[number];
 const whereToDelete = 'In the web page of TrueNAS, open the menu of your user at the top right, then "My API Keys"';
 
 const isErased = 'Fleet has erased its copy';
+const isLeft =
+  'Fleet could not erase its own copy yet, which is encrypted, and goes on trying. The log of the worker says why';
 
 /** For a job that has ended. Null as the state means that no login with the key has said anything about it. */
-export function describeTemporaryKey(state: TemporaryKeyState | null, name: string | null): string {
+export function describeTemporaryKey(
+  state: TemporaryKeyState | null,
+  { name, isCopyLeft }: { name: string | null; isCopyLeft: boolean },
+): string {
   const key = name ? `The temporary key "${name}"` : 'The temporary key';
   const texts: Record<TemporaryKeyState, string> = {
     exists: `${key} still exists on TrueNAS, because Fleet did not delete it. ${whereToDelete}, and delete it there`,
@@ -107,7 +136,7 @@ export function describeTemporaryKey(state: TemporaryKeyState | null, name: stri
     refused: `TrueNAS refused a login of this user with the temporary key. The key can still be there and work. ${whereToDelete}, and delete it if it is there`,
   };
   const unused = `Fleet could not log in with the temporary key, or did not get that far, and did not delete it. ${whereToDelete}, and delete it there`;
-  return `${state ? texts[state] : unused}. ${isErased}`;
+  return `${state ? texts[state] : unused}. ${isCopyLeft ? isLeft : isErased}`;
 }
 
 /** Held sealed for one job, and never in the database. */
@@ -128,6 +157,8 @@ export const previewTrueNasSetupSchema = z.strictObject({
 });
 export type TrueNasPreviewStart = z.infer<typeof previewTrueNasSetupSchema>;
 
+const longestConnectionId = 200;
+
 export const startTrueNasSetupSchema = z.strictObject({
   /** The look whose changes the owner approves. It says where TrueNAS is, too. */
   previewJobId: idSchema,
@@ -135,6 +166,8 @@ export const startTrueNasSetupSchema = z.strictObject({
   apiKey: saveTrueNasAccessSchema.shape.apiKey,
   /** The owner installs the app by hand, or not at all. */
   withoutTailscale: z.boolean(),
+  /** The connection of Pulse that the owner says is this system. */
+  replacedConnectionId: z.string().max(longestConnectionId).nullable().default(null),
 });
 export type TrueNasSetupStart = z.infer<typeof startTrueNasSetupSchema>;
 
@@ -149,6 +182,7 @@ export const trueNasJobSchema = z.object({
   /** What a look found, or what the owner approved. */
   plan: trueNasPlanSchema.optional(),
   withoutTailscale: z.boolean().optional(),
+  replacedConnectionId: z.string().nullish(),
   /** Of the temporary key in TrueNAS. */
   keyName: z.string().optional(),
   temporaryKey: z.enum(temporaryKeyStates).optional(),
@@ -161,4 +195,4 @@ export type TrueNasLook =
   /** `temporaryKey` says what is true about the key. */
   | { state: 'failed'; problem: string; temporaryKey: string | null }
   | { state: 'certificate'; fingerprint: string }
-  | { state: 'plan'; plan: TrueNasPlan };
+  | { state: 'plan'; plan: TrueNasPlan; temporaryKey: string };

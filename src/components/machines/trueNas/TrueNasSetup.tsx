@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Checkbox, Collapse, Form, Input, InputNumber, Select, Spin } from 'antd';
+import { Alert, Button, Checkbox, Collapse, Form, Input, InputNumber, Select, Spin, Radio } from 'antd';
 import { useState } from 'react';
 import {
   previewSetupOfTrueNas,
@@ -8,9 +8,11 @@ import {
   trueNasLookQuery,
 } from '../../../functions/trueNas';
 import {
-  describeTemporaryKey,
+  decideConnection,
+  findUndecided,
   httpsPort,
   listTrueNasChanges,
+  pulseKeyName,
   previewTrueNasSetupSchema,
   type TrueNasPlan,
   type TrueNasPreviewStart,
@@ -210,7 +212,8 @@ function KeyAndPreview({ machineId, place, fingerprint }: KeyAndPreviewProps) {
 function Preview({ jobId, readKey }: { jobId: string; readKey: () => string }) {
   const { data: look = { state: 'looking' } } = useQuery(trueNasLookQuery(jobId));
   if (look.state === 'looking') return <Looking text="Looking at TrueNAS and Pulse. Nothing is changed yet" />;
-  if (look.state === 'plan') return <Approval jobId={jobId} plan={look.plan} readKey={readKey} />;
+  if (look.state === 'plan')
+    return <Approval jobId={jobId} shown={look.plan} temporaryKey={look.temporaryKey} readKey={readKey} />;
   const problem = look.state === 'failed' ? look.problem : 'Start again';
   return (
     <Alert
@@ -230,12 +233,25 @@ function Preview({ jobId, readKey }: { jobId: string; readKey: () => string }) {
   );
 }
 
-function Approval({ jobId, plan, readKey }: { jobId: string; plan: TrueNasPlan; readKey: () => string }) {
+/** No ID of Pulse is empty. */
+const noConnection = '';
+
+interface ApprovalProps {
+  jobId: string;
+  shown: TrueNasPlan;
+  temporaryKey: string;
+  readKey: () => string;
+}
+
+function Approval({ jobId, shown, temporaryKey, readKey }: ApprovalProps) {
   const [withoutTailscale, setWithoutTailscale] = useState(false);
+  const [replacedConnectionId, setReplacedConnectionId] = useState<string | null>(null);
   const { isStarting, start } = useStartJob();
+  const plan = decideConnection(shown, replacedConnectionId);
   const { tailscale, problems, notes } = plan;
   const changes = listTrueNasChanges(plan, { withoutTailscale });
-  const isBlocked = problems.length > 0 || (tailscale.action === 'blocked' && !withoutTailscale);
+  const isBlocked =
+    problems.length > 0 || findUndecided(plan) !== null || (tailscale.action === 'blocked' && !withoutTailscale);
   const allNotes = [
     ...notes,
     ...(tailscale.action === 'install' && !withoutTailscale
@@ -253,7 +269,7 @@ function Approval({ jobId, plan, readKey }: { jobId: string; plan: TrueNasPlan; 
           description={
             <>
               <p className="mt-0 mb-2 wrap-anywhere">{problems.join('. ')}.</p>
-              <p className="m-0">{describeTemporaryKey('exists', null)}.</p>
+              <p className="m-0">{temporaryKey}.</p>
             </>
           }
         />
@@ -281,6 +297,9 @@ function Approval({ jobId, plan, readKey }: { jobId: string; plan: TrueNasPlan; 
           Go on without the Tailscale app
         </Checkbox>
       )}
+      {shown.unsure.length > 0 && shown.pulse.action !== 'none' && (
+        <ConnectionChoice plan={shown} chosenId={replacedConnectionId} onChoose={setReplacedConnectionId} />
+      )}
       <p className="mt-0 mb-2">
         {changes.length > 0 ? 'Fleet makes these changes, and no others:' : 'Everything is there already.'}
       </p>
@@ -303,11 +322,64 @@ function Approval({ jobId, plan, readKey }: { jobId: string; plan: TrueNasPlan; 
         disabled={isBlocked}
         loading={isStarting}
         onClick={() =>
-          void start(() => setUpTrueNas({ data: { previewJobId: jobId, apiKey: readKey(), withoutTailscale } }))
+          void start(() =>
+            setUpTrueNas({ data: { previewJobId: jobId, apiKey: readKey(), withoutTailscale, replacedConnectionId } }),
+          )
         }
       >
         {changes.length > 0 ? 'Make these changes' : 'Delete the temporary key'}
       </Button>
     </section>
+  );
+}
+
+interface ConnectionChoiceProps {
+  plan: TrueNasPlan;
+  chosenId: string | null;
+  onChoose: (id: string | null) => void;
+}
+
+/** For connections of Pulse that Fleet cannot tell apart from this system. */
+function ConnectionChoice({ plan, chosenId, onChoose }: ConnectionChoiceProps) {
+  const undecided = findUndecided(plan);
+  const none = { value: noConnection, label: 'None of them is this system' };
+  return (
+    <Alert
+      className="mb-3"
+      type="warning"
+      showIcon
+      title="Does Pulse have this system already?"
+      description={
+        <>
+          <p className="mt-0 mb-2 wrap-anywhere">
+            {undecided ?? 'Fleet cannot tell whether one of these connections of Pulse is this system'}. Choose the one
+            that is.
+          </p>
+          <Radio.Group
+            vertical
+            aria-label="The connection of this system in Pulse"
+            value={chosenId ?? (undecided ? undefined : noConnection)}
+            onChange={({ target }) => onChoose(target.value === noConnection ? null : String(target.value))}
+            options={[
+              ...plan.unsure.map(({ id, name, host, port, works }) => ({
+                value: id,
+                label: (
+                  <span className="wrap-anywhere">
+                    {name} at {host}:{port}, which {works ? 'works now' : 'does not work now'}
+                  </span>
+                ),
+              })),
+              ...(undecided ? [] : [none]),
+            ]}
+          />
+          {undecided && (
+            <p className="mt-2 mb-0">
+              If none of them is, look in Pulse which key they use. Delete the key "{pulseKeyName}" in TrueNAS only when
+              none of them needs it, and look again.
+            </p>
+          )}
+        </>
+      }
+    />
   );
 }
