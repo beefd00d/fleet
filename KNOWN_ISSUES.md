@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.84.0 |
+| Version | 0.85.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:30 CST |
+| Last modified | 2026-12-31 08:47 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -198,3 +198,5 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 219 | Only TCP ports are tried from outside, and at most 300 on each address | UDP gives no answer that can be told from silence. The audit still lists programs that listen on UDP |
 | 220 | A program, container or port that was accepted, went away and comes back within 24 hours is not told again | See `DECISIONS.md` 314 |
 | 221 | After an update of UFW changes its own chains, each changed rule is a critical finding, in one message | Accept them all at once on the page of the machine |
+| 222 | Right after its first setup each machine has a critical finding: Fleet's key still lets root in | It is true: no step takes that key away (see 39), and the spec wants it gone. Accept it, or remove the key by hand |
+| 223 | The look from outside was tried over IPv4 only, between two guests on one bridge with stand-in addresses. IPv6 and a real public address were tried only with a stand-in for `ssh` | The workstation and the test guests have no public IPv6 |

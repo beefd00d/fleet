@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.41.0 |
+| Version | 0.42.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:30 CST |
+| Last modified | 2026-12-31 08:47 CST |
 
 ## Standing rules for everyone working on this
 
@@ -99,7 +99,7 @@ Open points:
 | Part | State |
 |---|---|
 | Foundation | Merged: schedules for each machine, the audit on a schedule, one migration, shared types, the outbox, and stand-ins for the tasks, jobs, tabs and roles of the other packages. Reviewed by a second agent. Shown on one Ubuntu 24.04 guest with the real worker. "Monitoring: the foundation" in `docs/architecture.md` has the packages and where each adds its work |
-| Checks | Done on the branch `p3-checks`: the engine, the expected state, the look from outside, the hourly check, the page Checks. PROOFTEXT |
+| Checks | Done on the branch `p3-checks`: the engine, the expected state, the look from outside, the hourly check, the page Checks. Reviewed by a second agent. Shown on two Ubuntu 24.04 guests with the installed Fleet: a new user, a new key, a container port, SSH on another port and UFW off were each found by the next check, told once and ended by **This is expected**. Not shown: IPv6 from another machine, a real public address, and a Proxmox node |
 | Schedules and notifications (package D) | On its branch: Settings > Schedules, the tab of a machine, Settings > Notifications, the sender and the daily summary. Shown with the built processes on the workstation, with ntfy.sh, and with local stand-ins for a webhook and Discord. The summary was tried with made-up findings |
 | Diagnostics | Done on the branch `p3-diagnostics`: Settings > Diagnostics with the two limits and the times of tasks, jobs and steps. Not shown with a real machine |
 | Package I: Tailscale, matching, Discovered, health status, dashboard | On the branch `p3-matching-health`. Never tried with a real list of devices: the owner's client needs the scope "Devices, Core: Read" |
