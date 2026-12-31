@@ -595,7 +595,7 @@ skips such a node, and lockdown stops on it.
 | `confirm lockdown` | The same, and marks the machine as locked down | The same |
 | `run [directory]` | Restores now. Without a directory, from the armed state | 0, 3 if there is no saved state, 1 if a step failed, **4 if the saved state is damaged and SSH was opened instead** |
 | `open` | Opens SSH on the ports in `/etc/default/fleet-rollback` and puts nothing back | 4, or 1 when SSH is open only until the next restart |
-| `status` | JSON: `armed`, `armed_by`, `saved_at`, `seconds_left`, `last_run`, `blocked_by` | 0 |
+| `status` | JSON: `armed`, `armed_by`, `saved_at`, `seconds_left`, `last_run`, `blocked_by` (who has kept the undo waiting since its time is over, else `null`) | 0 |
 | `due`, `keep <directory>`, `prepare` | For the timer, the lockdown role and the firewall role | |
 
 - Arming again while armed keeps the first saved state and starts the wait again **with the new time**.
@@ -623,14 +623,16 @@ skips such a node, and lockdown stops on it.
 Once the time is over, nothing that another process holds or waits for keeps SSH closed.
 
 - **A `fleet-rollback` that does not end:** the undo waits 5 seconds for the lock. Then it opens SSH in memory without the lock, which is safe beside another
-  run because it only adds rules, and ends whoever has the lock: first with TERM, then with KILL. It finds the holders by the lock and not by their
-  name, also a program that such a run has started. Another undo gets 120 seconds first. So SSH is open by the deadline or a few seconds after it.
+  run because it only adds rules, and ends whoever has the lock: first with TERM, then with KILL. Another undo gets 120 seconds first. So SSH is open by the deadline or a few seconds after it.
   `blocked_by` in `status` and the journal name the holder.
-- **A process that no signal ends,** because it waits inside the kernel, loses the lock too: the undo puts a new lock file in its place. It never runs another
-  command, so its lock protects nothing any more.
-- **A process of root that opened the lock through another path,** such as a container with the machine's `/run` mounted, is not found and not ended.
-  On a machine that was closed before, the undo then waits until it ends. On another one only SSH is opened, in memory. See issue 167 in `KNOWN_ISSUES.md`.
-- **A holder that goes on after all** and confirms or extends before it is ended: the next look of the timer takes the opening away again.
+- **The undo does not depend on ending anybody.** Whether a holder was found and ended or not, the undo puts a new lock file, which it has locked already, in the place of the old one, and does everything. A
+  process that no signal ends, one that nobody can see, and many that take the lock again and again hold nothing then, or wait behind the undo. When it cannot make a new file, it goes on without a lock.
+- **Holders are found by the device and number of the file,** in `/proc/<process>/fdinfo`, and not by its name. A container that has the `/run` of the machine under another name is found and that process ended. One that
+  has a file of the same name in a `/run` of its own is left alone. When the holder is in a container, or cannot be found, `blocked_by` says so.
+- **A run whose lock was replaced writes nothing any more.** `arm`, `extend`, `confirm` and an undo look before every step that arms, confirms or forgets whether the file that they have locked is still the one in
+  `/run`. If not, they stop with exit code 3. So a confirmation that comes too late neither marks the machine as locked down nor cancels the undo. For the moment between that look and the step, the undo removes
+  such a mark at its end, and arms itself again when it has to be tried again.
+- **A holder that goes on after all** and confirms or extends before the lock is replaced: the next look of the timer takes the opening away again.
 - **`arm`, `extend`, `confirm`, `keep` and `prepare`** wait 20 seconds for the lock, then fail, name the holder and have done nothing. `run`, `open` and
   `fleet-restore-ssh` get past it as the timer does.
 - **Every call of systemctl, ufw, iptables and sshd has a time limit** of 30 seconds, and `sync` one of 20. Copying files has none: SSH is open before that, and the next run of the timer ends one that hangs. The tool never waits for a `sync` of everything, which also waits
@@ -662,7 +664,7 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
 - **SSH is proven and not assumed.** Before the running server is stopped, `sshd -t` has to accept the restored settings, and afterwards a server has to listen. When one
   of them fails, the files from before this try come back, which the undo has only moved aside, and SSH is opened instead of restoring the rest. The same broken files are not tried again until
   the next restart. When no settings are left that work, the undo writes a small `sshd_config`: logins with a key only, no passwords, root with a key only. The one
-  from before is in `/var/lib/fleet/rollback/sshd_config.refused`. `last_run` and the journal say `open` only when a server answers and the rules are in, else `not open`.
+  from before is in `/var/lib/fleet/rollback/sshd_config.refused`. `last_run` and the journal say `open` or `open until the next restart` only when a server answers and the loaded rules let a new connection in on every port of SSH that listens, else `not open`.
 - **The way in must hold without the rules in memory.** When SSH is opened instead, and after `fleet-restore-ssh`, the tool walks through the loaded rules and through those that UFW loads at the next start, for both
   families and each port on which SSH listens. A rule that refuses everybody before one lets them in is in the way, such as `ufw deny proto tcp to any port 22,5822`. The tool then puts Fleet's rules first with `ufw prepend`. When
   that does not help, as with a rule in `before.rules` or one made with `iptables`, the rules in memory stay, the undo stays armed and is tried again, and the journal names the rule. When somebody has emptied the chains in memory
