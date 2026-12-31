@@ -1,3 +1,4 @@
+import { integrationState } from '../../src/server/database/schema';
 import { expect, expectNoSidewaysScrolling, openPage, pick, takeScreenshot, test } from './helpers';
 import { addManyMachines } from './manyMachines';
 import { addDevices, addPollState } from './monitoringData';
@@ -59,6 +60,19 @@ test('says why Tailscale cannot be read, and how old the list is', async ({ page
   await expect(page.getByText('This is old data').first()).toBeVisible();
   await expect(page.getByText('Tailscale cannot be reached').first()).toBeVisible();
   await expect(page.getByText('Nothing waits for you here')).toBeVisible();
+});
+
+test('says on the dashboard why Tailscale has never been read', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet({
+    prepare: (database) =>
+      database
+        .insert(integrationState)
+        .values({ integration: 'tailscale', lastAttemptAt: new Date(), problem: 'The client may not read devices' })
+        .run(),
+  });
+  await openPage(page, address);
+  await expect(page.getByText('Tailscale cannot be read')).toBeVisible();
+  await expect(page.getByText('The client may not read devices')).toBeVisible();
 });
 
 test('changes a limit, and refuses one that makes no sense', async ({ page, startOwnFleet }) => {

@@ -1,8 +1,8 @@
-import { and, eq, inArray, notInArray } from 'drizzle-orm';
+import { and, eq, inArray, ne, notInArray } from 'drizzle-orm';
 import type { DiscoveredItemStatus, ExternalItem, JsonValue } from '../../shared';
 import type { Reader, Transaction } from '../database/connection';
 import { discoveredItem, integrationLink, machine, machineAddress, snapshot } from '../database/schema';
-import { planLinks, type KnownMachine } from './planLinks';
+import { planLinks, type KnownMachine, type Link } from './planLinks';
 
 function listKnownMachines(database: Reader): KnownMachine[] {
   const addresses = database
@@ -21,11 +21,6 @@ function listKnownMachines(database: Reader): KnownMachine[] {
     }));
 }
 
-export interface SavedLink {
-  machineId: string;
-  externalId: string;
-}
-
 /**
  * Finds the machine of each item that an integration has listed, and keeps the others for the page Discovered. Never adds a machine and changes none.
  * `items` must be the whole list. Gives all links, also of items that are gone from the list.
@@ -33,14 +28,14 @@ export interface SavedLink {
 export function saveItems(
   transaction: Transaction,
   { integration, items, seenAt }: { integration: string; items: ExternalItem[]; seenAt: Date },
-): SavedLink[] {
+): Link[] {
   const discovered = transaction.select().from(discoveredItem).where(eq(discoveredItem.integration, integration)).all();
   const before = transaction.select().from(integrationLink).where(eq(integrationLink.integration, integration)).all();
   const ignored = new Set(discovered.filter(({ status }) => status === 'ignored').map(({ externalId }) => externalId));
   const links = planLinks({ machines: listKnownMachines(transaction), items, links: before, ignored });
 
   // First all that changed, because an item can go from one machine to another.
-  const isKept = ({ externalId, machineId }: SavedLink) =>
+  const isKept = ({ externalId, machineId }: Link) =>
     links.some((link) => link.externalId === externalId && link.machineId === machineId);
   const dropped = before.filter((link) => !isKept(link));
   forgetLinks(transaction, integration, dropped);
@@ -61,10 +56,11 @@ export function saveItems(
   for (const item of items) {
     const { externalId } = item;
     const known = discovered.find((row) => row.externalId === externalId);
-    const isLinked = linked.has(externalId);
-    // Of a linked one only what is there already is kept, for the list of links that the owner made.
-    if (isLinked && !known) continue;
-    const status: DiscoveredItemStatus = isLinked ? 'linked' : known?.status === 'ignored' ? 'ignored' : 'new';
+    const status: DiscoveredItemStatus = linked.has(externalId)
+      ? 'linked'
+      : known?.status === 'ignored'
+        ? 'ignored'
+        : 'new';
     // Every part of it is JSON.
     const values = { payload: item as unknown as JsonValue, status };
     transaction
@@ -73,14 +69,14 @@ export function saveItems(
       .onConflictDoUpdate({ target: [discoveredItem.integration, discoveredItem.externalId], set: values })
       .run();
   }
-  // One that is ignored stays, in case it comes back.
+  // One that is ignored stays, in case it comes back, and one that is linked for its name in the list of links.
   transaction
     .delete(discoveredItem)
     .where(
       and(
         eq(discoveredItem.integration, integration),
-        eq(discoveredItem.status, 'new'),
-        notInArray(discoveredItem.externalId, [...listed]),
+        ne(discoveredItem.status, 'ignored'),
+        notInArray(discoveredItem.externalId, [...listed, ...linked]),
       ),
     )
     .run();
@@ -91,7 +87,7 @@ export function saveItems(
 export function forgetLinks(
   transaction: Pick<Transaction, 'delete'>,
   integration: string,
-  links: Pick<SavedLink, 'machineId'>[],
+  links: Pick<Link, 'machineId'>[],
 ) {
   const machineIds = links.map(({ machineId }) => machineId);
   if (machineIds.length === 0) return;

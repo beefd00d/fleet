@@ -898,7 +898,7 @@ No notice is about a machine. Another warning about one belongs in `listWarnings
 
 ### Finding the machine of a device
 
-`readTailscale` in `src/worker/tasks/` runs every 5 minutes. In one transaction it links devices to machines, replaces the snapshots, and asks for `full_check` of a machine that is back online. When
+`readTailscale` in `src/worker/tasks/` runs every 5 minutes. In one transaction it links devices to machines, replaces the snapshots, and asks for `full_check` of a machine that is back online, also as another device, or that the owner has just linked. When
 Tailscale gives no answer, one that Fleet cannot read, or an empty list, nothing changes. An empty list cannot be right, because the central machine is on it.
 
 `planLinks` (`src/server/matching/planLinks.ts`) decides, without the database. A machine has at most one device, and the first rule that fits wins:
@@ -913,6 +913,7 @@ Tailscale gives no answer, one that Fleet cannot read, or an empty list, nothing
   guesses: the device is on Discovered, with a hint and with `atlas` chosen already.
 - **Everything else goes to Discovered** (`discovered_item`, page `/discovered`, `src/server/matching/discovered.ts`). Nothing becomes a machine by itself. **Add as a new machine** opens `/machines/new?discovered=<id>` with the name filled in, and
   links the two at the end. **Link** replaces the earlier link of that machine and its snapshot. **Ignore** can be undone, and lasts until the device has an address of a machine.
+  The links of Fleet and of the owner are listed there too. Removing one of Fleet's ignores the device, or the next reading would link it by its name again; one that fits by address comes back.
 - An item that is gone from the service leaves the list. One that is ignored stays, so that it does not come back.
 - Pulse uses the same functions: `planLinks`, then `saveItems` in the transaction of its poll. A new service needs its label in `monitoringServices` (`src/shared/monitoring.ts`).
 

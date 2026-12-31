@@ -95,7 +95,7 @@ describe('reading the devices of the tailnet', () => {
     tailscale.devices = [harborDevice, phoneDevice, other];
     await poll();
     const phone = readDiscovered(database).found.find(({ name }) => name === 'phone-of-sam');
-    setIgnored(database, phone?.id ?? '', true);
+    setIgnored(database, phone?.id ?? '', true, actor);
     tailscale.devices = [harborDevice];
     await poll();
     expect(foundNames()).toEqual([]);
@@ -172,6 +172,112 @@ describe('reading the devices of the tailnet', () => {
   });
 });
 
+describe('a machine with another device', () => {
+  const again = { nodeId: 'nExample8CNTRL', addresses: ['100.64.0.31'] };
+
+  it('is checked when it comes back online under the new one', async () => {
+    setAtlas(away);
+    await poll();
+    setAtlas(again);
+    await poll();
+    expect(statusOf('atlas').status).toBe('healthy');
+    expect(requests()).toMatchObject([{ taskKey: 'full_check', machineId: atlasId }]);
+  });
+
+  it('is checked after the owner has linked it, once', async () => {
+    tailscale.devices = [harborDevice, { ...atlasDevice, ...again, name: 'atlas-1.example-tailnet.ts.net' }];
+    await poll();
+    linkItem(database, { itemId: readDiscovered(database).found[0]?.id ?? '', machineId: atlasId }, actor);
+    const checks = () => requests().filter(({ taskKey }) => taskKey === 'full_check');
+    expect(checks()).toHaveLength(0);
+    await poll();
+    expect(checks()).toHaveLength(1);
+    database.delete(taskRequest).run();
+    await poll();
+    expect(checks()).toHaveLength(0);
+  });
+
+  it('is checked when Tailscale did not say in between whether it was online', async () => {
+    setAtlas(away);
+    await poll();
+    setAtlas({ connectedToControl: undefined });
+    await poll();
+    expect(requests()).toEqual([]);
+    setAtlas({});
+    await poll();
+    expect(requests()).toHaveLength(1);
+  });
+
+  it('was last seen when it was last online, also after it left the tailnet', async () => {
+    await poll();
+    const seen = () => listMachines(database).find(({ name }) => name === 'atlas')?.lastSeen?.sortKey;
+    const before = seen();
+    expect(before).toBeGreaterThan(0);
+    tailscale.devices = [harborDevice];
+    await poll();
+    await poll();
+    expect(seen()).toBe(before);
+  });
+});
+
+describe('links that Fleet made', () => {
+  const linkOf = (machineName: string) => readDiscovered(database).links.find((one) => one.machineName === machineName);
+
+  it('can be removed for good when only the name was the same', async () => {
+    await poll();
+    expect(linkOf('atlas')).toMatchObject({ name: 'atlas', isByOwner: false });
+    expect(unlinkItem(database, linkOf('atlas')?.id ?? '', actor)).toEqual({ ok: true });
+    await poll();
+    expect(statusOf('atlas').reasons).toEqual(['Not monitored yet']);
+    const [ignored] = readDiscovered(database).ignored;
+    expect(ignored?.name).toBe('atlas');
+    setIgnored(database, ignored?.id ?? '', false, actor);
+    expect(readDiscovered(database).found.find(({ name }) => name === 'atlas')?.hint).toContain(
+      'with the next reading',
+    );
+    expect(findDueTasks(database).map(({ taskKey }) => taskKey)).toContain('tailscale_read');
+    await poll();
+    expect(statusOf('atlas').status).toBe('healthy');
+  });
+
+  it('can be removed when the device is gone', async () => {
+    await poll();
+    tailscale.devices = [harborDevice];
+    await poll();
+    expect(linkOf('atlas')?.name).toBe('atlas');
+    unlinkItem(database, linkOf('atlas')?.id ?? '', actor);
+    await poll();
+    expect(statusOf('atlas').reasons).toEqual(['Not monitored yet']);
+  });
+
+  it('become those of the owner when the poll was faster', async () => {
+    await poll();
+    const row = database.select().from(discoveredItem).where(eq(discoveredItem.externalId, 'nExample2CNTRL')).get();
+    expect(linkItem(database, { itemId: row?.id ?? '', machineId: atlasId }, actor)).toEqual({ ok: true });
+    expect(linkOf('atlas')?.isByOwner).toBe(true);
+    expect(statusOf('atlas').status).toBe('healthy');
+  });
+
+  it('give the device back to the list at once when the owner links another one', async () => {
+    await poll();
+    const phone = readDiscovered(database).found[0];
+    linkItem(database, { itemId: phone?.id ?? '', machineId: atlasId }, actor);
+    expect(foundNames()).toEqual(['atlas']);
+  });
+});
+
+it(
+  'takes a device without moments or addresses, and names the field that it cannot read',
+  { timeout: 15_000 },
+  async () => {
+    tailscale.devices = [harborDevice, atlasDevice, { ...phoneDevice, lastSeen: '', expires: '', addresses: null }];
+    await poll();
+    expect(readDiscovered(database).found).toMatchObject([{ name: 'phone-of-sam', addresses: [] }]);
+    tailscale.devices = [harborDevice, { ...atlasDevice, connectedToControl: 'yes' }];
+    await expect(poll()).rejects.toThrow('at devices.1.connectedToControl');
+  },
+);
+
 describe('while Tailscale is stopped', () => {
   it('keeps what it said, with its age, and calls no machine down', async () => {
     setAtlas(away);
@@ -240,9 +346,9 @@ describe('what the owner decides about a device', () => {
     expect(linkItem(database, { itemId: id, machineId: id }, actor)).toMatchObject({ ok: false });
     expect(linkItem(database, { itemId: atlasId, machineId: atlasId }, actor)).toMatchObject({ ok: false });
     expect(unlinkItem(database, id, actor)).toMatchObject({ ok: false });
-    expect(setIgnored(database, atlasId, true)).toMatchObject({ ok: false });
+    expect(setIgnored(database, atlasId, true, actor)).toMatchObject({ ok: false });
     linkItem(database, { itemId: id, machineId: atlasId }, actor);
-    expect(setIgnored(database, id, true)).toMatchObject({ ok: false });
+    expect(setIgnored(database, id, true, actor)).toMatchObject({ ok: false });
     expect(
       database
         .select()

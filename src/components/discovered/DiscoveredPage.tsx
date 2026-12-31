@@ -35,30 +35,8 @@ export function DiscoveredPage() {
           ))}
         </ul>
       )}
-      {links.length > 0 && (
-        <Card size="small" title="Linked by you">
-          <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Linked by you">
-            {links.map(({ id, name, service, machineId, machineName }) => (
-              <li key={id} className="flex flex-wrap items-center justify-between gap-2">
-                <span className="break-all">
-                  {name} of {service} is{' '}
-                  <Link to="/machines/$machineId" params={{ machineId }}>
-                    {machineName ?? 'a machine without a name'}
-                  </Link>
-                </span>
-                <Popconfirm
-                  title="Remove this link?"
-                  description="Fleet then looks for the device of this machine by its address and name again."
-                  okText="Remove"
-                  onConfirm={() => void change(() => unlinkDiscovered({ data: { linkId: id } }), 'The link is removed')}
-                >
-                  <Button size="small">Remove link</Button>
-                </Popconfirm>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
+      <LinkList title="Linked by you" links={links.filter(({ isByOwner }) => isByOwner)} />
+      <LinkList title="Linked by Fleet" links={links.filter(({ isByOwner }) => !isByOwner)} />
       {ignored.length > 0 && (
         <Card size="small" title="Ignored">
           <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Ignored">
@@ -81,6 +59,39 @@ export function DiscoveredPage() {
         </Card>
       )}
     </div>
+  );
+}
+
+function LinkList({ title, links }: { title: string; links: Discovered['links'] }) {
+  const change = useChange();
+  if (links.length === 0) return null;
+  return (
+    <Card size="small" title={title}>
+      <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label={title}>
+        {links.map(({ id, name, service, machineId, machineName, isByOwner }) => (
+          <li key={id} className="flex flex-wrap items-center justify-between gap-2">
+            <span className="break-all">
+              {name} of {service} is{' '}
+              <Link to="/machines/$machineId" params={{ machineId }}>
+                {machineName ?? 'a machine without a name'}
+              </Link>
+            </span>
+            <Popconfirm
+              title="Remove this link?"
+              description={
+                isByOwner
+                  ? 'Fleet then looks for the device of this machine by its address and name again.'
+                  : 'The device is then ignored. The link comes back while the machine has an address of the device.'
+              }
+              okText="Remove"
+              onConfirm={() => void change(() => unlinkDiscovered({ data: { linkId: id } }), 'The link is removed')}
+            >
+              <Button size="small">Remove link</Button>
+            </Popconfirm>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }
 

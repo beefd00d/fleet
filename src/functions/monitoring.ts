@@ -51,11 +51,11 @@ export const unlinkDiscovered = createServerFn({ method: 'POST' })
 
 export const ignoreDiscovered = createServerFn({ method: 'POST' })
   .validator(discoveredItemIdSchema)
-  .handler(({ data }) => setIgnored(getDatabase(), data.itemId, true));
+  .handler(({ data, context }) => setIgnored(getDatabase(), data.itemId, true, actorOf(context)));
 
 export const restoreDiscovered = createServerFn({ method: 'POST' })
   .validator(discoveredItemIdSchema)
-  .handler(({ data }) => setIgnored(getDatabase(), data.itemId, false));
+  .handler(({ data, context }) => setIgnored(getDatabase(), data.itemId, false, actorOf(context)));
 
 export const fetchHealthLimits = createServerFn({ method: 'GET' })
   .validator(noInputSchema)

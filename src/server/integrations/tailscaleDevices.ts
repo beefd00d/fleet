@@ -14,19 +14,22 @@ const noMomentStart = '0001-';
 
 /** Devices choose their names themselves, so they are cut and have nothing invisible in them. */
 const shownText = z.string().transform((text) => text.replace(/\p{C}/gu, '').slice(0, longestText));
-const moment = z.iso
-  .datetime({ offset: true })
-  .transform((text) => (text.startsWith(noMomentStart) ? null : new Date(text).toISOString()));
+const moment = z
+  .union([z.iso.datetime({ offset: true }), z.literal('')])
+  .transform((text) => (text === '' || text.startsWith(noMomentStart) ? null : new Date(text).toISOString()));
 
 // The default fields of the API, of which these are the ones that Fleet uses. Those that are left out are unknown.
 const deviceSchema = z.object({
   nodeId: z.string().min(1).max(longestText),
   name: shownText,
-  addresses: z.array(z.union([z.ipv4(), z.ipv6()])),
+  addresses: z
+    .array(z.union([z.ipv4(), z.ipv6()]))
+    .nullish()
+    .transform((addresses) => addresses ?? []),
   os: shownText.nullish(),
   user: shownText.nullish(),
   tags: z.array(shownText).nullish(),
-  created: z.union([moment, z.literal('').transform(() => null)]).nullish(),
+  created: moment.nullish(),
   connectedToControl: z.boolean().nullish(),
   lastSeen: moment.nullish(),
   expires: moment.nullish(),
@@ -103,8 +106,11 @@ export function createTailscaleIntegration({
 
   const ask = async (signal: AbortSignal): Promise<Device[]> => {
     const tailscale = await connectToTailscale({ address, client, signal, limitMilliseconds });
-    const { success, data } = answerSchema.safeParse(await tailscale.listDevices());
-    if (!success) throw new TailscaleError('Tailscale gave an answer that Fleet does not know');
+    const { success, data, error } = answerSchema.safeParse(await tailscale.listDevices());
+    if (!success) {
+      const field = error.issues[0]?.path.join('.');
+      throw new TailscaleError(`Tailscale gave an answer that Fleet does not know${field ? `, at ${field}` : ''}`);
+    }
     // Fleet's own machine is always there. Taken as it is, an empty list would remove every device.
     if (data.devices.length === 0) throw new TailscaleError('Tailscale gave an empty list of devices');
     return data.devices;

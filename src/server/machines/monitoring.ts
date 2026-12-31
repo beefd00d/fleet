@@ -43,7 +43,7 @@ const usageSchema = z.object({
 
 /** Rounded down, so that nothing says 85% before it is. */
 const percentOf = (used: number | null, total: number | null) =>
-  used === null || !total ? null : Math.floor((used / total) * hundredPercent);
+  used === null || !total ? null : Math.floor((used * hundredPercent) / total);
 
 function describeKeyExpiry(keyExpiresAt: string | null, { keyExpiryDays }: HealthLimits, now: Date): string | null {
   if (keyExpiresAt === null) return null;

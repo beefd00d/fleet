@@ -2,18 +2,20 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { Alert } from 'antd';
 import { serviceHealthQuery } from '../../functions/monitoring';
 
-/** Says once for all machines that a service has stopped answering. Not for one that never has. */
+/** Says once for all machines that a service has stopped answering, or why it never has. */
 export function OldDataNotice() {
   const { data: services } = useSuspenseQuery(serviceHealthQuery());
   return services
-    .filter(({ isOutdated }) => isOutdated)
+    .filter(
+      ({ isEnabled, isOutdated, lastSuccessAt, problem }) => isOutdated || (isEnabled && !lastSuccessAt && problem),
+    )
     .map(({ key, label, lastSuccessAt, problem }) => (
       <Alert
         key={key}
         type="warning"
         showIcon
         className="mb-4"
-        title={`Old data from ${label}, last read ${lastSuccessAt}`}
+        title={lastSuccessAt ? `Old data from ${label}, last read ${lastSuccessAt}` : `${label} cannot be read`}
         description={problem}
       />
     ));
