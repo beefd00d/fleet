@@ -427,13 +427,13 @@ describe('the jobs', () => {
   };
 
   it('installs, says what still waits, and only reports a needed restart', async () => {
-    look('ended 0', ['changed rsync:amd64 3.2.8', 'security docker.io', 'held curl', 'restart']);
+    look('ended 0', ['changed rsync:amd64 3.2.8', 'waiting docker.io', 'waiting tzdata', 'held curl', 'restart']);
     write('away', '');
     const step = await install();
     expect(step).toMatchObject({ status: 'succeeded' });
     const text = `${step?.output} ${step?.error}`;
     expect(text).toContain('Installed: rsync:amd64 3.2.8');
-    expect(text).toContain('docker.io');
+    expect(text).toContain('Left out, because they interrupt more: docker.io.');
     expect(text).toContain('Held back on the machine: curl');
     expect(text).toContain('Fleet has not restarted it');
     expect(readFileSync(join(fakes, 'started'), 'utf8')).not.toMatch(

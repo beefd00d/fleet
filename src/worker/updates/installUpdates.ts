@@ -2,7 +2,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { recordEvent } from '../../server/events/events';
 import { jobParametersSchema } from '../../server/jobs/jobParameters';
 import { findUpdatesProblem } from '../../server/updatesOfMachines/findUpdatesProblem';
-import type { UpdateScope } from '../../shared';
+import { isLeftOut, type UpdateScope } from '../../shared';
 import { StepFailure, succeededWith, type JobContext, type Step } from '../jobContext';
 import { saveFinding } from '../saveFinding';
 import { openWayIn, runAsRoot, type WayIn } from '../setUpMachine/login';
@@ -82,7 +82,7 @@ list_packages > "$folder/before"
 ${installCommands[scope]}
 list_packages > "$folder/after"
 comm -13 "$folder/before" "$folder/after" | sed 's/^/changed /' >> "$folder/facts"
-apt-get --simulate --with-new-pkgs upgrade | sed -nE 's/^Inst ([^ ]+) \\[.*(-security|Debian-Security).*/security \\1/p' >> "$folder/facts"
+apt-get --simulate --with-new-pkgs upgrade | sed -nE 's/^Inst ([^ ]+) \\[.*/waiting \\1/p' >> "$folder/facts"
 apt-mark showhold | sed 's/^/held /' >> "$folder/facts"
 if [ -e /run/reboot-required ]; then echo restart >> "$folder/facts"; fi
 finish "ended $code"
@@ -237,13 +237,16 @@ const install: Step = async (context) => {
 const countPackages = (count: number) => (count === 1 ? '1 package' : `${count} packages`);
 
 function describeEnd({ facts }: Look, changedCount: number, scope: UpdateScope): string {
-  const waiting = factsOf(facts, 'security');
+  // The page says which of the others are for security: apt names only the source of the newest version.
+  const waiting = factsOf(facts, 'waiting').filter((name) => scope === 'all' || isLeftOut(name));
   const held = factsOf(facts, 'held');
   return [
     changedCount === 0 ? 'There was nothing to install' : `${countPackages(changedCount)} updated`,
     facts.includes('lists') && 'Not all package lists could be refreshed, so more updates can be waiting',
     waiting.length > 0 &&
-      `Security updates still wait for ${waiting.join(', ')}${scope === 'security' ? '. "Install all updates" takes in what is left out here' : ''}`,
+      (scope === 'all'
+        ? `Still waiting: ${waiting.join(', ')}`
+        : `Left out, because they interrupt more: ${waiting.join(', ')}. "Install all updates" takes them in`),
     held.length > 0 && `Held back on the machine: ${held.join(', ')}`,
     facts.includes('restart') && 'The machine needs a restart, and Fleet has not restarted it',
   ]
