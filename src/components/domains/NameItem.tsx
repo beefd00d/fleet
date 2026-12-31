@@ -1,9 +1,10 @@
 import { Link } from '@tanstack/react-router';
-import { Alert, Tag } from 'antd';
+import { Tag } from 'antd';
 import { addressScopeLabels, type AddressOwner, type PointedName, type ShownRecord } from '../../shared';
 import { TimedValue } from '../common/TimedValue';
 import { CopyableText } from '../common/CopyableText';
 import { DeleteButton } from './DeleteButton';
+import { FindingText } from './FindingText';
 import { OutsideChange } from './OutsideChange';
 import { PointBackButton } from './PointBackButton';
 import { RecordValue } from './RecordValue';
@@ -12,7 +13,7 @@ import { TakeOverButton } from './TakeOverButton';
 
 /** One name with its A and AAAA records, and the machine that has each address. */
 export function NameItem({ domainName, entry }: { domainName: string; entry: PointedName }) {
-  const { name, owner, isMachineName, reach, runsOn, records, warnings, takeOverProblem } = entry;
+  const { name, owner, isMachineName, reach, runsOn, records, findings, takeOverProblem } = entry;
   const canChange = owner === 'fleet' && !isMachineName && records.every(({ outside }) => outside === null);
   return (
     <li className="rounded-lg border border-border p-3">
@@ -44,8 +45,10 @@ export function NameItem({ domainName, entry }: { domainName: string; entry: Poi
           <AddressRecord key={record.id} record={record} />
         ))}
       </ul>
-      {warnings.map((warning) => (
-        <Alert key={warning} className="mt-2" type="warning" showIcon title={warning} />
+      {findings.map((finding) => (
+        <div key={finding} className="mt-2">
+          <FindingText finding={finding} />
+        </div>
       ))}
       {takeOverProblem && owner === 'external' && <div className="mt-2 text-text-secondary">{takeOverProblem}.</div>}
     </li>
@@ -87,7 +90,7 @@ function tailnetNameOf(place: string) {
 }
 
 function AddressRecord({ record }: { record: ShownRecord }) {
-  const { type, content, prio, outside, owners, guest, newAddress, warnings } = record;
+  const { type, content, prio, outside, owners, guest, newAddress, finding } = record;
   return (
     <li>
       <div className="flex flex-wrap items-center gap-2">
@@ -95,23 +98,14 @@ function AddressRecord({ record }: { record: ShownRecord }) {
         <RecordValue type={type} content={content} prio={prio} />
         {!outside && owners.map((owner) => <OwnerText key={owner.machineId} owner={owner} />)}
         {!outside && guest && <span className="text-text-secondary">{guest}</span>}
+        {!outside && finding && <FindingText finding={finding} />}
+        {newAddress && (
+          <span className="text-text-secondary">
+            The machine now has <RecordValue type={type} content={newAddress} prio={null} />
+          </span>
+        )}
       </div>
-      {newAddress && (
-        <Alert
-          className="mt-2"
-          type="warning"
-          showIcon
-          title={
-            <>
-              The machine has another address now: <RecordValue type={type} content={newAddress} prio={null} />
-            </>
-          }
-        />
-      )}
       <OutsideChange record={record} />
-      {warnings.map((warning) => (
-        <Alert key={warning} className="mt-2" type="warning" showIcon title={warning} />
-      ))}
     </li>
   );
 }

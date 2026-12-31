@@ -130,7 +130,8 @@ describe('reading the domains', () => {
       ['photos.example.com', 2],
       ['private.example.com', 1],
     ]);
-    expect(names[0]?.records[0]?.warnings).toEqual([expect.stringContaining('No machine in Fleet has this address')]);
+    expect(names[0]?.records[0]?.finding).toBe('unknown_public_address');
+    expect(names[2]?.records[0]?.finding).toBeNull();
     expect(names[1]?.records.map(({ owners }) => owners[0])).toMatchObject([
       { machineName: 'copper', scope: 'public', isPrimary: true },
       { machineName: 'copper', scope: 'public', isPrimary: true },
@@ -257,7 +258,7 @@ describe('a record that was changed outside Fleet', () => {
     await read();
     await read();
     expect(shown()).toMatchObject({ content: '192.0.2.20', outside: { state: 'changed', content: '203.0.113.9' } });
-    expect(shown().warnings).toHaveLength(1);
+    expect(shown().finding).toBe('unknown_public_address');
     const noticed = and(eq(event.machineId, copperId), eq(event.actor, 'porkbun'));
     expect(database.select().from(event).where(noticed).all()).toHaveLength(1);
     expect(record.content).toBe('203.0.113.9');
@@ -265,6 +266,16 @@ describe('a record that was changed outside Fleet', () => {
     record.content = '192.0.2.20';
     await read();
     expect(shown().outside).toBeNull();
+  });
+
+  it('names the machine that lost the address it was changed to', async () => {
+    database.update(machineAddress).set({ status: 'missing' }).where(eq(machineAddress.address, '192.0.2.10')).run();
+    record.content = '192.0.2.10';
+    await read();
+    expect(shown()).toMatchObject({ finding: 'missing_address', owners: [{ machineName: 'atlas' }] });
+    record.content = '10.9.9.9';
+    await read();
+    expect(shown()).toMatchObject({ finding: 'unknown_private_address', owners: [] });
   });
 
   it('is kept when the owner says so, with the machine that has the new address', async () => {
@@ -300,7 +311,7 @@ describe('a record that was changed outside Fleet', () => {
   it('is created again, or forgotten, when it was deleted', async () => {
     porkbun.records.length = 0;
     await read();
-    expect(shown()).toMatchObject({ outside: { state: 'deleted' }, warnings: [] });
+    expect(shown()).toMatchObject({ outside: { state: 'deleted' }, finding: null });
     settle('restore', null);
     expect(await runSave()).toEqual(['A photos.example.com: none → 192.0.2.20']);
     expect(shown()).toMatchObject({ outside: null });
@@ -492,7 +503,7 @@ it('joins a record to the entry of its name, and refuses a second one of the sam
   await read();
   const entries = page().names.filter(({ name }) => name === 'photos.example.com');
   expect(entries).toHaveLength(2);
-  expect(entries.every(({ warnings }) => warnings.some((text) => text.includes('another entry')))).toBe(true);
+  expect(entries.every(({ findings }) => findings.includes('several_entries'))).toBe(true);
   const added = entries.find(({ owner }) => owner === 'external');
   expect(added?.takeOverProblem).not.toBeNull();
   expect(takeOverRecords(database, [added?.records[0]?.id ?? ''], actor)).toMatchObject({ ok: false });

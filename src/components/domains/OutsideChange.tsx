@@ -3,6 +3,7 @@ import { Alert, Button, Space } from 'antd';
 import { settleOutsideChange } from '../../functions/domains';
 import type { OutsideChoice, ShownRecord } from '../../shared';
 import { useChange } from '../common/useChange';
+import { FindingText } from './FindingText';
 import { RecordValue } from './RecordValue';
 import { useConfirmEmail } from './useConfirmEmail';
 
@@ -11,7 +12,7 @@ export function OutsideChange({ record }: { record: ShownRecord }) {
   const change = useChange();
   const navigate = useNavigate();
   const confirmEmail = useConfirmEmail();
-  const { id, type, name, content, prio, outside } = record;
+  const { id, type, name, content, prio, outside, owners, finding } = record;
   if (!outside) return null;
   const settle = async (choice: OutsideChoice['choice']) => {
     if (choice === 'restore' && record.isForEmail && !(await confirmEmail())) return;
@@ -51,6 +52,12 @@ export function OutsideChange({ record }: { record: ShownRecord }) {
                     </div>
                   )}
                   <RecordValue type={outside.type} content={outside.content} prio={outside.prio} />
+                  {owners.length > 0 && <div>{owners.map(({ machineName }) => machineName).join(', ')}</div>}
+                  {finding && (
+                    <div>
+                      <FindingText finding={finding} />
+                    </div>
+                  )}
                 </>
               )}
             </dd>
