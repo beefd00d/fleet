@@ -1,11 +1,12 @@
 import { PageContainer } from '@ant-design/pro-components';
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { App, Button, Card, Collapse, Form, Modal, Popconfirm } from 'antd';
+import { Alert, App, Button, Card, Collapse, Form, Modal, Popconfirm } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { cancelJob, jobLogQuery, jobQuery, machineAccessQuery, runJobAgain } from '../../functions/jobs';
 import {
   isSetupJob,
+  isTrueNasJob,
   refusedLoginsBeforeWarning,
   type JobLogLine,
   type JobPage as Job,
@@ -77,6 +78,15 @@ export function JobPage({ jobId }: { jobId: string }) {
         <Card size="small" className="mb-4">
           <UpdateRunMachines run={job.updateRun} />
         </Card>
+      )}
+      {job.temporaryKey && (
+        <Alert
+          className="mb-4"
+          type={job.temporaryKey.isGone ? 'success' : 'warning'}
+          showIcon
+          title={job.temporaryKey.isGone ? 'The temporary key is gone' : 'Look after the temporary key'}
+          description={`${job.temporaryKey.text}.`}
+        />
       )}
       <Card size="small">
         <StepList steps={job.steps} lines={lines} />
@@ -152,6 +162,13 @@ function StepOutput({ lines }: { lines: JobLogLine[] }) {
   );
 }
 
+function describeCancel({ type, updateRun }: Job): string {
+  if (updateRun) return 'No other machine is started. An installation that runs now goes on to its end.';
+  return isTrueNasJob(type)
+    ? 'The step that runs now is stopped. The temporary key then stays on TrueNAS, and this page says how to delete it.'
+    : 'The step that runs now is stopped. You can run the job again later.';
+}
+
 function JobActions({ job }: { job: Job }) {
   const change = useChange();
   const navigate = useNavigate();
@@ -171,11 +188,7 @@ function JobActions({ job }: { job: Job }) {
     return (
       <Popconfirm
         title="Cancel this job?"
-        description={
-          job.updateRun
-            ? 'No other machine is started. An installation that runs now goes on to its end.'
-            : 'The step that runs now is stopped. You can run the job again later.'
-        }
+        description={describeCancel(job)}
         okText="Cancel the job"
         cancelText="Let it run"
         onConfirm={() => void change(() => cancelJob({ data: { jobId: job.id } }), 'Cancelled')}
@@ -184,7 +197,15 @@ function JobActions({ job }: { job: Job }) {
       </Popconfirm>
     );
   }
-  if (!job.canRunAgain) return <Button disabled>Stopping</Button>;
+  if (job.isActive) return <Button disabled>Stopping</Button>;
+  if (!job.canRunAgain) {
+    if (!job.machineId || job.state === 'succeeded') return null;
+    return (
+      <Link to="/machines/$machineId" params={{ machineId: job.machineId }} search={{ tab: 'truenas' }}>
+        Start again
+      </Link>
+    );
+  }
   return (
     <>
       <Button type="primary" onClick={() => (job.needsLogin ? setIsAsking(true) : void runAgain(null))}>

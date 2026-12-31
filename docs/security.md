@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.52.0 |
+| Version | 0.53.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 11:47 CST |
+| Last modified | 2026-12-31 13:28 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -126,12 +126,28 @@ The keys of Porkbun, the client of Tailscale and the addresses for notifications
   Of the Tailscale client it also gets the ID, which is no secret. The database has an HMAC of the ID, made with the secret, to know which client was tested.
 - **Fleet needs no key of a TrueNAS system.** Pulse has it, and Fleet reads Pulse. Only when the owner enters one as an extra, which goes beyond the spec, it is in `integrations/truenas-<id of the machine>`, with the fingerprint of the certificate that you trusted. No authority is asked about the certificate, and the key goes only to that one. So the first comparison counts, and a renewed certificate must be compared again.
 - A key with the role "Readonly Admin" can change nothing in TrueNAS, but it can make more keys for its own user. After a break-in, delete all keys of that user, not only this one.
+- **The temporary key of a TrueNAS setup is no saved access.** See "The temporary key of TrueNAS".
 - They are never logged. An error names the problem and not the request. The form accepts only letters, digits and `_` after the start,
   because Node repeats a header with a wrong character in its error message.
 - The clients follow no redirect, which would take the keys to another address.
 - **The address of a webhook and the topic of ntfy are secrets:** whoever has one can send to it, and with the topic also read. So no error, event or page has any part of them, not even the name of the server. Where a redirect leads is not repeated either.
 - An address may start with `http://`, for a receiver inside the tailnet. Over the internet everybody on the way could read it and the messages. Discord takes only `https://`.
 - **Messages leave Fleet.** They name machines and what is wrong with them, and ntfy.sh and Discord can read that. Never put a secret into one.
+
+## The temporary key of TrueNAS
+
+The setup of a TrueNAS system is the only time that Fleet changes one, and the only job for it that changes something (`trueNasSetupJob`). It needs a key of a full administrator. **Such a key can do everything:** delete pools, read all files, make users and run commands. Its limits are those that Fleet keeps itself:
+
+- **The owner confirms the certificate first.** It is read without the key. The key goes only to a system with that certificate, in every connection.
+- **Nothing changes before the owner approved the list.** The server compares each change with the approved text again right before it. Anything that is not on the list stops the job.
+- **Fleet holds the key twice, each time for one job:** for the look, and again after the approval. In between only the open page has it. It is locked in a file for each job, as the password of a first login is (`queued-logins`), and never in the database, the parameters of the job, its log or an event.
+- **The file is erased when the job ends, fails or is cancelled, also in the queue, and before Fleet saves how it ended, so that a full disk does not keep it.** Only while a full disk stops a step in the middle, the key waits with it. So Fleet holds the key as long as the job waits and runs. An installation of the app is given up after 15 minutes, and then once more 15 for joining. When the worker was killed, or `web` in the moment of a cancel, the file stays until the worker starts again, which erases it.
+- **The last step deletes the key on TrueNAS and proves it with a new login that must be refused as `AUTH_ERR`.** Another refusal, such as a second factor, proves nothing. TrueNAS lets a connection that is open go on after its key was deleted, so a call over that connection would prove nothing.
+- **When the job does not get that far, Fleet does not try to delete the key,** because it could not prove it. The page says whether the key still exists, or that Fleet does not know, and how to delete it.
+- **The key that Pulse gets is never saved, shown or logged by Fleet.** It goes from the memory of the worker to Pulse. When Pulse cannot use it, Fleet deletes it again, and waits 15 seconds for a key that TrueNAS is still making. A worker that was killed or stopped right between, or a TrueNAS that is gone, can leave a key in TrueNAS that nobody has a copy of; the next setup replaces it.
+- **Every answer of TrueNAS is cleaned of all keys that the job knows, before anything is cut, saved or logged** (`createClient`), because TrueNAS could repeat them in a name or an error.
+- **While a job waits or runs, the role and location of the machine cannot change and its addresses cannot be removed,** because Fleet could then not take its keys back.
+- **The Tailscale key for the app works once and for 15 minutes.** TrueNAS keeps it readable in the settings of the app, where it is of no use after that.
 
 ## Who can change DNS
 

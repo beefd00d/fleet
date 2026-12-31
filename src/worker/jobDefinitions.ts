@@ -20,6 +20,8 @@ import { readHostKey } from './readHostKey';
 import { publishNames, setUpMachine } from './setUpMachine';
 import { setUpProxmoxNode } from './setUpProxmoxNode';
 import { testLogin } from './testLogin';
+import { lookAtTrueNasJob } from './trueNas/lookAtTrueNas';
+import { setUpTrueNasJob } from './trueNas/setUpTrueNas';
 
 export interface JobDefinition {
   steps: Readonly<Partial<Record<string, Step>>>;
@@ -60,4 +62,6 @@ export const jobDefinitions: { readonly [Type in JobType]: CompleteDefinition<Ty
   install_pulse_agent: installPulseAgent,
   restart_machine: restartMachine,
   update_machines: updateMachines,
+  look_at_truenas: lookAtTrueNasJob,
+  set_up_truenas: setUpTrueNasJob,
 };

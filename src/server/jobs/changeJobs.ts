@@ -2,6 +2,7 @@ import { and, eq, inArray, isNotNull, notInArray, or } from 'drizzle-orm';
 import {
   isDomainJob,
   isSetupJob,
+  isTrueNasJob,
   jobStepKeys,
   jobTitles,
   refusedLoginMinutes,
@@ -18,6 +19,7 @@ import {
   type SetupJobType,
   type SetupStart,
   type UpdateRunStart,
+  type TemporaryKey,
   type UpdatesInstall,
 } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
@@ -33,7 +35,7 @@ import type { PorkbunSettings } from '../integrations/porkbunAccess';
 import type { PulseSettings } from '../integrations/pulseAccess';
 import { findPulseProblem } from '../machines/pulseUsage';
 import { readMainRoleCode } from '../machines/mainRole';
-import { eraseQueuedLogin, queueLogin } from '../secrets/queuedLogins';
+import { eraseQueuedLogin, queueLogin, type SecretSettings } from '../secrets/queuedLogins';
 import {
   canLogInAlone,
   countRefusedLogins,
@@ -72,10 +74,10 @@ import { cancelledNote, type Job } from './claimJob';
 import { hasJobAhead, isSaveUndone } from './runningJobs';
 import { setupJobTypeOf } from './setupPlan';
 
-type JobStarted = ChangeResult<{ jobId: string }>;
+export type JobStarted = ChangeResult<{ jobId: string }>;
 
 /** Adds a job with all its steps to the queue. */
-function queueJob(
+export function queueJob(
   transaction: Transaction,
   type: JobType,
   machineId: string | null,
@@ -108,7 +110,7 @@ const tailscalePortProblem =
 const tailscaleSshProblem =
   'Fleet uses Tailscale SSH only as root on port 22 of the Tailscale IPv4 address, and never on a Proxmox node';
 const jobsWithoutLogin: readonly JobType[] = ['read_host_key', 'update_names'];
-const busyProblem = 'Another job for this machine is waiting or running';
+export const busyProblem = 'Another job for this machine is waiting or running';
 const noLoginProblem = 'Fleet has no login that works on this machine';
 
 function findRefusalProblem(database: Reader, machineId: string, tryAnyway: boolean): string | null {
@@ -455,11 +457,11 @@ function queueWithFleetKey(
   };
 }
 
-/** Saves the login for the job that `change` queues, before the worker can see that job. */
-function withLogin(
+/** Saves the login or the temporary key for the job that `change` queues, before the worker can see that job. */
+export function withLogin(
   database: Database,
-  settings: AccessSettings,
-  login: Login | null,
+  settings: SecretSettings,
+  login: Login | TemporaryKey | null,
   change: (transaction: Transaction) => JobStarted,
 ): JobStarted {
   let queuedFor: string | undefined;
@@ -660,6 +662,8 @@ function findRepetitionProblem(
     settings,
   }: { machineId: string; parameters: JobParameters; settings: AccessSettings & PulseSettings },
 ): string | null {
+  if (isTrueNasJob(type))
+    return 'Start it again on the tab TrueNAS of the machine, with a new look and the temporary key';
   if (type === 'read_host_key') return findSetupProblem(database, machineId, settings);
   if (type === 'update_names') return null;
   if (type === 'lock_down_machine') {
@@ -681,7 +685,7 @@ function findRepetitionProblem(
     : null;
 }
 
-function recordJobEvent(
+export function recordJobEvent(
   transaction: Transaction,
   type: JobType,
   { machineId, actor }: { machineId: string | null; actor: string },

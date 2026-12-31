@@ -145,6 +145,8 @@ export const certificateFingerprintSchema = z
   .string()
   .regex(/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/, 'This is no SHA-256 fingerprint');
 
+const apiKeyPattern = /^\d{1,9}-[A-Za-z0-9]{32,128}$/;
+
 export const saveTrueNasAccessSchema = z.strictObject({
   machineId: idSchema,
   address: z.ipv4('Choose an address of this machine'),
@@ -152,11 +154,10 @@ export const saveTrueNasAccessSchema = z.strictObject({
   username: z
     .string()
     .trim()
-    .regex(/^[A-Za-z0-9_][A-Za-z0-9_.$@\\-]{0,99}$/, 'Enter the user that the key belongs to'),
-  apiKey: z
-    .string()
-    .trim()
-    .regex(/^\d{1,9}-[A-Za-z0-9]{32,128}$/, 'A key of TrueNAS is a number, a hyphen and 64 letters and digits'),
+    .regex(/^[A-Za-z0-9_][A-Za-z0-9_.$@\\-]{0,99}$/, 'Enter the user that the key belongs to')
+    // A user is saved and shown, unlike a key.
+    .refine((name) => !apiKeyPattern.test(name), 'This is a key. Enter the user that it belongs to'),
+  apiKey: z.string().trim().regex(apiKeyPattern, 'A key of TrueNAS is a number, a hyphen and 64 letters and digits'),
 });
 export type TrueNasAccessInput = z.infer<typeof saveTrueNasAccessSchema>;
 

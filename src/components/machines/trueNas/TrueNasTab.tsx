@@ -8,8 +8,9 @@ import { GuideLink } from '../../guides/GuideLink';
 import { guideLinks } from '../../guides/guideLinks';
 import { TrueNasAccessForm } from './TrueNasAccessForm';
 import { TrueNasDetails } from './TrueNasDetails';
+import { TrueNasSetup } from './TrueNasSetup';
 
-/** What Pulse, or TrueNAS itself, says about the system. Nothing here changes anything there. */
+/** What Pulse, or TrueNAS itself, says about the system. Only the setup changes anything there. */
 export function TrueNasTab({ machineId }: { machineId: string }) {
   const { data } = useSuspenseQuery(trueNasQuery(machineId));
   if (!data) return null;
@@ -23,9 +24,9 @@ export function TrueNasTab({ machineId }: { machineId: string }) {
           title="Pulse does not read this TrueNAS system yet"
           description={
             <>
-              Connect it in Pulse with the API key of a user who may only look. Fleet then shows its pools, disks and
-              apps here, and never gets the key. If Pulse has it already, look under Discovered and choose this machine.{' '}
-              <GuideLink to={guideLinks.trueNasInPulse}>How to connect it</GuideLink>
+              Fleet shows its pools, disks and apps here as soon as Pulse reads it. Set it up below with a temporary
+              key, or connect it in Pulse by hand. If Pulse has it already, look under Discovered and choose this
+              machine. <GuideLink to={guideLinks.trueNasInPulse}>How to connect it by hand</GuideLink>
             </>
           }
         />
@@ -46,6 +47,7 @@ export function TrueNasTab({ machineId }: { machineId: string }) {
         />
       )}
       {reading && <TrueNasDetails reading={reading} />}
+      <TrueNasSetup machineId={machineId} addresses={data.addresses} isRead={reading !== null} />
       <TrueNasAccessForm machineId={machineId} page={data} />
     </div>
   );

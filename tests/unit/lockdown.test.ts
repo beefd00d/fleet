@@ -1496,7 +1496,7 @@ describe('turning off the first login', () => {
 
   it('is refused on a TrueNAS system, also when Fleet had set the machine up before', () => {
     changeMachine({ primaryRoleId: database.select().from(role).where(eq(role.code, 'nas')).get()?.id });
-    expect(turnOff()).toEqual({ ok: false, problem: expect.stringContaining('only watches a TrueNAS system') });
+    expect(turnOff()).toEqual({ ok: false, problem: expect.stringContaining('only with a temporary key') });
   });
 
   it('refuses while Fleet has no working login of its own', () => {

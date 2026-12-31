@@ -9,6 +9,7 @@ import {
   idSchema,
   machineChangeSchema,
   serviceCheckSchema,
+  trueNasJobSchema,
   updateScopeSchema,
 } from '../../shared';
 import type { Transaction } from '../database/connection';
@@ -84,6 +85,8 @@ export const jobParametersSchema = z.object({
   /** The service to look for before its name points at a machine, and what was found. */
   check: checkRequestSchema.optional(),
   checkResult: serviceCheckSchema.optional(),
+  /** Where a TrueNAS system is, and what its setup does. */
+  trueNas: trueNasJobSchema.optional(),
   /** When a job that waits for something looks again, in milliseconds since 1970. */
   notBefore: z.number().optional(),
   /** By nameserver: how many looks one after the other it did not answer. */

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.91.0 |
+| Version | 0.92.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 13:13 CST |
+| Last modified | 2026-12-31 13:43 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -364,7 +364,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 354 | The open ports of a home are the check `exposure_home_ports` of its gateway, a rule with exceptions and not a list to review once. This replaces the messages of decision 333, and keeps its severities | A list that nobody has reviewed alerts nothing, so a port opened before the review would never be told. As a rule each port is accepted by itself, and a new one is critical from the second look on |
 | 355 | What was found and accepted at a home belongs to its location. The next gateway there gets it, also when it is another machine. It is forgotten when the location has had no gateway for more than 24 hours, and a gateway that moves to another location starts anew there. While the central machine is the gateway the 24 hours run on, because it cannot look at its own home | Switching the gateway off and on, or replacing it, must not turn a critical port into one of a first look. The same port at another home is another device behind another router |
 | 364 | In both setups the step `pulse` comes after every step that closes a way in, and its failure is a warning on the page of the machine, not the end of the setup. Only the other steps stop one. The step list of the spec has `pulse_agent` before `lockdown` | Monitoring must never keep public SSH open. The order alone would still leave a machine as failed, and going on alone would let a slow Pulse or a cancelled job delay the lockdown |
-| 374 | Fleet makes no user or key in TrueNAS and does not connect it in Pulse. The owner does both with the guide | The spec allows a temporary admin key for this, and manual steps with the same result. Section 13 puts that setup into phase 3. It is not built until the owner says so |
+| 374 | Replaced by 394. Fleet makes no user or key in TrueNAS and does not connect it in Pulse. The owner does both with the guide | The spec allows a temporary admin key for this, and manual steps with the same result. Section 13 puts that setup into phase 3. It is not built until the owner says so |
 | 375 | The certificate of TrueNAS is trusted by its fingerprint only, also when an authority signed it, and the key is sent only after that | TrueNAS makes its own certificate, so there is nothing else to check against. Two ways would be easier to get wrong. The price is a new comparison after each renewal |
 | 376 | A pool that is `DEGRADED`, or `ONLINE` but not healthy, is a warning. Any other state, such as `FAULTED`, `SUSPENDED`, `UNAVAIL` or `OFFLINE`, is critical and comes first. Disks, replications and TrueNAS's own critical alerts are warnings | The spec wants a warning for a degraded pool, and "the strongest style" for a faulted one. The strongest that Fleet has is a critical finding, with "At risk" and a message at once. A pool that lost all its disks calls itself `SUSPENDED`, so the word `FAULTED` alone would miss it |
 | 377 | TrueNAS's alerts about pools and replications are no findings of their own when Fleet read that part itself | One failed disk would be told twice |
@@ -373,6 +373,15 @@ Choices made where the spec left room, with the reason. Newest last.
 | 380 | Fleet reads TrueNAS through Pulse and needs no key. A key that the owner enters in Fleet is a second source that wins while it works | The first is the spec. The second goes beyond it, because Fleet then keeps a key, and waits for the owner's answer. It is apart, so that it can be deleted: see "TrueNAS" in `docs/architecture.md` |
 | 381 | The main role of a machine cannot become one that Fleet only watches while a job for it waits or runs | The job would still change the machine |
 | 382 | A TrueNAS system with a public address is tried from outside by the full check: the usual ports and those of its apps | Section 6 of the spec. Fleet has no list of what listens there, because it never logs in |
+| 394 | Fleet sets up TrueNAS with a temporary key in one job, `set_up_truenas`, the only one that changes such a system. The step for the log servers is left out, and the page says so | The spec, sections 8 and 13. There are no log servers before phase 4 |
+| 395 | The temporary key is sent twice: for the look and with the approval. Fleet erases it in between | Otherwise Fleet would hold a key of an administrator for as long as the owner thinks about the list |
+| 396 | The texts of the list are what is approved, and each step compares them again right before its change | Nothing can then happen that the owner has not read |
+| 397 | When a setup fails or is cancelled, Fleet leaves the temporary key on TrueNAS and says so | The owner can use it for the next try. After most failures Fleet could not delete it or prove that it did |
+| 398 | A setup of TrueNAS cannot run again as it is. It starts with a new look | The key is erased, and TrueNAS can be another by then |
+| 399 | Fleet proves that the app joined by reaching TrueNAS at its Tailscale address with the certificate that the owner confirmed. The spec says to look for `tailscale0` | The API of TrueNAS does not name that interface |
+| 400 | Fleet changes no app `tailscale` and no user `pulse` that is there already. It only replaces its own key `fleet-pulse` | They can be the owner's, and be used for something else |
+| 401 | Pulse is asked for the address on the tailnet first and then for the others, and a connection of this system that Pulse has but cannot use is corrected | A second connection would show the system twice |
+| 402 | A disabled connection of Pulse for this system counts as one that does not work, and the setup turns it on. The list says so | Pulse would else never read the system |
 | 404 | A list reads each table once for all machines, and a test counts the queries. Formats of dates are kept, and the titles of the columns on the dashboard are functions | With 100 machines the page Updates took over 500 ms on the machine of the tests. Most of it was making 1130 queries and a new date format for each moment, and Pro Components made the styles of a tooltip again for each title |
 | 414 | Updates on several machines come one machine at a time, also when Settings > Diagnostics allows more jobs at once | Section 6 of the spec: one first, 10 minutes of watching, then one after the other, and a stop at the first problem. More at once would spread a bad update before anybody sees it |
 | 415 | A machine counts as updated only after a full check that began after the installation and found nothing new. Findings that were open before, and those about updates, do not stop the others | The spec wants the scheduled checks to run afterwards. Old findings would make it impossible to update a machine that has one |

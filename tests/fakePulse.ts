@@ -31,6 +31,8 @@ export function trueNasInPulse(state: TrueNasState, name = 'granite', readAt = n
 const itemsPerPage = 100;
 const okStatus = 200;
 const createdStatus = 201;
+const badRequestStatus = 400;
+const connectionsPath = '/api/truenas/connections';
 const notFoundStatus = 404;
 
 export interface FakePulse {
@@ -44,7 +46,22 @@ export interface FakePulse {
   requests: string[];
   tokens: { id: string; name: string; scopes: string[] }[];
   nodes: { id: string; type: string; host: string; tokenName: string; tokenValue: string }[];
+  /** Its connections to TrueNAS systems. */
+  connections: PulseConnection[];
+  /** Whether Pulse can log in with a connection. */
+  canLogIn: (connection: PulseConnection) => boolean;
   stop: () => Promise<void>;
+}
+
+export interface PulseConnection {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  username: string;
+  apiKey: string;
+  fingerprint: string;
+  insecureSkipVerify: boolean;
 }
 
 /** Plays the API of Pulse 6.11.1 with the answers in `tests/recorded/pulse.json`. */
@@ -63,6 +80,8 @@ export async function startFakePulse(): Promise<FakePulse> {
     requests: [],
     tokens: [],
     nodes: [],
+    connections: [],
+    canLogIn: () => true,
     stop: () =>
       new Promise((resolve) => {
         server.close(() => resolve());
@@ -70,6 +89,29 @@ export async function startFakePulse(): Promise<FakePulse> {
       }),
   };
   let created = 0;
+
+  const answerConnections = (method: string, path: string, body: string) => {
+    const [, first, second] = path.split('/');
+    const sent = body ? (JSON.parse(body) as Omit<PulseConnection, 'id'>) : null;
+    if (method === 'GET') {
+      return { status: okStatus, body: fake.connections.map((one) => ({ ...one, apiKey: '********' })) };
+    }
+    const saved = fake.connections.find(({ id }) => id === first);
+    if (first === 'test' || second === 'test') {
+      const tested = first === 'test' && sent ? { id: '', ...sent } : saved;
+      return tested && fake.canLogIn(tested)
+        ? { status: okStatus, body: { success: true } }
+        : { status: badRequestStatus, body: { code: 'truenas_connection_failed' } };
+    }
+    if (!sent) return { status: notFoundStatus, body: null };
+    if (method === 'PUT' && saved) {
+      Object.assign(saved, sent);
+      return { status: okStatus, body: { ...saved, apiKey: '********' } };
+    }
+    const added = { id: `truenas-${fake.connections.length + 1}`, ...sent };
+    fake.connections.push(added);
+    return { status: createdStatus, body: { ...added, apiKey: '********' } };
+  };
 
   const answerSetup = (method: string, path: string, body: string) => {
     if (path === '/api/security/tokens') {
@@ -88,6 +130,7 @@ export async function startFakePulse(): Promise<FakePulse> {
       });
       return { status: createdStatus, body: { status: 'success' } };
     }
+    if (path.startsWith(connectionsPath)) return answerConnections(method, path.slice(connectionsPath.length), body);
     const id = path.split('/').at(-1);
     const token = fake.tokens.findIndex((one) => one.id === id);
     const node = fake.nodes.find((one) => one.id === id);

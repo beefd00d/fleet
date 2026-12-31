@@ -349,7 +349,7 @@ describe('setting up a machine', () => {
   });
 
   it.each([
-    ['nas', 'never sets it up'],
+    ['nas', 'only with a temporary key'],
     ['pve', 'this setup does not fit any more'],
   ])('is not run again when the main role is %s by now', async (code, problem) => {
     writeFileSync(join(fakes, 'fail-docker'), '');

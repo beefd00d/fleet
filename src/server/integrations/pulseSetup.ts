@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import type { PulseAccess } from '../../shared';
-import { askPulse, notFoundStatus, PulseError, readAnswer } from './pulse';
+import { askPulse, notFoundStatus, PulseError, readAnswer, shownText } from './pulse';
 
 /** All that an agent needs: to send how the machine and its containers are. It can read nothing. */
 const agentScopes = ['agent:report', 'docker:report'];
 const proxmoxType = 'pve';
+const badRequestStatus = 400;
 
 const idSchema = z.string().regex(/^[A-Za-z0-9_-]+$/);
 const createdTokenSchema = z.object({
@@ -104,4 +105,83 @@ export async function saveProxmoxNode(asking: Asking, node: ProxmoxNode): Promis
   }
   await askWithSetupToken(asking, '/api/config/nodes', { method: 'POST', body });
   return 'added';
+}
+
+const trueNasPath = '/api/truenas/connections';
+/** Longer than the 10 seconds after which Pulse itself gives up. */
+const trueNasTestMilliseconds = 20_000;
+const connectionsSchema = z
+  .array(
+    z
+      .object({
+        id: idSchema,
+        name: shownText,
+        host: shownText,
+        port: z.int().nullish(),
+        enabled: z.boolean().nullish(),
+      })
+      .transform(({ port, enabled, ...one }) => ({ ...one, port: port ?? null, isOn: enabled !== false })),
+  )
+  .nullable()
+  .transform((connections) => connections ?? []);
+
+/** Every TrueNAS system that Pulse reads or should read, without its key. */
+export const listTrueNasConnections = async (asking: Asking) =>
+  readAnswer(connectionsSchema, await askWithSetupToken(asking, trueNasPath));
+
+export interface TrueNasConnection {
+  name: string;
+  /** An address that Pulse can reach. */
+  host: string;
+  port: number;
+  username: string;
+  apiKey: string;
+  /** Of its certificate, which nobody else has signed. SHA-256 as browsers show it. */
+  fingerprint: string;
+}
+
+const describeConnection = (connection: TrueNasConnection) => ({
+  ...connection,
+  useHttps: true,
+  // Pulse compares the fingerprint only when it does not ask an authority about the certificate.
+  insecureSkipVerify: true,
+  enabled: true,
+  monitorPools: true,
+  monitorDatasets: true,
+  monitorReplication: true,
+});
+
+/** False when Pulse says that it cannot log in to TrueNAS. */
+async function testTrueNas(asking: Asking, path: string, body?: object): Promise<boolean> {
+  try {
+    await askPulse({
+      address: asking.access.address,
+      token: asking.access.setupToken,
+      path,
+      signal: asking.signal,
+      request: { method: 'POST', ...(body && { body }) },
+      limitMilliseconds: trueNasTestMilliseconds,
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof PulseError && error.status === badRequestStatus) return false;
+    throw error;
+  }
+}
+
+/** Whether Pulse can log in to TrueNAS with it. Saves nothing. */
+export const canPulseReadTrueNas = (asking: Asking, connection: TrueNasConnection) =>
+  testTrueNas(asking, `${trueNasPath}/test`, describeConnection(connection));
+
+/** The same for one that Pulse has saved. */
+export const doesTrueNasConnectionWork = (asking: Asking, id: string) =>
+  testTrueNas(asking, `${trueNasPath}/${id}/test`);
+
+/** Adds it, or replaces what Pulse has under `id`. Gives its ID. */
+export async function saveTrueNasConnection(asking: Asking, connection: TrueNasConnection, id: string | null) {
+  const body = describeConnection(connection);
+  const answer = await (id === null
+    ? askWithSetupToken(asking, trueNasPath, { method: 'POST', body })
+    : askWithSetupToken(asking, `${trueNasPath}/${id}`, { method: 'PUT', body }));
+  return readAnswer(z.object({ id: idSchema }), answer).id;
 }

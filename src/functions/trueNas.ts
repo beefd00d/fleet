@@ -6,11 +6,27 @@ import { getWebSettings } from '../server/settings';
 import { actorOf } from '../server/signIn/actorOf';
 import { describeTrueNas } from '../server/trueNas/describeTrueNas';
 import { removeTrueNasAccess, saveTrueNasAccess, trustTrueNasCertificate } from '../server/trueNas/trueNasAccess';
-import { machineIdSchema, noInputSchema, saveTrueNasAccessSchema, trustCertificateSchema } from '../shared';
+import {
+  readTrueNasLook,
+  startCertificateReading,
+  startSetupPreview,
+  startTrueNasSetup,
+} from '../server/trueNas/trueNasSetup';
+import {
+  jobIdSchema,
+  machineIdSchema,
+  noInputSchema,
+  previewTrueNasSetupSchema,
+  readTrueNasCertificateSchema,
+  saveTrueNasAccessSchema,
+  startTrueNasSetupSchema,
+  trustCertificateSchema,
+} from '../shared';
 import { machinesKey } from './machines';
 import { refreshMilliseconds } from './monitoring';
 
 const refreshWhileReadingMilliseconds = 3000;
+const lookPollMilliseconds = 1000;
 
 /** Never has the key. */
 export const fetchTrueNas = createServerFn({ method: 'GET' })
@@ -45,3 +61,31 @@ export const readTrueNasNow = createServerFn({ method: 'POST' })
     requestTask(getDatabase(), { taskKey: 'truenas_read', machineId: null, actor: actorOf(context) });
     return { ok: true as const };
   });
+
+const optionsOf = (context: Parameters<typeof actorOf>[0]) => ({ actor: actorOf(context), settings: getWebSettings() });
+
+/** Before the temporary key is entered. */
+export const readCertificateOfTrueNas = createServerFn({ method: 'POST' })
+  .validator(readTrueNasCertificateSchema)
+  .handler(({ data, context }) => startCertificateReading(getDatabase(), data, optionsOf(context)));
+
+/** Lets the worker look at what a setup would change. */
+export const previewSetupOfTrueNas = createServerFn({ method: 'POST' })
+  .validator(previewTrueNasSetupSchema)
+  .handler(({ data, context }) => startSetupPreview(getDatabase(), data, optionsOf(context)));
+
+export const fetchTrueNasLook = createServerFn({ method: 'GET' })
+  .validator(jobIdSchema)
+  .handler(({ data }) => readTrueNasLook(getDatabase(), data.jobId));
+
+export const trueNasLookQuery = (jobId: string) =>
+  queryOptions({
+    queryKey: ['truenas-look', jobId],
+    queryFn: () => fetchTrueNasLook({ data: { jobId } }),
+    refetchInterval: ({ state }) => (state.data && state.data.state !== 'looking' ? false : lookPollMilliseconds),
+  });
+
+/** Makes the changes that the owner has just seen. */
+export const setUpTrueNas = createServerFn({ method: 'POST' })
+  .validator(startTrueNasSetupSchema)
+  .handler(({ data, context }) => startTrueNasSetup(getDatabase(), data, optionsOf(context)));

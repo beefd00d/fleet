@@ -7,7 +7,7 @@ import { describeAddress } from '../machines/addressScope';
 /** Its key in `integration_state`, `integration_link`, `snapshot` and `discovered_item`. */
 export const pulseKey = 'pulse';
 
-const limitMilliseconds = 10_000;
+const answerMilliseconds = 10_000;
 const retryPausesMilliseconds = [1000, 4000];
 const longestText = 200;
 const longestAlert = 500;
@@ -47,10 +47,18 @@ interface Question {
   path: string;
   signal: AbortSignal;
   request?: { method: 'POST' | 'PUT' | 'DELETE'; body?: object };
+  limitMilliseconds?: number;
 }
 
 /** Asks Pulse once. Throws a `PulseError` when that fails. */
-export async function askPulse({ address, token, path, signal, request }: Question): Promise<unknown> {
+export async function askPulse({
+  address,
+  token,
+  path,
+  signal,
+  request,
+  limitMilliseconds = answerMilliseconds,
+}: Question): Promise<unknown> {
   let response: Response;
   try {
     response = await fetch(address + path, {
