@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { idSchema, type ChangeResult, type OutsideMachineChoice } from '../../shared';
 import type { Database, Reader } from '../database/connection';
-import { machine } from '../database/schema';
+import { machine, setting } from '../database/schema';
 import { listCheckedMachines } from '../machines/checkedMachines';
 import { readSavedSetting, writeSavedSetting } from '../savedSettings';
 import { canLogInAlone } from '../ssh/access';
@@ -19,7 +19,7 @@ const listCandidates = (database: Reader) =>
       database.select({ hosting: machine.hosting }).from(machine).where(eq(machine.id, id)).get()?.hosting !== 'home',
   );
 
-export const readOutsideMachineId = (database: Reader) => readSavedSetting(database, settingKey, idSchema.nullable());
+export const readOutsideMachineId = (database: Reader) => readSavedSetting(database, settingKey, idSchema);
 
 export function readOutsideMachine(database: Reader, adminUser: string | undefined): OutsideMachineChoice {
   const candidates = listCandidates(database);
@@ -42,6 +42,7 @@ export function chooseOutsideMachine(database: Database, machineId: string | nul
   if (machineId !== null && !listCandidates(database).some(({ id }) => id === machineId)) {
     return { ok: false, problem: 'Fleet does not check this machine, so it cannot look from there' };
   }
-  writeSavedSetting(database, settingKey, machineId);
+  if (machineId === null) database.delete(setting).where(eq(setting.key, settingKey)).run();
+  else writeSavedSetting(database, settingKey, machineId);
   return { ok: true };
 }
