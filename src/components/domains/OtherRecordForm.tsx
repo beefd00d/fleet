@@ -4,12 +4,14 @@ import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { domainsQuery, saveOtherRecord } from '../../functions/domains';
 import {
+  isNameForType,
   isOtherRecordType,
   isRecordContent,
   isUsableRecordName,
   isUsedForEmail,
   otherRecordHints,
   otherRecordTypes,
+  serviceNameHint,
   shortestTtlSeconds,
   typesWithPriority,
   type DomainRow,
@@ -137,9 +139,9 @@ function RecordDialog({ domain, record, isOpen, onClose, onClosed }: RecordDialo
         <Alert className="mb-4" type="info" title={purpose} />
         <Form.Item
           name="name"
-          dependencies={['domainId']}
+          dependencies={['domainId', 'type']}
           label="Name"
-          extra={`Leave it empty for ${domainName ?? 'the domain'} itself`}
+          extra={type === 'SRV' ? serviceNameHint : `Leave it empty for ${domainName ?? 'the domain'} itself`}
           rules={[
             {
               validator: (_, text: string | undefined) =>
@@ -148,6 +150,12 @@ function RecordDialog({ domain, record, isOpen, onClose, onClosed }: RecordDialo
                   : Promise.reject(new Error('Use letters, digits, hyphens, underscores and dots')),
             },
             rejectOtherDomain(domains, domainName),
+            {
+              validator: (_, text: string | undefined) =>
+                isNameForType(type, withoutDomain(text ?? '', domainName))
+                  ? Promise.resolve()
+                  : Promise.reject(new Error(serviceNameHint)),
+            },
           ]}
         >
           <Input suffix={domainName && `.${domainName}`} autoComplete="off" autoCapitalize="none" />

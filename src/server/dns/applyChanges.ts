@@ -20,6 +20,7 @@ import {
 import { findConflict } from './findConflict';
 import {
   describeRecord,
+  describeValue,
   findCurrentRecords,
   isAddressType,
   isUnchanged,
@@ -38,6 +39,8 @@ const plannedChangeSchema = z.object({
   seen: savedRecordSchema.nullable(),
   /** What Fleet had saved then. Another decision about the record in between ends this one. Null without a row. */
   saved: savedRecordSchema.nullable(),
+  /** The record was not managed by Fleet then. Only deleting it is possible. */
+  isForeign: z.boolean().optional(),
   /** Null to delete it. */
   after: savedRecordSchema.nullable(),
 });
@@ -86,7 +89,7 @@ export async function applyChanges(
   const zones: OpenZone[] = [...new Set(changes.map(({ domainId }) => domainId))].map((domainId) => {
     const { name: domainName } = requireManaged(database, domainId);
     return {
-      zone: { database, provider, domainId, domainName, actor, say },
+      zone: { database, provider, domainId, domainName, actor, saveId, say },
       changes: sortChanges(changes.filter((change) => change.domainId === domainId)),
     };
   });
@@ -180,11 +183,12 @@ function decide(
   const found = findPresent(present, row);
   const isDecidedAgain =
     saved !== null && (row ? !isUnchanged(row, saved) && !(after && isUnchanged(row, after)) : after !== null);
-  if (isDecidedAgain) {
+  if (saved && (isDecidedAgain || (row?.owner === 'fleet' && change.isForeign))) {
     const about = describeRecord(domainName, saved);
     return { state: 'problem', problem: `You decided something else about ${about} after this job was queued` };
   }
-  if (row && row.owner !== 'fleet') {
+  // Deleting is all that the owner can do with a record that Fleet does not manage.
+  if (row && row.owner !== 'fleet' && !(change.isForeign && after === null)) {
     return { state: 'problem', problem: `${describeRecord(domainName, row)} is not managed by Fleet` };
   }
   if (after === null) {
@@ -212,14 +216,20 @@ function decide(
   if (!found) {
     return { state: 'problem', problem: `${describeRecord(domainName, seen)} was deleted outside Fleet` };
   }
-  return isUnchanged(found, seen)
-    ? { state: 'make' }
-    : { state: 'problem', problem: describeDifference(domainName, seen, found) };
+  if (!isUnchanged(found, seen)) {
+    return { state: 'problem', problem: describeDifference(domainName, seen, found) };
+  }
+  if (after && after.ttl !== seen.ttl && found.ttl !== seen.ttl) {
+    const about = describeRecord(domainName, seen);
+    const problem = `The TTL of ${about} was changed outside Fleet: it was ${seen.ttl}, and now it is ${found.ttl}`;
+    return { state: 'problem', problem };
+  }
+  return { state: 'make' };
 }
 
 const describeDifference = (domainName: string, seen: SavedRecord | null, found: PresentDnsRecord) =>
-  `${describeRecord(domainName, seen ?? found)} was changed outside Fleet: it was ${seen?.content ?? 'deleted'}, and now ` +
-  `it is ${describeRecord(domainName, found)} with the value ${found.content}`;
+  `${describeRecord(domainName, seen ?? found)} was changed outside Fleet: it was ${seen ? describeValue(seen) : 'deleted'}, ` +
+  `and now it is ${describeRecord(domainName, found)} with the value ${describeValue(found)}`;
 
 async function applyChange(
   zone: Zone,

@@ -218,12 +218,14 @@ export async function publishMachineNames(
     const provider = connectToPorkbun({ address, keys, signal });
     const present = await provider.list(baseDomain);
     const { id: domainId, nameserversOk } = findOrAddBaseDomain(database, baseDomain, provider.key);
+    const saveId = randomUUID();
     const zone: Zone = {
       database,
       provider,
       domainId,
       domainName: baseDomain,
       actor,
+      saveId,
       say: (line) => lines.push(line),
     };
     if (!nameserversOk) await checkBeforeFirstChange(zone);
@@ -248,7 +250,7 @@ export async function publishMachineNames(
       noteOutsideChange(zone, record, after);
     }
     const groupId = managed.find((record) => record.groupId)?.groupId ?? randomUUID();
-    const why = { reason: `Names of ${target.name}`, saveId: randomUUID() };
+    const why = { reason: `Names of ${target.name}`, saveId };
     for (const { change } of records) {
       if (change) await makeChange(zone, completeChange(change, { machineId, groupId }), why);
     }

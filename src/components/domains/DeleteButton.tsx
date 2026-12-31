@@ -19,9 +19,12 @@ export function useDeleteRecords({ name, records }: Entry) {
   const confirmEmail = useConfirmEmail();
   return async () => {
     const types = records.map(({ type }) => type).join(' and ');
+    const values = records.map(({ content }) => content).join(' and ');
     const isConfirmed = await modal.confirm({
       title: `Delete ${types} of ${name}?`,
-      content: 'It is deleted in DNS. You can undo that under "History".',
+      content: `Its value is ${values}. It is deleted in DNS. The tab History can put it back${
+        records.some(({ owner }) => owner === 'external') ? ' as a record that Fleet manages' : ''
+      }, unless the name has another entry by then.`,
       okText: 'Delete',
       okButtonProps: { danger: true },
     });
@@ -34,10 +37,11 @@ export function useDeleteRecords({ name, records }: Entry) {
   };
 }
 
-export function DeleteButton(entry: Entry) {
+/** `label` tells several of these beside one name apart for a screen reader. */
+export function DeleteButton({ label, ...entry }: Entry & { label?: string }) {
   const remove = useDeleteRecords(entry);
   return (
-    <Button size="small" onClick={() => void remove()}>
+    <Button size="small" aria-label={label} onClick={() => void remove()}>
       Delete
     </Button>
   );
