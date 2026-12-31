@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.82.0 |
+| Version | 0.83.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:54 CST |
+| Last modified | 2026-12-31 09:57 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -352,4 +352,4 @@ Choices made where the spec left room, with the reason. Newest last.
 | 350 | Traffic: only interfaces with a public address, each once, and nothing at home. An unknown way of counting is compared as in and out together | The strictest way warns too early and never too late |
 | 351 | Fleet reads `/api/resources` of Pulse and not `/api/state`, which the spec names | Version 6 has no machines in `/api/state` |
 | 354 | The open ports of a home are the check `exposure_home_ports` of its gateway, a rule with exceptions and not a list to review once. This replaces the messages of decision 333, and keeps its severities | A list that nobody has reviewed alerts nothing, so a port opened before the review would never be told. As a rule each port is accepted by itself, and a new one is critical from the second look on |
-| 355 | What was accepted at a home is forgotten when its gateway is switched off, moves or gets another hosting | The same port at another home is another device behind another router. It holds also when the gateway comes back to the same home: the next look is a first look again, so what is open then is a warning |
+| 355 | What was found and accepted at a home belongs to its location. The next gateway there gets it, also when it is another machine. It is forgotten when the location has had no gateway for more than 24 hours, and a gateway that moves to another location starts anew there | Switching the gateway off and on, or replacing it, must not turn a critical port into one of a first look. The same port at another home is another device behind another router |

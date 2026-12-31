@@ -14,7 +14,7 @@ import type { Database, Reader, Transaction } from '../database/connection';
 import { dnsRecord, job, machine, machineAddress } from '../database/schema';
 import { machineNamePurpose } from '../dns/machineNames';
 import { recordEvent } from '../events/events';
-import { forgetHome } from '../home/homeSnapshots';
+import { leaveHome } from '../home/homesWithoutGateway';
 import { applyAssignment, describeChanges, findKindChangeProblem, findUnchanged } from './changeMachine';
 import { readMainRoleCode } from './mainRole';
 
@@ -125,7 +125,7 @@ export function changeHosting(database: Database, input: HostingChange, actor: s
         .set({ hosting, kind, isHomeGateway: false, ...(hosting === 'home' && { detectedLocation: null }) })
         .where(eq(machine.id, machineId))
         .run();
-      forgetHome(transaction, machineId);
+      leaveHome(transaction, target);
       moveAddresses(transaction, machineId, hosting);
       const changes = [
         { label: 'Hosting', before: describeHosting(target), after: describeHosting({ hosting, kind }) },

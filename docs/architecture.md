@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.74.0 |
+| Version | 0.75.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:54 CST |
+| Last modified | 2026-12-31 09:57 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -773,7 +773,7 @@ a warning when it was open at the first look (`isFromFirstLook`), because the ow
 - A look that failed, also because the central machine had no way out, keeps the open findings and makes the check `unknown`. The home that Fleet itself is in is "not checked".
 - A port that the owner accepted is asked at each look, and is forgotten when it is closed for more than 24 hours.
 - A gateway that Fleet has not set up yet gets the snapshot and no findings, as it gets no other checks.
-- `forgetHome` deletes the snapshot, the findings and what was accepted when the machine is no gateway any more or moves to another home.
+- **What was found and accepted belongs to the home, which is the location.** `leaveHome` (`src/server/home/homesWithoutGateway.ts`) puts it into the setting `homes_without_gateway` when the machine is no gateway there any more or moves away, and `startWatchingHome` gives it to the next gateway of that location. After 24 hours without a gateway it is forgotten, and the next look is a first one again.
 
 ## Reading and changing a machine
 

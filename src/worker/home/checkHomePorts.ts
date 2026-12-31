@@ -9,6 +9,7 @@ import { expectedState, machine, machineAddress } from '../../server/database/sc
 import { readSavedAudit } from '../../server/detection/savedAudit';
 import { findRouteIntoHome, type Route } from '../../server/home/homeGateway';
 import { homePortsKey, readHomePorts, saveHomeSnapshot } from '../../server/home/homeSnapshots';
+import { forgetOldHomes } from '../../server/home/homesWithoutGateway';
 import { listCheckedMachines } from '../../server/machines/checkedMachines';
 import { describeAddress } from '../../server/machines/addressScope';
 import type { WorkerSettings } from '../../server/settings';
@@ -347,6 +348,7 @@ function askHome(database: Reader, route: Route, asked: AskedPorts, running: Gat
 
 /** Connects from here to the public address of each home, and lists the ports that answer. */
 export const checkHomePorts: FleetTask = async (database, settings, signal, reads) => {
+  database.transaction((transaction) => forgetOldHomes(transaction), { behavior: 'immediate' });
   const gateways = database.select().from(machine).where(eq(machine.isHomeGateway, true)).all();
   if (gateways.length === 0) return { skipped: 'No home has a gateway that can say what its public address is' };
   const problems: string[] = [];

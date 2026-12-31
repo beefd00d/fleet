@@ -16,6 +16,7 @@ import {
   machineAddress,
   notification,
   snapshot,
+  setting,
   sshAccess,
   taskRequest,
 } from '../../src/server/database/schema';
@@ -26,7 +27,7 @@ import { claimJob } from '../../src/server/jobs/claimJob';
 import { checkNow, readMachineChecks } from '../../src/server/checks/readChecks';
 import { writeDailySummary } from '../../src/server/notifications/dailySummary';
 import { readJob } from '../../src/server/jobs/readJobs';
-import { updateMachine } from '../../src/server/machines/changeMachine';
+import { assignMachine, updateMachine } from '../../src/server/machines/changeMachine';
 import { readMonitoring } from '../../src/server/machines/monitoring';
 import { addMissingSchedules } from '../../src/server/schedules/schedules';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
@@ -645,16 +646,102 @@ describe('the open ports of a home', () => {
     expect(database.select().from(checkResult).all()).toEqual([]);
   });
 
-  it('forgets what was found and accepted when the machine is no gateway any more', async () => {
-    await look(443, 22);
-    accept(443);
-    const { updatedAt } = database.select().from(machine).where(eq(machine.id, gatewayId)).get() ?? {};
-    const seenUpdatedAt = updatedAt?.getTime() ?? 0;
-    const input = { machineId: gatewayId, seenUpdatedAt, changes: { isHomeGateway: false } };
-    expect(updateMachine(database, input, actor)).toEqual({ ok: true });
-    expect(readPorts()).toBeUndefined();
-    expect(database.select().from(expectedState).all()).toEqual([]);
-    expect(readHomePorts(database, gatewayId)).toBeNull();
+  const seenVersion = (machineId: string) => {
+    const { updatedAt } = database.select().from(machine).where(eq(machine.id, machineId)).get() ?? {};
+    return { machineId, seenUpdatedAt: updatedAt?.getTime() ?? 0 };
+  };
+  const setHomeGateway = (machineId: string, isHomeGateway: boolean) =>
+    expect(
+      updateMachine(database, { ...seenVersion(machineId), changes: { isHomeGateway, alwaysOn: true } }, actor),
+    ).toEqual({ ok: true });
+  const moveGateway = (locationId: string) => {
+    const { primaryRoleId } = database.select().from(machine).where(eq(machine.id, gatewayId)).get() ?? {};
+    const input = { ...seenVersion(gatewayId), primaryRoleId: primaryRoleId ?? null, locationId, newIdentifier: null };
+    expect(assignMachine(database, input, actor)).toEqual({ ok: true });
+  };
+  const hasNothing = (machineId: string) => {
+    expect(readHomePorts(database, machineId)).toBeNull();
+    for (const table of [checkResult, expectedState]) {
+      expect(database.select().from(table).where(eq(table.machineId, machineId)).all()).toEqual([]);
+    }
+  };
+  /** Port 8123 is accepted, and 22 is open and critical. */
+  const findPorts = async () => {
+    await look();
+    await look(8123, 22);
+    accept(8123);
+  };
+
+  it('keeps what was found and accepted when the gateway is switched off and on at the same home', async () => {
+    await findPorts();
+    const [before, sent] = [readPorts(), messages().length];
+    setHomeGateway(gatewayId, false);
+    hasNothing(gatewayId);
+    expect(isAtRisk()).toBe(false);
+    setHomeGateway(gatewayId, true);
+    expect(readPorts()).toEqual(before);
+    expect(isAtRisk()).toBe(true);
+    await look(8123, 22, 3389);
+    expect(findings()).toEqual([
+      [describePort(22), 'critical'],
+      [describePort(3389), 'critical'],
+    ]);
+    // Only for the new port.
+    expect(messages()).toHaveLength(sent + 1);
+    expect(messages().at(-1)?.body).not.toContain(describePort(22));
+  });
+
+  it('gives them to another machine that becomes the gateway of the same home', async () => {
+    await findPorts();
+    const sent = messages().length;
+    setHomeGateway(gatewayId, false);
+    const old = gatewayId;
+    addAddress(serverId, '100.64.0.7', 'tailnet');
+    saveWay(serverId, '100.64.0.7', { hostKey: keyOf('D') });
+    setHomeGateway(serverId, true);
+    gatewayId = serverId;
+    hasNothing(old);
+    expect(findings()).toEqual([[describePort(22), 'critical']]);
+    expect(readPorts()?.accepted).toMatchObject({ by: 'owner', reason: 'I opened it' });
+    await look(8123, 22);
+    expect(findings()).toEqual([[describePort(22), 'critical']]);
+    expect(messages()).toHaveLength(sent);
+  });
+
+  it('forgets them when the home had no gateway for more than a day', async () => {
+    await findPorts();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => void vi.useRealTimers());
+    setHomeGateway(gatewayId, false);
+    vi.setSystemTime(Date.now() + 24 * 60 * 60 * 1000 + 1);
+    setHomeGateway(gatewayId, true);
+    hasNothing(gatewayId);
+    await look(22);
+    expect(findings()).toEqual([[describePort(22), 'warning']]);
+    setHomeGateway(gatewayId, false);
+    const saved = () => JSON.stringify(database.select().from(setting).all());
+    expect(saved()).toContain(describePort(22));
+    expect(saved()).not.toContain(publicAddress);
+    vi.setSystemTime(Date.now() + 24 * 60 * 60 * 1000 + 1);
+    await check();
+    expect(saved()).not.toContain(describePort(22));
+  });
+
+  it('starts anew at another home, and finds them again when it comes back', async () => {
+    await findPorts();
+    const before = readPorts();
+    const home = database.select().from(machine).where(eq(machine.id, gatewayId)).get()?.locationId ?? '';
+    const london = database
+      .insert(location)
+      .values({ unlocode: 'GB LON', country: 'GB', code: 'lon', city: 'London', inUse: true })
+      .returning()
+      .get().id;
+    moveGateway(london);
+    hasNothing(gatewayId);
+    await look(8123);
+    expect(findings()).toEqual([[describePort(8123), 'warning']]);
+    moveGateway(home);
+    expect(readPorts()).toEqual(before);
   });
 
   it('looks at the home again with Check now on its gateway, but not within an hour', async () => {

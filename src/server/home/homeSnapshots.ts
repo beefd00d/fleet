@@ -1,7 +1,6 @@
 import { and, eq, notInArray } from 'drizzle-orm';
 import type { z } from 'zod';
 import {
-  homePortsCheckKey,
   homePortsSnapshotSchema,
   networkSnapshotSchema,
   type HomePortsSnapshot,
@@ -9,9 +8,8 @@ import {
   type NetworkSnapshot,
 } from '../../shared';
 import type { Reader, Transaction } from '../database/connection';
-import { checkResult, expectedState, snapshot } from '../database/schema';
+import { snapshot } from '../database/schema';
 import { formatMoment } from '../formatMoment';
-import { requestTask } from '../schedules/schedules';
 
 /** The names in the table `snapshot`. The first is a service in `monitoringServices` too. */
 export const networkKey = 'network';
@@ -47,27 +45,6 @@ export function saveHomeSnapshot(
     .values({ machineId, integration: saved.integration, ...values })
     .onConflictDoUpdate({ target: [snapshot.machineId, snapshot.integration], set: values })
     .run();
-}
-
-/** When a machine is no gateway of this home any more. What was found and accepted there says nothing about another home. */
-export function forgetHome(transaction: Transaction, machineId: string) {
-  transaction
-    .delete(snapshot)
-    .where(and(eq(snapshot.machineId, machineId), eq(snapshot.integration, homePortsKey)))
-    .run();
-  for (const table of [checkResult, expectedState]) {
-    transaction
-      .delete(table)
-      .where(and(eq(table.machineId, machineId), eq(table.checkKey, homePortsCheckKey)))
-      .run();
-  }
-}
-
-/** When a machine becomes the gateway of a home. Both are asked soon. */
-export function startWatchingHome(transaction: Transaction, machineId: string, actor: string) {
-  forgetHome(transaction, machineId);
-  requestTask(transaction, { taskKey: 'home_ports_check', machineId: null, actor });
-  requestTask(transaction, { taskKey: 'network_read', machineId: null, actor });
 }
 
 /** A machine that joined the tailnet is watched there, and what this said about it last would soon only be old. */
