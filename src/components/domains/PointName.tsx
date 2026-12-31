@@ -275,9 +275,12 @@ export function PointName({ domains, edited, targets, suggested }: PointNameProp
               </Form.Item>
             );
           })}
-        <Button type="primary" htmlType="submit" loading={isStarting}>
-          Check the service
-        </Button>
+        {/* Made anew after the review, because an animation that is hidden never ends and would leave it loading. */}
+        {!review && (
+          <Button type="primary" htmlType="submit" loading={isStarting}>
+            Check the service
+          </Button>
+        )}
       </Form>
     </Card>
   );

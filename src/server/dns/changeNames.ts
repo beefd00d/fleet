@@ -15,10 +15,11 @@ import {
 import type { Database, Reader, Transaction } from '../database/connection';
 import { dnsRecord, domain, machine, machineRole, role } from '../database/schema';
 import { queueRecordsSave, queueServiceCheck } from '../jobs/changeJobs';
-import type { PlannedChange } from './applyChanges';
+import type { PlannedChange } from './recordsSave';
 import { emailProblem, findManagedRows } from './changeDomains';
-import { findConflict } from './findConflict';
+import { findAliasLoop, findConflict } from './findConflict';
 import { findUndoProblem, isEmailSave, listSave, listSiblingsOfSave, undoPrefix } from './history';
+import { isDecisionWaiting } from './laterDecisions';
 import { normalizeAddress } from '../machines/addressScope';
 import { machineNamePurpose } from './machineNames';
 import {
@@ -96,7 +97,10 @@ export const pointName = (database: Database, input: Pointing, actor: string): J
     const planned = planPointing(transaction, input);
     if (!planned.ok) return planned;
     const { name, changes, changesNothing } = planned.plan;
-    if (changesNothing) return { ok: false, problem: `${name} points there already, so nothing changes` };
+    // A job that would still move it is a reason to say again where it stays.
+    if (changesNothing && !isDecisionWaiting(transaction, { changes, coversNames: true })) {
+      return { ok: false, problem: `${name} points there already, so nothing changes` };
+    }
     const target = transaction.select().from(machine).where(eq(machine.id, input.machineId)).get();
     return queueSave(transaction, {
       reason: `Point ${name} at ${target?.name ?? 'a machine'}`,
@@ -120,7 +124,10 @@ export const saveOtherRecord = (database: Database, input: OtherRecordInput, act
     if (!isEmailConfirmed && [before, after].some((record) => record && isUsedForEmail(record))) {
       return { ok: false, problem: emailProblem };
     }
-    const conflict = findConflict(target.name, after, listOthers(transaction, domainId, row ? [row.id] : []));
+    const exceptIds = row ? [row.id] : [];
+    const conflict =
+      findConflict(target.name, after, listOthers(transaction, domainId, exceptIds)) ??
+      findAliasLoop(transaction, { domainName: target.name, record: after, exceptIds });
     if (conflict) return { ok: false, problem: conflict };
     const recordId = row?.id ?? randomUUID();
     const reason = `${row ? 'Change' : 'Add'} the ${type} record of ${wholeName(target.name, after)}`;

@@ -13,8 +13,8 @@ export interface SiteAnswer {
 }
 
 /**
- * Asks one address for a site by its name, whatever DNS says, like `curl --resolve`. HTTPS first, and plain HTTP when that does
- * not work. Follows no redirect. Null when neither answers. Sends nothing but the name.
+ * Asks one address for a site by its name, whatever DNS says, like `curl --resolve`. HTTPS counts, and plain HTTP when that does
+ * not work. Both at once, because a site that says nothing takes the whole time. Follows no redirect. Null when neither answers. Sends nothing but the name.
  */
 export async function askSite(
   name: string,
@@ -22,8 +22,19 @@ export async function askSite(
   signal: AbortSignal,
   ports: { https: number; http: number } = webPorts,
 ): Promise<SiteAnswer | null> {
-  const askWith = (protocol: SiteAnswer['protocol']) => ask(protocol, { name, address, port: ports[protocol], signal });
-  return (await askWith('https')) ?? (await askWith('http'));
+  const unneeded = new AbortController();
+  const plain = ask('http', {
+    name,
+    address,
+    port: ports.http,
+    signal: AbortSignal.any([signal, unneeded.signal]),
+  });
+  // It is only waited for without an answer over HTTPS.
+  plain.catch(() => undefined);
+  const secure = await ask('https', { name, address, port: ports.https, signal });
+  if (!secure) return plain;
+  unneeded.abort();
+  return secure;
 }
 
 function ask(

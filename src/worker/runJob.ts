@@ -5,7 +5,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Database, Transaction } from '../server/database/connection';
 import { job as jobTable, jobStep } from '../server/database/schema';
 import { isDiskFull } from '../server/disk';
-import { cancelledNote, interruptedNote, settleInterruptedJob, type Job } from '../server/jobs/claimJob';
+import { cancelledNote, interruptedNote, settleInterruptedJob, stoppedNote, type Job } from '../server/jobs/claimJob';
 import { saveJobParameters } from '../server/jobs/jobParameters';
 import { describeError, writeLog } from '../server/log';
 import { hideSecrets } from '../server/secrets/hideSecrets';
@@ -45,7 +45,7 @@ export async function runJob(job: Job, { database, settings, definitions, stoppi
   const definition = definitions[job.type];
   try {
     directory = mkdtempSync(join(tmpdir(), 'fleet-job-'));
-    const context: Omit<JobContext, 'log' | 'startedAt'> = {
+    const context: Omit<JobContext, 'log' | 'startedAt' | 'isLookingAgain'> = {
       database,
       settings,
       job,
@@ -98,7 +98,7 @@ export async function runJob(job: Job, { database, settings, definitions, stoppi
 async function runStep(
   row: StepRow,
   step: Step | undefined,
-  context: Omit<JobContext, 'log' | 'startedAt'>,
+  context: Omit<JobContext, 'log' | 'startedAt' | 'isLookingAgain'>,
   { secrets, stopping, cancelled }: { secrets: ReadonlySet<string>; stopping: AbortSignal; cancelled: AbortSignal },
 ): Promise<StepRow['status']> {
   const { database, job } = context;
@@ -118,7 +118,7 @@ async function runStep(
     // A line between the output of the last try and this one.
     if (row.output && !isLookingAgain) log.write(`--- Run again on ${new Date().toISOString()}`);
     if (!step) throw new Error(`There is no step ${row.key}`);
-    const outcome = await step({ ...context, startedAt, log: log.write });
+    const outcome = await step({ ...context, startedAt, isLookingAgain, log: log.write });
     if (outcome.status === 'waiting') ({ until } = outcome);
     result = { status: outcome.status === 'waiting' ? 'pending' : outcome.status, error: outcome.note ?? null };
     if (outcome.status === 'skipped') log.write(`Skipped: ${outcome.note}`);
@@ -134,7 +134,8 @@ async function runStep(
       if (error instanceof StepFailure) failureReason = error.reason;
       writeLog('error', 'A step of a job failed', { jobId: job.id, step: row.key, error: reason });
     }
-    log.write(result.error ?? '');
+    // Whether it goes on by itself is only known when the job is settled.
+    log.write(stopping.aborted ? stoppedNote : (result.error ?? ''));
   } finally {
     log.close();
   }

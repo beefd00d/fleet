@@ -28,6 +28,8 @@ export interface Zone {
   saveId: string | null;
   /** Takes a sentence for the owner about what was done, or what there is to know. */
   say: (line: string) => void;
+  /** Called when a change begins, in the same transaction. Throws when the change should not be made any more. */
+  requireCurrent?: (transaction: Transaction) => void;
 }
 
 export type ZoneChange =
@@ -84,7 +86,11 @@ function savedIdOf({ externalId }: ManagedRecord): string {
   return externalId;
 }
 
-const beginChange = ({ database, domainId, actor }: Zone, change: ZoneChange, { reason, saveId }: ChangeReason) =>
+const beginChange = (
+  { database, domainId, actor, requireCurrent }: Zone,
+  change: ZoneChange,
+  { reason, saveId }: ChangeReason,
+) =>
   database.transaction(
     (transaction) => {
       // Looked at here, because the owner can turn Managed off while the provider is asked for the records.
@@ -92,6 +98,7 @@ const beginChange = ({ database, domainId, actor }: Zone, change: ZoneChange, { 
       if (!target?.managed) {
         throw new RecordsChanged(`${target?.name ?? 'This domain'} is not managed by Fleet any more, so Fleet stopped`);
       }
+      requireCurrent?.(transaction);
       const record = change.action === 'create' ? insertRecord(transaction, domainId, change) : change.record;
       const { id: changeId } = transaction
         .insert(dnsChange)

@@ -12,6 +12,8 @@ const readableColors: Readonly<Record<ColorScheme, NonNullable<ThemeConfig['toke
     colorLink: '#0958d9',
     colorLinkHover: '#003eb3',
     colorTextDescription: 'rgba(0, 0, 0, 0.65)',
+    colorTextTertiary: 'rgba(0, 0, 0, 0.65)',
+    colorTextPlaceholder: 'rgba(0, 0, 0, 0.6)',
     colorError: '#cf1322',
     colorErrorHover: '#d9363e',
   },
@@ -21,6 +23,8 @@ const readableColors: Readonly<Record<ColorScheme, NonNullable<ThemeConfig['toke
     colorLinkHover: '#69b1ff',
     colorLinkActive: '#69b1ff',
     colorTextDescription: 'rgba(255, 255, 255, 0.65)',
+    colorTextTertiary: 'rgba(255, 255, 255, 0.65)',
+    colorTextPlaceholder: 'rgba(255, 255, 255, 0.6)',
     colorError: '#ff7875',
     colorErrorHover: '#ff9c97',
     colorErrorActive: '#ff7875',
@@ -38,6 +42,8 @@ const readableComponents: Readonly<Record<ColorScheme, NonNullable<ThemeConfig['
       dangerColor: '#141414',
     },
     Dropdown: { colorError: '#c9302c' },
+    Menu: { subMenuItemSelectedColor: '#69b1ff' },
+    Pagination: { itemActiveColor: '#69b1ff', itemActiveColorHover: '#69b1ff' },
   },
 };
 

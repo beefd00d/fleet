@@ -11,6 +11,7 @@ import {
   expect,
   expectCardsToHoldTheirContent,
   expectNoSidewaysScrolling,
+  expectReadableText,
   openPage,
   pick,
   takeScreenshot,
@@ -116,9 +117,11 @@ test('sets up a machine with a password, which is kept nowhere', async ({ page, 
   });
   await openSetup(page, fleet);
   await expectGuideAt(page, 'Connect it');
+  await expectReadableText(page);
 
   await button(page, 'Continue').click();
   await expect(page.getByText('Enter the password')).toBeVisible();
+  await expectReadableText(page);
   await page.getByLabel('User', { exact: true }).fill('Not A User');
   await expect(page.getByText('Enter the name of a Linux user')).toBeVisible();
   await page.getByLabel('User', { exact: true }).fill('debian');

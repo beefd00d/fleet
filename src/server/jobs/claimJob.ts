@@ -1,4 +1,4 @@
-import { and, asc, eq, exists, inArray, isNotNull, isNull, not, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, eq, exists, inArray, isNotNull, isNull, not, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import type { Database, Reader, Transaction } from '../database/connection';
 import { job, jobStep } from '../database/schema';
 import { isUpdateRunning } from '../updates/updates';
@@ -9,13 +9,16 @@ export type Job = typeof job.$inferSelect;
 
 /** The note of a step that ended because the worker did. A page shows such a step and its job as interrupted. */
 export const interruptedNote = "Fleet's worker stopped before this step had finished. Run it again to continue";
+/** For the output of the step, which stays when the job goes on by itself. */
+export const stoppedNote = "Fleet's worker stopped before this step had finished";
+const continuedNote = 'Fleet goes on with this step by itself after its worker stopped';
 
 export const cancelledNote = 'Cancelled while this step was running';
 
 /**
  * Takes the queued job of a type the worker knows that is ready the longest, or returns undefined. Never two jobs on one
- * machine at once, and none while Fleet is being updated. Of the jobs that look again and again only one runs at a time, so
- * that any number of them leaves room for others.
+ * machine at once, and none while Fleet is being updated. Of the jobs that look again and again only one asks DNS servers at a
+ * time, and one a site, so that any number of them leaves room for others, and a site that is slow holds up no look at DNS.
  * The choice and the change are one statement, so that two workers cannot take the same job.
  */
 export function claimJob(database: Database, knownTypes: readonly string[]): Job | undefined {
@@ -25,12 +28,26 @@ export function claimJob(database: Database, knownTypes: readonly string[]): Job
     .from(job)
     .where(and(isHeldByWorker(database), isNotNull(job.machineId)));
   const notBefore = sql`json_extract(${job.parameters}, '$.notBefore')`;
-  const isOneLooking = exists(
+  const isAtDns = exists(
     database
-      .select({ id: job.id })
-      .from(job)
-      .where(and(isHeldByWorker(database), isNotNull(notBefore))),
+      .select({ id: jobStep.id })
+      .from(jobStep)
+      .where(
+        and(
+          eq(jobStep.jobId, job.id),
+          eq(jobStep.key, 'wait_for_dns'),
+          inArray(jobStep.status, ['pending', 'running']),
+        ),
+      ),
   );
+  const isAnotherLooking = (atSameThing: SQL) =>
+    exists(
+      database
+        .select({ id: job.id })
+        .from(job)
+        .where(and(isHeldByWorker(database), isNotNull(notBefore), atSameThing)),
+    );
+  const isPlaceTaken = or(and(isAtDns, isAnotherLooking(isAtDns)), and(not(isAtDns), isAnotherLooking(not(isAtDns))));
   const next = database
     .select({ id: job.id })
     .from(job)
@@ -39,7 +56,7 @@ export function claimJob(database: Database, knownTypes: readonly string[]): Job
         eq(job.status, 'queued'),
         inArray(job.type, [...knownTypes]),
         not(isUpdateRunning),
-        or(isNull(notBefore), and(sql`${notBefore} <= ${now.getTime()}`, not(isOneLooking))),
+        or(isNull(notBefore), and(sql`${notBefore} <= ${now.getTime()}`, not(sql`(${isPlaceTaken})`))),
         or(isNull(job.machineId), notInArray(job.machineId, busyMachines)),
       ),
     )
@@ -113,11 +130,17 @@ const isRecent = ({ startedAt }: Pick<Job, 'startedAt'>) =>
 function continueJob(transaction: Transaction, { id, type, startedAt, parameters: saved }: Job): boolean {
   const parsed = jobParametersSchema.safeParse(saved);
   if (!continuedTypes.includes(type) || !isRecent({ startedAt }) || !parsed.success) return false;
-  const { timesContinued = 0, notBefore: _, ...parameters } = parsed.data;
+  const { timesContinued = 0, notBefore: _, silentLooks: _silentLooks, ...parameters } = parsed.data;
   if (timesContinued >= mostContinuations) return false;
   transaction
     .update(jobStep)
-    .set({ status: 'pending', error: null, startedAt: null, finishedAt: null })
+    .set({
+      status: 'pending',
+      error: null,
+      startedAt: null,
+      finishedAt: null,
+      output: sql`${jobStep.output} || ${`${continuedNote}\n`}`,
+    })
     .where(and(eq(jobStep.jobId, id), eq(jobStep.error, interruptedNote)))
     .run();
   transaction

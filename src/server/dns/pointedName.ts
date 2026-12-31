@@ -2,7 +2,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import type { AddressFamily } from '../../shared';
 import type { Reader } from '../database/connection';
 import { dnsRecord, domain } from '../database/schema';
-import type { RecordsSave } from './applyChanges';
+import type { RecordsSave } from './recordsSave';
 import { isAddressType, isUnchanged, wholeName } from './planRecords';
 import { familyOfType } from './recordAddresses';
 import { listSiblingsOf } from './siblings';
@@ -14,6 +14,8 @@ export interface PointedSave {
   areNameserversOk: boolean | null;
   /** The names of those that the domain has at the provider. */
   nameservers: string[];
+  /** False from turning **Managed** on until the first reading after that, which finds the nameservers. */
+  isRead: boolean;
   /** `address` is null for a family that has no record any more, and `before` for one that had none. */
   records: { type: 'A' | 'AAAA'; family: AddressFamily; address: string | null; before: string | null }[];
   /** Something else is saved for the name by now, so what is in public DNS says nothing about it. */
@@ -59,6 +61,7 @@ export function readPointedSave(database: Reader, { changes }: RecordsSave): Poi
     name: wholeName(target.name, record),
     areNameserversOk: target.nameserversOk,
     nameservers: listNameservers(database, target.id),
+    isRead: target.lastSyncedAt !== null,
     records: changes.map(({ saved, after }) => {
       const type = (after ?? saved)?.type === 'AAAA' ? ('AAAA' as const) : ('A' as const);
       return { type, family: familyOfType(type), address: after?.content ?? null, before: saved?.content ?? null };

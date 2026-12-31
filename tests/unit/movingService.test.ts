@@ -160,6 +160,8 @@ async function workAndLook() {
   await work();
   pass(5000);
   await work();
+  // The site is asked in a place of its own.
+  await work();
 }
 const pass = (milliseconds: number) => vi.setSystemTime(Date.now() + milliseconds);
 /** Lets time go by until the job has ended, and returns how many minutes that took. */
@@ -186,26 +188,29 @@ describe('moving a service', () => {
     );
   });
 
-  it('waits outside the queue until all servers agree, also about the removed AAAA record', async () => {
+  it('waits outside the queue until all servers agree, and asks no public one about the removed AAAA record', async () => {
     await finish(point());
-    let isAaaaGone = false;
-    publicDns = (server, type) =>
-      type === 'AAAA' && server === '9.9.9.9' && !isAaaaGone ? ['2001:db8::20'] : atPorkbun(type);
+    let hasChange = false;
+    publicDns = (server, type) => (server === '9.9.9.9' && !hasChange ? ['203.0.113.20'] : atPorkbun(type));
+    vi.mocked(askDnsServer).mockClear();
     const jobId = move();
     await workAndLook();
     expect(read(jobId)).toMatchObject({ state: 'running', isActive: true });
     expect(stepOf(jobId, 'wait_for_dns')).toMatchObject({
       state: 'running',
-      note: "Porkbun's nameservers have it; waiting for public DNS. 9.9.9.9 still gives 2001:db8::20 for AAAA",
+      note: "Porkbun's nameservers have it; waiting for public DNS. 9.9.9.9 still gives 203.0.113.20 for A",
     });
     expect(stepOf(jobId, 'test_site')?.state).toBe('pending');
     expect(await work()).toBe(false);
     pass(3 * minute);
     await work();
     expect(read(jobId).isActive).toBe(true);
-    isAaaaGone = true;
+    hasChange = true;
     pass(minute);
     await work();
+    await work();
+    const asked = vi.mocked(askDnsServer).mock.calls.map(([server, { type }]) => `${isPublic(server)} ${type}`);
+    expect(new Set(asked)).toEqual(new Set(['true A', 'false A', 'false AAAA']));
     expect(read(jobId).state).toBe('succeeded');
     expect(readJobLog(database, jobId, null).lines.map(({ text }) => text)).toEqual(
       expect.arrayContaining([expect.stringContaining('After 3 minutes: Porkbun')]),
@@ -243,6 +248,87 @@ describe('moving a service', () => {
       note: expect.stringMatching(/did not agree within 20 minutes.*does not answer|no nameservers/) as string,
     });
     expect(wereAskedInPublic()).toBe(false);
+  });
+
+  it('goes on without a nameserver that stays silent, when two others have the change', async () => {
+    const four = ['curitiba', 'fortaleza', 'maceio', 'salvador'].map((host, index) => ({
+      host: `${host}.porkbun.com`,
+      address: `192.0.2.${53 + index}`,
+    }));
+    porkbun.records = porkbun.records.filter(({ type }) => type !== 'NS');
+    for (const { host } of four) {
+      porkbun.records.push({ id: host, name: 'example.com', type: 'NS', content: host, ttl: '86400', prio: null });
+    }
+    await readDomains(database, settings, new AbortController().signal);
+    vi.mocked(findNameserver).mockImplementation((host) =>
+      Promise.resolve([four.find((one) => one.host === host)?.address ?? '']),
+    );
+    let isOldAt = '192.0.2.54';
+    ownDns = (server, type) => (server === '192.0.2.56' ? null : server === isOldAt ? [] : atPorkbun(type));
+    const jobId = point();
+    await work();
+    pass(5000);
+    for (let look = 0; look < 6; look += 1) {
+      await work();
+      pass(15_000);
+    }
+    // One that answers with the old value is waited for, however long another one is silent.
+    expect(wereAskedInPublic()).toBe(false);
+    isOldAt = '';
+    await work();
+    expect(wereAskedInPublic()).toBe(true);
+    await finish(jobId);
+    expect(stepOf(jobId, 'wait_for_dns')).toMatchObject({
+      state: 'succeeded',
+      note: expect.stringContaining('Without salvador.porkbun.com, which did not answer 3 times') as string,
+    });
+
+    const soon = move();
+    expect(await finish(soon)).toBeLessThanOrEqual(2);
+    // Two that say nothing leave two, and three leave too few.
+    ownDns = (server, type) => (server === '192.0.2.53' ? atPorkbun(type) : null);
+    const alone = point();
+    expect(await finish(alone)).toBeGreaterThanOrEqual(20);
+    expect(stepOf(alone, 'wait_for_dns')?.state).toBe('skipped');
+  });
+
+  it('waits for the reading after Managed was turned off and on', async () => {
+    const jobId = point();
+    await work();
+    setDomainManaged(database, { domainId, managed: false }, actor);
+    setDomainManaged(database, { domainId, managed: true }, actor);
+    // The reading comes later than the look.
+    const reading = database.select().from(job).where(eq(job.status, 'queued')).all();
+    const { id = '' } = reading.find(({ type }) => type === 'read_domains') ?? {};
+    database.update(job).set({ status: 'cancelled' }).where(eq(job.id, id)).run();
+    pass(5000);
+    await work();
+    expect(stepOf(jobId, 'wait_for_dns')).toMatchObject({
+      state: 'running',
+      note: 'Fleet has to read the domain first, to know its nameservers',
+    });
+    database.update(job).set({ status: 'queued' }).where(eq(job.id, id)).run();
+    await finish(jobId);
+    expect(stepOf(jobId, 'wait_for_dns')?.state).toBe('succeeded');
+  });
+
+  it('asks a site while another job looks at DNS, and one site at a time', async () => {
+    const claim = () => claimJob(database, Object.keys(jobStepKeys));
+    publicDns = (_, type) => atPorkbun(type).slice(0, 1);
+    ownDns = publicDns;
+    const [first, second, third] = ['one', 'two', 'three'].map((name) => {
+      pass(10);
+      return point({ name, seen: [] });
+    });
+    for (let round = 0; round < 3; round += 1) await work();
+    pass(5000);
+    await work();
+    // The first one keeps the place of the sites, such as when its site says nothing.
+    expect(claim()?.id).toBe(first);
+    await work();
+    expect(stepOf(second ?? '', 'wait_for_dns')?.state).toBe('succeeded');
+    expect(claim()?.id).toBe(third);
+    expect(claim()).toBeUndefined();
   });
 
   it('needs an answer from one address of each nameserver, and looks less often while nobody answers', async () => {
@@ -288,7 +374,7 @@ describe('moving a service', () => {
     const changes = porkbun.changes.length;
     const options = { actor, settings };
     expect(runJobAgain(database, { jobId, login: null, tryAnyway: false }, options)).toMatchObject({ ok: true });
-    await work();
+    await finish(jobId);
     expect(read(jobId).state).toBe('succeeded');
     expect(porkbun.changes).toHaveLength(changes);
   });
@@ -463,6 +549,7 @@ describe('moving a service', () => {
       ...context,
       job: { ...row, parameters },
       startedAt: new Date(),
+      isLookingAgain: true,
     } as unknown as JobContext);
     expect(result).toMatchObject({ note: expect.stringContaining('10.0.0.5: not checked') as string });
     expect(probePort).not.toHaveBeenCalledWith('10.0.0.5', expect.anything(), expect.anything());
@@ -552,9 +639,53 @@ describe('a worker that stops in the middle', () => {
     porkbun.beforeAnswer = () => undefined;
     expect([atPorkbun('A'), atPorkbun('AAAA')]).toEqual([['203.0.113.30'], ['2001:db8::20']]);
     expect(read(jobId)).toMatchObject({ state: 'queued', isActive: true });
+    expect(outputOf(jobId).join('\n')).toContain('goes on with this step by itself');
+    expect(outputOf(jobId).join('\n')).not.toContain('Run it again');
     await finish(jobId);
     expect(read(jobId).state).toBe('succeeded');
     expect(atPorkbun('AAAA')).toEqual([]);
+  });
+
+  it.each(['killed', 'stopped'])('makes only the later decision after it was %s', async (how) => {
+    await finish(point());
+    let moving: string;
+    if (how === 'killed') {
+      moving = await killDuringMove();
+    } else {
+      moving = move();
+      const stopping = new AbortController();
+      porkbun.beforeAnswer = () => stopping.abort();
+      await work(stopping.signal);
+      porkbun.beforeAnswer = () => undefined;
+    }
+    // Back to where it was, from a page that shows the half move.
+    pass(1000);
+    const back = point();
+    if (how === 'killed') restart();
+    await finish(moving);
+    expect(stepOf(moving, 'change_records')).toMatchObject({
+      state: 'skipped',
+      note: expect.stringMatching(/^You changed the same again.*Already done by this job: A photos/) as string,
+    });
+    await finish(back);
+    expect(read(back).state).toBe('succeeded');
+    expect([atPorkbun('A'), atPorkbun('AAAA')]).toEqual([['203.0.113.20'], ['2001:db8::20']]);
+  });
+
+  it('is not followed by an old job that is run again over the later decision', async () => {
+    await finish(point());
+    const moving = move();
+    await finish(moving);
+    pass(1000);
+    const back = point();
+    pass(1000);
+    const again = runJobAgain(database, { jobId: moving, login: null, tryAnyway: false }, { actor, settings });
+    if (!again.ok) throw new Error(again.problem);
+    await finish(back);
+    await finish(again.jobId);
+    expect(stepOf(back, 'change_records')?.state).toBe('succeeded');
+    expect(stepOf(again.jobId, 'change_records')?.state).toBe('skipped');
+    expect([atPorkbun('A'), atPorkbun('AAAA')]).toEqual([['203.0.113.20'], ['2001:db8::20']]);
   });
 
   it('settles a change without an answer, and says so in the output of its own job only', async () => {
@@ -573,7 +704,10 @@ describe('a worker that stops in the middle', () => {
     await work();
     expect(read(other.jobId).state).toBe('succeeded');
     expect(outputOf(other.jobId)).toEqual(['TXT hello.example.com: none → some text']);
-    expect(outputOf(jobId)).toEqual(['Found out later: AAAA photos.example.com: 2001:db8::20 → none']);
+    expect(outputOf(jobId)).toEqual([
+      'Fleet goes on with this step by itself after its worker stopped',
+      'Found out later: AAAA photos.example.com: 2001:db8::20 → none',
+    ]);
     await finish(jobId);
     expect(read(jobId).state).toBe('succeeded');
     expect([atPorkbun('A'), atPorkbun('AAAA')]).toEqual([['203.0.113.30'], []]);
@@ -591,7 +725,11 @@ describe('a worker that stops in the middle', () => {
     });
     await finish(jobId);
     expect(read(jobId).state).toBe('failed');
-    expect(stepOf(jobId, 'change_records')?.note).toContain('was changed outside Fleet');
+    const { note } = stepOf(jobId, 'change_records') ?? {};
+    expect(note).toContain('was changed outside Fleet');
+    expect(note).toContain(
+      'Already done by this job: A photos.example.com was changed to 203.0.113.30. Not changed: AAAA photos.example.com',
+    );
     expect(atPorkbun('AAAA')).toEqual(['2001:db8::99']);
   });
 

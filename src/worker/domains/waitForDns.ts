@@ -1,5 +1,5 @@
 import { readPointedSave, type PointedSave } from '../../server/dns/pointedName';
-import { jobParametersSchema } from '../../server/jobs/jobParameters';
+import { jobParametersSchema, saveJobParameters } from '../../server/jobs/jobParameters';
 import { normalizeAddress } from '../../server/machines/addressScope';
 import { lookAgainIn, skipped, StepFailure, succeededWith, type Step } from '../jobContext';
 import { mayLookUpNames } from '../scheduledTasks';
@@ -12,10 +12,15 @@ const longestPauseMilliseconds = 60_000;
 const longestWaitMinutes = 20;
 export const outdatedNote = 'The records are not as this job left them, or Fleet does not manage the domain any more';
 
-interface Look {
-  /** What each server that does not agree gives. */
+/** With two others that have the change, a nameserver that says nothing is not waited for after so many looks. */
+const mostSilentLooks = 3;
+const fewestAnswering = 2;
+
+interface ServerLook {
+  name: string;
+  /** What it gives instead of the new addresses. */
   behind: string[];
-  /** Not one of the servers answered. */
+  /** It gave nothing that is wrong, and did not answer every question. */
   isSilent: boolean;
 }
 
@@ -24,8 +29,8 @@ interface Look {
  * public one that is asked too early keeps "there is no such name" for half an hour, and gives that to everyone who uses it.
  * The job comes back until all agree. Changes nothing.
  */
-export const waitForDns: Step = async ({ database, settings, job, log, signal, startedAt }) => {
-  const { save, notBefore } = jobParametersSchema.parse(job.parameters);
+export const waitForDns: Step = async ({ database, settings, job, log, signal, startedAt, isLookingAgain }) => {
+  const { save, silentLooks = {} } = jobParametersSchema.parse(job.parameters);
   const pointed = save && readPointedSave(database, save);
   if (!pointed) throw new StepFailure('This job does not say what to look for');
   if (pointed.isOutdated) return skipped(outdatedNote);
@@ -33,80 +38,108 @@ export const waitForDns: Step = async ({ database, settings, job, log, signal, s
     return skipped('The domain does not use the nameservers of Porkbun, so public DNS never shows this change');
   }
   if (!mayLookUpNames(settings.NODE_ENV)) return skipped('Only an installed Fleet asks DNS servers');
+  const waitedMilliseconds = Date.now() - startedAt.getTime();
+  const waitedMinutes = Math.floor(waitedMilliseconds / 60_000);
+  const isTooLong = waitedMinutes >= longestWaitMinutes;
   if (pointed.nameservers.length === 0) {
+    if (!pointed.isRead && !isTooLong) {
+      return lookAgainIn(pauseMilliseconds, 'Fleet has to read the domain first, to know its nameservers');
+    }
     return skipped('Fleet has read no nameservers of this domain, so it does not know whom to ask');
   }
-  // From here on it is a job that looks again, and those share one place among the jobs.
-  if (notBefore === undefined) return lookAgainIn(publishMilliseconds, 'Porkbun publishes the change');
+  // From here on it is a job that looks again, and those share a place among the jobs.
+  if (!isLookingAgain) return lookAgainIn(publishMilliseconds, 'Porkbun publishes the change');
 
-  let atPorkbun: Look;
-  let atPublic: Look | null;
+  let atPorkbun: ServerLook[];
+  let atPublic: ServerLook[] | null = null;
+  let givenUp: string[];
   try {
     atPorkbun = await lookAtNameservers(pointed, signal);
-    atPublic = atPorkbun.behind.length === 0 ? await lookAtPublicServers(pointed, signal) : null;
+    const silent = atPorkbun.filter(({ isSilent }) => isSilent);
+    const silentTimes = Object.fromEntries(silent.map(({ name }) => [name, (silentLooks[name] ?? 0) + 1]));
+    database.transaction((transaction) => saveJobParameters(transaction, job.id, { silentLooks: silentTimes }), {
+      behavior: 'immediate',
+    });
+    const hasOthers = atPorkbun.length - silent.length >= fewestAnswering;
+    givenUp = hasOthers
+      ? silent.map(({ name }) => name).filter((name) => (silentTimes[name] ?? 0) >= mostSilentLooks)
+      : [];
+    const isPublished = atPorkbun.every(({ name, ...look }) => hasChange(look) || givenUp.includes(name));
+    if (isPublished) atPublic = await lookAtPublicServers(pointed, signal);
   } catch (error) {
     // The worker stops, or the owner cancelled the job, which it then stays.
     if (signal.aborted) return lookAgainIn(0, 'Fleet looks again when its worker has started');
     throw error;
   }
-  if (atPublic?.behind.length === 0) {
+  const without =
+    givenUp.length > 0 ? `. Without ${givenUp.join(' and ')}, which did not answer ${mostSilentLooks} times` : '';
+  if (atPublic?.every(hasChange)) {
     const servers = publicDnsServers.join(', ');
-    log(`${servers} give the new addresses of ${pointed.name}`);
-    return succeededWith(`${servers} agree. Other DNS servers can keep the earlier answer for a while longer`);
+    log(`${servers} give the new addresses of ${pointed.name}${without}`);
+    return succeededWith(
+      `${servers} agree. Other DNS servers can keep the earlier answer for a while longer${without}`,
+    );
   }
-  const { behind, isSilent } = atPublic ?? atPorkbun;
+  const looks = atPublic ?? atPorkbun;
+  const differences = looks.flatMap(({ name, behind, isSilent }) => (isSilent ? `${name} does not answer` : behind));
   const stage = atPublic
-    ? "Porkbun's nameservers have it; waiting for public DNS"
+    ? `Porkbun's nameservers have it; waiting for public DNS${without}`
     : "Waiting for Porkbun's nameservers";
-  const note = `${stage}. ${behind.join('. ')}`;
-  const waitedMilliseconds = Date.now() - startedAt.getTime();
-  const waitedMinutes = Math.floor(waitedMilliseconds / 60_000);
+  const note = [stage, ...differences].join('. ');
   log(`After ${waitedMinutes} minutes: ${note}`);
-  if (waitedMinutes >= longestWaitMinutes) {
+  if (isTooLong) {
     const who = atPublic ? 'Public DNS servers' : "Porkbun's nameservers";
-    return skipped(`${who} did not agree within ${longestWaitMinutes} minutes. ${behind.join('. ')}`);
+    const reasons = `${differences.join('. ')}${without}`;
+    return skipped(`${who} did not agree within ${longestWaitMinutes} minutes. ${reasons}`);
   }
   // As long as it has waited already, which doubles the pause each time.
   const silentPause = Math.min(Math.max(waitedMilliseconds, pauseMilliseconds), longestPauseMilliseconds);
-  return lookAgainIn(isSilent ? silentPause : pauseMilliseconds, note);
+  return lookAgainIn(looks.every(({ isSilent }) => isSilent) ? silentPause : pauseMilliseconds, note);
 };
 
-async function lookAtNameservers(pointed: PointedSave, signal: AbortSignal): Promise<Look> {
+const hasChange = ({ behind, isSilent }: Omit<ServerLook, 'name'>) => behind.length === 0 && !isSilent;
+
+async function lookAtNameservers(pointed: PointedSave, signal: AbortSignal): Promise<ServerLook[]> {
   const servers = await Promise.all(
     pointed.nameservers.map(async (host) => ({ name: host, addresses: await findNameserver(host, signal) })),
   );
   return lookAt(servers, pointed, signal);
 }
 
-const lookAtPublicServers = (pointed: PointedSave, signal: AbortSignal) =>
+/**
+ * Not about a type that was removed. A public server that still had the old address would forget it by itself, and one that
+ * had none would now keep "no address", also when the owner points back a moment later.
+ */
+const lookAtPublicServers = ({ name, records }: PointedSave, signal: AbortSignal) =>
   lookAt(
     publicDnsServers.map((server) => ({ name: server, addresses: [server] })),
-    pointed,
+    { name, records: records.filter(({ address }) => address !== null) },
     signal,
   );
 
-async function lookAt(
+const lookAt = (
   servers: { name: string; addresses: string[] }[],
-  { name, records }: PointedSave,
+  { name, records }: Pick<PointedSave, 'name' | 'records'>,
   signal: AbortSignal,
-): Promise<Look> {
-  const answers = await Promise.all(
-    servers.flatMap((server) =>
-      records.map(async ({ type, address }) => {
-        const found = await Promise.all(server.addresses.map((one) => askDnsServer(one, { name, type }, signal)));
-        const given = found.filter((addresses) => addresses !== null);
-        if (given.length === 0) return { difference: `${server.name} does not answer`, isSilent: true };
-        const wanted = address === null ? [] : [normalizeAddress(address)];
-        const other = given.find(
-          (addresses) => addresses.length !== wanted.length || addresses.some((one) => !wanted.includes(one)),
-        );
-        const difference = other && `${server.name} still gives ${other.join(', ') || 'no address'} for ${type}`;
-        return { difference, isSilent: false };
-      }),
-    ),
+): Promise<ServerLook[]> =>
+  Promise.all(
+    servers.map(async (server) => {
+      const answers = await Promise.all(
+        records.map(async ({ type, address }) => {
+          const found = await Promise.all(server.addresses.map((one) => askDnsServer(one, { name, type }, signal)));
+          const given = found.filter((addresses) => addresses !== null);
+          const wanted = address === null ? [] : [normalizeAddress(address)];
+          const other = given.find(
+            (addresses) => addresses.length !== wanted.length || addresses.some((one) => !wanted.includes(one)),
+          );
+          return {
+            behind: other ? [`${server.name} still gives ${other.join(', ') || 'no address'} for ${type}`] : [],
+            hasAnswered: given.length > 0,
+          };
+        }),
+      );
+      const behind = answers.flatMap((answer) => answer.behind);
+      const isSilent = behind.length === 0 && answers.some(({ hasAnswered }) => !hasAnswered);
+      return { name: server.name, behind, isSilent };
+    }),
   );
-  return {
-    behind: [...new Set(answers.flatMap(({ difference }) => difference ?? []))],
-    isSilent: answers.every(({ isSilent }) => isSilent),
-  };
-}

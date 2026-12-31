@@ -9,10 +9,12 @@ import { useConfirmEmail } from './useConfirmEmail';
 interface Entry {
   name: string;
   records: ShownRecord[];
+  /** The name keeps an address that is not in `records`. */
+  hasOtherAddress?: boolean;
 }
 
 /** Deletes the records of one entry. The history can bring them back. */
-export function useDeleteRecords({ name, records }: Entry) {
+export function useDeleteRecords({ name, records, hasOtherAddress = false }: Entry) {
   const { modal } = App.useApp();
   const change = useChange();
   const navigate = useNavigate();
@@ -22,9 +24,11 @@ export function useDeleteRecords({ name, records }: Entry) {
     const values = records.map(({ content }) => content).join(' and ');
     const isConfirmed = await modal.confirm({
       title: `Delete ${types} of ${name}?`,
-      content: `Its value is ${values}. It is deleted in DNS. The tab History can put it back${
-        records.some(({ owner }) => owner === 'external') ? ' as a record that Fleet manages' : ''
-      }, as long as nothing else is in the way.`,
+      content: `Its value is ${values}. It is deleted in DNS. ${
+        hasOtherAddress
+          ? 'The tab History can put it back only when the name has no other address, and then as a record that Fleet manages.'
+          : 'The tab History can put it back, as long as nothing else is in the way.'
+      }`,
       okText: 'Delete',
       okButtonProps: { danger: true },
     });
