@@ -17,10 +17,24 @@
 | Tailscale, devices | `src/server/integrations/tailscaleDevices.ts`, the first `Integration` |
 | Tailscale, addresses of a name | `src/server/integrations/tailnetNames.ts`, through DNS and not the API |
 | Nameservers of a domain, and public DNS servers | `src/worker/domains/askDns.ts` |
+| Webhook, ntfy, Discord | `src/server/notifications/sendMessage.ts` |
 | Tailscale otherwise, Dokploy | None in the app. The roles use the commands on the machine |
 
 A new client goes into `src/server/integrations/`. For Tailscale and Dokploy, this file records what was
 proven on disposable Ubuntu 24.04 machines on 2026-12-29, by hand and then with the roles, for whoever writes the clients.
+
+## Webhook, ntfy and Discord
+
+One POST with JSON for each message, 10 seconds for the answer, no redirect. Any 2xx counts as arrived. Read on 2026-12-31: <https://docs.ntfy.sh/publish/> and
+<https://docs.discord.com/developers/resources/webhook>.
+
+| Format | What is sent | Limits |
+|---|---|---|
+| Webhook | `id`, `kind` (`finding`, `recovery`, `daily_summary`, `test`), `severity` or null, `machine` or null, `title`, `body`, `createdAt`. The `id` stays when a failed message is sent again | Fleet cuts the body at 3,500 bytes, for all |
+| ntfy | `topic`, `title`, `message`, `priority` to the address **without** the topic. Priority 5 is critical, 4 a warning, 3 the rest | Above 4,096 bytes ntfy makes a file of the message. A server that wants a login is not supported |
+| Discord | An embed and `allowed_mentions` with an empty `parse`, to `?wait=true`, because Discord otherwise answers before it has saved the message | 256 signs for a title and 4,096 for a text, after escaping |
+
+Tried on 2026-12-31: ntfy with ntfy.sh. Discord only with a stand-in, so what its app makes of the escaped text was not seen.
 
 ## DB-IP City Lite
 

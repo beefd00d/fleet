@@ -22,6 +22,7 @@ export * from './connection';
 export * from './audit';
 export * from './checks';
 export * from './monitoring';
+export * from './notifications';
 export * from './schedules';
 export * from './supportEnd';
 export * from './systemDetails';

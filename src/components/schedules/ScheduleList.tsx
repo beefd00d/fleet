@@ -1,0 +1,113 @@
+import { Link } from '@tanstack/react-router';
+import { Button, Card, Popconfirm, Tag } from 'antd';
+import { useState, type ReactNode } from 'react';
+import { resetTaskSchedule, startTaskNow } from '../../functions/schedules';
+import type { ShownSchedule } from '../../server/schedules/listSchedules';
+import { useChange } from '../common/useChange';
+import { RunList, ScheduleForm } from './ScheduleForm';
+
+/** One card for each schedule. They fit on a phone as they are. */
+export function ScheduleList({ schedules }: { schedules: ShownSchedule[] }) {
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const open = schedules.find(({ taskKey }) => taskKey === openKey);
+  return (
+    <>
+      <ul className="m-0 flex list-none flex-col gap-3 p-0" aria-label="Schedules">
+        {schedules.map((schedule) => (
+          <li key={schedule.taskKey}>
+            <ScheduleCard schedule={schedule} onChange={() => setOpenKey(schedule.taskKey)} />
+          </li>
+        ))}
+      </ul>
+      {open && <ScheduleForm schedule={open} onClose={() => setOpenKey(null)} />}
+    </>
+  );
+}
+
+function ScheduleCard({ schedule, onChange }: { schedule: ShownSchedule; onChange: () => void }) {
+  const { taskKey, machineId, title, enabled, description, usual, lastRun, nextRuns, isWaiting } = schedule;
+  const { isKeptByMachine, applyProblem, ownMachines, isForAll } = schedule;
+  const change = useChange();
+  const data = { taskKey, machineId };
+  return (
+    <Card
+      size="small"
+      data-testid={`schedule-${taskKey}`}
+      title={<span className="whitespace-normal">{title}</span>}
+      extra={
+        usual !== null && <Tag className="me-0">{machineId === null ? 'Changed' : 'Differs from the default'}</Tag>
+      }
+    >
+      <div className="grid gap-3 md:grid-cols-3">
+        <Part label={isForAll ? 'Schedule of machines without their own' : 'Schedule'}>
+          <div className={enabled ? undefined : 'font-semibold'}>{description}</div>
+          {ownMachines.length > 0 && (
+            <div>
+              Own schedule:{' '}
+              {ownMachines.map(({ id, name }, index) => (
+                <span key={id}>
+                  {index > 0 && ', '}
+                  <Link to="/machines/$machineId" params={{ machineId: id }} search={{ tab: 'schedules' }}>
+                    {name ?? 'a machine'}
+                  </Link>
+                </span>
+              ))}
+            </div>
+          )}
+          {applyProblem && <div className="text-error">{applyProblem}</div>}
+        </Part>
+        {!isKeptByMachine && (
+          <>
+            <Part label="Last run">
+              {lastRun ? (
+                <>
+                  <div>{lastRun.at}</div>
+                  <div className={`break-words ${lastRun.hasFailed ? 'text-error' : ''}`}>{lastRun.result}</div>
+                </>
+              ) : (
+                'Never'
+              )}
+            </Part>
+            <Part label="Next runs">
+              {isWaiting && <div>As soon as possible, because it was asked for</div>}
+              {enabled ? <RunList runs={nextRuns} /> : !isWaiting && 'None, because it is off'}
+            </Part>
+          </>
+        )}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button size="small" onClick={onChange}>
+          Change
+        </Button>
+        {!isKeptByMachine && (
+          <Button
+            size="small"
+            disabled={isWaiting}
+            onClick={() => void change(() => startTaskNow({ data }), 'It starts as soon as it can')}
+          >
+            Run now
+          </Button>
+        )}
+        {usual !== null && (
+          <Popconfirm
+            title="Reset to default?"
+            description={`The schedule is then: ${usual}`}
+            okText="Reset"
+            onConfirm={() => void change(() => resetTaskSchedule({ data }), 'The default is back')}
+          >
+            <Button size="small">Reset to default</Button>
+          </Popconfirm>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function Part({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <div className="text-text-secondary">{label}</div>
+      {children}
+    </div>
+  );
+}

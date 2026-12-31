@@ -9,6 +9,7 @@ import { locationsQuery } from '../functions/locationsQuery';
 import { machineEventsQuery, machineQuery } from '../functions/machines';
 import { publicSshQuery } from '../functions/publicSsh';
 import { systemChangesQuery, systemOverviewQuery } from '../functions/system';
+import { machineSchedulesQuery } from '../functions/schedules';
 import { idSchema } from '../shared';
 
 export const Route = createFileRoute('/machines/$machineId')({
@@ -30,6 +31,7 @@ export const Route = createFileRoute('/machines/$machineId')({
         queryClient.query({ ...systemOverviewQuery(machineId), staleTime: 'static' }),
         queryClient.query({ ...systemChangesQuery({ machineId }), staleTime: 'static' }),
       ]),
+      queryClient.query({ ...machineSchedulesQuery(machineId), staleTime: 'static' }),
     ]);
     if (!machine) throw notFound();
   },
@@ -43,6 +45,7 @@ function Machine() {
   const { data: machine } = useSuspenseQuery(machineQuery(machineId));
   const { data: events } = useSuspenseQuery(machineEventsQuery(machineId));
   const { data: jobs } = useSuspenseQuery(machineJobsQuery(machineId));
+  const { data: schedules } = useSuspenseQuery(machineSchedulesQuery(machineId));
   // Gone for a moment after its order was cancelled, until the dashboard opens.
   return (
     machine && (
@@ -50,6 +53,7 @@ function Machine() {
         machine={machine}
         events={events}
         jobs={jobs}
+        schedules={schedules}
         tab={tab}
         onTab={(chosen) => void navigate({ search: { tab: chosen }, replace: true, resetScroll: false })}
       />

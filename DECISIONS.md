@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.73.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:07 CST |
+| Last modified | 2026-12-31 08:10 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -298,8 +298,15 @@ Choices made where the spec left room, with the reason. Newest last.
 | 286 | The limits of the health status are one setting for all machines | The spec asks for configurable ones, and not for one per machine |
 | 287 | An empty list of devices from Tailscale counts as a failure | The central machine is always on it. Believing it would make every machine down |
 | 288 | A monthly refresh of the location database that failed is not tried again before the next month | The old file still works, and places rarely move |
-| 289 | All sections of the system details store older versions as differences, not only software | One way for all is simpler. A version that is shorter whole is stored whole |
-| 290 | Ports from 32768 to 60999 that a program or Docker got by chance make no change. A TCP port there on which a program itself answers others does. What `docker-proxy` listens on is only shown as a port of its container | containerd, tailscaled and Docker get other ones at each start. A port that is open to others matters, but the audit does not say whether Docker or the owner chose that of a container |
-| 291 | The history of a section of one machine is limited to 5 MB, and the oldest versions go first | A machine that lies could otherwise fill the disk of the central machine |
-| 292 | A change is shown with the time when Fleet saw it, and what was different only in between is shown as "Changed and changed back" | Fleet cannot know the real time. A user who existed for a day should not stay unseen |
-| 293 | The last day with security updates comes from a list in `src/shared/supportEnd.ts`, for Debian with its long-term support | `fleet-audit` cannot know it, and most machines do not say. A new release of a system needs a line there |
+| 289 | A message is never sent again when it can have arrived: no answer in 10 seconds, a connection that broke, a worker that was killed, HTTP 504 or 524 of a proxy. Other errors, also 500 and 502, are tried again, although a server can fail after it took the message. The next daily summary names a critical one | A message to somebody else's server cannot be made both certain and single. The package asks for "never twice" |
+| 290 | One address each for a webhook, ntfy and Discord, all used at once. The pause after a failure belongs to the address: 1, 2, 4, 8, 15 minutes. A message is given up after 24 hours | Three formats, and an owner can want a phone and a channel. With a pause for each message, a receiver that hangs would swallow a whole outbox in minutes |
+| 291 | No daily summary when there is nothing to say. A critical finding that is older than a day is in it again as long as it is open | The spec asks for one summary for the rest and for no repeat within a day. Silence for a critical finding that stays open would look like a repair |
+| 292 | A schedule with a time of day counts from its last change, also without a window, and after a change half of the task's minimum must have passed since its last run. Extends the rule of row 275 | Moving the summary from 08:00 to 09:00 would send a second one an hour later. Half, because a whole day would leave one out when it is moved to an earlier time |
+| 293 | A machine whose own schedule is saved with the values of the default loses its row | "Differs from the default" is then always true, and a later change of the default reaches it |
+| 294 | Which server receives each message is not shown, only that an address is set and how the last message went | The address of a webhook is a secret, and Porkbun's keys are treated the same |
+| 295 | Messages are sent every 15 minutes at the rarest. The first task with a longest time | With a daily schedule a failed message would get no second try before it is given up |
+| 296 | All sections of the system details store older versions as differences, not only software | One way for all is simpler. A version that is shorter whole is stored whole |
+| 297 | Ports from 32768 to 60999 that a program or Docker got by chance make no change. A TCP port there on which a program itself answers others does. What `docker-proxy` listens on is only shown as a port of its container | containerd, tailscaled and Docker get other ones at each start. A port that is open to others matters, but the audit does not say whether Docker or the owner chose that of a container |
+| 298 | The history of a section of one machine is limited to 5 MB, and the oldest versions go first | A machine that lies could otherwise fill the disk of the central machine |
+| 299 | A change is shown with the time when Fleet saw it, and what was different only in between is shown as "Changed and changed back" | Fleet cannot know the real time. A user who existed for a day should not stay unseen |
+| 300 | The last day with security updates comes from a list in `src/shared/supportEnd.ts`, for Debian with its long-term support | `fleet-audit` cannot know it, and most machines do not say. A new release of a system needs a line there |

@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.39.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:07 CST |
+| Last modified | 2026-12-31 08:10 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -54,6 +54,8 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `fleet_update` | The last version that was asked for. While `isRunning` is true, no job and no scheduled task starts. For the exception see "Updating Fleet" in `docs/architecture.md` |
 | `setup_skipped_items` | The skipped parts of the first-run setup |
 | `porkbun_check` | What the last test of the keys of Porkbun found. The keys are in a file: see `docs/security.md` |
+| `notification_target_webhook`, `_ntfy`, `_discord` | How the last message to each address went, and until when Fleet waits before the next. Never the address |
+| `notification_deliveries` | For messages in the outbox: which address has it already, or may have it. Only the worker writes it |
 | `tailscale_check` | What the last test of the client of Tailscale found, with an HMAC of its ID and secret. A result for another client is ignored |
 | `work_limits` | On how many machines tasks work at once, and how many jobs run at once. Without it, or when it is damaged, 4 and 3 |
 
@@ -106,7 +108,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `schedule`, `schedule_run` | When tasks run, and the last runs. See "Schedules" | `machine`. Null for a task of Fleet itself, and in `schedule` also for the default of all machines |
 | `task_request` | A task that must run soon, whatever its schedule says. At most one for each task and machine, and gone when the run starts | `machine`, or null |
 | `integration_state` | How the last poll of an outside service went, one row for each. Overwritten each time | |
-| `notification` | The outbox: what waits to be sent to the owner, and what was sent. Nothing sends yet | `machine`, null once deleted |
+| `notification` | The outbox: what waits to be sent to the owner, and what was sent. See "Notifications" in `docs/architecture.md` | `machine`, null once deleted |
 
 ## Rules the database enforces across rows
 
@@ -514,7 +516,7 @@ task" in `docs/architecture.md`.
 
 | Column of `schedule` | Means |
 |---|---|
-| `task_key` | A key of `taskDefinitions` in `src/shared/schedules.ts`: today `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh`, `domains_read` and, for each machine, `full_check`. Plain text without a list in the database. The worker ignores a name that it does not know |
+| `task_key` | A key of `taskDefinitions` in `src/shared/schedules.ts`: today `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh`, `domains_read`, `daily_summary`, `notifications_send` and, for each machine, `full_check`. Plain text without a list in the database. The worker ignores a name that it does not know |
 | `machine_id` | Null for the tasks of Fleet itself and for the default of a task that runs on each machine. A row with a machine wins over the default, also when it is off |
 | `enabled` | False switches the task off |
 | `cron_expression`, `interval_seconds` | Exactly one is filled. The database refuses both or none |
@@ -536,7 +538,7 @@ the code.
 
 ## Checks and notifications
 
-The tables are there and nothing fills them yet. What the columns are for:
+The sender and `notify` use `notification`. Nothing fills the other tables yet. What the columns are for:
 
 | Column | Means |
 |---|---|
@@ -546,10 +548,18 @@ The tables are there and nothing fills them yet. What the columns are for:
 | `firewall_state.ipv6` | Whether the firewall covers IPv6 too |
 | `update_state.held_packages`, `paid_plan_count` | Names of packages that are held back, and how many security updates need a paid plan |
 | `update_state.restart_needed_since`, `last_auto_success_at` | For the warnings about a restart that waits for long and updates that fail for days. `packages` has `firstSeenAt` for each package |
-| `notification.severity` | How loud it is. Null when it is about no finding |
+| `notification.severity` | Whether it is sent alone (critical, or null when it is about no finding) or waits for the daily summary |
 | `notification.dedupe_key` | Unique. The same finding is put there once |
-| `notification.next_attempt_at`, `attempts`, `last_error`, `sent_at` | For the sender: when to try, how often it failed and why, and when it was sent |
+| `notification.next_attempt_at`, `attempts`, `last_error`, `sent_at` | For the page and the sender. `sent_at` ends it, also when it is in a daily summary (then it is the moment in the key of that summary) or may not have arrived (then `last_error` is set). `next_attempt_at` is only for reading, because the pause belongs to the address (`notification_target_*`) |
 | `integration_state.last_attempt_at`, `last_success_at`, `problem` | The next poll counts from the first. `problem` is null after a good answer, and `last_success_at` stays when a poll fails |
+
+## Waiting for the migration at the end of Phase 3
+
+Wishes for columns, for whoever makes that migration. Remove a row once it is done.
+
+| Column | Holds | Until then |
+|---|---|---|
+| `notification.deliveries`, JSON, may be null | For each address (`webhook`, `ntfy`, `discord`) whether the message is `sending`, `sent` or `unknown` | The setting `notification_deliveries`, by the ID of the message. `changeDeliveries` and `readDeliveries` in `src/server/notifications/outbox.ts` are the only code that uses it. Move what is in it, or a message can be sent twice after the update |
 
 ## Migrations
 

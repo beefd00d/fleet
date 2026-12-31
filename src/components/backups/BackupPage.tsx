@@ -1,5 +1,6 @@
 import { ProTable } from '@ant-design/pro-components';
 import { useSuspenseQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { Alert, Button, Typography } from 'antd';
 import { useState } from 'react';
 import { backUpNow, backupsQuery, type fetchBackups } from '../../functions/backups';
@@ -10,7 +11,7 @@ import { guideLinks } from '../guides/guideLinks';
 const bytesPerMegabyte = 1_000_000;
 
 const reasonLabels: Record<string, string> = {
-  scheduled: 'Every night',
+  scheduled: 'On schedule',
   manual: 'By hand',
   'before-update': 'Before an update',
   'before-go-back': 'Before going back',
@@ -35,7 +36,7 @@ export function BackupPage() {
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       {data.hasLastRunFailed && (
-        <Alert type="error" showIcon title="The last nightly backup failed. The reason is in Fleet's log." />
+        <Alert type="error" showIcon title="The last backup on schedule failed. The reason is in Fleet's log." />
       )}
       <ProTable<ShownBackup>
         headerTitle="Backups of Fleet's database"
@@ -63,9 +64,9 @@ export function BackupPage() {
         ]}
       />
       <Typography.Paragraph type="secondary">
-        One is made every night, and each is kept for 14 days. They are on the same disk as Fleet, in{' '}
-        <code>/var/lib/fleet/app/data/backups</code>. To go back to one, run{' '}
-        <code>sudo fleet restore &lt;file&gt;</code> on this machine.{' '}
+        Backups on schedule: {data.schedule}. <Link to="/settings/schedules">Schedules</Link> has the time. Each backup
+        is kept for 14 days. They are on the same disk as Fleet, in <code>/var/lib/fleet/app/data/backups</code>. To go
+        back to one, run <code>sudo fleet restore &lt;file&gt;</code> on this machine.{' '}
         <GuideLink to={guideLinks.restore}>Backups and restore</GuideLink>
       </Typography.Paragraph>
     </div>
