@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.63.0 |
+| Version | 0.64.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:43 CST |
+| Last modified | 2026-12-31 08:01 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -190,6 +190,8 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/settings/updates` | `settings/updates.tsx` | `updates/UpdatePage`, which follows an update with `useUpdateProgress` | `updates.ts`, and the route `update-progress.ts` |
 | `/settings/backups` | `settings/backups.tsx` | `backups/BackupPage`: the list, and **Back up now** | `backups.ts` |
 | `/settings/integrations` | `settings/integrations.tsx` | `integrations/PorkbunForm` and `integrations/TailscaleForm`, which `/settings/setup` shows too | `integrations.ts` |
+| `/checks` | `checks.tsx` | `checks/ChecksPage`: what is open on every machine, the worst first, with **This is expected** and **Check now**. The tab Checks of a machine is `checks/MachineCheckList`, which also shows what is right. See "Checks" | `checks.ts` |
+| `/settings/checks` | `settings/checks.tsx` | `checks/OutsideMachine`: the machine that looks from outside | `checks.ts` |
 | `/settings/diagnostics` | `settings/diagnostics.tsx` | `diagnostics/DiagnosticsPage`: the two limits, and how long tasks, jobs and steps took and waited. The filters are in the address of the page | `diagnostics.ts` |
 
 `/settings` itself has no page. Two addresses are for programs: `/healthz` (`healthz.ts`) and `/update-progress`
@@ -930,8 +932,8 @@ picture. This keeps both the same:
 
 ## Monitoring: the foundation
 
-Phase 3 is built in packages on top of this. What exists: the schedules of machines, the audit on a schedule, the types, the tables and an outbox. What
-does not: anything that judges, shows or sends. This section says how the parts work, and then where each package adds its own.
+Phase 3 is built in packages on top of this. What exists: the schedules of machines, the audit on a schedule, the types, the tables, an outbox, and the checks (next section). What
+does not: anything that puts a finding right or sends a message. This section says how the parts work, and then where each package adds its own.
 
 ### When a machine has its turn
 
@@ -1003,7 +1005,7 @@ A stand-in is there to be replaced: keep its file, its key and its signature. To
 | Package | Add your work to | Keys and types |
 |---|---|---|
 | A, `fleet-audit` | `bootstrap/roles/audit/**`, then a new recording beside `tests/recorded/fleetAudit/machine-after-setup.json` | `auditChecks` in `src/shared/audit.ts` has the names and forms. `later-checks.json` in the same folder is a made-up sample: replace it with a recorded one. `KNOWN_ISSUES.md` 199 is yours too |
-| B, checks | `readMachine/readers/checks.ts` (`read`, and `fail` for `unknown` after 24 hours), `tasks/quickCheck.ts`, `src/server/checks/`, `src/worker/checks/`, `src/components/checks/`; the first expected state in `finishSetup` of the setup; the part of it that a job changes where that job ends | `checkDefinitions`, `CheckDifference`, `appliesFrom`; task `quick_check`; tab `checks`; tables `expected_state`, `check_result`; `notify` |
+| B, checks (built) | See "Checks". C puts its button into `checks/CheckItem` and D, I read `listFindings` of `src/server/checks/readChecks.ts` | `checkDefinitions`, `CheckDifference`, `appliesFrom`; task `quick_check`; tab `checks`; tables `expected_state`, `check_result`; `notify` |
 | C, fixes and firewall | `src/worker/fixes/`, `readMachine/readers/firewall.ts`, `src/server/firewall/`, roles `firewall_rules` and `remove_access` | `fixActions` (for `set_hostname` and `start_time_sync` give those tasks of `base` a tag of their own: the whole role updates all packages and may restart); jobs `fix_check`, `change_firewall`; settings `fleet_firewall_owner_rules`, `fleet_access_to_remove`; tab `firewall`; table `firewall_state` |
 | D, schedules and notifications | `src/worker/sendNotifications.ts`, `tasks/sendDailySummary.ts`, `src/server/notifications/`, `src/components/schedules/`, `src/components/notifications/` | Tasks `notifications_send`, `daily_summary`; `notification.severity`; `intervalChoices`, `toCronExpression`, `minimumSeconds`, `offWarning`; `requestTask`; tab `schedules`; table `notification` |
 | E, Pulse and traffic | `tasks/readPulse.ts`, `src/worker/pulse/`, `src/server/integrations/`, roles `pulse_agent` and `tailnet_services` | `Integration`, `UsageSnapshot`; task `pulse_read`; job `install_pulse_agent`; setting `fleet_tailnet_services`; tab `usage`; tables `traffic_period`, `traffic_counter`, `snapshot`, `integration_state` |
@@ -1019,6 +1021,42 @@ A stand-in is there to be replaced: keep its file, its key and its signature. To
 - **A job of these** gets its details from `parameters`, checked with Zod, as `lock_down_machine` does. `src/shared/jobs.ts` has all seven titles and steps. Split a step there when one is not enough.
 - **Shared files** that several packages touch in one line each: `schedules.ts` and `jobs.ts` in `src/shared/`, `MachinePage.tsx`, `events.ts`. Keep those changes small.
 - **Another column or table:** no package makes a migration. Ask the lead, who makes one more at the end.
+
+## Checks
+
+After each audit Fleet compares the machine with what is expected of it. The code is in `src/server/checks/`, and what needs a network in `src/worker/checks/`.
+
+1. `readMachine` has the audit, or the reason why there is none. `lookFromOutside` then tries the public addresses, also after a failed login, because everybody else may still reach the machine.
+2. The reader `readers/checks.ts` calls `saveResults` in the transaction of the audit. It asks one **judge** for each key of `checkDefinitions` (`judges/`), which gives an `Observation`: the items that are there, why something could not be read (`problem`), and
+   what nobody looked at (`notChecked`). A judge that gives null says that the check does not apply, and its row goes away.
+3. `compare` holds the items against `expected_state`. One item that differs is one `CheckDifference`.
+4. Everything critical that is new in this run becomes **one** row of `notification`, whatever the number of checks. The history of the machine gets `check_changed`.
+
+`quick_check` does the same every hour with two sections of the audit (`ssh` and `firewall`) and the keys that have `isQuick`: public SSH, and the firewall being on.
+
+**Two kinds of checks** (`appliesFrom`). `always` is a rule that holds everywhere, such as "UFW is on": `expected_state` has only the exceptions that the owner accepted. `reviewed` is a list, such as the users: before somebody said what is
+expected, the state is "not reviewed" and nothing alerts. A machine that Fleet sets up gets its lists at the end of the setup (`finishSetup`). For others the owner accepts them once. An empty list that was read completely needs no review, because nothing can hide in it.
+
+**`ok` is said only when everything was read and nothing is open.** What follows from that:
+
+- A finding ends when somebody looked again and it was gone, never because nobody looked. `cannotTell` of an observation names what an answer says nothing about. For ports, `answeredAt` in the finding has each address and port that answered, and it ends only when each was tried again.
+  `listPortsThatAnswered` therefore puts these ports in every look, also in the quick one.
+- After a failed login the state is `unknown`, and open findings stay with `last_known_*`. After 24 hours the page and `listFindings` have a warning, one for each reason and not one for each check.
+- "Not checked" is shown when only the look from outside is missing.
+
+**When it is said again.** A finding is new when no open one has the same ID and value. So a second user is news while the first is open. Something accepted that goes away is forgotten: a user, a key or a sudo rule at once, a program, container or port after 24 hours, because services
+restart. Rules of the firewall are never forgotten: one that is missing is a finding itself. Something that only follows from what was told before is not told again: what the machine says about a port that is known to be open to the internet, and ports that answer while the firewall is known to be off. The page shows
+them all the same.
+
+**This is expected** (`acceptCheck`) gets the marks of what the page showed. A mark is a hash of ID and value, so a thing that changed or came meanwhile is refused and nothing is accepted.
+
+**After a job of Fleet** `adoptOwnChanges` puts into the expected state what the job made. Only when the job succeeded, only in the checks that it changes (`changesOfJobs`), only items that carry a mark of Fleet (`origin`: the comment `fleet` or `fleet owner` of a rule, Fleet's own key and user), and never what was a finding before it.
+The rules that are loaded are adopted when all rules in the files are expected. A new job that changes a machine needs a row in `changesOfJobs`, or its work alerts.
+
+**From outside.** The worker has no IPv6 and cannot see its own machine from outside. Both are asked of the machine that the owner chose in Settings > Checks (`askOtherMachine`): a fixed Python program goes over SSH as the admin user, without sudo, with the targets as JSON. Its answer is checked with Zod, and only
+targets that were asked count. A target that it left out is a problem, never "closed". Tried are 22, 5822, 80, 443, 3000, 8006, the ports that the audit names and those that answered before, at most 300. It happens only with `NODE_ENV=production`.
+
+To add a check: a key in `checkDefinitions` (`src/shared/checks.ts`), a judge in `judges/index.ts`, and a case in `tests/unit/checks.test.ts`. Give items IDs that stay the same (`makeId`, and `portId` for everything about a port), and pass every text of the machine through `showText`.
 
 ## How to add
 
@@ -1138,6 +1176,7 @@ type that the worker does not know stays queued.
 | `proxmox_refresh` | Every 300 seconds | Beside the loop |
 | `domains_read` | Every 900 seconds | Beside the loop. Does nothing without the keys of Porkbun |
 | `full_check` | Every 21,600 seconds, for each machine | Beside the loop, on as many machines at once as the owner allows, at first 4 |
+| `quick_check` | Every 3,600 seconds, for each machine | The same as `full_check`. Only the sections `ssh` and `firewall`, and the look from outside |
 
 So the daily ones except the backup have no fixed time of day: it depends on when Fleet was installed and when they last ran.
 

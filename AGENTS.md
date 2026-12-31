@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.26.0 |
+| Version | 0.27.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:43 CST |
+| Last modified | 2026-12-31 08:01 CST |
 
 ## What Fleet is
 
@@ -24,11 +24,13 @@ to build. This file and `docs/` describe only what exists now.
   after a new identifier are also jobs of their own.
 - Guides: at `/guides`, from the files in `guides/`, and over the screens that need one. A test compares them with the code.
 - Settings: Updates (install a release, go back), Backups (list, back up now), Integrations (the keys of Tailscale and Porkbun), Diagnostics (how long tasks and jobs take and wait, and how much runs at once). No page changes a schedule.
-- Six scheduled tasks in the worker: the nightly backup, the daily check for releases, the daily refresh of what is
+- Checks: at `/checks` and in a tab of each machine. Every 6 hours Fleet compares each machine with its expected state (SSH, firewall, users, keys, sudo, open ports, containers, services), every hour SSH and the firewall, and looks from outside. The owner accepts what is right with **This is expected**.
+  Everything critical that is new becomes a row of `notification`, which nothing sends yet. See "Checks" in `docs/architecture.md`.
+- Seven scheduled tasks in the worker: the nightly backup, the daily check for releases, the daily refresh of what is
   detected (the specs and addresses of the central machine, and the reverse DNS names of all public addresses, and whether SSH answers from outside again on a
   machine where it was closed), and a look at
-  every Proxmox node each 5 minutes, and a reading of the records of all managed domains each 15 minutes. And every 6 hours a read-only audit of each managed machine over SSH.
-- Monitoring is being built (Phase 3). Only its foundation exists: schedules for each machine, the saved audit, types, tables and stand-ins. Nothing judges, shows or sends yet.
+  every Proxmox node each 5 minutes, and a reading of the records of all managed domains each 15 minutes. And every 6 hours a read-only audit of each managed machine over SSH, with a short one every hour.
+- Monitoring is being built (Phase 3). Its foundation and the checks exist. Nothing puts a finding right or sends a message yet.
   "Monitoring: the foundation" in `docs/architecture.md` says where each part plugs in.
 - The `fleet` command on the central machine: `status`, `backup`, `restore`. The same program is the updater. See
   `docs/operations.md`.

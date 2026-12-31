@@ -309,7 +309,10 @@ function tellOwner(transaction: Transaction, { machine, now }: Subject, news: Op
   const ids = createHash('sha256')
     .update(JSON.stringify(news.map(({ id, actual }) => [id, actual])))
     .digest('hex');
-  const mayBeBreakIn = news.some(({ key }) => areasOfBreakIns.includes(checkDefinitions[key].area));
+  // The key for the setup was put there by Fleet itself.
+  const mayBeBreakIn = news.some(
+    ({ key }) => key !== 'ssh_setup_key' && areasOfBreakIns.includes(checkDefinitions[key].area),
+  );
   notify(transaction, {
     dedupeKey: `finding:${machine.id}:${now.toISOString()}:${ids.slice(0, 16)}`,
     kind: 'finding',

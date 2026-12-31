@@ -6,6 +6,7 @@ import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import {
+  expectedState,
   event,
   fleetKey,
   job,
@@ -1008,6 +1009,50 @@ describe('setting up a machine', () => {
       '192.0.2.10': true,
     });
     expect(porkbun.records).toMatchObject([{ type: 'A', name: 'atlas.example.dev', content: '192.0.2.10' }]);
+  });
+
+  it('takes what is there at the end of the first setup for expected, and nothing at the end of a later one', async () => {
+    const audit = JSON.parse(readFileSync('tests/recorded/fleetAudit/machine-after-setup.json', 'utf8')) as {
+      sections: { accounts: { login_users: { value: object[] } } };
+    };
+    const save = () =>
+      writeFileSync(
+        join(fakes, 'audit.json'),
+        JSON.stringify({ ...audit, sections: { ...audit.sections, ...closedSsh } }),
+      );
+    save();
+    const id = await setUp(passwordLogin);
+    expect(stateOf(id)).toMatchObject({ finalize: { state: 'succeeded' } });
+    const expected = () =>
+      database
+        .select()
+        .from(expectedState)
+        .all()
+        .find(({ checkKey }) => checkKey === 'accounts_logins');
+    expect(expected()).toMatchObject({ setBy: 'setup', machineId });
+    expect(JSON.stringify(expected()?.expected)).toContain('alex');
+
+    audit.sections.accounts.login_users.value.push({
+      name: 'mallory',
+      user_id: 1001,
+      group_id: 1001,
+      home: '/home/mallory',
+      shell: '/bin/bash',
+      password: 'set',
+    });
+    save();
+    const again = runJobAgain(database, { jobId: id, login: null, tryAnyway: false }, options());
+    if (!again.ok) throw new Error(again.problem);
+    await runNext();
+    expect(read(again.jobId)?.state).toBe('succeeded');
+    expect(JSON.stringify(expected()?.expected)).not.toContain('mallory');
+    // Two whole setups.
+  }, 20_000);
+
+  it('ends the first setup also when the machine cannot be read for the expected state', async () => {
+    const id = await setUp(passwordLogin);
+    expect(stateOf(id)).toMatchObject({ finalize: { state: 'succeeded' } });
+    expect(lifecycle()).toBe('active');
   });
 
   describe('at home', () => {

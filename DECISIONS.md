@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.70.0 |
+| Version | 0.71.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:43 CST |
+| Last modified | 2026-12-31 08:01 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -288,3 +288,15 @@ Choices made where the spec left room, with the reason. Newest last.
 | 276 | `specs_refresh` stays a task of Fleet itself. The specs of other machines are read with each full check, so they have no schedule of their own | The audit has the specs in it already. A second login would bring nothing new. Differs from the table of schedules in the spec |
 | 277 | How many machines tasks work on at once is a setting from 1 to 10, at first 4, and how many jobs run at once from 2 to 4, at first 3. Replaces the fixed numbers of 122 and of the foundation | The owner asked for it. `worker` has 1 GB: about 200 MB for itself, 150 MB for each job and an estimated 10 MB for each login, so 4 jobs and 10 logins fit. The logins of `proxmox_refresh` come on top. With one job at a time a long setup would hold up all others |
 | 278 | For each run of a task Fleet saves why it waited and the parts of each login, for a job when it was queued again. Nothing for polls, and no wait between the steps of a job | The times of runs, jobs and steps were there already. Polls have no rows (271), and steps follow each other at once. Asked for by the owner, not in the spec |
+| 279 | A list that was read completely and is empty is expected without a review | Nothing can hide in it, and every machine without containers would otherwise show "not reviewed" for ever. Not when nobody could look |
+| 280 | One message for each run of a check with all critical findings that are new in it | One change shows in several checks: a container port is a program, a container and an open port. The owner reads it once |
+| 281 | A finding that only follows from one that was told is not told again: about a port that is known to be open to the internet, and ports that answer while the firewall is known to be off. SSH on a public port always is | The hourly check sees a part of a change first, and the full check hours later the rest |
+| 282 | A finding ends only when somebody looked again at the same address and port. Without that it stays open | A machine that hides, or a helper that was taken away, must not turn a critical finding into "as expected again" |
+| 283 | After a job of Fleet only what carries its mark is taken over, only after success, and never what was a finding before. It narrows 265 | Otherwise any job would accept what an intruder did before it. The price: after a job that failed half way, Fleet's own new rules are findings until the owner accepts them |
+| 284 | Users, keys and sudo rules that go away are forgotten at once, programs, containers and ports after 24 hours | A key that comes back is suspicious. A service that restarts is not |
+| 285 | A port that is accepted over IPv4 is not accepted over IPv6 | The two are opened separately, and one is easily forgotten |
+| 286 | The image of a container is told in the text of a finding but is no part of what is accepted | Each update has another image, and each would be a critical finding |
+| 287 | All chains of UFW that are loaded are compared, not only those of its rules | A rule put into `ufw-before-input` with `iptables` lets in as much. The price is a list of about 100 lines to accept once on a machine that was not set up by Fleet |
+| 288 | The check of Pulse applies always and not only after a review | It is a service that Fleet installs itself. Without the agent the check does not apply |
+| 289 | The firewall of a machine that Fleet only monitors is checked only after the owner asked for it on its page | Fleet did not set it up, and the finding would be there on every such machine |
+| 290 | The look from outside happens only with `NODE_ENV=production` | A development copy must not scan the owner's machines |

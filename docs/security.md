@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.43.0 |
+| Version | 0.44.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:24 CST |
+| Last modified | 2026-12-31 08:01 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -206,7 +206,7 @@ second, private IPv4 address on the public interface, and other customers may sh
 - Anyone with root can remove the mark that keeps it closed (`fleet_lockdown.fact`, see "Closing public SSH" in `docs/architecture.md`). That is not a new risk, because root can also change UFW.
 - **A check is true for the moment in which it was made.** Root on the machine can open SSH again a minute later, in ways that no check reads, such as a script at the start. Fleet then notices it:
   - over IPv4 within a day: once a day it asks 22, 5822 and every TCP port that UFW's rules let everybody reach at the last check (at most 500, those of single rules first), without a login. On other ports than those two, only an SSH server's greeting counts;
-  - over IPv6 not before the next "Check it now", because the worker has no IPv6;
+  - over IPv6 within the hour, when a machine that looks from outside is chosen in Settings > Checks, and otherwise not before the next "Check it now", because the worker has no IPv6;
   - on a port that was opened after the last check, also not before the next one.
 - **Silence alone proves nothing.** Fleet calls an address closed only when the same ports had answered it earlier. When its own network breaks after that, on a machine that is closed already, silence looks the same. The log of the job says when a port last answered.
 - **What no check sees:** an SSH server that greets only some clients or only after a knock, one that is reached over UDP, and one in a container.
@@ -214,6 +214,16 @@ second, private IPv4 address on the public interface, and other customers may sh
   - The program is sent each time. The copy on the machine is never trusted, and the answer still is only as honest as the machine: whoever has root there can fake it.
   - It gives Fleet no right that it did not have: its key could log in with sudo before too. Who has the central machine has all servers, with or without this task.
   - A failed login changes nothing that is saved. The whole answer is kept in the database. `fleet-audit` leaves secrets out, but the answer names users, open ports and fingerprints of keys, so a backup of Fleet holds these too.
+
+## What the checks can and cannot tell
+
+How they work: "Checks" in `docs/architecture.md`.
+
+- **They find changes, not intruders.** Whoever has root on a machine can make its answer look right. Only the look from outside does not depend on it, and it sees only TCP ports.
+- **The machine that looks from outside is believed.** One that somebody has broken into can say "silent" for every port. It gets only addresses and ports, Fleet logs in there as it does for its own audit, and the program runs without sudo. Choose one that is not the most exposed.
+- **Everything a machine says is hostile text.** Control and direction characters are replaced, long texts are cut with a hash of the whole so that a change behind the cut still counts, and a list has at most 500 entries.
+- **A job of Fleet never ends an open finding.** The comment `fleet` on a rule of the firewall is text that anybody with root can write. A rule that gets it while a successful job of Fleet runs is taken for Fleet's own (`KNOWN_ISSUES.md` 200).
+- **Accepting is bound to what was shown**, so a second change cannot slip in behind the first.
 
 ## Published container ports
 

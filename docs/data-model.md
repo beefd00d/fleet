@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.36.0 |
+| Version | 0.37.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:43 CST |
+| Last modified | 2026-12-31 08:01 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -79,7 +79,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 
 | Table | Holds | Relations |
 |---|---|---|
-| `expected_state`, `check_result` | What should be, and the latest that is, per check. No code uses them yet, so no expected port is recorded anywhere. See "Checks and notifications" | `machine` |
+| `expected_state`, `check_result` | What should be, and the latest that is, per check. `src/server/checks/` fills them. See "Checks and notifications" | `machine` |
 | `system_details` | Versions of each section of what a machine reports. Only `system`, `hardware`, `disks` and `filesystems` are filled | `machine` |
 | `firewall_state`, `update_state` | Latest state, one row per machine | `machine` |
 | `benchmark_run` | Every run, with the machine as it was then | `machine`, null once deleted |
@@ -495,7 +495,7 @@ task" in `docs/architecture.md`.
 
 | Column of `schedule` | Means |
 |---|---|
-| `task_key` | A key of `taskDefinitions` in `src/shared/schedules.ts`: today `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh`, `domains_read` and, for each machine, `full_check`. Plain text without a list in the database. The worker ignores a name that it does not know |
+| `task_key` | A key of `taskDefinitions` in `src/shared/schedules.ts`: today `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh`, `domains_read` and, for each machine, `full_check` and `quick_check`. Plain text without a list in the database. The worker ignores a name that it does not know |
 | `machine_id` | Null for the tasks of Fleet itself and for the default of a task that runs on each machine. A row with a machine wins over the default, also when it is off |
 | `enabled` | False switches the task off |
 | `cron_expression`, `interval_seconds` | Exactly one is filled. The database refuses both or none |
@@ -517,10 +517,12 @@ the code.
 
 ## Checks and notifications
 
-The tables are there and nothing fills them yet. What the columns are for:
+`expected_state` and `check_result` are filled by the checks ("Checks" in `docs/architecture.md`), `notification` by them too, and nothing sends yet. What the columns are for:
 
 | Column | Means |
 |---|---|
+| `expected_state.expected` | `{items: [{id, value, origin?, missingSince?, answeredAt?}]}`. For a rule that holds everywhere only the accepted exceptions. `set_by` is `setup` for what Fleet saved itself, also after a job |
+| `check_result.actual` | `{items, problem, notChecked, isReviewed}`: all that is there, why something could not be read, and what nobody looked at. `src/server/checks/compare.ts` has both forms |
 | `check_result.differences` | A list of `CheckDifference`: each thing that is not as expected, with an ID that stays the same, so that a second new user is a new finding |
 | `check_result.unknown_since` | Since when the check cannot run. Null while it can. After 24 hours it is a finding of its own |
 | `check_result.last_known_status`, `last_known_severity` | What it was before that, so that a machine that does not answer hides no open finding |
