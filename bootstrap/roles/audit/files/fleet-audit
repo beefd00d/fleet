@@ -162,6 +162,8 @@ SENSITIVE_NAME = (
 )
 # sudoers writes a backslash before signs such as "=", ":" and ",".
 VALUE = r"(?:\"[^\"]*\"?|'[^']*'?|(?:\\.|[^\s,;&\\])+)"
+# -u name, -uname, -fsSu name, --user=name
+USER_OPTION = r"(?:-[uU]\s*|-[a-zA-Z]+[uU]\s+|--(?:proxy-)?user[\s=]+)"
 SECRET_PATTERNS = [
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*", re.DOTALL), HIDDEN),
     (re.compile(r"(\bauthorization\\?\s*[:=]).*", re.IGNORECASE), r"\1 " + HIDDEN),
@@ -173,13 +175,11 @@ SECRET_PATTERNS = [
     (re.compile(r"((?<![\w.-])(?!(?:NO)?PASSWD\s*:|passwd_(?:tries|timeout)\b)[\w.-]*(?i:" + SENSITIVE_NAME + r")[\w.-]*[\"']?\s*\\?[:=]\s*)(?!\[hidden\]|Bearer |Basic )" + VALUE), r"\1" + HIDDEN),
     (re.compile(r"((?<![\w.-])[\w.-]*key\s*\\?=\s*)" + VALUE, re.IGNORECASE), r"\1" + HIDDEN),
     # curl -u "user:password with spaces"
-    (re.compile(r"((?<!\S)(?:-u\s*|--user[\s=]+)([\"'])[^\"':]+:).*?(?:\2|$)"), r"\1" + HIDDEN + r"\2"),
+    (re.compile(r"((?<!\S)" + USER_OPTION + r"([\"'])[^\"':]+:).*?(?:\2|$)"), r"\1" + HIDDEN + r"\2"),
     # smbclient -U user%password
     (re.compile(r"((?<!\S)-U\s*[^\s%]+%)" + VALUE), r"\1" + HIDDEN),
-    # echo password | docker login --password-stdin
-    (re.compile(r"(\b(?:echo|printf)\s).*?(\|.*(?:--password-stdin|--stdin|\bsudo\s.*-S\b|\bchpasswd\b|\bcryptsetup\b))"), r"\1" + HIDDEN + r" \2"),
     # curl -u user:password
-    (re.compile(r"((?<!\S)(?:-u\s*|--user[\s=]+)[^\s:]+:)\S+"), r"\1" + HIDDEN),
+    (re.compile(r"((?<!\S)" + USER_OPTION + r"[^\s:]+:)\S+"), r"\1" + HIDDEN),
     (re.compile(r"\b(?:gh[pousr]_|github_pat_|glpat-|sk-|[prs]k_(?:live|test)_|xox[a-z]-|tskey-|AKIA|dop_v1_|hvs\.|eyJ)[\w.=-]{8,}"), HIDDEN),
 ]
 PASSWORD_OPTIONS = [
@@ -189,6 +189,8 @@ PASSWORD_OPTIONS = [
         (r"ldap\w+\b", "w"),
     ]
 ]
+PASSWORD_WRITER = re.compile(r"\b(?:echo|printf)\s")
+PASSWORD_READER = re.compile(r"--(?:password-stdin|stdin|passphrase-fd)|\bchpasswd\b|\bcryptsetup\b")
 LONG_WORD = re.compile(r"(?<![\w+=-])[\w+=-]{20,}")
 
 
@@ -202,8 +204,23 @@ def hide_random_word(match):
     return HIDDEN if is_hexadecimal or is_mixed else word
 
 
+def hide_piped_password(text):
+    """echo password | docker login --password-stdin. One pattern for all of it would need minutes for a hostile text."""
+    parts = text.split("|")
+    readers = [
+        number for number, part in enumerate(parts)
+        if number and (PASSWORD_READER.search(part) or re.search(r"\bsudo\s", part) and re.search(r"(?<!\S)-[a-zA-Z]*S\b", part))
+    ]
+    if not readers:
+        return text
+    before, after = "|".join(parts[:readers[-1]]), "|".join(parts[readers[-1]:])
+    writer = PASSWORD_WRITER.search(before)
+    return f"{before[:writer.end()]}{HIDDEN} |{after}" if writer else text
+
+
 def hide_secrets(text):
     """Hides what looks like a secret. A guess: a secret that looks like an ordinary word stays visible."""
+    text = hide_piped_password(text)
     if len(text) > MAXIMUM_TEXT_LENGTH:
         text = text[:MAXIMUM_TEXT_LENGTH] + CUT
     for pattern, replacement in SECRET_PATTERNS:
@@ -1526,7 +1543,10 @@ def read_all_containers():
         if status != http.HTTPStatus.OK:
             problems.append(f"container {entry['Id'][:12]}: Docker answered {status}")
             continue
-        containers.append(describe_container(details))
+        try:
+            containers.append(describe_container(details))
+        except (AttributeError, KeyError, TypeError, ValueError):
+            problems.append(f"container {entry['Id'][:12]}: unexpected answer of Docker")
     containers.sort(key=lambda container: container["name"])
     return Partial(containers, problems) if problems else containers
 
@@ -2186,9 +2206,12 @@ def find_saved_openings(composed, loaded_rules, ports):
 
 
 def read_saved_openings(family, loaded_rules, ports):
-    # Proxmox's firewall reads its files every 10 seconds, so what is loaded there is what they say.
     if is_absent("/etc/ufw/ufw.conf"):
-        return []
+        # Proxmox's firewall reads its files every 10 seconds, so what is loaded there is what they say.
+        if is_absent("/usr/bin/pveversion") or read_unit("pve-firewall.service")["starts_at_boot"] or not ports:
+            return []
+        rule = "Proxmox's firewall does not start with the machine, so nothing is closed after the next start"
+        return [{"rule": rule, "source": None, "ports": ports}]
     if not read_ufw_settings()["starts_at_boot"]:
         rule = "UFW does not start with the machine, so nothing is closed after the next start"
         return [{"rule": rule, "source": None, "ports": ports}] if ports else []
@@ -2647,6 +2670,26 @@ def read_journal_storage():
 
 # --- Software
 
+
+def remember(function):
+    """functools.cache that also keeps a failure, so that a program that hangs is waited for only once."""
+    @functools.cache
+    def run():
+        try:
+            return function(), None
+        except Unknown as failure:
+            return None, failure
+
+    @functools.wraps(function)
+    def answer():
+        value, failure = run()
+        if failure:
+            raise failure
+        return value
+
+    return answer
+
+
 PRESENT_PACKAGE_STATES = {"installed", "triggers-awaited", "triggers-pending", "half-configured", "unpacked"}
 
 
@@ -2705,7 +2748,7 @@ def parse_package_versions(output, sources):
     return packages
 
 
-@functools.cache
+@remember
 def read_package_versions():
     names = [package["full_name"] for package in read_installed_packages()]
     return parse_package_versions(ask_apt_cache("policy", *names), parse_package_sources(ask_apt_cache("policy")))
@@ -2777,7 +2820,7 @@ def read_versions():
 
 
 def parse_descriptions(names, output):
-    blocks = [dict(line.split("=", 1) for line in block.splitlines()) for block in output.strip().split("\n\n")]
+    blocks = [dict(line.split("=", 1) for line in block.split("\n")) for block in output.strip().split("\n\n")]
     return {name: hide_secrets(block["Description"]) or None for name, block in zip(names, blocks, strict=True)}
 
 
@@ -2820,6 +2863,11 @@ def read_timers():
 CRON_PROGRAMS = [
     "/usr/sbin/cron", "/usr/sbin/crond", "/usr/lib/systemd/system-generators/systemd-crontab-generator",
 ]
+CRON_NAMES = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|sun|mon|tue|wed|thu|fri|sat)"
+CRON_VALUE = rf"(?:\*|(?:\d+|{CRON_NAMES})(?:[-~](?:\d+|{CRON_NAMES}))?)(?:/\d+)?"
+CRON_TIME = re.compile(rf"-?{CRON_VALUE}(?:,{CRON_VALUE})*", re.IGNORECASE | re.ASCII)
+CRON_SHORT_TIME = re.compile(r"@(?:reboot|yearly|annually|monthly|weekly|daily|midnight|hourly|every_minute)", re.IGNORECASE)
+CRON_USER = re.compile(r"[\w.@-]+\$?")
 CRON_VARIABLE = re.compile(r"\s*(?:\"[^\"]*\"|'[^']*'|[A-Za-z_]\w*)\s*=")
 # cron and run-parts leave out files with any other name, such as backups of an editor.
 CRON_FILE_NAME = re.compile(r"[A-Za-z0-9_-]+", re.ASCII)
@@ -2841,7 +2889,13 @@ def parse_crontab(path, text, user=None):
             continue
         schedule_words = 1 if line.startswith("@") else 5
         words = line.split(None, schedule_words + (user is None))
-        if len(words) <= schedule_words + (user is None):
+        # Somebody who breaks a command over several lines, which cron does not know, can leave a password in any place.
+        is_job = (
+            len(words) > schedule_words + (user is None)
+            and all((CRON_SHORT_TIME if schedule_words == 1 else CRON_TIME).fullmatch(word) for word in words[:schedule_words])
+            and (user is not None or CRON_USER.fullmatch(words[schedule_words]))
+        )
+        if not is_job:
             problems.append(f"{path}: line {number} is no job")
             continue
         if len(jobs) == MAXIMUM_JOBS_PER_FILE:
@@ -2850,8 +2904,7 @@ def parse_crontab(path, text, user=None):
         jobs.append({
             "file": path,
             "user": words[schedule_words] if user is None else user,
-            # A line that is no job can have a secret in the first words.
-            "schedule": hide_secrets(" ".join(words[:schedule_words])),
+            "schedule": " ".join(words[:schedule_words]),
             "command": clean_cron_command(words[-1]),
         })
     # A broken file can have a million such lines.
@@ -2911,13 +2964,18 @@ def list_waiting_updates(packages, known):
         if installed is None or found["candidate"] not in names:
             continue
         candidate = names.index(found["candidate"])
-        # The same number, or an older version that a setting prefers.
+        # The same number, or an older version that a setting prefers. Such a setting can also keep a fix away.
         if candidate >= installed:
+            candidate = next(
+                (index for index, version in enumerate(found["versions"][:installed]) if any(map(is_security_source, version["sources"]))),
+                None,
+            )
+        if candidate is None:
             continue
         waiting.append({
             "name": package["name"],
             "installed": package["version"],
-            "available": found["candidate"],
+            "available": names[candidate],
             # A later version can hide the one with the fix.
             "is_security": any(
                 is_security_source(source) for version in found["versions"][candidate:installed] for source in version["sources"]
@@ -2968,6 +3026,8 @@ def read_paid_plan():
 
 def split_kernel_name(release):
     """The numbers of 6.12.122+deb13-cloud-amd64, and its kind, which is cloud-amd64."""
+    # Proxmox writes the version of Debian in some names: 6.14.8-2-bpo12-pve.
+    release = re.sub(r"-bpo\d+", "", release)
     kind = re.search(r"(?:-[a-z]\w*)*$", release)[0]
     return [int(number) for number in re.findall(r"\d+", release.removesuffix(kind))], kind
 
@@ -3023,6 +3083,8 @@ def read_end_of_file(path):
 # Messages at the level ERROR after which the run still goes on and can succeed.
 HARMLESS_ERRORS = re.compile(r"failed to read deb file|No /usr/bin/mail|Could not open .* kept back")
 GOOD_ENDS = re.compile(r"All upgrades installed|No packages found that can be upgraded unattended")
+# apt writes its stamp this soon after the last line of the same run.
+STAMP_DELAY_SECONDS = 5 * 60
 BAD_WARNINGS = re.compile(r"needs to be upgraded manually|SIGTERM received|SIGNAL received|stopping$")
 
 
@@ -3039,6 +3101,7 @@ def parse_update_runs(text):
             started_at = datetime.datetime.strptime(moment, "%Y-%m-%d %H:%M:%S").timestamp()
             runs.append({"started_at": started_at, "result": None, "problem": None})
         run = runs[-1]
+        run["ended_at"] = datetime.datetime.strptime(moment, "%Y-%m-%d %H:%M:%S").timestamp()
         if level in ("ERROR", "CRITICAL") and not HARMLESS_ERRORS.search(message) or level == "WARNING" and BAD_WARNINGS.search(message):
             run["result"] = "failed"
             run["problem"] = run["problem"] or hide_secrets(message)[:MAXIMUM_DETAIL_LENGTH]
@@ -3051,9 +3114,12 @@ def describe_automatic_run(runs, stamp):
     """`stamp` is when apt's timer last saw a run succeed. It does not depend on the language of the log."""
     finished = [run for run in runs if run["result"]]
     last = finished[-1] if finished else None
+    # unattended-upgrades also ends well when it left out a package that it cannot install without a question.
+    if stamp and last and last["result"] == "failed" and last["started_at"] <= stamp <= last["ended_at"] + STAMP_DELAY_SECONDS:
+        stamp = None
     successes = [run["started_at"] for run in finished if run["result"] == "succeeded"] + ([stamp] if stamp else [])
     result = last["result"] if last else None
-    # The stamp is written at the end of a run, so one that is newer than the last failure is from a later run.
+    # A stamp that is newer than the last failure is from a later run.
     if stamp and (not last or last["result"] == "failed" and stamp > last["started_at"]):
         result = "succeeded"
     moments = [*(run["started_at"] for run in finished[-1:] or runs[-1:]), *([stamp] if stamp and not runs else [])]

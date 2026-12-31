@@ -1220,6 +1220,14 @@ class ContainerDetails(unittest.TestCase):
             })
             self.assertEqual((result["status"], len(result["value"]), result.get("problems")), (expected, 1, problems))
 
+    def test_a_container_in_an_unexpected_form_hides_no_other(self):
+        details = json.loads((TESTS / "docker" / "inspect.json").read_text())[0]
+        result = self.ask({
+            "/containers/json?all=1": (200, [{"Id": "odd"}, {"Id": "good"}]),
+            "/containers/odd/json": (200, {"Name": "x", "Config": {}}), "/containers/good/json": (200, details),
+        })
+        self.assertEqual((len(result["value"]), result["problems"]), (1, ["container odd: unexpected answer of Docker"]))
+
     def test_no_docker_and_a_stopped_one(self):
         for state, reason in ((None, "not installed"), ({"running": False}, "not running")):
             with mock.patch.object(audit, "read_units", return_value={"docker.service": state}):
@@ -1242,7 +1250,9 @@ class CronJobs(unittest.TestCase):
             "mysqldump -uroot -phunter2 db", "PGPASSWORD=hunter2 pg_dump", "curl -u a:hunter2 x", "curl -u 'a:hunter2 hunter2' x",
             "curl https://a:hunter2@example.dev/", 'curl "https://example.dev/?a=1&token=hunter2"', "sshpass -p 'hunter2 hunter2' ssh x",
             "echo hunter2 | docker login --password-stdin", "echo hunter2 | sudo -S x", "redis-cli -a hunter2 ping", "zip -P hunter2 a b",
-            "7z a -phunter2 x", "smbclient -U alex%hunter2 //x", "ldapsearch -x -w hunter2", "cat%hunter2", "cat %a%hunter2",
+            "7z a -phunter2 x", "smbclient -U alex%hunter2 //x", "ldapsearch -x -w hunter2",
+            "curl -fsSu a:hunter2 x", "curl --proxy-user a:hunter2 x", "echo 'hunter2|hunter2'|gpg --passphrase-fd 0 -c x",
+            f"echo hunter2 {'x' * 2000} | docker login --password-stdin", "cat%hunter2", "cat %a%hunter2",
         ]:
             with self.subTest(command=command):
                 # cron takes a % without a backslash for the start of the input.
@@ -1253,7 +1263,27 @@ class CronJobs(unittest.TestCase):
         self.assertEqual(audit.clean_cron_command(r"date +\%F"), "date +%F")
 
     def test_a_line_that_is_no_job_is_named_by_its_number(self):
-        self.assertEqual(audit.parse_crontab("/x", "hunter2 oops\n", "root"), ([], ["/x: line 1 is no job"]))
+        for line in ("hunter2 oops", "my-var=hunter2 a b c d e", "@hunter2 x y", "* * * * hunter2 x y", "* * * * *", "--data a --name b --password hunter2 x"):
+            for user in ("root", None):
+                self.assertEqual(audit.parse_crontab("/x", f"{line}\n", user), ([], ["/x: line 1 is no job"]), line)
+        self.assertEqual(audit.parse_crontab("/x", "* * * * * a:hunter2 x\n")[0], [])
+
+    def test_every_form_of_a_time(self):
+        for schedule in ("*/5 0-6,22-23/2 1,15 jan-MAR Mon,wed", "-0 0~6 * * 7", "@Midnight", "@every_minute"):
+            jobs, problems = audit.parse_crontab("/x", f"{schedule} /bin/x\n", "root")
+            self.assertEqual(([job["schedule"] for job in jobs], problems), ([schedule], []))
+
+    def test_a_hostile_text_takes_no_time(self):
+        words = [
+            "echo |", "echo ", "|sudo -S ", "mysql ", "mysql -p", "zip -", "-u a", "-u 'a:", "a://", "token", "token=", "-token ", "--token=\"",
+            "Bearer ", "authorization", "authorization:", "-U a", "-aU ", "key =", "BEGIN ", "-----BEGIN ", "ldapx ", "[hidden]", "a.", "\\", "1a", "* ", "'",
+        ]
+        started = time.monotonic()
+        for first in words:
+            for second in ["", *words]:
+                audit.hide_secrets((first + second) * 500)
+        # 812 texts. A pattern that goes back and forth needs that long for a few of them.
+        self.assertLess(time.monotonic() - started, 8)
 
     def test_a_huge_crontab_is_cut(self):
         jobs, problems = audit.parse_crontab("/x", "* * * * * a\n" * 5000 + "b\n" * 5000, "root")
@@ -1273,6 +1303,7 @@ class BootServices(unittest.TestCase):
             {"unit": "a.service", "description": "x --password [hidden] $(id)"}, {"unit": "getty@.service", "description": None},
         ])
         self.assertNotIn("getty@.service", run.call_args[0][0])
+        self.assertEqual(audit.parse_descriptions(["a"], "Description=x\u2028y\fz\n"), {"a": "x\u2028y\fz"})
 
 
 class Updates(unittest.TestCase):
@@ -1299,6 +1330,17 @@ class Updates(unittest.TestCase):
         # A setting that prefers an older version.
         self.assertEqual(self.find(("*1", "a main"), ("0", "a main"), candidate="0"), [])
         self.assertEqual(self.find(("*1",), candidate="(none)"), [])
+
+    def test_a_fix_that_a_setting_keeps_away_is_waiting(self):
+        (update,) = self.find(("4", "a main"), ("3", "b main"), ("2", "b main"), ("*1", "a main"), candidate="1")
+        self.assertEqual((update["available"], update["is_security"]), ("3", True))
+
+    def test_a_program_that_hangs_is_asked_once(self):
+        ask = mock.Mock(side_effect=audit.Unknown(audit.TIMED_OUT), __name__="ask")
+        remembered = audit.remember(ask)
+        for _ in range(3):
+            self.assertRaises(audit.Unknown, remembered)
+        self.assertEqual(ask.call_count, 1)
 
     def test_origin_of_a_version_that_the_lists_forgot(self):
         text = "x:\n  Candidate: 3\n     3 500\n        500 a main\n *** 1 100\n        100 /var/lib/dpkg/status\n"
@@ -1337,6 +1379,7 @@ class Updates(unittest.TestCase):
             # Another kind of kernel, and the kernel of a provider that is not on the disk.
             ("6.12.1+deb13-cloud-amd64", ["6.12.2+deb13-amd64"], None, None),
             ("6.1.0-custom", [], None, None),
+            ("6.14.8-2-bpo12-pve", ["6.14.8-2-bpo12-pve", "6.14.11-1-pve"], None, "6.14.11-1-pve"),
             ("7.0.2-9-pve", ["7.0.2-9-pve", "7.0.14-37-pve"], "7.0.2-9-pve", None),
         ]:
             with self.subTest(running=running, pinned=pinned):
@@ -1361,6 +1404,17 @@ class Updates(unittest.TestCase):
         self.assertEqual(found["last_success_at"], audit.format_moment(good + 10))
         self.assertTrue(found["problem"].startswith("An error occurred"))
         self.assertNotIn("hunter2", json.dumps(found))
+
+    def test_a_package_that_was_left_out_is_a_problem_also_when_the_run_ended_well(self):
+        runs = audit.parse_update_runs(
+            "2026-12-31 06:00:00,001 INFO Starting unattended upgrades script\n"
+            "2026-12-31 06:00:09,001 WARNING Package x has conffile prompt and needs to be upgraded manually\n"
+        )
+        found = audit.describe_automatic_run(runs, runs[0]["ended_at"] + 1)
+        self.assertEqual((found["result"], found["last_success_at"]), ("failed", None))
+        self.assertIn("upgraded manually", found["problem"])
+        later = audit.describe_automatic_run(runs, runs[0]["ended_at"] + 86_400)
+        self.assertEqual((later["result"], later["problem"]), ("succeeded", None))
 
     def test_the_stamp_counts_when_the_log_says_nothing(self):
         # A system in another language writes other sentences.
@@ -1808,6 +1862,13 @@ rootfs: local:101/vm-101-disk-0.raw,size=1G
         self.assertIn("-P INPUT ACCEPT", [opening["rule"] for opening in openings])
         # Proxmox takes its chains away when its firewall is off.
         self.assertEqual(audit.find_ssh_openings({"INPUT": "ACCEPT"}, [], [22])[0]["rule"], "-P INPUT ACCEPT")
+
+    def test_a_firewall_of_a_node_that_does_not_start_with_it(self):
+        for starts, expected in ((True, 0), (False, 1)):
+            with mock.patch.object(audit, "is_absent", side_effect=lambda path: path != "/usr/bin/pveversion"), \
+                    mock.patch.object(audit, "read_unit", return_value={"starts_at_boot": starts}):
+                self.assertEqual(len(audit.read_saved_openings("ipv4", [], [22])), expected)
+                self.assertEqual(audit.read_saved_openings("ipv4", [], []), [])
 
     def test_a_group_that_opens_ssh_on_a_node(self):
         for ports, expected in (("443", 1), ("22,443", 2)):
