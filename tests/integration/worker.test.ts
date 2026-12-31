@@ -45,7 +45,7 @@ describe('the worker', () => {
       const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
       database
         .insert(schedule)
-        .values({ taskKey: 'fleet_backup', cronExpression: '0 3 * * *', createdAt: twoDaysAgo })
+        .values({ taskKey: 'fleet_backup', cronExpression: '0 3 * * *', createdAt: twoDaysAgo, updatedAt: twoDaysAgo })
         .run();
       const freeSpaceFile = join(fleet.dataDirectory, 'free-space');
       writeFileSync(freeSpaceFile, '10000000');

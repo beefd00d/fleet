@@ -10,6 +10,20 @@ import type { WorkerSettings } from '../server/settings';
 
 const retryMilliseconds = 60 * 60_000;
 
+let running: Promise<void> | undefined;
+
+/** The monthly refresh can be due while the start of the worker gets a missing file, and both would write the same one. */
+export const downloadOnce = (address: string, dataDirectory: string, signal: AbortSignal): Promise<void> =>
+  (running ??= download(address, dataDirectory, signal).finally(() => {
+    running = undefined;
+  }));
+
+async function download(address: string, dataDirectory: string, signal: AbortSignal) {
+  if (readDiskState(dataDirectory) !== 'enough') throw new Error('The disk is nearly full');
+  await downloadLocationDatabase({ address, databaseFile: locationDatabaseFileIn(dataDirectory), signal });
+  writeLog('info', 'The location database was downloaded');
+}
+
 /** Gets the location database when it is missing or damaged, and tries again every hour until it is there. Never throws. */
 export async function fetchMissingLocationDatabase(settings: WorkerSettings, signal: AbortSignal): Promise<void> {
   const { FLEET_LOCATION_DATABASE_ADDRESS: address, FLEET_DATA_DIRECTORY: dataDirectory } = settings;
@@ -17,9 +31,7 @@ export async function fetchMissingLocationDatabase(settings: WorkerSettings, sig
   const databaseFile = locationDatabaseFileIn(dataDirectory);
   while (!isLocationDatabaseUsable(databaseFile)) {
     try {
-      if (readDiskState(dataDirectory) !== 'enough') throw new Error('The disk is nearly full');
-      await downloadLocationDatabase({ address, databaseFile, signal });
-      writeLog('info', 'The location database was downloaded');
+      await downloadOnce(address, dataDirectory, signal);
     } catch (error) {
       // Also how it ends when the worker stops.
       if (isAborted(signal)) return;

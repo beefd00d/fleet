@@ -1,6 +1,6 @@
 import { Card, Statistic } from 'antd';
 import type { MachineSummary } from '../../server/machines/listMachines';
-import { formatPrice, healthStatusLabels, isRented, type HealthStatus } from '../../shared';
+import { formatPrice, healthStatusLabels, isRented, notMonitoredText, type HealthStatus } from '../../shared';
 
 // The order of the spec. `unknown` is added, because the numbers would not add up without it.
 const statusesShown = ['healthy', 'warning', 'at_risk', 'down', 'unknown'] as const satisfies HealthStatus[];
@@ -8,16 +8,21 @@ const statusesShown = ['healthy', 'warning', 'at_risk', 'down', 'unknown'] as co
 /** The numbers above the list. They are about all machines, whatever the list is filtered to. */
 export function SummaryStrip({ machines }: { machines: MachineSummary[] }) {
   const inUse = machines.filter(({ lifecycle }) => lifecycle !== 'retired');
-  const count = (status: MachineSummary['status']) => machines.filter((machine) => machine.status === status).length;
+  // One that is at risk and down counts for both.
+  const having = (status: MachineSummary['status']) =>
+    machines.filter((machine) => machine.status === status || (status === 'down' && machine.isDown));
+  const count = (status: MachineSummary['status']) => having(status).length;
+  const switchedOff = count('offline');
+  const isNothingMonitored = having('unknown').every(({ reasons }) => reasons.includes(notMonitoredText));
   const priced = inUse.flatMap(({ monthlyCents }) => (monthlyCents === null ? [] : [monthlyCents]));
   // Something that is not rented costs nothing unless a price was entered.
   const withoutPrice = inUse.filter((machine) => machine.monthlyCents === null && isRented(machine)).length;
   const numbers = [
-    { title: 'Machines', value: inUse.length },
+    { title: 'Machines', value: inUse.length, note: switchedOff === 0 ? undefined : `${switchedOff} switched off` },
     ...statusesShown.map((status) => ({
       title: healthStatusLabels[status],
       value: count(status),
-      note: status === 'unknown' && count(status) > 0 ? 'Not monitored yet' : undefined,
+      note: status === 'unknown' && count(status) > 0 && isNothingMonitored ? notMonitoredText : undefined,
     })),
     { title: 'Waiting for IP', value: count('awaiting_ip') },
     {

@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { inArray } from 'drizzle-orm';
 import { readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import DatabaseDriver from 'better-sqlite3';
@@ -265,9 +265,13 @@ it('starts no other task after one that used the space, or when the worker stops
   const settings = parseWorkerSettings({ FLEET_DATA_DIRECTORY: directory, NODE_ENV: 'test' });
   const createdAt = new Date(Date.now() - 1000 * 60 * 60 * 48);
   addMissingSchedules(database);
-  database.update(schedule).set({ createdAt }).run();
-  // It comes before the backup and runs beside it.
-  database.update(schedule).set({ enabled: false }).where(eq(schedule.taskKey, 'domains_read')).run();
+  database.update(schedule).set({ createdAt, updatedAt: createdAt }).run();
+  // They run beside the backup.
+  database
+    .update(schedule)
+    .set({ enabled: false })
+    .where(inArray(schedule.taskKey, ['domains_read', 'daily_summary', 'notifications_send']))
+    .run();
   const countRuns = () => database.select().from(scheduleRun).all().length;
   files.freeBytes = 5_000_000_000;
   await runDueTasks(database, settings, { signal: AbortSignal.abort(), besideLoop: new Map() });

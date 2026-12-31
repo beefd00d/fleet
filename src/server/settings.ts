@@ -90,6 +90,8 @@ const sharedSettings = {
   FLEET_TIMEZONE: timezoneSchema.default(defaultTimezone),
   /** Only the tests change it. */
   FLEET_TAILSCALE_ADDRESS: z.url({ protocol: /^https?$/ }).default('https://api.tailscale.com/api/v2'),
+  /** Only the tests change it. */
+  FLEET_DISCORD_ADDRESS: z.url({ protocol: /^https?$/ }).default('https://discord.com'),
   // From the installer. A client that was entered in Fleet comes first: `readTailscaleClient`.
   FLEET_TAILSCALE_CLIENT_ID: z.string().min(1).optional(),
   FLEET_TAILSCALE_CLIENT_SECRET: z.string().min(1).optional(),

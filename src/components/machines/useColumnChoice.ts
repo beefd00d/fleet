@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { z } from 'zod';
 
 // Raise the number when columns are added, removed or renamed.
-const storageKey = 'fleet-machine-columns-1';
+const storageKey = 'fleet-machine-columns-2';
 
 type ColumnChoice = Record<string, ColumnsState>;
 

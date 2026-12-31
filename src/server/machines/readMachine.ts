@@ -29,9 +29,8 @@ import { getWebSettings } from '../settings';
 import { findHostingChangeProblem } from './changeHosting';
 import { listPossibleKinds } from './changeMachine';
 import { describeStorage } from './describeStorage';
-import { describeStatus } from './health';
-import { listWarnings } from './warnings';
 import { readMainRoleCode } from './mainRole';
+import { readMonitoring } from './monitoring';
 import { listGuests, readProxmoxFacts } from './proxmoxFacts';
 
 /** The fields that the owner edits, as the form shows them. */
@@ -130,7 +129,8 @@ export function readMachine(database: Database, machineId: string) {
     .where(eq(machine.id, machineId))
     .get();
   const details = readDetails(database, machineId);
-  if (!row || !details) return null;
+  const monitored = readMonitoring(database, { machineId }).get(machineId);
+  if (!row || !details || !monitored) return null;
 
   const { target, updatedAt, specsDetectedAt, disks, ...values } = row;
   const filesystemSection = readSection(database, machineId, 'filesystems', filesystemSectionSchema);
@@ -187,7 +187,11 @@ export function readMachine(database: Database, machineId: string) {
   );
   return {
     ...values,
-    ...describeStatus(row.lifecycle, listWarnings(database).get(machineId)),
+    status: monitored.status,
+    isDown: monitored.isDown,
+    reasons: monitored.reasons,
+    /** What each outside service says about it. */
+    sources: monitored.sources,
     details,
     possibleKinds: listPossibleKinds(database, target),
     /** Why "Is it rented or at home?" cannot be corrected, or null. */
