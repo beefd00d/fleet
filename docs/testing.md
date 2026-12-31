@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.54.1 |
+| Version | 0.55.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 21:51 CST |
+| Last modified | 2026-12-30 22:41 CST |
 
 ## The web app
 
@@ -116,6 +116,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/porkbunAccess.test.ts` | Saving, testing and removing the keys, and that they are nowhere else |
 | `tests/unit/machineNames.test.ts` | The names of a machine in DNS: conflicts, changes outside Fleet, answers that were lost |
 | `tests/unit/domains.test.ts` | Reading the domains, **Managed**, taking over records, and records that were changed outside, against the fake Porkbun |
+| `tests/unit/findings.test.ts` | What the page of a domain says once about all records with the same finding |
 | `tests/unit/changeNames.test.ts` | Pointing a name with every kind of address, moving it, other records, undo, and new addresses, against the fake Porkbun |
 | `tests/unit/checkService.test.ts` | The check before a name points at a machine. `askSite` asks a server of the test, and the rest plays its answers |
 | `tests/end-to-end/domains.spec.ts` | The Domains pages. `runJob` does the next job with the real steps of the worker and the fake Porkbun, except the check of a service, which it plays |

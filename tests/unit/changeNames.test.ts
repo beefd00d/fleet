@@ -427,7 +427,7 @@ describe('two changes of one name', () => {
     await runSave();
     expect(present()).toContain('A photos.example.com 203.0.113.9');
     // The record follows no machine now, and that is no word about Tailscale.
-    expect(nameOf('photos.example.com').warnings.join()).not.toContain('Tailscale');
+    expect(nameOf('photos.example.com').findings).not.toContain('mixed_reach');
   });
 
   it.each(['a creation', 'a move'])('are not undone when a record was taken over into the entry: %s', async (kind) => {
@@ -541,9 +541,9 @@ describe('two changes of one name', () => {
     };
     await expect(runSave()).rejects.toThrow();
     expect(present()).toEqual(['A photos.example.com 100.64.0.20', 'AAAA photos.example.com 2001:db8::20']);
-    const { reach, warnings } = nameOf('photos.example.com');
+    const { reach, findings } = nameOf('photos.example.com');
     expect(reach).toBeNull();
-    expect(warnings.join()).toContain('One record of this name is for the internet');
+    expect(findings).toContain('mixed_reach');
   });
 
   it('are not undone to an address that the machine has lost', async () => {

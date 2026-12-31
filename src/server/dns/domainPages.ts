@@ -5,8 +5,10 @@ import {
   type DomainList,
   type DomainPage,
   type DomainRow,
+  type NameFinding,
   type OtherRecord,
   type PointedName,
+  type RecordFinding,
   type ShownRecord,
 } from '../../shared';
 import type { Reader } from '../database/connection';
@@ -81,8 +83,8 @@ function describeDomain(database: Reader, row: Domain, known: Known): DomainRow 
     problem: readReading(database)?.problems[row.name] ?? null,
     recordCount: row.managed ? records.length : null,
     findingCount:
-      records.filter(({ outside, newAddress, warnings }) => outside || newAddress || warnings.length > 0).length +
-      names.filter(({ warnings }) => warnings.length > 0).length,
+      records.filter(({ outside, newAddress, finding }) => outside || newAddress || finding).length +
+      names.filter(({ findings }) => findings.length > 0).length,
   };
 }
 
@@ -138,11 +140,11 @@ function readRecords(database: Reader, { id, name: domainName }: Domain, known: 
             ? null
             : { machineId: runsOnMachineId, machineName: machineNames.get(runsOnMachineId) ?? '' },
         records,
-        warnings: [
+        findings: [
           ...(['internet', 'tailnet'].every((wanted) => group.some(({ reach }) => reach === wanted))
-            ? ['One record of this name is for the internet and the other for Tailscale only. Edit it to choose one']
+            ? ['mixed_reach' as const]
             : []),
-          ...listNameWarnings(records, ofName.length > group.length),
+          ...listNameFindings(records, ofName.length > group.length),
         ],
         takeOverProblem: findTakeOverProblem(ofName),
       },
@@ -186,7 +188,7 @@ function describeShown(domainName: string, row: ManagedRecord, known: Known): Sh
     owners,
     newAddress: wanted !== null && wanted !== normalizeAddress(content) ? wanted : null,
     guest: guestName,
-    warnings: outside?.state === 'deleted' || guestName ? [] : listAddressWarnings(present, owners),
+    finding: outside?.state === 'deleted' || guestName ? null : findAddressFinding(present, owners),
     isForEmail: isUsedForEmail(row) || isUsedForEmail(present),
     isMachineName: row.purpose === machineNamePurpose,
   };
@@ -203,35 +205,31 @@ const describeOwner = ({ address, machineName }: KnownAddress): AddressOwner => 
   reverseLookedUpAt: address.reverseLookedUpAt && formatMoment(address.reverseLookedUpAt),
 });
 
-function listAddressWarnings(
+function findAddressFinding(
   { type, content }: { type: string; content: string },
   owners: readonly AddressOwner[],
-): string[] {
-  if (!isAddressType(type)) return [];
+): RecordFinding | null {
+  if (!isAddressType(type)) return null;
   if (owners.length === 0) {
-    const risk = '. It may belong to someone else now, who could run a site under your name';
-    const isPublic = describeAddress(content).scope === 'public';
-    return [`No machine in Fleet has this address${isPublic ? risk : ''}`];
+    return describeAddress(content).scope === 'public' ? 'unknown_public_address' : 'unknown_private_address';
   }
-  return owners.every(({ isMissing }) => isMissing)
-    ? [`This address was not found on ${owners.map(({ machineName }) => machineName).join(', ')} lately`]
-    : [];
+  return owners.every(({ isMissing }) => isMissing) ? 'missing_address' : null;
 }
 
-function listNameWarnings(records: readonly ShownRecord[], hasOtherEntry: boolean): string[] {
+function listNameFindings(records: readonly ShownRecord[], hasOtherEntry: boolean): NameFinding[] {
   const present = records.filter(({ outside }) => outside?.state !== 'deleted');
-  const warnings: string[] = [];
-  if (hasOtherEntry) warnings.push('There is another entry for this name, and visitors get the records of both');
+  const findings: NameFinding[] = [];
+  if (hasOtherEntry) findings.push('several_entries');
   const [first, ...others] = present;
   const isElsewhere = ({ owners }: ShownRecord) =>
     !owners.some(({ machineId }) => first?.owners.some((owner) => owner.machineId === machineId));
   if (first && first.owners.length > 0 && others.some((record) => record.owners.length > 0 && isElsewhere(record))) {
-    warnings.push('The records of this name point at different machines, so visitors reach one or the other');
+    findings.push('different_machines');
   }
   if (first && !hasOtherEntry && present.every(({ type }) => type === 'AAAA')) {
-    warnings.push('This name has only an IPv6 address, so some visitors cannot reach it');
+    findings.push('only_ipv6');
   }
-  return warnings;
+  return findings;
 }
 
 /** Why Fleet cannot take over A and AAAA records. `records` are all of that name. */

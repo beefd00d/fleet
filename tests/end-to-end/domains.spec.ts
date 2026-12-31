@@ -149,6 +149,8 @@ test('lists the domains, and the records of a managed one with their machines', 
   addRecord('A', 'photos.example.com', '192.0.2.20');
   addRecord('AAAA', 'photos.example.com', '2001:db8::20');
   addRecord('A', 'old.example.com', '203.0.113.9');
+  addRecord('A', 'older.example.com', '203.0.113.10');
+  addRecord('AAAA', 'older.example.com', '2001:db8::10');
   addRecord('MX', 'example.com', 'mail.example.net', '10');
   addRecord('TXT', 'example.com', `v=spf1 ${'include:mail.example.net '.repeat(8)}-all`);
   addRecord('NS', 'example.com', 'maceio.porkbun.com');
@@ -160,7 +162,10 @@ test('lists the domains, and the records of a managed one with their machines', 
   await expect(photos).toContainText('2001:db8::20');
   await expect(photos.getByRole('link', { name: 'copper' })).toHaveCount(2);
   await expect(photos).toContainText('Not managed by Fleet');
-  await expect(entry(page, 'old.example.com')).toContainText('No machine in Fleet has this address');
+  // Short beside each record, and the risk once for all of them.
+  await expect(page.getByText('No machine in Fleet has this address', { exact: true })).toHaveCount(3);
+  await expect(page.getByText(/could run a site under your name/)).toHaveCount(1);
+  await expect(page.getByRole('alert').filter({ hasText: '3 records point at addresses' })).toBeVisible();
   const others = page.getByRole('list', { name: 'Other records' }).locator('> li');
   await expect(others.filter({ hasText: 'mail.example.net' }).first()).toContainText('Email');
   await expect(others.filter({ hasText: 'maceio' })).toContainText('Never changed by Fleet');
@@ -168,7 +173,7 @@ test('lists the domains, and the records of a managed one with their machines', 
   await expectToFit(page);
   await takeScreenshot(page, 'domain');
   await page.getByRole('link', { name: 'All domains' }).click();
-  await expect(page.getByText('1 to look at')).toBeVisible();
+  await expect(page.getByText('3 to look at')).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'domains');
   expect(porkbun.changes).toEqual([]);
