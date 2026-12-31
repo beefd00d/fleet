@@ -100,7 +100,8 @@ export async function applyChanges(
       }),
     );
     requireWholeNames(database);
-    if (problems.length > 0) throw new RecordsChanged(problems.join('. '));
+    // One record can be in the way of both the A and the AAAA record.
+    if (problems.length > 0) throw new RecordsChanged([...new Set(problems)].join('. '));
     for (const zone of zones) {
       if (!requireManaged(database, zone.domainId).nameserversOk) await checkBeforeFirstChange(zone);
       for (const change of ofZone(zone)) {

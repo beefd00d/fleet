@@ -358,6 +358,20 @@ describe('editing a name', () => {
   });
 });
 
+it('says once what is in the way of both records of a name', async () => {
+  porkbun.records.push({
+    id: '7',
+    type: 'CNAME',
+    name: 'photos.example.com',
+    content: 'target.example.net',
+    ttl: '600',
+  });
+  const problem =
+    'photos.example.com already has a CNAME record to target.example.net, and nothing else can be beside one';
+  await expect(point()).rejects.toThrow(new Error(`${problem}. Nothing was changed`));
+  expect(porkbun.changes).toEqual([]);
+});
+
 describe('two changes of one name', () => {
   const ipv4Only = { ipv4: 'primary', ipv6: null } as const;
   const seen = () => nameOf('photos.example.com').records.map(asSeen);
