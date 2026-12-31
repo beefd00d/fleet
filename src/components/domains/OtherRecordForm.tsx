@@ -1,7 +1,8 @@
 import { Alert, Button, Form, Input, InputNumber, Modal, Select } from 'antd';
+import { useSuspenseQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
-import { saveOtherRecord } from '../../functions/domains';
+import { domainsQuery, saveOtherRecord } from '../../functions/domains';
 import {
   isOtherRecordType,
   isRecordContent,
@@ -16,7 +17,7 @@ import {
   type OtherRecordType,
 } from '../../shared';
 import { useChange } from '../common/useChange';
-import { DomainField } from './DomainField';
+import { DomainField, rejectOtherDomain } from './DomainField';
 import { seenRecordOf, withoutDomain } from './recordText';
 import { useConfirmEmail } from './useConfirmEmail';
 
@@ -30,8 +31,8 @@ interface Values {
 }
 
 interface OtherRecordFormProps {
-  /** Those that the record can be made in. For a present record its own one. */
-  domains: readonly Pick<DomainRow, 'id' | 'name'>[];
+  /** The one of a present record, or a suggestion for a new one. */
+  domain: Pick<DomainRow, 'id' | 'name'> | null;
   /** Null for a new record. */
   record: OtherRecord | null;
 }
@@ -40,15 +41,29 @@ const defaultPriority = 10;
 const longestTtlSeconds = 86_400;
 const highestPriority = 65_535;
 
-export function OtherRecordForm({ domains, record }: OtherRecordFormProps) {
-  const [form] = Form.useForm<Values>();
+export function OtherRecordForm(props: OtherRecordFormProps) {
   const [isOpen, setIsOpen] = useState(false);
+  return (
+    <>
+      <Button size={props.record ? 'small' : 'middle'} onClick={() => setIsOpen(true)}>
+        {props.record ? 'Edit' : 'Add a record'}
+      </Button>
+      {/* Made anew each time, so that nothing of an earlier opening is left in it, such as another domain. */}
+      {isOpen && <RecordDialog {...props} onClose={() => setIsOpen(false)} />}
+    </>
+  );
+}
+
+function RecordDialog({ domain, record, onClose }: OtherRecordFormProps & { onClose: () => void }) {
+  const { data: list } = useSuspenseQuery(domainsQuery());
+  const domains = list.domains.filter(({ managed }) => managed);
+  const [form] = Form.useForm<Values>();
   const [isSaving, setIsSaving] = useState(false);
   const change = useChange();
   const navigate = useNavigate();
   const confirmEmail = useConfirmEmail();
-  const onlyDomain = domains.length === 1 ? domains[0] : undefined;
-  const domainId = Form.useWatch<string | undefined>('domainId', form) ?? onlyDomain?.id;
+  const suggestedId = (domain ?? (domains.length === 1 ? domains[0] : undefined))?.id;
+  const domainId = Form.useWatch<string | undefined>('domainId', form) ?? suggestedId;
   const domainName = domains.find(({ id }) => id === domainId)?.name;
   const presentType = record && isOtherRecordType(record.type) ? record.type : 'CNAME';
   const type = Form.useWatch<Values['type'] | undefined>('type', form) ?? presentType;
@@ -77,85 +92,80 @@ export function OtherRecordForm({ domains, record }: OtherRecordFormProps) {
   };
 
   return (
-    <>
-      <Button size={record ? 'small' : 'middle'} onClick={() => setIsOpen(true)}>
-        {record ? 'Edit' : 'Add a record'}
-      </Button>
-      <Modal
-        title={record ? `Edit the ${record.type} record of ${record.name}` : 'Add a record'}
-        open={isOpen}
-        okText="Save"
-        confirmLoading={isSaving}
-        onOk={form.submit}
-        onCancel={() => setIsOpen(false)}
-        destroyOnHidden
+    <Modal
+      title={record ? `Edit the ${record.type} record of ${record.name}` : 'Add a record'}
+      open
+      okText="Save"
+      confirmLoading={isSaving}
+      onOk={form.submit}
+      onCancel={onClose}
+    >
+      <Form
+        form={form}
+        name={`record-${record?.id ?? 'new'}`}
+        layout="vertical"
+        initialValues={{
+          domainId: suggestedId,
+          type: presentType,
+          name: record ? withoutDomain(record.name, domainName) : undefined,
+          content: record?.content,
+          prio: record?.prio ?? defaultPriority,
+          ttl: record?.ttl ?? shortestTtlSeconds,
+        }}
+        onFinish={(values) => void save(values)}
       >
-        <Form
-          form={form}
-          name={`record-${record?.id ?? 'new'}`}
-          layout="vertical"
-          preserve={false}
-          initialValues={{
-            domainId: onlyDomain?.id,
-            type: presentType,
-            name: record ? withoutDomain(record.name, domainName) : undefined,
-            content: record?.content,
-            prio: record?.prio ?? defaultPriority,
-            ttl: record?.ttl ?? shortestTtlSeconds,
-          }}
-          onFinish={(values) => void save(values)}
+        {!record && <DomainField domains={domains} />}
+        <Form.Item name="type" label="Type" hidden={record !== null}>
+          <Select options={otherRecordTypes.map((value) => ({ value, label: value }))} />
+        </Form.Item>
+        <Alert className="mb-4" type="info" title={purpose} />
+        <Form.Item
+          name="name"
+          dependencies={['domainId']}
+          label="Name"
+          extra={`Leave it empty for ${domainName ?? 'the domain'} itself`}
+          rules={[
+            {
+              validator: (_, text: string | undefined) =>
+                isUsableRecordName(withoutDomain(text ?? '', domainName))
+                  ? Promise.resolve()
+                  : Promise.reject(new Error('Use letters, digits, hyphens, underscores and dots')),
+            },
+            rejectOtherDomain(domains, domainName),
+          ]}
         >
-          {!record && <DomainField domains={domains} />}
-          <Form.Item name="type" label="Type" hidden={record !== null}>
-            <Select options={otherRecordTypes.map((value) => ({ value, label: value }))} />
+          <Input suffix={domainName && `.${domainName}`} autoComplete="off" autoCapitalize="none" />
+        </Form.Item>
+        <Form.Item
+          name="content"
+          label="Value"
+          extra={`Such as ${example}`}
+          dependencies={['type']}
+          rules={[
+            {
+              validator: (_, text: string | undefined) =>
+                isRecordContent(type, (text ?? '').trim())
+                  ? Promise.resolve()
+                  : Promise.reject(new Error(`This is no value for a record of type ${type}`)),
+            },
+          ]}
+        >
+          <Input.TextArea autoSize={{ minRows: 1, maxRows: 6 }} autoComplete="off" />
+        </Form.Item>
+        {typesWithPriority.includes(type) && (
+          <Form.Item name="prio" label="Priority" rules={[{ required: true, message: 'Enter a number' }]}>
+            <InputNumber min={0} max={highestPriority} precision={0} />
           </Form.Item>
-          <Alert className="mb-4" type="info" title={purpose} />
-          <Form.Item
-            name="name"
-            label="Name"
-            extra={`Leave it empty for ${domainName ?? 'the domain'} itself`}
-            rules={[
-              {
-                validator: (_, text: string | undefined) =>
-                  isUsableRecordName(withoutDomain(text ?? '', domainName))
-                    ? Promise.resolve()
-                    : Promise.reject(new Error('Use letters, digits, hyphens, underscores and dots')),
-              },
-            ]}
-          >
-            <Input suffix={domainName && `.${domainName}`} autoComplete="off" autoCapitalize="none" />
-          </Form.Item>
-          <Form.Item
-            name="content"
-            label="Value"
-            extra={`Such as ${example}`}
-            dependencies={['type']}
-            rules={[
-              {
-                validator: (_, text: string | undefined) =>
-                  isRecordContent(type, (text ?? '').trim())
-                    ? Promise.resolve()
-                    : Promise.reject(new Error(`This is no value for a record of type ${type}`)),
-              },
-            ]}
-          >
-            <Input.TextArea autoSize={{ minRows: 1, maxRows: 6 }} autoComplete="off" />
-          </Form.Item>
-          {typesWithPriority.includes(type) && (
-            <Form.Item name="prio" label="Priority" rules={[{ required: true, message: 'Enter a number' }]}>
-              <InputNumber min={0} max={highestPriority} precision={0} />
-            </Form.Item>
-          )}
-          <Form.Item
-            name="ttl"
-            label="Time to live, in seconds"
-            extra="How long others may keep the answer. A change takes up to this long to reach everyone."
-            rules={[{ required: true, message: 'Enter a number' }]}
-          >
-            <InputNumber min={shortestTtlSeconds} max={longestTtlSeconds} precision={0} />
-          </Form.Item>
-        </Form>
-      </Modal>
-    </>
+        )}
+        <Form.Item
+          name="ttl"
+          label="Time to live, in seconds"
+          extra="How long others may keep the answer. A change takes up to this long to reach everyone."
+          rules={[{ required: true, message: 'Enter a number' }]}
+        >
+          <InputNumber min={shortestTtlSeconds} max={longestTtlSeconds} precision={0} />
+        </Form.Item>
+      </Form>
+    </Modal>
   );
 }

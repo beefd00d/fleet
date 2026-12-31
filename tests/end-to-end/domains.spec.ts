@@ -159,7 +159,7 @@ test('says that Porkbun is not set up', async ({ page }) => {
 test('says that it does not know a domain in the address of the page', async ({ page }) => {
   await openPage(page, '/domains?domains=nothing.example.com');
   await expect(page.getByText('Fleet knows no such domain: nothing.example.com')).toBeVisible();
-  await expect(page.getByText('Fleet manages none of these domains')).toBeVisible();
+  await expect(page.getByText('Fleet has not asked Porkbun yet')).toBeVisible();
 });
 
 test('lists the domains, and the records of a managed one with their machines', async ({ page, startOwnFleet }) => {
@@ -229,7 +229,9 @@ test('lists the domains, and the records of a managed one with their machines', 
   expect(porkbun.changes).toEqual([]);
 });
 
-test('shows several domains at once in pages, and only the chosen ones', async ({ page, startOwnFleet }) => {
+test('shows several domains at once in pages, and only the chosen ones', async ({ page, startOwnFleet }, {
+  project,
+}) => {
   porkbun.domains.push({ name: 'example.dev', apiAccess: 1 });
   addRecord('A', 'photos.example.com', '192.0.2.20');
   addRecord('A', 'wiki.example.dev', '203.0.113.9');
@@ -264,7 +266,7 @@ test('shows several domains at once in pages, and only the chosen ones', async (
   await page.getByRole('searchbox', { name: 'Search names and values' }).fill('');
   await expect(others(page)).toHaveCount(50);
   const domainHeader = page.getByRole('columnheader', { name: 'Domain', exact: true });
-  if (await domainHeader.isVisible()) {
+  if (project.name.startsWith('computer')) {
     await page.getByRole('listitem', { name: '2', exact: true }).locator('visible=true').click();
     await expect(others(page)).toHaveCount(11);
     await domainHeader.click();
@@ -277,12 +279,29 @@ test('shows several domains at once in pages, and only the chosen ones', async (
   await dialog.getByRole('textbox', { name: 'Value' }).fill('shop.example.net');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog.locator('.ant-form-item-explain').getByText('Choose a domain')).toBeVisible();
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('shop.example.com');
+  await choose(page, 'Domain', 'example.dev');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByText('This name is in example.com, and example.dev is chosen')).toBeVisible();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
+  // Nothing of that is left when the form opens again for another domain.
+  await page.getByRole('combobox', { name: 'Show only these domains' }).click();
+  await page.locator('.ant-select-item-option', { hasText: 'example.com' }).locator('visible=true').click();
+  await page.keyboard.press('Escape');
+  await button(page, 'Add a record').click();
+  await expect(dialog.getByTitle('example.com', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue('');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'clear' }).first().click();
 
   await openTab(page, 'Names');
   await page.getByRole('link', { name: 'Point a name at a machine' }).click();
   await choose(page, 'Domain', 'example.dev');
   await expect(page.getByText('Leave it empty for example.dev itself')).toBeVisible();
+  await page.getByRole('link', { name: 'Back to Domains' }).click();
+  await expect(entry(page, 'photos.example.com')).toHaveCount(1);
+  await expect(entry(page, 'wiki.example.dev')).toHaveCount(1);
+  await expectToFit(page);
   await expectToFit(page);
 });
 
@@ -315,6 +334,7 @@ test('shows both values of a record that was changed outside, and does what the 
     await expect(page.getByText('Fleet reads the domains now').last()).toBeVisible();
     await runJob(fleet);
     await expect(photos).toContainText('was changed outside Fleet', jobTime);
+    await expect(page.getByText('1 record was changed or deleted outside Fleet')).toBeVisible();
     await expect(photos.getByRole('definition')).toContainText(['192.0.2.20', content]);
   };
   await changeOutside('203.0.113.9');
@@ -370,7 +390,9 @@ test('points a name at a machine, moves it to another one and points it back', a
   await runJob(fleet);
   await expect(page.getByText('Port 443 of 192.0.2.21 is open')).toBeVisible(jobTime);
   await expect(page.getByRole('radio', { name: 'IPv4 and IPv6' })).toBeChecked();
-  await expect(page.getByRole('region', { name: 'What changes in DNS' })).toContainText('2001:db8::20');
+  const changes = page.getByRole('region', { name: 'What changes in DNS' });
+  await expect(changes).toContainText('What changes in DNS for photos.example.com');
+  await expect(changes).toContainText('2001:db8::20');
   await button(page, 'Save').click();
   await finishJob(page, fleet);
   expect(atPorkbun()).toEqual([
@@ -506,6 +528,12 @@ test('offers to update every record after an address changed', async ({ page, st
   await expect(page.getByText('1 record in DNS still has an earlier address of a machine')).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'outdated-records');
+  const outdated = page.getByText('1 record in DNS still has an earlier address of a machine');
+  await openPage(page, `${fleet.address}/domains?domains=example.dev`);
+  await expect(page.getByText('No name points at an address yet')).toBeVisible();
+  await expect(outdated).toHaveCount(0);
+  await openPage(page, `${fleet.address}/domains?domains=example.com`);
+  await expect(outdated).toBeVisible();
   await button(page, 'Update 1 record').click();
   await finishJob(page, fleet);
   expect(atPorkbun()).toEqual(['A photos.example.com 192.0.2.31']);

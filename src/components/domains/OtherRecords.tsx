@@ -8,7 +8,7 @@ import { OutsideChange } from './OutsideChange';
 import { RecordType } from './RecordType';
 import { RecordValue } from './RecordValue';
 import { SearchBox } from './SearchBox';
-import { searchOthers } from './searchRecords';
+import { putOutsideFirst, searchOthers } from './searchRecords';
 import { TakeOverButton } from './TakeOverButton';
 import { usePages } from './usePages';
 
@@ -22,7 +22,7 @@ const narrowestTable = 900;
  * Records that do not point at an address. The search and the filter are shared. Below them are a table and a list, and
  * the stylesheet shows one of the two, because the server does not know the width of the screen.
  */
-export function OtherRecords({ domains, listKey }: { domains: readonly DomainRow[]; listKey: string }) {
+export function OtherRecords({ domains, chosen }: { domains: readonly DomainRow[]; chosen: string | undefined }) {
   const others = domains.flatMap((domain) => domain.others.map((record) => ({ ...record, domain })));
   const [search, setSearch] = useState('');
   // What is hidden and not what is shown, so that a type that is new here is not missed.
@@ -30,8 +30,11 @@ export function OtherRecords({ domains, listKey }: { domains: readonly DomainRow
   const types = [...new Set(others.map(({ type }) => type))].toSorted();
   const shownTypes = types.filter((type) => !hiddenTypes.includes(type));
   const hidden = others.filter(({ type }) => hiddenTypes.includes(type));
-  const found = searchOthers(others, search).filter(({ type }) => !hiddenTypes.includes(type));
-  const { pickPage, pagination, showPage } = usePages(found.length, [listKey, search, ...hiddenTypes].join(' '));
+  const found = putOutsideFirst(
+    searchOthers(others, search).filter(({ type }) => !hiddenTypes.includes(type)),
+    ({ outside }) => outside !== null,
+  );
+  const { pickPage, pagination, showPage } = usePages(found.length, [chosen, search, ...hiddenTypes].join(' '));
   const hasSeveralDomains = domains.length > 1;
   const nothingFound = <Empty description={others.length === 0 ? 'No other records' : 'No record fits'} />;
   return (
@@ -46,9 +49,9 @@ export function OtherRecords({ domains, listKey }: { domains: readonly DomainRow
               placeholder="No type chosen"
               className="min-w-48"
               value={shownTypes}
-              onChange={(chosen) =>
+              onChange={(wanted) =>
                 setHiddenTypes([
-                  ...types.filter((type) => !chosen.includes(type)),
+                  ...types.filter((type) => !wanted.includes(type)),
                   ...hiddenTypes.filter((type) => !types.includes(type)),
                 ])
               }
@@ -61,7 +64,7 @@ export function OtherRecords({ domains, listKey }: { domains: readonly DomainRow
             />
           )}
         </div>
-        <OtherRecordForm domains={domains} record={null} />
+        <OtherRecordForm domain={hasSeveralDomains ? null : (domains[0] ?? null)} record={null} />
       </div>
       {hidden.length > 0 && (
         <div className="mb-2 flex flex-wrap items-center gap-x-2 text-text-secondary">
@@ -192,7 +195,7 @@ function RecordActions({ record }: { record: RecordInDomain }) {
   if (isMachineName || outside) return null;
   return (
     <Space>
-      {isOtherRecordType(type) && <OtherRecordForm domains={[domain]} record={record} />}
+      {isOtherRecordType(type) && <OtherRecordForm domain={domain} record={record} />}
       <DeleteButton name={name} records={[record]} />
     </Space>
   );

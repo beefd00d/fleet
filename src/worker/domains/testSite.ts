@@ -76,6 +76,6 @@ async function testAddress(
   // Pointing back can lead to a site that never had more than this.
   if (isCertificateWorse || (!isUndo && (hasLostHttps || (isLoginNew && isOther)))) return { state: 'broken', text };
   if (isSame) return { state: 'same', text };
-  if (isLoginNew || hasLostHttps) return { state: 'unchecked', text };
+  if (isLoginNew || (hasLostHttps && isFine)) return { state: 'unchecked', text };
   return { state: isFine ? 'fine' : 'broken', text };
 }

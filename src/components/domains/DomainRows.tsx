@@ -1,22 +1,16 @@
 import { Link } from '@tanstack/react-router';
-import { App, Empty, Switch, Tag } from 'antd';
+import { App, Switch, Tag } from 'antd';
 import { saveManaged } from '../../functions/domains';
 import { needsLook, type DomainRow } from '../../shared';
 import { useChange } from '../common/useChange';
 
 interface DomainRowsProps {
   domains: readonly DomainRow[];
-  wasAsked: boolean;
   onReading: (jobId: string) => void;
 }
 
 /** Every domain that the key of Porkbun can see. **Managed** is the one place that lets Fleet change a domain. */
-export function DomainRows({ domains, wasAsked, onReading }: DomainRowsProps) {
-  if (domains.length === 0) {
-    return (
-      <Empty description={wasAsked ? 'The key of Porkbun sees no such domain' : 'Fleet has not asked Porkbun yet'} />
-    );
-  }
+export function DomainRows({ domains, onReading }: DomainRowsProps) {
   return (
     <ul aria-label="Domains" className="m-0 list-none p-0">
       {domains.map((domain) => (

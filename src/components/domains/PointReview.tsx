@@ -40,6 +40,8 @@ const stateIcons: Readonly<Record<CheckState, ReactNode>> = {
 
 interface PointReviewProps {
   pointing: Pointing;
+  /** The whole name, with the domain. */
+  name: string;
   jobId: string;
   entry: PointedName | null;
   reached: PointTarget;
@@ -50,7 +52,7 @@ interface PointReviewProps {
 
 /** What Fleet found at the new addresses, and exactly which records change. */
 export function PointReview(props: PointReviewProps) {
-  const { pointing, jobId, entry, reached, runsOn, onBack, onSaved } = props;
+  const { pointing, name, jobId, entry, reached, runsOn, onBack, onSaved } = props;
   const change = useChange();
   const { data: job } = useQuery(jobQuery(jobId));
   const hasEnded = job?.isActive === false;
@@ -174,7 +176,7 @@ export function PointReview(props: PointReviewProps) {
       )}
       {isMove && <MovingNote from={from} />}
       <section aria-label="What changes in DNS">
-        <h3 className="mt-0 mb-2 text-base font-semibold">What changes in DNS</h3>
+        <h3 className="mt-0 mb-2 text-base font-semibold break-all">What changes in DNS for {name}</h3>
         <ul className="m-0 flex list-none flex-col gap-1 p-0">
           {changes.map(({ type, before, after }) => (
             <li key={type} className="wrap-anywhere">

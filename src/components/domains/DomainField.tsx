@@ -1,8 +1,22 @@
 import { Form, Select } from 'antd';
 import type { DomainRow } from '../../shared';
+import { withoutDomain } from './recordText';
+
+type NamedDomain = Pick<DomainRow, 'id' | 'name'>;
+
+/** For a name that was typed with a whole domain, when another domain is chosen. Without it both would be in the name. */
+export const rejectOtherDomain = (domains: readonly NamedDomain[], chosenName: string | undefined) => ({
+  validator: (_: unknown, text: string | undefined) => {
+    const typed = withoutDomain(text ?? '', chosenName);
+    const other = domains.find(({ name }) => name !== chosenName && typed !== withoutDomain(typed, name));
+    return other && chosenName
+      ? Promise.reject(new Error(`This name is in ${other.name}, and ${chosenName} is chosen`))
+      : Promise.resolve();
+  },
+});
 
 /** The domain that a new name or record is made in. */
-export const DomainField = ({ domains }: { domains: readonly Pick<DomainRow, 'id' | 'name'>[] }) => (
+export const DomainField = ({ domains }: { domains: readonly NamedDomain[] }) => (
   <Form.Item name="domainId" label="Domain" rules={[{ required: true, message: 'Choose a domain' }]}>
     <Select
       showSearch={{ optionFilterProp: 'label' }}

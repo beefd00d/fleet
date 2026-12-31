@@ -13,8 +13,15 @@ import { RecordValue } from './RecordValue';
 import { withoutDomain } from './recordText';
 import { TakeOverButton } from './TakeOverButton';
 
+interface NameItemProps {
+  domainName: string;
+  entry: PointedName;
+  /** The domains that the page is limited to, for the way back. */
+  chosen: string | undefined;
+}
+
 /** One name with its A and AAAA records, and the machine that has each address. */
-export function NameItem({ domainName, entry }: { domainName: string; entry: PointedName }) {
+export function NameItem({ domainName, entry, chosen }: NameItemProps) {
   const { name, owner, isMachineName, reach, runsOn, records, findings, takeOverProblem } = entry;
   const canChange = owner === 'fleet' && !isMachineName && records.every(({ outside }) => outside === null);
   return (
@@ -47,7 +54,7 @@ export function NameItem({ domainName, entry }: { domainName: string; entry: Poi
         {owner === 'external' && takeOverProblem === null && (
           <TakeOverButton recordIds={records.map(({ id }) => id)} name={name} />
         )}
-        {canChange && <NameActions domainName={domainName} entry={entry} />}
+        {canChange && <NameActions domainName={domainName} entry={entry} chosen={chosen} />}
       </div>
       {takeOverProblem && owner === 'external' && <div className="mt-1 text-text-secondary">{takeOverProblem}.</div>}
       {records.map((record) => (
@@ -60,10 +67,8 @@ export function NameItem({ domainName, entry }: { domainName: string; entry: Poi
 function NameActions({
   domainName,
   entry: { name, reach, machineId, runsOn, lastMove, records },
-}: {
-  domainName: string;
-  entry: PointedName;
-}) {
+  chosen,
+}: NameItemProps) {
   const place = withoutDomain(name, domainName);
   const deleteRecords = useDeleteRecords({ name, records });
   const navigate = useNavigate();
@@ -75,12 +80,13 @@ function NameActions({
         name: tailnetNameOf(place),
         machine: runsOn?.machineId ?? machineId ?? undefined,
         reach: 'tailnet',
+        from: chosen,
       },
     });
   const canAddTailnetName = reach === 'internet' && machineId !== null && !place.startsWith('*');
   return (
     <div className="flex items-center gap-2">
-      <Link to="/domains/point" search={{ record: records[0]?.id, domain: domainName }}>
+      <Link to="/domains/point" search={{ record: records[0]?.id, from: chosen }}>
         Edit
       </Link>
       {lastMove && <PointBackButton move={lastMove} />}

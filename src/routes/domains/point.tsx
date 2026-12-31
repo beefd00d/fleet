@@ -9,9 +9,10 @@ import { idSchema, reachKindSchema } from '../../shared';
 const searchSchema = z.object({
   /** A record of the name to edit. Without it the page is for a new name. */
   record: idSchema.optional().catch(undefined),
-  /** Where the owner came from, and the suggestion for a new name. */
+  /** The domains that the page before was limited to. */
+  from: z.string().optional().catch(undefined),
+  /** Suggestions for a new name. */
   domain: z.string().optional().catch(undefined),
-  /** More suggestions for a new name. */
   name: z.string().optional().catch(undefined),
   machine: idSchema.optional().catch(undefined),
   reach: reachKindSchema.optional().catch(undefined),
@@ -28,7 +29,7 @@ export const Route = createFileRoute('/domains/point')({
 });
 
 function Point() {
-  const { record, ...suggested } = Route.useSearch();
+  const { record, from, ...suggested } = Route.useSearch();
   const { data: list } = useSuspenseQuery(domainsQuery());
   const { data: targets } = useSuspenseQuery(pointTargetsQuery());
   const domains = list.domains.filter(({ managed }) => managed);
@@ -42,7 +43,7 @@ function Point() {
     <PageContainer
       title={<span className="break-all">{edited ? `Edit ${edited.entry.name}` : 'Point a name at a machine'}</span>}
       content={
-        <Link to="/domains" search={{ domains: suggested.domain }}>
+        <Link to="/domains" search={{ domains: from }}>
           Back to Domains
         </Link>
       }

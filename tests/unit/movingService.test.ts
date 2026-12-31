@@ -283,6 +283,16 @@ describe('moving a service', () => {
     expect(stepOf(back.jobId, 'test_site')?.note).toContain('no answer over HTTPS');
   });
 
+  it('fails after an undo when the old machine gives an error now', async () => {
+    await finish(point());
+    await finish(move());
+    const back = undoSave(database, { saveId: photos()?.lastMove?.saveId ?? '', isEmailConfirmed: false }, actor);
+    if (!back.ok) throw new Error(back.problem);
+    sites['203.0.113.20'] = { ...working, protocol: 'http', status: 502 };
+    await finish(back.jobId);
+    expect(stepOf(back.jobId, 'test_site')).toMatchObject({ state: 'failed' });
+  });
+
   it('fails when only one address of the new machine has the site', async () => {
     const missing = { ...working, status: 404 };
     sites = { '203.0.113.20': missing, '2001:db8::20': missing, '203.0.113.30': working, '2001:db8::30': missing };

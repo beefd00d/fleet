@@ -17,7 +17,7 @@ import {
 } from '../../shared';
 import { useChange } from '../common/useChange';
 import { useHeldPage } from '../connection/heldPage';
-import { DomainField } from './DomainField';
+import { DomainField, rejectOtherDomain } from './DomainField';
 import { PointReview } from './PointReview';
 import { seenRecordOf, withoutDomain } from './recordText';
 
@@ -131,6 +131,7 @@ export function PointName({ domains, edited, targets, suggested }: PointNameProp
       {review && reached && runsOn && (
         <PointReview
           {...review}
+          name={[review.pointing.name, domainName].filter(Boolean).join('.')}
           entry={entry}
           reached={reached}
           runsOn={runsOn}
@@ -159,6 +160,7 @@ export function PointName({ domains, edited, targets, suggested }: PointNameProp
         {!entry && (
           <Form.Item
             name="name"
+            dependencies={['domainId']}
             label="Name"
             extra={`Leave it empty for ${domainName ?? 'the domain'} itself`}
             rules={[
@@ -168,6 +170,7 @@ export function PointName({ domains, edited, targets, suggested }: PointNameProp
                     ? Promise.resolve()
                     : Promise.reject(new Error('Use letters, digits, hyphens and dots, such as "photos"')),
               },
+              rejectOtherDomain(domains, domainName),
             ]}
           >
             <Input

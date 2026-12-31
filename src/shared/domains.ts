@@ -11,7 +11,7 @@ import {
   type ReachKind,
 } from './values';
 
-// The contract of the page Domains. See "Domains and DNS records" in `docs/architecture.md`.
+// The contract of the page Domains. See "Domains and their records" in `docs/architecture.md`.
 
 export interface OutsideValues {
   type: string;

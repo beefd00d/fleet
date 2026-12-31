@@ -1,14 +1,14 @@
 import { PageContainer } from '@ant-design/pro-components';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Alert, Button, Card, Select, Tabs } from 'antd';
+import { Alert, Button, Card, Empty, Select, Tabs } from 'antd';
 import type { ReactNode } from 'react';
 import { domainsQuery } from '../../functions/domains';
 import type { DomainRow } from '../../shared';
 import { keepTabsInPlace } from '../common/keepTabsInPlace';
 import { DnsHistory } from './DnsHistory';
 import { DomainRows } from './DomainRows';
-import { isDomainTab, type DomainTab } from './domainSearch';
+import { isDomainTab, joinDomains, type DomainTab } from './domainSearch';
 import { explainFindings } from './findings';
 import { NameList } from './NameList';
 import { OtherRecords } from './OtherRecords';
@@ -23,6 +23,7 @@ interface DomainsPageProps {
   onChoose: (names: string[]) => void;
 }
 
+const lastReadingNote = 'The records are those of the last reading.';
 const listNames = (domains: readonly DomainRow[]) => domains.map(({ name }) => name).join(', ');
 
 /** The records of all domains, as they were at the last reading. */
@@ -34,7 +35,14 @@ export function DomainsPage({ tab, onTab, chosenNames, onChoose }: DomainsPagePr
   const managed = domains.filter((domain) => domain.managed);
   const unknownNames = chosenNames.filter((chosen) => !list.domains.some(({ name }) => name === chosen));
   const history = list.history.filter(({ domainNames }) => domainNames.some(isShown));
-  const listKey = chosenNames.join();
+  const chosen = joinDomains(chosenNames);
+  const unread = managed.filter(({ readAt, problem }) => readAt === null && problem === null);
+  const noDomains =
+    list.domains.length > 0
+      ? 'Fleet knows none of these domains'
+      : list.askedAt
+        ? 'The key of Porkbun sees no domain'
+        : 'Fleet has not asked Porkbun yet';
   const nothingManaged = (
     <>
       Fleet manages none of these domains. Turn on <strong>Managed</strong> on the tab{' '}
@@ -44,19 +52,23 @@ export function DomainsPage({ tab, onTab, chosenNames, onChoose }: DomainsPagePr
       to see their records.
     </>
   );
-  const withRecords = (children: ReactNode) => (managed.length === 0 ? nothingManaged : children);
+  const withRecords = (children: ReactNode) => {
+    if (domains.length === 0) return <Empty description={noDomains} />;
+    return managed.length === 0 ? nothingManaged : children;
+  };
   const tabs: { key: DomainTab; label: string; children: ReactNode }[] = [
-    { key: 'names', label: 'Names', children: withRecords(<NameList domains={managed} listKey={listKey} />) },
+    { key: 'names', label: 'Names', children: withRecords(<NameList domains={managed} chosen={chosen} />) },
     {
       key: 'others',
       label: 'Other records',
-      children: withRecords(<OtherRecords domains={managed} listKey={listKey} />),
+      children: withRecords(<OtherRecords domains={managed} chosen={chosen} />),
     },
-    { key: 'history', label: 'History', children: withRecords(<DnsHistory history={history} listKey={listKey} />) },
+    { key: 'history', label: 'History', children: withRecords(<DnsHistory history={history} chosen={chosen} />) },
     {
       key: 'domains',
       label: 'Domains',
-      children: <DomainRows domains={domains} wasAsked={list.askedAt !== null} onReading={follow} />,
+      children:
+        domains.length === 0 ? <Empty description={noDomains} /> : <DomainRows domains={domains} onReading={follow} />,
     },
   ];
   return (
@@ -100,18 +112,24 @@ export function DomainsPage({ tab, onTab, chosenNames, onChoose }: DomainsPagePr
             type="error"
             showIcon
             title={`The domains could not be read: ${list.problem}`}
-            description={managed.length > 0 && 'The records are those of the last reading.'}
+            description={managed.some(({ readAt }) => readAt !== null) && lastReadingNote}
           />
         )}
         {unknownNames.length > 0 && (
           <Alert type="warning" showIcon title={`Fleet knows no such domain: ${unknownNames.join(', ')}`} />
         )}
-        {chosenNames.length > 0 && managed.length > 0 && managed.length < domains.length && (
-          <Alert
-            type="info"
-            showIcon
-            title={`Fleet does not manage these, so their records are not here: ${listNames(domains.filter((domain) => !domain.managed))}`}
-          />
+        {managed.length > 0 && managed.length < domains.length && (
+          <div className="text-text-secondary">
+            Records of {managed.length} of {domains.length} domains. Fleet does not manage the others, which are on the
+            tab{' '}
+            <Link to="/domains" search={(present) => ({ ...present, tab: 'domains' })}>
+              Domains
+            </Link>
+            .
+          </div>
+        )}
+        {unread.length > 0 && (
+          <Alert type="info" showIcon title={`Fleet has not read the records of these yet: ${listNames(unread)}`} />
         )}
         <DomainProblems domains={managed} />
         <OutdatedRecords isShown={({ domainName }) => isShown(domainName)} />
@@ -140,15 +158,20 @@ function DomainProblems({ domains }: { domains: readonly DomainRow[] }) {
   const elsewhere = domains.filter(({ areNameserversOk }) => areNameserversOk === false);
   return (
     <>
-      {problems.map((problem) => (
-        <Alert
-          key={problem}
-          type="error"
-          showIcon
-          title={`${listNames(domains.filter((domain) => domain.problem === problem))}: ${problem}`}
-          description="The records are those of the last reading."
-        />
-      ))}
+      {problems.map((problem) => {
+        const affected = domains.filter((domain) => domain.problem === problem);
+        return (
+          <Alert
+            key={problem}
+            type="error"
+            showIcon
+            title={`${listNames(affected)}: ${problem}`}
+            description={
+              affected.some(({ readAt }) => readAt !== null) ? lastReadingNote : 'Its records were never read.'
+            }
+          />
+        );
+      })}
       {elsewhere.length > 0 && (
         <Alert
           type="error"

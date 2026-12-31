@@ -16,6 +16,10 @@ const textsOf = ({ content, guest, owners, outside, newAddress }: ShownRecord) =
   ...owners.map(({ machineName }) => machineName),
 ];
 
+/** Those that wait for a choice of the owner come first, so that they are never on a later page. */
+export const putOutsideFirst = <Row>(rows: readonly Row[], isOutside: (row: Row) => boolean) =>
+  rows.toSorted((first, second) => Number(isOutside(second)) - Number(isOutside(first)));
+
 /** In names, addresses and machines. */
 export const searchNames = <Name extends PointedName>(names: readonly Name[], search: string) =>
   names.filter(({ name, runsOn, records }) =>

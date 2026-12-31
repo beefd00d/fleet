@@ -12,10 +12,10 @@ import { usePages } from './usePages';
 import { useConfirmEmail } from './useConfirmEmail';
 
 /** Every change to the records, with what was there before. */
-export function DnsHistory({ history, listKey }: { history: readonly DnsSave[]; listKey: string }) {
+export function DnsHistory({ history, chosen }: { history: readonly DnsSave[]; chosen: string | undefined }) {
   const [search, setSearch] = useState('');
   const found = searchHistory(history, search);
-  const { pickPage, pagination } = usePages(found.length, `${listKey} ${search}`);
+  const { pickPage, pagination } = usePages(found.length, `${chosen ?? ''} ${search}`);
   return (
     <>
       <div className="mb-2">

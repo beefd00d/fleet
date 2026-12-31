@@ -6,7 +6,7 @@ const nameWith = (name: string, records: (RecordFinding | null)[], findings: Nam
   ({
     name,
     findings,
-    records: records.map((finding, index) => ({ id: `${name} ${index}`, finding }) as ShownRecord),
+    records: records.map((finding, index) => ({ id: `${name} ${index}`, finding, outside: null }) as ShownRecord),
   }) as PointedName;
 
 const explain = (names: PointedName[], others: OtherRecord[] = []) => explainFindings({ names, others });
@@ -34,6 +34,13 @@ it('says nothing of a risk for a private address, and counts a name with two ent
 });
 
 it('counts another record that was made one with an address outside Fleet', () => {
-  const other = { id: 'other', finding: 'unknown_public_address' } as OtherRecord;
+  const other = { id: 'other', finding: 'unknown_public_address', outside: null } as OtherRecord;
   expect(explain([], [other])).toEqual([expect.stringMatching(/^1 record points/)]);
+});
+
+it('says on which tab something was changed outside', () => {
+  const outside = { id: 'other', finding: null, outside: { state: 'deleted' } } as OtherRecord;
+  expect(explain([nameWith('photos.example.com', [null])], [outside])).toEqual([
+    '1 record was changed or deleted outside Fleet. Choose what to keep, under Other records.',
+  ]);
 });
