@@ -1015,12 +1015,17 @@ describe('setting up a machine', () => {
     const audit = JSON.parse(readFileSync('tests/recorded/fleetAudit/machine-after-setup.json', 'utf8')) as {
       sections: { accounts: { login_users: { value: object[] } } };
     };
+    // The addresses of the recording answer nobody.
+    const { network } = (JSON.parse(auditWith([ownAddress, joinedAddress])) as { sections: { network: unknown } })
+      .sections;
     const save = () =>
       writeFileSync(
-        join(fakes, 'audit.json'),
-        JSON.stringify({ ...audit, sections: { ...audit.sections, ...closedSsh } }),
+        join(fakes, 'audit-joined.json'),
+        JSON.stringify({ ...audit, sections: { ...audit.sections, ...closedSsh, network } }),
       );
     save();
+    ports.wait.mockResolvedValue(undefined);
+    onTestFinished(() => void ports.wait.mockReset().mockImplementation(ports.realWait));
     const id = await setUp(passwordLogin);
     expect(stateOf(id)).toMatchObject({ finalize: { state: 'succeeded' } });
     const expected = () =>
@@ -1046,8 +1051,7 @@ describe('setting up a machine', () => {
     await runNext();
     expect(read(again.jobId)?.state).toBe('succeeded');
     expect(JSON.stringify(expected()?.expected)).not.toContain('mallory');
-    // Two whole setups.
-  }, 20_000);
+  });
 
   it('ends the first setup also when the machine cannot be read for the expected state', async () => {
     const id = await setUp(passwordLogin);
