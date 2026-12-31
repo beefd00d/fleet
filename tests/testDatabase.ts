@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { onTestFinished } from 'vitest';
 import { openDatabase, type Database } from '../src/server/database/connection';
 import { migrateDatabase } from '../src/server/database/migrate';
-import { location, machine, role } from '../src/server/database/schema';
+import { location, machine, role, snapshot } from '../src/server/database/schema';
 
 export const migrationsDirectory = 'drizzle';
 /** Six locations, two of them with the same code, because the full list takes half a second for each test. */
@@ -24,6 +24,12 @@ export async function createDatabase(directory = createTemporaryDirectory()): Pr
   });
   await migrateDatabase(database, { migrationsDirectory, backupDirectory: join(directory, 'backups') });
   return database;
+}
+
+/** What Tailscale said about a machine. The worker judges only machines that something has read. */
+export function addTailscaleReading(database: Database, machineId: string, isOnline = true, fetchedAt = new Date()) {
+  const payload = { name: 'example', isOnline, lastSeenAt: null, keyExpiresAt: null, isRemoved: false };
+  database.insert(snapshot).values({ machineId, integration: 'tailscale', payload, fetchedAt }).run();
 }
 
 type NewMachine = typeof machine.$inferInsert;

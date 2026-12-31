@@ -38,7 +38,6 @@ let machines: ReturnType<typeof prepareMachines>;
 let atlasId: string;
 
 beforeEach(async () => {
-  vi.stubEnv('FLEET_OWNER_LOGINS', actor);
   database = await createDatabase();
   addMissingSchedules(database);
   tailscale = await startFakeTailscale();

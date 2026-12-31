@@ -55,7 +55,6 @@ const addAddress = (machineId: string, address: string, label: string | null = n
 const read = () => readDomains(database, settings, signal);
 
 beforeEach(async () => {
-  vi.stubEnv('FLEET_OWNER_LOGINS', actor);
   const directory = createTemporaryDirectory();
   database = await createDatabase(directory);
   porkbun = await startFakePorkbun();

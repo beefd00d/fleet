@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { event, job, machine, schedule, scheduleRun } from '../../src/server/database/schema';
 import type { Database } from '../../src/server/database/connection';
 import { claimJob } from '../../src/server/jobs/claimJob';
@@ -77,8 +77,6 @@ const listMessages = (database: Database) =>
     .from(event)
     .all()
     .map(({ message }) => message);
-
-beforeEach(() => vi.stubEnv('FLEET_OWNER_LOGINS', actor));
 
 afterEach(() => {
   vi.unstubAllGlobals();

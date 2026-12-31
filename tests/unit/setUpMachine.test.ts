@@ -168,7 +168,6 @@ let connection: { addressId: string; port: number; username: string };
 
 beforeEach(async () => {
   ports.probe.mockReset().mockImplementation(() => Promise.resolve(isStillOpen ? 'open' : 'silent'));
-  vi.stubEnv('FLEET_OWNER_LOGINS', actor);
   fakes = createTemporaryDirectory();
   for (const [name, script] of Object.entries(programs)) {
     writeFileSync(join(fakes, name), `#!/bin/sh\nhere=$(dirname "$0")\n${script}\n`);

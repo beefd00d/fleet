@@ -51,7 +51,6 @@ let machines: ReturnType<typeof prepareMachines>;
 let machineId: string;
 
 beforeEach(async () => {
-  vi.stubEnv('FLEET_OWNER_LOGINS', actor);
   onTestFinished(() => void vi.unstubAllEnvs());
   vi.spyOn(process.stdout, 'write').mockReturnValue(true);
   onTestFinished(() => void vi.restoreAllMocks());

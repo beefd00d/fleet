@@ -23,7 +23,6 @@ const daysLater = (days: number) => new Date(start.getTime() + days * 86_400_000
 let database: Database;
 let machineId: string;
 beforeEach(async () => {
-  vi.stubEnv('FLEET_OWNER_LOGINS', 'owner@example.dev');
   vi.stubEnv('FLEET_TIMEZONE', timeZone);
   database = await createDatabase();
   machineId = prepareMachines(database).addMachine({ name: 'atlas', lifecycle: 'active' }).id;

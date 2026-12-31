@@ -177,7 +177,6 @@ const set = (name: string, content = '') => writeFileSync(join(fakes, name), con
 const read = (name: string) => readFileSync(join(fakes, name), 'utf8');
 
 beforeEach(async () => {
-  vi.stubEnv('FLEET_OWNER_LOGINS', actor);
   fakes = createTemporaryDirectory();
   for (const [name, script] of Object.entries(programs)) {
     set(name, `#!/bin/sh\nhere=$(dirname "$0")\n${script}\n`);

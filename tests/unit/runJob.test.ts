@@ -34,7 +34,6 @@ let settings: WorkerSettings;
 let machineId: string;
 let accessId: string;
 beforeEach(async () => {
-  vi.stubEnv('FLEET_OWNER_LOGINS', actor);
   database = await createDatabase();
   settings = parseWorkerSettings({
     FLEET_DATA_DIRECTORY: createTemporaryDirectory(),

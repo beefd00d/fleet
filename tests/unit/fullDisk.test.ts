@@ -113,7 +113,6 @@ it('opens a copy when no new file can be made, and the real database again when 
   const directory = createTemporaryDirectory();
   (await createDatabase(directory)).$client.close();
   vi.stubEnv('FLEET_DATA_DIRECTORY', directory);
-  vi.stubEnv('FLEET_OWNER_LOGINS', 'owner@example.dev');
   const refuse = () =>
     vi.spyOn(DatabaseDriver.prototype, 'pragma').mockImplementationOnce(() => {
       throw Object.assign(new Error('unable to open database file'), { code: 'SQLITE_CANTOPEN' });

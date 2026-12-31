@@ -67,7 +67,6 @@ const atPorkbun = (type: string) =>
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   onTestFinished(() => void vi.useRealTimers());
-  vi.stubEnv('FLEET_OWNER_LOGINS', actor);
   const directory = createTemporaryDirectory();
   database = await createDatabase(directory);
   porkbun = await startFakePorkbun();

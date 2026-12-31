@@ -28,7 +28,7 @@ const bothDown = [pulse(false), tailscale(false)];
 const offline = 'Offline, say Pulse and Tailscale';
 
 describe('the health status, by the order of the rules in section 8 of the spec', () => {
-  it.each<[string, Partial<MachineFacts>, string, boolean, string[]]>([
+  it.each<[string, Partial<MachineFacts>, string, boolean, string[], (string | null)?]>([
     // Each rule against all that come after it.
     [
       'at risk before down, and shown with it',
@@ -53,14 +53,16 @@ describe('the health status, by the order of the rules in section 8 of the spec'
       'warning',
       false,
       [warning, 'Only old data from Pulse'],
+      'Only old data from Pulse',
     ],
-    ['unknown without a service', { sources: [] }, 'unknown', false, ['Not monitored yet']],
+    ['unknown without a service', { sources: [] }, 'unknown', false, ['Not monitored yet'], 'Not monitored yet'],
     [
       'unknown when all data is old',
       { sources: [pulse(true, old), tailscale(false, old)] },
       'unknown',
       false,
       ['Only old data from Pulse and Tailscale'],
+      'Only old data from Pulse and Tailscale',
     ],
     [
       'unknown when nobody reads the service',
@@ -68,6 +70,7 @@ describe('the health status, by the order of the rules in section 8 of the spec'
       'unknown',
       false,
       ['Reading Tailscale is switched off'],
+      'Reading Tailscale is switched off',
     ],
     [
       'unknown when the service does not say',
@@ -75,10 +78,11 @@ describe('the health status, by the order of the rules in section 8 of the spec'
       'unknown',
       false,
       ['Tailscale says nothing about whether it is online'],
+      'Tailscale says nothing about whether it is online',
     ],
     ['healthy', {}, 'healthy', false, ['Online, say Pulse and Tailscale']],
-  ])('%s', (_, changes, status, isDown, reasons) => {
-    expect(describeStatus({ ...facts, ...changes })).toEqual({ status, isDown, reasons });
+  ])('%s', (_, changes, status, isDown, reasons, unknownReason = null) => {
+    expect(describeStatus({ ...facts, ...changes })).toEqual({ status, isDown, reasons, unknownReason });
   });
 
   it('goes by the services that know something now when the other one is stopped or missing', () => {
@@ -111,6 +115,7 @@ describe('a machine that may be switched off', () => {
       status: 'offline',
       isDown: false,
       reasons: ['Switched off or not reachable. It is not always on'],
+      unknownReason: null,
     });
   });
 

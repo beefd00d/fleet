@@ -44,7 +44,6 @@ let machines: ReturnType<typeof prepareMachines>;
 const addManaged = (name: string) => machines.addMachine({ name, lifecycle: 'active', manageLevel: 'manage' }).id;
 
 beforeEach(async () => {
-  vi.stubEnv('FLEET_OWNER_LOGINS', actor);
   vi.stubEnv('TZ', 'America/Chicago');
   onTestFinished(() => {
     vi.unstubAllEnvs();

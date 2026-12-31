@@ -28,7 +28,6 @@ it('shows jobs, integrations, disks and ways into a machine from a copy', async 
     .get();
   database.insert(jobStep).values({ jobId, key: 'read_host_key', order: 0, output: 'one\n' }).run();
   vi.stubEnv('FLEET_DATA_DIRECTORY', directory);
-  vi.stubEnv('FLEET_OWNER_LOGINS', 'owner@example.dev');
   const porkbun = await startFakePorkbun();
   const tailscale = await startFakeTailscale();
   onTestFinished(async () => {
