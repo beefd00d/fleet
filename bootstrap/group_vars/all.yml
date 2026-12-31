@@ -46,14 +46,16 @@ fleet_access_to_remove: {}        # One user, key, container or SSH server to lo
 
 # --- Services that may not exist yet. Empty skips the step with a note
 fleet_log_servers: []             # URLs of the VictoriaLogs servers
-fleet_pulse_url: ""
-fleet_pulse_token_file: ""
+fleet_pulse_url: ""                # Where the Pulse agent reports to, such as https://pulse.example.ts.net
+fleet_pulse_token_file: ""         # A file on the machine with the token of its agent
 fleet_dokploy_public_key: ""
 
 # --- Central machine only
 fleet_tailnet_services: []        # Apps with a name of their own on the tailnet, such as Pulse
 fleet_app_serve_port: 8443        # Fleet on the machine's own tailnet name. 443 belongs to Traefik
 fleet_dokploy_panel_serve_port: 8444 # Dokploy's panel there
+fleet_pulse_serve_port: 8445      # Pulse there
+fleet_dokploy_api_key: ""         # Only for the run that installs Pulse. install.sh --pulse asks for it and never saves it
 fleet_owner_login: ""             # Tailscale login allowed to use Fleet. Empty: whoever signed the machine in
 fleet_tailscale_client_id: ""     # OAuth client with which Fleet makes keys for new machines
 fleet_tailscale_client_secret: ""

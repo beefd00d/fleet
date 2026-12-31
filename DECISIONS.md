@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.80.0 |
+| Version | 0.81.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:15 CST |
+| Last modified | 2026-12-31 09:23 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -343,3 +343,11 @@ Choices made where the spec left room, with the reason. Newest last.
 | 331 | At the address of a home more than 100 usual ports are asked once a day, those that were open before, and those on which a machine of the home listens. Not all, and only IPv4 | 65,535 connections look like an attack to a provider, the address can go to a stranger during the look, and a gateway that was taken over could name any address |
 | 332 | The address of a home is never saved, logged or shown to the owner either | The spec: "Do not publish it". Nobody needs it in Fleet |
 | 333 | A port that is new at the address of a home is one critical message for each look, sent at once. What the first look finds is a warning in the daily summary | The spec: an unexpected port that answers from outside is critical. At the first look nobody has said yet what is expected |
+| 344 | Pulse is installed with `install.sh --pulse`, which is refused on a new machine. It asks for an API key of Dokploy, which is removed when the setup has succeeded | The spec deploys Pulse through Dokploy, whose admin only the owner can make. Without `--pulse` a run keeps Pulse as it is |
+| 345 | Agents get the address of `svc:pulse` once it answers, and until then the one of the machine itself. Differs from the spec, which always wants the Service | The Service needs a policy that only the owner can change. Pulse would otherwise be of no use until then |
+| 346 | The worker reaches Pulse through a socket on the address of the machine in its own network, open only to that network | A container cannot reach what Tailscale publishes on its own machine |
+| 347 | `tailnet_services` does only Pulse. Fleet and the Dokploy panel stay on the machine's own name | The spec wants the sign-in through a Service tested first. It was not tested over HTTPS |
+| 348 | The agent of Pulse runs as its own user in the group of Docker, not with the least-privilege profile | That profile gives no CPU and memory of containers. The spec says to use it only if it proves reliable |
+| 349 | Each machine has its own token in Pulse, and the older ones are deleted only after the new one has reported. After a failed role both stay | Pulse binds a token to one agent. A failed installation must not cut off an agent that works |
+| 350 | Traffic: only interfaces with a public address, each once, and nothing at home. An unknown way of counting is compared as in and out together | The strictest way warns too early and never too late |
+| 351 | Fleet reads `/api/resources` of Pulse and not `/api/state`, which the spec names | Version 6 has no machines in `/api/state` |

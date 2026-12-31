@@ -69,11 +69,7 @@ export function resolveFinding(finding: Finding): Resolution {
   const { fix } = checkDefinitions[finding.key];
   const tag = fix === null ? undefined : tagOfAction[fix];
   if (tag) return runRole(tag);
-  return byHand(
-    fix === 'run_pulse_agent_role'
-      ? 'This version of Fleet cannot install the Pulse agent yet'
-      : 'Fleet cannot put this right by itself',
-  );
+  return byHand('Fleet cannot put this right by itself');
 }
 
 const ownSshUnits = ['ssh.service', 'ssh.socket', 'sshd.service'];
@@ -137,13 +133,16 @@ function resolveContainer({ audit, difference }: Finding): Resolution {
   const container = published?.containers.find(
     ({ protocol, port, container: name }) => portId(protocol, port, `container ${showText(name)}`) === difference.id,
   );
-  if (container) {
+  // The program on the machine gives the containers of a service the name of the service.
+  const service = published?.services.find(
+    ({ protocol, port, service: name }) =>
+      portId(protocol, port, `service ${showText(name)}`) === difference.id ||
+      (container?.container === name && container.port === port && container.protocol === protocol),
+  );
+  if (container && !service) {
     const { container: name, protocol, port } = container;
     return { change: { type: 'remove_access', access: { kind: 'container', name, protocol, port } } };
   }
-  const service = published?.services.find(
-    ({ protocol, port, service: name }) => portId(protocol, port, `service ${showText(name)}`) === difference.id,
-  );
   if (!service) return byHand(changedMeanwhile);
   return byHand(
     'Swarm runs this service and would start it again. Take the port away in Dokploy, or on the machine that manages the swarm',

@@ -270,11 +270,12 @@ describe('a poll', () => {
   });
 
   it('that is not built has no schedule and never runs', () => {
-    expect(taskDefinitions.pulse_read.isBuilt).toBe(false);
+    const machineId = addManaged('atlas');
+    expect(taskDefinitions.restart_window.isBuilt).toBe(false);
     const keys = database.select({ key: schedule.taskKey }).from(schedule).all();
-    expect(keys.map(({ key }) => key)).not.toContain('pulse_read');
-    requestTask(database, { taskKey: 'pulse_read', machineId: null, actor: 'fleet' });
-    expect(findDueTasks(database, inHours(48)).map(({ taskKey }) => taskKey)).not.toContain('pulse_read');
+    expect(keys.map(({ key }) => key)).not.toContain('restart_window');
+    requestTask(database, { taskKey: 'restart_window', machineId, actor: 'fleet' });
+    expect(findDueTasks(database, inHours(48)).map(({ taskKey }) => taskKey)).not.toContain('restart_window');
   });
 });
 

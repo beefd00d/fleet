@@ -213,7 +213,19 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
       <HomePorts machine={machine} />
       <PublicSsh machine={machine} />
       {!isServer(details.kind) ? null : machine.specsSource === 'none' ? (
-        <Details title="Hardware" items={[{ label: 'CPU, RAM and disk', children: notDetectedText }]} />
+        <Details
+          title="Hardware"
+          items={[
+            ...(machine.threads === null
+              ? []
+              : [
+                  { label: 'CPU threads', children: threadsText(machine) },
+                  { label: 'RAM', children: memoryText(machine) },
+                  { label: 'Source', children: 'Pulse' },
+                ]),
+            { label: machine.threads === null ? 'CPU, RAM and disk' : 'Everything else', children: notDetectedText },
+          ]}
+        />
       ) : (
         <Details
           title="Hardware"

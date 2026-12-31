@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.58.0 |
+| Version | 0.59.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:27 CST |
+| Last modified | 2026-12-31 09:23 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -36,8 +36,8 @@ The role sections below are in the order in which the roles run.
 | 6 | `docker` | Yes | Yes | |
 | 7 | `dokploy_panel` | | Yes | Refuses to run without the firewall: whoever opens a new panel first becomes its admin |
 | 8 | `fleet_app` | | Yes | |
-| 8b | `tailnet_services` | | Yes | Empty |
-| 9 | `pulse_agent`, `logs` | Yes | Yes | Both are empty |
+| 8b | `tailnet_services` | | Yes | Pulse, only when `fleet_tailnet_services` has it. After `fleet_app`, because it needs Dokploy and the network of Fleet's worker |
+| 9 | `pulse_agent`, `logs` | Yes | Yes | After `tailnet_services`, which leaves the address and the token for the agent of the central machine. `logs` is empty |
 | 10 | `dokploy_remote` | Yes | | Needs Docker |
 | 11 | `audit` | Yes | Yes | |
 | 12 | `lockdown` | Only by name | Only by name | See "Lockdown is never part of a normal run" |
@@ -62,8 +62,8 @@ Settings that the installer, Fleet or more than one role use start with `fleet_`
 - **Nothing checks the settings as a whole.** A misspelled name is ignored. Several roles check what they need with
   `ansible.builtin.assert` before they change anything, as the first task of `user` does.
 - **The ports are checked together** in [`check-ports.yml`](../bootstrap/roles/base/tasks/check-ports.yml) of `base`, before
-  anything is changed: `fleet_ssh_port`, `fleet_app_serve_port` and `fleet_dokploy_panel_serve_port` must be port numbers, all
-  different, and none that another service uses. `sshd`, `firewall`, `lockdown`, `dokploy_panel` and `fleet_app` do the same check
+  anything is changed: `fleet_ssh_port`, `fleet_app_serve_port`, `fleet_dokploy_panel_serve_port` and `fleet_pulse_serve_port` must be port numbers, all
+  different, and none that another service uses. `sshd`, `firewall`, `lockdown`, `dokploy_panel`, `fleet_app` and `tailnet_services` do the same check
   first, because each can run alone. `check_ports` in `install.sh` repeats it with a copy of the list, before it copies anything. The
   same ports are refused on every machine, also on one without Fleet and the panel.
 - **`fleet_is_locked_down` is what roles read,** never `fleet_locked_down`. See "How the machine remembers it".
@@ -216,8 +216,8 @@ which is right for `fleet_repository`: the owner's setting wins over the clone's
 
 | Source | What | When it is known |
 |---|---|---|
-| Constants at its top | `DEFAULT_FLEET_SSH_PORT` (5822), `DEFAULT_FLEET_PORT` (8443), `DEFAULT_PANEL_PORT` (8444), `USED_PORTS`, `DEFAULT_UNDO_MINUTES` (5). They repeat values of the roles, so change both. A test compares the ports | Always |
-| `saved_answer <name>` | One setting from `/etc/fleet/bootstrap.yml`: `fleet_admin_user`, `fleet_name`, `fleet_version`, `fleet_sshd_mode`, `fleet_rollback_minutes`, `fleet_hosting`, `fleet_home_network`, `fleet_owner_login`, and in `learn_ports` the SSH port and both Serve ports | Only after a login |
+| Constants at its top | `DEFAULT_FLEET_SSH_PORT` (5822), `DEFAULT_FLEET_PORT` (8443), `DEFAULT_PANEL_PORT` (8444), `DEFAULT_PULSE_PORT` (8445), `USED_PORTS`, `DEFAULT_UNDO_MINUTES` (5). They repeat values of the roles, so change both. A test compares the ports | Always |
+| `saved_answer <name>` | One setting from `/etc/fleet/bootstrap.yml`: `fleet_admin_user`, `fleet_name`, `fleet_version`, `fleet_sshd_mode`, `fleet_rollback_minutes`, `fleet_hosting`, `fleet_home_network`, `fleet_owner_login`, and in `learn_ports` the SSH port and the three Serve ports | Only after a login |
 | `remember` and `remembered` | `admin_user`, `tailnet_address`, `name`, `address` and `ssh_ports`, in a file per machine in `~/.local/state/fleet/` | Before the first connection, on this workstation only |
 
 - `saved_answer` is one line of `sed`, not a YAML parser. It reads `name: value` on one line, and gives nothing for a
@@ -384,6 +384,8 @@ purpose: machines in use are for Phase 6.
 - `--tailscale-auth-key` takes a **file**, and refuses a key, because arguments are visible in `ps`.
   `<(command)` works. The key goes over ssh's input to a 0600 file and is deleted after a successful run. After a
   failure it stays, so that the next run can continue.
+- `--dokploy-key-file` is the same for the API key of Dokploy, which `--pulse` needs. Without it the installer asks, before it changes anything. Both keys go
+  over ssh's input as two lines, and `start.sh` writes them into the same file, which only root can read. After a failure it stays there for the next run.
 - `--sudo-password-file` takes a **file** too, refuses one that other users can read, and works with `<(command)`. The
   password must be on one line. It is never written to the machine. See `docs/security.md`.
 - `--ssh-identity` together with `--admin-key-file` keeps the installer and ssh away from `~/.ssh` completely.
@@ -815,10 +817,53 @@ Releases up to 0.1.3 wrote neither `saved_state` nor `ssh`. Who writes the file:
 - **On a Proxmox node it comes from `proxmox_way_in`,** which `proxmox_ssh` and `proxmox_firewall` have as a dependency. The role `firewall` itself stops on a node. So a node whose setup never got to `proxmox_ssh` has no undo tool.
 - **A node uses the undo but has no lockdown.** Nothing calls `confirm lockdown` there, so it has no mark, no `/var/lib/fleet/before-lockdown` and no `fleet-restore-ssh`.
 
-## Roles: firewall_rules, remove_access, tailnet_services
+## Role: tailnet_services
 
-Empty so far. Each has one setting in `group_vars/all.yml` (`fleet_firewall_owner_rules`, `fleet_access_to_remove`, `fleet_tailnet_services`) and stops with an error when it is
-filled, so that nobody believes that it was done. The first two have the tag `never`, because Fleet asks for them one at a time.
+Runs Pulse on the central machine. `install.sh --pulse` writes `fleet_tailnet_services: [pulse]` into the settings and asks for an API key of the Dokploy
+panel. Any other name in that list stops the role. A new machine refuses `--pulse`, because the panel needs its admin first.
+
+| Step | What |
+|---|---|
+| Deploy | `fleet-pulse deploy` puts `pulse-compose.yaml.j2` into Dokploy, as the service Pulse in the project Fleet. Pulse answers only on `127.0.0.1:7655` and has a limit of 2 GB |
+| Way for the worker | `fleet-pulse-worker.socket` listens on the address of the machine in the network `fleet-worker` and passes on to `127.0.0.1:7655`. A rule of UFW lets only that network in |
+| Publish | Tailscale Serve on `fleet_pulse_serve_port` (8445) of the machine's own name, with `publish.yml` of `fleet_app` |
+| Service | On a machine with `tag:fleet` it also offers `svc:pulse`. When that name answers, agents get it. Otherwise they get the machine's own name. What the owner has to do for it: "Pulse" in `docs/security.md` |
+| Access | `fleet-pulse access` makes the admin with a random password and the tokens, and deletes the one that may do everything |
+
+| File | What | Who can read it |
+|---|---|---|
+| `/etc/fleet/private/pulse.json` | The password of Pulse's admin (`admin`), all tokens, and the checksum of what was deployed | root |
+| `/etc/fleet/private/pulse-agent-token` | The token of this machine's agent | root |
+| `/var/lib/fleet/app/status/pulse.json` | The two addresses, and the tokens for reading and for adding machines | root and Fleet's containers, which cannot change it |
+| `/etc/ansible/facts.d/fleet_pulse.fact` | Where the agent of this machine reports to, and where its token is. No secret | Everybody |
+
+- **A run without the key keeps Pulse as it is** and changes nothing. When a newer Fleet brings another version of Pulse, or Pulse is stopped, it says so and goes on. `--pulse` repairs both.
+- **The task that gets the key has `no_log`,** because Ansible writes the input of a command to the journal.
+- `fleet-pulse` waits for the end of its own deployment in Dokploy. The old container goes on until then and would look like success.
+- **A token that somebody deleted in Pulse is made again** by the next run.
+- The rule of UFW has the comment `fleet pulse`. The role `firewall` removes only rules whose comment is exactly `fleet`.
+- `fleet-pulse` never prints a secret, and gets the key through its input.
+
+### Changing the version of Pulse
+
+Change the image with its digest in `roles/tailnet_services/vars/main.yml`, and the version with both checksums in `roles/pulse_agent/vars/main.yml`. Then compare the answers with "Pulse" in `docs/integrations.md` on a disposable
+machine and record `tests/recorded/pulse.json` again. An older agent goes on working until its machine runs the role again.
+
+## Role: pulse_agent
+
+Installs the agent of Pulse on any machine but a Proxmox node, which Pulse reads through its API.
+
+- `fleet_pulse_url` and `fleet_pulse_token_file` say where it reports to and where its token is. Fleet gives both. The central machine has them from `tailnet_services`. Without an address the role is skipped.
+- **It first asks Pulse from the machine,** and stops before it installs anything when the tailnet does not let it through. On the central machine, where the agent is there already, it leaves it as it is and goes on.
+- One program with a checksum, in `/usr/local/bin/pulse-agent`, as the user `pulse-agent` in `pulse-agent.service`. `fleet-audit` knows that name.
+- The token is copied to `/etc/pulse-agent/token`, readable by root and the agent. Fleet puts the source into `/run`, so it is gone after a restart, and a run without it keeps the copy.
+- With Docker on the machine, the unit gives the agent the group `docker`. Its user is not a member in `/etc/group`. When Docker is installed later, run the role again.
+- A second run changes nothing. Tested on Ubuntu 24.04 and Debian 13.
+
+## Roles: firewall_rules, remove_access
+
+Empty so far. Each has one setting in `group_vars/all.yml` (`fleet_firewall_owner_rules`, `fleet_access_to_remove`) and stops with an error when it is
+filled, so that nobody believes that it was done. Both have the tag `never`, because Fleet asks for them one at a time.
 
 - **Rules that the owner makes in Fleet get the comment `fleet owner`.** The role `firewall` removes only rules whose comment is exactly `fleet`, so those stay. Tried on Ubuntu 24.04.
 - **Do not name a variable of the new role `firewall_rules`, `firewall_rules_web` or `firewall_rules_tailnet`.** The role `firewall` has these in its `vars/`, and they hold for the whole play.
@@ -1022,13 +1067,14 @@ still uses nothing from outside itself.
 
 ### Publishing on the tailnet
 
-[`publish.yml`](../bootstrap/roles/fleet_app/tasks/publish.yml) publishes both Fleet and the panel, and is included by
-`dokploy_panel`.
+[`publish.yml`](../bootstrap/roles/fleet_app/tasks/publish.yml) publishes Fleet, the panel and Pulse, and is included by
+`dokploy_panel` and `tailnet_services`.
 
 | Default port on the machine's own name | What | Variable |
 |---|---|---|
 | 8443 | Fleet | `fleet_app_serve_port` |
 | 8444 | Dokploy panel | `fleet_dokploy_panel_serve_port` |
+| 8445 | Pulse | `fleet_pulse_serve_port` |
 
 - **After a change of the port, the old one is closed.** The role stops publishing the same local address on every other port of
   the machine's own name. So a second port that an owner opens by hand for Fleet or the panel does not last. One that also has

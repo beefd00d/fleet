@@ -259,6 +259,19 @@ describe('what puts a finding right', () => {
     }
   });
 
+  it('says that Swarm would start its containers again', () => {
+    const published = valueOf<{ containers: object[]; services: object[] }>(audit, 'exposure.container_ports');
+    const port = { protocol: 'tcp', port: 8090, container_port: 80 };
+    published.containers.push({ ...port, container: 'site', image: 'example/web:1', address: '0.0.0.0', scope: 'any' });
+    published.services.push({ ...port, service: 'site', mode: 'host' });
+    check();
+    for (const text of ['container site', 'service site']) {
+      expect(fix('exposure_containers', text)).toMatchObject({
+        start: { kind: 'by_hand', commands: ['sudo docker service update --publish-rm 80 site'] },
+      });
+    }
+  });
+
   it('takes only the keys of Fleet away from the user of the first login', () => {
     const fingerprint = database.select().from(fleetKey).all()[0]?.fingerprint ?? '';
     const [root] = valueOf<{ keys: { fingerprint: string }[] }[]>(audit, 'ssh.authorized_keys');

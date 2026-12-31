@@ -1,0 +1,34 @@
+[Unit]
+Description=Pulse agent
+Wants=network-online.target
+After=network-online.target docker.service tailscaled.service
+
+[Service]
+ExecStart={{ pulse_agent_program }} \
+  --url {{ pulse_agent_url }} \
+  --token-file {{ pulse_agent_folder }}/token \
+  --enable-host \
+{% if pulse_agent_has_docker %}
+  --enable-docker \
+  --disable-docker-update-checks \
+{% endif %}
+  --disable-auto-update \
+  --disable-registry-credentials \
+  --command-authority monitoring-only
+User=pulse-agent
+Group=pulse-agent
+{% if pulse_agent_has_docker %}
+# To read the containers. Whoever may use Docker could become root, so the agent takes no commands.
+SupplementaryGroups=docker
+{% endif %}
+StateDirectory=pulse-agent
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

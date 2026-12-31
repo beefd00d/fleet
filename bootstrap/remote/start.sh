@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Starts a run in the background, or continues one that was interrupted.
 #   start.sh central|machine|lockdown true|false true|false [repository]   new run. After the playbook come fleet_build,
-#                                                  fleet_allow_downgrade and fleet_repository. An auth key may come on stdin
+#                                                  fleet_allow_downgrade and fleet_repository. On stdin come a line with an auth key and one with an API key of
+#                                                  Dokploy. Both may be empty
 #   start.sh resume
 set -euo pipefail
 # shellcheck source=bootstrap/remote/common.sh
@@ -16,9 +17,14 @@ if [ "$1" != resume ]; then
   mkdir -p "$INVENTORY_DIR/host_vars/localhost" "$LOG_DIR"
   chmod 700 "$STATE_DIR" "$LOG_DIR"
 
-  auth_key=$(cat)
-  if [ -n "$auth_key" ]; then
-    printf 'fleet_tailscale_auth_key: "%s"\n' "$auth_key" > "$AUTH_KEY_FILE"
+  auth_key="" dokploy_key=""
+  IFS= read -r auth_key || true
+  IFS= read -r dokploy_key || true
+  if [ -n "$auth_key$dokploy_key" ]; then
+    {
+      [ -z "$auth_key" ] || printf 'fleet_tailscale_auth_key: "%s"\n' "$auth_key"
+      [ -z "$dokploy_key" ] || printf 'fleet_dokploy_api_key: "%s"\n' "$dokploy_key"
+    } > "$AUTH_KEY_FILE"
   fi
 
   # Settings are inventory variables, not extra variables, so that a role can still override one with set_fact.

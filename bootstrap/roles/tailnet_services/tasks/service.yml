@@ -1,0 +1,56 @@
+---
+# A Tailscale Service keeps its name when Pulse moves to another machine, so agents get that one. It needs a tag on this
+# machine, the Service in the tailnet, and rules in the policy, which only the owner can add: "Pulse" in docs/security.md.
+# Until all of it is there, agents get the name of this machine.
+- name: Read the tag of this machine
+  ansible.builtin.command: tailscale status --json
+  register: tailnet_services_status
+  changed_when: false
+  check_mode: false
+
+- name: Choose the addresses
+  ansible.builtin.set_fact:
+    tailnet_services_may_host: "{{ 'tag:fleet' in (tailnet_services_self.Tags | default([], true)) and fleet_app_has_certificates }}"
+    tailnet_services_service_name: "{{ tailnet_services_pulse_service | replace('svc:', '') }}.{{ fleet_app_tailnet_name.split('.')[1:] | join('.') }}"
+    tailnet_services_agent_address: "{{ fleet_app_publish_scheme }}://{{ fleet_app_tailnet_name }}:{{ fleet_pulse_serve_port }}"
+  vars:
+    tailnet_services_self: "{{ (tailnet_services_status.stdout | from_json).Self }}"
+
+- name: Host the Service
+  when: tailnet_services_may_host
+  block:
+    - name: Read which Services this machine hosts
+      ansible.builtin.command: tailscale serve status --json
+      register: tailnet_services_hosted
+      changed_when: false
+      check_mode: false
+
+    - name: Offer Pulse as a Service
+      ansible.builtin.command: >-
+        timeout 30 tailscale serve --service={{ tailnet_services_pulse_service }} --https=443
+        http://127.0.0.1:{{ tailnet_services_pulse_port }}
+      when: tailnet_services_pulse_service not in ((tailnet_services_hosted.stdout | default('{}', true) | from_json).Services | default({}, true))
+      register: tailnet_services_offered
+      changed_when: tailnet_services_offered.rc == 0
+      failed_when: false # The next task finds out whether it works, and agents have another address until it does.
+
+    - name: Ask Pulse under that name
+      ansible.builtin.uri:
+        url: https://{{ tailnet_services_service_name }}/api/health
+        timeout: 60
+      register: tailnet_services_answer
+      failed_when: false
+      check_mode: false
+
+    - name: Give the agents that name
+      ansible.builtin.set_fact:
+        tailnet_services_agent_address: https://{{ tailnet_services_service_name }}
+      when: tailnet_services_answer.status == 200
+
+- name: Say which address the agents get
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'Agents report to ' ~ tailnet_services_agent_address
+         if tailnet_services_answer is defined and tailnet_services_answer.status | default(0) == 200
+         else 'The Service ' ~ tailnet_services_pulse_service ~ ' does not answer, so agents get ' ~ tailnet_services_agent_address ~
+         '. Your Tailscale policy may keep them from it. Read "Pulse" in docs/security.md' }}

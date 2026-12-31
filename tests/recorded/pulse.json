@@ -1,0 +1,185 @@
+{
+  "page": {
+    "data": [
+      {
+        "id": "agent-0000000000000001",
+        "type": "agent",
+        "technology": "linux",
+        "name": "harbor",
+        "status": "online",
+        "lastSeen": "2026-12-31T14:14:38.282745679Z",
+        "sources": ["agent", "docker"],
+        "identity": {
+          "hostnames": ["harbor"],
+          "ipAddresses": ["203.0.113.10", "2001:db8::1", "100.64.0.10", "fd7a:115c:a1e0::10", "172.17.0.1"]
+        },
+        "metrics": {
+          "cpu": {
+            "percent": 1.7707985299029598
+          },
+          "memory": {
+            "used": 644587520,
+            "total": 4105342976,
+            "percent": 15.701185595656309
+          },
+          "disk": {
+            "used": 4208881664,
+            "total": 30083776512,
+            "percent": 13.998342909330274
+          }
+        },
+        "uptime": 651,
+        "agent": {
+          "agentVersion": "v6.11.1",
+          "stale": false,
+          "lastReportAt": "2026-12-31T14:14:38.282745679Z",
+          "osName": "ubuntu",
+          "osVersion": "24.04",
+          "kernelVersion": "6.8.0-163-generic",
+          "cpuCount": 4,
+          "uptimeSeconds": 651,
+          "intervalSeconds": 30,
+          "agentId": "7e67e37c-0000-4000-8000-000000000001",
+          "hostname": "harbor",
+          "tokenId": "00000000-0000-4000-8000-000000000001",
+          "networkInterfaces": [
+            {
+              "name": "docker0",
+              "rxBytes": 905238,
+              "txBytes": 931975,
+              "addresses": ["172.17.0.1/16"]
+            },
+            {
+              "name": "eth0",
+              "rxBytes": 591571312,
+              "txBytes": 2629581,
+              "linkUp": true,
+              "addresses": ["203.0.113.10/24", "2001:db8::1/64", "fe80::1/64"]
+            },
+            {
+              "name": "tailscale0",
+              "rxBytes": 3177,
+              "txBytes": 1958,
+              "addresses": ["100.64.0.10/32", "fd7a:115c:a1e0::10/128"]
+            },
+            {
+              "name": "veth0000001",
+              "rxBytes": 917296,
+              "txBytes": 932565,
+              "addresses": ["fe80::2/64"]
+            }
+          ],
+          "defaultGateways": [
+            {
+              "address": "203.0.113.1",
+              "interface": "eth0"
+            }
+          ]
+        }
+      },
+      {
+        "id": "agent-0000000000000002",
+        "type": "agent",
+        "technology": "linux",
+        "name": "atlas",
+        "status": "online",
+        "lastSeen": "2026-12-31T14:10:22.990511074Z",
+        "sources": ["agent", "docker"],
+        "identity": {
+          "hostnames": ["atlas"],
+          "ipAddresses": ["203.0.113.11", "2001:db8::2", "100.64.0.11", "fd7a:115c:a1e0::11", "172.17.0.1"]
+        },
+        "metrics": {
+          "cpu": {
+            "percent": 0.35011670556857155
+          },
+          "memory": {
+            "used": 364146688,
+            "total": 2069430272,
+            "percent": 17.596470532349496
+          },
+          "disk": {
+            "used": 1737068544,
+            "total": 20922114048,
+            "percent": 8.676267205682581
+          }
+        },
+        "uptime": 394,
+        "agent": {
+          "agentVersion": "v6.11.1",
+          "stale": true,
+          "lastReportAt": "2026-12-31T14:10:22.990511074Z",
+          "osName": "debian",
+          "osVersion": "13.8",
+          "kernelVersion": "6.12.122+deb13-amd64",
+          "cpuCount": 2,
+          "uptimeSeconds": 394,
+          "intervalSeconds": 30,
+          "agentId": "3e5425ea-0000-4000-8000-000000000002",
+          "hostname": "atlas",
+          "tokenId": "00000000-0000-4000-8000-000000000002",
+          "networkInterfaces": [
+            {
+              "name": "docker0",
+              "addresses": ["172.17.0.1/16"]
+            },
+            {
+              "name": "eth0",
+              "rxBytes": 191699111,
+              "txBytes": 1080042,
+              "linkUp": true,
+              "addresses": ["203.0.113.11/24", "2001:db8::2/64", "fe80::1/64"]
+            },
+            {
+              "name": "tailscale0",
+              "rxBytes": 28262,
+              "txBytes": 26282,
+              "addresses": ["100.64.0.11/32", "fd7a:115c:a1e0::11/128"]
+            }
+          ],
+          "defaultGateways": [
+            {
+              "address": "203.0.113.1",
+              "interface": "eth0"
+            }
+          ]
+        }
+      }
+    ],
+    "meta": {
+      "page": 1,
+      "limit": 100,
+      "total": 2,
+      "totalPages": 1
+    }
+  },
+  "alerts": [
+    {
+      "id": "agent:3e5425ea-0000-4000-8000-000000000002::agent:3e5425ea-0000-4000-8000-000000000002-connectivity",
+      "type": "host-offline",
+      "level": "critical",
+      "resourceId": "agent:3e5425ea-0000-4000-8000-000000000002",
+      "resourceName": "atlas",
+      "node": "atlas",
+      "message": "Pulse agent on 'atlas' stopped reporting",
+      "startTime": "2026-12-31T14:13:27.488404715Z",
+      "acknowledged": false,
+      "metadata": {
+        "hostId": "3e5425ea-0000-4000-8000-000000000002",
+        "hostname": "atlas",
+        "resourceType": "agent"
+      }
+    }
+  ],
+  "missingScope": {
+    "status": 403,
+    "body": {
+      "error": "missing_scope",
+      "requiredScope": "monitoring:read"
+    }
+  },
+  "wrongToken": {
+    "status": 401,
+    "text": "Invalid API token"
+  }
+}

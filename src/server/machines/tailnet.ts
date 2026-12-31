@@ -23,6 +23,15 @@ const nameEndings = ['', '-1', '-2', '-3'];
 const isTailnetAddressOf = (machineId: string) =>
   and(eq(machineAddress.machineId, machineId), eq(machineAddress.scope, 'tailnet'));
 
+export const isOnTailnet = (database: Reader, machineId: string) =>
+  Boolean(
+    database
+      .select({ id: machineAddress.id })
+      .from(machineAddress)
+      .where(and(isTailnetAddressOf(machineId), eq(machineAddress.status, 'active')))
+      .get(),
+  );
+
 /** The name and the addresses that the machine has now. It has other ones after it was installed again. */
 export function saveTailnetMembership(
   transaction: Transaction,

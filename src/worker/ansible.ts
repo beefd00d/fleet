@@ -246,10 +246,12 @@ export class PlaybookReport {
     const { skipped, changed, action, msg } = result;
     const items = (result.results ?? []).map((item) => taskResultSchema.safeParse(item).data);
     const parts = [result, ...items.filter((item) => item !== undefined)];
-    if (parts.some((part) => typeof part.msg === 'string' && part.msg.startsWith(notRunMark))) {
+    // A preview of a download compares nothing, and always says that it would change something.
+    const isDownload = Boolean(changed) && Boolean(action?.endsWith('get_url'));
+    if (isDownload || parts.some((part) => typeof part.msg === 'string' && part.msg.startsWith(notRunMark))) {
       this.notes.push(`Cannot be shown before it runs: ${name}`);
     }
-    if (skipped) return;
+    if (skipped || isDownload) return;
     if (action?.endsWith('debug')) {
       const said = saidSchema.safeParse(msg).data;
       this.changes.push(...(said?.changes ?? []));

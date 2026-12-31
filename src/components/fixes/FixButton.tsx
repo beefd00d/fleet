@@ -14,6 +14,7 @@ const tabsOfActions: Partial<Record<FixAction, MachineTab>> = {
   close_public_ssh: 'overview',
   install_updates: 'updates',
   restart_machine: 'updates',
+  run_pulse_agent_role: 'usage',
 };
 
 interface FixButtonProps {

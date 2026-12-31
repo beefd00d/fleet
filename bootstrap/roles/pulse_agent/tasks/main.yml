@@ -1,1 +1,9 @@
 ---
+- name: Say that there is no Pulse yet
+  ansible.builtin.debug:
+    msg: "Skipped: there is no Pulse to report to. Set fleet_pulse_url and fleet_pulse_token_file"
+  when: pulse_agent_url | length == 0
+
+- name: Install the agent
+  ansible.builtin.include_tasks: install.yml
+  when: pulse_agent_url | length > 0

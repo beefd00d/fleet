@@ -1,0 +1,11 @@
+---
+# Tag and digest together: the tag is what Dokploy shows, the digest is what Docker uses. The agent in the role pulse_agent
+# has the same version. Before changing it, read "Changing the version of Pulse" in docs/bootstrap.md.
+tailnet_services_pulse_image: "rcourtman/pulse:6.11.1@sha256:31571c65f479726000aeaffcf1ae17f881f4f79b1d9b71766471a4e93e02bbf4"
+tailnet_services_pulse_memory: 2g
+tailnet_services_pulse_port: 7655
+tailnet_services_pulse_service: svc:pulse
+# As in roles/firewall/vars/main.yml and roles/fleet_app/files/compose.yaml.
+tailnet_services_worker_network: fleet-worker
+tailnet_services_worker_bridge: br-fleet-worker
+tailnet_services_known: [pulse]

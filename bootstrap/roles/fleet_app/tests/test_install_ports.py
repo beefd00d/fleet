@@ -39,7 +39,7 @@ class Installer(unittest.TestCase):
             warn() {{ echo "Warning: $*"; }}
             {CONSTANTS}
             ANSWERS_FILE={self.answers} given_ssh_port={given_ssh_port} connection_port={connection_port} fleet_ssh_ports=""
-            fleet_ssh_port=${{given_ssh_port:-$DEFAULT_FLEET_SSH_PORT}} fleet_port=$DEFAULT_FLEET_PORT panel_port=$DEFAULT_PANEL_PORT
+            fleet_ssh_port=${{given_ssh_port:-$DEFAULT_FLEET_SSH_PORT}} fleet_port=$DEFAULT_FLEET_PORT panel_port=$DEFAULT_PANEL_PORT pulse_port=$DEFAULT_PULSE_PORT
             read_remote() {{ bash -c "$1" | tail -n 1; }}
             {FUNCTIONS}
             {script}"""], capture_output=True, text=True, check=False)
@@ -48,12 +48,12 @@ class Installer(unittest.TestCase):
 
     def learn(self, answers, **known):
         self.answers.write_text(answers)
-        return self.run_script('learn_ports; echo "$fleet_ssh_port/$fleet_port/$panel_port/$fleet_ssh_ports"', **known)
+        return self.run_script('learn_ports; echo "$fleet_ssh_port/$fleet_port/$panel_port/$pulse_port/$fleet_ssh_ports"', **known)
 
     def test_defaults_are_those_of_the_roles(self):
         settings = (BOOTSTRAP / "group_vars" / "all.yml").read_text(encoding="utf-8")
         ports = [re.search(rf"^{name}: (\d+)", settings, re.MULTILINE).group(1)
-                 for name in ("fleet_ssh_port", "fleet_app_serve_port", "fleet_dokploy_panel_serve_port")]
+                 for name in ("fleet_ssh_port", "fleet_app_serve_port", "fleet_dokploy_panel_serve_port", "fleet_pulse_serve_port")]
         self.assertEqual(self.learn('fleet_name: "atlas"\n'), "/".join([*ports, ports[0]]))
 
     def test_used_ports_are_those_of_the_roles(self):
@@ -62,22 +62,22 @@ class Installer(unittest.TestCase):
         self.assertEqual(self.run_script('echo "$USED_PORTS"'), ports)
 
     def test_reads_the_settings_of_the_machine(self):
-        answers = 'fleet_ssh_port: 5922 # mine\nfleet_app_serve_port: "9443"\nfleet_dokploy_panel_serve_port: 9444\n'
-        self.assertEqual(self.learn(answers), "5922/9443/9444/5922")
+        answers = 'fleet_ssh_port: 5922 # mine\nfleet_app_serve_port: "9443"\nfleet_dokploy_panel_serve_port: 9444\nfleet_pulse_serve_port: 9445\n'
+        self.assertEqual(self.learn(answers), "5922/9443/9444/9445/5922")
 
     def test_keeps_the_port_it_came_in_on_while_a_run_changes_it(self):
-        self.assertEqual(self.learn("fleet_ssh_port: 5922\n", connection_port="5822"), "5922/8443/8444/5922 5822")
-        self.assertEqual(self.learn("fleet_ssh_port: 5922\n", connection_port="5922"), "5922/8443/8444/5922")
+        self.assertEqual(self.learn("fleet_ssh_port: 5922\n", connection_port="5822"), "5922/8443/8444/8445/5922 5822")
+        self.assertEqual(self.learn("fleet_ssh_port: 5922\n", connection_port="5922"), "5922/8443/8444/8445/5922")
 
     def test_says_that_the_option_does_not_change_a_machine_that_is_set_up(self):
         lines = self.learn("fleet_ssh_port: 5922\n", given_ssh_port="6022").splitlines()
         self.assertRegex(lines[0], "^Warning: --fleet-ssh-port is not used.*5922")
-        self.assertEqual(lines[1], "5922/8443/8444/5922")
+        self.assertEqual(lines[1], "5922/8443/8444/8445/5922")
 
     def test_refuses_a_port_that_cannot_work(self):
         for ports in (
             "fleet_ssh_port=22", "fleet_ssh_port=0", "fleet_ssh_port=65536", "fleet_ssh_port=05922", "fleet_ssh_port=ssh",
-            "fleet_ssh_port=8443", "fleet_ssh_port=8700", "fleet_port=443", "panel_port=8443", "panel_port=99999999999999999999",
+            "fleet_ssh_port=8443", "fleet_ssh_port=8700", "fleet_port=443", "panel_port=8443", "pulse_port=8444", "pulse_port=9191", "fleet_ssh_port=8445", "panel_port=99999999999999999999",
         ):
             message = self.run_script(f"{ports}; check_ports 'Change it'; echo accepted")
             self.assertRegex(message, "^Error: fleet_.* Nothing was changed. Change it$", ports)
@@ -146,9 +146,9 @@ class OptionsForOneRun(unittest.TestCase):
             paths = paths.replace(path, str(self.folder / name))
         (self.folder / "common.sh").write_text(paths)
 
-    def start(self, build, allow_downgrade):
+    def start(self, build, allow_downgrade, secrets=""):
         subprocess.run(["bash", "-c", f"""install() {{ :; }}; systemctl() {{ :; }}; sync() {{ :; }}; export -f install systemctl sync
-            bash {self.folder}/start.sh central {build} {allow_downgrade} example/fleet"""], input="", text=True, check=True)
+            bash {self.folder}/start.sh central {build} {allow_downgrade} example/fleet"""], input=secrets, text=True, check=True)
         return [path.name for path in sorted(self.host_variables.iterdir())]
 
     def test_an_option_wins_over_the_saved_settings_and_is_gone_afterwards(self):
@@ -157,6 +157,15 @@ class OptionsForOneRun(unittest.TestCase):
         self.assertEqual((self.host_variables / "build.yml").read_text(), "fleet_build: true\n")
         self.assertEqual((self.host_variables / "downgrade.yml").read_text(), "fleet_allow_downgrade: true\n")
         self.assertEqual(self.start("false", "false"), ["answers.yml"])
+
+    def test_passes_on_each_secret_that_was_given(self):
+        for given, expected in (
+            ("tskey-1\n\n", 'fleet_tailscale_auth_key: "tskey-1"\n'),
+            ("\nkey-2\n", 'fleet_dokploy_api_key: "key-2"\n'),
+            ("tskey-1\nkey-2\n", 'fleet_tailscale_auth_key: "tskey-1"\nfleet_dokploy_api_key: "key-2"\n'),
+        ):
+            self.start("false", "false", given)
+            self.assertEqual((self.host_variables / "auth-key.yml").read_text(), expected)
 
 
 if __name__ == "__main__":
