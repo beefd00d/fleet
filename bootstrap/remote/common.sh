@@ -8,6 +8,7 @@ COLLECTIONS_DIR=$INSTALL_DIR/collections
 ANSWERS_FILE=/etc/fleet/bootstrap.yml
 STATE_DIR=/var/lib/fleet/bootstrap
 INVENTORY_DIR=$STATE_DIR/inventory
+# The secrets that a run was given. Removed when it succeeds.
 AUTH_KEY_FILE=$STATE_DIR/auth-key.yml
 # Holds "central", "machine" or "lockdown" from the start of a run until it ends, across restarts.
 PENDING_FILE=$STATE_DIR/pending

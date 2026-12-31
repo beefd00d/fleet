@@ -15,6 +15,8 @@ Run the same command again to reconnect to a run, to continue after a failure, o
   -p <port>                    SSH port of the machine now (default 22)
   --machine-only               Leave out Dokploy's panel and Fleet. Later runs remember it
   --central                    Add Dokploy's panel and Fleet to a machine that was set up with --machine-only
+  --pulse                      Also install Pulse, which watches all machines. For a central machine that is set up. Asks
+                               for an API key of the Dokploy panel, which is used once and not saved
   --build                      Build Fleet's images on the VPS instead of downloading a release
   --allow-downgrade            Go on when this clone has an older version of Fleet than the machine. Without it, the
                                run stops before it changes anything. Read "Downgrading" in docs/operations.md first
@@ -36,6 +38,7 @@ Answers. Whatever is given here is not asked:
 
 Running without anyone present:
   --tailscale-auth-key <file>  File that holds a Tailscale auth key. A file, because arguments are visible in ps
+  --dokploy-key-file <file>    With --pulse: file that holds the API key of the Dokploy panel. Without this it is asked for
   --sudo-password-file <file>  File that holds the sudo password of <user>, if the first login is <user>@<ip> and sudo
                                asks for one. Only you may be able to read it. Without this it is asked for
   --ssh-identity <file>        Private key to connect with. Then ~/.ssh and the SSH agent are not used,
@@ -46,7 +49,7 @@ TEXT
 
 readonly DEFAULT_SSH_PORT=22
 # Defaults of the roles, in group_vars/all.yml. A value in the machine's own settings wins: see learn_ports.
-readonly DEFAULT_FLEET_SSH_PORT=5822 DEFAULT_FLEET_PORT=8443 DEFAULT_PANEL_PORT=8444
+readonly DEFAULT_FLEET_SSH_PORT=5822 DEFAULT_FLEET_PORT=8443 DEFAULT_PANEL_PORT=8444 DEFAULT_PULSE_PORT=8445
 readonly SSH_LOST=255
 readonly RUN_FAILED=3
 readonly RECONNECT_SECONDS=900
@@ -62,9 +65,9 @@ readonly PROOF_ATTEMPTS=3
 readonly NOT_ARMED=3
 readonly SUDO_REFUSED=4
 readonly COMMAND_NOT_FOUND=127
-# SSH until lockdown and Tailscale SSH, Traefik, Docker Swarm, Dokploy's panel, and Fleet. As in check-ports.yml
+# SSH until lockdown and Tailscale SSH, Traefik, Docker Swarm, Dokploy's panel, Pulse, its agent, and Fleet. As in check-ports.yml
 # of the base role.
-readonly USED_PORTS="22 80 443 2377 3000 7946 8700"
+readonly USED_PORTS="22 80 443 2377 3000 7655 7946 8700 9191"
 readonly REMOTE_DIR=/opt/fleet-bootstrap
 readonly REMOTE_SCRIPTS=$REMOTE_DIR/source/remote
 readonly ANSWERS_FILE=/etc/fleet/bootstrap.yml
@@ -90,6 +93,7 @@ readonly ADDRESS_PATTERN='^[0-9.]+$|:'
 readonly TAILNET_PATTERN='^100\.[0-9.]+$'
 readonly LOGIN_PATTERN='^[A-Za-z0-9._%+@-]+$'
 readonly AUTH_KEY_PATTERN='^tskey-[A-Za-z0-9-]+$'
+readonly DOKPLOY_KEY_PATTERN='^[A-Za-z0-9_-]{16,}$'
 readonly PUBLIC_KEY_PATTERN='^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/=]+( .*)?$'
 
 say() { printf '%s\n' "$*"; }
@@ -108,10 +112,11 @@ playbook=central
 playbook_given=false
 build=false
 allow_downgrade=false
+pulse=false
 lockdown=false
 accept_suggestions=false
 name="" location="" admin_user="" domain="" roles="" timezone="" owner_login="" given_ssh_port=""
-admin_key_file="" auth_key_file="" sudo_password_file="" ssh_identity="" target=""
+admin_key_file="" auth_key_file="" dokploy_key_file="" sudo_password_file="" ssh_identity="" target=""
 domain_given=false roles_given=false
 ssh_options=()
 connection_arguments="" # The options that a later command needs too
@@ -119,7 +124,7 @@ connection_arguments="" # The options that a later command needs too
 while [ $# -gt 0 ]; do
   case "$1" in
     -p | --name | --location | --admin-user | --domain | --roles | --timezone | --owner-login | --fleet-ssh-port | \
-      --admin-key-file | --tailscale-auth-key | --sudo-password-file | --ssh-identity | --ssh-option)
+      --admin-key-file | --tailscale-auth-key | --dokploy-key-file | --sudo-password-file | --ssh-identity | --ssh-option)
       [ $# -ge 2 ] || die "$1 needs a value"
       ;;
   esac
@@ -129,6 +134,7 @@ while [ $# -gt 0 ]; do
     --machine-only) playbook=machine playbook_given=true ;;
     --central) playbook=central playbook_given=true ;;
     --build) build=true ;;
+    --pulse) pulse=true ;;
     --allow-downgrade) allow_downgrade=true ;;
     --lockdown) lockdown=true ;;
     --yes) accept_suggestions=true ;;
@@ -142,6 +148,7 @@ while [ $# -gt 0 ]; do
     --fleet-ssh-port) given_ssh_port=$2; shift ;;
     --admin-key-file) admin_key_file=$2; shift ;;
     --tailscale-auth-key) auth_key_file=$2; shift ;;
+    --dokploy-key-file) dokploy_key_file=$2; shift ;;
     --sudo-password-file) sudo_password_file=$2; shift ;;
     --ssh-identity) ssh_identity=$2 connection_arguments="$connection_arguments $1 $(quote "$2")"; shift ;;
     --ssh-option) ssh_options+=(-o "$2") connection_arguments="$connection_arguments $1 $(quote "$2")"; shift ;;
@@ -178,11 +185,15 @@ target_host=${target#*@}
 is_port "$initial_port" || die "-p needs a port number"
 if [ "$playbook" = machine ]; then
   [ "$build" = false ] || die "--build has no use with --machine-only"
+  [ "$pulse" = false ] || die "--pulse has no use with --machine-only"
 elif [ "$roles_given" = true ]; then
   die "--roles is only for --machine-only. The central machine always has the role mgt"
 fi
 
 [ "$lockdown" = false ] || [ -z "$owner_login" ] || die "--owner-login has no use with --lockdown. Run install.sh once without --lockdown"
+
+[ "$lockdown" = false ] || [ "$pulse" = false ] || die "--pulse has no use with --lockdown. Run install.sh once without --lockdown"
+[ -z "$dokploy_key_file" ] || [ "$pulse" = true ] || die "--dokploy-key-file is only for --pulse"
 
 # check_answer <option> <value> <pattern>: an empty value is fine here and is asked for later
 check_answer() { [ -z "$2" ] || matches "$2" "$3" || die "$1 is not valid: $2"; }
@@ -195,7 +206,7 @@ check_answer --roles "$roles" "$ROLES_PATTERN"
 check_answer --timezone "$timezone" "$TIMEZONE_PATTERN"
 check_answer --owner-login "$owner_login" "$LOGIN_PATTERN"
 
-fleet_ssh_port=${given_ssh_port:-$DEFAULT_FLEET_SSH_PORT} fleet_port=$DEFAULT_FLEET_PORT panel_port=$DEFAULT_PANEL_PORT
+fleet_ssh_port=${given_ssh_port:-$DEFAULT_FLEET_SSH_PORT} fleet_port=$DEFAULT_FLEET_PORT panel_port=$DEFAULT_PANEL_PORT pulse_port=$DEFAULT_PULSE_PORT
 # check_port <setting> <port> <ports of others> <what to do about it>
 check_port() {
   is_port "$2" || die "$1 must be a port number from 1 to 65535, not \"$2\". Nothing was changed. $4"
@@ -207,7 +218,8 @@ check_port() {
 check_ports() {
   check_port fleet_app_serve_port "$fleet_port" "$USED_PORTS" "$1"
   check_port fleet_dokploy_panel_serve_port "$panel_port" "$USED_PORTS $fleet_port" "$1"
-  check_port fleet_ssh_port "$fleet_ssh_port" "$USED_PORTS $fleet_port $panel_port" "$1"
+  check_port fleet_pulse_serve_port "$pulse_port" "$USED_PORTS $fleet_port $panel_port" "$1"
+  check_port fleet_ssh_port "$fleet_ssh_port" "$USED_PORTS $fleet_port $panel_port $pulse_port" "$1"
 }
 readonly CHANGE_OPTION="Give another one with --fleet-ssh-port"
 # The Serve ports of a machine that is set up are not known yet.
@@ -217,13 +229,20 @@ readonly CHANGE_OPTION="Give another one with --fleet-ssh-port"
 [ -z "$ssh_identity" ] || [ -r "$ssh_identity" ] || die "cannot read $ssh_identity"
 
 # An environment variable with the same name would stay one, and pass the secret on to every program started here.
-unset auth_key sudo_password
+unset auth_key dokploy_key sudo_password
 auth_key=""
 if [ -n "$auth_key_file" ]; then
   case "$auth_key_file" in tskey-*) die "--tailscale-auth-key needs a file that holds the key, not the key itself, which other users could see in ps" ;; esac
   # Not tested with -r first, so that <(command) works too.
   auth_key=$(tr -d '[:space:]' < "$auth_key_file") || die "cannot read $auth_key_file"
   matches "$auth_key" "$AUTH_KEY_PATTERN" || die "$auth_key_file does not hold a Tailscale auth key"
+fi
+
+dokploy_key=""
+if [ -n "$dokploy_key_file" ]; then
+  # Also for <(command), like the auth key.
+  dokploy_key=$(tr -d '[:space:]' < "$dokploy_key_file") || die "cannot read the file given with --dokploy-key-file"
+  matches "$dokploy_key" "$DOKPLOY_KEY_PATTERN" || die "the file given with --dokploy-key-file does not hold an API key of Dokploy"
 fi
 
 sudo_password="" sudo_needs_password=false sudo_messages="2> /dev/null"
@@ -851,8 +870,8 @@ finish() {
     say "Until the next restart it can be read on the machine: sudo cat $CONSOLE_PASSWORD_FILE"
   fi
 
-  # Traefik, Dokploy's panel, Fleet, and both as served on the tailnet
-  private_ports="80 443 3000 $fleet_port $panel_port 8700"
+  # Traefik, Dokploy's panel, Pulse, Fleet, and the last three as served on the tailnet
+  private_ports="80 443 3000 7655 $fleet_port $panel_port $pulse_port 8700"
   if [ "$playbook" = central ] && is_target_on_tailnet; then
     say "$target_host is on the tailnet, so whether the ports $private_ports are closed to the internet was not checked from here."
     say "Give the public address for that"
@@ -910,6 +929,7 @@ say_what_is_next() {
       case "$address" in
         *:"$fleet_port") say "Fleet:         $address" ;;
         *:"$panel_port") say "Dokploy panel: $address" ;;
+        *:"$pulse_port") say "Pulse:         $address" ;;
       esac
     done
     say "If the Dokploy panel has no admin account yet, create it now. Until then, any device your Tailscale policy lets in can."
@@ -1105,12 +1125,42 @@ use_owner_login() {
   say "Saved $owner_login as fleet_owner_login in $ANSWERS_FILE on the machine. From this run on, only this login may use Fleet"
 }
 
+# Asks before anything is changed. The key goes to the machine with the start of the run, and is removed when that succeeds.
+ask_dokploy_key() {
+  [ "$pulse" = true ] || return 0
+  [ "$playbook" = central ] || die "--pulse has no use on a machine without Fleet"
+  [ -z "$dokploy_key" ] || return 0
+  [ "$accept_suggestions" = false ] && [ -t 0 ] || die "--pulse needs an API key of the Dokploy panel. Give it with --dokploy-key-file"
+  say "Pulse is deployed through Dokploy. Create an API key in its panel, under Settings > Profile. You can delete it there afterwards"
+  while true; do
+    printf 'API key of Dokploy (not shown while you type): '
+    terminal_settings=$(stty -g)
+    IFS= read -rs dokploy_key || die "no API key for Dokploy"
+    terminal_settings=""
+    say ""
+    if matches "$dokploy_key" "$DOKPLOY_KEY_PATTERN"; then return; fi
+    say "That is not an API key of Dokploy"
+  done
+}
+
+# Later runs without --pulse keep Pulse as it is.
+use_pulse() {
+  [ "$pulse" = true ] || return 0
+  [ "$(saved_answer fleet_tailnet_services)" != "[pulse]" ] || return 0
+  remote_root "
+    set -e
+    umask 077
+    { sed '/^fleet_tailnet_services:/d' $ANSWERS_FILE; echo; echo 'fleet_tailnet_services: [pulse]'; } > $ANSWERS_FILE.new
+    mv $ANSWERS_FILE.new $ANSWERS_FILE" < /dev/null
+}
+
 # warn_about_unused_options <playbook of the setup>: names every option given that a setup started before does not take.
 # --fleet-ssh-port has a warning of its own in learn_ports.
 warn_about_unused_options() {
   local unused="" unused_answers="" option setting value
   [ "$allow_downgrade" = false ] || unused="$unused --allow-downgrade"
   [ "$build" = false ] || unused="$unused --build"
+  [ "$pulse" = false ] || unused="$unused --pulse"
   [ -z "$auth_key" ] || unused="$unused --tailscale-auth-key"
   if [ "$playbook_given" = true ] && [ "$playbook" != "$1" ]; then
     if [ "$playbook" = central ]; then unused="$unused --central"; else unused="$unused --machine-only"; fi
@@ -1145,6 +1195,8 @@ learn_ports() {
   fleet_port=${saved:-$DEFAULT_FLEET_PORT}
   saved=$(saved_answer fleet_dokploy_panel_serve_port)
   panel_port=${saved:-$DEFAULT_PANEL_PORT}
+  saved=$(saved_answer fleet_pulse_serve_port)
+  pulse_port=${saved:-$DEFAULT_PULSE_PORT}
   if [ -n "$given_ssh_port" ] && [ "$given_ssh_port" != "$fleet_ssh_port" ]; then
     warn "--fleet-ssh-port is not used, because $ANSWERS_FILE on the machine has the port $fleet_ssh_port. Change it there"
   fi
@@ -1232,8 +1284,13 @@ main() {
     playbook=$running_playbook
   else
     if [ "$machine_state" = new ]; then check_ports "$CHANGE_OPTION"; else check_ports "$CHANGE_ANSWER"; fi
+    if [ "$machine_state" = new ] && [ "$pulse" = true ]; then
+      die "--pulse is for a central machine that is set up. Run this once without --pulse, create the admin of the Dokploy panel, then run it again with --pulse"
+    fi
     stop_before_downgrade
+    ask_dokploy_key
     [ "$machine_state" = new ] || use_owner_login
+    use_pulse
     copy_bootstrap
     [ "$build" = false ] || copy_app_source
     step "Checking the machine"
@@ -1259,7 +1316,7 @@ main() {
     remote_root "bash $REMOTE_SCRIPTS/start.sh resume" < /dev/null
   else
     step "Starting the setup. It takes 5 to 20 minutes and continues if this connection drops"
-    printf '%s' "$auth_key" | remote_root "bash $REMOTE_SCRIPTS/start.sh $playbook $build $allow_downgrade $(find_repository)"
+    printf '%s\n%s\n' "$auth_key" "$dokploy_key" | remote_root "bash $REMOTE_SCRIPTS/start.sh $playbook $build $allow_downgrade $(find_repository)"
   fi
   follow_run
   finish

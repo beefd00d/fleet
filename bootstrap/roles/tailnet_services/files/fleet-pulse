@@ -1,0 +1,268 @@
+#!/usr/bin/python3 -IB
+"""Runs Pulse through Dokploy and makes the tokens with which Fleet and the agents use it.
+
+  fleet-pulse deploy   Settings as JSON on stdin: compose, dokploy_key
+  fleet-pulse access   Settings as JSON on stdin: address, agent_address
+
+Both change only what is different and print one JSON object: changed, notes and maybe problem. Secrets come in through
+stdin and stay in files that only root can read. Nothing of them is ever printed.
+"""
+import base64
+import hashlib
+import json
+import os
+import secrets
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+DOKPLOY = "http://127.0.0.1:3000/api/"
+PULSE = "http://127.0.0.1:7655"
+CONTAINER = "fleet-pulse"
+PROJECT = "Fleet"
+SERVICE = "Pulse"
+ADMIN = "admin"
+
+STATE_FILE = "/etc/fleet/private/pulse.json"
+AGENT_TOKEN_FILE = "/etc/fleet/private/pulse-agent-token"
+# Fleet's containers see this folder and cannot change it.
+HANDOVER_FILE = "/var/lib/fleet/app/status/pulse.json"
+# The user "node" in Fleet's images.
+FLEET_USER = 1000
+
+START_SECONDS = 600
+ANSWER_SECONDS = 60
+SCOPES = {
+    "read": ("fleet-read", ["monitoring:read"]),
+    # A token can only give rights that it has itself, so this one has those of the agents too.
+    "setup": ("fleet-setup", ["settings:read", "settings:write", "agent:report", "docker:report"]),
+    "agent": ("fleet-agent-central", ["agent:report", "docker:report"]),
+}
+
+
+class Problem(Exception):
+    """A sentence for the owner, without secrets."""
+
+
+def write_private(path, text, owner=0, mode=0o600):
+    """Returns whether it was different."""
+    try:
+        with open(path) as file:
+            same = file.read() == text
+        status = os.stat(path)
+        if same and status.st_uid == owner and status.st_mode & 0o777 == mode:
+            return False
+    except FileNotFoundError:
+        pass
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    new_path = path + ".new"
+    if os.path.lexists(new_path):
+        os.remove(new_path)
+    descriptor = os.open(new_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "w") as file:
+        os.fchown(file.fileno(), owner, owner)
+        os.fchmod(file.fileno(), mode)
+        file.write(text)
+        file.flush()
+        os.fsync(file.fileno())
+    os.replace(new_path, path)
+    return True
+
+
+def read_state():
+    try:
+        with open(STATE_FILE) as file:
+            return json.load(file)
+    except FileNotFoundError:
+        return {}
+    except ValueError:
+        raise Problem(STATE_FILE + " is damaged. Restore it from a backup, or read \"Pulse\" in docs/operations.md")
+
+
+def save_state(state):
+    write_private(STATE_FILE, json.dumps(state, indent=2) + "\n")
+
+
+def request(url, headers, body=None, method=None):
+    """Returns the status and the answer. Status 0 when nothing answered."""
+    data = None if body is None else json.dumps(body).encode()
+    asked = urllib.request.Request(url, data=data, method=method, headers={"Content-Type": "application/json", **headers})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(asked, timeout=ANSWER_SECONDS) as answer:
+            text = answer.read()
+            status = answer.status
+    except urllib.error.HTTPError as error:
+        return error.code, None
+    except (OSError, ValueError):
+        return 0, None
+    try:
+        return status, json.loads(text)
+    except ValueError:
+        return status, None
+
+
+# --- Dokploy
+
+def ask_dokploy(key, name, body=None):
+    status, answer = request(DOKPLOY + name, {"x-api-key": key}, body)
+    if status == 401:
+        raise Problem("Dokploy does not accept the API key. Make a new one in its panel, under Settings > Profile")
+    if not 200 <= status < 300:
+        raise Problem("Dokploy answered " + name + " with " + (f"HTTP {status}" if status else "nothing"))
+    return answer
+
+
+def find_compose(key):
+    """The ID of the service, made when it is missing."""
+    projects = ask_dokploy(key, "project.all")
+    project = next((one for one in projects if one["name"] == PROJECT), None)
+    if project is None:
+        body = {"name": PROJECT, "description": "Apps that belong to Fleet"}
+        environment = ask_dokploy(key, "project.create", body)["environment"]
+    else:
+        for environment in project["environments"]:
+            for compose in environment.get("compose") or []:
+                if compose["name"] == SERVICE:
+                    return compose["composeId"]
+        environment = project["environments"][0]
+    body = {
+        "name": SERVICE,
+        "description": "Monitoring of all machines",
+        "composeType": "docker-compose",
+        "environmentId": environment["environmentId"],
+        "appName": CONTAINER,
+    }
+    return ask_dokploy(key, "compose.create", body)["composeId"]
+
+
+def is_running(image):
+    """Whether the container runs with this image."""
+    result = subprocess.run(
+        ["docker", "container", "inspect", "--format", "{{.State.Running}} {{.Config.Image}}", CONTAINER],
+        capture_output=True, text=True)
+    return result.returncode == 0 and result.stdout.strip() == "true " + image
+
+
+def wait_for_pulse(image):
+    deadline = time.monotonic() + START_SECONDS
+    while time.monotonic() < deadline:
+        if is_running(image) and request(PULSE + "/api/health", {})[0] == 200:
+            return
+        time.sleep(3)
+    raise Problem("Pulse did not start in 10 minutes. The reason is in the panel of Dokploy, under Fleet > Pulse > Deployments")
+
+
+def deploy(settings):
+    compose, key = settings["compose"], settings["dokploy_key"]
+    image = next(line.split("image:", 1)[1].strip() for line in compose.splitlines() if line.strip().startswith("image:"))
+    wanted = hashlib.sha256(compose.encode()).hexdigest()
+    state = read_state()
+    if state.get("compose") == wanted:
+        if is_running(image):
+            return False, []
+        if not key:
+            raise Problem("Pulse is stopped. Start it in the panel of Dokploy, or run install.sh with --pulse")
+    elif not key:
+        if state.get("compose"):
+            return False, ["This version of Fleet has another version of Pulse or other settings for it. Nothing was "
+                           "changed. Run install.sh with --pulse to install them"]
+        raise Problem("Pulse is deployed through Dokploy, which needs an API key. Run install.sh with --pulse")
+    compose_id = find_compose(key)
+    ask_dokploy(key, "compose.update", {
+        "composeId": compose_id, "sourceType": "raw", "composeFile": compose, "composePath": "docker-compose.yml"})
+    ask_dokploy(key, "compose.deploy", {"composeId": compose_id})
+    wait_for_pulse(image)
+    save_state({**state, "compose": wanted})
+    return True, []
+
+
+# --- Pulse
+
+def as_admin(state):
+    login = base64.b64encode(f"{ADMIN}:{state['admin_password']}".encode()).decode()
+    return {"Authorization": "Basic " + login}
+
+
+def ask_pulse(state, path, body=None, method=None):
+    status, answer = request(PULSE + path, as_admin(state), body, method)
+    if status == 401:
+        raise Problem("Pulse does not accept the password of its admin in " + STATE_FILE + ". If you changed it in Pulse, "
+                      "change it there too, as admin_password")
+    if not 200 <= status < 300:
+        raise Problem("Pulse answered " + path.split("?")[0] + " with " + (f"HTTP {status}" if status else "nothing"))
+    return answer
+
+
+def create_admin(state):
+    """Closes a new Pulse with a password before anybody else can."""
+    result = subprocess.run(["docker", "exec", CONTAINER, "/app/pulse", "bootstrap-token"], capture_output=True, text=True)
+    words = [word for word in result.stdout.split() if len(word) >= 40 and not set(word) - set("0123456789abcdef")]
+    if not words:
+        raise Problem("Pulse has an admin already, and " + STATE_FILE + " does not have the password. Read \"Pulse\" in "
+                      "docs/operations.md")
+    state["admin_password"] = secrets.token_urlsafe(24)
+    # Saved first, so that a run that is cut off here can go on.
+    save_state(state)
+    body = {"username": ADMIN, "password": state["admin_password"], "apiToken": secrets.token_hex(32)}
+    status, _ = request(PULSE + "/api/security/quick-setup", {"X-Setup-Token": words[0]}, body)
+    if status != 200:
+        raise Problem(f"Pulse refused its first setup with HTTP {status}")
+
+
+def list_tokens(state):
+    return ask_pulse(state, "/api/security/tokens")["tokens"] or []
+
+
+def access(settings):
+    state = read_state()
+    changed = False
+    if "admin_password" not in state or request(PULSE + "/api/security/tokens", as_admin(state))[0] == 401:
+        if "tokens" in state:
+            ask_pulse(state, "/api/security/tokens")
+        create_admin(state)
+        changed = True
+    existing = list_tokens(state)
+    # The first setup always makes one that may do everything. Nobody needs it.
+    for token in existing:
+        if token["name"] == "Primary token" and token["scopes"] == ["*"]:
+            ask_pulse(state, "/api/security/tokens/" + token["id"], method="DELETE")
+            changed = True
+    tokens = state.setdefault("tokens", {})
+    ids = {token["id"] for token in existing}
+    for kind, (name, scopes) in SCOPES.items():
+        if tokens.get(kind, {}).get("id") in ids:
+            continue
+        for old in existing:
+            if old["name"] == name:
+                ask_pulse(state, "/api/security/tokens/" + old["id"], method="DELETE")
+        answer = ask_pulse(state, "/api/security/tokens", {"name": name, "scopes": scopes})
+        tokens[kind] = {"id": answer["record"]["id"], "token": answer["token"]}
+        save_state(state)
+        changed = True
+    changed |= write_private(AGENT_TOKEN_FILE, tokens["agent"]["token"] + "\n")
+    handover = {
+        "address": settings["address"],
+        "agentAddress": settings["agent_address"],
+        "readToken": tokens["read"]["token"],
+        "setupToken": tokens["setup"]["token"],
+    }
+    changed |= write_private(HANDOVER_FILE, json.dumps(handover) + "\n", owner=FLEET_USER, mode=0o400)
+    return changed, []
+
+
+def main():
+    os.umask(0o077)
+    try:
+        changed, notes = {"deploy": deploy, "access": access}[sys.argv[1]](json.load(sys.stdin))
+        result = {"changed": changed, "notes": notes}
+    except Problem as problem:
+        result = {"changed": False, "notes": [], "problem": str(problem)}
+    print(json.dumps(result))
+    return 1 if "problem" in result else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

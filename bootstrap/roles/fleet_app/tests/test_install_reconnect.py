@@ -9,7 +9,7 @@ INSTALLER = pathlib.Path(__file__).parents[3] / "install.sh"
 SCRIPT = INSTALLER.read_text(encoding="utf-8")
 FUNCTIONS = SCRIPT[SCRIPT.index("saved_answer() {"):SCRIPT.index("# The ports of a machine")]
 NOT_GIVEN = {
-    "allow_downgrade": "false", "build": "false", "auth_key": "", "playbook_given": "false", "playbook": "central", "owner_login": "",
+    "allow_downgrade": "false", "build": "false", "pulse": "false", "auth_key": "", "playbook_given": "false", "playbook": "central", "owner_login": "",
     "name": "", "location": "", "admin_user": "", "domain": "", "domain_given": "false", "timezone": "", "roles": "", "admin_key_file": "",
 }
 ANSWERS = """fleet_name: "atlas"
@@ -51,9 +51,9 @@ class Reconnect(unittest.TestCase):
 
     def test_names_every_option_that_the_next_run_takes(self):
         lines = self.warnings(
-            allow_downgrade="true", build="true", auth_key="key", playbook_given="true", playbook="machine", owner_login="sam@example.dev")
+            allow_downgrade="true", build="true", pulse="true", auth_key="key", playbook_given="true", playbook="machine", owner_login="sam@example.dev")
         self.assertEqual(len(lines), 1)
-        self.assertIn(": --allow-downgrade --build --tailscale-auth-key --machine-only --owner-login. Run the same command again", lines[0])
+        self.assertIn(": --allow-downgrade --build --pulse --tailscale-auth-key --machine-only --owner-login. Run the same command again", lines[0])
 
     def test_names_every_answer_that_differs(self):
         lines = self.warnings(

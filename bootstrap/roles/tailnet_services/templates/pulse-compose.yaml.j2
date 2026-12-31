@@ -1,0 +1,18 @@
+# Written by Fleet's installer, which replaces changes that are made in Dokploy.
+services:
+  pulse:
+    image: {{ tailnet_services_pulse_image }}
+    container_name: fleet-pulse
+    restart: unless-stopped
+    mem_limit: {{ tailnet_services_pulse_memory }}
+    environment:
+      PULSE_TELEMETRY: "false"
+      PULSE_DISABLE_AUTO_UPDATE: "true"
+    # Only on the machine itself. Tailscale publishes it to the tailnet, and nothing to the internet.
+    ports:
+      - 127.0.0.1:{{ tailnet_services_pulse_port }}:7655
+    volumes:
+      - pulse-data:/data
+volumes:
+  pulse-data:
+    name: fleet-pulse-data
