@@ -390,6 +390,9 @@ try_login() {
   fi
   if grep -qiE 'host key verification failed|identification has changed' "$work_dir/error"; then
     cat "$work_dir/error" >&2
+    # Without a terminal, or after "no", ssh ends in the same way for a key that it has never seen.
+    grep -qi 'identification has changed' "$work_dir/error" ||
+      die "this workstation does not know the SSH host key of the machine, and nobody confirmed it. Run the same command in a terminal and compare the fingerprint. If the machine was set up with --ssh-identity or --ssh-option, give the same options again"
     die "the machine's SSH host key is not the expected one. If you reinstalled it, run: ssh-keygen -R '$host_key_name' -f '$known_hosts_file'"
   fi
   if was_refused; then return "$LOGIN_REFUSED"; fi

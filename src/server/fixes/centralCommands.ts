@@ -1,4 +1,6 @@
-import { turnOffCommand, writeUfwCommand, type MachineChange } from '../../shared';
+import type { MachineChange, OwnerRule, UfwRule } from '../../shared';
+import { describeInWords, groupRules } from '../firewall/rules';
+import { turnOffCommand } from '../ssh/userCommands';
 
 interface CentralFix {
   reason: string;
@@ -9,6 +11,35 @@ const ownMachine = 'Fleet runs on this machine and never changes it.';
 
 /** Text of the machine goes into a command that the owner copies only when no shell can read more into it. */
 export const isPlainText = (text: string) => /^[A-Za-z0-9_./@:][A-Za-z0-9_./@:-]*$/.test(text);
+
+/** What `ufw` in these commands needs from the owner, who sees the numbers on the machine. */
+export const listRulesCommand = 'sudo ufw status numbered';
+export const deleteRuleCommand = 'sudo ufw delete <number>';
+
+/** The command that makes a rule by hand. Every part has passed `ownerRuleSchema`, so nothing in it is more than a word. */
+export function writeUfwCommand({ action, protocol, port, source }: OwnerRule): string {
+  return [
+    // The first rule that fits counts, so one that refuses has to come before those that let in.
+    `sudo ufw ${action === 'deny' ? 'prepend deny' : 'allow'}`,
+    ...(protocol === 'any' ? [] : [`proto ${protocol}`]),
+    `from ${source ?? 'any'} to any`,
+    ...(port === null ? [] : [`port ${port}`]),
+    "comment 'fleet owner'",
+  ].join(' ');
+}
+
+const describeRemoved = (removed: UfwRule[]) =>
+  groupRules(removed)
+    .map(({ rules }) => {
+      const [first] = rules;
+      const comment = first?.comment ? `, with the comment "${first.comment}"` : '';
+      const twice =
+        rules.length > 1
+          ? `. It is there ${rules.length} times, so delete the one with the highest number first, and look again`
+          : '';
+      return `"${describeInWords(rules)}"${comment}${twice}`;
+    })
+    .join('. ');
 
 /** What the owner runs to put a finding on the central machine right. */
 export function describeCentralFix(change: MachineChange, adminUser: string | undefined): CentralFix {
@@ -23,10 +54,15 @@ export function describeCentralFix(change: MachineChange, adminUser: string | un
     commands,
   });
   if (change.type === 'firewall_rules') {
-    return onMachine(
+    const isRemoving = change.remove.length > 0;
+    const { reason, commands } = onMachine(
       ...change.add.map(writeUfwCommand),
-      ...(change.remove.length > 0 ? ['sudo ufw status numbered', 'sudo ufw delete <number>'] : []),
+      ...(isRemoving ? [listRulesCommand, deleteRuleCommand] : []),
     );
+    return {
+      reason: isRemoving ? `${reason}. Delete only the rule that ${describeRemoved(change.remove)}` : reason,
+      commands,
+    };
   }
   const { access } = change;
   const fill = (text: string, place: string) => (isPlainText(text) ? text : place);

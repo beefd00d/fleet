@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.93.0 |
+| Version | 0.94.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 16:39 CST |
+| Last modified | 2026-12-31 17:03 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1328,14 +1328,21 @@ them all the same.
 - **Only a job that succeeded counts,** because that is after the undo was confirmed. A check that runs while the undo is armed finds the rule and calls it a finding. The check after the job takes it back, because the finding is not older than the job.
 - **What was a finding before the job began is never its work.**
 - **A comment proves nothing.** Everybody with root can write `fleet`. So the rules are compared with `listFleetRules` (`src/server/firewall/fleetRules.ts`), which has the list of the role a second time. A test compares it with `vars/main.yml` of the role.
-- **What is loaded follows the rules.** A loaded line is expected when it is made of a rule that was just adopted (`isMadeOf`), and is not expected any more when its rule was removed (`mayBelongTo`). Findings about other rules do not matter for that. After a job with the role `firewall` the lines for UFW's logging are expected too, and lines of rules that let something in, or of a rule that the role took away, may be gone. Every other loaded line stays a finding: one in `ufw-before-input` can open SSH and is in no list of rules. The order is compared only among the rules that are expected. A job makes a new order expected only when the rules that were there before it still stand in the expected order, those of Fleet too, and no finding about the order was open.
+- **What is loaded follows the rules.** A loaded line is expected when it is made of a rule that was just adopted (`isMadeOf`), and is not expected any more when its rule was removed (`mayBelongTo`). Findings about other rules do not matter for that. After a job with the role `firewall` the lines for UFW's logging are expected too, and lines of rules that let something in, or of a rule that the role took away, may be gone. Every other loaded line stays a finding: one in `ufw-before-input` can open SSH and is in no list of rules. 
+- **The order of the rules** (`orderOfRules.ts`) is that of the list in the expected state. Only two rules of one address family and direction that do different things can stand wrong, and the finding names them in words. It is made in each check by `judgeOrder` and never saved as expected.
+  A rule that a job added gets its place among the others (`placeRules`), and nothing changes among those, so the finding ends when the owner puts them right. Only **This is expected** on that finding takes the present order.
+- **`before.init` and `after.init` are proven by what is in them** (`ownFirewallFiles.ts`). The role `firewall` writes both whole, so Fleet fills in its own templates for the present state of the lockdown, and expects a file that is the same to the last character. No job is needed for that, so it also holds after the installer and for a finding from before.
+  A template with something that `fillTemplate` does not know proves nothing, and a test compares it. The other files of UFW have only a part from Fleet, and a change in them stays a finding.
 
 A new job that changes a machine needs a place in `listOwnChanges`, or its work alerts.
 
-**After SSH answered from outside** the state of the machine says "open" until a later look says something else (`src/server/ssh/lockdownState.ts`). There are two:
+**After SSH answered from outside** the state of the machine says "open" until a later look says something else (`src/server/ssh/lockdownState.ts`). A port that was refused (`refusedPorts`) makes it "not known" in the same way, because something answered. Two looks change that:
 
-- A full check that logged in, that found nothing on the machine which lets SSH in, and that got no answer on every port that was open (each has to be asked), makes it closed again (`saveClosedAgain`). That is what a job that closes public SSH needs too.
+- A full check that logged in, that found nothing on the machine which lets SSH in, and that got no answer on every port that was open or refused (each has to be asked), makes it closed again (`saveClosedAgain`). That is what a job that closes public SSH needs too.
 - A look that got no answer, without that proof, stores `silentAt`. The page then says "not known", with the time, and the warning on the dashboard says that SSH was open. It is never called closed, because silence can have other reasons.
+  The daily look alone does not end this, also when the login works again: it does not log in, so it cannot know what the rules on the machine say. The daily full check or **Check now** does.
+
+**Check now for the central machine** reads the file that `fleet-audit` writes there once an hour, and says so with the time of the last run and the next. Fleet does not start it: the request files that the machine accepts are only those for a version and for a backup of Pulse. `sudo systemctl start fleet-audit` does it at once.
 
 **From outside.** The worker has no IPv6 and cannot see its own machine from outside. Both are asked of the machine that the owner chose in Settings > Checks (`askOtherMachine`): a fixed Python program goes over SSH as the admin user, without sudo, with the targets as JSON. Its answer is checked with Zod, and only
 targets that were asked count. A target that it left out is a problem, never "closed". Tried are 22, 5822, 80, 443, 3000, 8006, the ports that the audit names and those that answered before, at most 300. It happens only with `NODE_ENV=production`.
@@ -1381,6 +1388,8 @@ The severity here is the one of the check. A judge gives each item its own, whic
 2. `findChangeProblem` refuses the central machine (its commands are in `centralCommands.ts`), a Proxmox node, a machine that Fleet only watches, and one without a proven login over the tailnet. **A machine that is reached only through the home gateway is refused:** the change could not
    prove the way in that has to stay. A machine at home that is in the tailnet itself works as any other. The job asks the same again when it starts.
    For a change of rules `findRuleProblem` judges the rules as they would be afterwards, before any job starts, and also for the commands of the central machine. `compareWaysIn.ts` is the same calculation as in `fleet-firewall-rules`, and both are tested with one table, `bootstrap/roles/firewall_rules/tests/results.json`. The machine judges again by its own rules.
+   **No component makes a command that changes who gets in.** Adding, removing, the order of the rules, loading the files of UFW again and turning off a user of the first login: each comes from the server after the same judgement (`findRuleProblem`, `findOrderProblem`, `findReloadProblem`, `findFirstLoginProblem`), or as a refusal that names the rule in the way and has no command.
+   `tests/unit/commandsInTheBrowser.test.ts` looks for such commands in browser code. Nothing on the central machine judges a command again, so the text has the time of the answer that it goes by. The tab has no **Edit** there.
    On a machine whose public SSH is not closed, `needsLockdown` sends the owner to **Close public SSH** for port 22 and for `fleet-restore-ssh`, because no role alone puts these right.
 3. `lookAtChange` runs the role with `--check --diff` (`isPreview` of `runPlaybook`). A role can say what it would do in words: a `debug` task whose message has `changes` and `notes`. Everything else is made from the events of Ansible, with the differences of files. What cannot be shown before it runs is a note.
    A preview that a refusal or an error ended without a change fails the job; one that got further shows what it found and says where it ended.

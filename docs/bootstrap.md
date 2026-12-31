@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.69.0 |
+| Version | 0.70.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 16:39 CST |
+| Last modified | 2026-12-31 17:03 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -903,7 +903,7 @@ One change that Fleet asks for in a single run. Both have the tag `never`, stop 
 
 | Kind | What happens | Refused |
 |---|---|---|
-| `user` | Locked, expired, shell `nologin`, out of all other groups. After the confirmation its programs end. A service that runs as this user is only named | `root`, the admin user, a user from a directory |
+| `user` | Locked, expired, shell `nologin`, out of all other groups. After the confirmation its programs end, except when it has the number of root or of the admin user, which the preview says. A service that runs as this user is only named | `root`, the admin user, a user from a directory |
 | `key` | The lines with this key leave the file | A key with which Fleet or the owner log in as the admin user, and there the one with the comment `dokploy` |
 | `container` | Stopped, and its restart policy is `no` | Swarm services, what Dokploy manages, one started with `--rm` |
 | `ssh_server` | An SSH server other than the machine's own is stopped and disabled. One that a user or a schedule started ends, and its port has to be closed then | The port of Fleet, the units of the machine's own server and `tailscaled`, a server in a container, and every program that only leads to an SSH server, such as `docker-proxy` or nginx |

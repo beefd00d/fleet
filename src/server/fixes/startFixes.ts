@@ -7,21 +7,26 @@ import {
   type FixStart,
   type MachineChange,
   type ShownPreview,
+  type UfwRule,
 } from '../../shared';
 import { markOfDifference } from '../checks/accept';
 import { showText } from '../checks/observation';
 import type { Database, Reader } from '../database/connection';
-import { checkResult, firewallState, fleetKey, job, jobStep, machine } from '../database/schema';
+import { checkResult, expectedState, firewallState, fleetKey, job, jobStep, machine } from '../database/schema';
 import { readSavedAudit } from '../detection/savedAudit';
-import { findRuleProblem } from '../firewall/findRuleProblem';
+import { readExpected } from '../checks/compare';
+import { itemOfRule } from '../checks/judges/firewall';
+import { findSwapped, isOrder } from '../checks/orderOfRules';
+import { formatMoment } from '../formatMoment';
+import { findOrderProblem, findReloadProblem, findRuleProblem } from '../firewall/findRuleProblem';
 import { groupRules, readUfwRules } from '../firewall/rules';
 import { startMachineChange, type JobOptions } from '../jobs/changeJobs';
 import { jobParametersSchema } from '../jobs/jobParameters';
 import type { AccessSettings } from '../ssh/access';
 import { fingerprintOf } from '../ssh/fingerprint';
-import { describeCentralFix } from './centralCommands';
+import { deleteRuleCommand, describeCentralFix, listRulesCommand } from './centralCommands';
 import { findChangeProblem } from './findChangeProblem';
-import { needsLockdown, resolveFinding, type Resolution } from './resolveFinding';
+import { needsLockdown, reloadCommand, resolveFinding, type Resolution } from './resolveFinding';
 
 const incomplete = 'This preview is not complete. Start again';
 const findingGone = 'This finding is not open any more. Look at what is there now';
@@ -35,12 +40,14 @@ function findOpenDifference(database: Reader, { machineId, checkKey, mark }: Fix
   return row?.differences?.find((difference) => markOfDifference(difference) === mark);
 }
 
+const sameOptions = 'If you installed it with --ssh-identity or --ssh-option, give the same again';
+
 function closeSshFirst(database: Reader, machineId: string): Resolution {
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
   const reason = 'Public SSH is not closed on this machine yet. Closing it puts this right too';
   return target?.isCentral
     ? {
-        reason: `${reason}. Fleet runs on this machine, so do it on the workstation that installed it, in the same folder`,
+        reason: `${reason}. Fleet runs on this machine, so do it on the workstation that installed it, in the same folder. ${sameOptions}`,
         commands: [`./bootstrap/install.sh --lockdown ${target.name ?? '<name>'}`],
       }
     : { reason: `${reason}. Press "Close public SSH" on the page of the machine` };
@@ -49,6 +56,8 @@ function closeSshFirst(database: Reader, machineId: string): Resolution {
 function resolve(database: Reader, finding: FixFinding, settings: AccessSettings): Resolution | null {
   const difference = findOpenDifference(database, finding);
   if (!difference) return null;
+  const target = database.select().from(machine).where(eq(machine.id, finding.machineId)).get();
+  if (target && finding.checkKey === 'firewall_rules' && isOrder(difference)) return describeOrderFix(database, target);
   const audit = readSavedAudit(database, finding.machineId)?.audit;
   if (!audit) return { reason: 'Fleet has no answer of this machine that it could work from. Press "Check now"' };
   const fingerprints = database.select({ fingerprint: fleetKey.fingerprint }).from(fleetKey).all();
@@ -65,6 +74,50 @@ function resolve(database: Reader, finding: FixFinding, settings: AccessSettings
   return isLockdownMissing ? closeSshFirst(database, finding.machineId) : resolution;
 }
 
+const orderIsRight = 'The rules have the expected order by now. Press "Check now"';
+
+/** `ufw` cannot move a rule, so the owner takes one out and puts it back at another place. Every rule that stands wrong is one round. */
+function describeOrderFix(database: Reader, target: typeof machine.$inferSelect): Resolution {
+  const saved = readSavedAudit(database, target.id);
+  const rules = readRules(database, target.id);
+  const row = database
+    .select()
+    .from(expectedState)
+    .where(and(eq(expectedState.machineId, target.id), eq(expectedState.checkKey, 'firewall_rules')))
+    .get();
+  const items = rules.map((rule) => ({ ...itemOfRule(rule), rule }));
+  const [pair] = findSwapped(items, readExpected(row) ?? []);
+  if (!pair) return { reason: orderIsRight };
+  const [first, second] = pair;
+  const between = items.filter((item) => item !== second);
+  const after = between.flatMap((item) => (item === first ? [second, first] : [item]));
+  const [present, rulesBetween, rulesAfter] = [items, between, after].map((list) => list.map(({ rule }) => rule)) as [
+    UfwRule[],
+    UfwRule[],
+    UfwRule[],
+  ];
+  const reason = `"${second.value}" has to come before "${first.value}", because the first rule that fits counts`;
+  const problem = findOrderProblem(database, target, {
+    rules: present,
+    between: rulesBetween,
+    after: rulesAfter,
+    audit: saved?.audit ?? null,
+  });
+  if (problem) return { reason: `${reason}. But do not move it: ${problem}` };
+  return {
+    reason:
+      `${reason}. Fleet moves no rule, so do it on the machine: delete the first of these two, and insert it again at the number of the ` +
+      `other one, written as "sudo ufw show added" shows it. If more rules are in the wrong place, the next check says so.${describeAge(saved)}`,
+    commands: ['sudo ufw show added', listRulesCommand, deleteRuleCommand, 'sudo ufw insert <number> <rule>'],
+  };
+}
+
+/** Commands go by what the machine said last, and nothing on it judges them again. */
+const describeAge = (saved: ReturnType<typeof readSavedAudit>) =>
+  saved
+    ? ` This goes by what the machine said at ${formatMoment(saved.seenAt)}. If a rule was changed since then, press "Check now" first`
+    : '';
+
 /** **Fix it**: finds out what puts the finding right, and lets the worker look at what that would change. Changes nothing. */
 export function startFix(
   database: Database,
@@ -75,15 +128,19 @@ export function startFix(
   const { settings } = options;
   const byHand = (reason: string, commands: string[] = []) =>
     ({ ok: true, start: { kind: 'by_hand', reason, commands } }) as const;
+  const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
   const resolution = resolve(database, finding, settings);
   if (!resolution) return { ok: false, problem: findingGone };
-  if (!('change' in resolution)) return byHand(resolution.reason, resolution.commands);
+  if (!('change' in resolution)) {
+    const reloadProblem =
+      target && resolution.commands?.includes(reloadCommand) ? findProblemOfReload(database, target) : null;
+    return reloadProblem ? byHand(reloadProblem) : byHand(resolution.reason, resolution.commands);
+  }
   const { change } = resolution;
-  const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
   const ruleProblem = target && change.type === 'firewall_rules' ? findProblem(database, target, change) : null;
   if (ruleProblem) return byHand(ruleProblem);
   if (target?.isCentral) {
-    const { reason, commands } = describeCentralFix(change, settings.FLEET_ADMIN_USER);
+    const { reason, commands } = describeForCentral(database, target.id, change, settings);
     return byHand(reason, commands);
   }
   const problem = findChangeProblem(database, machineId, settings);
@@ -108,6 +165,18 @@ const findProblem = (database: Reader, target: typeof machine.$inferSelect, chan
     audit: readSavedAudit(database, target.id)?.audit ?? null,
   });
 
+const findProblemOfReload = (database: Reader, target: typeof machine.$inferSelect) =>
+  findReloadProblem(database, target, {
+    rules: readRules(database, target.id),
+    audit: readSavedAudit(database, target.id)?.audit ?? null,
+  });
+
+function describeForCentral(database: Reader, machineId: string, change: MachineChange, settings: AccessSettings) {
+  const { reason, commands } = describeCentralFix(change, settings.FLEET_ADMIN_USER);
+  const age = change.type === 'firewall_rules' ? describeAge(readSavedAudit(database, machineId)) : '';
+  return { reason: age ? `${reason}.${age}` : reason, commands };
+}
+
 /** Looks at what adding, editing or removing a rule would change. */
 export function startFirewallChange(
   database: Database,
@@ -123,7 +192,10 @@ export function startFirewallChange(
   const problem = findProblem(database, target, change);
   if (problem) return { ok: false, problem };
   if (target.isCentral) {
-    return { ok: true, start: { kind: 'by_hand', ...describeCentralFix(change, options.settings.FLEET_ADMIN_USER) } };
+    return {
+      ok: true,
+      start: { kind: 'by_hand', ...describeForCentral(database, target.id, change, options.settings) },
+    };
   }
   const result = startMachineChange(database, 'preview_change', {
     machineId,

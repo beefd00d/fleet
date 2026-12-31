@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.106.0 |
+| Version | 0.107.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 15:55 CST |
+| Last modified | 2026-12-31 17:03 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -157,7 +157,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 178 | Porkbun's nameservers answer from many places, and Fleet sees only the nearest one. A public DNS server that asks another place can still get the old answer for a moment and keep it, for a new name up to 30 minutes | Wait. The step ends as skipped after 20 minutes and says which server still differs |
 | 179 | An extra address record that was deleted on the page Domains cannot be put back with **Undo** while the name has another entry | The history shows its value. Add it at Porkbun |
 | 180 | Found by reading, not tried: a preview of `proxmox.yml` (`--check`) on a node without Tailscale should stop in the role `proxmox_dns`, which asks `tailscale` for its settings | Preview with `--skip-tags proxmox_dns`, or after the first setup |
-| 181 | While no login over the tailnet works, a machine on which SSH answered from outside is never called closed again, also when it is. After a look without an answer the dashboard says that SSH was open and is silent now, and the page of the machine has the time | The warning stays until a check works, because silence from outside can have other reasons | Make the login over the tailnet work, then press **Check now** |
+| 181 | While no login over the tailnet works, a machine on which SSH answered from outside, or was refused, is never called closed again, also when it is. After a look without an answer the dashboard says that SSH was open and is silent now, and the page of the machine has the time | The warning stays until a check works, because silence from outside can have other reasons. The daily look alone does not end it, because it does not log in | Make the login over the tailnet work, then press **Check now** |
 | 182 | The warning that SSH is open again can be lost in two cases: a setup is run again on a machine that was never closed to the end and then fails, or the lockdown mark is set by hand on the machine | Look at the page of the machine and close public SSH again |
 | 183 | The headline of the SSH state names ports also when they come from an earlier look; the sentence below it says so. And a step's log stores a flood of empty lines without counting them towards its limit of 1 MB | |
 | 184 | Browser tests: a test that restarts Fleet on its port (`update.spec.ts`) can fail with `EADDRINUSE` when another browser test run is going on the same computer | Run that test alone |
@@ -252,3 +252,6 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 353 | A backup of Pulse that failed or was left out is shown in Settings > Backups and `fleet status` only. The dashboard and the notifications do not name it | It can go unnoticed for days | Look at Settings > Backups now and then |
 | 354 | After a restore of Pulse, Fleet does not find out by itself which agents have a token from after the backup | Their machines show old data, and Pulse refuses them | Install the agent again on the tab Usage |
 | 355 | A backup of Pulse has at most 2 GB of data, and the limit is no setting | With many machines and a long history the backups stop, with a warning | Shorten the history in Pulse, or copy the folder by hand as in `docs/operations.md` |
+| 392 | After `install.sh --lockdown` of the central machine the check says that Fleet's rules for 22 and 5822 are gone. No job of Fleet did that, so nothing takes it over | A finding about a change that is right | Press **This is expected** |
+| 393 | The commands for the central machine go by its last audit, which can be an hour old, and nothing on the machine judges them again | After a rule was changed by hand since then, a command can open SSH | Run `sudo systemctl start fleet-audit` there and press **Check now** before a command that removes or moves a rule |
+| 394 | Fleet moves no rule of a firewall. **Fix it** on a finding about the order has the commands, one rule at a time | It is work by hand, also on a machine that Fleet manages | Follow the text of the finding |

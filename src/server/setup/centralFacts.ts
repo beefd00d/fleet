@@ -11,7 +11,7 @@ import { describeError, writeLog } from '../log';
 
 const auditFile = 'latest.json';
 // How often the timer of the audit role runs it, which is no schedule of Fleet.
-const auditSeconds = 60 * 60;
+export const centralAuditSeconds = 60 * 60;
 // A clock that was corrected leaves a file that would never become too old.
 const longestAheadMilliseconds = 5 * 60 * 1000;
 
@@ -21,13 +21,23 @@ const datedSchema = z.object({ generated_at: z.iso.datetime() });
 export function readCentralAudit(directory: string, now = Date.now()) {
   const audit: unknown = JSON.parse(readFileSync(join(directory, auditFile), 'utf8'));
   const seenAt = new Date(datedSchema.parse(audit).generated_at);
-  if (now - seenAt.getTime() > oldestAcceptable(auditSeconds)) {
+  if (now - seenAt.getTime() > oldestAcceptable(centralAuditSeconds)) {
     throw new Error(`The last run of fleet-audit is too old to use: ${seenAt.toISOString()}`);
   }
   if (seenAt.getTime() - now > longestAheadMilliseconds) {
     throw new Error(`The last run of fleet-audit is in the future: ${seenAt.toISOString()}`);
   }
   return { audit, seenAt };
+}
+
+/** When it last ran, or null when there is no answer that can be used. */
+export function readCentralAuditTime(directory: string | undefined): Date | null {
+  if (!directory) return null;
+  try {
+    return readCentralAudit(directory).seenAt;
+  } catch {
+    return null;
+  }
 }
 
 /** What fleet-audit found on this machine, or null when it has not run lately. */

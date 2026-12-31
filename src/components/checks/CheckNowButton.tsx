@@ -1,15 +1,19 @@
-import { Button } from 'antd';
+import { App, Button } from 'antd';
 import { checkNow } from '../../functions/checks';
 import { useChange } from '../common/useChange';
+
+const secondsToRead = 8;
 
 /** All machines without `machineId`. */
 export function CheckNowButton({ machineId = null, isChecking }: { machineId?: string | null; isChecking: boolean }) {
   const change = useChange();
+  const { message } = App.useApp();
+  const check = async () => {
+    const result = await change(() => checkNow({ data: { machineId } }));
+    if (result) message.success(result.message, secondsToRead);
+  };
   return (
-    <Button
-      loading={isChecking}
-      onClick={() => void change(() => checkNow({ data: { machineId } }), 'Fleet checks now. This can take 3 minutes')}
-    >
+    <Button loading={isChecking} onClick={() => void check()}>
       Check now
     </Button>
   );

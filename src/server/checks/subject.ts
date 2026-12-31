@@ -13,6 +13,7 @@ import { fingerprintOf } from '../ssh/fingerprint';
 import { listPublicAddresses } from '../ssh/lockdownState';
 import { judgeAutomaticSince, readAppliedAt, readWantedUpdates } from '../updatesOfMachines/automaticUpdates';
 import type { HomeLook, OutsideLook, Subject } from './observation';
+import { readFirewallTemplates } from './ownFirewallFiles';
 
 export type CheckSettings = Pick<
   WorkerSettings,
@@ -71,6 +72,7 @@ export function readSubject(
     ),
     adminFingerprints: new Set(settings.FLEET_ADMIN_SSH_KEYS.map(fingerprintOf)),
     restoreProgramHash: hashRestoreProgram(settings),
+    firewallTemplates: readFirewallTemplates(settings.FLEET_BOOTSTRAP_DIRECTORY),
     automaticUpdatesSince: judgeAutomaticSince(found.machine, roleCode, {
       isOn: readWantedUpdates(database, found.machine.id).isOn,
       appliedAt: readAppliedAt(database, found.machine.id),

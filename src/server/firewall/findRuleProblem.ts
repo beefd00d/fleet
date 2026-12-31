@@ -13,6 +13,7 @@ import type { Reader } from '../database/connection';
 import { findNetworkForRoles } from '../machines/homeNetwork';
 import { readLockdownState } from '../ssh/lockdownState';
 import { compareWaysIn, isKnownSource, overlapsTailnet, readNetwork, type MachineOfRules } from './compareWaysIn';
+import { readFleetRules } from './fleetRules';
 import { everywhereOf, fitsPort, isLettingIn, markOfRule, ownerComment } from './rules';
 
 type RuleChange = Extract<MachineChange, { type: 'firewall_rules' }>;
@@ -60,15 +61,9 @@ function findProblemOfAdded(
     : null;
 }
 
-function findProblemOfResult(change: RuleChange, rules: readonly UfwRule[], machine: MachineOfRules): string | null {
-  const removed = new Set(change.remove.map(markOfRule));
-  const added = change.add.flatMap(toUfwRules);
-  const after = [
-    ...added.filter((rule) => !isLettingIn(rule)),
-    ...rules.filter((rule) => !removed.has(markOfRule(rule))),
-    ...added.filter(isLettingIn),
-  ];
-  const difference = compareWaysIn(rules, after, machine);
+/** Why the rules must not become these, or null. */
+function describeDifference(before: readonly UfwRule[], after: readonly UfwRule[], machine: MachineOfRules) {
+  const difference = compareWaysIn(before, after, machine);
   if (!difference) return null;
   const { kind, port, rule } = difference;
   if (kind === 'closed_to_tailnet')
@@ -82,20 +77,25 @@ function findProblemOfResult(change: RuleChange, rules: readonly UfwRule[], mach
   return `Public SSH is closed on this machine, and after this change port ${port} for SSH would be open to the internet again. ${advice}`;
 }
 
-/**
- * Why Fleet does not even ask the machine about a change of the rules, or null. It goes by the last answer of the machine, so the role
- * `firewall_rules` judges again by what is there. For the central machine nothing else does.
- */
-export function findRuleProblem(
-  database: Reader,
-  { id, hosting, isCentral }: { id: string; hosting: HostingKind; isCentral: boolean },
-  { change, rules, audit }: { change: RuleChange; rules: readonly UfwRule[]; audit: Audit | null },
-): string | null {
+function findProblemOfResult(change: RuleChange, rules: readonly UfwRule[], machine: MachineOfRules): string | null {
+  const removed = new Set(change.remove.map(markOfRule));
+  const added = change.add.flatMap(toUfwRules);
+  const after = [
+    ...added.filter((rule) => !isLettingIn(rule)),
+    ...rules.filter((rule) => !removed.has(markOfRule(rule))),
+    ...added.filter(isLettingIn),
+  ];
+  return describeDifference(rules, after, machine);
+}
+
+type Target = { id: string; hosting: HostingKind; isCentral: boolean };
+
+function readMachineOfRules(database: Reader, { id, hosting, isCentral }: Target, audit: Audit | null): MachineOfRules {
   const read = <Name extends Parameters<typeof readAuditCheck>[1]>(name: Name) => {
     const answer = audit && readAuditCheck(audit, name);
     return answer && 'value' in answer ? answer.value : null;
   };
-  const machine: MachineOfRules = {
+  return {
     // Not knowing it must not open SSH.
     isLocked: read('recovery.lockdown')?.locked_down ?? readLockdownState(database, id)?.isLockedDown ?? true,
     homeNetwork: hosting === 'home' ? findNetworkForRoles(database, id).network : null,
@@ -103,9 +103,44 @@ export function findRuleProblem(
     sshPorts: [...new Set([defaultSshPort, fleetSshPort, ...(isCentral ? (read('ssh.settings')?.port ?? []) : [])])],
     letsInByDefault: read('firewall.ufw_settings')?.default_policies.incoming === 'allow',
   };
+}
+
+/**
+ * Why Fleet does not even ask the machine about a change of the rules, or null. It goes by the last answer of the machine, so the role
+ * `firewall_rules` judges again by what is there. For the central machine nothing else does.
+ */
+export function findRuleProblem(
+  database: Reader,
+  target: Target,
+  { change, rules, audit }: { change: RuleChange; rules: readonly UfwRule[]; audit: Audit | null },
+): string | null {
+  const machine = readMachineOfRules(database, target, audit);
   for (const rule of change.add) {
-    const problem = findProblemOfAdded(rule, machine, isCentral);
+    const problem = findProblemOfAdded(rule, machine, target.isCentral);
     if (problem) return problem;
   }
   return findProblemOfResult(change, rules, machine);
+}
+
+/** Why the owner must not put the rules in this order by hand, or null. `between` is what counts while the one that moves is away. */
+export function findOrderProblem(
+  database: Reader,
+  target: Target,
+  { rules, between, after, audit }: Record<'rules' | 'between' | 'after', readonly UfwRule[]> & { audit: Audit | null },
+): string | null {
+  const machine = readMachineOfRules(database, target, audit);
+  return describeDifference(rules, between, machine) ?? describeDifference(rules, after, machine);
+}
+
+/**
+ * Why the owner must not load the files of UFW again, or null. What is loaded can be better than the files, so they are compared with what
+ * a closed machine has.
+ */
+export function findReloadProblem(
+  database: Reader,
+  target: Target,
+  { rules, audit }: { rules: readonly UfwRule[]; audit: Audit | null },
+): string | null {
+  const machine = readMachineOfRules(database, target, audit);
+  return describeDifference(readFleetRules(database, target, true), rules, machine);
 }

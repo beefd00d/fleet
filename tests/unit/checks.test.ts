@@ -1,6 +1,9 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { acceptCheck } from '../../src/server/checks/accept';
+import { itemOfRule } from '../../src/server/checks/judges/firewall';
+import { fillTemplate, readFirewallTemplates } from '../../src/server/checks/ownFirewallFiles';
 import type { OutsideLook } from '../../src/server/checks/observation';
 import { listPortsThatAnswered } from '../../src/server/checks/portsThatAnswered';
 import { listFindings, readChecksPage, readMachineChecks } from '../../src/server/checks/readChecks';
@@ -492,6 +495,93 @@ describe('a machine that Fleet has set up', () => {
     expect(read('firewall_rules').differences.map(({ id }) => id)).toEqual(['order']);
     check();
     expect(read('firewall_rules').differences.map(({ id }) => id)).toEqual(['order']);
+  });
+
+  it('says in words which rules changed places, and ends that when they are right, also after a rule of the owner came', () => {
+    const answer = valueOf<{ rules: object[] }>('firewall.ufw_rules');
+    const [refusal, opening] = [{ ...rule('8850'), action: 'deny', from_address: '203.0.113.9' }, { ...rule('8850') }];
+    const loaded = valueOf<{ ipv4: { rules: string[] } }>('firewall.ufw_loaded').ipv4;
+    const setRules = (...rules: object[]) =>
+      set('firewall.ufw_rules', { ...answer, rules: [...answer.rules, ...rules] });
+    setRules(refusal, opening);
+    check();
+    acceptAll();
+    setRules(opening, refusal);
+    check();
+    const [difference] = read('firewall_rules').differences;
+    expect(difference?.actual).toMatch(
+      /^Order of the rules: "IPv4: allow in tcp .* 8850 .*" before "IPv4: deny in tcp .*"$/,
+    );
+    expect(difference?.expected).toMatch(/^Order of the rules: "IPv4: deny in tcp .*" before "IPv4: allow in tcp .*"$/);
+
+    const added = [
+      rule('8851', 'fleet owner'),
+      { ...rule('8852', 'fleet owner'), action: 'deny', from_address: '203.0.113.9' },
+    ];
+    loaded.rules.push(
+      '-A ufw-user-input -p tcp -m tcp --dport 8851 -j ACCEPT',
+      '-A ufw-user-input -s 203.0.113.9/32 -p tcp -m tcp --dport 8852 -j DROP',
+    );
+    const withAdded = (...rules: object[]) =>
+      set('firewall.ufw_rules', { ...answer, rules: [added[1], ...answer.rules, ...rules, added[0]] });
+    withAdded(opening, refusal);
+    finishJob('change_firewall', {
+      change: { type: 'firewall_rules', add: [], remove: [] },
+      preview: {
+        changes: added.map((entry) => `Adds the rule ${itemOfRule(ufwRuleSchema.parse(entry)).value}`),
+        notes: [],
+        hash: 'a',
+      },
+    });
+    check();
+    expect(read('firewall_rules').differences).toMatchObject([difference ?? {}]);
+    withAdded(refusal, opening);
+    check();
+    expect(read('firewall_rules').differences).toEqual([]);
+  });
+
+  it('expects the file for a reload that a lockdown wrote, and no other content of it', () => {
+    database.update(machine).set({ hosting: 'home' }).run();
+    const answer = valueOf<{ other_files_sha256: object }>('firewall.ufw_rules');
+    const content = (isLocked: boolean) =>
+      fillTemplate(readFirewallTemplates('bootstrap').get('before.init') ?? '', { isLocked }) ?? '';
+    const setFile = (text: string) => {
+      const hash = createHash('sha256').update(text).digest('hex');
+      set('firewall.ufw_rules', {
+        ...answer,
+        other_files_sha256: { ...answer.other_files_sha256, 'before.init': hash },
+      });
+      check();
+    };
+    const lock = (isLocked: boolean) =>
+      set('recovery.lockdown', { ...valueOf<object>('recovery.lockdown'), locked_down: isLocked });
+    expect(content(false)).toContain('--dports 22,5822 -j RETURN');
+    expect(content(true)).not.toContain('5822');
+    lock(false);
+    setFile(content(false));
+    expect(read('firewall_rules').differences).toEqual([]);
+    lock(true);
+    setFile(`${content(true)}iptables -I INPUT -j ACCEPT\n`);
+    finishJob('lock_down_machine');
+    check();
+    expect(read('firewall_rules').differences).toHaveLength(1);
+    setFile(content(true));
+    expect(read('firewall_rules').differences).toEqual([]);
+    setFile(content(false));
+    expect(read('firewall_rules').differences).toHaveLength(1);
+  });
+
+  it('misses fleet-restore-ssh only where SSH is closed or should be', () => {
+    set('recovery.fleet_restore_ssh', { present: false });
+    set('recovery.lockdown', { ...valueOf<object>('recovery.lockdown'), locked_down: false });
+    check();
+    expect(read('recovery_restore_ssh').differences).toHaveLength(1);
+    database.update(machine).set({ hosting: 'home' }).run();
+    check();
+    expect(read('recovery_restore_ssh').differences).toEqual([]);
+    set('recovery.lockdown', { ...valueOf<object>('recovery.lockdown'), locked_down: true });
+    check();
+    expect(read('recovery_restore_ssh').differences).toHaveLength(1);
   });
 
   it('expects an accepted refusal with the comment of Fleet no more after the role took it away', () => {

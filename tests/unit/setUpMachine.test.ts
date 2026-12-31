@@ -525,6 +525,14 @@ describe('setting up a machine', () => {
       expect(read(id)).toMatchObject({ state: 'succeeded', refusedLogins: 0 });
     });
 
+    it('names a full disk instead of a lost connection, and does not call the login broken', async () => {
+      const repair = failLoginOfSshd('Failed to create temporary directory. mkdir: No space left on device');
+      const id = await setUp(passwordLogin);
+      expect(read(id)?.steps.find(({ state }) => state === 'failed')?.note).toMatch(/^The disk of the machine is full/);
+      expect(wayOf('root')?.status).not.toBe('unreachable');
+      repair();
+    });
+
     it('waits for the port when it is refused and root is closed, and keeps the login', async () => {
       writeFileSync(join(fakes, 'fail-sshd'), '');
       const id = await setUp(passwordLogin);

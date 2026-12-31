@@ -17,7 +17,12 @@ import { describeRule, itemOfRule, readLoadedText } from '../checks/judges/firew
 import { makeId, portId, showText } from '../checks/observation';
 import { mayBelongTo } from '../firewall/loadedRules';
 import { fleetComment, groupRules, ownerComment } from '../firewall/rules';
+import { ownFirewallFiles } from '../checks/ownFirewallFiles';
+import { itemOfFile } from '../checks/judges/firewall';
 import { isPlainText } from './centralCommands';
+
+/** Loads the files of UFW, so it is only shown when what is in them may count. */
+export const reloadCommand = 'sudo ufw reload';
 
 /** Only a lockdown puts these right on a machine whose public SSH is not closed: until then the roles keep port 22 open. */
 export function needsLockdown(key: CheckKey, difference: CheckDifference, audit: Audit): boolean {
@@ -256,6 +261,15 @@ function resolveRule({ audit, difference }: Finding): Resolution {
       'Fleet did not make this rule, so it does not know how to. Add it on the tab Firewall if you need it',
     );
   }
+  const files = Object.keys(valueOf(audit, 'firewall.ufw_rules')?.other_files_sha256 ?? {});
+  const file = files.find((path) => itemOfFile(path, null).id === id);
+  if (file) {
+    if (ownFirewallFiles.some((name) => name === file)) return runRole('firewall');
+    return byHand(
+      `Somebody or a program changed the file ${showText(file)} of UFW, and Fleet does not know what was in it. Read it. When everything in it is right, press "This is expected"`,
+      ...(isPlainText(file) ? [`sudo less /etc/ufw/${file}`] : []),
+    );
+  }
   const loaded = readLoadedText(actual ?? expected ?? '');
   const source = loaded && rules.find((rule) => mayBelongTo(rule, loaded.family, loaded.line));
   if (source) {
@@ -264,12 +278,12 @@ function resolveRule({ audit, difference }: Finding): Resolution {
         (actual === null
           ? 'Load the files again'
           : 'If that rule is a finding too, put that one right, and this goes with it. Otherwise press "This is expected"'),
-      actual === null ? 'sudo ufw reload' : 'sudo ufw status numbered',
+      actual === null ? reloadCommand : 'sudo ufw status numbered',
     );
   }
   return byHand(
     'This is not a rule that "ufw" shows. Look at where it comes from. If only the loaded rules differ from the files of UFW, load the files again',
     'sudo ufw show raw',
-    'sudo ufw reload',
+    reloadCommand,
   );
 }

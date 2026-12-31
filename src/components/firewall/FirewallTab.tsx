@@ -101,13 +101,13 @@ function Rules({ machineId, rules, note, canChange, isByHand }: RulesProps) {
   const [asked, setAsked] = useState<string | null>(null);
   const change = useChange();
   const remove = async (mark: string) => {
-    if (isByHand) {
-      const commands = ['sudo ufw status numbered', 'sudo ufw delete <number>'];
-      setStart({ kind: 'by_hand', reason: `${note}. The first command shows the number of the rule`, commands });
-      return;
-    }
     setAsked(mark);
-    const result = await change(() => previewFirewallChange({ data: { machineId, add: null, remove: mark } }));
+    const result = await change(
+      () => previewFirewallChange({ data: { machineId, add: null, remove: mark } }),
+      undefined,
+      // A refusal names the rule that is in the way, which takes longer to read than a message stays.
+      (reason) => setStart({ kind: 'by_hand', reason, commands: [] }),
+    );
     setAsked(null);
     if (result) setStart(result.start);
   };

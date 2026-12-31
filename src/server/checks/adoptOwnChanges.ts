@@ -1,13 +1,15 @@
 import { and, eq, gt, isNotNull } from 'drizzle-orm';
-import { readAuditCheck, ufwRuleSchema, type CheckKey, type JobType, type UfwRule } from '../../shared';
+import { defaultSshPort, readAuditCheck, ufwRuleSchema, type CheckKey, type JobType, type UfwRule } from '../../shared';
 import type { Transaction } from '../database/connection';
 import { job, type checkResult } from '../database/schema';
 import { readFleetRules } from '../firewall/fleetRules';
 import { isLettingInByRule, isLogging, isMadeOf, mayBelongTo, readRulesOfLoaded } from '../firewall/loadedRules';
 import { jobParametersSchema } from '../jobs/jobParameters';
 import { readActual, toExpected, type ExpectedItem } from './compare';
-import { isRuleOfUfw, itemOfRule, orderId, orderOfRules, readLoadedText } from './judges/firewall';
+import { itemOfRule, readLoadedText } from './judges/firewall';
 import type { ItemOrigin, Observation, ObservedItem, Subject } from './observation';
+import { isRuleOfUfw, isSame, placeRules } from './orderOfRules';
+import { adoptOwnFiles } from './ownFirewallFiles';
 
 type ResultRow = typeof checkResult.$inferSelect;
 
@@ -82,8 +84,12 @@ function isLocked({ audit }: Subject): boolean {
   return answer === null || !('value' in answer) || answer.value.locked_down;
 }
 
-const isSame = (item: { id: string; value: string }) => (other: { id: string; value: string }) =>
-  item.id === other.id && item.value === other.value;
+/** The installer can give the central machine another one. */
+function readSshPort({ audit, machine }: Subject): number | undefined {
+  if (!machine.isCentral || 'problem' in audit) return undefined;
+  const answer = readAuditCheck(audit, 'ssh.settings');
+  return 'value' in answer ? answer.value.port.find((port) => port !== defaultSshPort) : undefined;
+}
 
 /** A thing that a job of Fleet made or took away since the last check is expected. */
 export function adoptOwnChanges(
@@ -93,10 +99,18 @@ export function adoptOwnChanges(
     key,
     previous,
     observation,
-    expected,
+    expected: saved,
   }: { key: CheckKey; previous: ResultRow | undefined; observation: Observation; expected: ExpectedItem[] | null },
 ): ExpectedItem[] | null {
-  if (!expected || !previous) return expected;
+  if (!saved || !previous) return saved;
+  const expected =
+    key === 'firewall_rules'
+      ? adoptOwnFiles(saved, observation.items, {
+          templates: subject.firewallTemplates,
+          isLocked: isLocked(subject),
+          sshPort: readSshPort(subject),
+        })
+      : saved;
   const fleetRules =
     key === 'firewall_rules'
       ? readFleetRules(transaction, subject.machine, isLocked(subject)).map((rule) => itemOfRule(rule).value)
@@ -149,7 +163,7 @@ export function adoptOwnChanges(
   });
 }
 
-/** What is loaded, and the order, follow the rules. */
+/** What is loaded follows the rules, and so does the place of a new one. */
 function adoptLoaded(
   adopted: ExpectedItem[],
   {
@@ -202,37 +216,11 @@ function adoptLoaded(
     ...adopted.filter((entry) => !isUnloadedByChange(entry) && !loaded.some(({ id }) => id === entry.id)),
     ...loaded.map(toExpected),
   ];
-  // Adding and taking away rules changes the order as a whole, but not that of the rules which were there and stay.
+  // A rule that was there already keeps its expected place, also one of Fleet, because this job did not move it.
   const isOld = (item: { id: string; value: string }) =>
     before.some(isSame(item)) && (wasThere.some(isSame(item)) || !own.some(isSame(item)));
-  const old = items.filter((item) => isRuleOfUfw(item) && isOld(item));
-  const sequence = before.filter((entry) => isRuleOfUfw(entry) && old.some(isSame(entry)));
-  const hasSameOrder = old.every((item, place) => sequence[place]?.id === item.id);
-  const isOrderOpen = changes.every((change) => wasOpen({ id: orderId }, change));
-  return hasSameOrder && !isOrderOpen ? takeOrder(withLoaded, items) : withLoaded;
-}
-
-/** Makes the order in which the rules are now the expected one. */
-export function takeOrder(expected: readonly ExpectedItem[], items: readonly { id: string; value: string }[]) {
-  const places = new Map(items.map(({ id }, place) => [id, place]));
-  const placeOf = ({ id }: ExpectedItem) => places.get(id) ?? items.length;
-  const rules = expected.filter(isRuleOfUfw).sort((first, second) => placeOf(first) - placeOf(second));
-  const order = orderOfRules(items.filter((item) => rules.some(isSame(item))).map(({ value }) => value));
-  return [
-    ...rules,
-    ...expected.filter((entry) => !isRuleOfUfw(entry) && entry.id !== orderId),
-    ...(order ? [order] : []),
-  ];
-}
-
-/** A rule that is a finding itself says nothing about the order of the others, which would then be a second finding about the same. */
-export function judgeOrderOfExpected(observation: Observation, expected: readonly ExpectedItem[] | null): Observation {
-  if (!expected) return observation;
-  const { items } = observation;
-  const present = items.filter((item) => isRuleOfUfw(item) && expected.some(isSame(item)));
-  const order = orderOfRules(present.map(({ value }) => value));
-  return {
-    ...observation,
-    items: items.flatMap((item) => (item.id !== orderId ? [item] : order ? [{ ...item, ...order }] : [])),
-  };
+  const present = withLoaded.filter(isRuleOfUfw);
+  const old = before.filter((entry) => present.some(isSame(entry)) && isOld(entry));
+  const added = present.filter((entry) => !old.some(isSame(entry)));
+  return [...placeRules(old, added, items), ...withLoaded.filter((entry) => !isRuleOfUfw(entry))];
 }

@@ -105,6 +105,10 @@ export const judgeRestoreProgram: Judge = (subject) => {
   if (isProxmoxNode(subject.roleCode)) return null;
   const evidence = new Evidence(subject);
   const program = evidence.read('recovery.fleet_restore_ssh');
+  // Only a lockdown brings it, and at home SSH can stay as it is, because the router keeps the internet away.
+  if (program?.present === false && subject.machine.hosting === 'home') {
+    if (evidence.read('recovery.lockdown')?.locked_down === false) return evidence.found([]);
+  }
   const items: ObservedItem[] = [];
   const add = (id: string, value: string, expected: string, meaning: string) =>
     items.push({ ...problemOf(makeId('program', id), value, expected, meaning), severity: 'notice' });

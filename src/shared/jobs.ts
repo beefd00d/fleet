@@ -426,17 +426,6 @@ export interface MachineAccess {
   }[];
 }
 
-/** For a user that is not needed any more. `install.sh` and `docs/` have the same, which a test compares. */
-export const turnOffOptions = '--lock --expiredate 1 --shell /usr/sbin/nologin';
-export const turnOffCommand = (username: string) => `sudo usermod ${turnOffOptions} ${username}`;
-export const turnOnCommand = (username: string) =>
-  `sudo usermod --unlock --expiredate '' --shell /bin/bash ${username}`;
-/** Ends the user's sessions and own services, which go on after `turnOffCommand`. */
-export const stopProgramsCommand = (username: string) =>
-  `sudo loginctl disable-linger ${username}; sudo loginctl terminate-user ${username}`;
-/** Lets the user's own services run without a login, as before `stopProgramsCommand`. */
-export const turnLingeringOnCommand = (username: string) => `sudo loginctl enable-linger ${username}`;
-
 /** Where SSH stays open when it is closed to the internet. */
 export interface HomeNetwork {
   /** Such as `192.168.1.0/24`. */
@@ -446,6 +435,14 @@ export interface HomeNetwork {
 }
 
 export const listPorts = (ports: readonly number[]) => `port${ports.length === 1 ? '' : 's'} ${ports.join(' and ')}`;
+
+export interface FirstLogin {
+  username: string;
+  /** Why it must stay for now, or null. */
+  problem: string | null;
+  /** For the owner to run on the machine. Null while there is a problem. */
+  commands: { turnOff: string; stopPrograms: string; turnOn: string; turnLingeringOn: string } | null;
+}
 
 /** Whether SSH answers the internet, and who can still log in. For the page of a machine. */
 export interface PublicSsh {
@@ -471,5 +468,5 @@ export interface PublicSsh {
   /** Null for a rented machine, and while Fleet does not know it. */
   homeNetwork: HomeNetwork | null;
   /** Users that a setup started with and that still exist, except root and the admin user. */
-  firstLogins: string[];
+  firstLogins: FirstLogin[];
 }

@@ -184,6 +184,22 @@ class Users(unittest.TestCase):
         self.assertEqual(changes, [])
         self.assertIn("There is no user", notes[0])
 
+    def test_promises_to_stop_programs_only_when_it_does(self):
+        real = access.pwd.getpwnam
+        number = real(ANOTHER_USER).pw_uid
+        for admin_number, is_stopping in ((number, False), (number + 1, True)):
+            admin = mock.Mock(pw_uid=admin_number)
+            read = {"getpwnam": lambda name, admin=admin: admin if name == "alex" else real(name)}
+            shadow = {"password": "$y$hash", "expires": ""}
+            with (
+                self.subTest(admin_number),
+                mock.patch.multiple(access.pwd, **read),
+                mock.patch.object(access, "read_shadow", lambda _name, shadow=shadow: shadow),
+            ):
+                changes, notes, _ = access.User({"name": ANOTHER_USER, "admin_user": "alex"}).plan()
+                self.assertEqual(any("Stops the programs" in change for change in changes), is_stopping)
+                self.assertEqual(any("programs are left alone" in note for note in notes), not is_stopping)
+
 
 class Accounts(Folder):
     """The files of /etc, in a folder of their own."""

@@ -104,7 +104,17 @@ function addMachines(database: Database) {
     })
     .run();
   save(atlas, true);
+  const ofAtlas = structuredClone(audit.sections);
+  const shield = { ...ownerRule, from_address: '0.0.0.0/0', comment: '' };
+  const ofCobalt = valueOf<{ rules: (typeof shield)[] }>(audit, 'firewall.ufw_rules');
+  ofCobalt.rules = [
+    { ...shield, action: 'deny', to_port: '5822' },
+    ...ofCobalt.rules.filter(({ to_port }) => !['22', '5822'].includes(to_port)),
+    { ...shield, to_port: '5000:6000' },
+  ];
+  valueOf<{ locked_down: boolean }>(audit, 'recovery.lockdown').locked_down = true;
   save(cobalt, true);
+  audit.sections = ofAtlas;
   valueOf<object[]>(audit, 'accounts.login_users').push({
     name: 'mallory',
     user_id: 1001,
@@ -226,6 +236,18 @@ test('shows only commands for the central machine, and a firewall that is off on
   await expect(page.getByRole('dialog', { name: 'Change the firewall' })).toContainText(
     "sudo ufw allow proto tcp from any to any port 8080 comment 'fleet owner'",
   );
+  await openTab(page, address, 'cobalt', 'Firewall');
+  const rules = page.getByRole('region', { name: 'Rules' }).getByRole('listitem');
+  const answer = page.getByRole('dialog', { name: 'Change the firewall' });
+  await rules.filter({ hasText: 'Drops TCP port 5822' }).getByRole('button', { name: 'Remove' }).click();
+  await expect(answer).toContainText('port 5822 for SSH would be open to the internet again');
+  await expect(answer).toContainText('port 5000:6000');
+  await expect(answer).not.toContainText('sudo');
+  await expectNoSidewaysScrolling(page);
+  await answer.getByRole('button', { name: 'Close' }).click();
+  await rules.filter({ hasText: '5000 to 6000' }).getByRole('button', { name: 'Remove' }).click();
+  await expect(answer).toContainText('sudo ufw delete <number>');
+  await expect(answer).toContainText('Delete only the rule that "Lets in TCP port 5000 to 6000');
   await openTab(page, address, 'granite', 'Firewall');
   await expect(page.getByText('The firewall is off', { exact: true })).toBeVisible();
 });

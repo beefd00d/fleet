@@ -458,7 +458,7 @@ describe('the checks', () => {
   it('are asked for over the API and from outside, and never with a login', async () => {
     await connect();
     expect(listCheckedMachines(database)).toEqual([]);
-    expect(checkNow(database, machineId, actor)).toEqual({ ok: true });
+    expect(checkNow(database, { machineId: machineId, actor, auditDirectory: undefined })).toMatchObject({ ok: true });
     expect(database.select().from(taskRequest).all()).toMatchObject([
       { taskKey: 'full_check', machineId },
       { taskKey: 'truenas_read', machineId: null },

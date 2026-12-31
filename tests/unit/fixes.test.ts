@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { readMachineChecks } from '../../src/server/checks/readChecks';
+import { itemOfRule } from '../../src/server/checks/judges/firewall';
 import { saveResults } from '../../src/server/checks/saveResults';
 import { readSubject } from '../../src/server/checks/subject';
 import type { Database } from '../../src/server/database/connection';
@@ -20,6 +21,7 @@ import {
 import { saveAudit } from '../../src/server/detection/savedAudit';
 import { readFirewallPage } from '../../src/server/firewall/readFirewallPage';
 import { findWhoGetsIn, groupRules } from '../../src/server/firewall/rules';
+import { writeUfwCommand } from '../../src/server/fixes/centralCommands';
 import { applyPreview, readPreview, startFirewallChange, startFix } from '../../src/server/fixes/startFixes';
 import { claimJob, endInterruptedJobs } from '../../src/server/jobs/claimJob';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
@@ -27,7 +29,6 @@ import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
 import {
   changeFirewallSchema,
   parseAudit,
-  writeUfwCommand,
   type CheckKey,
   type JobType,
   type OwnerRule,
@@ -583,6 +584,63 @@ describe('the tab Firewall', () => {
       start: { kind: 'by_hand', reason: expect.stringContaining('5000:6000') },
     });
     expect(database.select().from(job).all()).toEqual([]);
+  });
+
+  it('gives no command to load the files of UFW again when they would open SSH', () => {
+    valueOf<{ locked_down: boolean }>(audit, 'recovery.lockdown').locked_down = true;
+    const line = '-A ufw-before-input -p tcp -m tcp --dport 9999 -j ACCEPT';
+    valueOf<{ ipv4: { rules: string[] } }>(audit, 'firewall.ufw_loaded').ipv4.rules.push(line);
+    check();
+    const { rules } = valueOf<{ rules: UfwRule[] }>(audit, 'firewall.ufw_rules');
+    const closed = rules.filter(({ to_port }) => !['22', '5822'].includes(to_port));
+    saveRules(...closed);
+    expect(fix('firewall_rules', '9999')).toMatchObject({
+      start: { commands: ['sudo ufw show raw', 'sudo ufw reload'] },
+    });
+    saveRules(...closed, ruleOnMachine({ to_port: '5000:6000', comment: '' }));
+    expect(fix('firewall_rules', '9999')).toMatchObject({
+      start: { commands: [], reason: expect.stringContaining('5000:6000') },
+    });
+    saveRules(...closed.filter(({ interface_in }) => interface_in === null));
+    expect(fix('firewall_rules', '9999')).toMatchObject({
+      start: { commands: [], reason: expect.stringContaining('closed to your tailnet') },
+    });
+  });
+
+  it('says how to put the order of the rules right, and not when that would open SSH', () => {
+    valueOf<{ locked_down: boolean }>(audit, 'recovery.lockdown').locked_down = true;
+    const answer = valueOf<{ rules: UfwRule[] }>(audit, 'firewall.ufw_rules');
+    const closed = answer.rules.filter(({ to_port }) => !['22', '5822'].includes(to_port));
+    const [refusal, wide] = [
+      ruleOnMachine({ action: 'deny', to_port: '5822', comment: '' }),
+      ruleOnMachine({ to_port: '5000:6000', comment: '' }),
+    ];
+    const setOrder = (...rules: UfwRule[]) => {
+      answer.rules = [...closed, ...rules];
+      check();
+      saveRules(...answer.rules);
+    };
+    const expectOrder = (...rules: UfwRule[]) => {
+      database.delete(expectedState).where(eq(expectedState.checkKey, 'firewall_rules')).run();
+      const items = [...closed, ...rules].map(itemOfRule);
+      database
+        .insert(expectedState)
+        .values({ machineId, checkKey: 'firewall_rules', expected: { items }, setBy: 'owner' })
+        .run();
+    };
+    expectOrder(refusal, wide);
+    setOrder(wide, refusal);
+    expect(fix('firewall_rules', 'Order of the rules')).toMatchObject({
+      start: {
+        reason: expect.stringContaining('delete the first of these two'),
+        commands: expect.arrayContaining(['sudo ufw delete <number>', 'sudo ufw insert <number> <rule>']),
+      },
+    });
+    expectOrder(wide, refusal);
+    setOrder(refusal, wide);
+    expect(fix('firewall_rules', 'Order of the rules')).toMatchObject({
+      start: { reason: expect.stringContaining('would be open to the internet again'), commands: [] },
+    });
   });
 
   it('refuses a rule that is gone, a machine that Fleet only watches, and text that is no rule', () => {

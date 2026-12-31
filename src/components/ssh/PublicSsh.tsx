@@ -4,14 +4,7 @@ import { Button, Popconfirm } from 'antd';
 import { useState } from 'react';
 import { publicSshQuery, turnOffFirstLogin } from '../../functions/publicSsh';
 import type { MachinePage } from '../../server/machines/readMachine';
-import {
-  listPorts,
-  stopProgramsCommand,
-  turnLingeringOnCommand,
-  turnOffCommand,
-  turnOnCommand,
-  type PublicSsh as PublicSshState,
-} from '../../shared';
+import { listPorts, type FirstLogin as FirstLoginState, type PublicSsh as PublicSshState } from '../../shared';
 import { CopyableText } from '../common/CopyableText';
 import { useChange } from '../common/useChange';
 import { GuideLink } from '../guides/GuideLink';
@@ -60,8 +53,8 @@ export function PublicSsh({ machine }: { machine: MachinePage }) {
           isClosed={isClosed}
         />
       )}
-      {firstLogins.map((username) => (
-        <FirstLogin key={username} machineId={machine.id} username={username} adminUser={publicSsh.adminUser} />
+      {firstLogins.map((login) => (
+        <FirstLogin key={login.username} machineId={machine.id} login={login} adminUser={publicSsh.adminUser} />
       ))}
     </section>
   );
@@ -79,6 +72,9 @@ function CentralCommand({ command, problem }: { command: string; problem: string
         <CopyableText text={command} />
       </p>
       <p className="mb-2">
+        If you installed Fleet with <code>--ssh-identity</code> or <code>--ssh-option</code>, give the same again.
+      </p>
+      <p className="mb-2">
         If this machine is at home, first set <code>fleet_hosting: home</code> and <code>fleet_home_network</code> in{' '}
         <code>/etc/fleet/bootstrap.yml</code> on it. Without them, SSH from your home network is closed too.
       </p>
@@ -93,12 +89,12 @@ function CentralCommand({ command, problem }: { command: string; problem: string
 
 interface FirstLoginProperties {
   machineId: string;
-  username: string;
+  login: FirstLoginState;
   adminUser: string | null;
 }
 
 /** The setup leaves this user alone, because turning off an account without being asked could lock the owner out. */
-function FirstLogin({ machineId, username, adminUser }: FirstLoginProperties) {
+function FirstLogin({ machineId, login: { username, problem, commands }, adminUser }: FirstLoginProperties) {
   const change = useChange();
   const navigate = useNavigate();
   const [isStarting, setIsStarting] = useState(false);
@@ -108,6 +104,16 @@ function FirstLogin({ machineId, username, adminUser }: FirstLoginProperties) {
     setIsStarting(false);
     if (result) await navigate({ to: '/jobs/$jobId', params: { jobId: result.jobId } });
   };
+  if (!commands) {
+    return (
+      <section aria-label={`The user ${username}`} className="mt-4">
+        <p className="mb-2">
+          The setup started with the user <strong>{username}</strong>. It can still log in with its key and use sudo.
+          Keep it for now: {problem}.
+        </p>
+      </section>
+    );
+  }
   return (
     <section aria-label={`The user ${username}`} className="mt-4">
       <p className="mb-2">
@@ -116,15 +122,15 @@ function FirstLogin({ machineId, username, adminUser }: FirstLoginProperties) {
         one ends its sessions and its own services:
       </p>
       <p className="mb-2">
-        <CopyableText text={turnOffCommand(username)} />
+        <CopyableText text={commands.turnOff} />
       </p>
       <p className="mb-2">
-        <CopyableText text={stopProgramsCommand(username)} />
+        <CopyableText text={commands.stopPrograms} />
       </p>
       <p className="mb-2 text-text-secondary">
         SFTP and port forwarding through Tailscale SSH stay possible for people whom your Tailscale policy lets log in
-        as {username}. Only deleting the user ends that. To turn it on again: <code>{turnOnCommand(username)}</code>. If
-        its own services ran without a login before, also: <code>{turnLingeringOnCommand(username)}</code>
+        as {username}. Only deleting the user ends that. To turn it on again: <code>{commands.turnOn}</code>. If its own
+        services ran without a login before, also: <code>{commands.turnLingeringOn}</code>
       </p>
       <p className="mb-2">
         <GuideLink to={guideLinks.firstLogin}>Guide for turning off this user</GuideLink>

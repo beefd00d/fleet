@@ -8,6 +8,7 @@ import {
   isServer,
   isTrueNas,
   listPorts,
+  type FirstLogin,
   type PublicSsh,
 } from '../../shared';
 import type { Database, Reader } from '../database/connection';
@@ -18,7 +19,9 @@ import { findHomeNetwork, unknownHomeNetworkProblem } from '../machines/homeNetw
 import { readMainRoleCode } from '../machines/mainRole';
 import { readCentralDetection } from '../setup/centralFacts';
 import { findWayIn, listAccess, rootUser, type Access } from './access';
+import { stopProgramsCommand, turnLingeringOnCommand, turnOffCommand, turnOnCommand } from './userCommands';
 import {
+  describeRefusals,
   explainOpenings,
   findOpenings,
   listPublicAddresses,
@@ -108,6 +111,22 @@ export const listFirstLogins = (database: Reader, machineId: string, adminUser: 
   ),
 ];
 
+function describeFirstLogin(
+  database: Reader,
+  target: { machineId: string; username: string },
+  settings: Settings,
+): FirstLogin {
+  const { username } = target;
+  const problem = findFirstLoginProblem(database, target, settings);
+  const commands = {
+    turnOff: turnOffCommand(username),
+    stopPrograms: stopProgramsCommand(username),
+    turnOn: turnOnCommand(username),
+    turnLingeringOn: turnLingeringOnCommand(username),
+  };
+  return { username, problem, commands: problem ? null : commands };
+}
+
 /** Why a user cannot be turned off, or null. The worker proves its own login once more before it changes anything. */
 export function findFirstLoginProblem(
   database: Reader,
@@ -147,6 +166,7 @@ function describeCentralLockdown({ isLockedDown, since, configuredPorts, ...evid
     closedAddresses: [],
     unprovenAddresses: [],
     openPorts: [],
+    refusedPorts: [],
     silentAt: null,
     unexpectedPorts: [],
     openings: [],
@@ -186,7 +206,7 @@ function describeState(
     return { state: 'unknown', openPorts: [], finding };
   }
   if (!lockdown.isLockedDown) return { state: 'open', openPorts: [defaultSshPort, fleetSshPort], finding: null };
-  const { openPorts, closedAddresses, unprovenAddresses, hasCheckFinished, failure } = lockdown;
+  const { openPorts, refusedPorts, closedAddresses, unprovenAddresses, hasCheckFinished, failure } = lockdown;
   const problem = explainOpenings(lockdown);
   if (openPorts.length > 0 && lockdown.silentAt !== null) {
     return {
@@ -215,6 +235,13 @@ function describeState(
     return { state: 'unknown', openPorts, finding: `The machine is locked down, but that is not enough. ${problem}` };
   if (failure) {
     const finding = `The last check did not show that SSH is closed. ${failure}`;
+    return { state: 'unknown', openPorts, finding };
+  }
+  if (refusedPorts.length > 0) {
+    const refused = `The machine is locked down, but SSH was not silent from outside. ${describeRefusals(refusedPorts)}`;
+    const finding = lockdown.silentAt
+      ? `${refused} The last look from outside, at ${formatMoment(new Date(lockdown.silentAt))}, got no answer any more. The next check that can log in says whether SSH is closed.`
+      : refused;
     return { state: 'unknown', openPorts, finding };
   }
   const reasons: string[] = [];
@@ -295,6 +322,11 @@ export function readPublicSsh(
     command: isCentral && name ? `./bootstrap/install.sh --lockdown ${name}` : null,
     adminUser: adminUser ?? null,
     homeNetwork: findHomeNetwork(database, machineId),
-    firstLogins: isActive && !isCentral ? listFirstLogins(database, machineId, adminUser) : [],
+    firstLogins:
+      isActive && !isCentral
+        ? listFirstLogins(database, machineId, adminUser).map((username) =>
+            describeFirstLogin(database, { machineId, username }, settings),
+          )
+        : [],
   };
 }

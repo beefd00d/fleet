@@ -31,7 +31,8 @@ import {
   saveLockdownState,
 } from '../../src/server/ssh/lockdownState';
 import { readPublicSsh } from '../../src/server/ssh/publicSsh';
-import { jobDiskFullProblem, turnOffCommand, turnOnCommand, type JobType } from '../../src/shared';
+import { turnOffCommand, turnOnCommand } from '../../src/server/ssh/userCommands';
+import { jobDiskFullProblem, type JobType } from '../../src/shared';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
 import { listMachines } from '../../src/server/machines/listMachines';
 import { lookAtLockedMachines } from '../../src/worker/lockdown/lookFromOutside';
@@ -1122,6 +1123,27 @@ describe('closing public SSH', () => {
         expect(publicSsh()?.state).toBe('open');
       });
 
+      it.each([true, false])(
+        'is closed again after a refusal has ended, once a check has logged in (open before: %s)',
+        async (wasOpen) => {
+          if (!wasOpen) {
+            expect(saveClosed('silent')?.state).toBe('closed');
+          }
+          answers.probe = () => 'refused';
+          await look();
+          expect(publicSsh()?.state).toBe(wasOpen ? 'open' : 'unknown');
+          expect(saveClosed('refused')?.state).toBe(wasOpen ? 'open' : 'unknown');
+          answers.probe = () => 'silent';
+          await look();
+          expect(publicSsh()).toMatchObject({ state: 'unknown', finding: expect.stringContaining('got no answer') });
+          detect([5822]);
+          expect(publicSsh()?.state).toBe('unknown');
+          expect(saveClosed('silent', null)?.state).toBe('unknown');
+          expect(saveClosed('silent', [rule])?.state).toBe('unknown');
+          expect(saveClosed('silent')).toMatchObject({ state: 'closed', openPorts: [] });
+        },
+      );
+
       it('is not silent while a port that was open was not asked', async () => {
         saveLockdownState(database, machineId, { isLockedDown: true, since, openPorts: [22, 2222] });
         expect(saveClosed('silent')).toMatchObject({ state: 'open', openPorts: [22, 2222] });
@@ -1559,7 +1581,7 @@ describe('turning off the first login', () => {
 
   it('proves its own login before and after, and then forgets the user', async () => {
     set('result', 'armed');
-    expect(publicSsh()?.firstLogins).toEqual(['ubuntu']);
+    expect(publicSsh()?.firstLogins).toMatchObject([{ username: 'ubuntu' }]);
     const { state, output } = await run();
     expect(state).toBe('succeeded');
     expect(output).toContain('turns it on again in 5 minutes');
@@ -1594,7 +1616,7 @@ describe('turning off the first login', () => {
     set('no-sudo');
     expect((await run()).state).toBe('failed');
     expect(has('script')).toBe(false);
-    expect(publicSsh()?.firstLogins).toEqual(['ubuntu']);
+    expect(publicSsh()?.firstLogins).toMatchObject([{ username: 'ubuntu' }]);
   });
 
   it('leaves the undo armed when its login does not work afterwards', async () => {
@@ -1605,7 +1627,7 @@ describe('turning off the first login', () => {
     expect(note).toContain('turns ubuntu on again within 5 minutes');
     // Only the script that turns the user off was sent, not the one that stops the undo.
     expect(read('ssh.log').match(/sh -s/g)).toHaveLength(1);
-    expect(publicSsh()?.firstLogins).toEqual(['ubuntu']);
+    expect(publicSsh()?.firstLogins).toMatchObject([{ username: 'ubuntu' }]);
   });
 
   it.each([
@@ -1699,7 +1721,7 @@ describe('turning off the first login', () => {
     const { state, note } = await run();
     expect(state).toBe('failed');
     expect(note).toContain(consequence);
-    expect(publicSsh()?.firstLogins).toEqual(['ubuntu']);
+    expect(publicSsh()?.firstLogins).toMatchObject([{ username: 'ubuntu' }]);
   });
 
   it('explains what the machine does when the worker was killed', () => {
@@ -1713,7 +1735,7 @@ describe('turning off the first login', () => {
     set('result', 'armed');
     set('kept', 'on');
     expect((await run()).state).toBe('failed');
-    expect(publicSsh()?.firstLogins).toEqual(['ubuntu']);
+    expect(publicSsh()?.firstLogins).toMatchObject([{ username: 'ubuntu' }]);
   });
 
   it('names what goes on, and how to turn the user on again as it was', async () => {
@@ -1730,7 +1752,7 @@ describe('turning off the first login', () => {
     const { state, note } = await run();
     expect(state).toBe('failed');
     expect(note).toContain('some of its programs may still run');
-    expect(publicSsh()?.firstLogins).toEqual(['ubuntu']);
+    expect(publicSsh()?.firstLogins).toMatchObject([{ username: 'ubuntu' }]);
   });
 
   it('ends every program of the user except the services of the machine, and remembers the lingering', async () => {
