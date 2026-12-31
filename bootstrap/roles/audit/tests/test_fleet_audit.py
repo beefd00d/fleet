@@ -22,6 +22,7 @@ from unittest import mock
 TESTS = pathlib.Path(__file__).parent
 SAMPLES = sorted((TESTS / "samples").iterdir())
 STORAGE = TESTS / "storage"
+FIREWALL = TESTS / "proxmox-firewall"
 
 sys.dont_write_bytecode = True
 loader = importlib.machinery.SourceFileLoader("fleet_audit", str(TESTS.parent / "files" / "fleet-audit"))
@@ -152,6 +153,69 @@ class RecordedSamples(unittest.TestCase):
 
         self.for_each_sample("instance-data.json", check)
 
+    def read_packages(self, folder):
+        packages = audit.parse_packages((folder / "dpkg-query.txt").read_text())
+        sources = audit.parse_package_sources((folder / "apt-sources.txt").read_text())
+        return packages, audit.parse_package_versions((folder / "apt-versions.txt").read_text(), sources)
+
+    def test_packages_with_their_origin(self):
+        for folder, name, others in zip(SAMPLES, ["Debian", "Ubuntu", "Ubuntu"], [{}, {}, {"docker-ce": "Docker"}], strict=True):
+            with self.subTest(system=folder.name):
+                packages = audit.describe_packages(*self.read_packages(folder))
+                origins = {package["name"]: package["source"] for package in packages}
+                self.assertEqual(origins, {**dict.fromkeys(["adduser", "curl", "libtirpc3t64", "openssl", "tzdata"], name), **others})
+                self.assertEqual(set(packages[0]), {"name", "version", "architecture", "source"})
+
+    def test_waiting_updates(self):
+        for folder, expected in zip(SAMPLES, [
+            ("openssl", "3.5.9-1~deb13u1", "3.5.10-1~deb13u1"),
+            # Held, and listed all the same.
+            ("curl", "8.5.0-2ubuntu10", "8.5.0-2ubuntu10.18"),
+            ("libtirpc3t64", "1.3.7-0.1", "1.3.7-0.1ubuntu0.1"),
+        ], strict=True):
+            with self.subTest(system=folder.name):
+                waiting = audit.list_waiting_updates(*self.read_packages(folder))
+                self.assertEqual(
+                    [(update["name"], update["installed"], update["available"], update["is_security"]) for update in waiting],
+                    [(*expected, True)],
+                )
+
+    def test_timers(self):
+        def check(text):
+            timers = {timer["unit"]: timer for timer in audit.parse_timers(text)}
+            self.assertEqual(timers["apt-daily.timer"]["starts"], "apt-daily.service")
+            for moment in (timers["apt-daily.timer"]["next_run_at"], timers["apt-daily.timer"]["last_run_at"]):
+                self.assertRegex(moment, r"^202[67]-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+
+        self.for_each_sample("timers.json", check)
+
+    def test_interfaces_routes_and_dns_servers(self):
+        self.for_each_sample("ip-link.json", lambda text: self.assertEqual(audit.parse_interfaces(text, lambda name: None), [
+            {"name": "eth0", "hardware_address": "02:00:00:00:00:01", "is_up": True, "megabits_per_second": None},
+        ]))
+        self.for_each_sample("ip-route.json", lambda text: self.assertEqual(audit.parse_routes("ipv4", text), [
+            {"family": "ipv4", "destination": "default", "gateway": "192.0.2.1", "interface": "eth0"},
+            {"family": "ipv4", "destination": "192.0.2.0/24", "gateway": None, "interface": "eth0"},
+        ]))
+        self.for_each_sample("resolvectl-dns.txt", lambda text: self.assertEqual(
+            audit.parse_link_servers(text), [{"address": address, "interface": "eth0"} for address in ("1.1.1.1", "8.8.8.8")]
+        ))
+
+    def test_newer_release(self):
+        for folder, later in zip(SAMPLES, [None, "Ubuntu 26.04 LTS", None], strict=True):
+            system = audit.parse_operating_system((folder / "os-release.txt").read_text())
+            releases = (folder / "releases.csv").read_text()
+            with self.subTest(system=folder.name):
+                self.assertIsNone(audit.find_newer_release(system, releases, "2026-04-01"))
+                self.assertEqual(audit.find_newer_release(system, releases, "2026-12-31"), later)
+
+    def test_log_of_automatic_updates(self):
+        for name in ("debian-13", "ubuntu-24.04"):
+            with self.subTest(system=name):
+                runs = audit.parse_update_runs((TESTS / "samples" / name / "unattended-upgrades.log").read_text())
+                # Debian's has a line at the level ERROR that did not stop it.
+                self.assertEqual([(run["result"], run["problem"]) for run in runs if run["result"]], [("succeeded", None)])
+
 
 class CloudInit(unittest.TestCase):
     def test_format_of_digitalocean(self):
@@ -200,6 +264,7 @@ class Storage(unittest.TestCase):
         )
 
     def test_a_zfs_pool_counts_once(self):
+        no_inodes = {"inodes_total": None, "inodes_used": None}
         mounts = audit.parse_mounts(
             "20 1 0:30 / / rw - zfs tank/system rw\n21 20 0:31 / /srv rw - zfs tank/data rw\n"
         )
@@ -211,12 +276,12 @@ class Storage(unittest.TestCase):
         pool_sizes = audit.parse_pool_sizes("tank\t150\t200\n")
         self.assertEqual(
             audit.measure_filesystems(mounts, pool_sizes, measure),
-            [{**expected, "size_bytes": 350, "used_bytes": 150, "free_bytes": 200}],
+            [{**expected, "size_bytes": 350, "used_bytes": 150, "free_bytes": 200, "options": ["rw"], **no_inodes}],
         )
         # The parts use space together, and nobody says how much.
         self.assertEqual(
             audit.measure_filesystems(mounts, {}, measure),
-            [{**expected, "size_bytes": 300, "used_bytes": None, "free_bytes": None}],
+            [{**expected, "size_bytes": 300, "used_bytes": None, "free_bytes": None, "options": ["rw"], **no_inodes}],
         )
         self.assertEqual(audit.measure_filesystems(mounts[:1], {}, measure)[0]["used_bytes"], 10)
 
@@ -1109,6 +1174,252 @@ class Containers(unittest.TestCase):
         self.assertNotIn("hunter2", json.dumps(ports))
 
 
+class ContainerDetails(unittest.TestCase):
+    def read(self):
+        containers = [audit.describe_container(details) for details in json.loads((TESTS / "docker" / "inspect.json").read_text())]
+        return {container["name"]: container for container in containers}
+
+    def test_running_container(self):
+        web = self.read()["web"]
+        self.assertEqual((web["image"], web["state"], web["restart_policy"]), ("nginx:1.29-alpine", "running", "unless-stopped"))
+        self.assertTrue(web["image_id"].startswith("sha256:"))
+        self.assertEqual(
+            [(port["address"], port["port"], port["container_port"]) for port in web["ports"]],
+            [("0.0.0.0", 8080, 80), ("::", 8080, 80), ("127.0.0.1", 8443, 443)],
+        )
+        self.assertEqual(web["volumes"], [
+            {"source": "/srv/data", "target": "/data", "is_read_only": True},
+            {"source": "webvol", "target": "/vol", "is_read_only": False},
+        ])
+        self.assertEqual((web["networks"], web["swarm_service"]), (["bridge"], None))
+        self.assertEqual(web["compose_project"], 'pro"j$(id)\nx')
+
+    def test_containers_that_are_off_show_the_ports_that_they_ask_for(self):
+        containers = self.read()
+        ports = [(port["port"], port["container_port"]) for port in containers["off"]["ports"]]
+        self.assertEqual(ports, [(None, 80), (9000, 9000), (9001, 9001)])
+        self.assertEqual((containers["off"]["state"], containers["never"]["state"]), ("exited", "created"))
+
+    def test_only_names_of_variables(self):
+        containers = self.read()
+        self.assertIn("DB_PASSWORD", containers["web"]["environment_names"])
+        self.assertNotIn("hunter2", json.dumps(containers))
+        self.assertEqual(audit.list_environment_names(["A=1\nB=hunter2", "hunter2 with space", "C"]), ["A", "C", audit.HIDDEN])
+        self.assertEqual(audit.list_environment_names(None), [])
+
+    def ask(self, answers):
+        with mock.patch.object(audit, "ask_docker", side_effect=lambda path: answers[path]):
+            return audit.run_check(audit.read_all_containers)
+
+    def test_a_container_that_goes_away_or_does_not_answer(self):
+        details = json.loads((TESTS / "docker" / "inspect.json").read_text())[0]
+        for status, expected, problems in ((404, "known", None), (500, "partial", ["container other: Docker answered 500"])):
+            result = self.ask({
+                "/containers/json?all=1": (200, [{"Id": "other"}, {"Id": "good"}]),
+                "/containers/other/json": (status, {}), "/containers/good/json": (200, details),
+            })
+            self.assertEqual((result["status"], len(result["value"]), result.get("problems")), (expected, 1, problems))
+
+    def test_no_docker_and_a_stopped_one(self):
+        for state, reason in ((None, "not installed"), ({"running": False}, "not running")):
+            with mock.patch.object(audit, "read_units", return_value={"docker.service": state}):
+                self.assertEqual(audit.run_check(audit.read_all_containers), {"status": "unknown", "reason": reason})
+
+
+class CronJobs(unittest.TestCase):
+    def test_jobs_of_the_system_and_of_a_user(self):
+        text = '# x\nMAILTO=hunter2\n"A B" = hunter2\n17 *\t* * *\troot  cd / && run-parts /etc/cron.hourly\n@daily alex /bin/x\n'
+        jobs, problems = audit.parse_crontab("/etc/cron.d/x", text)
+        self.assertEqual(problems, [])
+        self.assertEqual([(job["user"], job["schedule"], job["command"]) for job in jobs], [
+            ("root", "17 * * * *", "cd / && run-parts /etc/cron.hourly"), ("alex", "@daily", "/bin/x"),
+        ])
+        jobs, _ = audit.parse_crontab("/var/spool/cron/crontabs/alex", "*/5 * * * * root is a word\n", "alex")
+        self.assertEqual((jobs[0]["user"], jobs[0]["command"]), ("alex", "root is a word"))
+
+    def test_secrets_in_commands_are_hidden(self):
+        for command in [
+            "mysqldump -uroot -phunter2 db", "PGPASSWORD=hunter2 pg_dump", "curl -u a:hunter2 x", "curl -u 'a:hunter2 hunter2' x",
+            "curl https://a:hunter2@example.dev/", 'curl "https://example.dev/?a=1&token=hunter2"', "sshpass -p 'hunter2 hunter2' ssh x",
+            "echo hunter2 | docker login --password-stdin", "echo hunter2 | sudo -S x", "redis-cli -a hunter2 ping", "zip -P hunter2 a b",
+            "7z a -phunter2 x", "smbclient -U alex%hunter2 //x", "ldapsearch -x -w hunter2", "cat%hunter2", "cat %a%hunter2",
+        ]:
+            with self.subTest(command=command):
+                # cron takes a % without a backslash for the start of the input.
+                jobs, _ = audit.parse_crontab("/x", f"0 3 * * * {command}\n", "root")
+                self.assertNotIn("hunter2", jobs[0]["command"])
+                if not command.startswith("cat"):
+                    self.assertNotIn("hunter2", audit.hide_secrets(command))
+        self.assertEqual(audit.clean_cron_command(r"date +\%F"), "date +%F")
+
+    def test_a_line_that_is_no_job_is_named_by_its_number(self):
+        self.assertEqual(audit.parse_crontab("/x", "hunter2 oops\n", "root"), ([], ["/x: line 1 is no job"]))
+
+    def test_a_huge_crontab_is_cut(self):
+        jobs, problems = audit.parse_crontab("/x", "* * * * * a\n" * 5000 + "b\n" * 5000, "root")
+        self.assertEqual((len(jobs), len(problems)), (audit.MAXIMUM_JOBS_PER_FILE, 1))
+
+    def test_a_machine_without_cron(self):
+        with mock.patch.object(audit, "is_absent", return_value=True):
+            self.assertEqual(audit.run_check(audit.read_cron_jobs), {"status": "unknown", "reason": "not installed"})
+
+
+class BootServices(unittest.TestCase):
+    def test_descriptions_without_secrets_and_units_that_need_a_name(self):
+        answers = ["a.service enabled enabled\ngetty@.service enabled enabled\n", "LoadState=loaded\nDescription=x --password hunter2 $(id)\n"]
+        with mock.patch.object(audit, "run_command", side_effect=answers) as run:
+            services = audit.read_boot_services()
+        self.assertEqual(services, [
+            {"unit": "a.service", "description": "x --password [hidden] $(id)"}, {"unit": "getty@.service", "description": None},
+        ])
+        self.assertNotIn("getty@.service", run.call_args[0][0])
+
+
+class Updates(unittest.TestCase):
+    SOURCES = {
+        "a main": {"o": "Ubuntu", "a": "noble-updates"}, "b main": {"o": "Ubuntu", "a": "noble-security"},
+        "c main": {"o": "Debian Backports", "a": "stable-backports"},
+    }
+
+    def find(self, *versions, candidate="3"):
+        """Each version is its number and its sources, and the installed one has a star."""
+        lines = ["x:", "  Installed: 1", f"  Candidate: {candidate}", "  Version table:"]
+        for number, *sources in versions:
+            lines.append(f" *** {number[1:]} 500" if number.startswith("*") else f"     {number} 500")
+            lines += [f"        500 {source}" for source in sources]
+        package = {"full_name": "x:amd64", "name": "x", "version": "1", "architecture": "amd64", "is_held": False}
+        return audit.list_waiting_updates([package], audit.parse_package_versions("\n".join(lines), self.SOURCES))
+
+    def test_a_fix_behind_a_later_version_still_counts(self):
+        self.assertTrue(self.find(("3", "a main"), ("2", "b main"), ("*1", "a main"))[0]["is_security"])
+        self.assertFalse(self.find(("3", "a main"), ("*1", "b main"))[0]["is_security"])
+
+    def test_what_apt_would_not_install_is_not_waiting(self):
+        self.assertEqual(self.find(("3", "c main"), ("*1", "a main"), candidate="1"), [])
+        # A setting that prefers an older version.
+        self.assertEqual(self.find(("*1", "a main"), ("0", "a main"), candidate="0"), [])
+        self.assertEqual(self.find(("*1",), candidate="(none)"), [])
+
+    def test_origin_of_a_version_that_the_lists_forgot(self):
+        text = "x:\n  Candidate: 3\n     3 500\n        500 a main\n *** 1 100\n        100 /var/lib/dpkg/status\n"
+        self.assertEqual(audit.find_origin(audit.parse_package_versions(text, self.SOURCES)["x"]["versions"]), "Ubuntu")
+        self.assertIsNone(audit.find_origin([{"is_installed": True, "sources": []}]))
+
+    def test_held_and_removed_packages(self):
+        packages = audit.parse_packages(
+            "a\ta\t1\tamd64\thold\tinstalled\nb\tb\t1\tamd64\tdeinstall\tconfig-files\nc:i386\tc\t2\ti386\tinstall\ttriggers-pending\n"
+        )
+        self.assertEqual([(package["name"], package["is_held"]) for package in packages], [("a", True), ("c", False)])
+
+    def test_packages_without_an_answer_of_apt(self):
+        packages = [{"full_name": "x", "name": "x", "version": "1", "architecture": "all", "is_held": False}]
+        audit.read_waiting_updates.cache_clear()
+        with mock.patch.object(audit, "read_installed_packages", return_value=packages), \
+                mock.patch.object(audit, "read_package_versions", side_effect=audit.Unknown(audit.TIMED_OUT, "too slow")):
+            result = audit.run_check(audit.read_packages)
+            self.assertEqual((result["status"], result["value"][0]["source"]), ("partial", None))
+            self.assertEqual(audit.run_check(audit.read_waiting_updates)["status"], "unknown")
+
+    def test_updates_of_the_paid_plan(self):
+        known = {"x": {"candidate": "2+esm", "versions": [
+            {"version": "2+esm", "is_installed": False, "sources": []}, {"version": "1", "is_installed": True, "sources": []},
+        ]}}
+        package = {"full_name": "x", "name": "x", "version": "1"}
+        self.assertEqual(audit.count_paid_updates([package], known, []), 1)
+        # With the plan the same update is among those of the system.
+        self.assertEqual(audit.count_paid_updates([package], known, [{"name": "x", "available": "2+esm"}]), 0)
+
+    def test_kernel_of_the_next_start(self):
+        for running, installed, pinned, expected in [
+            ("6.12.122+deb13-amd64", ["6.12.122+deb13-amd64", "6.12.123+deb13-amd64"], None, "6.12.123+deb13-amd64"),
+            ("6.8.0-99-generic", ["6.8.0-99-generic", "6.8.0-100-generic"], None, "6.8.0-100-generic"),
+            ("7.0.14-37-pve", ["6.12.122+deb13-amd64", "7.0.14-37-pve", "7.0.2-9-pve"], None, None),
+            # Another kind of kernel, and the kernel of a provider that is not on the disk.
+            ("6.12.1+deb13-cloud-amd64", ["6.12.2+deb13-amd64"], None, None),
+            ("6.1.0-custom", [], None, None),
+            ("7.0.2-9-pve", ["7.0.2-9-pve", "7.0.14-37-pve"], "7.0.2-9-pve", None),
+        ]:
+            with self.subTest(running=running, pinned=pinned):
+                self.assertEqual(audit.find_next_kernel(running, installed, pinned), expected)
+
+    LOG = """\
+2026-12-30 06:00:00,001 INFO Starting unattended upgrades script
+2026-12-30 06:00:09,001 INFO No packages found that can be upgraded unattended and no pending auto-removals
+2026-12-31 06:00:00,001 INFO Starting unattended upgrades script
+2026-12-31 06:00:05,001 ERROR An error occurred: https://a:hunter2@example.dev
+2026-12-31 06:00:05,002 ERROR The URI x failed to download, aborting
+2026-12-31 18:00:00,001 INFO Starting unattended upgrades script
+2026-12-31 18:00:01,001 INFO Initial blacklist:
+"""
+
+    def test_a_failed_automatic_run(self):
+        runs = audit.parse_update_runs(self.LOG)
+        self.assertEqual([run["result"] for run in runs], ["succeeded", "failed", None])
+        good, bad, _ = (run["started_at"] for run in runs)
+        found = audit.describe_automatic_run(runs, good + 10)
+        self.assertEqual((found["result"], found["last_run_at"]), ("failed", audit.format_moment(bad)))
+        self.assertEqual(found["last_success_at"], audit.format_moment(good + 10))
+        self.assertTrue(found["problem"].startswith("An error occurred"))
+        self.assertNotIn("hunter2", json.dumps(found))
+
+    def test_the_stamp_counts_when_the_log_says_nothing(self):
+        # A system in another language writes other sentences.
+        runs = audit.parse_update_runs("2026-12-31 06:00:00,001 INFO Skript startet\n2026-12-31 06:00:09,001 INFO Alles aktuell\n")
+        self.assertEqual(audit.describe_automatic_run(runs, runs[0]["started_at"] + 9)["result"], "succeeded")
+        never = {"last_run_at": None, "last_success_at": None, "result": None, "problem": None}
+        self.assertEqual(audit.describe_automatic_run([], None), never)
+
+
+class SystemFacts(unittest.TestCase):
+    def test_last_start(self):
+        self.assertEqual(audit.parse_last_start("cpu 1\nbtime 1798723758\n"), {"started_at": "2026-12-31T13:29:18Z"})
+
+    def test_maker_only_of_a_physical_machine(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in (("sys_vendor", "Example  Systems \n"), ("product_name", "Default string\n"), ("product_serial", "EX-0001\n")):
+                (pathlib.Path(folder) / name).write_text(text)
+            with mock.patch.object(audit, "read_virtualization", return_value={"type": "none"}):
+                self.assertEqual(audit.read_maker(folder), {
+                    "maker": "Example Systems", "model": None, "serial": "EX-0001", "bios_version": None,
+                })
+            with mock.patch.object(audit, "read_virtualization", return_value={"type": "kvm"}):
+                self.assertEqual(audit.run_check(lambda: audit.read_maker(folder))["reason"], "not installed")
+
+    def test_empty_words_of_makers(self):
+        for text in ("To Be Filled By O.E.M.", "System Serial Number", "0000000", "Not Specified", "..", "  "):
+            self.assertIsNone(audit.clean_maker_text(text), text)
+        self.assertEqual(audit.clean_maker_text("System x3650"), "System x3650")
+
+    def test_interfaces_of_guests_and_containers_are_left_out(self):
+        for name in ("lo", "docker0", "veth12ab", "br-0123456789ab", "tap900i0", "fwbr900i0", "fwpr900p0", "fwln900i0"):
+            self.assertFalse(audit.is_own_interface(name), name)
+        for name in ("eth0", "vmbr0", "tailscale0", "bond0", "br0"):
+            self.assertTrue(audit.is_own_interface(name), name)
+
+    def test_unusual_routes(self):
+        routes = audit.parse_routes("ipv6", json.dumps([
+            {"dst": "default", "nexthops": [{"gateway": "2001:db8::1", "dev": "eth0"}, {"gateway": "2001:db8::2", "dev": "eth1"}]},
+            {"dst": "fe80::/64", "dev": "eth0"}, {"dst": "2001:db8::5", "dev": "eth0"}, {"type": "blackhole", "dst": "2001:db8:1::/48"},
+            {"dst": "172.18.0.0/16", "dev": "br-0123456789ab"},
+        ]))
+        self.assertEqual([(route["destination"], route["gateway"], route["interface"]) for route in routes], [
+            ("default", "2001:db8::1", "eth0"), ("default", "2001:db8::2", "eth1"), ("2001:db8::5/128", None, "eth0"),
+            ("2001:db8:1::/48", None, None),
+        ])
+        via = audit.parse_routes("ipv4", '[{"dst": "default", "via": {"family": "inet6", "host": "fe80::1"}, "dev": "eth0"}]')
+        self.assertEqual(via[0]["gateway"], "fe80::1")
+        self.assertEqual(audit.parse_routes("ipv6", ""), [])
+
+    def test_addresses_of_dns_servers(self):
+        for text, expected in [
+            ("192.0.2.1:853#dns.example.dev", "192.0.2.1"), ("[2001:db8::1]:53%eth0", "2001:db8::1"), ("fe80::1%eth0", "fe80::1"),
+            ("2001:db8::53", "2001:db8::53"), ("nonsense", None),
+        ]:
+            self.assertEqual(audit.find_server_address(text), expected, text)
+        servers = audit.parse_resolver_file("# x\nsearch a\nnameserver 192.0.2.1\nnameserver\n")
+        self.assertEqual(servers, [{"address": "192.0.2.1", "interface": None}])
+
+
 class Tailscale(unittest.TestCase):
     def test_connected_and_signed_out(self):
         status = {"BackendState": "Running", "Self": {
@@ -1445,6 +1756,74 @@ rootfs: local:101/vm-101-disk-0.raw,size=1G
     def test_the_version(self):
         output = "pve-manager/9.3.1/4cbab754a7da645d (running kernel: 7.0.14-37-pve)\n"
         self.assertEqual(audit.parse_proxmox_version(output), "9.3.1")
+
+    def test_rules_of_the_firewall(self):
+        def read(name, level, owner=None):
+            return audit.parse_firewall_file((FIREWALL / name).read_text(), level, owner)
+
+        options, rules, problems = read("cluster.fw", "cluster")
+        self.assertEqual((options, problems), ({"enable": "1"}, []))
+        self.assertEqual([(rule["level"], rule["owner"], rule["direction"], rule["macro"], rule["action"]) for rule in rules], [
+            ("cluster", None, "group", None, "web"), ("cluster", None, "in", "Ping", "ACCEPT"), ("group", "web", "in", None, "ACCEPT"),
+        ])
+        self.assertEqual((rules[2]["protocol"], rules[2]["destination_port"], rules[2]["comment"]), ("tcp", "80,443", "token=[hidden]"))
+        _, rules, _ = read("host.fw", "node")
+        self.assertEqual([rule["enabled"] for rule in rules], [True, True, True, False])
+        self.assertEqual(rules[1]["icmp_type"], "echo-request")
+        self.assertEqual((rules[2]["destination"], rules[2]["source_port"], rules[3]["interface"]), ("192.0.2.1", "53", "eth0"))
+        options, rules, _ = read("guest.fw", "guest", "900")
+        self.assertEqual((options["policy_in"], rules[0]["owner"]), ("REJECT", "900"))
+
+    def test_broken_lines_of_the_firewall(self):
+        text = (
+            "[ALIASES]\nhome 192.0.2.0/24\n[IPSET management]\n192.0.2.1 # x\n"
+            "[RULES]\nIN\nIN ACCEPT -what 1\nIN ACCEPT -p\nOUT DROP -p tcp # a # b\n"
+        )
+        _, rules, problems = audit.parse_firewall_file(text, "node")
+        self.assertEqual([(rule["direction"], rule["comment"]) for rule in rules], [("out", "a # b")])
+        self.assertEqual(problems, [f"node: line {number} is no rule" for number in (6, 7, 8)])
+
+    ACCEPT_LOOPBACK = "-A PVEFW-HOST-IN -i lo -j ACCEPT\n"
+
+    def find_openings(self, family="", replace=("", ""), ports=(22,)):
+        text = (FIREWALL / f"ip{family}tables-save.txt").read_text()
+        self.assertIn(replace[0], text)
+        policies, rules = audit.parse_iptables_save(text.replace(*replace) if replace[0] else text)
+        return audit.find_ssh_openings(policies, rules["filter"], ports)
+
+    def test_openings_for_ssh_in_the_firewall_of_a_node(self):
+        for family, address_list in (("", "PVEFW-0-management-v4"), ("6", "PVEFW-0-management-v6")):
+            with self.subTest(family=family):
+                (opening,) = self.find_openings(family)
+                self.assertEqual((opening["source"], opening["ports"]), (f"ipset {address_list}", [22]))
+                self.assertTrue(opening["rule"].endswith("--dport 22 -j RETURN, then -P INPUT ACCEPT"))
+                self.assertEqual(self.find_openings(family, ports=[5822]), [])
+                self.assertIn(None, [opening["source"] for opening in self.find_openings(family, ports=[8006])])
+
+    def test_a_node_that_lets_everybody_in(self):
+        rule = "-A PVEFW-HOST-IN -p tcp -m tcp --dport 22 -j RETURN\n"
+        openings = self.find_openings(replace=(self.ACCEPT_LOOPBACK, self.ACCEPT_LOOPBACK + rule))
+        self.assertIn(None, [opening["source"] for opening in openings])
+        openings = self.find_openings(replace=("-A PVEFW-HOST-IN -j DROP\n", ""))
+        self.assertIn("-P INPUT ACCEPT", [opening["rule"] for opening in openings])
+        # Proxmox takes its chains away when its firewall is off.
+        self.assertEqual(audit.find_ssh_openings({"INPUT": "ACCEPT"}, [], [22])[0]["rule"], "-P INPUT ACCEPT")
+
+    def test_a_group_that_opens_ssh_on_a_node(self):
+        for ports, expected in (("443", 1), ("22,443", 2)):
+            self.assertEqual(len(self.find_openings(replace=("--dports 80,443", f"--dports {ports}"))), expected)
+
+    def test_interfaces_that_fleet_closed_are_named(self):
+        rule = "-A PVEFW-HOST-IN -i vmbr0 -p tcp -m tcp --dport 22 -j DROP\n"
+        (opening,) = self.find_openings(replace=(self.ACCEPT_LOOPBACK, self.ACCEPT_LOOPBACK + rule))
+        self.assertEqual(opening["closed_interfaces"], ["vmbr0"])
+
+    def test_only_the_checksum_of_proxmox_may_lack_a_target(self):
+        text = "*filter\n:INPUT DROP [0:0]\n:x - [0:0]\n-A INPUT -j x\n-A x -m comment --comment {}\n"
+        policies, rules = audit.parse_iptables_save(text.format('"PVESIG:2gfT1VMkfr0JL6OccRXTGXo+1qk"'))
+        self.assertEqual(audit.find_ssh_openings(policies, rules["filter"], [22]), [])
+        policies, rules = audit.parse_iptables_save(text.format("other"))
+        self.assertRaises(audit.Unknown, audit.find_ssh_openings, policies, rules["filter"], [22])
 
     def test_any_other_machine_says_that_it_is_not_installed(self):
         audit.find_proxmox_node.cache_clear()
