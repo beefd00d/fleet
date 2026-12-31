@@ -379,7 +379,7 @@ is_same() {
   first=$(describe "$1" "$3") && second=$(describe "$2" "$3") && [ "$first" = "$second" ]
 }
 
-# A state from a version before 0.2 does not say which paths did not exist, so what it lacks can be damage. It only adds and
+# A state from a version before 0.1.4 does not say which paths did not exist, so what it lacks can be damage. It only adds and
 # replaces files and never removes one. It had no manifest either, until "prepare" has added it.
 is_older_state() { [ ! -e "$1/paths" ]; }
 
@@ -600,12 +600,17 @@ write_deadline() {
     [ "$(sed 's/ *$//' "$DEADLINE")" = "$text" ]
 }
 
+has_deadline() { grep -qsE '^[0-9]+ [^ ]+ [0-9]+ [0-9]+ *$' "$DEADLINE"; }
+
+# An undo that an older version has armed keeps its own timer until systemd loads the new units.
+describe_wait() { if has_deadline; then echo "in $(seconds_left) seconds"; else echo "by itself, within minutes"; fi; }
+
 # The clock of the machine can be set forward or back, and the other one begins again with every start. The earlier of both
 # readings counts, so the undo can come early but never late. Without a deadline that can be read, it is due.
 seconds_left() {
   local wall boot running seconds left other
-  read -r wall boot running seconds 2>/dev/null < "$DEADLINE" || { echo 0; return; }
-  [[ $wall =~ ^[0-9]+$ && $running =~ ^[0-9]+$ && $seconds =~ ^[0-9]+$ ]] || { echo 0; return; }
+  has_deadline || { echo 0; return; }
+  read -r wall boot running seconds < "$DEADLINE"
   left=$((wall - $(wall_seconds)))
   if [ "$boot" = "$(boot_id)" ]; then
     other=$((running - $(running_seconds)))
@@ -689,7 +694,7 @@ arm() {
   fi
   # Otherwise the confirmation of one role would keep what another one has left half done.
   if is_armed && [ -n "$role" ] && [ "$role" != "$(owner)" ]; then
-    fail "an earlier change by $(describe_owner) is not confirmed. Nothing was changed. It is undone in $(seconds_left) seconds. Try again then, or undo it now: sudo fleet-rollback run"
+    fail "an earlier change by $(describe_owner) is not confirmed. Nothing was changed. It is undone $(describe_wait). Try again then, or undo it now: sudo fleet-rollback run"
   fi
   note_unfinished
   if is_armed; then
@@ -785,8 +790,10 @@ does_ssh_answer() {
 }
 
 # Whether the loaded rules, with those of this tool, let a new connection in on every port of SSH that listens.
+# If not, in_the_way is the rule, when it is known.
 is_ssh_let_in() {
-  local program table port ports rules in_the_way
+  local program table port ports rules
+  in_the_way=""
   ports=$(listening_ssh_ports)
   [ -n "$ports" ] || return 1
   for program in $(firewall_programs); do
@@ -1419,8 +1426,21 @@ is_older_ssh_whole() {
   done
 }
 
+# Whether the servers of SSH run as in the state, on the ports of their settings, and this undo has replaced none of their files.
+runs_ssh_as_in() {
+  local from=$1 unit active ports
+  [ ${#replaced[@]} -eq 0 ] || return 1
+  while read -r unit _ active; do
+    [[ $unit != ssh.* ]] || [ "$(systemctl is-active "$unit" 2>/dev/null)" = "$active" ] || return 1
+  done < "$from/units"
+  ports=$(sshd -T 2>/dev/null | awk 'tolower($1) == "port" {print $2}' | sort -u | paste -sd,)
+  [ -n "$ports" ] && [ "$(list_listening "$ports" | wc -l)" -eq "$(tr , '\n' <<< "$ports" | wc -l)" ]
+}
+
 restore_ssh() {
   local from=$1 socket_state service_state unit ports
+  # A unit whose file somebody has deleted runs on with its ports, and would start again with those of the system.
+  ! runs_ssh_as_in "$from" || return 0
   socket_state=$(awk '$1 == "ssh.socket" {print $3}' "$from/units")
   service_state=$(awk '$1 == "ssh.service" {print $3}' "$from/units")
   # Open sessions survive: the unit has KillMode=process, so only the listener stops.
@@ -1482,8 +1502,18 @@ keep_trying() {
   turn_on_timer
 }
 
+is_disk_full() {
+  local folder free
+  for folder in "$STATE" /etc; do
+    free=$(free_kilobytes "$folder")
+    [ "${free:-0}" -ge "$UFW_KILOBYTES" ] || return 0
+  done
+  return 1
+}
+
 explain_what_is_in_the_way() {
-  if [ -z "$in_the_way" ]; then echo "Is the disk full?"; return; fi
+  if is_disk_full; then echo "The disk is full."; return; fi
+  if [ -z "$in_the_way" ]; then echo "The lines before this one say what failed: journalctl -u $SERVICE"; return; fi
   echo "This rule would close it again, so remove it: $in_the_way"
 }
 
@@ -1554,9 +1584,10 @@ run() {
     # Also when SSH was closed before: nobody knows whether the way in over the tailnet still works.
     open_ssh
     ssh=$(describe_ssh "open until the next restart")
+    [ "$ssh" != "not open" ] || is_ssh_let_in
     write_last_run "$from" incomplete usable "$ssh"
     note_failed_try "$from"
-    fail "$failures steps failed. SSH is $ssh, and the rest is tried again by itself. Is the disk full?"
+    fail "$failures steps failed. SSH is $ssh, and the rest is tried again by itself. $(explain_what_is_in_the_way)"
   fi
   # Whoever goes back to the state from before lockdown wants SSH open, also when a rule has come since then that closes it.
   if [ "$from" = "$KEPT" ] && ! is_locked_down_in "$from" && [ -n "$(listening_ssh_ports)" ] && ! is_ssh_kept_open && ! { keep_ssh_open && sync_disk; }; then
@@ -1591,7 +1622,7 @@ status() {
     [ -z "$(owner)" ] || armed_by="\"$(owner)\""
     [ ! -L "$BEGUN" ] || from=$(readlink "$BEGUN")
     saved_at="\"$(time_of "$from")\""
-    left=$(seconds_left)
+    ! has_deadline || left=$(seconds_left)
   fi
   ! grep -qsE '^\{.*\} *$' "$LAST_RUN" || last_run=$(sed 's/ *$//' "$LAST_RUN")
   if [ -s "$BLOCKED" ]; then

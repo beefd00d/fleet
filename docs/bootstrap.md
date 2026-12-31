@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.48.1 |
+| Version | 0.48.2 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 19:39 CST |
+| Last modified | 2026-12-30 19:47 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -602,7 +602,7 @@ and shared with lockdown, and with the roles `proxmox_ssh` and `proxmox_firewall
 | `confirm lockdown` | The same, and marks the machine as locked down | The same |
 | `run [directory]` | Restores now. Without a directory, from the armed state | 0, 3 if there is no saved state, 1 if a step failed, **4 if the saved state is damaged and SSH was opened instead** |
 | `open` | Opens SSH on the ports in `/etc/default/fleet-rollback` and puts nothing back | 4, or 1 when SSH is open only until the next restart |
-| `status` | JSON: `armed`, `armed_by`, `saved_at`, `seconds_left`, `last_run`, `blocked_by` (who has kept the undo waiting since its time is over, else `null`) | 0 |
+| `status` | JSON: `armed`, `armed_by`, `saved_at`, `seconds_left`, `last_run`, `blocked_by` (who has kept the undo waiting since its time is over, else `null`). `seconds_left` is also `null` for an undo without a deadline that can be read, such as one of an older version | 0 |
 | `due`, `keep <directory>`, `prepare` | For the timer, the lockdown role and the firewall role | |
 
 - Arming again while armed keeps the first saved state and starts the wait again **with the new time**.
@@ -677,19 +677,21 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
   of them fails, the files from before this try come back, which the undo has only moved aside, and SSH is opened instead of restoring the rest. The same broken files are not tried again until
   the next restart. When no settings are left that work, the undo writes a small `sshd_config`: logins with a key only, no passwords, root with a key only. The one
   from before is in `/var/lib/fleet/rollback/sshd_config.refused`. `last_run` and the journal say `open` or `open until the next restart` only when a server answers and the loaded rules let a new connection in on every port of SSH that listens, else `not open`.
+- **SSH is not restarted when it runs as in the saved state,** with the same files, on the ports of its settings. A unit whose file somebody has deleted, or which was disabled without being stopped, runs on with the ports that it was started with. A restart
+  would take the file that is left, on Debian the one of the package with port 22. When files of SSH have changed too, the undo has to restart it, and then this happens: the state has what was on disk and not what was loaded.
 - **The way in must hold without the rules in memory.** When SSH is opened instead, and after `fleet-restore-ssh`, the tool walks through the loaded rules and through those that UFW loads at the next start, for both
   families and each port on which SSH listens. A rule that refuses everybody before one lets them in is in the way, such as `ufw deny proto tcp to any port 22,5822`. The tool then puts Fleet's rules first with `ufw prepend`. When
   that does not help, as with a rule in `before.rules` or one made with `iptables`, the rules in memory stay, the undo stays armed and is tried again, and the journal names the rule. When somebody has emptied the chains in memory
   (`iptables -F`), it loads those of UFW again. A rule counts for a new connection from the internet: rules for single sources, for limits, for other network cards than that of the default route, for addresses that the machine
   does not have, and for damaged packets keep nobody out. A condition that the tool does not know counts against the way in, so a rule with one can be named although it does no harm. With `IPV6=no` in UFW only IPv4 is
   looked at. Not judged: tables of nftables that iptables does not show, the tables `raw` and `nat`, and a program behind `-j NFQUEUE`.
-- **A saved state from before 0.2** has no `paths`. What it lacks can be damage, so it only adds and replaces files and never removes one, except the mark of the lockdown. The first run of the firewall or
+- **A saved state from before 0.1.4** has no `paths`. What it lacks can be damage, so it only adds and replaces files and never removes one, except the mark of the lockdown. The first run of the firewall or
   the lockdown role adds a manifest (`prepare`), which protects what is there but does not make true that the rest did not exist. That is the same task that brings this version of the tool, so no
   machine has the new tool and an unprotected state, unless its disk was too full for `prepare`.
 - **Such a state cannot show that its `sshd_config` was cut off,** and a short one is valid: sshd then uses its defaults, such as port 22 alone and passwords. So its settings of SSH are used only when all of this is true: a
   main file that differs from the live one ends with a line break and has the `Include` line for `sshd_config.d` when that folder has files, sshd uses one of the ports that the undo opens, no kind of password login goes on that was off,
   no `AllowUsers`, `AllowGroups`, `DenyUsers` or `DenyGroups` is gone, and `PermitRootLogin`, `UsePAM` and `Subsystem` differ from the live ones only when a file says so. Else the live files stay, SSH is opened, and `last_run` says `incomplete` and `damaged`. So it does not turn passwords on again where that was intended. Other settings, such as `Match` and `ListenAddress`, are not compared: a file that was cut exactly at a line break and lost only those is used.
-- **An undo that an older version has armed** has no deadline that this tool can read, so it counts as due: it runs at the next look of the timer, early and never late. No role takes it over or confirms it. A setup that has
+- **An undo that an older version has armed** has no deadline that this tool can read, so it counts as due: it runs at the next look of the timer, early and never late. Until systemd has loaded the new units, its old timer goes on, so nobody knows how long it still waits. No role takes it over or confirms it. A setup that has
   to change the firewall stops until it has run, and then has to be started again.
 
 **What it restores**

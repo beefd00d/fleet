@@ -95,10 +95,10 @@ class Undo(unittest.TestCase):
             # After a restart only the clock counts, and at the most what the full time leaves since the start.
             ("restart 300", 600), ("restart 1000", 0), ("restart -7200", 880), ("restart -7200\npass_time 700", 180),
             ("restart 300\nrestart 300", 300), ("restart 300\nset_clock 7200", 0),
-            ("rm /var/lib/fleet/rollback/deadline", 0), ("echo nonsense > /var/lib/fleet/rollback/deadline", 0),
+            ("rm /var/lib/fleet/rollback/deadline", "null"), ("echo nonsense > /var/lib/fleet/rollback/deadline", "null"),
         ):
             with self.subTest(change):
-                opened = "after: 22 5822" if left == 0 else "after: none"
+                opened = "after: 22 5822" if left in (0, "null") else "after: none"
                 self.expect(
                     f"arm\nclose_ssh\n{change}\nshow_left later\nask\nshow_ssh after", f'later: "seconds_left":{left}', opened,
                 )
@@ -272,6 +272,23 @@ class Undo(unittest.TestCase):
             '"armed":false', "after: none", "undone: none",
         )
 
+    def test_wait_of_an_older_undo_is_not_called_over(self):
+        self.expect(
+            "arm\nrm /var/lib/fleet/rollback/deadline\n$undo status\n$undo arm 5 firewall",
+            '"seconds_left":null', "It is undone by itself, within minutes", missing=["0 seconds"],
+        )
+
+    def test_failed_undo_blames_the_disk_only_when_it_is_full(self):
+        for disk, said, missing in (("", "The lines before this one say what failed", "The disk is full"), ("fill_disk\n", "The disk is full", "The lines before")):
+            with self.subTest(disk=disk):
+                self.expect(f"arm\nclose_ssh\n{disk}touch /run/fake/broken-ufw\nfire", said, missing=[missing])
+
+    def test_undo_of_a_firewall_change_does_not_restart_ssh(self):
+        self.expect(
+            "arm\necho 'tailnet only' > /etc/ufw/user.rules\n: > /run/fake/log\nfire\nshow_ssh after\necho stops $(grep -cE 'systemctl (stop|start|restart).* ssh' /run/fake/log)",
+            "Restored.", "after: 22 5822", "stops 0",
+        )
+
     def test_undo_that_has_begun_gets_its_timer_back(self):
         self.expect(
             "arm\nclose_ssh\ntouch /run/fake/broken-ufw\nfire\nsystemctl disable --now fleet-rollback.timer\n$undo arm 5\necho code $?\n"
@@ -295,7 +312,7 @@ class Undo(unittest.TestCase):
         output = self.expect_same_files("arm\nclose_ssh\necho x >> $own/files/etc/ufw/user.rules\n$undo run $own\necho code $?\nshow_armed")
         self.assertIn('code 0\n"armed":false', output)
 
-    # --- A state from a version before 0.2, and SSH that does not start
+    # --- A state from a version before 0.1.4, and SSH that does not start
 
     OLDER = "rm -rf /etc/fleet-rollback {0}/manifest {0}/paths\n"
     BEFORE = "arm\nclose_ssh\n$undo confirm lockdown\n" + OLDER.format("$kept")
