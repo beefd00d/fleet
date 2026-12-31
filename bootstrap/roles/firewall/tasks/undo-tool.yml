@@ -17,6 +17,7 @@
     owner: root
     group: root
     mode: "0644"
+  when: not fleet_firewall_keeps_undo_ports | bool
 
 # The lockdown role installs it too, but a machine that is closed already does not need another lockdown.
 - name: Install the current way back in from the console
