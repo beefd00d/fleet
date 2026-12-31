@@ -107,7 +107,7 @@ const answerSchema = z.union([
   }),
 ]);
 
-/** Makes the account with which Fleet, and later Pulse, reads this node. Its secret is shown nowhere. */
+/** Makes the account with which Fleet, and Pulse, reads this node. Its secret is shown nowhere. */
 export const createApiToken: Step = async (context) => {
   const { settings, job, log, protectSecret } = context;
   const machineId = job.machineId ?? '';

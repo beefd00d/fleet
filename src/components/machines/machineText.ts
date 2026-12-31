@@ -44,7 +44,7 @@ export const diskText = ({ diskTotalGb, usage }: Pick<Specs, 'diskTotalGb' | 'us
   diskTotalGb === null ? unknownText : usedOf(usage?.diskUsedBytes, String(diskTotalGb));
 
 const smallTerabytes = 10;
-const formatTerabytes = (terabytes: number) => terabytes.toFixed(terabytes < smallTerabytes ? 2 : 0);
+export const formatTerabytes = (terabytes: number) => terabytes.toFixed(terabytes < smallTerabytes ? 2 : 0);
 
 /** The traffic of this billing period against the allowance. */
 export function trafficText({

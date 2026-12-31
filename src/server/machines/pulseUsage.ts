@@ -1,0 +1,141 @@
+import { and, desc, eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { findSetupExclusion, isProxmoxNode } from '../../shared';
+import type { Reader } from '../database/connection';
+import { machine, role, snapshot, trafficPeriod } from '../database/schema';
+import { formatMoment } from '../formatMoment';
+import { readPollState } from '../integrations/integrationHealth';
+import { pulseKey } from '../integrations/pulse';
+import { describePulseAccess, type PulseSettings } from '../integrations/pulseAccess';
+import { getWebSettings } from '../settings';
+import { findCountedInterfaces } from '../traffic/countedInterfaces';
+import { countTraffic, toTerabytes } from './traffic';
+
+const shownPeriods = 13;
+const hundredPercent = 100;
+
+const amount = z.number().nonnegative().nullable();
+/** What the page of a machine shows of a `PulseSnapshot`. */
+const pulseSnapshotSchema = z.object({
+  isUp: z.boolean().nullable(),
+  cpuPercent: amount,
+  memoryUsedBytes: amount,
+  memoryTotalBytes: amount,
+  diskUsedBytes: amount,
+  diskTotalBytes: amount,
+  threads: amount,
+  startedAt: z.iso.datetime().nullable(),
+  reportedAt: z.iso.datetime().nullable(),
+  gatewayInterface: z.string().nullable(),
+  networks: z.array(
+    z.object({
+      name: z.string(),
+      addresses: z.array(z.string()),
+      receivedBytes: z.number(),
+      sentBytes: z.number(),
+    }),
+  ),
+  alerts: z.array(
+    z.object({
+      id: z.string(),
+      severity: z.enum(['critical', 'warning']),
+      message: z.string(),
+      since: z.iso.datetime().nullable(),
+    }),
+  ),
+});
+
+const findTarget = (database: Reader, machineId: string) =>
+  database
+    .select({ target: machine, mainRoleCode: role.code })
+    .from(machine)
+    .leftJoin(role, eq(machine.primaryRoleId, role.id))
+    .where(eq(machine.id, machineId))
+    .get();
+
+/** Why Fleet cannot connect a machine to Pulse with a job of its own, or null. */
+export function findPulseProblem(database: Reader, machineId: string, settings: PulseSettings): string | null {
+  const found = findTarget(database, machineId);
+  if (!found) return 'This machine no longer exists';
+  const { target, mainRoleCode } = found;
+  if (target.isCentral)
+    return 'Fleet never changes the machine that it runs on. Your workstation installs the agent there';
+  const exclusion = findSetupExclusion(target.kind, mainRoleCode);
+  if (exclusion) return exclusion;
+  if (target.lifecycle !== 'active' || target.manageLevel !== 'manage') {
+    return 'Set the machine up first. The setup also connects it to Pulse';
+  }
+  return describePulseAccess(settings).state === 'set'
+    ? null
+    : 'Pulse is not connected to Fleet yet. See Settings > Integrations';
+}
+
+const formatDay = (moment: Date) =>
+  new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: getWebSettings().FLEET_TIMEZONE }).format(moment);
+const formatIso = (text: string | null) => text && formatMoment(new Date(text));
+
+/** How busy a machine is and what it has sent and received. Only from the database, so it also works without Pulse. */
+export function readPulseUsage(database: Reader, machineId: string, settings: PulseSettings, now = new Date()) {
+  const found = findTarget(database, machineId);
+  if (!found) return null;
+  const { target, mainRoleCode } = found;
+  const row = database
+    .select()
+    .from(snapshot)
+    .where(and(eq(snapshot.machineId, machineId), eq(snapshot.integration, pulseKey)))
+    .get();
+  const known = pulseSnapshotSchema.safeParse(row?.payload).data;
+  const { oldestAcceptable } = readPollState(database, 'pulse');
+  const { state, agentAddress } = describePulseAccess(settings);
+
+  const { trafficAllowanceTb: allowanceTb, trafficCounting: counting, trafficResetDay: resetDay } = target;
+  const periods = database
+    .select()
+    .from(trafficPeriod)
+    .where(eq(trafficPeriod.machineId, machineId))
+    .orderBy(desc(trafficPeriod.periodStart))
+    .limit(shownPeriods)
+    .all()
+    .map(({ id, periodStart, periodEnd, bytesIn, bytesOut, complete }) => {
+      const countedTb = toTerabytes(countTraffic({ bytesIn, bytesOut }, counting));
+      return {
+        id,
+        start: formatDay(periodStart),
+        end: formatDay(periodEnd),
+        isRunning: periodStart <= now && now < periodEnd,
+        inTb: toTerabytes(bytesIn),
+        outTb: toTerabytes(bytesOut),
+        countedTb,
+        percent: allowanceTb ? Math.floor((countedTb * hundredPercent) / allowanceTb) : null,
+        isComplete: complete,
+      };
+    });
+  const counted = known ? findCountedInterfaces(known, target.hosting) : [];
+  return {
+    pulse: { state, address: agentAddress },
+    isCentral: target.isCentral,
+    isProxmoxNode: isProxmoxNode(mainRoleCode),
+    isAtHome: target.hosting === 'home',
+    installProblem: findPulseProblem(database, machineId, settings),
+    usage:
+      row && known
+        ? {
+            isUp: known.isUp,
+            cpuPercent: known.cpuPercent,
+            threads: known.threads,
+            memoryUsedBytes: known.memoryUsedBytes,
+            memoryTotalBytes: known.memoryTotalBytes,
+            diskUsedBytes: known.diskUsedBytes,
+            diskTotalBytes: known.diskTotalBytes,
+            startedAt: formatIso(known.startedAt),
+            reportedAt: formatIso(known.reportedAt),
+            readAt: formatMoment(row.fetchedAt),
+            isCurrent: oldestAcceptable !== null && now.getTime() - row.fetchedAt.getTime() <= oldestAcceptable,
+            alerts: known.alerts.map((alert) => ({ ...alert, since: formatIso(alert.since) })),
+          }
+        : null,
+    traffic: { allowanceTb, isUnmetered: target.trafficUnmetered, counting, resetDay, periods },
+    countedInterfaces: counted.map(({ name }) => name),
+  };
+}
+export type PulseUsage = NonNullable<ReturnType<typeof readPulseUsage>>;

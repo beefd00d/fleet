@@ -1,0 +1,197 @@
+import { useSuspenseQuery } from '@tanstack/react-query';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { Alert, Button, Table, Tag } from 'antd';
+import { useState } from 'react';
+import { pulseUsageQuery, startPulseInstallation } from '../../functions/pulse';
+import type { PulseUsage } from '../../server/machines/pulseUsage';
+import { trafficCountingLabels } from '../../shared';
+import { Command } from '../common/Command';
+import { useChange } from '../common/useChange';
+import { formatTerabytes, unknownText } from './machineText';
+
+const bytesPerGigabyte = 1024 ** 3;
+const hundredPercent = 100;
+const installerCommand = './bootstrap/install.sh --pulse root@<address of the central machine>';
+
+const usedText = (used: number | null, total: number | null) => {
+  const size = (bytes: number) => (bytes / bytesPerGigabyte).toFixed(1);
+  if (used === null) return total === null ? unknownText : `${unknownText}, of ${size(total)} GB`;
+  if (!total) return `${size(used)} GB`;
+  return `${size(used)} of ${size(total)} GB (${Math.floor((used * hundredPercent) / total)}%)`;
+};
+
+/** How busy the machine is now, what Pulse warns about, and its traffic by billing period. */
+export function MachineUsage({ machineId }: { machineId: string }) {
+  const { data } = useSuspenseQuery(pulseUsageQuery(machineId));
+  if (!data) return null;
+  const { usage, pulse } = data;
+  return (
+    <div className="flex flex-col gap-6 pt-2">
+      {usage ? <CurrentUsage usage={usage} /> : <p className="m-0">Pulse has told nothing about this machine yet.</p>}
+      <ConnectToPulse machineId={machineId} data={data} />
+      <Traffic data={data} />
+      {pulse.address && (
+        <p className="m-0">
+          <a href={pulse.address} target="_blank" rel="noreferrer">
+            Open Pulse
+          </a>{' '}
+          for the history and the containers.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function CurrentUsage({ usage }: { usage: NonNullable<PulseUsage['usage']> }) {
+  const { isUp, cpuPercent, threads, alerts, isCurrent, readAt, reportedAt } = usage;
+  const count = threads === null ? '' : ` of ${threads} ${threads === 1 ? 'thread' : 'threads'}`;
+  const values: [label: string, text: string][] = [
+    ['State', isUp === null ? unknownText : isUp ? 'Online' : 'Offline'],
+    ['CPU', cpuPercent === null ? unknownText : `${cpuPercent.toFixed(1)}%${count}`],
+    ['RAM', usedText(usage.memoryUsedBytes, usage.memoryTotalBytes)],
+    ['Disk', usedText(usage.diskUsedBytes, usage.diskTotalBytes)],
+    ['Running since', usage.startedAt ?? unknownText],
+    ['Last report', reportedAt ?? unknownText],
+  ];
+  return (
+    <section aria-label="Use now">
+      <h3 className="mt-0 mb-2 text-base font-semibold">Use now</h3>
+      {!isCurrent && <Alert className="mb-3" type="warning" showIcon title={`Old data, read from Pulse ${readAt}`} />}
+      <dl className="m-0 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+        {values.map(([label, text]) => (
+          <div key={label}>
+            <dt className="text-text-secondary">{label}</dt>
+            <dd className="m-0">{text}</dd>
+          </div>
+        ))}
+      </dl>
+      {alerts.length > 0 && (
+        <ul aria-label="Alerts of Pulse" className="m-0 mt-4 flex list-none flex-col gap-2 p-0">
+          {alerts.map(({ id, severity, message, since }) => (
+            <li key={id} className="break-words">
+              <Tag color={severity === 'critical' ? 'error' : 'warning'}>
+                {severity === 'critical' ? 'Critical' : 'Warning'}
+              </Tag>
+              {message}
+              {since && <span className="text-text-secondary"> · since {since}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** Installs the agent, or says what has to be done first. Nothing for a Proxmox node whose setup did it. */
+function ConnectToPulse({ machineId, data }: { machineId: string; data: PulseUsage }) {
+  const { usage, installProblem, isCentral, isProxmoxNode } = data;
+  const change = useChange();
+  const navigate = useNavigate();
+  const [isStarting, setIsStarting] = useState(false);
+  const start = async () => {
+    setIsStarting(true);
+    const result = await change(() => startPulseInstallation({ data: { machineId } }), 'The job is in the queue');
+    setIsStarting(false);
+    if (result) await navigate({ to: '/jobs/$jobId', params: { jobId: result.jobId } });
+  };
+  if (isCentral) {
+    return usage ? null : (
+      <div>
+        <p className="mt-0 mb-2">
+          Fleet never changes the machine that it runs on. This installs Pulse and its agent there:
+        </p>
+        <Command where="On your workstation, in the folder of Fleet" text={installerCommand} />
+      </div>
+    );
+  }
+  if (installProblem) {
+    return usage ? null : (
+      <p className="m-0">
+        {installProblem}. <Link to="/settings/integrations">Open Integrations</Link>
+      </p>
+    );
+  }
+  return (
+    <div>
+      <Button type={usage ? 'default' : 'primary'} loading={isStarting} onClick={() => void start()}>
+        {isProxmoxNode ? 'Add to Pulse' : 'Install the Pulse agent'}
+        {usage ? ' again' : ''}
+      </Button>
+      <p className="mt-2 mb-0 text-text-secondary">
+        {isProxmoxNode
+          ? 'Pulse reads the node and its guests through the account that can only look. Nothing is installed on the node.'
+          : 'The agent only reports and takes no commands. To see the containers it is in the group of Docker, which could do as much as root.'}
+      </p>
+    </div>
+  );
+}
+
+const describeCounting = ({ traffic: { counting, resetDay, isUnmetered } }: PulseUsage): string[] => [
+  ...(isUnmetered ? ['No limit'] : []),
+  counting === 'unknown'
+    ? 'Counting method not confirmed. In and out together are compared with the allowance, because that is the strictest way'
+    : `Counted: ${trafficCountingLabels[counting]}`,
+  resetDay === null
+    ? 'Day of the reset not confirmed, so these are calendar months'
+    : `The count starts again on day ${resetDay} of the month`,
+];
+
+function Traffic({ data }: { data: PulseUsage }) {
+  const { traffic, countedInterfaces, isAtHome, isProxmoxNode, usage } = data;
+  const { periods, allowanceTb } = traffic;
+  if (isAtHome) return null;
+  const emptyText = isProxmoxNode
+    ? 'Pulse does not say how much a Proxmox node sends and receives.'
+    : usage
+      ? 'Nothing was counted yet.'
+      : 'Counted once Pulse knows the machine.';
+  return (
+    <section aria-label="Traffic">
+      <h3 className="mt-0 mb-2 text-base font-semibold">Traffic</h3>
+      {periods.length === 0 ? (
+        <p className="m-0">{emptyText}</p>
+      ) : (
+        <>
+          <p className="mt-0 mb-3">
+            An estimate of Fleet from the counters of the machine
+            {countedInterfaces.length > 0 && ` (${countedInterfaces.join(', ')})`}. The meter of the provider is what
+            you pay for.
+          </p>
+          <ul className="mt-0 mb-3 list-disc ps-5">
+            {describeCounting(data).map((text) => (
+              <li key={text}>{text}</li>
+            ))}
+          </ul>
+          <Table
+            size="small"
+            rowKey="id"
+            pagination={false}
+            scroll={{ x: 'max-content' }}
+            dataSource={periods}
+            columns={[
+              {
+                title: 'Period',
+                render: (_, { start, end, isRunning, isComplete }) => (
+                  <>
+                    {start} to {end}
+                    {isRunning && <Tag className="ms-2">Now</Tag>}
+                    {!isComplete && (
+                      <div className="text-xs text-text-secondary">Incomplete: some of it was not seen</div>
+                    )}
+                  </>
+                ),
+              },
+              { title: 'In', render: (_, { inTb }) => `${formatTerabytes(inTb)} TB` },
+              { title: 'Out', render: (_, { outTb }) => `${formatTerabytes(outTb)} TB` },
+              {
+                title: allowanceTb === null ? 'Counted' : `Counted of ${allowanceTb} TB`,
+                render: (_, { countedTb, percent }) =>
+                  `${formatTerabytes(countedTb)} TB${percent === null ? '' : ` (${percent}%)`}`,
+              },
+            ]}
+          />
+        </>
+      )}
+    </section>
+  );
+}

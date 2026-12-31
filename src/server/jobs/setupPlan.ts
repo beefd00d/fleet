@@ -15,6 +15,7 @@ import { findNetworkForRoles } from '../machines/homeNetwork';
 import { readMainRoleCode } from '../machines/mainRole';
 import { findNamesSkip } from '../dns/machineNames';
 import type { PorkbunSettings } from '../integrations/porkbunAccess';
+import { readPulseAccess, type PulseSettings } from '../integrations/pulseAccess';
 import { readTailscaleClient, type TailscaleSettings } from '../integrations/tailscaleAccess';
 import type { WorkerSettings } from '../settings';
 
@@ -24,7 +25,10 @@ type SetupStepKey = JobStepKey<SetupJobType>;
 export const setupJobTypeOf = (mainRoleCode: string | null): SetupJobType =>
   isProxmoxNode(mainRoleCode) ? 'set_up_proxmox_node' : 'set_up_machine';
 
-export type PlanSettings = PorkbunSettings & TailscaleSettings & Pick<WorkerSettings, 'FLEET_ADMIN_USER'>;
+export type PlanSettings = PorkbunSettings &
+  TailscaleSettings &
+  PulseSettings &
+  Pick<WorkerSettings, 'FLEET_ADMIN_USER'>;
 
 /** Gives the reason to skip a step, or null. */
 type SkipRule = (database: Reader, settings: PlanSettings, machineId: string) => string | null;
@@ -46,7 +50,11 @@ const skipRules: Partial<Record<SetupStepKey, SkipRule>> = {
   proxmox_firewall: (...input) =>
     findTailnetSkip(...input) &&
     'Tailscale is not set up, so no port of the node is closed. The panel and SSH may be the only way in',
-  pulse: () => 'Pulse is not connected to Fleet yet',
+  pulse: (database, settings, machineId) =>
+    readPulseAccess(settings).state === 'missing'
+      ? 'Pulse is not connected to Fleet yet. See Settings > Integrations'
+      : findTailnetSkip(database, settings, machineId) &&
+        'Tailscale is not set up, and Pulse can only be reached over the tailnet',
   logs: () => 'There are no log servers yet',
   dokploy: () => 'Dokploy is not connected to Fleet yet',
   lockdown: (database, settings, machineId) =>
@@ -119,7 +127,9 @@ export function readSetupPlan(database: Reader, machineId: string, settings: Pla
     verify_tailnet: `Opens a new connection over Tailscale as ${user} and tries sudo.`,
     firewall: `Closes every port to the internet except SSH${hasPublicWeb ? ', 80 and 443' : ''}. ${isHome ? `SSH from the home network ${homeNetwork} also stays open when public SSH is closed. ` : ''}Undoes itself if Fleet loses contact.`,
     docker: 'Installs Docker from its own package source.',
-    pulse: 'Installs the agent that reports load, memory and disks to Pulse.',
+    pulse: isNode
+      ? 'Adds the node to Pulse, which reads it and its guests through the account that can only look. Installs nothing.'
+      : 'Installs the agent that reports load, memory, disks, traffic and containers to Pulse. It takes no commands. It is in the group of Docker, which could do as much as root.',
     logs: 'Installs the agent that sends the log of the machine to the log servers.',
     dokploy: 'Registers the machine in Dokploy and prepares it for apps.',
     facts: isNode

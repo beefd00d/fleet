@@ -139,7 +139,7 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     title: 'Read Pulse',
     first: every(30),
     ...serviceMinimum,
-    isBuilt: false,
+    isBuilt: true,
     integration: 'pulse',
   },
   tailscale_read: {
