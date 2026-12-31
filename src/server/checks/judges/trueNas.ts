@@ -49,8 +49,8 @@ export const judgeTrueNasPools = judgeWith('pools', ({ pools }) =>
     })),
 );
 
-/** The name of a disk can be another one after a restart. */
-const describeDisk = ({ name, serial }: TrueNasDisk) => (serial ? `${name}, serial number ${serial}` : name);
+/** By its serial number, because the name can be that of another disk after a restart. */
+const describeDisk = ({ name, serial }: TrueNasDisk) => (serial ? `with the serial number ${serial}` : name);
 
 export const judgeTrueNasDisks = judgeWith('disks', ({ disks }) =>
   (disks ?? []).flatMap((disk): Found[] => {
@@ -64,7 +64,7 @@ export const judgeTrueNasDisks = judgeWith('disks', ({ disks }) =>
         value: showText(`The disk ${describeDisk(disk)} ${isReady ? 'had errors' : `is ${status}`}`),
         severity: 'warning',
         meaning:
-          `It is in the pool ${pool ?? 'of an unknown name'}, with ${errorCount ?? 'an unknown number of'} errors. ` +
+          `TrueNAS calls it ${name} now. It is in the pool ${pool ?? 'of an unknown name'}, with ${errorCount ?? 'an unknown number of'} errors. ` +
           'Look at its cable, and replace it in TrueNAS when the errors come back',
       },
     ];
@@ -113,7 +113,7 @@ export const judgeTrueNasAccess: Judge = ({ trueNas }) => {
     return found(
       'rights',
       'The API key may do more than look',
-      'Whoever gets the key could change or delete your data. Use a key of a user with only the role Read-Only Administrator',
+      'Whoever gets the key could change or delete your data. Use a key of a user with only the role Readonly Admin',
     );
   }
   return { items: [], problem: null, notChecked: null };

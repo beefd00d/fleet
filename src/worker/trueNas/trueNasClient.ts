@@ -30,7 +30,7 @@ export class TrueNasError extends Error {
 
 const invisible = /\p{C}/gu;
 export const cleanText = (text: string, longest = longestReason) =>
-  text.replace(invisible, ' ').trim().slice(0, longest);
+  text.replace(invisible, ' ').replace(/\s+/g, ' ').trim().slice(0, longest);
 
 const unreachable = (place: string) =>
   new TrueNasError('unreachable', `TrueNAS does not answer at ${place}. Check that it is on, and its address and port`);

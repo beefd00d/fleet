@@ -35,7 +35,6 @@ const plainText = (longest: number) =>
     cleanText(
       value
         .replace(/<\/?[a-z][^<>]*>/gi, ' ')
-        .replace(/\s+/g, ' ')
         .replaceAll('&lt;', '<')
         .replaceAll('&gt;', '>')
         .replaceAll('&quot;', '"')
@@ -178,7 +177,7 @@ function describeDisks(
 
 const lookingRole = /(^READONLY_ADMIN|_READ)$/;
 
-/** Asks only what a key of a Read-Only Administrator may ask. One part that fails leaves the others. */
+/** Asks only what a key of a user with the role Readonly Admin may ask. One part that fails leaves the others. */
 export async function readTrueNasData(client: TrueNasClient): Promise<TrueNasData> {
   const notRead: string[] = [];
   const parse = <Schema extends z.ZodType>(name: string, schema: Schema, answer: unknown): z.infer<Schema> => {

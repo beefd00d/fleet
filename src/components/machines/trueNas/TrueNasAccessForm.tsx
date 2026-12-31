@@ -73,7 +73,7 @@ export function TrueNasAccessForm({ machineId, page }: { machineId: string; page
           <Form.Item
             name="username"
             label="User"
-            extra="The one that the key belongs to, with only the role Read-Only Administrator."
+            extra="The one that the key belongs to, with only the role Readonly Admin."
             validateTrigger="onBlur"
             rules={[fieldRule(shape.username)]}
           >
