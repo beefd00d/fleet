@@ -554,11 +554,22 @@ describe('two changes of one name', () => {
       follow();
       setMain(copperId, '192.0.2.20');
       const note = await runLast();
-      expect(note).toContain('The main address of a machine was changed again after this');
+      expect(note).toContain('is not the one that the record should have any more');
       expect(note).toContain('Already done by this job: A music.example.com was changed to 192.0.2.31');
       expect(note).toContain('Not changed: A photos.example.com');
       expect(present()).toEqual(['A music.example.com 192.0.2.31', 'A photos.example.com 192.0.2.20']);
       expect(listOutdatedRecords(database)).toEqual([]);
+    });
+
+    it('write the others also when the record that is left out was changed outside Fleet', async () => {
+      setMain(copperId, '192.0.2.22');
+      setMain(silverId, '192.0.2.31');
+      follow();
+      setMain(copperId, '192.0.2.20');
+      const photos = porkbun.records.find(({ name }) => name === 'photos.example.com');
+      if (photos) photos.content = '203.0.113.9';
+      await runLast();
+      expect(present()).toEqual(['A music.example.com 192.0.2.31', 'A photos.example.com 203.0.113.9']);
     });
 
     it('write nothing when it changes while Porkbun is asked right before the change', async () => {

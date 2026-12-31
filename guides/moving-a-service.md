@@ -1,8 +1,8 @@
 ---
 title: Moving a service to another machine
-version: 1.5.0
+version: 1.5.1
 created: 2026-12-30 22:18 CST
-modified: 2026-12-31 03:18 CST
+modified: 2026-12-31 05:26 CST
 tested:
 tested_versions:
 ---
@@ -35,6 +35,6 @@ Changing where a name points moves your visitors, not your data. Move the servic
 - **The site does not work on the new machine:** press **Point back**, on the page of the job or at the name on the page **Domains**. Both records go back at once. Anything saved on the new machine in the meantime is not copied back.
 - **There is no such button any more:** the name was changed again since, the old machine has lost its address, or the name did not point at a machine in Fleet before. Press **Edit** at the name and pick the machine yourself.
 - **"Test the site" failed:** the records are changed all the same. Correct the service, then press **Run again** on the page of the job. It only tests the site again.
-- **Public DNS servers did not agree:** some of them keep the earlier answer longer. Fleet tests the site anyway. Look again later.
+- **Public DNS servers do not agree yet:** some of them keep the earlier answer longer. Fleet tests the site anyway. Look again later.
 - **You changed your mind while Fleet still changes the records, or while it was stopped:** press **Edit** at the name and choose again. The last choice counts, and the earlier job then changes nothing more.
 - **It works for you and not for others, or the other way round:** your computer or browser still has the earlier answer. Wait up to an hour, or try it on mobile data.

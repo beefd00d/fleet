@@ -1,4 +1,4 @@
-import { eq, ne } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import { dnsRecord, domain, job, jobStep, machine } from '../../src/server/database/schema';
@@ -294,6 +294,64 @@ describe('moving a service', () => {
     expect(stepOf(jobId, 'wait_for_dns')?.state).toBe('succeeded');
   });
 
+  it.each(['killed', 'run again'])('starts to count the looks again after the job was %s', async (how) => {
+    const jobId = point();
+    await work();
+    pass(5000);
+    await work();
+    expect(stepOf(jobId, 'wait_for_dns')?.note).toContain('asks them once more');
+    if (how === 'killed') {
+      database.update(job).set({ status: 'running' }).where(eq(job.id, jobId)).run();
+      const isWait = and(eq(jobStep.jobId, jobId), eq(jobStep.key, 'wait_for_dns'));
+      database.update(jobStep).set({ status: 'running' }).where(isWait).run();
+      expect(endInterruptedJobs(database, () => undefined)).toBe(1);
+    } else {
+      cancelJob(database, jobId, { actor, settings });
+      const again = { jobId, login: null, tryAnyway: false };
+      expect(runJobAgain(database, again, { actor, settings })).toMatchObject({ ok: true });
+    }
+    expect(read(jobId).state).toBe('queued');
+    for (let look = 0; look < 2; look += 1) {
+      await work();
+      pass(5000);
+    }
+    expect(wereAskedInPublic()).toBe(false);
+    await work();
+    expect(wereAskedInPublic()).toBe(true);
+  });
+
+  it('counts the 5 seconds from the last answer of the first look', async () => {
+    const jobId = point();
+    await work();
+    pass(5000);
+    vi.mocked(askDnsServer).mockImplementationOnce((_, { type }) => {
+      pass(4000);
+      return Promise.resolve(atPorkbun(type));
+    });
+    await work();
+    const row = database.select().from(job).where(eq(job.id, jobId)).get();
+    expect(jobParametersSchema.parse(row?.parameters).notBefore).toBeGreaterThanOrEqual(Date.now() + 5000);
+  });
+
+  it('asks no public server about a name that was changed again during the look', async () => {
+    const jobId = point();
+    await work();
+    pass(5000);
+    await work();
+    pass(5000);
+    vi.mocked(askDnsServer).mockImplementationOnce((_, { type }) => {
+      const given = atPorkbun(type);
+      database.update(dnsRecord).set({ content: '203.0.113.30' }).where(eq(dnsRecord.type, 'A')).run();
+      return Promise.resolve(given);
+    });
+    await work();
+    expect(wereAskedInPublic()).toBe(false);
+    expect(stepOf(jobId, 'wait_for_dns')).toMatchObject({
+      state: 'skipped',
+      note: expect.stringContaining('not as this job left them') as string,
+    });
+  });
+
   it.each(['silent', 'unknown', 'not read'])('asks no public server when the nameservers are %s', async (state) => {
     if (state === 'silent') ownDns = () => null;
     if (state === 'unknown') vi.mocked(findNameserver).mockResolvedValue([]);
@@ -302,7 +360,7 @@ describe('moving a service', () => {
     await finish(jobId);
     expect(stepOf(jobId, 'wait_for_dns')).toMatchObject({
       state: 'skipped',
-      note: expect.stringMatching(/did not agree within 20 minutes.*does not answer|no nameservers/) as string,
+      note: expect.stringMatching(/do not agree yet after 20 minutes.*does not answer|no nameservers/) as string,
     });
     expect(wereAskedInPublic()).toBe(false);
   });
@@ -321,7 +379,8 @@ describe('moving a service', () => {
       Promise.resolve([four.find((one) => one.host === host)?.address ?? '']),
     );
     let isOldAt = '192.0.2.54';
-    ownDns = (server, type) => (server === '192.0.2.56' ? null : server === isOldAt ? [] : atPorkbun(type));
+    let isSilent = true;
+    ownDns = (server, type) => (server === '192.0.2.56' && isSilent ? null : server === isOldAt ? [] : atPorkbun(type));
     const jobId = point();
     await work();
     pass(5000);
@@ -334,7 +393,18 @@ describe('moving a service', () => {
     isOldAt = '';
     await work();
     pass(5000);
+    // One that was given up and answers again has to give the new addresses twice too.
+    isSilent = false;
     await work();
+    expect(wereAskedInPublic()).toBe(false);
+    isSilent = true;
+    pass(5000);
+    await work();
+    expect(wereAskedInPublic()).toBe(false);
+    for (let look = 0; look < 2; look += 1) {
+      pass(15_000);
+      await work();
+    }
     expect(wereAskedInPublic()).toBe(true);
     await finish(jobId);
     expect(stepOf(jobId, 'wait_for_dns')).toMatchObject({
@@ -419,7 +489,7 @@ describe('moving a service', () => {
     expect(await finish(jobId)).toBeLessThanOrEqual(21);
     expect(stepOf(jobId, 'wait_for_dns')).toMatchObject({
       state: 'skipped',
-      note: expect.stringMatching(/did not agree within 20 minutes.*1\.1\.1\.1 does not answer/) as string,
+      note: expect.stringMatching(/do not agree yet after 20 minutes.*1\.1\.1\.1 does not answer/) as string,
     });
     expect(stepOf(jobId, 'test_site')?.state).toBe('succeeded');
   });

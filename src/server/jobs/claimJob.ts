@@ -130,7 +130,7 @@ const isRecent = ({ startedAt }: Pick<Job, 'startedAt'>) =>
 function continueJob(transaction: Transaction, { id, type, startedAt, parameters: saved }: Job): boolean {
   const parsed = jobParametersSchema.safeParse(saved);
   if (!continuedTypes.includes(type) || !isRecent({ startedAt }) || !parsed.success) return false;
-  const { timesContinued = 0, notBefore: _, silentLooks: _looks, agreedAt: _at, ...parameters } = parsed.data;
+  const { timesContinued = 0, notBefore: _, silentLooks: _looks, rightSince: _since, ...parameters } = parsed.data;
   if (timesContinued >= mostContinuations) return false;
   transaction
     .update(jobStep)

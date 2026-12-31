@@ -137,7 +137,7 @@ export async function applyChanges(
 const replacedNote = 'You changed the same again after this, so this job changes nothing more there';
 
 const oldAddressNote =
-  'The main address of a machine was changed again after this, so this job does not write the address that it was about';
+  'An address that this job was about is not the one that the record should have any more, so this job changes nothing more there';
 
 /** One change is not made any more, and the others are. The message is for the owner. */
 class LeftOut extends Error {}

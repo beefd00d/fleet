@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.66.0 |
+| Version | 0.67.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 05:19 CST |
+| Last modified | 2026-12-31 05:26 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -266,5 +266,5 @@ Choices made where the spec left room, with the reason. Newest last.
 | 254 | A test of a site has a place of its own among the three, beside the one for DNS | Four sites that said nothing made a good new name wait 98 seconds. One place stays free for other work |
 | 255 | After Managed was turned off and on, a waiting job waits for the next reading. The nameservers are not kept | Kept ones could be old, and would keep the domain on the list for ever |
 | 256 | Of two saves of the same name or record the last one counts: the earlier one makes no more changes, and the later one begins with what it left | A move that was cut off ran over the one back that the owner chose after it |
-| 257 | Public DNS servers are asked only after two looks in a row in which all nameservers gave the new addresses, the second at least 5 seconds after the first | A nameserver of Porkbun can give "no address" again for almost 3 seconds after its first right answer. A public server that asked it then kept that for 30 minutes, longer than Fleet waits |
-| 258 | An update of addresses writes only what is still the main address when its job runs. A name that was pointed gets the address that the owner confirmed | The update has no other purpose than to follow the machine. A pointed name must not go to an address that the owner never saw, and the page offers the new one |
+| 257 | Public DNS servers are asked only after two looks in a row in which each nameserver that is waited for gave the new addresses, the second at least 5 seconds after the first | A nameserver of Porkbun can give "no address" again for almost 3 seconds after its first right answer. A public server that asked it then kept that for 30 minutes, longer than Fleet waits |
+| 258 | An update of addresses writes only what is still the main address when its job runs. A name that was pointed gets the address that the owner confirmed, and so does an undo | The update has no other purpose than to follow the machine. A pointed name must not go to an address that the owner never saw, and the page offers the new one |

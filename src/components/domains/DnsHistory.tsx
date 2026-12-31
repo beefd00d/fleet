@@ -35,7 +35,7 @@ export function DnsHistory({ history, chosen }: { history: readonly DnsSave[]; c
       <Pagination {...pagination} className="mt-2" align="end" />
       {history.length > 0 && (
         <div className="mt-2 text-text-secondary">
-          Only the newest {shownChangesOfDomain} changed records of each domain are here.
+          Here are at least the newest {shownChangesOfDomain} changes of each domain. Older ones may not be shown.
         </div>
       )}
     </>

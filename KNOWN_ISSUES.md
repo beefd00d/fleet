@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.72.0 |
+| Version | 0.73.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 05:19 CST |
+| Last modified | 2026-12-31 05:26 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -173,3 +173,4 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 193 | The page number of Other records and of History is not in the address of the page, so a reload begins at the first page | Search or filter instead |
 | 194 | A name that is pointed gets the address that the owner confirmed, also when the machine got another main address before the job ran, or lost that one | The page Domains shows the new address with a button to follow it, or that no machine has the address |
 | 195 | Tried with stand-ins only, never with real DNS: most nameservers silent at once, a nameserver that gives the old address during a move, two managed domains at once, and the full name in the text when Porkbun refuses a record | None needed. Try them in the next test with a real domain |
+| 196 | Two updates of addresses that wait at once can both leave a record out: the main address went from A to B and to C, each was followed, and it went back to B before the jobs ran. The first gives way to the second, and the second does not write C | The page Domains still shows B as the new address. Press the button again |

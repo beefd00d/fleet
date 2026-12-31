@@ -27,12 +27,12 @@ interface ServerLook {
 }
 
 /**
- * Asks the nameservers of the domain once whether they give the new addresses, and public DNS servers once they all did so in
- * two looks one after the other. A public one that is asked too early keeps "there is no such name" for half an hour, and gives that to everyone who uses it.
+ * Asks the nameservers of the domain once whether they give the new addresses, and public DNS servers once each that
+ * answers did so in two looks one after the other. A public one that is asked too early keeps "there is no such name" for half an hour, and gives that to everyone who uses it.
  * The job comes back until all agree. Changes nothing.
  */
 export const waitForDns: Step = async ({ database, settings, job, log, signal, startedAt, isLookingAgain }) => {
-  const { save, silentLooks = {}, agreedAt: agreedBefore } = jobParametersSchema.parse(job.parameters);
+  const { save, silentLooks = {}, rightSince = {} } = jobParametersSchema.parse(job.parameters);
   const pointed = save && readPointedSave(database, save);
   if (!pointed) throw new StepFailure('This job does not say what to look for');
   if (pointed.isOutdated) return skipped(outdatedNote);
@@ -66,26 +66,31 @@ export const waitForDns: Step = async ({ database, settings, job, log, signal, s
       ? silent.map(({ name }) => name).filter((name) => (silentTimes[name] ?? 0) >= mostSilentLooks)
       : [];
     const isPublished = atPorkbun.every(({ name, ...look }) => hasChange(look) || givenUp.includes(name));
-    const agreedAt = isPublished ? (agreedBefore ?? Date.now()) : undefined;
+    const answeredAt = Date.now();
+    const since = Object.fromEntries(
+      atPorkbun.filter(hasChange).map(({ name }) => [name, rightSince[name] ?? answeredAt]),
+    );
     database.transaction(
-      (transaction) => saveJobParameters(transaction, job.id, { silentLooks: silentTimes, agreedAt }),
+      (transaction) => saveJobParameters(transaction, job.id, { silentLooks: silentTimes, rightSince: since }),
       { behavior: 'immediate' },
     );
-    if (agreedAt !== undefined) settlingMilliseconds = agreedAt + settleMilliseconds - lookedAt;
-    if (isPublished && settlingMilliseconds <= 0) atPublic = await lookAtPublicServers(pointed, signal);
+    if (isPublished) settlingMilliseconds = Math.max(...Object.values(since)) + settleMilliseconds - lookedAt;
+    if (isPublished && settlingMilliseconds <= 0) {
+      // The owner can have changed the name again while the nameservers were asked.
+      if (readPointedSave(database, save)?.isOutdated !== false) return skipped(outdatedNote);
+      atPublic = await lookAtPublicServers(pointed, signal);
+    }
   } catch (error) {
     // The worker stops, or the owner cancelled the job, which it then stays.
     if (signal.aborted) return lookAgainIn(0, 'Fleet looks again when its worker has started');
     throw error;
   }
-  if (settlingMilliseconds > 0) {
-    return lookAgainIn(
-      settlingMilliseconds,
-      "Porkbun's nameservers have it. Fleet asks them once more before public DNS",
-    );
-  }
   const without =
     givenUp.length > 0 ? `. Without ${givenUp.join(' and ')}, which did not answer ${mostSilentLooks} times` : '';
+  if (settlingMilliseconds > 0) {
+    const note = `Porkbun's nameservers have it. Fleet asks them once more before public DNS${without}`;
+    return lookAgainIn(settlingMilliseconds, note);
+  }
   if (atPublic?.every(hasChange)) {
     const servers = publicDnsServers.join(', ');
     log(`${servers} give the new addresses of ${pointed.name}${without}`);
@@ -103,7 +108,7 @@ export const waitForDns: Step = async ({ database, settings, job, log, signal, s
   if (isTooLong) {
     const who = atPublic ? 'Public DNS servers' : "Porkbun's nameservers";
     const reasons = `${differences.join('. ')}${without}`;
-    return skipped(`${who} did not agree within ${longestWaitMinutes} minutes. ${reasons}`);
+    return skipped(`${who} do not agree yet after ${waitedMinutes} minutes. ${reasons}`);
   }
   // As long as it has waited already, which doubles the pause each time.
   const silentPause = Math.min(Math.max(waitedMilliseconds, pauseMilliseconds), longestPauseMilliseconds);

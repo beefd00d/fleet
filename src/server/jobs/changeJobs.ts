@@ -443,7 +443,7 @@ function runDomainJobAgain(
     return { ok: false, problem: 'You undid these changes. Make them again on the page Domains' };
   }
   const type = target.type as JobType;
-  const { notBefore: _, timesContinued: _times, silentLooks: _looks, agreedAt: _at, ...kept } = parameters;
+  const { notBefore: _, timesContinued: _times, silentLooks: _looks, rightSince: _since, ...kept } = parameters;
   recordJobEvent(transaction, type, { machineId: null, actor });
   if (target.status === 'succeeded') return { ok: true, jobId: queueJob(transaction, type, null, kept) };
   startAgain(transaction, target, { parameters: kept, isFirstLogin: false });
