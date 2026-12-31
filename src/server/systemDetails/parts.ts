@@ -98,16 +98,17 @@ const memory = (title: string) =>
     (now, before) => (Math.abs(now - before) <= Math.max(now, before) * ignoredMemoryDifference ? before : now),
   );
 
-const otherScopeLabels: Partial<Record<string, string>> = {
-  any: 'All addresses',
-  loopback: 'Only this machine',
-  link_local: 'Only the local network',
-  docker: 'Only containers',
-  reserved: 'Reserved address',
-};
+/** A map, because the machine decides what is looked up, and an object also has `constructor`. */
+const otherScopeLabels = new Map([
+  ['any', 'All addresses'],
+  ['loopback', 'Only this machine'],
+  ['link_local', 'Only the local network'],
+  ['docker', 'Only containers'],
+  ['reserved', 'Reserved address'],
+]);
 const isKnownScope = (scope: string): scope is AddressScope => (addressScopes as readonly string[]).includes(scope);
 const scopeText = (scope: string) =>
-  isKnownScope(scope) ? addressScopeLabels[scope] : (otherScopeLabels[scope] ?? scope);
+  isKnownScope(scope) ? addressScopeLabels[scope] : (otherScopeLabels.get(scope) ?? scope);
 
 const withPort = (address: string, port: number | string) =>
   address.includes(':') ? `[${address}]:${port}` : `${address}:${port}`;
@@ -399,7 +400,7 @@ export const sectionParts: Record<SystemSection, Record<string, Part>> = {
     }),
     cronJobs: list<CronJobItem>({
       title: 'Cron jobs',
-      id: ({ file, user, command }) => idOf(file, user, command),
+      id: ({ file, user, schedule, command }) => idOf(file, user, schedule, command),
       name: ({ command }) => command,
       facts: ({ schedule, user, file }) => ({ Schedule: schedule, User: user, File: file }),
     }),

@@ -25,8 +25,11 @@ export const Route = createFileRoute('/machines/$machineId')({
       queryClient.query({ ...suggestionsQuery(), staleTime: 'static' }),
       queryClient.query({ ...locationsQuery(), staleTime: 'static' }),
       queryClient.query({ ...outdatedRecordsQuery(), staleTime: 'static' }),
-      queryClient.query({ ...systemOverviewQuery(machineId), staleTime: 'static' }),
-      queryClient.query({ ...systemChangesQuery({ machineId }), staleTime: 'static' }),
+      // The tab says so itself when these fail. The rest of the page must open.
+      Promise.allSettled([
+        queryClient.query({ ...systemOverviewQuery(machineId), staleTime: 'static' }),
+        queryClient.query({ ...systemChangesQuery({ machineId }), staleTime: 'static' }),
+      ]),
     ]);
     if (!machine) throw notFound();
   },

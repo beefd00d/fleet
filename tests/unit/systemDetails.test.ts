@@ -12,7 +12,7 @@ import {
 import { removeOldVersions } from '../../src/server/systemDetails/saveSystemDetails';
 import { searchSystemDetails } from '../../src/server/systemDetails/searchSystemDetails';
 import { restoreVersion, shortenVersion, type SectionData } from '../../src/server/systemDetails/versions';
-import { systemSections, type SystemSection } from '../../src/shared';
+import { describeLevel, systemSections, type SystemSection } from '../../src/shared';
 import { createFullAudit, setAnswer, valueOf, type RecordedAudit } from '../systemAudit';
 import { createDatabase, prepareMachines } from '../testDatabase';
 
@@ -193,7 +193,158 @@ describe('an answer with something missing', () => {
   });
 });
 
+describe('an incomplete answer', () => {
+  it('keeps a value that it leaves empty, and says that it could not be read', () => {
+    const versions = (docker: string | null, problems?: string[]) =>
+      changed((audit) =>
+        setAnswer(audit, 'software.versions', {
+          status: problems ? 'partial' : 'known',
+          value: { docker, tailscale: '1.90.0', pulse_agent: null },
+          problems,
+        }),
+      );
+    save(versions('29.1.3'), start);
+    save(versions(null, ['docker did not answer']), daysLater(1));
+    expect(versionsOf('software')).toHaveLength(1);
+    const page = readSystemSection(database, { machineId, section: 'software' }, timeZone);
+    expect(page?.values).toContainEqual({ key: 'docker', title: 'Docker', text: '29.1.3' });
+    expect(page?.notes.join()).toMatch(/Docker.* could not be read since Nov 3.*docker did not answer/);
+    save(versions(null), daysLater(2));
+    expect(allChanges()).toMatchObject([{ name: 'Docker', changes: [{ before: '29.1.3', after: 'Not installed' }] }]);
+  });
+
+  it('keeps the source of a package that it leaves empty', () => {
+    save(createFullAudit(), start);
+    save(
+      changed((audit) => {
+        const packages = valueOf<{ source: string | null }[]>(audit, 'software.packages');
+        setAnswer(audit, 'software.packages', {
+          status: 'partial',
+          value: packages.map((item) => ({ ...item, source: null })),
+          problems: ['apt-cache timed out'],
+        });
+      }),
+      daysLater(1),
+    );
+    expect(allChanges()).toEqual([]);
+  });
+
+  it('keeps a rule that it leaves out in its place', () => {
+    save(createFullAudit(), start);
+    save(
+      changed((audit) => {
+        const value = valueOf<{ rules: unknown[] }>(audit, 'firewall.ufw_rules');
+        expect(value.rules.length).toBeGreaterThan(2);
+        value.rules.splice(1, 1);
+        setAnswer(audit, 'firewall.ufw_rules', { status: 'partial', value, problems: ['a rule could not be read'] });
+      }),
+      daysLater(1),
+    );
+    expect(allChanges()).toEqual([]);
+    expect(
+      listOf('firewall', 'rules')
+        .map(({ isKept }) => isKept)
+        .slice(0, 3),
+    ).toEqual([false, true, false]);
+  });
+
+  it('is not taken for a reading when nothing is in it, and the changes say since when each section is known', () => {
+    const early = changed((audit) => {
+      for (const check of Object.keys(audit.sections.software ?? {})) {
+        setAnswer(audit, `software.${check}`, { status: 'unknown', reason: 'timed out' });
+      }
+    });
+    save(early, start);
+    expect(versionsOf('software')).toEqual([]);
+    expect(readSystemOverview(database, machineId).find(({ section }) => section === 'software')?.seenAt).toBeNull();
+    save(createFullAudit(), daysLater(2));
+    const { knownSince, changes } = readSystemChanges(
+      database,
+      { machineId, from: '2026-11-03', to: '2026-11-05' },
+      timeZone,
+    );
+    expect(changes).toEqual([]);
+    expect(knownSince).toEqual([{ at: expect.stringContaining('Nov 4'), titles: ['Software'] }]);
+    const whole = readSystemChanges(database, { machineId, from: '2026-11-01', to: '2026-11-02' }, timeZone);
+    expect(whole.knownSince).toMatchObject([{ at: expect.stringContaining('Nov 2') }]);
+  });
+
+  it('says nothing about what an older fleet-audit did not give', () => {
+    save(
+      changed((audit) => {
+        for (const item of valueOf<Record<string, unknown>[]>(audit, 'hardware.filesystems')) delete item.options;
+      }),
+      start,
+    );
+    save(createFullAudit(), daysLater(1));
+    expect(changesBetween('2026-11-01', '2026-11-30').filter(({ section }) => section === 'filesystems')).toEqual([]);
+  });
+});
+
 describe('what changes all the time', () => {
+  it('makes no version of the open ports while Docker restarts', () => {
+    type Docker = 'running' | 'starting' | 'stopped';
+    const withPorts = (docker: Docker, port: number) =>
+      changed((audit) => {
+        const [web] = valueOf<Record<string, unknown>[]>(audit, 'containers.containers');
+        const isRunning = docker === 'running';
+        const published = [8080, port].map((number) => ({
+          protocol: 'tcp',
+          address: '0.0.0.0',
+          port: number,
+          container_port: 80,
+        }));
+        const container = {
+          ...web,
+          name: 'web',
+          state: isRunning ? 'running' : 'exited',
+          restart_policy: 'always',
+          swarm_service: null,
+          ports: isRunning ? published : [],
+        };
+        const unknown = { status: 'unknown', reason: 'Docker does not run' };
+        const isStopped = docker === 'stopped';
+        setAnswer(audit, 'containers.containers', isStopped ? unknown : { status: 'known', value: [container] });
+        const containers = isRunning
+          ? published.map((item) => ({ ...item, container: 'web', image: 'nginx', scope: 'any' }))
+          : [];
+        setAnswer(
+          audit,
+          'exposure.container_ports',
+          isStopped ? unknown : { status: 'known', value: { containers, services: [] } },
+        );
+        if (!isRunning) return;
+        const proxy = {
+          program: 'docker-proxy',
+          executable: '/usr/bin/docker-proxy',
+          user: 'root',
+          unit: 'docker.service',
+        };
+        valueOf<unknown[]>(audit, 'exposure.listening').push(
+          ...published.map(({ protocol, address, port: number }) => ({
+            protocol,
+            address,
+            interface: null,
+            port: number,
+            scope: 'any',
+            processes: [proxy],
+          })),
+        );
+      });
+    save(withPorts('running', 39_001), start);
+    const before = countVersions();
+    save(withPorts('stopped', 0), daysLater(1));
+    save(withPorts('starting', 0), daysLater(2));
+    save(withPorts('running', 40_001), daysLater(3));
+    expect(countVersions()).toBe(before);
+    const ports = listOf('open_ports', 'containerPorts');
+    expect(ports.map(({ name }) => name).toSorted()).toEqual([
+      '0.0.0.0:8080 → 80/tcp',
+      'a port that Docker chooses → 80/tcp',
+    ]);
+    expect(ports.flatMap(({ facts }) => facts)).toContainEqual({ label: 'Port now', text: '40001' });
+  });
+
   it('makes no version of a restart of Docker or of a program', () => {
     const withDocker = (isAfter: boolean) =>
       changed((audit) => {
@@ -332,6 +483,17 @@ describe('the versions', () => {
     expect(allChanges()).toEqual([]);
   });
 
+  it('tells two cron jobs with the same command apart', () => {
+    const job = (schedule: string) => ({ file: '/etc/crontab', user: 'root', schedule, command: 'backup' });
+    const withJobs = (...schedules: string[]) =>
+      changed((audit) => setAnswer(audit, 'schedules.cron_jobs', { status: 'known', value: schedules.map(job) }));
+    save(withJobs('0 1 * * *', '0 2 * * *'), start);
+    save(withJobs('0 2 * * *'), daysLater(1));
+    expect(allChanges()).toMatchObject([
+      { kind: 'removed', facts: expect.arrayContaining([{ label: 'Schedule', text: '0 1 * * *' }]) },
+    ]);
+  });
+
   it('removes those that ended more than a year ago, and never the present one', () => {
     save(createFullAudit(), start);
     save(changed(addUser), daysLater(10));
@@ -366,6 +528,19 @@ const prepareOther = () => {
 };
 
 describe('a machine that wants to do harm', () => {
+  it('cannot name something that every object has', () => {
+    save(
+      changed((audit) => {
+        for (const address of valueOf<{ scope: string }[]>(audit, 'network.addresses')) address.scope = 'constructor';
+        for (const socket of valueOf<{ scope: string }[]>(audit, 'exposure.listening')) socket.scope = 'toString';
+      }),
+      start,
+    );
+    expect(listOf('network', 'addresses')[0]?.facts).toContainEqual({ label: 'Reach', text: 'constructor' });
+    expect(listOf('open_ports', 'listening')[0]?.facts).toContainEqual({ label: 'Reach', text: 'toString' });
+    expect(describeLevel('constructor')).toBe('constructor');
+  });
+
   it('cuts long text and takes out what cannot be seen', () => {
     save(
       changed((audit) => {
@@ -444,4 +619,13 @@ it.each([
 ])('knows when %s begins and ends', (day, first, last) => {
   expect(startOfDay(day, timeZone).toISOString()).toBe(first);
   expect(endOfDay(day, timeZone).toISOString()).toBe(last);
+});
+
+it.each([
+  ['America/Havana', '2026-03-08', '2026-03-08T05:00:00.000Z', '2026-03-09T04:00:00.000Z'],
+  ['America/Santiago', '2026-09-06', '2026-09-06T04:00:00.000Z', '2026-09-07T03:00:00.000Z'],
+  ['Pacific/Auckland', '2026-12-31', '2026-12-30T11:00:00.000Z', '2026-12-31T11:00:00.000Z'],
+])('knows when a day begins in %s, where midnight can be left out', (zone, day, first, last) => {
+  expect(startOfDay(day, zone).toISOString()).toBe(first);
+  expect(endOfDay(day, zone).toISOString()).toBe(last);
 });

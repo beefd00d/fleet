@@ -79,11 +79,39 @@ function mergeList(
     return previous && part.settle ? (part.settle(item, previous) as object) : item;
   });
   if (isBlind === 'no') return { items, kept: [] };
+  // A field that such an answer leaves empty is not known, and not gone.
+  const filled = items.map((item) => fillEmpty(item, known.get(itemId(part, item))));
   const present = new Set(items.map((item) => itemId(part, item)));
   const kept = [...known].filter(
     ([id]) => !present.has(id) && (isBlind === 'in another way' || keptBefore.includes(id)),
   );
-  return { items: arrangeItems(part, [...items, ...kept.map(([, item]) => item)]), kept: kept.map(([id]) => id) };
+  const together = part.isOrdered
+    ? putBack(part, filled, before ?? [], new Set(kept.map(([id]) => id)))
+    : [...filled, ...kept.map(([, item]) => item)];
+  return { items: arrangeItems(part, together), kept: kept.map(([id]) => id) };
+}
+
+const fillEmpty = (item: object, before: object | undefined): object =>
+  before
+    ? Object.fromEntries(
+        Object.entries(item).map(([key, value]) => [key, value ?? (before as Record<string, unknown>)[key] ?? null]),
+      )
+    : item;
+
+/** Each kept item behind the one that it was behind before, so that the order does not seem to change. */
+function putBack(part: ListPart, items: object[], before: object[], kept: Set<string>): object[] {
+  const followers = new Map<string | null, object[]>();
+  let last: string | null = null;
+  const present = new Set(items.map((item) => itemId(part, item)));
+  for (const item of before) {
+    const id = itemId(part, item);
+    if (present.has(id)) last = id;
+    else if (kept.has(id)) followers.set(last, [...(followers.get(last) ?? []), item]);
+  }
+  return [
+    ...(followers.get(null) ?? []),
+    ...items.flatMap((item) => [item, ...(followers.get(itemId(part, item)) ?? [])]),
+  ];
 }
 
 /** What Fleet knows about a section after an answer. `isRead` is false when the answer has none of its values. */
@@ -112,14 +140,25 @@ function mergeSection(
       } else if (wasUnread) notes.unread[key] = wasUnread;
       continue;
     }
-    isRead = true;
-    if ('isAbsent' in answer) continue;
+    if ('isAbsent' in answer) {
+      isRead = true;
+      continue;
+    }
     const value = cleanTexts(answer.value);
     if (part.kind === 'value') {
+      // Null in an incomplete answer means that nobody could tell.
+      if (value === null && answer.problems) {
+        if (old !== undefined) merged[key] = old;
+        const reason = cleanTexts(answer.problems.join('. ')) as string;
+        notes.unread[key] = { reason, since: before?.now?.unread?.[key]?.since ?? seenAt.toISOString() };
+        continue;
+      }
+      isRead = true;
       const isSettled = part.settle && old !== undefined && old !== null && value !== null;
       merged[key] = isSettled ? part.settle?.(value, old) : value;
       continue;
     }
+    isRead = true;
     const problems = (cleanTexts(answer.problems ?? []) as string[]).slice(0, 5);
     const isBlindAsBefore = JSON.stringify(before?.now?.partial?.[key]) === JSON.stringify(problems);
     const { items, kept } = mergeList(part, value as unknown[], old as object[] | undefined, {
@@ -178,7 +217,8 @@ function saveSection(
     seenAt = new Date(latest.lastSeenAt.getTime() + 1);
   }
   const { data, isRead } = mergeSection(section, answers, latest && asData(latest), seenAt);
-  if (!latest && Object.keys(data).length === 0) return;
+  // A section that was never read has no row, so that the page does not call it read.
+  if (!latest && (!isRead || Object.keys(data).length === 0)) return;
   const values = { data: data as JsonValue, hash: hashSection(data) };
   const change = (id: string, changed: Partial<StoredVersion>) =>
     transaction.update(systemDetails).set(changed).where(eq(systemDetails.id, id)).run();

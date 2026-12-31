@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.63.0 |
+| Version | 0.64.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:43 CST |
+| Last modified | 2026-12-31 07:57 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 

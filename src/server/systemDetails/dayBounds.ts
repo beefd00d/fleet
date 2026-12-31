@@ -20,9 +20,11 @@ function offsetAt(moment: number, timeZone: string): number {
 /** The first moment of a day such as `2026-12-31` in a timezone. */
 export function startOfDay(day: string, timeZone: string): Date {
   const midnight = Date.parse(`${day}T00:00:00Z`);
-  const guess = midnight - offsetAt(midnight, timeZone);
-  // Asked again, because the clocks can have changed between the two.
-  return new Date(midnight - offsetAt(guess, timeZone));
+  // The clocks can change on this day or beside it, in some places at midnight itself. Then the day begins at one o'clock.
+  const possible = [midnight - millisecondsPerDay, midnight + millisecondsPerDay]
+    .map((moment) => new Date(midnight - offsetAt(moment, timeZone)))
+    .toSorted((first, second) => first.getTime() - second.getTime());
+  return possible.find((moment) => dayOf(moment, timeZone) === day) ?? new Date(midnight);
 }
 
 export const endOfDay = (day: string, timeZone: string): Date => startOfDay(addDays(day, 1), timeZone);

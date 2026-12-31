@@ -62,6 +62,8 @@ function compareLists(key: string, part: ListPart, older: object[], newer: objec
     const [before, after] = [part.facts(old), part.facts(item)];
     const changes = Object.keys({ ...before, ...after }).flatMap((label) => {
       const [was, is] = [before[label] || null, after[label] || null];
+      // What an older fleet-audit did not say is no change.
+      if (before[label] === undefined || after[label] === undefined) return [];
       return was === is ? [] : [{ label, before: was, after: is }];
     });
     if (changes.length > 0) differences.push({ ...describe(id, item), kind: 'changed', changes });

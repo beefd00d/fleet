@@ -91,7 +91,7 @@ test('shows the system details, what changed, and which machines have a package'
   await expect(page.getByText('The first day must not be after the last one')).toBeVisible();
   await page.getByLabel('From', { exact: true }).fill('2026-01-01');
   await page.getByLabel('To', { exact: true }).fill(today);
-  await expect(page.getByText('Fleet read this machine for the first time on')).toBeVisible();
+  await expect(page.getByText('What changed before')).toBeVisible();
   await expect(changes).toHaveCount(4);
 
   const search = page.getByRole('searchbox', { name: 'Such as openssl 3.0.13' });

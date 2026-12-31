@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.79.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:49 CST |
+| Last modified | 2026-12-31 07:57 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -179,3 +179,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 199 | On a Proxmox node whose own firewall is on, `fleet-audit` says that `firewall.ssh_openings` is unknown: "a rule without a target", in the chain `PVEFW-smurflog` that Proxmox makes. `find_ssh_openings` stops at any rule without a target, because `iptables` shows some rules of nft without their end. Seen on 2026-12-31 on one real node, read only. For package A of Phase 3 | Fleet cannot say from the audit whether SSH of the node is open. It does not claim that it is closed | None |
 | 200 | The section Open ports of the system details does not say whether a port answers from outside, as the spec asks | The page says so | The checks from outside will know it |
 | 201 | The parts of the system details that need a newer `fleet-audit` (packages, services and schedules, containers, interfaces, routes) were only tried with made-up samples, never with a real machine | A real answer could make a version at every check, for a reason that nobody has seen | Look at What changed on a real machine after that program is there |
+| 202 | A published port of a container that the owner moves from one number between 32768 and 60999 to another is no change in the system details, because `fleet-audit` does not say who chose the number | What changed does not show it. The tab shows the present number | `fleet-audit` could give the port that was asked for |
+| 203 | A `fleet-audit` that does not give the containers yet cannot tell Fleet that one is down. A check in the moment between the start of Docker and that of its containers then shows their ports as gone, and the next one as new | Two false changes, seldom | Goes away with the newer program |
+| 204 | In the system details, what a first incomplete list left out is shown as new once the list is complete. Of a list with more than 10,000 items, those after that are shown as gone when others come before them. A cron job with another schedule is shown as one that is gone and one that is new | Changes that are none, or two lines for one | None |
+| 205 | When the clock of the central machine was far ahead once, the versions of the system details that were saved then keep their date, and later ones are put right after them | What changed shows them only on that later day | Set the clock right. It ends when that day has come |

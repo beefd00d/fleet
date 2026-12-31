@@ -201,11 +201,14 @@ export function describeSections(
     },
     open_ports: {
       listening: list('exposure.listening', describeListening),
-      containerPorts: list('exposure.container_ports', ({ containers }) =>
-        containers.map(({ container, scope, ...port }): ContainerPortItem => {
-          const published = describePort(port);
-          return { container, ...published, scope, ...(published.isChosenByDocker && { now: { port: port.port } }) };
-        }),
+      containerPorts: withStoppedContainers(
+        readAuditCheck(audit, 'containers.containers'),
+        list('exposure.container_ports', ({ containers }) =>
+          containers.map(({ container, scope, ...port }): ContainerPortItem => {
+            const published = describePort(port);
+            return { container, ...published, scope, ...(published.isChosenByDocker && { now: { port: port.port } }) };
+          }),
+        ),
       ),
       servicePorts: list('exposure.container_ports', ({ services }) =>
         services.map(({ service, protocol, port, container_port: containerPort, mode }) => ({
@@ -308,9 +311,39 @@ const isGivenByChance = ({ protocol, port, scope, processes }: AuditValue<'expos
   processes.some(({ program }) => program) &&
   (protocol === 'udp' || scope === 'loopback' || scope === 'tailnet');
 
+/** The program with which Docker passes a published port on. The port is among those of the containers already. */
+const isDockerProxy = ({ processes }: AuditValue<'exposure.listening'>[number]) =>
+  processes.length > 0 &&
+  processes.every(
+    ({ executable, user, unit }) =>
+      executable?.startsWith('/usr/') &&
+      executable.endsWith('/docker-proxy') &&
+      user === 'root' &&
+      unit === 'docker.service',
+  );
+
+/**
+ * Docker lists no ports of a container that does not run. While Docker restarts, that must not look as if they were closed for good, so
+ * the list counts as incomplete as long as a container is down that Docker should start by itself.
+ */
+function withStoppedContainers(
+  containers: AuditAnswer<AuditValue<'containers.containers'>>,
+  ports: PartAnswer | undefined,
+): PartAnswer | undefined {
+  if (containers.status !== 'known' || !ports || !('value' in ports)) return ports;
+  const stopped = describeContainers(containers.value).filter(
+    ({ now, restartPolicy, isSwarmService }) =>
+      now?.state !== 'running' && (isSwarmService || (restartPolicy !== null && restartPolicy !== 'no')),
+  );
+  if (stopped.length === 0) return ports;
+  const names = stopped.map(({ name }) => name).toSorted();
+  return { ...ports, problems: [...(ports.problems ?? []), `These containers do not run: ${names.join(', ')}`] };
+}
+
 function describeListening(sockets: AuditValue<'exposure.listening'>): ListeningItem[] {
   const found = new Map<string, ListeningItem>();
   for (const socket of sockets) {
+    if (isDockerProxy(socket)) continue;
     const { protocol, address, interface: name, port, scope, processes } = socket;
     const programs = [
       ...new Map(

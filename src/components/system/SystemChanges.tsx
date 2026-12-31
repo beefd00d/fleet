@@ -44,11 +44,11 @@ export function SystemChanges({ machineId }: { machineId: string }) {
       {isPossible && !isError && !data && <Skeleton active title={false} />}
       {isPossible && !isError && data && (
         <>
-          {data.knownSince && (
-            <p className="mt-0 mb-2 text-text-secondary">
-              Fleet read this machine for the first time on {data.knownSince}. Changes before that are not known.
+          {data.knownSince.map(({ at, titles }) => (
+            <p key={at} className="mt-0 mb-2 text-text-secondary">
+              What changed before {at} is not known{titles && ` for ${titles.join(', ')}`}.
             </p>
-          )}
+          ))}
           {data.changes.length === 0 ? (
             <p className="m-0">Nothing changed in this time.</p>
           ) : (

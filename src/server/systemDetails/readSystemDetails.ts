@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, max, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, max, sql } from 'drizzle-orm';
 import { systemSections, systemSectionTitles, type SystemSection } from '../../shared';
 import type { Reader } from '../database/connection';
 import { systemDetails } from '../database/schema';
@@ -155,13 +155,14 @@ export function readSystemChanges(
       return listChanges(section, versions);
     })
     .toSorted((first, second) => second.at.getTime() - first.at.getTime());
-  const firstReadAt = database
-    .select({ at: systemDetails.firstSeenAt })
+  const firstRead = database
+    .select({ section: systemDetails.section, at: sql<number>`min(${systemDetails.firstSeenAt})` })
     .from(systemDetails)
     .where(eq(systemDetails.machineId, machineId))
-    .orderBy(asc(systemDetails.firstSeenAt))
-    .limit(1)
-    .get()?.at;
+    .groupBy(systemDetails.section)
+    .all();
+  const late = firstRead.filter(({ at }) => at > start.getTime() && at < end.getTime());
+  const lateMoments = [...new Set(late.map(({ at }) => at))].toSorted((first, second) => first - second);
   return {
     from: firstDay,
     to: lastDay,
@@ -169,8 +170,11 @@ export function readSystemChanges(
       .slice(0, mostChanges)
       .map(({ at, ...change }): SystemChange => ({ ...change, at: formatMoment(at) })),
     total: changes.length,
-    /** When Fleet first looked, if that was later than the beginning. Changes before that are not known. */
-    knownSince: firstReadAt && firstReadAt > start ? formatMoment(firstReadAt) : null,
+    /** From when on something is known, if that was later than the beginning. `titles` is null for all that is known. */
+    knownSince: lateMoments.map((moment) => {
+      const sections = late.filter(({ at }) => at === moment).map(({ section }) => systemSectionTitles[section]);
+      return { at: formatMoment(new Date(moment)), titles: sections.length === firstRead.length ? null : sections };
+    }),
   };
 }
 export type SystemChanges = ReturnType<typeof readSystemChanges>;

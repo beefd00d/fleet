@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.36.0 |
+| Version | 0.37.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:43 CST |
+| Last modified | 2026-12-31 07:57 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -378,10 +378,11 @@ The database does not check these.
   from the version after it. **Read an older one only through `readSystemDetails.ts`:** alone it means nothing. Deleting from the oldest side is safe, deleting one in the middle is not.
 - **What is under a key `now` or `space` makes no version** and is only kept for the present one: used space, the state of a container, the next run of a timer, a port that a program gets by chance.
 - **`now` at the top of a section** holds what the last reading could not see: `unread`, `partial` and `kept`. A part that was never read has no key at all.
-- **Nothing is "gone" because it could not be read.** An unread part keeps its value. An incomplete list keeps the items that are not in it. Only when it is incomplete for the same reasons
+- **Nothing is "gone" because it could not be read.** An unread part keeps its value, and so does a field that an incomplete answer leaves empty. A section of which nothing was read yet has no row. An incomplete list keeps the items that are not in it. Only when it is incomplete for the same reasons
   as the time before does a missing item count as gone, because then Fleet was as blind before. Without this, a user that was removed would never be noticed on a machine whose list is always incomplete.
 - **A restart of Docker makes no version.** Left out or made equal: `veth` and similar interfaces, the hardware address and state of Docker's bridges, containers of Swarm (stored under the name of the service),
-  ports from 32768 to 60999 that a program or Docker chose, and the order of every list from Docker. A TCP port in that range that others can reach stays exact.
+  ports from 32768 to 60999 that a program or Docker chose, the sockets of `docker-proxy`, and the order of every list from Docker. A TCP port in that range on which a program itself answers
+  others stays exact. While a container is down that Docker should start by itself, the list of the ports of containers counts as incomplete.
 - **An answer that is older than the saved one is ignored.** One of the same moment replaces it.
 - **Limits, because the machine decides what it sends:** 1,100 characters for a text, 10,000 items for a list, 5 MB of older versions for a section. The oldest go first.
 - **Kept for a year** after they were replaced, by `removeOldVersions` in the reader `systemDetails.ts`.
