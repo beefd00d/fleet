@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import { machine, machineAddress, sshAccess } from '../../src/server/database/schema';
 import { listMachines } from '../../src/server/machines/listMachines';
+import { recordEvent } from '../../src/server/events/events';
 import { saveLockdownState, saveUnfinishedCheck, type NewLockdownState } from '../../src/server/ssh/lockdownState';
 import type { SshAccessStatus } from '../../src/shared';
 import { createDatabase, prepareMachines } from '../testDatabase';
@@ -40,6 +41,37 @@ describe('the warning that SSH is open to the internet', () => {
   it('is there after a job that failed while SSH answered', () => {
     saveUnfinishedCheck(database, machineId, 'It failed.', [22]);
     expect(shown()).toEqual(isOpen);
+  });
+
+  describe('on a machine that Fleet has closed before', () => {
+    beforeEach(() =>
+      recordEvent(database, { machineId, type: 'public_ssh_closed', message: 'SSH is closed', actor: 'fleet' }),
+    );
+
+    it('is there after an undo, and while the next check has not ended', () => {
+      saveLockdownState(database, machineId, { isLockedDown: false, since: null });
+      expect(shown()).toEqual(isOpen);
+      saveUnfinishedCheck(database, machineId, 'It has not ended.');
+      expect(shown()).toEqual(isOpen);
+      saveLockdownState(database, machineId, closed);
+      expect(shown()).toEqual(isUnknown);
+      saveUnfinishedCheck(database, machineId, 'It has not ended.');
+      expect(shown()).toEqual(isUnknown);
+    });
+
+    it('is not there at home, where the router can still keep the internet away', () => {
+      change({ hosting: 'home' });
+      saveLockdownState(database, machineId, { isLockedDown: false, since: null });
+      expect(shown()).toEqual(isUnknown);
+    });
+  });
+
+  it('stays when a check starts, until somebody has looked again', () => {
+    saveLockdownState(database, machineId, { ...closed, openPorts: [22] });
+    saveUnfinishedCheck(database, machineId, 'It has not ended.');
+    expect(shown()).toEqual(isOpen);
+    saveUnfinishedCheck(database, machineId, 'It failed.', []);
+    expect(shown()).toEqual(isUnknown);
   });
 
   it.each<[string, NewLockdownState]>([

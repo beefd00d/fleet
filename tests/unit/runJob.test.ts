@@ -161,6 +161,24 @@ describe('runJob', () => {
     expect(Math.max(...sizes)).toBeLessThan(550_000);
   });
 
+  it('counts lines without text too', async () => {
+    const id = queue(['first', 'second']);
+    await run({
+      first: ({ log }) => {
+        log('\n'.repeat(24_999));
+        return Promise.resolve(succeeded);
+      },
+      second: ({ log }) => {
+        log('The end');
+        return Promise.resolve(succeeded);
+      },
+    });
+    const parts = [readJobLog(database, id, null)];
+    while (parts.at(-1)?.hasMore) parts.push(readJobLog(database, id, parts.at(-1)?.cursor ?? null));
+    expect(parts.map(({ lines }) => lines.length)).toEqual([10_000, 10_000, 5001]);
+    expect(parts.at(-1)?.lines.at(-1)).toEqual({ stepKey: 'second', text: 'The end' });
+  });
+
   it('makes a new job when the old one had succeeded', async () => {
     const id = queue(['read_host_key']);
     await run({ read_host_key: () => Promise.resolve(succeeded) });

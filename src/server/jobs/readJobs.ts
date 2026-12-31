@@ -148,6 +148,8 @@ export function readJob(database: Database, jobId: string, adminUser: string | u
 const cursorSeparator = '.';
 /** In one answer. The web process writes it into a page several times over, and has little memory for many pages at once. */
 const mostLogCharacters = 500_000;
+/** A line without text needs room too. */
+const mostLogLines = 10_000;
 
 /**
  * The lines after a cursor, which holds how much of each step was read. The steps are counted one by one, because a
@@ -176,17 +178,14 @@ export function readJobLog(database: Database, jobId: string, after: string | nu
           .from(jobStep)
           .where(eq(jobStep.id, id))
           .get()?.text ?? '';
-      const length = countCharacters(text);
-      hasMore = length > room;
       // Every line ends with a line break, so only a text that was cut has a rest without one.
-      const whole = text.slice(0, text.lastIndexOf('\n') + 1);
-      const wholeLength = hasMore ? countCharacters(whole) : length;
-      room -= wholeLength;
-      whole
-        .split('\n')
-        .slice(0, -1)
-        .forEach((line) => lines.push({ stepKey: key, text: line }));
-      return start + wholeLength;
+      const whole = text.split('\n').slice(0, -1);
+      const taken = whole.slice(0, mostLogLines - lines.length);
+      hasMore = countCharacters(text) > room || taken.length < whole.length;
+      taken.forEach((line) => lines.push({ stepKey: key, text: line }));
+      const length = countCharacters(taken.join('\n')) + Math.min(taken.length, 1);
+      room -= length;
+      return start + length;
     });
     return { lines, cursor: cursor.join(cursorSeparator) || '0', hasMore };
   });

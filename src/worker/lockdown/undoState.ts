@@ -1,13 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { machine } from '../../server/database/schema';
-import { findAccess, listAccess, saveAccess, setAccessStatus, type Access } from '../../server/ssh/access';
+import { listAccess, type Access } from '../../server/ssh/access';
 import { listPublicAddresses, type LockdownState, type SshEvidence } from '../../server/ssh/lockdownState';
 import { describeAudit } from '../../server/detection/describeAudit';
 import { describeAddress } from '../../server/machines/addressScope';
 import { defaultSshPort, fleetSshPort } from '../../shared';
 import { StepFailure, type JobContext } from '../jobContext';
-import { saveFinding } from '../saveFinding';
 import { runAudit } from '../setUpMachine/detectMachine';
 import { readFromMachine, type WayIn } from '../setUpMachine/login';
 import { probePort } from '../ssh';
@@ -71,33 +71,55 @@ export async function readUndoState(context: JobContext, wayIn: WayIn): Promise<
   };
 }
 
-type Way = Pick<Access, 'machineId' | 'host' | 'port' | 'username'>;
+const isOnTailnet = ({ host }: Access) => describeAddress(host).scope === 'tailnet';
 
-const isOnTailnet = ({ host }: Way) => describeAddress(host).scope === 'tailnet';
+/** What a job has learned at addresses where Fleet has no saved login. Such an address gets no row of its own for it. */
+interface Tries {
+  /** All addresses lead to one SSH server, and servers ban an address after a few refusals. */
+  isRefused: boolean;
+  /** Ports where something else answers, such as another SSH server on port 22. That says nothing about the other port. */
+  otherServers: Set<string>;
+}
+const triesOfJobs = new WeakMap<JobContext, Tries>();
 
-/** A login that was refused once is not tried again, because servers ban an address after a few. */
-const isGivenUp = ({ status }: Access) => status === 'refused' || status === 'host_key_changed';
+function readTries(context: JobContext): Tries {
+  const tries = triesOfJobs.get(context) ?? { isRefused: false, otherServers: new Set() };
+  triesOfJobs.set(context, tries);
+  return tries;
+}
+
+const nameOf = ({ host, port }: Pick<Access, 'host' | 'port'>) => `${host} ${port}`;
+
+/** The saved logins, the tailnet first. A login that was refused once is not tried again. */
+const listSavedWays = ({ database }: JobContext, { machineId, username, port }: Access): Access[] =>
+  listAccess(database, machineId)
+    .filter(
+      (access) =>
+        access.username === username &&
+        access.port === port &&
+        access.method === 'fleet_key' &&
+        access.status !== 'refused' &&
+        access.status !== 'host_key_changed',
+    )
+    .sort((first, second) => Number(isOnTailnet(second)) - Number(isOnTailnet(first)));
 
 /**
- * Where the machine can answer the user of this login, the tailnet first. That is more than the saved logins: a machine
- * that joined the tailnet with a command has none for its public addresses.
+ * The public addresses without a saved login. A machine that joined the tailnet with a command has none for any of them.
+ * They get the host key that the owner confirmed for this job.
  */
-function listWaysBack({ database }: JobContext, { machineId, username, port }: Access): Way[] {
-  const saved = listAccess(database, machineId).filter((access) => access.username === username);
+function listOtherWays({ database }: JobContext, access: Access): Access[] {
+  const { machineId, username } = access;
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
-  const addresses = target ? listPublicAddresses(database, target) : [];
-  const ways: Way[] = [
-    ...saved.filter((access) => access.port === port),
-    ...addresses.flatMap(({ address: host }) =>
-      [fleetSshPort, defaultSshPort].map((publicPort) => ({ machineId, host, port: publicPort, username })),
-    ),
-  ];
-  const isSame = (first: Way) => (second: Way) => first.host === second.host && first.port === second.port;
-  return ways
-    .filter((way, index) => ways.findIndex(isSame(way)) === index)
-    .filter(({ host }) => !saved.some((access) => access.host === host && isGivenUp(access)))
-    .filter((way) => (saved.find(isSame(way))?.method ?? 'fleet_key') === 'fleet_key')
-    .sort((first, second) => Number(isOnTailnet(second)) - Number(isOnTailnet(first)));
+  if (!target) return [];
+  const saved = new Set(
+    listAccess(database, machineId)
+      .filter((way) => way.username === username)
+      .map(nameOf),
+  );
+  return listPublicAddresses(database, target)
+    .flatMap(({ address: host }) => [fleetSshPort, defaultSshPort].map((port) => ({ host, port })))
+    .filter((way) => !saved.has(nameOf(way)))
+    .map((way): Access => ({ ...access, ...way, id: randomUUID(), method: 'fleet_key', status: 'untested' }));
 }
 
 /**
@@ -109,36 +131,23 @@ export async function askFromAnywhere<Answer>(
   wayIn: WayIn,
   ask: (context: JobContext, wayIn: WayIn) => Promise<Answer>,
 ): Promise<Answer | null> {
-  const { database, signal } = context;
-  const { hostKey } = wayIn.access;
+  const tries = readTries(context);
+  const saved = listSavedWays(context, wayIn.access);
+  const others = listOtherWays(context, wayIn.access);
   const probed = await Promise.all(
-    listWaysBack(context, wayIn.access).map(async (way) => ({
-      way,
-      answer: await probePort(way.host, way.port, signal),
+    [...saved, ...others].map(async (access) => ({
+      access,
+      isOpen: (await probePort(access.host, access.port, context.signal)) === 'open',
     })),
   );
-  const givenUpHosts = new Set<string>();
-  for (const { way } of probed.filter(({ answer }) => answer === 'open')) {
-    if (givenUpHosts.has(way.host)) continue;
-    // A row of its own, so that a refusal is remembered.
-    if (!findAccess(database, way)) {
-      await saveFinding(
-        context,
-        (transaction) => void saveAccess(transaction, way, { method: 'fleet_key', status: 'untested', hostKey }),
-      );
-    }
-    const access = findAccess(database, way);
-    if (!access) continue;
+  for (const { access } of probed.filter(({ isOpen }) => isOpen)) {
+    if (others.includes(access) && (tries.isRefused || tries.otherServers.has(nameOf(access)))) continue;
     try {
-      const answer = await ask(context, { ...wayIn, access });
-      if (access.status === 'untested') {
-        await saveFinding(context, (transaction) => void setAccessStatus(transaction, access.id, 'working'));
-      }
-      return answer;
+      return await ask(context, { ...wayIn, access });
     } catch (error) {
       if (!(error instanceof StepFailure)) throw error;
-      const after = findAccess(database, way);
-      if (after && isGivenUp(after)) givenUpHosts.add(way.host);
+      if (error.reason === 'key_refused') tries.isRefused = true;
+      if (error.reason === 'host_key_changed') tries.otherServers.add(nameOf(access));
     }
   }
   return null;

@@ -400,7 +400,7 @@ Server functions for the pages, in `src/functions/jobs.ts`:
 | `findOnTailnet` | POST | `machineIdSchema` | `ChangeResult<TailnetMachine>`. Saves the Tailscale addresses of the machine |
 | `fetchJob` | GET | `jobIdSchema` | `JobPage` or null |
 | `fetchMachineJobs` | GET | `machineIdSchema` | `JobSummary[]`, newest first |
-| `fetchJobLog` | GET | `readJobLogSchema` | `JobLog`: the lines after a cursor, at most `mostLogCharacters` in one answer. `hasMore` says that the page has to ask again at once |
+| `fetchJobLog` | GET | `readJobLogSchema` | `JobLog`: the lines after a cursor, at most `mostLogCharacters` and `mostLogLines` in one answer. `hasMore` says that the page has to ask again at once |
 | `cancelJob` | POST | `jobIdSchema` | `ChangeResult` |
 | `fetchPublicSsh`, in `publicSsh.ts` | GET | `machineIdSchema` | `PublicSsh`, or null for a machine that is not set up |
 | `startLockdown`, in `publicSsh.ts` | POST | `startLockdownSchema` | `JobStarted` |
@@ -602,7 +602,8 @@ The step `lockdown` of a setup and the job `lock_down_machine` run the same func
   page does not say "closed": see below.
 - **After a failure the job looks for the machine everywhere** (`askFromAnywhere` in `undoState.ts`): its saved logins, then ports 5822 and 22 of each public address, as the
   admin user and with the host key of the job. A machine that joined the tailnet with a command has no saved login for a public address, and the job once searched 7 minutes for one whose
-  SSH was open again. A login that works there is saved, and so is a refusal, which is not tried again.
+  SSH was open again. Nothing about these tries is saved as a login. After one refusal the job tries none of these addresses again, because all lead to the same SSH server. Another host
+  key rules out only that port, because port 22 can belong to something else.
 - **The restart** is part of a setup, except when the machine is active already, because then something may run there. In the
   job of its own it happens only if the owner has ticked it. Without it, nothing shows that Tailscale starts at boot.
 - **Only a confirmation that Fleet sent makes the job succeed.** When someone else confirms on the machine and the proof of
@@ -819,9 +820,11 @@ identifier, purpose and `alsoSearched` (`machineFilters.ts`). The guests of a Pr
 **The status with its reasons** comes from `describeStatus` in `src/server/machines/health.ts`, for `listMachines` and `readMachine`. A machine that is not `active` shows its lifecycle. An active one is
 `unknown`, with "Not monitored yet", because section 8 of the spec calls a machine without a linked integration that. It is `warning` when `listWarnings` in `warnings.ts` finds one of these:
 
-- **SSH is open to the internet:** Fleet has closed it, or a job tried to, and a port of SSH has answered from outside since. A machine where nobody
-  has closed SSH yet has no warning. The central machine never has one, because Fleet cannot look at it from outside.
-- **The fingerprint of its SSH server has changed:** a login or a reading at an address that the machine still has met another key.
+- **SSH is open to the internet:** Fleet has closed it and the machine has gone back since, or a port of SSH has answered from outside after a job closed it or tried to.
+  A new check does not take the warning away before it has looked. A machine that was never closed has no warning, also when its first lockdown was undone and Fleet saw that. At home
+  a machine that has gone back has none, because the router can still keep the internet away. The central machine never has one, because Fleet cannot look at it from outside.
+- **The fingerprint of its SSH server has changed:** a login of a job, or a reading, met another key at an address that the machine still has. The look at a
+  Proxmox node every 5 minutes does not save that, so there only a job finds it.
 
 Both come from the database and are as old as the last job or daily look. The page of the machine has the details. `at_risk`, `down` and `healthy` exist in the type, but nothing gives them before the monitoring of Phase 3.
 What else the app can show now is in other places:

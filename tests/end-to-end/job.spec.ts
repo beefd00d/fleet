@@ -115,7 +115,10 @@ test('shows all of a log that comes in parts', async ({ page, startOwnFleet }) =
         .run();
     },
   });
-  await openPage(page, `${address}/jobs/${jobId}`);
+  const response = await openPage(page, `${address}/jobs/${jobId}`);
+  const sent = await response?.text();
+  expect(sent).toContain('Line 0 ');
+  expect(sent).not.toContain('Line 7999 ');
   const log = page.locator('pre');
   await expect(log).toContainText('Line 0 ');
   await expect(log).toContainText('Line 7999 ');

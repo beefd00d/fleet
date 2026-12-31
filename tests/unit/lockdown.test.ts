@@ -360,30 +360,46 @@ describe('closing public SSH', () => {
       }
       expect(output.split('Answers again: ')[1]?.split('\n')[0]?.split(', ')).toHaveLength(4);
       expect(publicSsh()).toMatchObject({ state: 'open', openPorts: [22, 5822] });
-      expect(publicWays()).toMatchObject([{ port: 5822, username: adminUser, status: 'working' }]);
     });
 
-    it.each([
-      ['Host key verification failed.', 'host_key_changed'],
-      ['Permission denied (publickey).', 'refused'],
-    ])('trusts no answer without its login, and tries each address once: %s', async (answer, status) => {
-      passTime();
+    const answerPublicLogins = (answer: string, port = '') =>
       set(
         'ssh',
         read('ssh').replace(
           '\nif [ -e "$here/slow" ]',
-          `\nif [ $way = public ]; then echo '${answer}' >&2; exit 255; fi$&`,
+          `\nif [ $way = public ] && case "$*" in *"${port}"*) true;; *) false;; esac; then echo '${answer}' >&2; exit 255; fi$&`,
         ),
       );
+
+    it('still tries port 5822 when another SSH server answers on port 22', async () => {
+      passTime();
+      answerPublicLogins('Host key verification failed.', '-p 22 ');
+      const probe = answers.probe;
+      // While the machine is closed, only the other server answers.
+      answers.probe = (host, port) => {
+        const answer = probe(host, port);
+        return host === publicAddress && port === 22 ? 'open' : answer;
+      };
+      expect(stepOf(await lockDown()).note).toContain('put its firewall and SSH settings back');
+    });
+
+    it.each([
+      // Each port can belong to another server, but a refusal comes from the machine itself.
+      ['Host key verification failed.', 4],
+      ['Permission denied (publickey).', 1],
+    ])('trusts no answer without its login, and does not repeat it: %s', async (answer, count) => {
+      passTime();
+      answerPublicLogins(answer);
       const { state, note } = stepOf(await lockDown());
       expect(state).toBe('failed');
       expect(note).toContain('could not see whether the machine has undone the change');
       expect(note).toContain(`the internet reaches port 22 of ${publicAddress}`);
-      expect(publicWays().map((way) => way.status)).toEqual([status, status]);
+      // A row would be a warning about the fingerprint that nothing takes away again.
+      expect(publicWays()).toEqual([]);
       const logins = read('ssh.log')
         .split('\n')
         .filter((line) => line.startsWith('public'));
-      expect(logins).toHaveLength(2);
+      expect(logins).toHaveLength(count);
       expect(publicSsh()).toMatchObject({ state: 'open', openPorts: [22, 5822] });
     });
   });
