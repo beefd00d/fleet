@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.28.0 |
+| Version | 0.29.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 17:46 CST |
+| Last modified | 2026-12-30 20:37 CST |
 
 ## The web app
 
