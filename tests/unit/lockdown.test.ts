@@ -838,8 +838,7 @@ describe('closing public SSH', () => {
   it.each([false, true])(
     'says that the undo is still armed, also when the last login fails: %s',
     async (failsAtLast) => {
-      const start = Date.now();
-      let time = start;
+      let time = Date.now();
       vi.spyOn(Date, 'now').mockImplementation(() => (time += 60_000));
       onTestFinished(() => void vi.restoreAllMocks());
       set('undo-after', '999');
@@ -859,7 +858,9 @@ describe('closing public SSH', () => {
 
   it('keeps the ports that were open when a new job reads the machine and then fails', async () => {
     saveUnfinishedCheck(database, machineId, 'It failed.', [22]);
-    // The first look at the machine works, and then no login does.
+    // The machine says that it is open, and then no login works.
+    const lockdown = known({ locked_down: false, confirmed_at: null });
+    set('audit.json', JSON.stringify(auditOf({ ...sshSections(), recovery: { lockdown } })));
     set('no-sudo');
     expect(stepOf(await lockDown()).state).toBe('failed');
     expect(publicSsh()).toMatchObject({ state: 'open', openPorts: [22] });
