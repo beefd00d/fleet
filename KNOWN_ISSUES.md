@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.60.0 |
+| Version | 0.61.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 23:48 CST |
+| Last modified | 2026-12-31 00:48 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -151,3 +151,5 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 171 | `fleet-restore-ssh` cut off by a hard reset in its first second leaves nothing armed and SSH as it was | Run it again after the restart |
 | 172 | Fixed on the development branch and in 0.1.4, not yet in a release: the role `sshd` ran before `firewall` and did not look whether an undo waits, so the undo could take its changes away again afterwards. Now it stops first | In a release: run the setup again after the undo has run |
 | 173 | A preview of a setup (`ansible-playbook machine.yml --check`) stops in the `tailscale` role at "Read whether this machine has joined already" on a machine that has joined, because the task does not run in a preview. In 0.1.3 and on the development branch | Preview with `--skip-tags tailscale` |
+| 174 | Porkbun's nameservers answer from many places, and Fleet sees only the nearest one. A public DNS server that asks another place can still get the old answer for a moment and keep it, for a new name up to 30 minutes | Wait. The step ends as skipped after 20 minutes and says which server still differs |
+| 175 | An extra address record that was deleted on the page Domains cannot be put back with **Undo** while the name has another entry | The history shows its value. Add it at Porkbun |
