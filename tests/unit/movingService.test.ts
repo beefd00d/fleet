@@ -329,8 +329,16 @@ describe('moving a service', () => {
       return Promise.resolve(atPorkbun(type));
     });
     await work();
+    // The worker looks again early, 6 seconds after the first look began.
+    pass(2000);
     const row = database.select().from(job).where(eq(job.id, jobId)).get();
-    expect(jobParametersSchema.parse(row?.parameters).notBefore).toBeGreaterThanOrEqual(Date.now() + 5000);
+    const { notBefore: _, ...parameters } = jobParametersSchema.parse(row?.parameters);
+    database.update(job).set({ parameters }).where(eq(job.id, jobId)).run();
+    await work();
+    expect(wereAskedInPublic()).toBe(false);
+    pass(3000);
+    await work();
+    expect(wereAskedInPublic()).toBe(true);
   });
 
   it('asks no public server about a name that was changed again during the look', async () => {
