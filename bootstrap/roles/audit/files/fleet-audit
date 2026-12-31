@@ -26,7 +26,7 @@ import time
 import traceback
 
 SCHEMA_VERSION = 1
-SCRIPT_VERSION = "1.6.0"
+SCRIPT_VERSION = "1.7.0"
 
 COMMAND_TIMEOUT_SECONDS = 10
 # Asks every storage and guest, and loads all of Proxmox first, which takes seconds on a slow machine.
@@ -34,16 +34,24 @@ PROXMOX_TIMEOUT_SECONDS = 30
 GUEST_AGENT_TIMEOUT_SECONDS = 10
 GUEST_AGENTS_AT_ONCE = 4
 ALL_GUEST_AGENTS_TIMEOUT_SECONDS = 60
+# apt puts the lists of all packages together in memory each time, because it may not save them.
+APT_TIMEOUT_SECONDS = 40
+ALL_CONTAINERS_TIMEOUT_SECONDS = 30
 MAXIMUM_FILE_BYTES = 1024 * 1024
 MAXIMUM_INCLUDE_DEPTH = 16
 MAXIMUM_DETAIL_LENGTH = 300
 # The patterns that find secrets get slow on long text, and any user can write a long key comment.
 MAXIMUM_TEXT_LENGTH = 1000
+# Any user can fill a crontab, and a router can have all routes of the internet.
+MAXIMUM_JOBS_PER_FILE = 500
+MAXIMUM_ROUTES = 500
 COMMAND_ENVIRONMENT = {
     "PATH": "/usr/sbin:/usr/bin:/sbin:/bin",
     "LC_ALL": "C.UTF-8",
     "HOME": "/nonexistent",
     "PYTHONDONTWRITEBYTECODE": "1",
+    # apt needs a file without a name for a moment. In memory that also works on a full disk.
+    "TMPDIR": "/dev/shm",
 }
 
 NOT_INSTALLED = "not installed"
@@ -107,7 +115,7 @@ KNOWN_NFTABLES_TABLES = re.compile(r"^((ip|ip6) (filter|nat|mangle|raw|security)
 BUILT_IN_CHAINS = {"PREROUTING", "INPUT", "FORWARD", "OUTPUT", "POSTROUTING"}
 # Chains whose rules the firewall role writes.
 FLEET_CHAINS = {"DOCKER-USER", "fleet-tailnet"}
-KNOWN_TARGET = re.compile(r"^(ufw6?-|ts-|DOCKER|f2b-|fleet-tailnet$)")
+KNOWN_TARGET = re.compile(r"^(ufw6?-|ts-|DOCKER|f2b-|fleet-tailnet$|PVEFW-(INPUT|OUTPUT|FORWARD)$)")
 DOCKER_NETWORK = r"(docker0|docker_gwbridge|br-[0-9a-f]{12})"
 # Rules that Docker and Tailscale write into the built-in chains themselves.
 KNOWN_RULES = {
@@ -154,6 +162,8 @@ SENSITIVE_NAME = (
 )
 # sudoers writes a backslash before signs such as "=", ":" and ",".
 VALUE = r"(?:\"[^\"]*\"?|'[^']*'?|(?:\\.|[^\s,;&\\])+)"
+# -u name, -uname, -fsSu name, --user=name
+USER_OPTION = r"(?:-[uU]\s*|-[a-zA-Z]+[uU]\s+|--(?:proxy-)?user[\s=]+)"
 SECRET_PATTERNS = [
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*", re.DOTALL), HIDDEN),
     (re.compile(r"(\bauthorization\\?\s*[:=]).*", re.IGNORECASE), r"\1 " + HIDDEN),
@@ -164,28 +174,59 @@ SECRET_PATTERNS = [
     # PASSWORD=value, "X-Api-Key: value". PASSWD: and passwd_tries= in sudoers are not secrets.
     (re.compile(r"((?<![\w.-])(?!(?:NO)?PASSWD\s*:|passwd_(?:tries|timeout)\b)[\w.-]*(?i:" + SENSITIVE_NAME + r")[\w.-]*[\"']?\s*\\?[:=]\s*)(?!\[hidden\]|Bearer |Basic )" + VALUE), r"\1" + HIDDEN),
     (re.compile(r"((?<![\w.-])[\w.-]*key\s*\\?=\s*)" + VALUE, re.IGNORECASE), r"\1" + HIDDEN),
+    # curl -u "user:password with spaces"
+    (re.compile(r"((?<!\S)" + USER_OPTION + r"([\"'])[^\"':]+:).*?(?:\2|$)"), r"\1" + HIDDEN + r"\2"),
+    # smbclient -U user%password
+    (re.compile(r"((?<!\S)-U\s*[^\s%]+%)" + VALUE), r"\1" + HIDDEN),
     # curl -u user:password
-    (re.compile(r"((?<!\S)(?:-u\s*|--user[\s=]+)[^\s:]+:)\S+"), r"\1" + HIDDEN),
+    (re.compile(r"((?<!\S)" + USER_OPTION + r"[^\s:]+:)\S+"), r"\1" + HIDDEN),
     (re.compile(r"\b(?:gh[pousr]_|github_pat_|glpat-|sk-|[prs]k_(?:live|test)_|xox[a-z]-|tskey-|AKIA|dop_v1_|hvs\.|eyJ)[\w.=-]{8,}"), HIDDEN),
 ]
-PASSWORD_AFTER_P = re.compile(r"((?:mysql|mariadb|sshpass).*?(?<!\S)-p)\s?[^\s]+")
+PASSWORD_OPTIONS = [
+    re.compile(rf"(\b{programs}.*?(?<!\S)-{option})\s*" + VALUE)
+    for programs, option in [
+        (r"(?:mysql|mariadb|sshpass|7za?\b)", "p"), (r"(?:zip|unzip|mosquitto_(?:pub|sub))\b", "P"), (r"redis-cli\b", "a"),
+        (r"ldap\w+\b", "w"),
+    ]
+]
+PASSWORD_WRITER = re.compile(r"\b(?:echo|printf)\s")
+PASSWORD_READER = re.compile(r"--(?:password-stdin|stdin|passphrase-fd)|\bchpasswd\b|\bcryptsetup\b")
 LONG_WORD = re.compile(r"(?<![\w+=-])[\w+=-]{20,}")
 
 
 def hide_random_word(match):
     word = match.group(0)
+    # Proxmox gives its lists of addresses such names.
+    if word.startswith("PVEFW-"):
+        return word
     is_hexadecimal = re.fullmatch(r"[0-9a-fA-F-]{32,}", word)
     is_mixed = re.search(r"[a-z]", word) and re.search(r"[A-Z]", word) and re.search(r"\d", word)
     return HIDDEN if is_hexadecimal or is_mixed else word
 
 
+def hide_piped_password(text):
+    """echo password | docker login --password-stdin. One pattern for all of it would need minutes for a hostile text."""
+    parts = text.split("|")
+    readers = [
+        number for number, part in enumerate(parts)
+        if number and (PASSWORD_READER.search(part) or re.search(r"\bsudo\s", part) and re.search(r"(?<!\S)-[a-zA-Z]*S\b", part))
+    ]
+    if not readers:
+        return text
+    before, after = "|".join(parts[:readers[-1]]), "|".join(parts[readers[-1]:])
+    writer = PASSWORD_WRITER.search(before)
+    return f"{before[:writer.end()]}{HIDDEN} |{after}" if writer else text
+
+
 def hide_secrets(text):
     """Hides what looks like a secret. A guess: a secret that looks like an ordinary word stays visible."""
+    text = hide_piped_password(text)
     if len(text) > MAXIMUM_TEXT_LENGTH:
         text = text[:MAXIMUM_TEXT_LENGTH] + CUT
     for pattern, replacement in SECRET_PATTERNS:
         text = pattern.sub(replacement, text)
-    text = PASSWORD_AFTER_P.sub(r"\1" + HIDDEN, text)
+    for pattern in PASSWORD_OPTIONS:
+        text = pattern.sub(r"\1" + HIDDEN, text)
     return LONG_WORD.sub(hide_random_word, text)
 
 
@@ -220,6 +261,23 @@ def is_absent(path):
     except OSError:
         return False
     return False
+
+
+def format_moment(seconds):
+    return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def read_change_time(path):
+    """When the content of a file or folder changed last. None without it."""
+    try:
+        return os.stat(path).st_mtime
+    except OSError:
+        return None
+
+
+def format_change_time(path):
+    seconds = read_change_time(path)
+    return None if seconds is None else format_moment(seconds)
 
 
 def read_text(path):
@@ -312,7 +370,56 @@ def read_virtualization():
     return {"type": detect_virtualization(), "is_container": detect_virtualization("--container") != "none"}
 
 
+def read_timezone():
+    try:
+        path = os.path.realpath("/etc/localtime", strict=True)
+    except FileNotFoundError:
+        return {"name": "UTC"}  # What systemd and the C library take without the file.
+    except OSError as error:
+        raise Unknown(UNREADABLE, f"/etc/localtime: {error.strerror}") from None
+    _, separator, name = path.partition("/zoneinfo/")
+    if separator:
+        return {"name": name}
+    # Somebody copied the file, which has no name in it.
+    return {"name": read_text("/etc/timezone").strip()}
+
+
+def parse_last_start(text):
+    match = re.search(r"^btime (\d+)$", text, re.MULTILINE)
+    if not match:
+        raise Unknown(UNEXPECTED_OUTPUT, "/proc/stat has no time of the start")
+    return {"started_at": format_moment(int(match[1]))}
+
+
+def read_last_start():
+    # The kernel works it out from its clock, so it can move by a second, or by more after the clock was set.
+    return parse_last_start(read_text("/proc/stat"))
+
+
 # --- Hardware
+
+# What makers leave in the settings of a mainboard when they have nothing to say.
+EMPTY_MAKER_TEXT = re.compile(
+    r"(to be filled by o\.?e\.?m\.?|default string|system (serial number|product name|manufacturer|version)"
+    r"|not (specified|applicable|available)|n/?a|none|unknown|o\.?e\.?m\.?|0+|123456789|\W+)", re.IGNORECASE,
+)
+
+
+def clean_maker_text(text):
+    text = " ".join(text.split())
+    return None if not text or EMPTY_MAKER_TEXT.fullmatch(text) else text
+
+
+def read_maker(folder="/sys/class/dmi/id"):
+    if read_virtualization()["type"] != "none":
+        raise Unknown(NOT_INSTALLED, "a virtual machine or container has no hardware of its own")
+    if is_absent(folder):
+        raise Unknown(NOT_INSTALLED, "the mainboard does not describe itself")
+    files = {"maker": "sys_vendor", "model": "product_name", "serial": "product_serial", "bios_version": "bios_version"}
+    return {
+        name: None if is_absent(os.path.join(folder, file)) else clean_maker_text(read_text(os.path.join(folder, file)))
+        for name, file in files.items()
+    }
 
 
 def parse_processor(output, threads):
@@ -369,7 +476,8 @@ def parse_mounts(text):
             continue
         _, _, device_number, root, mount_point = before.split(" ")[:5]
         filesystem_type, source, filesystem_options = after.split(" ")[:3]
-        is_read_only = "ro" in before.split(" ")[5].split(",") or "ro" in filesystem_options.split(",")
+        options = [*before.split(" ")[5].split(","), *filesystem_options.split(",")]
+        is_read_only = "ro" in options
         mount_point, source = decode_mount_text(mount_point), decode_mount_text(source)
         if filesystem_type not in STORAGE_FILESYSTEMS:
             continue
@@ -378,7 +486,7 @@ def parse_mounts(text):
             continue
         filesystem = filesystems.setdefault(device_number, {
             "device_number": device_number, "type": filesystem_type, "source": source, "mount_points": [], "folders": [],
-            "read_only": True,
+            "read_only": True, "options": list(dict.fromkeys(hide_secrets(option) for option in options)),
         })
         filesystem["read_only"] = filesystem["read_only"] and is_read_only
         # One folder of a filesystem can be mounted in a second place. On Btrfs that is how all of it is mounted.
@@ -825,7 +933,8 @@ def read_btrfs(devices, mounts):
         if mount and found[identifier]["expected_members"] > 1:
             place = mount["mount_points"][0]
             found[identifier]["level"] = parse_btrfs_level(run_command(["btrfs", "filesystem", "df", "--", place]))
-            found[identifier].update(measure_filesystem(place))
+            space = measure_filesystem(place)
+            found[identifier].update({name: space[name] for name in ("size_bytes", "used_bytes", "free_bytes")})
     return found
 
 
@@ -894,11 +1003,15 @@ def read_pool_sizes():
 
 def measure_filesystem(mount_point):
     details = os.statvfs(mount_point)
+    has_fixed_inodes = details.f_files > 0
     return {
         "size_bytes": details.f_blocks * details.f_frsize,
         "used_bytes": (details.f_blocks - details.f_bfree) * details.f_frsize,
         # Without what is kept for root, so used and free together can be less than the size.
         "free_bytes": details.f_bavail * details.f_frsize,
+        # Btrfs, ZFS and FAT make them as needed, or have none.
+        "inodes_total": details.f_files if has_fixed_inodes else None,
+        "inodes_used": details.f_files - details.f_ffree if has_fixed_inodes else None,
     }
 
 
@@ -913,7 +1026,10 @@ def measure_filesystems(mounts, pool_sizes, measure=measure_filesystem):
         except OSError as error:
             problems.append(f"{mount['mount_points'][0]}: {error.strerror}")
             continue
-        details = {"type": mount["type"], "mount_points": sorted(mount["mount_points"]), "read_only": mount["read_only"]}
+        details = {
+            "type": mount["type"], "mount_points": sorted(mount["mount_points"]), "read_only": mount["read_only"],
+            "options": mount["options"],
+        }
         if mount["type"] != "zfs":
             filesystems.append({**details, **space})
             continue
@@ -922,7 +1038,8 @@ def measure_filesystems(mounts, pool_sizes, measure=measure_filesystem):
         if pool is None:
             if size := pool_sizes.get(name):
                 space = {"size_bytes": size["used"] + size["free"], "used_bytes": size["used"], "free_bytes": size["free"]}
-            pools[name] = {**details, **space}
+            # What it says about inodes is worked out from the free space.
+            pools[name] = {**details, **space, "inodes_total": None, "inodes_used": None}
             continue
         pool["mount_points"] = sorted([*pool["mount_points"], *mount["mount_points"]])
         pool["read_only"] = pool["read_only"] and mount["read_only"]
@@ -1048,6 +1165,115 @@ def read_cloud_init():
     if path is None:
         raise Unknown(NOT_INSTALLED, f"{CLOUD_INIT_FILES[0]} not found")
     return parse_cloud_init(read_text(path))
+
+
+# Those of single guests on a Proxmox node, which come and go with them.
+GUEST_INTERFACE = re.compile(r"^(tap\d+i\d+|fwbr\d+i\d+|fwln\d+[io]\d+|fwpr\d+p\d+)$")
+
+
+def is_own_interface(name):
+    return name != "lo" and not DOCKER_INTERFACE.match(name) and not GUEST_INTERFACE.match(name)
+
+
+def read_link_speed(interface):
+    try:
+        speed = read_text(f"/sys/class/net/{interface}/speed").strip()
+    except Unknown:  # The kernel refuses to answer for a card that is off, and for most that are no hardware.
+        return None
+    return int(speed) if speed.isdecimal() and int(speed) > 0 else None
+
+
+def parse_interfaces(output, read_speed):
+    return sorted(
+        (
+            {
+                "name": link["ifname"],
+                "hardware_address": link.get("address") if link.get("link_type") == "ether" else None,
+                # A tunnel such as tailscale0 has the state UNKNOWN.
+                "is_up": link.get("operstate") == "UP" or link.get("operstate") == "UNKNOWN" and "LOWER_UP" in link["flags"],
+                "megabits_per_second": read_speed(link["ifname"]),
+            }
+            for link in json.loads(output) if is_own_interface(link["ifname"])
+        ),
+        key=lambda interface: interface["name"],
+    )
+
+
+def read_interfaces():
+    return parse_interfaces(run_command(["ip", "-json", "link", "show"]), read_link_speed)
+
+
+def parse_routes(family, output):
+    routes = []
+    for route in json.loads(output) if output.strip() else []:
+        destination = route["dst"]
+        if destination != "default":
+            network = ipaddress.ip_network(destination, strict=False)
+            if network.is_link_local or network.is_multicast:
+                continue
+            destination = str(network)  # A single address comes without its length.
+        for hop in route.get("nexthops") or [route]:
+            interface = hop.get("dev") or route.get("dev")
+            if interface and not is_own_interface(interface):
+                continue
+            entry = {
+                "family": family, "destination": destination,
+                "gateway": hop.get("gateway") or (hop.get("via") or {}).get("host"), "interface": interface,
+            }
+            if entry not in routes[-20:]:
+                routes.append(entry)
+    return routes
+
+
+def read_routes():
+    """The main table. Tailscale has its routes in one of its own."""
+    routes, problems = [], []
+    for family, option in (("ipv4", "-4"), ("ipv6", "-6")):
+        found = parse_routes(family, run_command(["ip", "-json", option, "route", "show"]))
+        if len(found) > MAXIMUM_ROUTES:
+            problems.append(f"{family}: only the first {MAXIMUM_ROUTES} of {len(found)} routes are listed")
+        routes += found[:MAXIMUM_ROUTES]
+    return Partial(routes, problems) if problems else routes
+
+
+LOCAL_RESOLVERS = {"127.0.0.53", "127.0.0.54"}
+
+
+def find_server_address(text):
+    """The address in 192.0.2.1:853%eth0#dns.example.dev and [2001:db8::1]:853. None for anything else."""
+    text = text.split("#")[0].split("%")[0]
+    for candidate in (text, text.rpartition(":")[0].strip("[]")):
+        try:
+            return str(ipaddress.ip_address(candidate))
+        except ValueError:
+            continue
+    return None
+
+
+def parse_link_servers(output):
+    """The servers of each network card, from "resolvectl dns"."""
+    servers = []
+    for line in output.splitlines():
+        match = re.match(r"^(?:Global|Link \d+ \((.+?)\)):(.*)$", line)
+        for word in match[2].split() if match else []:
+            entry = {"address": find_server_address(word), "interface": match[1]}
+            if entry["address"] and entry not in servers:
+                servers.append(entry)
+    return servers
+
+
+def parse_resolver_file(text):
+    words = [line.split() for line in text.splitlines()]
+    addresses = [find_server_address(fields[1]) for fields in words if len(fields) > 1 and fields[0] == "nameserver"]
+    return [{"address": address, "interface": None} for address in dict.fromkeys(addresses) if address]
+
+
+def read_dns_servers():
+    servers = parse_resolver_file(read_text("/etc/resolv.conf"))
+    # systemd-resolved stands between, and knows the real ones. Asking it while it is off would start it.
+    if {server["address"] for server in servers} & LOCAL_RESOLVERS and read_unit("systemd-resolved.service")["running"]:
+        return parse_link_servers(run_command(["resolvectl", "--no-pager", "dns"]))
+    return servers
 
 
 # --- Listening programs
@@ -1243,6 +1469,95 @@ def read_container_ports():
             {"containers": containers, "services": []}, [f"Swarm services: Docker answered {status}"]
         )
     return {"containers": containers, "services": list_service_ports(services)}
+
+
+ENVIRONMENT_NAME = re.compile(r"[A-Za-z_][\w.-]{0,199}", re.ASCII)
+
+
+def list_environment_names(variables):
+    """The names alone. What is no usual name can be a secret that somebody put in the wrong place."""
+    names = {variable.split("=", 1)[0] for variable in variables or []}
+    return sorted({name if ENVIRONMENT_NAME.fullmatch(name) else HIDDEN for name in names})
+
+
+def read_host_port(binding):
+    """None when Docker is to choose: no number, 0, or a range of numbers."""
+    text = binding.get("HostPort") or ""
+    return int(text) or None if text.isdecimal() else None
+
+
+def describe_container_ports(details):
+    asked = (details.get("HostConfig") or {}).get("PortBindings") or {}
+    # What a container that is off will ask for.
+    ports = {**dict.fromkeys((details["Config"].get("ExposedPorts") or {})), **asked}
+    if details["State"].get("Running"):
+        ports = (details.get("NetworkSettings") or {}).get("Ports") or {}
+    described = []
+    for name, bindings in ports.items():
+        number, _, protocol = name.partition("/")
+        asked_ports = {read_host_port(binding) for binding in asked.get(name) or []}
+        for binding in bindings or [{}]:
+            port = read_host_port(binding)
+            described.append({
+                "protocol": protocol or "tcp",
+                "address": (binding.get("HostIp") or "0.0.0.0") if bindings else None,
+                "port": port,
+                # The number that Docker chooses is another one after each start.
+                "requested_port": port if port in asked_ports else None,
+                "container_port": int(number),
+            })
+    return sorted(described, key=lambda port: (port["container_port"], port["protocol"], port["address"] or "", port["port"] or 0))
+
+
+def describe_container(details):
+    labels = details["Config"].get("Labels") or {}
+    return {
+        "name": details["Name"].lstrip("/"),
+        "image": details["Config"]["Image"],
+        "image_id": details["Image"],
+        "state": details["State"]["Status"],
+        "restart_policy": ((details.get("HostConfig") or {}).get("RestartPolicy") or {}).get("Name") or None,
+        "ports": describe_container_ports(details),
+        "volumes": sorted(
+            (
+                {"source": mount.get("Name") or mount.get("Source") or mount["Type"], "target": mount["Destination"], "is_read_only": not mount["RW"]}
+                for mount in details.get("Mounts") or []
+            ),
+            key=lambda volume: volume["target"],
+        ),
+        "networks": sorted((details.get("NetworkSettings") or {}).get("Networks") or {}),
+        "environment_names": list_environment_names(details["Config"].get("Env")),
+        "compose_project": labels.get("com.docker.compose.project"),
+        "swarm_service": labels.get("com.docker.swarm.service.name"),
+    }
+
+
+def read_all_containers():
+    status, listed = ask_docker("/containers/json?all=1")
+    if status != http.HTTPStatus.OK:
+        raise Unknown(COMMAND_FAILED, f"Docker answered {status}")
+    containers, problems = [], []
+    deadline = time.monotonic() + ALL_CONTAINERS_TIMEOUT_SECONDS
+    for number, entry in enumerate(listed):
+        if time.monotonic() > deadline:
+            problems.append(f"{len(listed) - number} containers were not asked, because Docker is too slow")
+            break
+        try:
+            status, details = ask_docker(f"/containers/{entry['Id']}/json")
+        except Unknown as failure:
+            problems.append(f"container {entry['Id'][:12]}: {failure.detail}")
+            continue
+        if status == http.HTTPStatus.NOT_FOUND:
+            continue  # It was removed meanwhile.
+        if status != http.HTTPStatus.OK:
+            problems.append(f"container {entry['Id'][:12]}: Docker answered {status}")
+            continue
+        try:
+            containers.append(describe_container(details))
+        except (AttributeError, KeyError, TypeError, ValueError):
+            problems.append(f"container {entry['Id'][:12]}: unexpected answer of Docker")
+    containers.sort(key=lambda container: container["name"])
+    return Partial(containers, problems) if problems else containers
 
 
 # --- SSH
@@ -1706,20 +2021,120 @@ def can_let_in(options, port):
 RECENT_ACTIONS = {"--set", "--rcheck", "--update", "--remove"}
 
 
+# A rule without any effect, in which Proxmox keeps a checksum of the chain.
+PROXMOX_CHECKSUM = re.compile(r"-A \S+ -m comment --comment \"?PVESIG:[\w+/]+\"?", re.ASCII)
+PROXMOX_CHAIN = "PVEFW-INPUT"
+# Set by the rules of a security group on what they accept.
+PROXMOX_MARK = "0x80000000/0x80000000"
+
+
+class Way:
+    """How a connection gets past the rules so far: those that let it go on, from where, and on which cards it cannot come."""
+
+    def __init__(self, rules=(), source=None, closed_interfaces=frozenset()):
+        self.rules = rules
+        self.source = source
+        self.closed_interfaces = closed_interfaces
+
+    def includes(self, other):
+        return self.rules == other.rules[:len(self.rules)] and self.closed_interfaces <= other.closed_interfaces
+
+    def let_on(self, rule, source):
+        return Way((*self.rules, rule), source or self.source, self.closed_interfaces)
+
+    def close(self, interface):
+        return Way(self.rules, self.source, self.closed_interfaces | {interface})
+
+
+def join_ways(*groups):
+    """Without a way that only adds a rule to another one, because the wider one says it all."""
+    ways = []
+    for way in (way for group in groups for way in group):
+        if not any(other.includes(way) for other in ways):
+            ways = [other for other in ways if not way.includes(other)] + [way]
+    return ways
+
+
+def matches_always(rule, options):
+    """Whether each new TCP connection to the port in question matches, once can_let_in says that one can."""
+    simple = {"-A", "-m", "--comment", "-p", "--dport", "--dports", "--ctstate", "-j", "-g", "--reject-with"}
+    states, is_not_state = options.get("--ctstate", ("NEW", False))
+    return (
+        options.keys() <= simple
+        # Some matches have no option of their own.
+        and set(re.findall(r" -m (\S+)", rule)) <= {"tcp", "comment", "multiport", "conntrack"}
+        and "NEW" in states.split(",") and not is_not_state
+    )
+
+
+def find_ways_through(policies, rules, port):
+    """Proxmox lets the packets that it accepts go back to INPUT, whose policy accepts them, and drops the rest before. So what
+    is let in are the ways to the end of INPUT."""
+    has_mark = False
+
+    def walk(chain, ways):
+        nonlocal has_mark
+        returned = []
+        for rule in rules:
+            if not ways:
+                break
+            if rule.split()[1] != chain or PROXMOX_CHECKSUM.fullmatch(rule):
+                continue
+            options = read_rule_options(rule)
+            if not can_let_in(options, port) or options.get("--mark") == (PROXMOX_MARK, False) and not has_mark:
+                continue
+            is_goto = "-g" in options
+            target = options.get("-j", options.get("-g", ("", False)))[0]
+            interface, is_not_interface = options.get("-i", (None, False))
+            matching = [way for way in ways if is_not_interface or interface not in way.closed_interfaces]
+            is_certain = matches_always(rule, options)
+            address, is_not_address = options.get("-s", (None, False))
+            address_list, is_not_list = options.get("--match-set", (None, False))
+            source = None if is_not_address else address
+            if address_list and not is_not_list and re.search(r" --match-set \S+ src( |$)", rule):
+                source = source or f"ipset {address_list}"
+            if target == "MARK":
+                has_mark = has_mark or not options.get("--set-xmark", ("", False))[0].startswith("0x0/")
+            elif target == "RETURN":
+                returned += [way.let_on(rule, source) for way in matching]
+                ways = [] if is_certain else ways
+            elif target in ("DROP", "REJECT"):
+                rest = {name: value for name, value in options.items() if name != "-i"}
+                if is_certain:
+                    ways = []
+                elif interface and not is_not_interface and matches_always(rule, rest):
+                    ways = [way.close(interface) for way in ways]
+            elif target in ("ACCEPT", "NFQUEUE"):  # find_ssh_openings names these.
+                ways = [] if is_certain else ways
+            elif target in policies and target not in BUILT_IN_CHAINS:
+                back = walk(target, matching)
+                rest = [] if is_certain else ways
+                if is_goto:
+                    returned += back
+                    ways = rest
+                else:
+                    ways = join_ways(back, rest)
+        return join_ways(returned, ways)
+
+    return walk("INPUT", [Way()])
+
+
 def find_ssh_openings(policies, rules, ports):
     """Rules with which the firewall can accept a connection to SSH that does not come over the tailnet, whoever wrote them.
     Rules of other nftables tables are not looked at: they can refuse what these accept, and never the other way round."""
     openings = {}
 
-    def add(rule, source, port):
-        opening = openings.setdefault((rule, source), {"rule": hide_secrets(rule), "source": source, "ports": []})
+    def add(rule, source, port, closed_interfaces=()):
+        opening = openings.setdefault((rule, source, closed_interfaces), {"rule": hide_secrets(rule), "source": source, "ports": []})
+        if closed_interfaces:
+            opening["closed_interfaces"] = sorted(closed_interfaces)
         if port not in opening["ports"]:
             opening["ports"].append(port)
 
     def follow(chain, port, path, source):
         for rule in rules:
             words = rule.split()
-            if words[1] != chain:
+            if words[1] != chain or PROXMOX_CHECKSUM.fullmatch(rule):
                 continue
             options = read_rule_options(rule)
             if not can_let_in(options, port):
@@ -1744,7 +2159,9 @@ def find_ssh_openings(policies, rules, ports):
     for port in ports:
         # Without the table nothing is refused either.
         if policies.get("INPUT", "ACCEPT") == "ACCEPT":
-            add("-P INPUT ACCEPT", None, port)
+            ways = find_ways_through(policies, rules, port) if PROXMOX_CHAIN in policies else [Way()]
+            for way in ways:
+                add(", then ".join([*way.rules, "-P INPUT ACCEPT"]), way.source, port, way.closed_interfaces)
         follow("INPUT", port, [], None)
     return list(openings.values())
 
@@ -1798,9 +2215,12 @@ def find_saved_openings(composed, loaded_rules, ports):
 
 
 def read_saved_openings(family, loaded_rules, ports):
-    # Proxmox's firewall reads its files every 10 seconds, so what is loaded there is what they say.
     if is_absent("/etc/ufw/ufw.conf"):
-        return []
+        # Proxmox's firewall reads its files every 10 seconds, so what is loaded there is what they say.
+        if is_absent("/usr/bin/pveversion") or read_unit("pve-firewall.service")["starts_at_boot"] or not ports:
+            return []
+        rule = "Proxmox's firewall does not start with the machine, so nothing is closed after the next start"
+        return [{"rule": rule, "source": None, "ports": ports}]
     if not read_ufw_settings()["starts_at_boot"]:
         rule = "UFW does not start with the machine, so nothing is closed after the next start"
         return [{"rule": rule, "source": None, "ports": ports}] if ports else []
@@ -1815,6 +2235,8 @@ def read_ssh_openings():
     ports = {entry["port"] for entry in read_ssh_listening() if entry["scope"] != "loopback"}
     ports = sorted(ports.union(*(unit["ports"] for unit in read_ssh_at_next_start())))
     openings = []
+    if uses_proxmox_nftables():
+        raise Unknown(UNEXPECTED_OUTPUT, "the node uses the nftables version of Proxmox's firewall, whose rules iptables does not show")
     for family in ("ipv4", "ipv6"):
         policies, rules = read_loaded_rules(family)
         found = find_ssh_openings(policies, rules["filter"], ports)
@@ -2255,6 +2677,502 @@ def read_journal_storage():
     return {"persistent": on_disk and not in_memory}
 
 
+# --- Software
+
+
+def remember(function):
+    """functools.cache that also keeps a failure, so that a program that hangs is waited for only once."""
+    @functools.cache
+    def run():
+        try:
+            return function(), None
+        except Unknown as failure:
+            return None, failure
+
+    @functools.wraps(function)
+    def answer():
+        value, failure = run()
+        if failure:
+            raise failure
+        return value
+
+    return answer
+
+
+PRESENT_PACKAGE_STATES = {"installed", "triggers-awaited", "triggers-pending", "half-configured", "unpacked"}
+
+
+def parse_packages(output):
+    packages = []
+    for line in output.splitlines():
+        full_name, name, version, architecture, wanted, state = line.split("\t")
+        if state in PRESENT_PACKAGE_STATES:
+            packages.append({
+                "full_name": full_name, "name": name, "version": version, "architecture": architecture, "is_held": wanted == "hold",
+            })
+    return packages
+
+
+@functools.cache
+def read_installed_packages():
+    fields = ["binary:Package", "Package", "Version", "Architecture", "db:Status-Want", "db:Status-Status"]
+    layout = "\\t".join(f"${{{field}}}" for field in fields) + "\\n"
+    return parse_packages(run_command(["dpkg-query", "--show", f"--showformat={layout}"]))
+
+
+def ask_apt_cache(*arguments):
+    """Takes no lock, so it also answers while apt works. Without the empty names apt would save a new cache as root."""
+    options = ["Dir::Cache::pkgcache=", "Dir::Cache::srcpkgcache="]
+    return run_command(["apt-cache", *(word for option in options for word in ("-o", option)), *arguments], timeout=APT_TIMEOUT_SECONDS)
+
+
+def parse_package_sources(output):
+    """What each source of packages says about itself, from "apt-cache policy" without a name, by its line there."""
+    sources, current = {}, None
+    for line in output.splitlines():
+        if match := re.match(r"^ *-?\d+ (\S.*)$", line):
+            current = match[1]
+        elif current and line.startswith("     release "):
+            details = line.removeprefix("     release ").strip()
+            sources[current] = dict(part.split("=", 1) for part in re.split(r",(?=[a-z]=)", details) if "=" in part)
+    return sources
+
+
+def is_security_source(source):
+    return source.get("a", "").endswith("-security") or source.get("l") == "Debian-Security"
+
+
+def parse_package_versions(output, sources):
+    """The versions of each package that apt knows, the newest first, each with its sources."""
+    packages, current = {}, None
+    for line in output.splitlines():
+        if match := re.match(r"^(\S+):$", line):
+            current = packages[match[1]] = {"candidate": None, "versions": []}
+        elif match := re.match(r"^  Candidate: (\S+)$", line):
+            current["candidate"] = match[1]
+        elif match := re.match(r"^( \*\*\* |     )(\S+) -?\d+( |$)", line):
+            current["versions"].append({"version": match[2], "is_installed": "*" in match[1], "sources": []})
+        elif (match := re.match(r"^ {6,}-?\d+ (\S.*)$", line)) and match[1] in sources:
+            current["versions"][-1]["sources"].append(sources[match[1]])
+    return packages
+
+
+@remember
+def read_package_versions():
+    names = [package["full_name"] for package in read_installed_packages()]
+    return parse_package_versions(ask_apt_cache("policy", *names), parse_package_sources(ask_apt_cache("policy")))
+
+
+def find_versions(package, known):
+    # apt names the main architecture only for other ones.
+    return known.get(package["full_name"]) or known.get(package["name"]) or {"candidate": None, "versions": []}
+
+
+def find_origin(versions):
+    """Who made the package. The lists forget an older version, so then any other version of it tells."""
+    ordered = sorted(versions, key=lambda version: not version["is_installed"])
+    return next((source["o"] for version in ordered for source in version["sources"] if source.get("o")), None)
+
+
+def describe_packages(packages, known):
+    return [
+        {
+            "name": package["name"], "version": package["version"], "architecture": package["architecture"],
+            "source": find_origin(find_versions(package, known)["versions"]),
+        }
+        for package in packages
+    ]
+
+
+def read_packages():
+    packages = read_installed_packages()
+    try:
+        return describe_packages(packages, read_package_versions())
+    except Unknown as failure:
+        return Partial(describe_packages(packages, {}), [f"sources of the packages: {failure.detail or failure.reason}"])
+
+
+PULSE_AGENT = "/usr/local/bin/pulse-agent"
+
+
+def ask_version(arguments, pattern):
+    """None for a program that is not there."""
+    try:
+        output = run_command(arguments)
+    except Unknown as failure:
+        if failure.reason == NOT_INSTALLED:
+            return None
+        raise
+    match = re.search(pattern, output, re.MULTILINE)
+    if not match:
+        raise Unknown(UNEXPECTED_OUTPUT, f"{arguments[0]} named no version")
+    return match[1]
+
+
+def read_versions():
+    questions = {
+        "docker": (["dockerd", "--version"], r"version ([^\s,]+)"),
+        "tailscale": (["tailscale", "version"], r"^(\d\S*)$"),
+        "pulse_agent": ([PULSE_AGENT, "--version"], r"^v?(\d[\w.+-]*)$"),
+    }
+    versions, problems = {}, []
+    for name, (arguments, pattern) in questions.items():
+        try:
+            versions[name] = ask_version(arguments, pattern)
+        except Unknown as failure:
+            versions[name] = None
+            problems.append(f"{name}: {failure.detail or failure.reason}")
+    return Partial(versions, problems) if problems else versions
+
+
+# --- Services at boot, timers and cron
+
+
+def parse_descriptions(names, output):
+    blocks = [dict(line.split("=", 1) for line in block.split("\n")) for block in output.strip().split("\n\n")]
+    return {name: hide_secrets(block["Description"]) or None for name, block in zip(names, blocks, strict=True)}
+
+
+def read_boot_services():
+    listed = run_command([
+        "systemctl", "list-unit-files", "--type=service", "--state=enabled,enabled-runtime", "--no-legend", "--plain", "--no-pager",
+    ])
+    names = sorted({line.split()[0] for line in listed.splitlines() if line.strip()})
+    # systemd describes only what can run, and getty@.service can only run with a name behind the "@".
+    known = [name for name in names if "@." not in name]
+    descriptions = {}
+    if known:
+        descriptions = parse_descriptions(known, run_command(["systemctl", "show", "--property=LoadState,Description", "--", *known]))
+    return [{"unit": name, "description": descriptions.get(name)} for name in names]
+
+
+def parse_timers(output):
+    def describe_moment(microseconds):
+        # Zero and the largest number both mean never.
+        return format_moment(microseconds // 1_000_000) if microseconds and microseconds < 2**63 else None
+
+    return sorted(
+        (
+            {
+                "unit": timer["unit"],
+                "starts": timer.get("activates") or timer["unit"].removesuffix(".timer") + ".service",
+                "next_run_at": describe_moment(timer.get("next")),
+                "last_run_at": describe_moment(timer.get("last")),
+            }
+            for timer in json.loads(output)
+        ),
+        key=lambda timer: timer["unit"],
+    )
+
+
+def read_timers():
+    return parse_timers(run_command(["systemctl", "list-timers", "--all", "--no-pager", "--output=json"]))
+
+
+CRON_PROGRAMS = [
+    "/usr/sbin/cron", "/usr/sbin/crond", "/usr/lib/systemd/system-generators/systemd-crontab-generator",
+]
+CRON_NAMES = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|sun|mon|tue|wed|thu|fri|sat)"
+CRON_VALUE = rf"(?:\*|(?:\d+|{CRON_NAMES})(?:[-~](?:\d+|{CRON_NAMES}))?)(?:/\d+)?"
+CRON_TIME = re.compile(rf"-?{CRON_VALUE}(?:,{CRON_VALUE})*", re.IGNORECASE | re.ASCII)
+CRON_SHORT_TIME = re.compile(r"@(?:reboot|yearly|annually|monthly|weekly|daily|midnight|hourly|every_minute)", re.IGNORECASE)
+CRON_USER = re.compile(r"[\w.@-]+\$?")
+CRON_VARIABLE = re.compile(r"\s*(?:\"[^\"]*\"|'[^']*'|[A-Za-z_]\w*)\s*=")
+# cron and run-parts leave out files with any other name, such as backups of an editor.
+CRON_FILE_NAME = re.compile(r"[A-Za-z0-9_-]+", re.ASCII)
+
+
+def clean_cron_command(command):
+    """cron gives what comes after the first % to the program as its input, where a password can be."""
+    parts = re.split(r"(?<!\\)%", command, maxsplit=1)
+    text = hide_secrets(parts[0].replace("\\%", "%").strip())
+    return f"{text} {HIDDEN}" if len(parts) > 1 and parts[1].strip() else text
+
+
+def parse_crontab(path, text, user=None):
+    """The jobs, and what is no job. A file of the system names the user in each line. Variables are never reported."""
+    jobs, problems = [], []
+    for number, line in enumerate(text.split("\n"), start=1):
+        line = line.strip()
+        if not line or line.startswith("#") or CRON_VARIABLE.match(line):
+            continue
+        schedule_words = 1 if line.startswith("@") else 5
+        words = line.split(None, schedule_words + (user is None))
+        # Somebody who breaks a command over several lines, which cron does not know, can leave a password in any place.
+        is_job = (
+            len(words) > schedule_words + (user is None)
+            and all((CRON_SHORT_TIME if schedule_words == 1 else CRON_TIME).fullmatch(word) for word in words[:schedule_words])
+            and (user is not None or CRON_USER.fullmatch(words[schedule_words]))
+        )
+        if not is_job:
+            problems.append(f"{path}: line {number} is no job")
+            continue
+        if len(jobs) == MAXIMUM_JOBS_PER_FILE:
+            problems.append(f"{path}: only the first {MAXIMUM_JOBS_PER_FILE} jobs are listed")
+            break
+        jobs.append({
+            "file": path,
+            "user": words[schedule_words] if user is None else user,
+            "schedule": " ".join(words[:schedule_words]),
+            "command": clean_cron_command(words[-1]),
+        })
+    # A broken file can have a million such lines.
+    return jobs, problems[-10:]
+
+
+def list_folder(path):
+    if is_absent(path):
+        return []
+    try:
+        return sorted(os.listdir(path))
+    except OSError as error:
+        raise Unknown(UNREADABLE, f"{path}: {error.strerror}") from None
+
+
+def read_cron_jobs():
+    if all(is_absent(path) for path in CRON_PROGRAMS):
+        raise Unknown(NOT_INSTALLED)
+    jobs, problems = [], []
+    files = [("/etc/crontab", None)] if not is_absent("/etc/crontab") else []
+    files += [(f"/etc/cron.d/{name}", None) for name in list_folder("/etc/cron.d") if CRON_FILE_NAME.fullmatch(name)]
+    files += [(f"/var/spool/cron/crontabs/{name}", name) for name in list_folder("/var/spool/cron/crontabs")]
+    for path, user in files:
+        try:
+            found, wrong = parse_crontab(path, read_text(path), user)
+        except Unknown as failure:
+            problems.append(failure.detail)
+            continue
+        jobs += found
+        problems += wrong
+    for pause in ("hourly", "daily", "weekly", "monthly"):
+        for name in list_folder(f"/etc/cron.{pause}"):
+            path = f"/etc/cron.{pause}/{name}"
+            if CRON_FILE_NAME.fullmatch(name) and os.access(path, os.X_OK):
+                jobs.append({"file": path, "user": "root", "schedule": f"@{pause}", "command": path})
+    return Partial(jobs, problems) if problems else jobs
+
+
+# --- Updates
+
+APT_LISTS = "/var/lib/apt/lists"
+PRO_FOLDER = "/var/lib/ubuntu-advantage/apt-esm"
+REPOSITORY_FILE = re.compile(r"(InRelease|_Release|_Packages(\.\w+)?)$")
+RELEASE_DATES = "/usr/share/distro-info/{}.csv"
+UPDATE_LOG = "/var/log/unattended-upgrades/unattended-upgrades.log"
+UPDATE_STAMP = "/var/lib/apt/periodic/upgrade-stamp"
+KERNEL_PACKAGES = ["linux-image-{}", "proxmox-kernel-{}-signed", "proxmox-kernel-{}", "linux-image-unsigned-{}"]
+
+
+def list_waiting_updates(packages, known):
+    """What apt would install, also for a held package: "held" names those, and a missing fix stays missing."""
+    waiting = []
+    for package in packages:
+        found = find_versions(package, known)
+        names = [version["version"] for version in found["versions"]]
+        installed = next((index for index, version in enumerate(found["versions"]) if version["is_installed"]), None)
+        if installed is None or found["candidate"] not in names:
+            continue
+        candidate = names.index(found["candidate"])
+        # The same number, or an older version that a setting prefers. Such a setting can also keep a fix away.
+        if candidate >= installed:
+            candidate = next(
+                (index for index, version in enumerate(found["versions"][:installed]) if any(map(is_security_source, version["sources"]))),
+                None,
+            )
+        if candidate is None:
+            continue
+        waiting.append({
+            "name": package["name"],
+            "installed": package["version"],
+            "available": names[candidate],
+            # A later version can hide the one with the fix.
+            "is_security": any(
+                is_security_source(source) for version in found["versions"][candidate:installed] for source in version["sources"]
+            ),
+        })
+    return waiting
+
+
+@functools.cache
+def read_waiting_updates():
+    return list_waiting_updates(read_installed_packages(), read_package_versions())
+
+
+def has_package_lists(folder):
+    return any(REPOSITORY_FILE.search(name) for name in list_folder(folder))
+
+
+def read_package_lists():
+    if is_absent("/usr/bin/apt-get"):
+        raise Unknown(NOT_INSTALLED)
+    # apt moves what it fetched into this folder, also when nothing was new, and leaves it alone when a source does not answer.
+    return {"refreshed_at": format_change_time(APT_LISTS) if has_package_lists(APT_LISTS) else None}
+
+
+def read_held_packages():
+    return [package["name"] for package in read_installed_packages() if package["is_held"]]
+
+
+def count_paid_updates(packages, known, waiting):
+    found = {(update["name"], update["available"]) for update in list_waiting_updates(packages, known)}
+    return len(found - {(update["name"], update["available"]) for update in waiting})
+
+
+def read_paid_plan():
+    """Ubuntu keeps the lists of its paid plan in a folder of their own while the machine has no plan."""
+    if is_absent(PRO_FOLDER):
+        raise Unknown(NOT_INSTALLED)
+    if not has_package_lists(f"{PRO_FOLDER}{APT_LISTS}"):
+        raise Unknown(UNREADABLE, "Ubuntu has not fetched the lists of its paid plan yet")
+    packages = read_installed_packages()
+    place = ["-o", f"Dir={PRO_FOLDER}", "-o", "Dir::State::status=/var/lib/dpkg/status"]
+    known = parse_package_versions(
+        ask_apt_cache(*place, "policy", *(package["full_name"] for package in packages)),
+        parse_package_sources(ask_apt_cache(*place, "policy")),
+    )
+    return {"security_count": count_paid_updates(packages, known, read_waiting_updates())}
+
+
+def split_kernel_name(release):
+    """The numbers of 6.12.122+deb13-cloud-amd64, and its kind, which is cloud-amd64."""
+    # Proxmox writes the version of Debian in some names: 6.14.8-2-bpo12-pve.
+    release = re.sub(r"-bpo\d+", "", release)
+    kind = re.search(r"(?:-[a-z]\w*)*$", release)[0]
+    return [int(number) for number in re.findall(r"\d+", release.removesuffix(kind))], kind
+
+
+def find_next_kernel(running, installed, pinned):
+    """The kernel that the next start brings, when it is not the one that runs."""
+    if pinned:
+        return pinned if pinned != running else None
+    numbers, kind = split_kernel_name(running)
+    newer = [release for release in installed if split_kernel_name(release)[1] == kind and split_kernel_name(release)[0] > numbers]
+    return max(newer, key=lambda release: split_kernel_name(release)[0], default=None)
+
+
+def read_restart():
+    reasons, moments = [], []
+    path = "/run/reboot-required"
+    is_needed = not is_absent(path)
+    if is_needed:
+        moments.append(read_change_time(path))
+        if not is_absent(f"{path}.pkgs"):
+            reasons += [name for name in read_text(f"{path}.pkgs").split("\n") if name.strip()]
+    # Not every system has the program that writes that file.
+    if not read_virtualization()["is_container"]:
+        pin = "/etc/kernel/proxmox-boot-pin"
+        kernel = find_next_kernel(
+            os.uname().release, [name.removeprefix("vmlinuz-") for name in list_folder("/boot") if name.startswith("vmlinuz-")],
+            None if is_absent(pin) else read_text(pin).strip(),
+        )
+        if kernel:
+            is_needed = True
+            names = [name.format(kernel) for name in KERNEL_PACKAGES]
+            package = next((name for name in names if not is_absent(f"/var/lib/dpkg/info/{name}.list")), None)
+            reasons.append(package or f"kernel {kernel}")
+            moments.append(read_change_time(f"/var/lib/dpkg/info/{package}.list") if package else read_change_time(f"/boot/vmlinuz-{kernel}"))
+    moments = [moment for moment in moments if moment is not None]
+    return {
+        "needed": is_needed,
+        "reasons": list(dict.fromkeys(reasons)),
+        "since": format_moment(min(moments)) if moments else None,
+    }
+
+
+def read_end_of_file(path):
+    """The last part of a log, which can be longer than read_file allows. Only for files that no other user can write."""
+    try:
+        with open(path, "rb") as file:
+            file.seek(max(os.fstat(file.fileno()).st_size - MAXIMUM_FILE_BYTES, 0))
+            return file.read(MAXIMUM_FILE_BYTES).decode("utf-8", "replace")
+    except OSError as error:
+        raise Unknown(UNREADABLE, f"{path}: {error.strerror}") from None
+
+
+# Messages at the level ERROR after which the run still goes on and can succeed.
+HARMLESS_ERRORS = re.compile(r"failed to read deb file|No /usr/bin/mail|Could not open .* kept back")
+GOOD_ENDS = re.compile(r"All upgrades installed|No packages found that can be upgraded unattended")
+# apt writes its stamp this soon after the last line of the same run.
+STAMP_DELAY_SECONDS = 5 * 60
+BAD_WARNINGS = re.compile(r"needs to be upgraded manually|SIGTERM received|SIGNAL received|stopping$")
+
+
+def parse_update_runs(text):
+    """The runs in the log of unattended-upgrades, the oldest first, with the local time of their start. A run that only
+    fetches says nothing at its end, and neither does one that still works, so then the result is None."""
+    runs = []
+    for line in text.split("\n"):
+        match = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d),\d+ (\w+) (.*)", line)
+        if not match:
+            continue
+        moment, level, message = match.groups()
+        if message == "Starting unattended upgrades script" or not runs:
+            started_at = datetime.datetime.strptime(moment, "%Y-%m-%d %H:%M:%S").timestamp()
+            runs.append({"started_at": started_at, "result": None, "problem": None})
+        run = runs[-1]
+        run["ended_at"] = datetime.datetime.strptime(moment, "%Y-%m-%d %H:%M:%S").timestamp()
+        if level in ("ERROR", "CRITICAL") and not HARMLESS_ERRORS.search(message) or level == "WARNING" and BAD_WARNINGS.search(message):
+            run["result"] = "failed"
+            run["problem"] = run["problem"] or hide_secrets(message)[:MAXIMUM_DETAIL_LENGTH]
+        elif run["result"] is None and GOOD_ENDS.search(message):
+            run["result"] = "succeeded"
+    return runs
+
+
+def describe_automatic_run(runs, stamp):
+    """`stamp` is when apt's timer last saw a run succeed. It does not depend on the language of the log."""
+    finished = [run for run in runs if run["result"]]
+    last = finished[-1] if finished else None
+    # unattended-upgrades also ends well when it left out a package that it cannot install without a question.
+    if stamp and last and last["result"] == "failed" and last["started_at"] <= stamp <= last["ended_at"] + STAMP_DELAY_SECONDS:
+        stamp = None
+    successes = [run["started_at"] for run in finished if run["result"] == "succeeded"] + ([stamp] if stamp else [])
+    result = last["result"] if last else None
+    # A stamp that is newer than the last failure is from a later run.
+    if stamp and (not last or last["result"] == "failed" and stamp > last["started_at"]):
+        result = "succeeded"
+    moments = [*(run["started_at"] for run in finished[-1:] or runs[-1:]), *([stamp] if stamp and not runs else [])]
+    return {
+        "last_run_at": format_moment(max(moments)) if moments else None,
+        "last_success_at": format_moment(max(successes)) if successes else None,
+        "result": result,
+        "problem": last["problem"] if last and result == "failed" else None,
+    }
+
+
+def read_automatic_run():
+    if read_units("unattended-upgrades.service")["unattended-upgrades.service"] is None:
+        raise Unknown(NOT_INSTALLED)
+    runs = [] if is_absent(UPDATE_LOG) else parse_update_runs(read_end_of_file(UPDATE_LOG))
+    return describe_automatic_run(runs, read_change_time(UPDATE_STAMP))
+
+
+def find_newer_release(system, text, today):
+    """`text` is the list of releases that Debian and Ubuntu keep in the package distro-info-data."""
+    def read_numbers(version):
+        return [int(number) for number in re.findall(r"\d+", version)]
+
+    lines = [line.split(",") for line in text.splitlines()]
+    current = read_numbers(system["version_id"] or "")
+    if not current:
+        raise Unknown(UNEXPECTED_OUTPUT, "the system has no version number")
+    rows = [dict(zip(lines[0], line)) for line in lines[1:]]
+    released = [row for row in rows if row.get("release") and row["release"] <= today]
+    # The way from one release with long support leads to the next one.
+    if any("LTS" in row["version"] and read_numbers(row["version"]) == current for row in rows):
+        released = [row for row in released if "LTS" in row["version"]]
+    newer = [row["version"] for row in released if read_numbers(row["version"]) > current]
+    return f"{system['id'].capitalize()} {max(newer, key=read_numbers)}" if newer else None
+
+
+def read_release():
+    system = read_operating_system()
+    if system["id"] not in ("debian", "ubuntu"):
+        raise Unknown(UNEXPECTED_OUTPUT, "the releases of this system are not known")
+    today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+    return {"newer": find_newer_release(system, read_text(RELEASE_DATES.format(system["id"])), today)}
+
+
 # --- Recovery
 
 
@@ -2565,6 +3483,118 @@ def read_proxmox_guests():
     return Partial(guests, problems) if problems else guests
 
 
+FIREWALL_ACTION = re.compile(r"(\S+)\((ACCEPT|DROP|REJECT)\)")
+FIREWALL_OPTIONS = {
+    "-i": "interface", "-p": "protocol", "-proto": "protocol", "-source": "source", "-dest": "destination", "-sport": "source_port",
+    "-dport": "destination_port", "-icmp-type": "icmp_type",
+}
+
+
+def parse_firewall_rule(line, level, owner):
+    """One line of a rule. Raises for a line that Proxmox leaves out too."""
+    line, has_comment, comment = line.partition("#")
+    is_disabled = line.startswith("|")
+    direction, action, *words = line.removeprefix("|").split()
+    macro = FIREWALL_ACTION.fullmatch(action) if direction.upper() != "GROUP" else None
+    rule = {
+        "level": level, "owner": owner, "direction": direction.lower(), "action": macro[2] if macro else action,
+        "macro": macro[1] if macro else None, "enabled": not is_disabled, **dict.fromkeys(FIREWALL_OPTIONS.values()),
+        "comment": hide_secrets(comment.strip()) if has_comment else None,
+    }
+    for name, value in zip(words[::2], words[1::2], strict=True):
+        name = re.sub(r"^--", "-", name)
+        if name != "-log":
+            rule[FIREWALL_OPTIONS[name]] = value
+    return rule
+
+
+def parse_firewall_file(text, level, owner=None):
+    """The options and the rules, and the lines that nobody can read. Lists of addresses and their names are left out."""
+    options, rules, problems = {}, [], []
+    section = group = None
+    for number, line in enumerate(text.split("\n"), start=1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if heading := re.match(r"\[(\w+)(?:\s+(\S+))?\]", line):
+            section, group = heading[1].lower(), heading[2]
+        elif section == "options":
+            name, _, value = line.partition(":")
+            options[name.strip()] = value.strip()
+        elif section in ("rules", "group"):
+            try:
+                rules.append(parse_firewall_rule(line, "group" if section == "group" else level, group if section == "group" else owner))
+            except (ValueError, KeyError):
+                problems.append(f"{level} {owner or ''}".strip() + f": line {number} is no rule")
+    return options, rules, problems
+
+
+def is_switched_on(options, default):
+    return options.get("enable", default) != "0"
+
+
+def read_firewall_options(path):
+    return {} if is_absent(path) else parse_firewall_file(read_text(path), "node")[0]
+
+
+def uses_proxmox_nftables():
+    if is_absent("/usr/bin/pveversion"):
+        return False
+    is_on = is_switched_on(read_firewall_options(f"{PROXMOX_FOLDER}/firewall/cluster.fw"), "0")
+    host = read_firewall_options(f"{PROXMOX_FOLDER}/local/host.fw")
+    return is_on and is_switched_on(host, "1") and host.get("nftables", "0") != "0"
+
+
+def list_firewall_guests(node):
+    """The guests of this node, and whether a network card of each one uses its firewall."""
+    guests = {}
+    for kind in ("qemu-server", "lxc"):
+        folder = f"{PROXMOX_FOLDER}/nodes/{node}/{kind}"
+        for name in list_folder(folder):
+            if match := re.fullmatch(r"(\d+)\.conf", name):
+                settings = parse_guest_settings(read_text(f"{folder}/{name}"))
+                guests[match[1]] = any(
+                    parse_guest_options(value).get("firewall") == "1" for key, value in settings.items() if PROXMOX_NETWORK.fullmatch(key)
+                )
+    return guests
+
+
+def read_proxmox_firewall():
+    """What the files say. The kernel gets them from there every 10 seconds."""
+    node = find_proxmox_node()
+    settings, rules, problems = {}, [], []
+
+    def read(path, level, owner=None):
+        if is_absent(path):
+            return {}
+        options, found, wrong = parse_firewall_file(read_text(path), level, owner)
+        rules.extend(found)
+        problems.extend(wrong)
+        return options
+
+    settings = read(f"{PROXMOX_FOLDER}/firewall/cluster.fw", "cluster")
+    host = read(f"{PROXMOX_FOLDER}/nodes/{node}/host.fw", "node")
+    guests = []
+    for number, uses_firewall in sorted(list_firewall_guests(node).items(), key=lambda entry: int(entry[0])):
+        options = read(f"{PROXMOX_FOLDER}/firewall/{number}.fw", "guest", number)
+        guests.append({
+            "id": int(number),
+            "is_on": uses_firewall and is_switched_on(options, "0"),
+            "policy_in": options.get("policy_in", "DROP"),
+            "policy_out": options.get("policy_out", "ACCEPT"),
+        })
+    service = "proxmox-firewall.service" if uses_proxmox_nftables() else "pve-firewall.service"
+    result = {
+        "is_on": is_switched_on(settings, "0") and is_switched_on(host, "1") and read_unit(service)["running"],
+        # What Proxmox takes when nothing is set.
+        "policy_in": settings.get("policy_in", "DROP"),
+        "policy_out": settings.get("policy_out", "ACCEPT"),
+        "rules": rules,
+        "guests": guests,
+    }
+    return Partial(result, problems) if problems else result
+
+
 # --- Putting it together
 
 SECTIONS = {
@@ -2573,6 +3603,8 @@ SECTIONS = {
         "operating_system": read_operating_system,
         "kernel": read_kernel,
         "virtualization": read_virtualization,
+        "timezone": read_timezone,
+        "last_start": read_last_start,
     },
     "hardware": {
         "processor": read_processor,
@@ -2580,8 +3612,16 @@ SECTIONS = {
         "disks": read_disks,
         "disk_groups": read_disk_groups,
         "filesystems": read_filesystems,
+        "maker": read_maker,
     },
-    "network": {"addresses": read_addresses, "outgoing": read_outgoing_addresses, "cloud_init": read_cloud_init},
+    "network": {
+        "addresses": read_addresses,
+        "outgoing": read_outgoing_addresses,
+        "cloud_init": read_cloud_init,
+        "interfaces": read_interfaces,
+        "routes": read_routes,
+        "dns_servers": read_dns_servers,
+    },
     "ssh": {
         "settings": read_ssh_settings,
         "match_blocks": read_ssh_match_blocks,
@@ -2622,6 +3662,18 @@ SECTIONS = {
         "vlagent": functools.partial(read_unit, "vlagent.service"),
         "journal_upload": functools.partial(read_unit, "systemd-journal-upload.service"),
     },
+    "software": {"packages": read_packages, "versions": read_versions},
+    "schedules": {"boot_services": read_boot_services, "timers": read_timers, "cron_jobs": read_cron_jobs},
+    "containers": {"containers": read_all_containers},
+    "updates": {
+        "waiting": read_waiting_updates,
+        "lists": read_package_lists,
+        "held": read_held_packages,
+        "paid_plan": read_paid_plan,
+        "restart": read_restart,
+        "automatic_run": read_automatic_run,
+        "release": read_release,
+    },
     "recovery": {
         "fleet_restore_ssh": functools.partial(describe_recovery_tool, "/usr/local/sbin/fleet-restore-ssh"),
         "fleet_rollback": functools.partial(describe_recovery_tool, "/usr/local/sbin/fleet-rollback"),
@@ -2632,6 +3684,7 @@ SECTIONS = {
         "node": read_proxmox_node,
         "storage": read_proxmox_storage,
         "guests": read_proxmox_guests,
+        "firewall": read_proxmox_firewall,
     },
 }
 

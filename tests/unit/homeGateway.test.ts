@@ -4,11 +4,21 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { location, machine, machineAddress, notification, snapshot, sshAccess } from '../../src/server/database/schema';
+import {
+  location,
+  machine,
+  machineAddress,
+  notification,
+  snapshot,
+  sshAccess,
+  taskRequest,
+} from '../../src/server/database/schema';
 import { findRoute } from '../../src/server/home/homeGateway';
 import { describeHomePorts, readHomePorts, readNetworkSnapshot } from '../../src/server/home/homeSnapshots';
 import { startHostKeyReading } from '../../src/server/jobs/changeJobs';
 import { claimJob } from '../../src/server/jobs/claimJob';
+import { readMachineChecks } from '../../src/server/checks/readChecks';
+import { writeDailySummary } from '../../src/server/notifications/dailySummary';
 import { readJob } from '../../src/server/jobs/readJobs';
 import { readMonitoring } from '../../src/server/machines/monitoring';
 import { addMissingSchedules } from '../../src/server/schedules/schedules';
@@ -16,13 +26,15 @@ import { parseWorkerSettings, type WorkerSettings } from '../../src/server/setti
 import { findWayIn, listAccess, readMachineAccess, saveAccess } from '../../src/server/ssh/access';
 import { fingerprintOf } from '../../src/server/ssh/fingerprint';
 import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
-import type { SshAccessStatus } from '../../src/shared';
+import type { MachineRead, SshAccessStatus } from '../../src/shared';
 import { checkHomePorts, parseHomeAddress } from '../../src/worker/home/checkHomePorts';
 import { parseAnswers, readNetwork } from '../../src/worker/home/readNetwork';
 import type { JobContext } from '../../src/worker/jobContext';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
 import { askFromAnywhere } from '../../src/worker/lockdown/undoState';
 import { auditAlone } from '../../src/worker/readMachine/auditAlone';
+import { readMachine } from '../../src/worker/readMachine/readMachine';
+import { quickCheck } from '../../src/worker/tasks/quickCheck';
 import { runJob } from '../../src/worker/runJob';
 import { sshOptions, writeKnownSshFiles, type PortAnswer } from '../../src/worker/ssh';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
@@ -74,8 +86,8 @@ if [ -e "$here/off-$host" ]; then echo 'connect to host: Connection timed out' >
 case "$*" in *accept-new*) echo "fleet ${keyOf('B')}" > "$known"; echo 'Permission denied (publickey).' >&2; exit 255 ;; esac
 case "$last" in
   *netcheck*) line=$(head -n 1 "$here/addresses"); sed -i 1d "$here/addresses"; echo "{\\"GlobalV4\\":\\"$line\\"}" ;;
-  bash*) PATH="$here:$PATH" sh -c "$last" ;;
-  *'sudo -S'*) cat > /dev/null; echo '{"schema_version":1,"sections":{}}' ;;
+  *'sudo -S'*) cat > /dev/null; cat "$here/audit.json" ;;
+  *bash*) PATH="$here:$PATH" sh -c "$last" ;;
 esac`,
   ping: `for address; do :; done
 if [ -e "$here/off-$address" ]; then exit 1; fi
@@ -105,6 +117,7 @@ beforeEach(async () => {
     writeFileSync(join(fakes, name), `#!/bin/sh\nhere=$(dirname "$0")\n${script}\n`);
     chmodSync(join(fakes, name), 0o700);
   }
+  writeFileSync(join(fakes, 'audit.json'), '{"schema_version":1,"sections":{}}');
   vi.stubEnv('PATH', `${fakes}:${process.env.PATH ?? ''}`);
   onTestFinished(() => void vi.unstubAllEnvs());
   const directory = createTemporaryDirectory();
@@ -256,6 +269,30 @@ describe('a machine behind the gateway', () => {
     saveWay(serverId, homeAddress, { hostKey: keyOf('B') });
     expect(findWayIn(database, serverId, adminUser)?.route.kind).toBe('gateway');
     expect(await read()).toEqual({ audit: { schema_version: 1, sections: {} } });
+  });
+
+  it('has its checks filled by the full check and the hourly one, and names the gateway when that is off', async () => {
+    saveWay(serverId, homeAddress, { hostKey: keyOf('B') });
+    const recorded = readFileSync('tests/recorded/fleetAudit/machine-after-setup.json', 'utf8');
+    // The program prints one line.
+    writeFileSync(join(fakes, 'audit.json'), JSON.stringify(JSON.parse(recorded)));
+    database.update(machine).set({ manageLevel: 'manage' }).where(eq(machine.id, serverId)).run();
+    const reads: MachineRead[] = [];
+    const reading = { database, settings, signal, machineId: serverId, reads };
+    const stateOf = (key: string) => readMachineChecks(database, serverId).checks.find((one) => one.key === key);
+    await readMachine(reading);
+    expect(reads).toMatchObject([{ machineId: serverId, save: expect.any(Number) }]);
+    expect(stateOf('ssh_logins')?.state).not.toBe('unknown');
+    await quickCheck(reading);
+    expect(reads).toHaveLength(3);
+    expect(stateOf('firewall_on')?.state).not.toBe('unknown');
+    // No address of the home is asked from the central machine.
+    expect(ports.probe).not.toHaveBeenCalled();
+    mark('off-100.64.0.5');
+    for (const task of [readMachine, quickCheck]) {
+      await expect(task(reading)).rejects.toThrow('The home gateway harbor does not answer');
+    }
+    expect(stateOf('firewall_on')).toMatchObject({ state: 'unknown' });
   });
 
   it('says that the gateway is the reason when it does not answer or has another key', async () => {
@@ -445,7 +482,8 @@ describe('the network check', () => {
 describe('the open ports of a home', () => {
   const say = (...addresses: string[]) =>
     writeFileSync(join(fakes, 'addresses'), addresses.map((address) => `${address}:41641\n`).join(''));
-  const check = () => checkHomePorts(database, settings, signal, []);
+  const reads: MachineRead[] = [];
+  const check = () => checkHomePorts(database, settings, signal, reads);
   const openPorts = () => readHomePorts(database, gatewayId)?.data.openPorts.map(({ port }) => port);
   const answerOn = (...open: number[]) =>
     ports.probe.mockImplementation((host, port) =>
@@ -462,11 +500,31 @@ describe('the open ports of a home', () => {
     await check();
     expect(openPorts()).toEqual([8080]);
     expect(describeHomePorts(database, gatewayId)).toMatchObject({ problem: null, openPorts: [{ port: 8080 }] });
+    say(publicAddress, publicAddress);
+    answerOn(8080, 22);
+    await check();
     const sent = database.select().from(notification).all();
-    expect(sent.map(({ title }) => title)).toEqual([
-      'Port 443 is open at the home of harbor',
-      'Port 8080 is open at the home of harbor',
+    // What was open at the first look can be meant so. The next one is news, and is sent at once.
+    expect(sent.map(({ title, severity }) => [title, severity])).toEqual([
+      ['Ports 443, 8080 are open at the home of harbor', 'warning'],
+      ['Port 22 is open at the home of harbor', 'critical'],
     ]);
+    expect(database.select({ taskKey: taskRequest.taskKey }).from(taskRequest).all()).toEqual([
+      { taskKey: 'notifications_send' },
+    ]);
+    expect(database.transaction((transaction) => writeDailySummary(transaction))).toBe(true);
+    const summary = database.select().from(notification).all().at(-1);
+    expect(summary?.body).toContain('Ports 443, 8080 are open at the home of harbor');
+    expect(summary?.body).not.toContain(publicAddress);
+    // Two logins on the gateway for each look, without anything that it wrote.
+    expect(reads).toHaveLength(6);
+    expect(reads[0]).toEqual({
+      machineId: gatewayId,
+      login: expect.any(Number),
+      program: expect.any(Number),
+      save: null,
+      answerBytes: expect.any(Number),
+    });
     const stored = JSON.stringify([sent, database.select().from(snapshot).all(), sshLog()]);
     expect(stored).not.toContain(publicAddress);
   });

@@ -1,7 +1,17 @@
 import { eq } from 'drizzle-orm';
-import type { Database } from '../src/server/database/connection';
-import { event, location, machine, machineAddress, provider, role, systemDetails } from '../src/server/database/schema';
-import type { DiskSection, FilesystemSection } from '../src/shared';
+import type { Database, Transaction } from '../src/server/database/connection';
+import {
+  checkResult,
+  event,
+  expectedState,
+  location,
+  machine,
+  machineAddress,
+  provider,
+  role,
+  systemDetails,
+} from '../src/server/database/schema';
+import type { CheckKey, DiskSection, FilesystemSection } from '../src/shared';
 
 const gigabyte = 1024 ** 3;
 const megabyte = 1024 ** 2;
@@ -42,6 +52,62 @@ const exampleFilesystems: FilesystemSection = {
     },
   ],
 };
+
+/** One of each kind: something new, a list that nobody has looked at, one that cannot run, one that nobody can try and one that is right. */
+function addSampleChecks(transaction: Transaction, machineId: string, now: Date) {
+  const row = (checkKey: CheckKey, values: object = {}, actual: object = {}) => ({
+    machineId,
+    checkKey,
+    status: 'ok' as const,
+    severity: 'critical' as const,
+    firstSeenAt: now,
+    checkedAt: now,
+    actual: { items: [], problem: null, notChecked: null, isReviewed: true, ...actual },
+    differences: [],
+    ...values,
+  });
+  const user = { id: 'user|sam', value: 'sam, number 1002, with a password' };
+  transaction
+    .insert(checkResult)
+    .values([
+      row(
+        'accounts_logins',
+        {
+          status: 'changed',
+          differences: [
+            {
+              id: user.id,
+              severity: 'critical',
+              expected: null,
+              actual: user.value,
+              firstSeenAt: now.toISOString(),
+              meaning:
+                'This user can log in, and gets /bin/bash. Somebody may have broken in, so look at the machine before you change anything.',
+            },
+          ],
+        },
+        { items: [user] },
+      ),
+      row(
+        'ssh_keys',
+        { status: 'unknown' },
+        { items: [{ id: 'key|example', value: 'alex: ssh-ed25519 SHA256:example' }], isReviewed: false },
+      ),
+      row(
+        'services_clock',
+        { status: 'unknown', severity: 'warning', unknownSince: now },
+        { problem: 'services.clock: no answer' },
+      ),
+      row('ssh_public_ports', { status: 'unknown' }, { notChecked: 'Not tried from outside: IPv4 192.0.2.10' }),
+      row('firewall_on'),
+      row('hostname', { severity: 'warning' }),
+    ])
+    .run();
+  transaction
+    .insert(expectedState)
+    .values({ machineId, checkKey: 'accounts_logins', expected: { items: [] }, setBy: 'setup' })
+    .run();
+}
 
 /**
  * Made-up machines for development and for the browser tests. Needs the first roles and locations. Does nothing when
@@ -165,6 +231,7 @@ export function addSampleData(database: Database) {
         { ...seen, section: 'filesystems', data: exampleFilesystems },
       ])
       .run();
+    addSampleChecks(transaction, central.id, now);
     transaction
       .insert(event)
       .values({

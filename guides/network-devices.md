@@ -25,6 +25,7 @@ Once a day Fleet connects from outside to the public address of your home and li
 
 - **Your address stays private:** Fleet shows and saves it nowhere, and asks the gateway for it each time.
 - **Not every port:** it asks about a hundred that are often open, and only over IPv4. An empty list is a good sign and no proof.
+- **New ports:** Fleet tells you at once about a port that was not open the last time. What it finds the first time is in the daily summary.
 - **A port that you did not open:** look for forwarded ports and UPnP in the settings of your router.
 - **A shared address:** when your provider gives one address to several customers, the port can belong to somebody else.
 

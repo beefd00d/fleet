@@ -1,0 +1,28 @@
+import { PageContainer } from '@ant-design/pro-components';
+import { createFileRoute } from '@tanstack/react-router';
+import { UpdatesPage } from '../components/machineUpdates/UpdatesPage';
+import { updatesSearchSchema } from '../components/machineUpdates/updatesSearch';
+import { allMachineUpdatesQuery } from '../functions/machineUpdates';
+
+export const Route = createFileRoute('/updates')({
+  validateSearch: updatesSearchSchema,
+  loader: ({ context: { queryClient } }) =>
+    queryClient.query({ ...allMachineUpdatesQuery(), staleTime: 'static' }).then(() => undefined),
+  component: Updates,
+});
+
+function Updates() {
+  const { show } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  return (
+    <PageContainer
+      title="Updates"
+      content="The updates of the systems of your machines. Open a machine to install them. New versions of Fleet itself are in Settings."
+    >
+      <UpdatesPage
+        show={show}
+        onShow={(chosen) => void navigate({ search: { show: chosen }, replace: true, resetScroll: false })}
+      />
+    </PageContainer>
+  );
+}

@@ -10,7 +10,7 @@ import { notify } from '../../server/notifications/notify';
 import { fleetSshPort, readAuditCheck, type HomePortsSnapshot } from '../../shared';
 import { probePort } from '../ssh';
 import type { FleetTask } from '../tasks/task';
-import { withGateway, type AskGateway } from './gatewaySession';
+import { withGateway, type AskGateway, type GatewayRunning } from './gatewaySession';
 
 /**
  * What routers forward and programs open by themselves, most often. Not every port: 65535 connections to an internet provider look like an
@@ -250,22 +250,31 @@ function saveLook(
   );
   const payload = { openPorts, askedPorts, checkedAt: seenAt, problem: null };
   saveHomeSnapshot(transaction, id, { integration: homePortsKey, payload }, lookedAt);
-  for (const { port, firstSeenAt } of openPorts.filter((one) => one.firstSeenAt === seenAt)) {
-    notify(transaction, {
-      dedupeKey: `home_port ${id} ${port} ${firstSeenAt}`,
-      kind: 'finding',
-      severity: 'warning',
-      machineId: id,
-      title: `Port ${port} is open at the home of ${name ?? 'your gateway'}`,
-      body: 'It answers from the internet. Look for a forwarded port or UPnP in the settings of the router.',
-    });
-  }
+  const added = openPorts.filter(({ firstSeenAt }) => firstSeenAt === seenAt).map(({ port }) => port);
+  if (added.length === 0) return;
+  notify(transaction, {
+    dedupeKey: `home_ports ${id} ${seenAt}`,
+    kind: 'finding',
+    // The owner has reviewed nothing at the first look, and what they opened themselves is in it.
+    severity: before?.checkedAt ? 'critical' : 'warning',
+    machineId: id,
+    // The daily summary shows only the title.
+    title: `${describePorts(added)} open at the home of ${name ?? 'your gateway'}`,
+    body: 'Fleet reached this from the internet. Look for a forwarded port or UPnP in the settings of the router.',
+  });
+}
+
+const mostNamedPorts = 10;
+function describePorts(ports: number[]): string {
+  const named = ports.slice(0, mostNamedPorts).join(', ');
+  const others = ports.length - mostNamedPorts;
+  return `${ports.length === 1 ? 'Port' : 'Ports'} ${named}${others > 0 ? ` and ${others} more` : ''} ${ports.length === 1 ? 'is' : 'are'}`;
 }
 
 async function checkHome(
   database: Database,
   gatewayMachine: HomeMachine,
-  running: Parameters<typeof withGateway>[1],
+  running: GatewayRunning,
 ): Promise<string | null> {
   const route = findRouteIntoHome(database, gatewayMachine);
   const ports = choosePorts(database, gatewayMachine, readHomePorts(database, gatewayMachine.id)?.data ?? null);
@@ -283,12 +292,7 @@ async function checkHome(
   return 'problem' in look && route.kind !== 'direct' ? look.problem : null;
 }
 
-function askHome(
-  database: Reader,
-  route: Route,
-  ports: number[],
-  running: Parameters<typeof withGateway>[1],
-): Promise<Look> {
+function askHome(database: Reader, route: Route, ports: number[], running: GatewayRunning): Promise<Look> {
   if (route.kind === 'gateway') {
     const { gateway } = route;
     return withGateway(gateway, running, (ask) => lookAtHome(database, ask, gateway.name, ports, running.signal));
@@ -299,12 +303,12 @@ function askHome(
 }
 
 /** Connects from here to the public address of each home, and lists the ports that answer. */
-export const checkHomePorts: FleetTask = async (database, settings, signal) => {
+export const checkHomePorts: FleetTask = async (database, settings, signal, reads) => {
   const gateways = database.select().from(machine).where(eq(machine.isHomeGateway, true)).all();
   if (gateways.length === 0) return { skipped: 'No home has a gateway that can say what its public address is' };
   const problems: string[] = [];
   for (const gatewayMachine of gateways) {
-    const problem = await checkHome(database, gatewayMachine, { settings, signal });
+    const problem = await checkHome(database, gatewayMachine, { settings, signal, reads });
     if (problem) problems.push(problem);
   }
   if (problems.length > 0) throw new Error(problems.join('. '));

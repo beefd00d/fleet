@@ -108,6 +108,8 @@ const reloadedNotice = (page: Page) => page.getByText('This page was loaded agai
 const expectOtherBuild = (page: Page, expected: boolean) =>
   expect.poll(() => page.evaluate(() => 'isOtherBuild' in globalThis)).toBe(expected);
 const menu = (page: Page, name: string) => page.getByRole('menuitem', { name });
+/** Settings > Updates. The page of the machines has the same name, higher in the menu. */
+const fleetUpdates = (page: Page) => menu(page, 'Updates').last();
 
 const pagesAfterAnUpdate = [
   {
@@ -194,7 +196,7 @@ test('waits for Fleet while it restarts, and then goes on', async ({ page, fleet
   await openPage(page, fleet.address);
   await menu(page, 'Settings').click();
   await fleet.stop();
-  await menu(page, 'Updates').click();
+  await fleetUpdates(page).click();
   await expect(awayNotice(page)).toBeVisible();
   await expect(page.getByText('This page is waiting for Fleet')).toBeVisible();
   await fleet.start();
@@ -224,7 +226,7 @@ test('finishes a change that waits for Fleet before the error page loads again',
   await fleet.stop();
   await page.getByRole('button', { name: 'Back up now' }).click();
   await expect(awayNotice(page)).toBeVisible();
-  await menu(page, 'Updates').click();
+  await fleetUpdates(page).click();
   await expect(page.getByText('This page is waiting for Fleet')).toBeVisible();
   const count = countLoads(page);
   await fleet.start();
@@ -239,9 +241,9 @@ test('keeps what was typed after leaving a page that waits for Fleet', async ({ 
   await page.locator('.ant-table').getByText('machine-01').click();
   await expect(page.getByRole('button', { name: 'Edit Notes' })).toBeVisible();
   await menu(page, 'Settings').click();
-  await expect(menu(page, 'Updates')).toBeVisible();
+  await expect(fleetUpdates(page)).toBeVisible();
   await fleet.stop();
-  await menu(page, 'Updates').click();
+  await fleetUpdates(page).click();
   await expect(page.getByText('This page is waiting for Fleet')).toBeVisible();
   await menu(page, 'Dashboard').click();
   await page.locator('.ant-table').getByText('machine-01').click();

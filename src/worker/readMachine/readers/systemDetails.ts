@@ -1,4 +1,7 @@
+import { removeOldVersions } from '../../../server/systemDetails/saveSystemDetails';
 import type { AuditReader } from '../auditReader';
 
-/** Keeps the sections of the system details, and removes the versions that are too old. A stand-in until that is built. */
-export const systemDetailsReader: AuditReader = { read: () => undefined };
+/** Removes the versions that are too old. The sections themselves are saved with the specs, by `saveDetection`, which a setup uses too. */
+export const systemDetailsReader: AuditReader = {
+  read: (transaction, { machine, seenAt }) => removeOldVersions(transaction, machine.id, seenAt),
+};

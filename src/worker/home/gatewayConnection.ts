@@ -95,14 +95,14 @@ export async function runOnGateway(
   { command, input, timeoutMilliseconds }: { command: string; input?: string; timeoutMilliseconds: number },
   files: SshFiles,
   running: Running,
-): Promise<{ output: string } | { problem: string }> {
-  const { code, output, problems, hasTimedOut }: CommandResult = await runCommand(
+): Promise<({ output: string } | { problem: string }) & Pick<CommandResult, 'firstOutputAfter'>> {
+  const { code, output, problems, hasTimedOut, firstOutputAfter }: CommandResult = await runCommand(
     'ssh',
     [...gatewayLogin(gateway, files), command],
     { ...running, timeoutMilliseconds, ...(input !== undefined && { input }) },
   );
-  if (code === sshFailed || hasTimedOut) return { problem: describeFailure(gateway, problems) };
-  return { output };
+  if (code === sshFailed || hasTimedOut) return { problem: describeFailure(gateway, problems), firstOutputAfter };
+  return { output, firstOutputAfter };
 }
 
 export interface GatewayProbe {

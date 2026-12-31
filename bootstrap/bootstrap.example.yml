@@ -59,7 +59,7 @@ fleet_lockdown_reboot: true
 
 # Installs security updates of the distribution every day. Never Docker or Tailscale, and never restarts the machine.
 fleet_automatic_updates: true
-# When, in UTC, such as "03:40". Empty keeps the time of the system, which is a different one on each machine.
+# When, in the timezone fleet_timezone, such as "03:40". Empty keeps the time of the system, which differs by machine.
 fleet_automatic_updates_time: ""
 
 # --- Changes that Fleet asks for in a single run. Leave them empty here

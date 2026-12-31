@@ -1,0 +1,137 @@
+import { eq } from 'drizzle-orm';
+import type { Page } from '@playwright/test';
+import { openDatabase, type Database } from '../../src/server/database/connection';
+import { location, machine, role, schedule, taskRequest } from '../../src/server/database/schema';
+import { addMissingSchedules } from '../../src/server/schedules/schedules';
+import { databaseFileIn } from '../../src/server/settings';
+import {
+  expect,
+  expectCardsToHoldTheirContent,
+  expectNoSidewaysScrolling,
+  expectReadableText,
+  openPage,
+  pick,
+  takeScreenshot,
+  test,
+} from './helpers';
+
+// The scheduler follows the timezone of the process, and the pages that of the settings.
+const environment = { TZ: 'America/Chicago', FLEET_TIMEZONE: 'America/Chicago' };
+const machineName = 'atlas';
+
+/** As the worker does at its start, with one machine that it checks. */
+function prepare(database: Database) {
+  addMissingSchedules(database);
+  const primaryRoleId = database.select().from(role).where(eq(role.code, 'app')).get()?.id ?? null;
+  const locationId = database.select().from(location).where(eq(location.code, 'nyc')).get()?.id ?? null;
+  database
+    .insert(machine)
+    .values({ name: machineName, kind: 'vps', lifecycle: 'active', manageLevel: 'manage', primaryRoleId, locationId })
+    .run();
+}
+
+async function chooseRepeat(page: Page, entry: string) {
+  await page.getByRole('dialog').getByLabel('How often').click();
+  await pick(page, entry);
+}
+
+test('a schedule is changed after a look at the next runs, and reset', async ({ page, startOwnFleet }) => {
+  const { address, dataDirectory } = await startOwnFleet({ prepare, environment });
+  await openPage(page, `${address}/settings/schedules`);
+  const summary = page.getByTestId('schedule-daily_summary');
+  await expect(summary.getByText('Daily, at 08:00')).toBeVisible();
+  await expect(summary.getByRole('listitem')).toHaveCount(3);
+  await expect(summary.getByRole('listitem').first()).toContainText('8:00 AM');
+  await expectNoSidewaysScrolling(page);
+  await expectCardsToHoldTheirContent(page);
+  await expectReadableText(page);
+  await takeScreenshot(page, 'schedules');
+
+  await summary.getByRole('button', { name: 'Change' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('Once a day is enough')).toBeVisible();
+  await chooseRepeat(page, 'Cron expression');
+  await dialog.getByLabel('Cron expression').fill('0 8,20 * * *');
+  await expect(dialog.getByRole('alert').getByText('At most daily')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.ant-message').getByText('At most daily')).toBeVisible();
+  await chooseRepeat(page, 'Weekly, on a set day');
+  await dialog.getByLabel('Day of the week').click();
+  await pick(page, 'Friday');
+  await dialog.getByLabel('At', { exact: true }).fill('09:30');
+  await expect(dialog.getByTestId('next-runs').getByRole('listitem')).toHaveCount(3);
+  await expect(dialog.getByTestId('next-runs').getByRole('listitem').first()).toContainText('9:30 AM');
+  await takeScreenshot(page, 'schedule-form');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(summary.getByText('Weekly, on Friday, at 09:30')).toBeVisible();
+
+  const database = openDatabase(databaseFileIn(dataDirectory));
+  const saved = database.select().from(schedule).where(eq(schedule.taskKey, 'daily_summary')).get();
+  database.$client.close();
+  expect(saved).toMatchObject({ cronExpression: '30 9 * * 5', intervalSeconds: null, enabled: true });
+
+  await summary.getByRole('button', { name: 'Reset to default' }).click();
+  await page.getByRole('tooltip').getByRole('button', { name: 'Reset' }).click();
+  await expect(summary.getByText('Daily, at 08:00')).toBeVisible();
+  await expect(summary.getByRole('button', { name: 'Reset to default' })).toHaveCount(0);
+});
+
+test('switching a check off warns first and leaves a notice', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet({ prepare, environment });
+  const warning = 'Fleet does not notice when the setup of the machine changes';
+  await openPage(page, `${address}/settings/schedules`);
+  await page.getByTestId('schedule-full_check').getByRole('button', { name: 'Change' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('switch', { name: 'On' }).click();
+  await expect(dialog.getByText(warning)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Turn it off' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('Something important is switched off')).toBeVisible();
+  await openPage(page, address);
+  await expect(page.getByText(warning)).toBeVisible();
+  await takeScreenshot(page, 'schedule-off');
+  await page.getByRole('link', { name: 'Full setup check' }).click();
+  await page.getByTestId('schedule-full_check').getByRole('button', { name: 'Reset to default' }).click();
+  await page.getByRole('tooltip').getByRole('button', { name: 'Reset' }).click();
+  await expect(page.getByText('Something important is switched off')).toHaveCount(0);
+});
+
+test('a machine has a schedule of its own, and a task runs when asked', async ({ page, startOwnFleet }) => {
+  const { address, dataDirectory } = await startOwnFleet({ prepare, environment });
+  await openPage(page, address);
+  await page.getByRole('link', { name: machineName }).locator('visible=true').first().click();
+  await page.getByRole('tab', { name: 'Schedules' }).click();
+  const check = page.getByTestId('schedule-full_check');
+  await expect(check.getByText('Every 6 hours')).toBeVisible();
+  await expect(check.getByText('Differs from the default')).toHaveCount(0);
+  await check.getByRole('button', { name: 'Change' }).click();
+  await chooseRepeat(page, 'Daily, at a set time');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('From').fill('02:00');
+  await dialog.getByLabel('Until (optional)').fill('05:00');
+  await expect(dialog.getByTestId('next-runs').getByRole('listitem').first()).toContainText(/[2-4]:\d\d AM/);
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(check.getByText('Daily, between 02:00 and 05:00')).toBeVisible();
+  await expect(check.getByText('Differs from the default')).toBeVisible();
+  await expectNoSidewaysScrolling(page);
+  await expectReadableText(page);
+  await takeScreenshot(page, 'machine-schedules');
+
+  await check.getByRole('button', { name: 'Run now' }).click();
+  await expect(check.getByText('As soon as possible')).toBeVisible();
+  const database = openDatabase(databaseFileIn(dataDirectory));
+  expect(database.select().from(taskRequest).all()).toMatchObject([
+    { taskKey: 'full_check', actor: 'owner@example.dev' },
+  ]);
+  // As the worker does when it starts the task.
+  database.delete(taskRequest).run();
+  database.$client.close();
+  await expect(check.getByText('As soon as possible')).toHaveCount(0);
+
+  await openPage(page, `${address}/settings/schedules`);
+  await page.getByTestId('schedule-full_check').getByRole('link', { name: machineName }).click();
+  await check.getByRole('button', { name: 'Reset to default' }).click();
+  await page.getByRole('tooltip').getByRole('button', { name: 'Reset' }).click();
+  await expect(check.getByText('Every 6 hours')).toBeVisible();
+});

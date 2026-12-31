@@ -1,0 +1,78 @@
+import { areListsOld, findUpdateProblems } from '../../updatesOfMachines/updateUrgency';
+import { Evidence, makeId, showText, type Judge, type ObservedItem, type Subject } from '../observation';
+
+const mostNames = 10;
+
+/** The same rules as on the page Updates, so that the two never disagree. */
+const findProblems = ({ updates, automaticUpdatesSince: automaticSince, now }: Subject) =>
+  updates ? findUpdateProblems(updates, { automaticSince, now }) : null;
+
+const toItems = (
+  problem: { severity: ObservedItem['severity']; text: string } | null | undefined,
+  { id, expected, meaning }: Pick<ObservedItem, 'id' | 'expected' | 'meaning'>,
+): ObservedItem[] => (problem ? [{ id, value: problem.text, severity: problem.severity, expected, meaning }] : []);
+
+export const judgeSecurityUpdates: Judge = (subject) => {
+  const { updates, now } = subject;
+  const evidence = new Evidence(subject);
+  const waiting = evidence.readIfPresent('updates.waiting');
+  // Only the table knows since when an update waits.
+  if (waiting === 'absent' || waiting === 'missing' || !updates) return null;
+  if (areListsOld(updates, now)) {
+    evidence.problems.push('The lists of packages on this machine are old, so nobody knows which updates wait');
+  }
+  const names = updates.packages.filter(({ isSecurity }) => isSecurity).map(({ name }) => showText(name));
+  const rest = names.length > mostNames ? ` and ${names.length - mostNames} more` : '';
+  return evidence.found(
+    toItems(findProblems(subject)?.waiting, {
+      id: makeId('security'),
+      expected: 'Installed',
+      meaning: `Known holes stay open on this machine. Waiting: ${names.slice(0, mostNames).join(', ')}${rest}.`,
+    }),
+  );
+};
+
+export const judgeAutomaticUpdates: Judge = (subject) => {
+  if (!subject.automaticUpdatesSince) return null;
+  const evidence = new Evidence(subject);
+  const settings = evidence.read('services.automatic_updates');
+  const meaning = 'Security updates are then not installed by themselves.';
+  const add = (id: string, value: string, expected: string): ObservedItem[] => [
+    { id: makeId('automatic', id), value, expected, severity: 'warning', meaning },
+  ];
+  if (settings && !settings.turned_on) return evidence.found(add('on', 'Turned off', 'Turned on'));
+  const timer = settings?.units['apt-daily-upgrade.timer'];
+  if (settings && !(timer?.running && timer.starts_at_boot)) {
+    return evidence.found(add('timer', 'Their timer does not run', 'Runs'));
+  }
+  return evidence.found(
+    toItems(findProblems(subject)?.automatic, { id: makeId('automatic', 'result'), expected: 'Every day', meaning }),
+  );
+};
+
+export const judgeRestart: Judge = (subject) => {
+  const { updates } = subject;
+  const evidence = new Evidence(subject);
+  const restart = evidence.readIfPresent('updates.restart');
+  if (restart === 'absent' || restart === 'missing' || !updates) return null;
+  const reasons = showText(updates.restartReasons.slice(0, mostNames).join(', '));
+  return evidence.found(
+    toItems(findProblems(subject)?.restart, {
+      id: makeId('restart'),
+      expected: 'Not needed',
+      meaning: `Updates that are installed already do not work before a restart${reasons ? `: ${reasons}` : ''}.`,
+    }),
+  );
+};
+
+export const judgeSupport: Judge = (subject) => {
+  if (!subject.updates?.supportEnds) return null;
+  return new Evidence(subject).found(
+    toItems(findProblems(subject)?.support, {
+      id: makeId('support'),
+      expected: 'Supported',
+      meaning:
+        'The maker of the system closes no more holes after that. Set up a new machine with a newer system and move over.',
+    }),
+  );
+};

@@ -1,0 +1,137 @@
+import { and, eq } from 'drizzle-orm';
+import { checkDefinitions, type ChangeResult, type CheckAcceptance, type CheckDifference } from '../../shared';
+import type { Database } from '../database/connection';
+import { checkResult, expectedState, machine } from '../database/schema';
+import { recordEvent } from '../events/events';
+import { readActual, readExpected, toExpected, worstOf, type Actual, type ExpectedItem } from './compare';
+import { markOf } from './observation';
+
+const changedMeanwhile =
+  'This changed after the page was loaded, so nothing was accepted. Look at what is there now and choose again';
+
+export const markOfDifference = ({ id, actual }: Pick<CheckDifference, 'id' | 'actual'>) => markOf(id, actual);
+
+/** Stands for a whole list, so that nothing can be added to it while the owner reads it. */
+export const markOfList = ({ items }: Actual) =>
+  markOf(
+    'list',
+    JSON.stringify(
+      items.map(({ id, value }) => [id, value]).sort(([first = ''], [second = '']) => (first < second ? -1 : 1)),
+    ),
+  );
+
+type Target = Pick<CheckAcceptance, 'machineId' | 'checkKey'>;
+const findRow = (table: typeof checkResult | typeof expectedState, { machineId, checkKey }: Target) =>
+  and(eq(table.machineId, machineId), eq(table.checkKey, checkKey));
+
+/**
+ * **This is expected**: takes what the owner saw into the expected state, and nothing else. What was found after the page was loaded stays
+ * open, and something that changed meanwhile stops all of it.
+ */
+export function acceptCheck(database: Database, acceptance: CheckAcceptance, actor: string): ChangeResult {
+  const { machineId, checkKey, reason } = acceptance;
+  const seen = new Set(acceptance.seen);
+  const definition = checkDefinitions[checkKey];
+  return database.transaction(
+    (transaction): ChangeResult => {
+      const row = transaction.select().from(checkResult).where(findRow(checkResult, acceptance)).get();
+      if (!row) return { ok: false, problem: 'Fleet has no result of this check any more' };
+      const actual = readActual(row);
+      const open = row.differences ?? [];
+      const expectedRow = transaction.select().from(expectedState).where(findRow(expectedState, acceptance)).get();
+      const known = readExpected(expectedRow);
+      let items: ExpectedItem[];
+      let accepted: string[];
+      if (!actual.isReviewed) {
+        if (seen.size !== 1 || !seen.has(markOfList(actual))) return { ok: false, problem: changedMeanwhile };
+        items = actual.items.map((item) => ({ ...item }));
+        accepted = items.map(({ value }) => value);
+      } else {
+        const chosen = open.filter((entry) => seen.has(markOfDifference(entry)));
+        if (chosen.length !== seen.size) return { ok: false, problem: changedMeanwhile };
+        items = acceptDifferences(known ?? [], chosen, actual);
+        accepted = chosen.map(({ actual: value, expected }) => value ?? `without ${expected ?? 'it'}`);
+      }
+      const expected = { items: items.map((item) => ({ ...item })) };
+      transaction
+        .insert(expectedState)
+        .values({ machineId, checkKey, expected, setBy: 'owner', reason })
+        .onConflictDoUpdate({
+          target: [expectedState.machineId, expectedState.checkKey],
+          set: { expected, setBy: 'owner', reason, updatedAt: new Date() },
+        })
+        .run();
+      const differences = open.filter((entry) => actual.isReviewed && !seen.has(markOfDifference(entry)));
+      const isWhole = actual.problem === null && actual.notChecked === null;
+      const isStillUnknown = row.status === 'unknown' && actual.problem !== null;
+      const status = isStillUnknown ? 'unknown' : differences.length > 0 ? 'changed' : isWhole ? 'ok' : 'unknown';
+      transaction
+        .update(checkResult)
+        .set({
+          status,
+          severity: worstOf(differences, definition.severity),
+          differences,
+          actual: { ...actual, isReviewed: true },
+          ...(status !== row.status && { firstSeenAt: new Date() }),
+          ...(row.lastKnownStatus && {
+            lastKnownStatus: differences.length > 0 ? ('changed' as const) : ('ok' as const),
+            lastKnownSeverity: worstOf(differences, definition.severity),
+          }),
+        })
+        .where(eq(checkResult.id, row.id))
+        .run();
+      recordEvent(transaction, {
+        machineId,
+        type: 'check_accepted',
+        message: `Accepted as expected, ${definition.title}: ${shortList(accepted)}. Reason: ${reason}`,
+        actor,
+      });
+      return { ok: true };
+    },
+    { behavior: 'immediate' },
+  );
+}
+
+const mostShown = 10;
+const longestShown = 300;
+const shortList = (values: string[]) =>
+  [
+    ...values.slice(0, mostShown).map((value) => value.slice(0, longestShown)),
+    ...(values.length > mostShown ? [`and ${values.length - mostShown} more`] : []),
+  ].join('; ') || 'nothing is there';
+
+function acceptDifferences(known: ExpectedItem[], chosen: CheckDifference[], { items }: Actual): ExpectedItem[] {
+  const rest = known.filter(({ id }) => !chosen.some((entry) => entry.id === id));
+  const added = chosen.flatMap(({ id, actual, answeredAt }) => {
+    if (actual === null) return [];
+    const origin = items.find((item) => item.id === id)?.origin;
+    return [toExpected({ id, value: actual, origin, answeredAt })];
+  });
+  return [...rest, ...added];
+}
+
+/** For a machine that Fleet only monitors: from the next check on, its firewall is compared too. */
+export function startFirewallChecks(database: Database, machineId: string, actor: string): ChangeResult {
+  return database.transaction((transaction): ChangeResult => {
+    const target = transaction.select().from(machine).where(eq(machine.id, machineId)).get();
+    if (!target) return { ok: false, problem: 'This machine no longer exists' };
+    transaction
+      .insert(expectedState)
+      .values({
+        machineId,
+        checkKey: 'firewall_on',
+        expected: { items: [] },
+        setBy: 'owner',
+        reason: 'Its firewall is checked too',
+      })
+      .onConflictDoNothing()
+      .run();
+    recordEvent(transaction, {
+      machineId,
+      type: 'check_changed',
+      message: 'The firewall of this machine is checked from now on',
+      actor,
+    });
+    return { ok: true };
+  });
+}

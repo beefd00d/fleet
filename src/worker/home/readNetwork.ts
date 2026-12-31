@@ -1,12 +1,11 @@
 import type { Gateway } from '../../server/home/homeGateway';
 import { forgetOthers, networkKey, readNetworkSnapshot, saveHomeSnapshot } from '../../server/home/homeSnapshots';
 import { listWatchedDevices, type WatchedDevice } from '../../server/home/watchedDevices';
-import type { WorkerSettings } from '../../server/settings';
 import { defaultSshPort, httpPort, httpsPort, type NetworkSnapshot } from '../../shared';
 import { shellQuote } from '../shellQuote';
 import { hasAnswered, probePort } from '../ssh';
 import type { FleetTask } from '../tasks/task';
-import { withGateway } from './gatewaySession';
+import { withGateway, type GatewayRunning } from './gatewaySession';
 
 const gatewayMilliseconds = 60_000;
 const longestResponseMilliseconds = 60_000;
@@ -66,7 +65,7 @@ type Outcome = Answer | { problem: string };
 async function askThroughGateway(
   gateway: Gateway,
   devices: WatchedDevice[],
-  running: { settings: WorkerSettings; signal: AbortSignal },
+  running: GatewayRunning,
 ): Promise<Outcome[]> {
   const answer = await withGateway(gateway, running, (ask) =>
     ask({
@@ -117,7 +116,7 @@ export function describeAnswer(
 }
 
 /** Asks what nothing else watches whether it is on, from the gateway of its home or from here. One home never holds up another. */
-export const readNetwork: FleetTask = async (database, settings, signal) => {
+export const readNetwork: FleetTask = async (database, settings, signal, reads) => {
   const devices = listWatchedDevices(database);
   const behindGateways = new Map<string, { gateway: Gateway; devices: WatchedDevice[] }>();
   const asking: Promise<{ device: WatchedDevice; outcome: Outcome }[]>[] = [];
@@ -135,7 +134,7 @@ export const readNetwork: FleetTask = async (database, settings, signal) => {
   }
   for (const { gateway, devices: group } of behindGateways.values()) {
     asking.push(
-      askThroughGateway(gateway, group, { settings, signal }).then((outcomes) =>
+      askThroughGateway(gateway, group, { settings, signal, reads }).then((outcomes) =>
         group.map((device, index) => ({ device, outcome: outcomes[index] ?? { problem: neverAnswered } })),
       ),
     );

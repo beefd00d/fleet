@@ -37,7 +37,7 @@ fleet_lockdown_reboot: true       # Restart once with the undo armed. False on m
 
 # --- Automatic security updates
 fleet_automatic_updates: true     # Only from the security sources of the distribution. Never restarts the machine
-fleet_automatic_updates_time: ""  # In UTC, such as "03:40". Empty keeps the time of the system, which differs by machine
+fleet_automatic_updates_time: ""  # In fleet_timezone, such as "03:40". Empty keeps the time of the system, which differs by machine
 
 # --- Changes that Fleet asks for in a single run. Never saved on the machine
 fleet_firewall_owner_rules: []    # Rules that the owner made in Fleet. They get the comment "fleet owner"

@@ -3,12 +3,14 @@ import type { Reader, Transaction } from '../../server/database/connection';
 import { machine } from '../../server/database/schema';
 import { saveDetection } from '../../server/detection/applyDetection';
 import { describeAudit } from '../../server/detection/describeAudit';
-import { hasJobWorkedSince, saveAudit } from '../../server/detection/savedAudit';
+import { listPortsInUse } from '../../server/checks/judges/exposure';
+import { hasJobWorkedSince, readSavedAudit, saveAudit } from '../../server/detection/savedAudit';
 import { describeError, writeLog } from '../../server/log';
 import { logProblems, readCentralAudit } from '../../server/setup/centralFacts';
 import { listCheckedMachines } from '../../server/machines/checkedMachines';
 import { requestTask, type TaskOutcome } from '../../server/schedules/schedules';
 import { parseAudit } from '../../shared';
+import { lookFromOutside } from '../checks/lookFromOutside';
 import { auditAlone, type MachineReading } from './auditAlone';
 import type { AuditReader } from './auditReader';
 import { checksReader } from './readers/checks';
@@ -35,11 +37,11 @@ const jobWorked = 'A job worked on the machine meanwhile. Fleet looks again when
  * its own machine, whose timer leaves the answer in a file. Throws when there is no answer.
  */
 export async function readMachine(reading: MachineReading): Promise<TaskOutcome> {
-  const { database, machineId, signal } = reading;
+  const { database, settings, machineId, signal } = reading;
   const startedAt = new Date();
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
   if (!target || !isChecked(database, machineId)) return { skipped: notChecked };
-  if (target.isCentral && !reading.settings.FLEET_AUDIT_DIRECTORY) {
+  if (target.isCentral && !settings.FLEET_AUDIT_DIRECTORY) {
     return { skipped: 'fleet-audit does not run beside this Fleet' };
   }
   let answer: { audit: unknown; seenAt: Date } | { problem: string };
@@ -52,8 +54,13 @@ export async function readMachine(reading: MachineReading): Promise<TaskOutcome>
   const audit = 'audit' in answer ? parseAudit(answer.audit) : null;
   const detection = audit && describeAudit(audit);
 
-  const savingFrom = performance.now();
+  // The look from outside can add a login on another machine after this one.
+  const read = reading.reads?.at(-1);
   const problem = 'problem' in answer ? answer.problem : unknownForm;
+  // Also when the machine does not answer Fleet, because everybody else may still reach it.
+  const known = audit ?? readSavedAudit(database, machineId)?.audit;
+  const outside = await lookFromOutside(reading, target, known ? listPortsInUse(known) : []);
+  const savingFrom = performance.now();
   const outcome = database.transaction(
     (transaction): TaskOutcome => {
       // Asked in the same step that saves, so that no job can start in between.
@@ -66,19 +73,20 @@ export async function readMachine(reading: MachineReading): Promise<TaskOutcome>
       if (!current || !isChecked(transaction, machineId)) return { skipped: notChecked };
       if (!audit || !detection || !('seenAt' in answer)) {
         callReaders(transaction, (reader, inner) =>
-          reader.fail?.(inner, { machine: current, problem, failedAt: new Date() }),
+          reader.fail?.(inner, { machine: current, problem, failedAt: new Date(), outside, settings }),
         );
         return undefined;
       }
       const { seenAt } = answer;
       saveAudit(transaction, machineId, audit, seenAt);
       logProblems(saveDetection(transaction, current, detection, seenAt));
-      callReaders(transaction, (reader, inner) => reader.read(inner, { machine: current, audit, seenAt }));
+      callReaders(transaction, (reader, inner) =>
+        reader.read(inner, { machine: current, audit, seenAt, outside, settings }),
+      );
       return undefined;
     },
     { behavior: 'immediate' },
   );
-  const read = reading.reads?.at(-1);
   if (read && !outcome && detection) read.save = Math.round(performance.now() - savingFrom);
   if (!outcome && !detection) throw new Error(`${target.name}: ${problem}`);
   return outcome;
