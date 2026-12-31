@@ -1,8 +1,8 @@
 ---
 title: Setting up a machine without Fleet
-version: 1.5.1
+version: 1.6.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-31 06:41 CST
+modified: 2026-12-31 15:09 CST
 tested: 2026-12-30
 tested_versions: Ubuntu 24.04 and Debian 13
 tested_limits: A key took the place of the sign-in link of Tailscale. IPv6 and a computer with macOS were not tested. The way in which public SSH opens again by itself was changed after this test, and so were the commands that copy the old secret and put it in place.
@@ -84,7 +84,14 @@ ssh -p 5822 alex@atlas 'sudo fleet backup >&2 && sudo tar -C / -cz var/lib/fleet
 
 If `tar` says that `secret-key.env` does not exist, run the installer of Fleet 0.2.0 or newer first, and make the copy again.
 
-**Keep this file like a password.** Whoever has it can log in to all your machines.
+When Pulse is installed, also copy its backups, which hold its history, settings and keys:
+
+```sh On your computer
+umask 077
+ssh -p 5822 alex@atlas 'sudo tar -C / -cz var/lib/fleet/pulse-backups' > pulse-copy.tar.gz
+```
+
+**Keep these files like a password.** Whoever has the first can log in to all your machines.
 
 1. **You:** turn the old machine off, so that two of them never run at once, and delete it in Tailscale's [list of machines](https://login.tailscale.com/admin/machines).
 2. **You:** install Fleet on the new one as in [Installing Fleet](installing-fleet.md). Give it the same name and location as the old one, because the database has them.
@@ -122,3 +129,13 @@ If `tar` says that `secret-key.env` does not exist, run the installer of Fleet 0
    ```
    When a machine shows **Setup failed** now, read [After a restore](updating-fleet.md#after-a-restore).
 7. **You:** enter the client of Tailscale and the keys of Porkbun again, because the backups do not have them, and give the new machine its tag: [Tailscale](first-run-setup.md#tailscale).
+8. **You:** when the old machine had Pulse, install it with `--pulse`, as **Settings > Integrations** shows. Then bring its copy to the machine and restore the newest file:
+   ```sh On your computer
+   ssh -p 5822 alex@atlas 'mkdir -m 700 old && tar -C old -xz' < pulse-copy.tar.gz
+   ```
+   ```sh On the central machine
+   ls -t old/var/lib/fleet/pulse-backups
+   ```
+   ```sh On the central machine
+   sudo fleet restore old/var/lib/fleet/pulse-backups/<file> && rm -r old
+   ```

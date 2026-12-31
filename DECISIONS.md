@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.92.0 |
+| Version | 0.93.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 13:43 CST |
+| Last modified | 2026-12-31 15:09 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -396,3 +396,11 @@ Choices made where the spec left room, with the reason. Newest last.
 | 426 | Only a job that succeeded brings something into the expected state, and only the rules that it says it made or that the role lists | A preview and a comment prove nothing. A test keeps the second list of the role's rules the same as the first |
 | 427 | The undo of `remove_access` reserves its space before the change and writes the files of accounts by itself | `usermod` writes new files and fails on a full disk. An undo that waits for space leaves the owner locked out |
 | 428 | After SSH answered from outside, silence alone makes the state "not known" and never "closed" | A stale "open" is wrong, and so is "closed" without a look at the machine |
+| 444 | Pulse is stopped for its backup, for as long as a plain copy takes, and packed after it runs again | Its makers say in the docs of 6.11.1 that a full copy needs a stopped Pulse. A pause of the container would keep it in memory, and they say nothing about that |
+| 445 | The backups of Pulse are made by a program of their own as root. The app can only ask, with one word in a file, as for an update | The folder holds the key of Pulse's secrets, and stopping a container needs root. The app gets neither |
+| 446 | They are not encrypted | Fleet's own secrets lie in files for root on the same disk, so a key beside them would protect nothing. The place for the copies elsewhere has to encrypt |
+| 447 | A backup of Pulse has Fleet's password and tokens for it | Without them a restore on a new machine would end with a Pulse whose admin nobody knows |
+| 448 | A backup of Pulse that cannot be made is a warning, and `fleet backup` still ends with 0. One that began and failed ends with 1 | The backup of Fleet is made, and commands that go on after it must not stop because Pulse is off |
+| 449 | No backup is made of a Pulse that does not work or is stopped | After 14 days such copies would have pushed out the last good one |
+| 450 | A restore of Pulse that does not work is undone as a whole, also after a power failure, and never finished later | Nobody is there after a restart to look whether the restored Pulse works |
+| 451 | The checksums in a backup of Pulse find damage and no forger | A signature would need a key on the same machine, and a new machine would not have it |

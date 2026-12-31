@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.37.0 |
+| Version | 0.38.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 13:43 CST |
+| Last modified | 2026-12-31 15:09 CST |
 
 ## What Fleet is
 
@@ -28,7 +28,7 @@ to build. This file and `docs/` describe only what exists now.
 - Fixes: **Fix it** on a finding, and the tab Firewall of a machine, where rules are added, edited and removed. The owner sees the exact change first, and the machine undoes it by itself when Fleet cannot log in again. See "Fixes" in `docs/architecture.md`.
 - System details: the tab `System` of a machine, with everything that `fleet-audit` says, what changed between two days, and a search in that of all machines.
 - Updates: at `/updates`, the waiting updates, needed restarts, automatic updates and end of support of all machines, the most urgent first. Installing is on the page of each machine, or here for several, one after the other.
-- Settings: Updates (install a release, go back), Backups (list, back up now), Integrations (the keys of Tailscale and Porkbun, and the access to Pulse), Schedules (when each task runs, its next runs, **Run now**), Notifications (a webhook, ntfy and Discord), Diagnostics (how long tasks and jobs take and wait, and how much runs at once). A machine can have a schedule of its own, on the tab Schedules of its page.
+- Settings: Updates (install a release, go back), Backups (of Fleet and of Pulse: list, back up now), Integrations (the keys of Tailscale and Porkbun, and the access to Pulse), Schedules (when each task runs, its next runs, **Run now**), Notifications (a webhook, ntfy and Discord), Diagnostics (how long tasks and jobs take and wait, and how much runs at once). A machine can have a schedule of its own, on the tab Schedules of its page.
 - Machines at home: one with Tailscale is the gateway of its location, and Fleet reaches the others there through it. Network devices are only watched. The ports that are open at the address of a home are listed on the page of the gateway.
 - Fifteen scheduled tasks in the worker: the nightly backup, the daily check for releases, the daily refresh of what is
   detected (the specs and addresses of the central machine, and the reverse DNS names of all public addresses, and whether SSH answers from outside again on a
@@ -39,7 +39,7 @@ to build. This file and `docs/` describe only what exists now.
   "Monitoring: the foundation" in `docs/architecture.md` says where each part plugs in.
 - Updates of machines: a tab on the page of each machine with what waits, the end of support and the schedule of the automatic updates. Installing and restarting are jobs. A machine can restart by itself in a weekly window, which is off until the owner turns it on. See "The updates of a machine" in `docs/architecture.md`.
 - The `fleet` command on the central machine: `status`, `backup`, `restore`. The same program is the updater. See
-  `docs/operations.md`.
+  `docs/operations.md`. The backups of Pulse are made by a program of their own, `fleet-pulse-backup`, as root.
 - Pulse: `install.sh --pulse` runs it on the central machine. The worker reads it every 30 seconds, and the tab Usage of a machine shows CPU, RAM, disk, alerts and
   the traffic of the billing period.
 - Names in DNS: a client for Porkbun and a function that creates the names of a machine. The setup

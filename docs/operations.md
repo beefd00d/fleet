@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.36.0 |
+| Version | 0.37.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 13:13 CST |
+| Last modified | 2026-12-31 15:09 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -15,8 +15,8 @@ On the central machine, with `sudo`:
 | Command | Does |
 |---|---|
 | `fleet status` | Version, containers, free space, last backup, last change of the version, and problems. Exit code 1 when there is one |
-| `fleet backup` | Makes a backup now, while Fleet runs. Prints where it is |
-| `fleet restore <file>` | Goes back to a backup. `<file>` is a file name in the folder of backups, or the path of a copy from elsewhere |
+| `fleet backup` | Makes a backup now, while Fleet runs, and then one of Pulse where that is installed. Prints where they are |
+| `fleet restore <file>` | Goes back to a backup. `<file>` is a file name in the folder of backups, or the path of a copy from elsewhere. **A name that ends in `.tar.gz` is a backup of Pulse,** and only Pulse is restored |
 
 Every command ends with exit code 0, or 1 with `Error: ...` when it failed. `status` lists `Problem: ...` lines instead, and a
 command that you stop says "It was stopped by hand." A change that ends because the machine shuts down says that instead. Wrong arguments and a missing `sudo` give 2. `install`,
@@ -40,10 +40,12 @@ without a message until the first has finished, then runs.
 | While this runs | Fleet | Jobs and scheduled tasks | Back up now | `fleet backup`, `fleet restore`, `install.sh` |
 |---|---|---|---|---|
 | `fleet backup` | Runs | Go on | Works | Wait |
+| A backup or restore of Pulse | Runs. Pulse is away | Go on. A reading of Pulse fails and is repeated | Works. The one of Pulse waits | `fleet backup` and the part of `install.sh` for Pulse wait |
 | Update or Go back, during the download | Runs | None starts. A running task goes on. If a job was running before `install.sh` was started, the update is refused after the download | Works | Wait |
 | Update, Go back or restore, after that | Stopped, then watched for 2 minutes | None starts. A task that was running is cut off | Only while Fleet runs. What it saves is lost if the change is undone, but the file stays | Wait |
 
 - **Back up now** and the nightly backup are made by the app and do not take the lock.
+- The backups of Pulse have a lock of their own, `/run/fleet-pulse.lock`. An update of Fleet does not wait for them, and does not touch Pulse.
 - `fleet restore` is refused while a job runs, and so is an update. A scheduled task does not stop them.
 - If the button is pressed while the lock is held for over a minute, the page says that the updater did not react, and
   nothing is installed. Press it again later.
@@ -162,7 +164,23 @@ Everything is in `/var/lib/fleet/app/data` on the machine (`/data` in the contai
 - **They are on the same disk as Fleet.** They help after a mistake or a bad update, not after a lost disk. Point restic
   at `/var/lib/fleet/app/data/backups`.
 - A backup that was missed while the machine was off is made when Fleet starts.
-- Switched off in Settings > Schedules, no backup is made and no old one removed. The dashboard says so as long as it is off.
+- Switched off in Settings > Schedules, no backup is made and no old one removed. The dashboard says so as long as it is off. The same goes for those of Pulse.
+
+### Backups of Pulse
+
+On a machine with Pulse, each backup of Fleet on schedule, **Back up now** and `sudo fleet backup` also make one of Pulse. It has the whole
+folder of Pulse, with its history, settings and the key of its secrets, and the password and tokens that Fleet has for it.
+
+- They are in `/var/lib/fleet/pulse-backups`, which only root can open, as `pulse-<reason>-<time>.tar.gz`. The reasons are `scheduled`, `manual` and `before-restore`.
+- **Pulse is stopped for each one,** because its makers say that its data can only be copied while it is stopped. It was away for 1 second with new data and for 2 to 6 seconds with 1.2 GB. Measurements of that time are missing. On a slow disk it can answer late for some more seconds, while the copy is packed.
+- **Kept like those of Fleet:** those older than 14 days are removed after one on schedule has worked.
+- **No backup is made, with a warning,** when Pulse is stopped or does not work, when its data has more than 2 GB or 100,000 files, or when less than 3 GB would stay free. Needed are twice the size of the data. Pulse is not stopped then. `fleet backup` still ends with 0.
+- The warning, or the reason of a failure, is in Settings > Backups and in `sudo fleet status` until the next one works. `fleet status` also says when the last one is more than 8 days old. `journalctl -u fleet-pulse-backup` has all that the app asked for.
+- **After a power failure** Pulse is started again at the next start of the machine, and half a backup is removed. By hand: `sudo systemctl restart fleet-pulse-backup`.
+- The app gets at most one in 10 minutes, and 6 by hand and 2 on schedule in 24 hours. `sudo fleet backup` has no such limit.
+- **More than 2 GB:** in Pulse, shorten how long it keeps its history. Until then copy the data by hand: stop Pulse with `sudo docker stop fleet-pulse`, copy `/var/lib/docker/volumes/fleet-pulse-data/_data`, and start it with `sudo docker start fleet-pulse`.
+- After **Go back** to a Fleet from before these backups, only `sudo fleet backup` makes one.
+- Point restic at this folder too. **Whoever has one of these files has the secrets of Pulse:** see "The backups of Pulse" in `docs/security.md`.
 
 ## Schedules and notifications
 
@@ -197,6 +215,21 @@ follows no link in it. When the restore fails, it removes the copy again, unless
 
 **A setup that ran while the backup was made** shows "Setup failed" after the restore, because no worker works on it any more. The
 machine itself is as it was before the restore. `guides/updating-fleet.md` says what to do.
+
+**Pulse** is restored alone, and only when you name its file:
+
+```
+sudo ls /var/lib/fleet/pulse-backups
+sudo fleet restore pulse-scheduled-2026-12-31T08-30-00.000Z.tar.gz
+```
+
+Every file in the backup is first compared with the list in it, and a damaged one is refused before Pulse is stopped. Then Pulse
+stops, its present data is saved as `before-restore`, and the backup takes its place. Pulse must answer and take Fleet's token within 3 minutes. Otherwise,
+and also after a power failure in the middle, the data from before is put back.
+
+- What was measured or changed in Pulse after the backup is gone. **An agent that was installed after the backup has a token that Pulse does not know any more.** Install the agent again on the tab Usage of that machine.
+- On another central machine, install Pulse there first with `--pulse`, then give the path of the copy. The agents of other machines go on reporting to the old address, unless they use the Service of Pulse. The old central machine stays in Pulse until you remove it there.
+- A backup from a newer version of Pulse is refused.
 
 **On a new machine:** install Fleet there first, then do the same, and enter the client of Tailscale and the keys of Porkbun
 again, because backups do not have them. The spec's
@@ -259,12 +292,13 @@ Fleet can be read with no byte free, also after a restart of the machine. Nothin
 | Jobs and scheduled tasks | None starts while a backup would not fit. The worker continues by itself when there is space |
 | A job that runs | Goes on. A step that must save something fails with "The disk of the central machine is full", and **Run again** continues there. A step that only has its end or a login left to save waits for space. The page shows either only when there is space |
 | Update, Go back, `fleet restore`, `fleet backup` | Refused before Fleet is stopped, with the space that they need |
+| A backup of Pulse | Left out below 3 GB of free space. When the disk becomes full in the middle, Pulse is started again and what was copied is removed |
 | A change during which the disk becomes full | Undone. The page may get the result only when there is space |
 
 **Free some space, and everything goes on by itself,** within a minute or two. `sudo fleet status` shows the free space. To
 find what is large: `sudo du -xh --max-depth=2 / | sort -h | tail`. Often it is Docker: `sudo docker system df`.
 
-**Fleet never deletes a backup to make space.** They are in `/var/lib/fleet/app/data/backups`, and you can delete old ones.
+**Fleet never deletes a backup to make space.** They are in `/var/lib/fleet/app/data/backups` and `/var/lib/fleet/pulse-backups`, and you can delete old ones.
 
 What does not work:
 
@@ -409,14 +443,14 @@ It asks for the key, and removes it from the machine when the setup has succeede
 
 **Sign in to Pulse** as `admin`. The password: `sudo jq -r .admin_password /etc/fleet/private/pulse.json`. When you change it in Pulse, change it in that file too, or the next run of `install.sh` stops and says so.
 
-**It is in no backup.** The history and settings of Pulse are in the Docker volume `fleet-pulse-data`.
+**Its data** is in the Docker volume `fleet-pulse-data`. It is in backups of its own: "Backups of Pulse" above.
 
 | Seen | What to do |
 |---|---|
 | "Pulse cannot be reached" in Fleet | `sudo docker ps --filter name=fleet-pulse`, and `systemctl status fleet-pulse-worker.socket`. Fleet shows the last data until then |
 | "Pulse does not accept ..." in Fleet | A token was deleted in Pulse. Run `install.sh` again, which makes it again |
 | "Pulse is stopped" in the output of `install.sh`. The rest of the setup went on | Start it in the panel of Dokploy, or run `install.sh` with `--pulse` |
-| "Pulse has an admin already" | `/etc/fleet/private/pulse.json` is lost or has no password. Without the password the way out is to delete the service in Dokploy and the volume `fleet-pulse-data`, which deletes the history, and to run `--pulse` again. Then install the agents again |
+| "Pulse has an admin already" | `/etc/fleet/private/pulse.json` is lost or has no password. Each backup of Pulse has it, in `access` of its `manifest.json`: put `admin_password` and `tokens` from there into the file, and run `--pulse` again. Without a backup the way out is to delete the service in Dokploy and the volume `fleet-pulse-data`, which deletes the history, and to run `--pulse` again. Then install the agents again |
 | "This machine cannot reach Pulse" in a job or on the page of a machine | The Tailscale policy: "What the Tailscale policy needs" in `docs/security.md` |
 
 ## Closing public SSH

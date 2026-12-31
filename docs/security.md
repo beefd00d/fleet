@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.55.0 |
+| Version | 0.56.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 14:12 CST |
+| Last modified | 2026-12-31 15:09 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -91,8 +91,8 @@ gateway. The list above still applies to them.
 Fleet will have root on every machine, so a bad update would reach all of them. The rule: **someone who took over the app
 can at most install a real, newer release, or go back to the one from before.**
 
-- The app has no Docker socket, no key for its own machine and no root there. It can write one file for the machine, in a
-  folder that holds nothing else.
+- The app has no Docker socket, no key for its own machine and no root there. It can write two files for the machine, in a
+  folder that holds nothing else: this one, and the one that asks for a backup of Pulse ("The backups of Pulse").
 - **The updater reads at most 33 bytes of it and accepts only `X.Y.Z`.** It removes the file before it does anything. It
   does not follow a link, wait for a pipe or repeat in its log what it found. The app owns that folder, so everything in it
   is treated as hostile.
@@ -188,6 +188,26 @@ second, private IPv4 address on the public interface, and other customers may sh
 - The token for adding machines can change the settings of Pulse. Only the worker uses it.
 - **An agent in the group of Docker could do as much as root on its machine.** It takes no commands from Pulse, does not update itself, and runs with a checked program. Without the group it sees no containers.
 - What a machine reports is text of a stranger: it is cut, control characters are taken out, and React escapes it.
+
+### The backups of Pulse
+
+They are in `/var/lib/fleet/pulse-backups`, which only root can open. **They are not encrypted, and hold what is needed to open the secrets of Pulse:** the
+key and the locked files are in one archive, because one is worth nothing without the other.
+
+**A thief of that folder, or of a copy of it, gets:**
+
+- the password of Pulse's admin and the tokens of Fleet and of the central machine's agent. Pulse answers only on the tailnet, so the thief also needs a way into that;
+- every key and password that Pulse was given: for Proxmox nodes, TrueNAS, mail and webhooks. With Fleet's setup those of Proxmox and TrueNAS can only read;
+- the names, addresses, disks, containers and history of all machines.
+
+**The thief does not get** a key of Fleet, its database, a login to a machine, or a way to run something on one: agents take no commands. After a theft, change
+the password and the tokens in Pulse and the keys that it holds. A copy elsewhere needs a place that encrypts, such as restic.
+
+- **The app cannot read, delete or restore them, and has no access to Pulse's data.** It writes one word, `scheduled` or `manual`, into `request/pulse-backup`. `fleet-pulse-backup` reads at most 32 bytes, as the updater does, and
+  removes everything else. Somebody who took over the app can so stop Pulse for a moment at most 8 times a day, and fill the disk only down to 3 GB.
+- The app sees names, times, sizes and the last result in `status/pulse-backups.json`, and no secret.
+- **The container of Pulse could put a link into its folder,** and root would copy what it points at. So links and everything else that is no plain file or folder are left out, and each file is opened without following one.
+- **A backup is compared with the checksums inside it.** That finds damage, not a forger: whoever can write to the folder can also write the list. Restore only files that you made. What a forged one could do is limited: it makes plain files below Pulse's own folder and nothing else.
 
 ### What the Tailscale policy needs
 

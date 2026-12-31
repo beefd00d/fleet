@@ -1,8 +1,8 @@
 ---
 title: Updating Fleet and going back
-version: 1.2.4
+version: 1.3.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-31 09:32 CST
+modified: 2026-12-31 15:09 CST
 tested: 2026-12-30
 tested_versions: Ubuntu 24.04
 tested_limits: IPv6 and a computer with macOS were not tested.
@@ -99,6 +99,24 @@ sudo fleet restore ./my-copy.sqlite
 ```
 
 For a new machine in place of a broken one, read [Building Fleet's own machine again](without-fleet.md#building-fleets-own-machine-again).
+
+## Restoring Pulse
+
+When Pulse is installed, it gets a backup of its own each time, with its history and settings. Pulse is away for a few seconds then. They are in **Settings > Backups** too. **Keep a copy of them like a password:** they hold the keys that you gave to Pulse.
+
+**You:** choose a file:
+
+```sh On the central machine
+sudo ls /var/lib/fleet/pulse-backups
+```
+
+Give its name. Only Pulse goes back, and Fleet stays as it is:
+
+```sh On the central machine
+sudo fleet restore <file>
+```
+
+An agent that you installed after that backup must be installed again: open the machine, then the tab **Usage**.
 
 ## After a restore
 

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.88.0 |
+| Version | 0.89.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 14:28 CST |
+| Last modified | 2026-12-31 15:09 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -115,6 +115,7 @@ Each side must therefore keep working with the other:
 |---|---|
 | `request/version` | Only `X.Y.Z`, for ever |
 | `status/installed.json`, `status/update.json` | The app ignores fields that it does not know. **A missing field, or a new value of `phase`, `action` or `result`, makes an older app ignore the whole file**, with a warning in its log. A field that came later, such as `setupVersion`, is optional in the app |
+| `request/pulse-backup`, `status/pulse-backups.json` | Only `scheduled` or `manual`. The app asks only when the status file is there, so a machine without Pulse or with an older setup gets no request. An older app asks for none, and `fleet status` then says that the last backup is old |
 | `dist/web/database.js` | Keep the commands and what they print. A new command is missing in older images, which answer with exit code 1. A new `fleet` must say so in plain words, or do without: a failing `check-idle` counts as idle |
 | `fleet-release.json` | `format` is the only version number. Raise it when older updaters must refuse a release. The services must be exactly `web` and `worker` |
 | `compose.yaml` | Comes with the release, so Go back brings the old one back. A setting that it needs and the machine lacks stops the update before Fleet is stopped |
@@ -1472,7 +1473,7 @@ type that the worker does not know stays queued.
 
 | Task | First schedule | Runs |
 |---|---|---|
-| `fleet_backup` | `30 2 * * *` | In the loop |
+| `fleet_backup` | `30 2 * * *` | In the loop. At its end it asks the machine for a backup of Pulse and does not wait for it |
 | `fleet_release_check` | Every 86,400 seconds | In the loop |
 | `specs_refresh` | Every 86,400 seconds | In the loop |
 | `proxmox_refresh` | Every 300 seconds | Beside the loop |
@@ -1551,15 +1552,15 @@ Always use `downloadOnce`: two downloads at once would both write `dbip-city-lit
 6. **The button does not bring it to a machine.** Only `install.sh` replaces the program, so the notes of the release need
    `Machine setup: changed`.
 
-**Something the app asks of the machine.** The app can ask for one thing only: a version of Fleet, through the file
-`request/version`. The updater ignores and removes anything else. This is a safety rule, explained under "The update
-button" in `docs/security.md`. **Everything else that a button does must run inside the app,** in `web` or as a job in
-`worker`. The app sees `/data`, the two status files and what `fleet-audit` found. It has no root, no Docker and no `fleet`
+**Something the app asks of the machine.** The app can ask for two things only: a version of Fleet, through the file
+`request/version`, and a backup of Pulse, with the word `scheduled` or `manual` in `request/pulse-backup`. The programs on the machine ignore and remove anything else. This is a safety rule, explained under "The update
+button" and "The backups of Pulse" in `docs/security.md`. **Everything else that a button does must run inside the app,** in `web` or as a job in
+`worker`. The app sees `/data`, the status files and what `fleet-audit` found. It has no root, no Docker and no `fleet`
 command. What needs those is a command for the owner, and the page shows the text to type, as the Backups page does for
 `fleet restore`.
 
 **Back up now** is the example. `web` makes the copy itself: `backUpNow` in `src/functions/backups.ts` calls `backUpDatabase`
-in `src/server/database/migrate.ts`. No worker, job or updater takes part. `sudo fleet backup` reaches the same function through
+in `src/server/database/migrate.ts`. No worker, job or updater takes part. After that it calls `requestPulseBackup`, and the machine makes the one of Pulse. `sudo fleet backup` reaches the same function through
 `src/web/database.ts`. To offer something both ways:
 
 1. Put the work in one function in `src/server/<subject>/`.

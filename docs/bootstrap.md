@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.65.0 |
+| Version | 0.66.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 14:12 CST |
+| Last modified | 2026-12-31 15:09 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -835,12 +835,15 @@ panel. Any other name in that list stops the role. A new machine refuses `--puls
 | Publish | Tailscale Serve on `fleet_pulse_serve_port` (8445) of the machine's own name, with `publish.yml` of `fleet_app` |
 | Service | On a machine with `tag:fleet` it also offers `svc:pulse`. When that name answers, agents get it. Otherwise they get the machine's own name. What the owner has to do for it: "Pulse" in `docs/security.md` |
 | Access | `fleet-pulse access` makes the admin with a random password and the tokens, and deletes the one that may do everything |
+| Backups | `fleet-pulse-backup`, with `fleet-pulse-backup.path`, which waits for a request of the app, and `fleet-pulse-backup.service`, which also runs at each start of the machine |
 
 | File | What | Who can read it |
 |---|---|---|
 | `/etc/fleet/private/pulse.json` | The password of Pulse's admin (`admin`), all tokens, and the checksum of what was deployed | root |
 | `/etc/fleet/private/pulse-agent-token` | The token of this machine's agent | root |
 | `/var/lib/fleet/app/status/pulse.json` | The two addresses, and the tokens for reading and for adding machines | root and Fleet's containers, which cannot change it |
+| `/var/lib/fleet/pulse-backups/` | The backups, and `.journal.json` while one is made or restored. That file says what has to be undone after a power failure | root |
+| `/var/lib/fleet/app/status/pulse-backups.json` | The list of backups and how the last one ended. No secret | root and Fleet's containers |
 | `/etc/ansible/facts.d/fleet_pulse.fact` | Where the agent of this machine reports to, and where its token is. No secret | Everybody |
 
 - **A run without the key keeps Pulse as it is** and changes nothing. When a newer Fleet brings another version of Pulse, or Pulse is stopped, it says so and goes on. `--pulse` repairs both.
@@ -850,7 +853,18 @@ panel. Any other name in that list stops the role. A new machine refuses `--puls
 - The rule of UFW has the comment `fleet pulse`. The role `firewall` removes only rules whose comment is exactly `fleet`.
 - `fleet-pulse` never prints a secret, and gets the key through its input.
 
+**How `fleet-pulse-backup` works.** `sudo fleet backup` and `sudo fleet restore` end in it with `exec`, so that Ctrl-C and its undo work as if it was started alone.
+
+1. **Backup:** writes the journal, stops Pulse, copies the folder of the volume, starts Pulse, removes the journal. After that it checks every database of the copy with `integrity_check`, which also takes in what is still in a `-wal` file, and packs it. The file gets its name when it is complete and on the disk.
+2. **The file** begins with `manifest.json`: the version of Pulse, each path with its owner, mode, size and SHA-256, and Fleet's password and tokens. `format` is raised when an older program could not read it.
+3. **Restore:** unpacks beside the data, in `_fleet-restored` of the volume's folder, and compares everything. Only then it stops Pulse, saves the present data, and renames twice: the data to `_fleet-before`, the backup to `_data`. Then it starts Pulse, runs `fleet-pulse access` and tries Fleet's token. The journal gets `done` before the old data is removed.
+4. **Cut off anywhere,** the service puts back `_fleet-before` when it is there, with the old password and tokens. It tries 3 times, and for ever on a full disk. A test cuts it off at every change of a file: `test_a_power_cut_at_any_point_leaves_the_old_data_or_the_restored_data`.
+
+`fleet-pulse deploy` takes the same lock, and refuses while a journal is there.
+
 ### Changing the version of Pulse
+
+Read in Pulse's own docs again whether its data still has to be copied while it is stopped. Before you try the new version, run `sudo fleet backup`: a newer Pulse can change its data, and an older one may not read it any more.
 
 Change the image with its digest in `roles/tailnet_services/vars/main.yml`, and the version with both checksums in `roles/pulse_agent/vars/main.yml`. Then compare the answers with "Pulse" in `docs/integrations.md` on a disposable
 machine and record `tests/recorded/pulse.json` again. An older agent goes on working until its machine runs the role again.
