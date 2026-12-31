@@ -1,0 +1,62 @@
+---
+# The one of 0.1.3 takes a leftover of a confirmation that was cut off for an undo that waits. Its "run" would open SSH then,
+# and deletes files that a damaged copy lacks.
+- name: Install the current undo tool
+  ansible.builtin.include_role:
+    name: firewall
+    tasks_from: undo-tool
+  vars:
+    fleet_firewall_keeps_undo_ports: true # noqa: var-naming[no-role-prefix]
+
+- name: Read the ports that the undo opens
+  ansible.builtin.command: grep '^SSH_PORTS=' /etc/default/fleet-rollback
+  register: sshd_undo_ports
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# 0.1.3 did not write them. Without them the undo takes a saved state with SSH on another port for one that does not work.
+- name: Tell the undo the ports that SSH uses now
+  when: sshd_undo_ports.rc != 0
+  block:
+    - name: Read the ports of SSH
+      ansible.builtin.command: sshd -T
+      register: sshd_ports_before_undo
+      changed_when: false
+      failed_when: false # A server that is stopped may lack the folder that this needs.
+      check_mode: false
+
+    - name: Write them for the undo
+      ansible.builtin.lineinfile:
+        path: /etc/default/fleet-rollback
+        line: >-
+          SSH_PORTS={{ ([22] + (sshd_ports_before_undo.stdout_lines | select('match', '^port ')
+          | map('regex_replace', '^port ', '') | map('int') | list | default([fleet_ssh_port | int], true))) | unique | join(',') }}
+        create: true
+        owner: root
+        group: root
+        mode: "0644"
+
+- name: Read the state of the undo tool
+  ansible.builtin.command: fleet-rollback status
+  register: sshd_undo
+  changed_when: false
+  check_mode: false
+
+- name: Stop while an earlier change waits to be confirmed or undone
+  ansible.builtin.fail:
+    msg: >-
+      An earlier change waits to be confirmed or undone, so SSH was not changed. Wait 15 minutes without starting a setup,
+      or undo that change now: sudo fleet-rollback run. Then start the setup again
+  when:
+    - not ansible_check_mode # In a preview the tool can still be the old one.
+    - (sshd_undo.stdout | from_json).armed
+    - not sshd_firewall_finishes_undo
+
+# Starts its wait again, or it could run between this role and the firewall role. It fails when that undo has begun already.
+- name: Keep the undo of the firewall role waiting until that role finishes its change
+  ansible.builtin.command: fleet-rollback arm {{ fleet_rollback_minutes }} firewall
+  changed_when: true
+  when:
+    - (sshd_undo.stdout | from_json).armed
+    - sshd_firewall_finishes_undo

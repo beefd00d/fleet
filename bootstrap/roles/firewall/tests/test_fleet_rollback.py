@@ -677,7 +677,7 @@ class Undo(unittest.TestCase):
 
     def test_lock_of_a_container_is_not_ours(self):
         self.expect(
-            "arm\nclose_ssh\nunshare --mount bash -c 'mount -t tmpfs test /run; exec 9> /run/fleet-rollback.lock; flock 9; echo held; exec sleep 60' &\n"
+            "arm\nclose_ssh\nunshare --mount bash -c 'mount -t tmpfs -o size=1m test /run; exec 9> /run/fleet-rollback.lock; flock 9; echo held; exec sleep 60' &\n"
             "other=$!\nsleep 1\nstick extend 2\npass_time 1000\nask\nshow_ssh undone\nkill -0 $other && echo container goes on\nkill $other",
             "held", "undone: 22 5822", "container goes on",
         )
