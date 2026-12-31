@@ -483,7 +483,7 @@ describe('two changes of one name', () => {
     { half: 'to another machine', target: 'copper' },
     { half: 'to another machine', target: 'attic' },
     { half: 'to Tailscale only', target: 'copper' },
-  ])('are not undone to a half move , after the name went to ', async ({ half, target }) => {
+  ])('are not undone to a half move $half, after the name went to $target', async ({ half, target }) => {
     addAddress(homeId, '192.0.2.50');
     addAddress(homeId, '2001:db8::50');
     await point();
