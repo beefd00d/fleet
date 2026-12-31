@@ -8,6 +8,7 @@ import { isServer, type JobSummary } from '../../shared';
 import { SetUpButton } from '../bootstrap/SetUpButton';
 import { MachineCheckList } from '../checks/MachineCheckList';
 import { keepTabsInPlace } from '../common/keepTabsInPlace';
+import { FirewallTab } from '../firewall/FirewallTab';
 import { JobList } from '../jobs/JobList';
 import { MachineUpdates } from '../machineUpdates/MachineUpdates';
 import { SystemTab } from '../system/SystemTab';
@@ -47,7 +48,12 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
       children: <MachineCheckList machineId={machine.id} />,
       isHidden: !server || machine.setupExclusion !== null,
     },
-    { key: 'firewall', label: 'Firewall', children: null, isHidden: true },
+    {
+      key: 'firewall',
+      label: 'Firewall',
+      children: <FirewallTab machineId={machine.id} />,
+      isHidden: !server || machine.setupExclusion !== null || machine.lifecycle !== 'active',
+    },
     {
       key: 'updates',
       label: 'Updates',

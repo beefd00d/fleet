@@ -14,7 +14,7 @@ fleet_home_network: ""            # CIDR allowed to reach SSH when fleet_hosting
 # --- Admin user
 fleet_admin_user: ""              # Required
 fleet_admin_ssh_keys: []          # Public keys for the admin user
-fleet_setup_ssh_keys: []          # Fleet's temporary setup key. Removed after Tailscale is verified
+fleet_setup_ssh_keys: []          # Fleet's own key. The setup takes it away again from every other user
 
 # --- SSH server
 fleet_ssh_port: 5822              # Not 22 and no port of another service. install.sh repeats this default and the Serve ports
@@ -41,7 +41,8 @@ fleet_automatic_updates_time: ""  # In fleet_timezone, such as "03:40". Empty ke
 
 # --- Changes that Fleet asks for in a single run. Never saved on the machine
 fleet_firewall_owner_rules: []    # Rules that the owner made in Fleet. They get the comment "fleet owner"
-fleet_access_to_remove: {}        # One user, key or container port to lock, take out or stop
+fleet_firewall_rules_to_remove: [] # Rules to take away, with the fields that fleet-audit gives them. Never one of Fleet
+fleet_access_to_remove: {}        # One user, key, container or SSH server to lock, take out or stop
 
 # --- Services that may not exist yet. Empty skips the step with a note
 fleet_log_servers: []             # URLs of the VictoriaLogs servers

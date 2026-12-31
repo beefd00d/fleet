@@ -1,0 +1,198 @@
+import { useSuspenseQuery } from '@tanstack/react-query';
+import { Alert, Button, Descriptions, Empty, Tag } from 'antd';
+import { useState, type ReactNode } from 'react';
+import { firewallQuery, previewFirewallChange } from '../../functions/firewall';
+import type { FirewallPage, FixStart, OwnerRule, ShownPort, ShownRule } from '../../shared';
+import { useChange } from '../common/useChange';
+import { PreviewDialog } from '../fixes/PreviewDialog';
+import { RuleForm } from './RuleForm';
+
+const typeNames: Record<FirewallPage['type'], string> = {
+  ufw: 'UFW',
+  proxmox: 'The firewall of Proxmox',
+  none: 'No firewall',
+};
+const unknown = 'Not known';
+const describeFlag = (value: boolean | null, yes: string, no: string) => (value === null ? unknown : value ? yes : no);
+
+/** Those of UFW and of Proxmox. */
+const policies: Readonly<Record<string, string>> = {
+  allow: 'Let through',
+  accept: 'Let through',
+  deny: 'Dropped',
+  drop: 'Dropped',
+  reject: 'Refused',
+};
+const describePolicy = (policy: string | null) =>
+  policy === null ? unknown : (policies[policy.toLowerCase()] ?? policy);
+
+/** What the firewall of a machine lets in, beside what listens there, with the rules of the owner to change. */
+export function FirewallTab({ machineId }: { machineId: string }) {
+  const { data: firewall } = useSuspenseQuery(firewallQuery(machineId));
+  if (!firewall) return <Empty description="Fleet has not looked at the firewall of this machine yet" />;
+  const { type, isActive, rules, ports, problem, hasCommands, checkedAt } = firewall;
+  return (
+    <>
+      {isActive === false && (
+        <Alert
+          className="mb-4"
+          type="error"
+          showIcon
+          title={type === 'none' ? 'This machine has no firewall' : 'The firewall is off'}
+          description="Every program on this machine that listens is open to whoever reaches the machine."
+        />
+      )}
+      <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 3 }} className="mb-4" items={listSettings(firewall)} />
+      <p className="mb-4 text-text-secondary">Looked at {checkedAt}.</p>
+      <div className="grid gap-6 xl:grid-cols-2">
+        <Rules
+          machineId={machineId}
+          rules={rules}
+          note={problem}
+          canChange={type === 'ufw' && (problem === null || hasCommands)}
+          isByHand={hasCommands}
+        />
+        <Ports ports={ports} />
+      </div>
+    </>
+  );
+}
+
+function listSettings(firewall: FirewallPage): { key: string; label: string; children: ReactNode }[] {
+  const { type, isActive, startsAtBoot, defaultIn, defaultOut, logging, coversIpv6, hasDockerRules } = firewall;
+  const shown = [
+    { key: 'type', label: 'Firewall', children: `${typeNames[type]}, ${describeFlag(isActive, 'on', 'off')}` },
+    { key: 'boot', label: 'Starts with the machine', children: describeFlag(startsAtBoot, 'Yes', 'No') },
+    { key: 'in', label: 'Coming in without a rule', children: describePolicy(defaultIn) },
+    { key: 'out', label: 'Going out without a rule', children: describePolicy(defaultOut) },
+  ];
+  if (type !== 'ufw') return shown;
+  return [
+    ...shown,
+    { key: 'ipv6', label: 'IPv6', children: describeFlag(coversIpv6, 'Covered', 'Left out') },
+    {
+      key: 'docker',
+      label: 'Rules for Docker',
+      children:
+        hasDockerRules === null ? 'Not needed or not known' : hasDockerRules ? 'In place' : 'Missing or changed',
+    },
+    { key: 'logging', label: 'Logging', children: logging ?? unknown },
+  ];
+}
+
+const makers: Record<ShownRule['madeBy'], { text: string; color: string }> = {
+  fleet: { text: 'Fleet', color: 'blue' },
+  owner: { text: 'You, in Fleet', color: 'green' },
+  other: { text: 'Not from Fleet', color: 'default' },
+};
+
+interface RulesProps {
+  machineId: string;
+  rules: ShownRule[];
+  /** Why they cannot be changed here. */
+  note: string | null;
+  canChange: boolean;
+  isByHand: boolean;
+}
+
+function Rules({ machineId, rules, note, canChange, isByHand }: RulesProps) {
+  const [form, setForm] = useState<{ edited: { mark: string; rule: OwnerRule } | null } | null>(null);
+  const [start, setStart] = useState<FixStart | null>(null);
+  const [asked, setAsked] = useState<string | null>(null);
+  const change = useChange();
+  const remove = async (mark: string) => {
+    if (isByHand) {
+      const commands = ['sudo ufw status numbered', 'sudo ufw delete <number>'];
+      setStart({ kind: 'by_hand', reason: `${note}. The first command shows the number of the rule`, commands });
+      return;
+    }
+    setAsked(mark);
+    const result = await change(() => previewFirewallChange({ data: { machineId, add: null, remove: mark } }));
+    setAsked(null);
+    if (result) setStart(result.start);
+  };
+  return (
+    <section aria-label="Rules">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="m-0 text-base font-semibold">Rules</h3>
+        {canChange && <Button onClick={() => setForm({ edited: null })}>Add a rule</Button>}
+      </div>
+      {note && <p className="mb-2 text-text-secondary">{note}.</p>}
+      {rules.length === 0 && <Empty description="No rules" />}
+      <ul className="m-0 list-none p-0">
+        {rules.map(({ mark, text, comment, madeBy, isUnused, problem, form: rule }) => (
+          <li key={mark} className="border-0 border-t border-solid border-border py-2 first:border-t-0">
+            <div className="wrap-anywhere">{text}</div>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <Tag color={makers[madeBy].color}>{makers[madeBy].text}</Tag>
+              {isUnused && <Tag color="warning">No program uses it</Tag>}
+              {comment && madeBy === 'other' && (
+                <span className="wrap-anywhere text-text-secondary">Comment: {comment}</span>
+              )}
+              {canChange && !problem && (
+                <>
+                  {rule && !isByHand && (
+                    <Button size="small" onClick={() => setForm({ edited: { mark, rule } })}>
+                      Edit
+                    </Button>
+                  )}
+                  <Button size="small" danger loading={asked === mark} onClick={() => void remove(mark)}>
+                    Remove
+                  </Button>
+                </>
+              )}
+              {canChange && problem && <span className="text-text-secondary">{problem}</span>}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {form && (
+        <RuleForm
+          machineId={machineId}
+          edited={form.edited}
+          isByHand={isByHand}
+          onClose={() => setForm(null)}
+          onStart={(next) => {
+            setForm(null);
+            setStart(next);
+          }}
+        />
+      )}
+      <PreviewDialog title="Change the firewall" start={start} onClose={() => setStart(null)} />
+    </section>
+  );
+}
+
+const answers: Record<ShownPort['answered'], string> = {
+  yes: 'Answered from outside',
+  no: 'No answer from outside',
+  not_checked: 'Not tried from outside',
+};
+
+function Ports({ ports }: { ports: ShownPort[] | null }) {
+  return (
+    <section aria-label="Listening ports">
+      <h3 className="mt-0 mb-2 text-base font-semibold">Listening ports</h3>
+      {ports === null && <Empty description="The machine did not say what listens" />}
+      <ul className="m-0 list-none p-0">
+        {(ports ?? []).map((entry) => (
+          <li key={entry.key} className="border-0 border-t border-solid border-border py-2 first:border-t-0">
+            <div className="wrap-anywhere">
+              <strong>
+                {entry.protocol} {entry.port}
+              </strong>{' '}
+              {entry.program}
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              {entry.isUnexpected && <Tag color="error">Reachable, but not expected</Tag>}
+              <Tag color={entry.isOpenToEverybody ? 'warning' : 'default'}>{entry.allowed}</Tag>
+              <span className="text-text-secondary">
+                {entry.place}. {entry.place === 'Only the machine itself' ? '' : answers[entry.answered]}
+              </span>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

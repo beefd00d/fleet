@@ -1,4 +1,4 @@
-import { isRented, isServer, type WaitingUpdates } from '../../shared';
+import { isRented, isServer, type MachineFirewall, type WaitingUpdates } from '../../shared';
 import type { MachineSummary } from '../../server/machines/listMachines';
 
 export const unknownText = 'Unknown';
@@ -61,6 +61,15 @@ export function updatesText({ kind, updatesWaiting }: Pick<MachineSummary, 'kind
   if (!isServer(kind)) return notApplicableText;
   return describeWaiting(updatesWaiting);
 }
+
+const firewallTexts: Readonly<Record<NonNullable<MachineFirewall>, string>> = {
+  on: 'On',
+  off: 'Off',
+  changed: 'Changed',
+  not_applicable: notApplicableText,
+};
+export const firewallText = ({ firewall }: Pick<MachineSummary, 'firewall'>) =>
+  firewall === null ? unknownText : firewallTexts[firewall];
 
 /** Zero from old lists would look like a machine that has everything. */
 export function describeWaiting(waiting: WaitingUpdates | null): string {

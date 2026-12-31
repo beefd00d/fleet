@@ -1,0 +1,148 @@
+"""Tests for what fleet-firewall-rules refuses and which commands it gives to UFW. They change no firewall."""
+
+import importlib.machinery
+import importlib.util
+import pathlib
+import sys
+import unittest
+
+PROGRAM = pathlib.Path(__file__).parents[1] / "files" / "fleet-firewall-rules"
+sys.dont_write_bytecode = True
+loader = importlib.machinery.SourceFileLoader("fleet_firewall_rules", str(PROGRAM))
+rules = importlib.util.module_from_spec(importlib.util.spec_from_loader("fleet_firewall_rules", loader))
+loader.exec_module(rules)
+
+FLEET_COMMENT = "fleet".encode().hex()
+HOSTILE_COMMENT = "x'; touch /tmp/owned; $(id) {{ 7*7 }}"
+FILE = f"""
+### tuple ### allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0 comment={FLEET_COMMENT}
+### tuple ### allow tcp 443 0.0.0.0/0 any 0.0.0.0/0 in comment={FLEET_COMMENT}
+### tuple ### allow_log tcp 9000:9010 0.0.0.0/0 any 198.51.100.0/24 in comment={HOSTILE_COMMENT.encode().hex()}
+### tuple ### allow any any 0.0.0.0/0 any 0.0.0.0/0 Nginx%20Full - in
+"""
+EXISTING = rules.parse_rules(FILE, "ipv4")
+TAILNET, WEB, LOGGED, NGINX = EXISTING
+
+
+def request(add=(), remove=(), **changes):
+    machine = {"ssh_ports": [22, 5822], "is_locked": True, "home_network": "", **changes}
+    return {"add": list(add), "remove": list(remove), **machine}
+
+
+def rule(action="allow", protocol="tcp", port=None, source=None):
+    return {"action": action, "protocol": protocol, "port": port, "source": source}
+
+
+class Plan(unittest.TestCase):
+    def plan(self, *arguments, **changes):
+        return rules.plan(request(*arguments, **changes), EXISTING, has_ipv6=True)
+
+    def assert_refused(self, text, *arguments, **changes):
+        with self.assertRaises(rules.Refusal) as caught:
+            self.plan(*arguments, **changes)
+        self.assertIn(text, str(caught.exception))
+
+    def test_adds_one_rule_for_each_family(self):
+        _, added = self.plan([rule(port="8080")])
+        self.assertEqual([entry["family"] for entry in added], ["ipv4", "ipv6"])
+        _, added = self.plan([rule(port="8080", source="203.0.113.0/24")])
+        self.assertEqual([entry["family"] for entry in added], ["ipv4"])
+
+    def test_adds_nothing_that_is_there(self):
+        _, added = self.plan([rule(port="8080")])
+        self.assertEqual(rules.plan(request([rule(port="8080")]), [*EXISTING, *added], has_ipv6=True), ([], []))
+
+    def test_never_opens_ssh_on_a_locked_machine(self):
+        for wanted in (
+            rule(port="22"), rule(port="5822"), rule(port="20:30"), rule(protocol="any"), rule(),
+            rule(port="22", source="203.0.113.7"), rule(port="22", source="0.0.0.0/1"), rule(port="22", source="192.168.1.0/24"),
+        ):
+            with self.subTest(wanted):
+                self.assert_refused("for SSH again", [wanted])
+        self.assertTrue(self.plan([rule(port="22")], is_locked=False)[1])
+        self.assertTrue(self.plan([rule(port="22", source="192.168.1.0/24")], home_network="192.168.1.0/24")[1])
+        self.assert_refused("for SSH again", [rule(port="22")], home_network="192.168.1.0/24")
+        self.assertTrue(self.plan([rule(port="22", source="100.64.0.9")])[1])
+        self.assertTrue(self.plan([rule(protocol="udp", port="22")])[1])
+
+    def test_never_refuses_the_tailnet(self):
+        for wanted in (
+            rule("deny", port="5822"), rule("deny"), rule("deny", source="100.64.0.0/10"), rule("deny", source="100.64.0.9"),
+            rule("deny", source="96.0.0.0/4"), rule("deny", source="fd7a:115c:a1e0::1"), rule("deny", port="80"),
+        ):
+            with self.subTest(wanted):
+                self.assert_refused("your tailnet too", [wanted], is_locked=False)
+        self.assertTrue(self.plan([rule("deny", source="203.0.113.7")])[1])
+
+    def test_refuses_what_is_no_rule(self):
+        for wanted in (
+            rule(port="0"), rule(port="70000"), rule(port="90:80"), rule(port="80; reboot"), rule(source="$(id)"),
+            rule(source="::/0"), rule(source="0.0.0.0/0"), rule(protocol="any", port="8000:8010"), rule("limit"), rule(protocol="icmp"),
+        ):
+            with self.subTest(wanted), self.assertRaises(rules.Refusal):
+                self.plan([wanted])
+
+    def test_keeps_the_rules_of_fleet(self):
+        self.assert_refused("belongs to Fleet", remove=[WEB])
+        self.assert_refused("belongs to Fleet", remove=[TAILNET])
+        foreign = {**TAILNET, "comment": "mine"}
+        with self.assertRaises(rules.Refusal) as caught:
+            rules.plan(request(remove=[foreign]), [foreign], has_ipv6=True)
+        self.assertIn("get in with this rule", str(caught.exception))
+
+    def test_keeps_the_second_way_in_at_home(self):
+        for wanted in (
+            rule("deny", port="5822", source="192.168.1.0/24"), rule("deny", "any", source="192.168.0.0/16"),
+            rule("deny", port="22", source="192.168.1.128/25"),
+        ):
+            with self.subTest(wanted):
+                self.assert_refused("home network", [wanted], home_network="192.168.1.0/24")
+        for wanted in (rule("deny", source="192.168.1.9"), rule("deny", port="80", source="192.168.1.0/24")):
+            self.assertTrue(self.plan([wanted], home_network="192.168.1.0/24")[1])
+
+    def test_an_edit_that_changes_nothing_does_nothing(self):
+        both = self.plan([rule(port="8080")])[1]
+        self.assertEqual(rules.plan(request([rule(port="8080")], both), both, has_ipv6=True), ([], []))
+        removed, added = rules.plan(request([rule(port="8080")], both[:1]), both[:1], has_ipv6=True)
+        self.assertEqual((removed, [entry["family"] for entry in added]), ([], ["ipv6"]))
+        removed, added = rules.plan(request([rule(port="8081")], both), both, has_ipv6=True)
+        self.assertEqual((len(removed), len(added)), (2, 2))
+
+    def test_names_every_rule_of_an_application(self):
+        first = {**NGINX, "protocol": "udp", "to_port": "137,138", "to_application": "Samba"}
+        second = {**first, "protocol": "tcp", "to_port": "139,445"}
+        removed, _ = rules.plan(request(remove=[first]), [first, second, NGINX], has_ipv6=True)
+        self.assertEqual(removed, [first, second])
+        self.assertEqual(len(rules.unique(rules.compose_command(entry, ["delete"]) for entry in removed)), 1)
+
+    def test_refuses_a_second_rule_for_the_same(self):
+        self.assert_refused("There is a rule for the same already", [rule(port="443")])
+
+    def test_removes_both_families_at_once(self):
+        other = {**LOGGED, "from_address": "0.0.0.0/0"}
+        sixth = {**other, "family": "ipv6", "from_address": "::/0", "to_address": "::/0"}
+        removed, _ = rules.plan(request(remove=[other]), [other, sixth], has_ipv6=True)
+        self.assertEqual(len(removed), 2)
+        self.assertEqual(len(rules.unique(rules.compose_command(entry, ["delete"]) for entry in removed)), 1)
+
+
+class Commands(unittest.TestCase):
+    def test_no_comment_of_the_machine_is_in_a_command(self):
+        self.assertEqual(LOGGED["comment"], HOSTILE_COMMENT)
+        self.assertEqual(
+            rules.compose_command(LOGGED, ["delete"]),
+            ["ufw", "delete", "allow", "in", "log", "proto", "tcp", "from", "198.51.100.0/24", "to", "any", "port", "9000:9010"],
+        )
+
+    def test_names_an_application(self):
+        self.assertEqual(
+            rules.compose_command(NGINX, ["delete"]),
+            ["ufw", "delete", "allow", "in", "from", "any", "to", "any", "app", "Nginx Full"],
+        )
+
+    def test_text_of_the_machine_has_no_control_characters(self):
+        self.assertNotIn("\x1b", rules.describe({**LOGGED, "comment": "\x1b[2Jgone"}))
+
+
+if __name__ == "__main__":
+    unittest.main()

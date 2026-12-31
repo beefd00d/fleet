@@ -15,7 +15,8 @@ export function useChange() {
   const queryClient = useQueryClient();
   return async <Value,>(
     change: () => Promise<ChangeResult<Value>>,
-    success: string,
+    /** Left out when the change shows itself, such as by a dialog that opens. */
+    success?: string,
     /** For a screen that says at the field why the change was refused. */
     showProblem: (problem: string) => void | Promise<void> = (problem) => void message.error(problem),
   ): Promise<({ ok: true } & Value) | null> => {
@@ -28,6 +29,7 @@ export function useChange() {
         return null;
       }
       await queryClient.invalidateQueries();
+      if (success === undefined) return result;
       // Not the same key again: antd would keep the time of the old message, and the new one could vanish at once.
       message.destroy(successCount);
       successCount += 1;

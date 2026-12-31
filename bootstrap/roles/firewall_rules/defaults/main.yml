@@ -1,0 +1,3 @@
+---
+# Set to true by a caller that proves access itself and then runs "fleet-rollback confirm firewall_rules", such as Fleet.
+firewall_rules_leave_undo_armed: false

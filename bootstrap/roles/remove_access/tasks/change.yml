@@ -1,0 +1,33 @@
+---
+- name: Install the program, which also undoes the change
+  ansible.builtin.copy:
+    src: fleet-remove-access
+    dest: /usr/local/sbin/fleet-remove-access
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Arm the undo and make the change
+  ansible.builtin.command: fleet-remove-access apply {{ fleet_rollback_minutes }} {{ remove_access_request }}
+  register: remove_access_applied
+  changed_when: true
+
+- name: Stop when that was refused
+  ansible.builtin.fail:
+    msg: "{{ (remove_access_applied.stdout | from_json).refusal }}"
+  when: (remove_access_applied.stdout | from_json).refusal is not none
+
+- name: Prove that a new connection works, then keep the change
+  when: not remove_access_leave_undo_armed | bool
+  block:
+    - name: Close the current connection
+      ansible.builtin.meta: reset_connection
+
+    - name: Open a new connection
+      ansible.builtin.wait_for_connection:
+        connect_timeout: 10
+        timeout: 60
+
+    - name: Keep the change
+      ansible.builtin.command: fleet-remove-access confirm
+      changed_when: true

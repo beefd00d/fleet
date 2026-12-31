@@ -69,6 +69,7 @@ export const failedJobLinks: Readonly<Record<JobType, GuidePlace | null>> = {
   check_service: null,
   change_records: null,
   point_name: guideLinks.movingProblems,
+  preview_change: null,
   fix_check: null,
   change_firewall: null,
   install_updates: null,

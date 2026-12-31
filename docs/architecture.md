@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.78.0 |
+| Version | 0.80.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 10:55 CST |
+| Last modified | 2026-12-31 11:07 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -524,6 +524,8 @@ for each type, and `pnpm typecheck` fails when a key has none.
 | `set_up_machine`, the normal setup | `preflight`, `dns`, `base`, `users`, `tailscale`, `verify_tailnet`, `firewall`, `docker`, `logs`, `dokploy`, `facts`, `lockdown`, `pulse`, `finalize` | The object `work` in `src/worker/setUpMachine/index.ts` |
 | `set_up_proxmox_node` | `preflight`, `proxmox_repositories`, `proxmox_clock`, `proxmox_users`, `tailscale`, `verify_tailnet`, `proxmox_ssh`, `proxmox_firewall`, `proxmox_api`, `dns`, `pulse`, `logs`, `facts`, `finalize` | The object `work` in `src/worker/setUpProxmoxNode/index.ts` |
 | `install_pulse_agent` | `pulse` | `connectToPulse` in `src/worker/pulse/installPulseAgent.ts`, the same as in both setups |
+| `preview_change` | `preview_change` | `lookAtMachine` in `src/worker/fixes/previewChange.ts`. Changes nothing. See "Fixes" |
+| `fix_check`, `change_firewall` | The same name | `applyChange` in `src/worker/fixes/applyChange.ts` |
 | `lock_down_machine` | `lockdown` | `lockDownMachine` in `src/worker/lockdown/closePublicSsh.ts`. In a setup the step of this name is `lockDownNewMachine`, in the same file |
 | `turn_off_first_login` | `turn_off_first_login` | `turnOffFirstLogin` in `src/worker/lockdown/turnOffFirstLogin.ts` |
 | `update_names` | `dns` | `publishNames` in `src/worker/setUpMachine/index.ts` |
@@ -532,7 +534,7 @@ for each type, and `pnpm typecheck` fails when a key has none.
 | `change_records` | `change_records` | `changeRecords` in the same file |
 | `point_name` | `change_records`, `wait_for_dns`, `test_site` | `changeRecords`, and `waitForDns.ts` and `testSite.ts` in the same folder |
 
-`fix_check`, `change_firewall`, `install_updates`, `apply_update_schedule`, `restart_machine` and `update_machines` are stand-ins: their one step fails with "Fleet cannot do this step yet", and nothing starts them. See "Where each package plugs in".
+`update_machines` is a stand-in: its one step fails with "Fleet cannot do this step yet", and nothing starts it. See "Where each package plugs in".
 
 The last four belong to no machine (`isDomainJob`), so any number of them can be in the queue. `oneAtATime` makes those that ask Porkbun wait for each other.
 
@@ -862,6 +864,7 @@ The task `proxmox_refresh` runs `readProxmoxNodes` (`src/worker/readProxmoxNodes
 | Jobs | `jobs/JobList.tsx` | All jobs of the machine, newest first |
 | Disks | `DiskList.tsx` | One entry for each disk, then one for each array, pool and volume group, then filesystems that belong to none of them. The words come from `describeStorage` in `src/server/machines/describeStorage.ts` |
 | System | `system/SystemTab.tsx` | A search in all machines, what changed between two days, and the sections, each loaded when it is opened. All of it comes from `src/server/systemDetails/` and is made of the same names and facts |
+| Firewall | `firewall/FirewallTab.tsx` | UFW, the rules and the listening ports, and the form for a rule. Only for an active server. See "Fixes" |
 | Guests | `GuestList.tsx` | Only for a Proxmox node. Its virtual machines and containers. A row opens the details in place, and there is no page for a guest |
 | Events | `EventList` in `MachinePage.tsx` | The latest 100 |
 
@@ -1012,7 +1015,7 @@ picture. This keeps both the same:
 | The light edge of a table with hidden columns | Switched off in `styles.css`. In dark colors it was a white glow that appeared on each reload |
 | ProLayout shows a menu button on a phone, and no title. The server sends the title for a computer | A button and a title of our own in `headerContentRender` of `AppShell.tsx`, which CSS shows on a phone. The ones of ProLayout are hidden there |
 | The shadow at the end of a row of tabs that does not fit on a phone | Switched off in `styles.css` |
-| The button for the tabs that do not fit on a computer | The gaps between tabs are 20 px and not 32 (`horizontalItemGutter` in `theme.ts`), so that the 12 tabs that a machine can have fit in a window of 1280 px, also with a wide font such as DejaVu Sans. **One more tab or a long name can bring the button back**, and in a narrower window it still appears a moment late |
+| The button for the tabs that do not fit on a computer | The gaps between tabs are 20 px and not 32 (`horizontalItemGutter` in `theme.ts`), so that the 12 tabs of an active server fit in a window of 1280 px, also with a wide font such as DejaVu Sans. **There is hardly room for more:** a Proxmox node has the tab Guests as well, and with such a font the button is back there, and in a narrower window it still appears a moment late |
 | The height of a text area with `autoSize` | Also give it `rows`, with the number of lines that its text has |
 
 - Ant Design adds its four elements with variables a second time when the scripts start, because the server and the browser
@@ -1124,7 +1127,7 @@ A stand-in is there to be replaced: keep its file, its key and its signature. To
 |---|---|---|
 | A, `fleet-audit` | `bootstrap/roles/audit/**`, then a new recording beside `tests/recorded/fleetAudit/machine-after-setup.json` | `auditChecks` in `src/shared/audit.ts` has the names and forms. Built. `docker-and-proxmox.json` in the same folder is recorded, `later-checks.json` made up |
 | B, checks (built) | See "Checks". C puts its button into `checks/CheckItem` and D, I read `listFindings` of `src/server/checks/readChecks.ts` | `checkDefinitions`, `CheckDifference`, `appliesFrom`; task `quick_check`; tab `checks`; tables `expected_state`, `check_result`; `notify` |
-| C, fixes and firewall | `src/worker/fixes/`, `readMachine/readers/firewall.ts`, `src/server/firewall/`, roles `firewall_rules` and `remove_access` | `fixActions` (for `set_hostname` and `start_time_sync` give those tasks of `base` a tag of their own: the whole role updates all packages and may restart); jobs `fix_check`, `change_firewall`; settings `fleet_firewall_owner_rules`, `fleet_access_to_remove`; tab `firewall`; table `firewall_state` |
+| C, fixes and firewall | Done. See "Fixes" | `resolveFinding`, `MachineChange`, `readFirewallPage` |
 | D, schedules and notifications | Built: see "The pages of schedules" and "Notifications" below | |
 | E, Pulse and traffic | Built. See "Pulse and traffic" | |
 | G, system details | Built. The sections are saved by `saveDetection`; the reader only removes old versions. See "System details" in `docs/data-model.md` | A new part of a section: its form in `items.ts`, its value in `describeSections.ts`, its text in `parts.ts`. Page, changes and search follow by themselves |
@@ -1220,7 +1223,7 @@ them all the same.
 **This is expected** (`acceptCheck`) gets the marks of what the page showed. A mark is a hash of ID and value, so a thing that changed or came meanwhile is refused and nothing is accepted.
 
 **After a job of Fleet** `adoptOwnChanges` puts into the expected state what the job made. Only when the job succeeded, only in the checks that it changes (`changesOfJobs`), only items that carry a mark of Fleet (`origin`: the comment `fleet` or `fleet owner` of a rule, Fleet's own key and user), and never what was a finding before it.
-The rules that are loaded are adopted when all rules in the files are expected. A new job that changes a machine needs a row in `changesOfJobs`, or its work alerts.
+The rules that are loaded are adopted when all rules in the files are expected. A new job that changes a machine needs a row in `changesOfJobs`, or its work alerts. For the jobs of "Fixes" `findOwnChange` says it from their parameters.
 
 **From outside.** The worker has no IPv6 and cannot see its own machine from outside. Both are asked of the machine that the owner chose in Settings > Checks (`askOtherMachine`): a fixed Python program goes over SSH as the admin user, without sudo, with the targets as JSON. Its answer is checked with Zod, and only
 targets that were asked count. A target that it left out is a problem, never "closed". Tried are 22, 5822, 80, 443, 3000, 8006, the ports that the audit names and those that answered before, at most 300. It happens only with `NODE_ENV=production`.
@@ -1228,6 +1231,35 @@ targets that were asked count. A target that it left out is a problem, never "cl
 **The checks of updates have no days of their own.** `judges/updates.ts` and the page Updates both call `findUpdateProblems` (`src/server/updatesOfMachines/updateUrgency.ts`), and take since when a machine updates itself from `readAutomaticSince`. A test compares the two. Old lists of packages make the check `unknown`.
 
 To add a check: a key in `checkDefinitions` (`src/shared/checks.ts`), a judge in `judges/index.ts`, and a case in `tests/unit/checks.test.ts`. Give items IDs that stay the same (`makeId`, and `portId` for everything about a port), and pass every text of the machine through `showText`.
+
+## Fixes
+
+**Fix it** on a finding and every change on the tab Firewall go the same way: a job looks at the machine and changes nothing (`preview_change`), the owner sees the answer in `PreviewDialog`, and a second job makes exactly that (`fix_check` or `change_firewall`).
+
+1. `startFix` (`src/server/fixes/startFixes.ts`) finds the open finding by its mark. `resolveFinding` makes a `MachineChange` of it, from the saved audit, or a reason with commands for the owner. The three kinds are a role of the setup with its tag (`fixTags`), rules of
+   the firewall, and one user, key, container or SSH server to take away.
+2. `findChangeProblem` refuses the central machine (its commands are in `centralCommands.ts`, and `findCentralRuleProblem` refuses there what the role refuses elsewhere), a Proxmox node, a machine that Fleet only watches, and one without a proven login over the tailnet. **A machine that is reached only through the home gateway is refused:** the change could not
+   prove the way in that has to stay. A machine at home that is in the tailnet itself works as any other. The job asks the same again when it starts.
+3. `lookAtChange` runs the role with `--check --diff` (`isPreview` of `runPlaybook`). A role can say what it would do in words: a `debug` task whose message has `changes` and `notes`. Everything else is made from the events of Ansible, with the differences of files. What cannot be shown before it runs is a note.
+   A preview that a refusal or an error ended without a change fails the job; one that got further shows what it found and says where it ended.
+4. The answer is saved with a hash in the parameters of the job. `applyChange` looks again and stops when the hash is another one, so what is made is what was seen.
+5. `changeWithUndo` arms the undo on the machine, runs the role, logs in anew over the tailnet, checks that the undo is still armed and that none ran meanwhile, and confirms. When any of it fails it waits and says how the machine is now.
+
+| Change | Undo |
+|---|---|
+| `firewall_rules` | `fleet-rollback`, 5 minutes, under its own name |
+| `remove_access` | `fleet-remove-access`, 5 minutes. See the role in `docs/bootstrap.md` |
+| `sshd` | `fleet-rollback`, 15 minutes, because the role can install packages. Fleet stops the role after 14, so that it changes nothing with no undo armed |
+| `firewall` | The role arms and confirms by itself |
+| Other roles | None. They cannot close the way in. Fleet still logs in before and after |
+
+A worker that dies in between confirms nothing. `explainCutOffChange` says so in the job, and a second run of it waits for the undo first (`waitForEarlierUndo`, `waitForEarlierAccessUndo`).
+
+After a rule was removed `forgetRules` takes it out of the expected state, or its absence would be the next finding. `findOwnChange` (`saveResults.ts`) lets the check expect exactly the rules that the preview named, so a rule that somebody else made meanwhile is a finding. The other fixes bring nothing into the expected state, except the role `firewall` the rules of Fleet.
+
+**The tab Firewall** is made by `readFirewallPage` from the saved audit: `firewall_state` for the rules, and the listening ports with their program, whether UFW lets them in, and whether they answered from outside. UFW makes one rule for each address family; `groupRules` shows both as one. A Proxmox node shows its own firewall in the same layout, without buttons.
+
+**To add a fix:** put the action of the check into `tagOfAction` for a role, or a function into `resolvers` (`src/server/fixes/resolveFinding.ts`). A tag must be safe to run alone, and one that can cut off the owner needs an undo in `guard` (`applyChange.ts`). If it changes what a check expects, say so in `findOwnChange`.
 
 ## How to add
 

@@ -5,7 +5,12 @@ import { requestTask } from '../server/schedules/schedules';
 import type { JobType } from '../shared';
 
 /** They only look, or change nothing on the machine itself. */
-const harmlessTypes: readonly string[] = ['read_host_key', 'test_login', 'update_names'] satisfies JobType[];
+const harmlessTypes: readonly string[] = [
+  'read_host_key',
+  'test_login',
+  'update_names',
+  'preview_change',
+] satisfies JobType[];
 
 /** Asks for a full check after a job, also after one that failed in the middle: that is when a machine is half changed. */
 export function checkAfterJob(transaction: Transaction, { type, machineId, status }: Job) {
