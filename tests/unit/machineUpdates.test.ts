@@ -7,10 +7,13 @@ import { event, job, jobStep, machine, role, schedule, sshAccess, updateState } 
 import { saveAudit } from '../../src/server/detection/savedAudit';
 import { runJobAgain, startRestart, startUpdates } from '../../src/server/jobs/changeJobs';
 import { claimJob } from '../../src/server/jobs/claimJob';
+import { saveSchedule } from '../../src/server/schedules/changeSchedules';
+import { listMachineSchedules, listSchedules } from '../../src/server/schedules/listSchedules';
 import { spreadOf } from '../../src/server/schedules/timing';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
 import {
+  applyKeptSchedule,
   findUnappliedReason,
   readWantedUpdates,
   saveAppliedUpdates,
@@ -68,6 +71,9 @@ let machines: ReturnType<typeof prepareMachines>;
 let machineId: string;
 beforeEach(async () => {
   vi.stubEnv('FLEET_OWNER_LOGINS', actor);
+  // Read once for the whole file, by `getWebSettings`.
+  vi.stubEnv('FLEET_TIMEZONE', timezone);
+  vi.stubEnv('FLEET_ADMIN_USER', 'alex');
   database = await createDatabase();
   fakes = createTemporaryDirectory();
   mkdirSync(join(fakes, 'data'));
@@ -293,7 +299,7 @@ describe('the schedule of the automatic updates', () => {
   it('is saved, and shown as not on the machine until the role has written it', () => {
     expect(findUnappliedReason(database, machineId, timezone)).toContain('older version');
     const saved = saveAutomaticUpdates(database, { machineId, isOn: true, time: '03:40' }, options());
-    expect(saved).toMatchObject({ ok: true, jobId: expect.any(String) as string });
+    expect(saved).toEqual({ ok: true });
     expect(database.select().from(job).get()).toMatchObject({ type: 'apply_update_schedule', status: 'queued' });
     expect(
       database
@@ -321,10 +327,7 @@ describe('the schedule of the automatic updates', () => {
 
   it('stays saved when no job can start, with the reason', () => {
     startUpdates(database, { machineId, scope: 'all' }, options());
-    expect(saveAutomaticUpdates(database, { machineId, isOn: false, time: null }, options())).toEqual({
-      ok: true,
-      jobId: null,
-    });
+    expect(saveAutomaticUpdates(database, { machineId, isOn: false, time: null }, options())).toEqual({ ok: true });
     expect(readWantedUpdates(database, machineId).isOn).toBe(false);
     expect(page().automatic?.notApplied).toBeTruthy();
   });
@@ -518,4 +521,36 @@ describe('the jobs', () => {
     });
     expect(await run()).toMatchObject({ status: 'succeeded' });
   }, 20_000);
+});
+
+describe('the pages of schedules', () => {
+  const kept = (machineTarget: string | null) => {
+    const shown = machineTarget === null ? listSchedules(database) : listMachineSchedules(database, machineTarget);
+    return shown.find(({ taskKey }) => taskKey === 'automatic_updates');
+  };
+  const saveApplied = (id: string, time: string | null) =>
+    database.transaction((transaction) => saveAppliedUpdates(transaction, id, { isOn: true, time, timezone }));
+
+  it('bring a new default to each machine that follows it, and say which do not have it yet', () => {
+    const own = addManaged('cobalt', '100.64.0.10');
+    expect(kept(machineId)?.applyProblem).toContain('older version');
+    saveApplied(machineId, null);
+    expect(kept(machineId)?.applyProblem).toBeNull();
+    saveAutomaticUpdates(database, { machineId: own, isOn: true, time: '02:00' }, options());
+    saveApplied(own, '02:00');
+    database.delete(job).run();
+    expect(kept(null)?.applyProblem).toBeNull();
+
+    const timing = { intervalSeconds: null, cronExpression: '30 4 * * *', windowStart: null, windowEnd: null };
+    const target = { taskKey: 'automatic_updates' as const, machineId: null };
+    expect(saveSchedule(database, { ...target, timing, enabled: true }, actor)).toEqual({ ok: true });
+    applyKeptSchedule(database, target, options());
+    expect(database.select().from(job).all()).toEqual([
+      expect.objectContaining({ type: 'apply_update_schedule', machineId }),
+    ]);
+    expect(kept(null)?.applyProblem).toContain('1 machine does not');
+    expect(kept(own)?.applyProblem).toBeNull();
+    const weekly = { ...timing, cronExpression: '30 4 * * 1' };
+    expect(saveSchedule(database, { ...target, timing: weekly, enabled: true }, actor)).toMatchObject({ ok: false });
+  });
 });

@@ -4,8 +4,8 @@ import { location, machine, machineAddress, machineTag, provider, role, tag } fr
 
 export const manyMachines = 50;
 
-/** Fifty machines with every role that can be chosen, in all states and with some fields unknown. */
-export function addManyMachines(database: Database) {
+/** Machines with every role that can be chosen, in all states and with some fields unknown. */
+export function addManyMachines(database: Database, count = manyMachines) {
   const [applications] = database.select().from(role).where(eq(role.code, 'app')).all();
   const [proxy] = database.select().from(role).where(eq(role.code, 'prx')).all();
   const places = ['US NYC', 'DE FRA'].map((unlocode) =>
@@ -17,7 +17,7 @@ export function addManyMachines(database: Database) {
   const { id: tagId } = database.insert(tag).values({ name: 'client' }).returning().get();
   const sequences = new Map<string, number>();
 
-  for (let number = 1; number <= manyMachines; number++) {
+  for (let number = 1; number <= count; number++) {
     const chosenRole = number % 3 === 0 ? proxy : applications;
     const chosenLocation = number % 2 === 0 ? frankfurt : newYork;
     const group = `${chosenRole.code} ${chosenLocation.code}`;

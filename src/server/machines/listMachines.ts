@@ -1,8 +1,7 @@
 import { asc, eq, sql } from 'drizzle-orm';
 import type { Database } from '../database/connection';
 import { location, machine, machineAddress, machineRole, machineTag, provider, role, tag } from '../database/schema';
-import { describeStatus } from './health';
-import { listWarnings } from './warnings';
+import { readMonitoring } from './monitoring';
 
 /** The machines as the dashboard shows them. Reads only Fleet's own database, never an integration. */
 export function listMachines(database: Database) {
@@ -25,6 +24,7 @@ export function listMachines(database: Database) {
       diskTotalGb: machine.diskTotalGb,
       priceCents: machine.priceCents,
       termMonths: machine.termMonths,
+      trafficAllowanceTb: machine.trafficAllowanceTb,
       notes: machine.notes,
       providerLabel: machine.providerLabel,
     })
@@ -54,11 +54,11 @@ export function listMachines(database: Database) {
   const addresses = groupByMachine(
     database.select({ machineId: machineAddress.machineId, value: machineAddress.address }).from(machineAddress).all(),
   );
-  const warnings = listWarnings(database);
+  const monitoring = readMonitoring(database);
 
   return machines.map(({ notes, providerLabel, roleName, roleColor, priceCents, termMonths, ...rest }) => ({
     ...rest,
-    ...describeStatus(rest.lifecycle, warnings.get(rest.id)),
+    ...describeMonitoring(monitoring.get(rest.id)),
     roles: [
       ...(roleName && roleColor ? [{ name: roleName, color: roleColor }] : []),
       ...(additionalRoles.get(rest.id) ?? []),
@@ -68,6 +68,13 @@ export function listMachines(database: Database) {
     /** Fields that the search looks at and the list does not show. */
     alsoSearched: [providerLabel, notes, ...(addresses.get(rest.id) ?? [])].filter((text) => text !== null),
   }));
+}
+
+/** Only what the list shows. */
+function describeMonitoring(monitored: ReturnType<ReturnType<typeof readMonitoring>['get']>) {
+  if (!monitored) throw new Error('A machine is missing in the monitoring');
+  const { status, isDown, reasons, usage, trafficTb, updatesWaiting, lastSeen } = monitored;
+  return { status, isDown, reasons, usage, trafficTb, updatesWaiting, lastSeen };
 }
 
 export type MachineSummary = ReturnType<typeof listMachines>[number];

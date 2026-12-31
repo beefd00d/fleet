@@ -1,8 +1,8 @@
 ---
 title: First-run setup
-version: 1.0.0
+version: 1.0.1
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 07:22 CST
+modified: 2026-12-31 07:48 CST
 tested:
 tested_versions:
 ---
@@ -59,7 +59,7 @@ With this, Fleet adds new machines to your tailnet. Without it, a setup does not
 3. **You:** in Tailscale's [list of machines](https://login.tailscale.com/admin/machines), open the menu of the central machine, edit its tags and give it `tag:fleet`. Fleet still opens for you, because the installer has saved your login. Turn off its key expiry there if you have not done so.
 4. **You:** create an OAuth client on [Tailscale's page for clients](https://login.tailscale.com/admin/settings/oauth):
    - **Auth Keys: Write**, with the tag `tag:server`
-   - **Devices, Core: Read**. Optional now, and needed later for monitoring
+   - **Devices, Core: Read**. Optional. With it Fleet shows which machines are online and when a key expires
 5. **You:** copy the **Client ID** and the **Client secret** into Fleet. Tailscale shows the secret once. Press **Test and save**, or **Test and replace** when the installer has saved one.
 6. **Fleet:** tests the client with a key that it deletes at once, and says what is missing.
 

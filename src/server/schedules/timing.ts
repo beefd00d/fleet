@@ -38,7 +38,8 @@ function findNextStart({ cronExpression, intervalSeconds }: Timing, after: Date,
   const interval = (intervalSeconds ?? 0) * millisecondsPerSecond;
   if (spread === null) return add(after, interval);
   // On a grid, so that the machines stay apart also after they all waited for Fleet.
-  const offset = spread * interval;
+  // Whole, because a date has no parts of a millisecond, and the run after a run would be the same one again.
+  const offset = Math.round(spread * interval);
   return new Date((Math.floor((after.getTime() - offset) / interval) + 1) * interval + offset);
 }
 
@@ -69,8 +70,9 @@ function placeInWindow(timing: Timing, moment: Date, spread: number): Date {
   const window = findWindow(timing, moment);
   if (!window) return moment;
   const { start, end, next } = window;
-  const share = spread * (end.getTime() - start.getTime());
-  return moment < end ? new Date(Math.max(moment.getTime(), start.getTime() + share)) : add(next, share);
+  // Worked out again for the next day, whose window can be an hour shorter when the clocks change.
+  if (moment >= end) return placeInWindow(timing, next, spread);
+  return new Date(Math.max(moment.getTime(), start.getTime() + spread * (end.getTime() - start.getTime())));
 }
 
 /** Whether the machine's own time in the window has come and the window is still open. */
@@ -112,4 +114,58 @@ export function findLongestPause(timing: Timing, now: Date): number | null {
     previous = next;
   }
   return longest / millisecondsPerSecond;
+}
+
+/** The next times at which a task starts, the first one now when it is due. Fewer when it never runs again. */
+export function listNextRuns(
+  timing: Timing,
+  { after, now, spread }: { after: Date; now: Date; spread: number | null },
+  count: number,
+): Date[] {
+  const isDue = findDueRun(timing, after, now, spread) !== null;
+  const runs = isDue ? [now] : [];
+  let last = isDue ? now : add(now, -findLookBack(timing, spread));
+  if (last < after) last = after;
+  while (runs.length < count) {
+    const next = findNextRun(timing, last, spread);
+    if (!next) break;
+    if (next > now) runs.push(next);
+    last = next;
+  }
+  return runs;
+}
+
+/** How far back the start of the next run can be: one in a window begins with the window, and an interval with the last run. */
+function findLookBack({ windowStart, intervalSeconds }: Timing, spread: number | null): number {
+  if (windowStart !== null) return longestDayMilliseconds;
+  return spread === null ? (intervalSeconds ?? 0) * millisecondsPerSecond : 0;
+}
+
+/** In UTC, where no day is shorter because the clocks change. */
+const evenTimezone = 'UTC';
+const cronFields = 5;
+
+/**
+ * The shortest time between two runs in seconds, as far as it must be known: it stops at the first one below `enough`. Null for an
+ * expression that is wrong or never comes.
+ */
+export function findShortestPause({ cronExpression, intervalSeconds }: Timing, enough: number): number | null {
+  if (cronExpression === null) return intervalSeconds;
+  if (cronExpression.split(/\s+/).length !== cronFields) return null;
+  let cron: Cron;
+  try {
+    cron = new Cron(cronExpression, { timezone: evenTimezone });
+  } catch {
+    return null;
+  }
+  let previous = cron.nextRun();
+  if (!previous) return null;
+  let shortest = Infinity;
+  for (let count = 0; count < mostRunsCompared && shortest >= enough; count += 1) {
+    const next = cron.nextRun(previous);
+    if (!next) break;
+    shortest = Math.min(shortest, (next.getTime() - previous.getTime()) / millisecondsPerSecond);
+    previous = next;
+  }
+  return shortest;
 }

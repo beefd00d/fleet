@@ -3,6 +3,7 @@ import {
   GlobalOutlined,
   MenuOutlined,
   PlusCircleOutlined,
+  RadarChartOutlined,
   ReadOutlined,
   SettingOutlined,
 } from '@ant-design/icons';
@@ -17,6 +18,7 @@ const navigation = [
   { path: '/', key: '/', name: 'Dashboard', icon: <DashboardOutlined /> },
   { path: '/machines/new', name: 'Add a machine', icon: <PlusCircleOutlined /> },
   { path: '/domains', name: 'Domains', icon: <GlobalOutlined /> },
+  { path: '/discovered', name: 'Discovered', icon: <RadarChartOutlined /> },
   { path: '/guides', name: 'Guides', icon: <ReadOutlined /> },
   {
     path: '/settings',
@@ -27,6 +29,9 @@ const navigation = [
       { path: '/settings/updates', name: 'Updates' },
       { path: '/settings/backups', name: 'Backups' },
       { path: '/settings/integrations', name: 'Integrations' },
+      { path: '/settings/schedules', name: 'Schedules' },
+      { path: '/settings/notifications', name: 'Notifications' },
+      { path: '/settings/health', name: 'Health limits' },
       { path: '/settings/diagnostics', name: 'Diagnostics' },
     ],
   },

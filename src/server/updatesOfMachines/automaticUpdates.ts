@@ -2,17 +2,21 @@ import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   automaticUpdatesSchema,
+  dailyExpression,
   toCronExpression,
   type AutomaticUpdates,
   type AutomaticUpdatesChange,
   type ChangeResult,
+  type ScheduleTarget,
 } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
 import { schedule, snapshot } from '../database/schema';
-import { recordEvent } from '../events/events';
 import { startUpdateSchedule } from '../jobs/changeJobs';
+import { listCheckedMachines } from '../machines/checkedMachines';
+import { saveSchedule } from '../schedules/changeSchedules';
 import { readSchedule } from '../schedules/schedules';
 import { spreadOf } from '../schedules/timing';
+import { getWebSettings } from '../settings';
 import type { AccessSettings } from '../ssh/access';
 import { findUpdatesProblem } from './findUpdatesProblem';
 
@@ -21,8 +25,6 @@ const minutesPerHour = 60;
 const minutesPerDay = 24 * minutesPerHour;
 /** A time that all machines share is moved by up to this long, so that they do not update at once. */
 const spreadMinutes = 60;
-/** `minute hour * * *`, the only form that the timer of a machine gets. */
-const dailyExpression = /^(\d{1,2}) (\d{1,2}) \* \* \*$/;
 
 const toTime = (minuteOfDay: number) => {
   const minute = Math.floor(minuteOfDay) % minutesPerDay;
@@ -132,6 +134,41 @@ export function findUnappliedReason(database: Reader, machineId: string, timezon
   return isSame(wanted, timezone, settings) ? null : (problem ?? 'Fleet has not changed it on the machine yet');
 }
 
+/** For the pages of schedules: what the machine says, or on how many machines the default is missing. */
+export function describeUnapplied(
+  database: Reader,
+  machineId: string | null,
+  machines: readonly { id: string }[],
+): string | null {
+  const settings = getWebSettings();
+  const findReason = (id: string) =>
+    findUpdatesProblem(database, id, settings) ? null : findUnappliedReason(database, id, settings.FLEET_TIMEZONE);
+  if (machineId !== null) return findReason(machineId);
+  const count = machines.filter(({ id }) => findReason(id) !== null).length;
+  if (count === 0) return null;
+  return `${count === 1 ? '1 machine does' : `${count} machines do`} not follow its schedule yet. The tab Updates of the machine says why`;
+}
+
+/** Starts the job that brings a saved schedule to the machine, or a saved default to each machine that follows it. */
+export function applyKeptSchedule(
+  database: Database,
+  { machineId }: Pick<ScheduleTarget, 'machineId'>,
+  options: { actor: string; settings: AccessSettings & { FLEET_TIMEZONE: string } },
+) {
+  const ids = machineId === null ? listCheckedMachines(database).map(({ id }) => id) : [machineId];
+  for (const id of ids) {
+    if (findUpdatesProblem(database, id, options.settings)) continue;
+    if (!findUnappliedReason(database, id, options.settings.FLEET_TIMEZONE)) continue;
+    if (machineId === null && readWantedUpdates(database, id).hasOwnSchedule) continue;
+    const started = startUpdateSchedule(database, id, options);
+    if (!started.ok) {
+      database.transaction((transaction) => saveApplyProblem(transaction, id, started.problem), {
+        behavior: 'immediate',
+      });
+    }
+  }
+}
+
 /**
  * Saves the machine's own schedule, and starts the job that brings it to the machine. When that cannot start now, the schedule stays and the
  * page says that the machine does not follow it yet.
@@ -139,41 +176,18 @@ export function findUnappliedReason(database: Reader, machineId: string, timezon
 export function saveAutomaticUpdates(
   database: Database,
   { machineId, isOn, time }: AutomaticUpdatesChange,
-  options: { actor: string; settings: AccessSettings },
-): ChangeResult<{ jobId: string | null }> {
-  const saved = database.transaction(
-    (transaction): ChangeResult => {
-      const problem = findUpdatesProblem(transaction, machineId, options.settings);
-      if (problem) return { ok: false, problem };
-      const [hour = 0, minute = 0] = time?.split(':').map(Number) ?? [];
-      const values = {
-        enabled: isOn,
-        intervalSeconds: time === null ? minutesPerDay * 60 : null,
-        cronExpression: time === null ? null : toCronExpression({ every: 'day' }, hour * minutesPerHour + minute),
-        windowStart: null,
-        windowEnd: null,
-        appliedAt: null,
-        applyProblem: null,
-      };
-      const isOwnRow = and(eq(schedule.taskKey, taskKey), eq(schedule.machineId, machineId));
-      const { changes } = transaction.update(schedule).set(values).where(isOwnRow).run();
-      if (changes === 0)
-        transaction
-          .insert(schedule)
-          .values({ taskKey, machineId, ...values })
-          .run();
-      const when = time === null ? 'at the time of the system' : `at ${time}`;
-      const message = isOn ? `Automatic security updates are on, daily ${when}` : 'Automatic security updates are off';
-      recordEvent(transaction, { machineId, type: 'schedule_changed', message, actor: options.actor });
-      return { ok: true };
-    },
-    { behavior: 'immediate' },
-  );
-  if (!saved.ok) return saved;
-  const started = startUpdateSchedule(database, machineId, options);
-  if (started.ok) return started;
-  database.transaction((transaction) => saveApplyProblem(transaction, machineId, started.problem), {
-    behavior: 'immediate',
-  });
-  return { ok: true, jobId: null };
+  options: { actor: string; settings: AccessSettings & { FLEET_TIMEZONE: string } },
+): ChangeResult {
+  const problem = findUpdatesProblem(database, machineId, options.settings);
+  if (problem) return { ok: false, problem };
+  const [hour = 0, minute = 0] = time?.split(':').map(Number) ?? [];
+  const timing = {
+    intervalSeconds: time === null ? minutesPerDay * 60 : null,
+    cronExpression: time === null ? null : toCronExpression({ every: 'day' }, hour * minutesPerHour + minute),
+    windowStart: null,
+    windowEnd: null,
+  };
+  const saved = saveSchedule(database, { taskKey, machineId, timing, enabled: isOn }, options.actor);
+  if (saved.ok) applyKeptSchedule(database, { machineId }, options);
+  return saved;
 }

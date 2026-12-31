@@ -109,7 +109,10 @@ export const filesystemSectionSchema = z.object({
       type: z.string(),
       mounts: z.array(z.string()),
       isReadOnly: z.boolean().nullable(),
+      /** Missing from an older fleet-audit. */
+      options: z.array(z.string()).optional(),
       space: spaceSchema,
+      now: z.object({ inodesTotal: z.number(), inodesUsed: z.number().nullable() }).optional(),
     }),
   ),
 });

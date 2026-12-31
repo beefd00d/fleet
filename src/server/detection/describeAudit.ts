@@ -16,6 +16,7 @@ import {
 } from '../../shared';
 import type { guest, machine } from '../database/schema';
 import { normalizeAddress } from '../machines/addressScope';
+import { describeSections, type SectionAnswers } from '../systemDetails/describeSections';
 import type { DetectedLockdown, PublicTcpPort, SshEvidence } from '../ssh/lockdownState';
 
 const knownSchemaVersion = 1;
@@ -77,7 +78,6 @@ const checkSchema = z.discriminatedUnion('status', [
 ]);
 
 const checks = {
-  'system.hostname': z.object({ running: text }),
   'system.operating_system': z.object({ name: text.nullable() }),
   'system.kernel': z.object({ release: text, architecture: text }),
   'system.virtualization': z.object({ type: text }),
@@ -134,6 +134,9 @@ const checks = {
       size_bytes: count,
       used_bytes: laterCount,
       free_bytes: laterCount,
+      options: z.array(cutText).optional(),
+      inodes_total: laterCount,
+      inodes_used: laterCount,
     }),
   ),
   'network.addresses': z.array(
@@ -228,23 +231,6 @@ export interface DetectedAddress {
   evidence: AddressEvidence | null;
 }
 
-export interface SystemFacts {
-  hostname: string;
-  operatingSystem: string | null;
-  kernel: string;
-  architecture: string;
-  virtualization: string;
-}
-
-export interface HardwareFacts {
-  cpuModel: string | null;
-  sockets: number | null;
-  cores: number | null;
-  threads: number | null;
-  ramMb: number;
-  swapMb: number;
-}
-
 /** A virtual machine or container, as its node describes it. */
 export interface DetectedGuest extends Omit<
   typeof guest.$inferSelect,
@@ -264,9 +250,8 @@ export interface DetectedProxmox {
 
 export interface Detection {
   specs: DetectedSpecs;
-  /** Null when a part of it could not be read, because that would look like a change. */
-  system: SystemFacts | null;
-  hardware: HardwareFacts | null;
+  /** The system details. */
+  sections: SectionAnswers;
   /** Everything about the disks. `specs.disks` is the short form, and all that an older fleet-audit gives. */
   disks: DiskSection | null;
   filesystems: FilesystemSection | null;
@@ -311,7 +296,6 @@ export function describeAudit(audit: unknown): Detection | null {
     };
   };
 
-  const hostname = read('system.hostname')?.value;
   const operatingSystem = read('system.operating_system')?.value;
   const kernel = read('system.kernel')?.value;
   const virtualization = read('system.virtualization')?.value;
@@ -385,29 +369,7 @@ export function describeAudit(audit: unknown): Detection | null {
     }),
   };
 
-  return {
-    specs,
-    system:
-      hostname && operatingSystem && kernel && virtualization
-        ? {
-            hostname: hostname.running,
-            operatingSystem: operatingSystem.name,
-            kernel: kernel.release,
-            architecture: kernel.architecture,
-            virtualization: virtualization.type,
-          }
-        : null,
-    hardware:
-      processor && memory
-        ? {
-            cpuModel: processor.model,
-            sockets: processor.sockets,
-            cores: processor.cores,
-            threads: processor.threads,
-            ramMb: toMegabytes(memory.total_kilobytes),
-            swapMb: toMegabytes(memory.swap_kilobytes),
-          }
-        : null,
+  const ownStorage: Pick<Detection, 'disks' | 'filesystems'> = {
     disks:
       disks && virtualizationKind && groups && disks.every(({ volumes }) => volumes)
         ? {
@@ -443,10 +405,20 @@ export function describeAudit(audit: unknown): Detection | null {
             type: filesystem.type ?? 'unknown',
             mounts: filesystem.mount_points,
             isReadOnly: filesystem.read_only,
+            ...(filesystem.options && { options: filesystem.options }),
             space: describeSpace(filesystem),
+            ...(filesystem.inodes_total !== null && {
+              now: { inodesTotal: filesystem.inodes_total, inodesUsed: filesystem.inodes_used },
+            }),
           })),
         }
       : null,
+  };
+
+  return {
+    specs,
+    sections: describeSections(audit, ownStorage),
+    ...ownStorage,
     addresses: addresses
       ? {
           found: describeAddresses(addresses.value, {

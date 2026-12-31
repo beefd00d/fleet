@@ -61,7 +61,8 @@ const levelNames: Partial<Record<string, string>> = {
   mixed: 'Mixed levels',
 };
 
-export const describeLevel = (level: string) => levelNames[level] ?? level;
+// The machine decides what the level is, and an object also has `constructor`.
+export const describeLevel = (level: string) => (Object.hasOwn(levelNames, level) ? levelNames[level] : null) ?? level;
 
 export const memberRoleLabels: Record<Exclude<MemberRole, 'data'>, string> = {
   spare: 'spare',

@@ -31,7 +31,7 @@ export const restartMachine = createServerFn({ method: 'POST' })
     startRestart(getDatabase(), data.machineId, { actor: actorOf(context), settings: getWebSettings() }),
   );
 
-/** `jobId` is null when the schedule was saved, but the job that brings it to the machine cannot start now. */
+/** The page says so when the job that brings it to the machine cannot start now. */
 export const saveAutomaticUpdates = createServerFn({ method: 'POST' })
   .validator(saveAutomaticUpdatesSchema)
   .handler(({ data, context }) => save(getDatabase(), data, { actor: actorOf(context), settings: getWebSettings() }));
