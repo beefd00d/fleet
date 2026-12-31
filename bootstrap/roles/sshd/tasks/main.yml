@@ -17,6 +17,8 @@
   ansible.builtin.include_role:
     name: firewall
     tasks_from: undo-tool
+  vars:
+    fleet_firewall_keeps_undo_ports: true # noqa: var-naming[no-role-prefix]
   when: not sshd_undo_is_armed | bool and sshd_undo_tool.stat.exists
 
 - name: Read the state of the undo tool
@@ -29,12 +31,22 @@
 - name: Stop while an earlier change waits to be confirmed or undone
   ansible.builtin.fail:
     msg: >-
-      An earlier change waits to be confirmed or undone, so SSH was not changed. Try again when it is undone:
-      sudo fleet-rollback status shows when, and sudo fleet-rollback run undoes it now
+      An earlier change waits to be confirmed or undone, so SSH was not changed. Wait 15 minutes without starting a setup,
+      or undo that change now: sudo fleet-rollback run. Then start the setup again
   when:
+    - not ansible_check_mode # In a preview the tool can still be the old one.
     - not sshd_undo_is_armed | bool and sshd_undo_tool.stat.exists
     - (sshd_undo.stdout | from_json).armed
     - not sshd_firewall_finishes_undo
+
+# Starts its wait again, or it could run between this role and the firewall role. It fails when that undo has begun already.
+- name: Keep the undo of the firewall role waiting until that role finishes its change
+  ansible.builtin.command: fleet-rollback arm {{ fleet_rollback_minutes }} firewall
+  changed_when: true
+  when:
+    - not sshd_undo_is_armed | bool and sshd_undo_tool.stat.exists
+    - (sshd_undo.stdout | from_json).armed
+    - sshd_firewall_finishes_undo
 
 - name: See whether SSH runs or starts at boot # noqa: command-instead-of-module
   ansible.builtin.command: systemctl show --property=UnitFileState,ActiveState ssh.socket ssh.service

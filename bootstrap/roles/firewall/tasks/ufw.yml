@@ -3,6 +3,7 @@
   ansible.builtin.script: find-other-firewalls
   register: firewall_others
   changed_when: false
+  check_mode: false # It only reads, and the next task needs its answer in a preview too.
 
 - name: Stop when another firewall is active
   ansible.builtin.fail:
