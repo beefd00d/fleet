@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.83.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 12:27 CST |
+| Last modified | 2026-12-31 12:33 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1262,7 +1262,7 @@ The rules that are loaded are adopted when all rules in the files are expected. 
 **From outside.** The worker has no IPv6 and cannot see its own machine from outside. Both are asked of the machine that the owner chose in Settings > Checks (`askOtherMachine`): a fixed Python program goes over SSH as the admin user, without sudo, with the targets as JSON. Its answer is checked with Zod, and only
 targets that were asked count. A target that it left out is a problem, never "closed". Tried are 22, 5822, 80, 443, 3000, 8006, the ports that the audit names and those that answered before, at most 300. It happens only with `NODE_ENV=production`.
 
-**The checks of updates have no days of their own.** `judges/updates.ts` and the page Updates both call `findUpdateProblems` (`src/server/updatesOfMachines/updateUrgency.ts`), and take since when a machine updates itself from `readAutomaticSince`. A test compares the two. Old lists of packages make the check `unknown`.
+**The checks of updates have no days of their own.** `judges/updates.ts` and the page Updates both call `findUpdateProblems` (`src/server/updatesOfMachines/updateUrgency.ts`), and take since when a machine updates itself from `judgeAutomaticSince`. A test compares the two. Old lists of packages make the check `unknown`.
 
 To add a check: a key in `checkDefinitions` (`src/shared/checks.ts`), a judge in `judges/index.ts`, and a case in `tests/unit/checks.test.ts`. Give items IDs that stay the same (`makeId`, and `portId` for everything about a port), and pass every text of the machine through `showText`.
 

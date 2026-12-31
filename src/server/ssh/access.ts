@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, ne, or, sql } from 'drizzle-orm';
 import {
   defaultSshPort,
   findSetupExclusion,
@@ -216,13 +216,16 @@ export function readShownHostKey(database: Reader, { id, machineId, status, host
   return jobParametersSchema.safeParse(lastRead?.parameters).data?.changedHostKey ?? hostKey;
 }
 
+/** Never by the time alone, because `findWayIn` takes the first of equal ways, and each query has to find the same one. */
+const lastUsedFirst = [desc(sshAccess.updatedAt), asc(sshAccess.host), asc(sshAccess.port), asc(sshAccess.username)];
+
 /** The one that was used last comes first. */
 export const listAccess = (database: Reader, machineId: string): Access[] =>
   database
     .select()
     .from(sshAccess)
     .where(eq(sshAccess.machineId, machineId))
-    .orderBy(desc(sshAccess.updatedAt))
+    .orderBy(...lastUsedFirst)
     .all()
     .map((row) => withRoute(database, row));
 
@@ -446,7 +449,11 @@ export function canLogInAlone(database: Reader, machineId: string, adminUser: st
 
 /** The machines for which `canLogInAlone` is true, read at once. */
 export function listMachinesWithLogin(database: Reader, adminUser: string | undefined): ReadonlySet<string> {
-  const rows = database.select().from(sshAccess).orderBy(desc(sshAccess.updatedAt)).all();
+  const rows = database
+    .select()
+    .from(sshAccess)
+    .orderBy(...lastUsedFirst)
+    .all();
   const ways = groupByMachine(rows);
   return new Set(
     [...ways].flatMap(([machineId, own]) => {

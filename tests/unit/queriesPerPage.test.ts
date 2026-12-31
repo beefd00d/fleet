@@ -4,6 +4,7 @@ import { schedule, snapshot, sshAccess, updateState } from '../../src/server/dat
 import { listMachines } from '../../src/server/machines/listMachines';
 import { describeUnapplied } from '../../src/server/updatesOfMachines/automaticUpdates';
 import { listMachineUpdates } from '../../src/server/updatesOfMachines/listMachineUpdates';
+import { canLogInAlone, listMachinesWithLogin } from '../../src/server/ssh/access';
 import type { TrueNasData } from '../../src/shared';
 import { createDatabase, prepareMachines } from '../testDatabase';
 
@@ -45,9 +46,18 @@ const trueNasData: TrueNasData = {
   notRead: [],
 };
 
+/** Those that Fleet does not update: Proxmox nodes, and machines that it only watches or records. */
+function addOtherMachines(number: number) {
+  const values = { lifecycle: 'active', manageLevel: 'manage' } as const;
+  machines.addNode({ ...values, name: `node-${number}` });
+  machines.addMachine({ ...values, name: `watched-${number}`, manageLevel: 'monitor' });
+  machines.addMachine({ ...values, name: `recorded-${number}`, manageLevel: 'record' });
+}
+
 /** Each second one with a schedule of its own, and each fourth one a TrueNAS system. */
 function addMachines(first: number, end: number) {
   for (let number = first; number < end; number++) {
+    if (number % 10 === 0) addOtherMachines(number);
     const isTrueNas = number % 4 === 0;
     const { id: machineId } = machines.addMachine({
       name: `machine-${number}`,
@@ -99,7 +109,22 @@ it.each([
 it('reads the TrueNAS systems and the schedules in the count above', () => {
   addMachines(0, 100);
   const rows = listMachineUpdates(database, settings).machines;
-  expect(rows).toHaveLength(100);
+  expect(rows).toHaveLength(130);
   expect(rows.filter(({ trueNas }) => trueNas)).toHaveLength(25);
   expect(rows.filter(({ automaticIsOn }) => automaticIsOn)).toHaveLength(75);
+});
+
+it('chooses the same of two equal logins for one machine and for all', () => {
+  const { id: machineId } = machines.addMachine({ name: 'atlas' });
+  const wayIn = { machineId, host: '100.64.0.9', username: 'alex', hostKey: 'ssh-ed25519 AAAAexample' };
+  const updatedAt = new Date();
+  // Only on the first port is the user root without a password.
+  for (const port of [5822, 22]) {
+    database
+      .insert(sshAccess)
+      .values({ ...wayIn, port, method: 'fleet_key', status: 'working', updatedAt })
+      .run();
+  }
+  const isListed = listMachinesWithLogin(database, settings.FLEET_ADMIN_USER).has(machineId);
+  expect(isListed).toBe(canLogInAlone(database, machineId, settings.FLEET_ADMIN_USER));
 });
