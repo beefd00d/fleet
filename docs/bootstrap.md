@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 0.48.2 |
+| Version | 0.48.3 |
 | Created | 2026-12-29 05:55 CST |
 | Last modified | 2026-12-30 19:47 CST |
 
@@ -532,7 +532,8 @@ collections". The rules are listed in [`vars/main.yml`](../bootstrap/roles/firew
 5. Arm the undo, apply, prove a new connection works, confirm.
 
 If step 5 fails, nothing confirms, so the machine undoes the change by itself. An undo that is still armed counts as
-"must change", so running the role again finishes the job instead of letting the timer undo it later.
+"must change", so running the role again finishes the job instead of letting the timer undo it later. One that a person, an older version or another role has armed counts too, and arming then stops the role: otherwise the setup would say that
+it worked, and the undo would take the firewall back afterwards. `proxmox_ssh` and `proxmox_firewall` do the same. Only the lockdown role, which arms it itself and refuses to begin while one waits, calls this role with its own undo armed.
 
 ### What "confirm" means
 
@@ -608,8 +609,8 @@ and shared with lockdown, and with the roles `proxmox_ssh` and `proxmox_firewall
 - Arming again while armed keeps the first saved state and starts the wait again **with the new time**.
 - **A role confirms only what it has armed itself.** It gives its name to `arm` and `confirm`, and the undo remembers it. While the change of
   another role waits, `arm` and `confirm` with a name fail and change nothing. Before, `proxmox_ssh` confirmed a firewall change that
-  `proxmox_firewall` had left half done, and the next undo then went back to that half. A role that has nothing to change leaves the undo of
-  another one alone, and goes on with its own. `extend`, and `confirm` without a name, are for a person and for the installer, and count for any.
+  `proxmox_firewall` had left half done, and the next undo then went back to that half. A role stops at the undo of somebody else also when it has nothing
+  to change itself. The one exception is `proxmox_ssh` at that of `proxmox_firewall`, which comes later in the same run and finishes its own change. `extend`, and `confirm` without a name, are for a person and for the installer, and count for any.
 - `last_run` stays after an undo, so Fleet can tell that one happened.
 
 **The time**
@@ -691,8 +692,8 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
 - **Such a state cannot show that its `sshd_config` was cut off,** and a short one is valid: sshd then uses its defaults, such as port 22 alone and passwords. So its settings of SSH are used only when all of this is true: a
   main file that differs from the live one ends with a line break and has the `Include` line for `sshd_config.d` when that folder has files, sshd uses one of the ports that the undo opens, no kind of password login goes on that was off,
   no `AllowUsers`, `AllowGroups`, `DenyUsers` or `DenyGroups` is gone, and `PermitRootLogin`, `UsePAM` and `Subsystem` differ from the live ones only when a file says so. Else the live files stay, SSH is opened, and `last_run` says `incomplete` and `damaged`. So it does not turn passwords on again where that was intended. Other settings, such as `Match` and `ListenAddress`, are not compared: a file that was cut exactly at a line break and lost only those is used.
-- **An undo that an older version has armed** has no deadline that this tool can read, so it counts as due: it runs at the next look of the timer, early and never late. Until systemd has loaded the new units, its old timer goes on, so nobody knows how long it still waits. No role takes it over or confirms it. A setup that has
-  to change the firewall stops until it has run, and then has to be started again.
+- **An undo that an older version has armed** has no deadline that this tool can read, so it counts as due: it runs at the next look of the timer, early and never late. Until systemd has loaded the new units, its old timer goes on, so nobody knows how long it still waits. No role takes it over or confirms it. Every setup
+  stops at "Arm the automatic undo" until it has run, and then has to be started again.
 
 **What it restores**
 

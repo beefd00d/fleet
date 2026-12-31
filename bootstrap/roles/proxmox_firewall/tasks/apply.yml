@@ -65,6 +65,7 @@
   diff: false
   register: proxmox_firewall_addition
 
+# As in the firewall role: arming stops at the undo of somebody else.
 - name: Read the state of the undo tool
   ansible.builtin.command: fleet-rollback status
   register: proxmox_firewall_undo
@@ -81,4 +82,4 @@
     or proxmox_firewall_missing_first | length > 0
     or proxmox_firewall_missing_last | length > 0
     or proxmox_firewall_stale | length > 0
-    or (proxmox_firewall_undo.stdout | default('{}', true) | from_json).armed_by | default('') == 'proxmox_firewall'
+    or (proxmox_firewall_undo.stdout | default('{}', true) | from_json).armed | default(false)
