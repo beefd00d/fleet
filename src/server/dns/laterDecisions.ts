@@ -31,12 +31,21 @@ const isAboutName = ({ saved, after, isForeign = false }: PlannedChange) =>
 const namesOf = ({ domainId, saved, after }: PlannedChange) =>
   [saved, after].flatMap((record) => (record ? `${domainId} ${record.name}` : []));
 
-/** Whether a save says what becomes of the record of this change. An address goes with all others of its name. */
-const decidesAbout = ({ changes, coversNames = false }: Decision, change: PlannedChange) =>
-  isAboutName(change)
-    ? coversNames &&
-      changes.some((other) => isAboutName(other) && namesOf(other).some((name) => namesOf(change).includes(name)))
-    : changes.some(({ recordId }) => recordId === change.recordId);
+/**
+ * Whether a save says what becomes of the record of this change. An address goes with all others of its name, so a save of
+ * single records decides nothing about one that is part of a save of whole names.
+ */
+function decidesAbout(
+  { changes, coversNames = false }: Decision,
+  change: PlannedChange,
+  { isOfWholeName = true }: { isOfWholeName?: boolean } = {},
+) {
+  if (!isAboutName(change)) return changes.some(({ recordId }) => recordId === change.recordId);
+  if (coversNames) {
+    return changes.some((other) => isAboutName(other) && namesOf(other).some((name) => namesOf(change).includes(name)));
+  }
+  return !isOfWholeName && changes.some(({ recordId }) => recordId === change.recordId);
+}
 
 /** The saves whose job fits, once for each job. */
 const listSaves = (database: Reader, condition: SQL | undefined): RecordsSave[] =>
@@ -49,7 +58,10 @@ const listSaves = (database: Reader, condition: SQL | undefined): RecordsSave[] 
     .flatMap(({ parameters }) => recordsSaveSchema.safeParse(parameters.save).data ?? []);
 
 /** The changes that no later save decides about again, whether its job has made that already or still has to. */
-export function listChangesThatCount(database: Reader, { saveId, changes }: RecordsSave): PlannedChange[] {
+export function listChangesThatCount(
+  database: Reader,
+  { saveId, changes, coversNames = false }: RecordsSave,
+): PlannedChange[] {
   const place = readPlace(database, saveId);
   if (place === null) return changes;
   // A save that failed or was left out in part counts too when it has made something.
@@ -62,11 +74,12 @@ export function listChangesThatCount(database: Reader, { saveId, changes }: Reco
   const later = listSaves(
     database,
     and(gt(jobPlace, place), or(hasChangeAhead, eq(jobStep.status, 'succeeded'), hasMadeSomething)),
-  ).filter(
-    // One that is only run again now is no later decision.
-    (save) => (readPlace(database, save.saveId) ?? 0) > place,
   );
-  return changes.filter((change) => !later.some((save) => decidesAbout(save, change)));
+  // One that is only run again now is no later decision.
+  const isLater = (save: RecordsSave) => (readPlace(database, save.saveId) ?? 0) > place;
+  return changes.filter(
+    (change) => !later.some((save) => decidesAbout(save, change, { isOfWholeName: coversNames }) && isLater(save)),
+  );
 }
 
 /** Whether a job still has to change something that this save decides about. */

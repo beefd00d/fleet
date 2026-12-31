@@ -70,12 +70,16 @@ export function findAliasLoop(
   }
   const name = wholeName(domainName, record);
   const passed = [targetOf(record)];
+  const unknown: string[] = [];
   for (;;) {
     const current = passed.at(-1) ?? '';
     const answering = findAnswering(targets, current);
+    if (answering !== undefined && answering !== current) unknown.push(current);
     if (answering === name) {
       const path = [name, ...passed, ...(current === name ? [] : [name])];
-      return `${name} would lead back to itself: ${path.join(' → ')}`;
+      const loop = `${name} would lead back to itself: ${path.join(' → ')}`;
+      if (unknown.length === 0) return loop;
+      return `${loop}. Fleet knows no record of ${unknown.join(' and ')}, so the wildcard answers. If there is one, choose "Read now" first`;
     }
     const next = answering === undefined ? null : targets.get(answering);
     if (!next || passed.includes(next)) return null;
@@ -85,12 +89,14 @@ export function findAliasLoop(
 
 /** The name whose records are given for this one: its own, or those of the nearest `*` above it when it has none. */
 function findAnswering(names: ReadonlyMap<string, unknown>, name: string): string | undefined {
-  if (names.has(name)) return name;
+  // A name also exists when only names below it have records.
+  const exists = (one: string) => names.has(one) || [...names.keys()].some((other) => other.endsWith(`.${one}`));
+  if (exists(name)) return name;
   const parts = name.split('.');
   for (let start = 1; start < parts.length; start += 1) {
     const parent = parts.slice(start).join('.');
     if (names.has(`*.${parent}`)) return `*.${parent}`;
-    if (names.has(parent)) return undefined;
+    if (exists(parent)) return undefined;
   }
   return undefined;
 }

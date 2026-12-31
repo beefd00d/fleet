@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.55.0 |
+| Version | 0.56.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 03:31 CST |
+| Last modified | 2026-12-31 03:46 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -359,7 +359,7 @@ showed them (`SeenRecord`), and are refused when one is something else by now or
 also choose the machine that visitors reach, such as one with the role `prx`: the records have its address (`machine_id`), and the first one is `runs_on_machine_id`. The address is `primary`, which follows
 the machine, or one address of it.
 
-A save has all records of the entry, also one that stays as it is, so that two saves from the same page can never leave the name at two machines. An alias that leads back to itself over others in the managed domains, wildcards too, is refused (`findAliasLoop`).
+A save has all records of the entry, also one that stays as it is, so that two saves from the same page can never leave the name at two machines. An alias that leads back to itself over others in the managed domains, wildcards too, is refused (`findAliasLoop`). That looks only at records that Fleet has read. An undo that would put a name back at two machines, as a move that was cut off had left it, is refused too (`findUndoProblem`).
 With `coversNames` the job also stops when a record was added to the entry after it was queued (`listSiblings` in `siblings.ts`).
 
 **The check before saving** is the job `check_service`, because `web` asks no machine for anything. It changes nothing, and its result is `checkResult` in the parameters of the job.

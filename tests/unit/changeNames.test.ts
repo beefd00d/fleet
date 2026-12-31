@@ -136,17 +136,26 @@ async function runSave(position = -1) {
   end('succeeded', note === null ? 'succeeded' : 'skipped');
   return save.saveId;
 }
-/** Runs the last save without ending its job, as a worker that is killed after so many more changes, before the answer. */
-async function cutOff(changesBefore = 0) {
+/**
+ * Runs the last save without ending its job, as a worker that is killed after so many more changes. The next one is made
+ * without an answer, or never arrives.
+ */
+async function cutOff({ after = 0, change = 'made' }: { after?: number; change?: 'made' | 'lost' } = {}) {
   const row = database.select().from(job).where(inArray(job.type, savingTypes)).all().at(-1);
   const { save } = jobParametersSchema.parse(row?.parameters);
   if (!save) throw new Error('No change is queued');
-  const made = porkbun.changes.length + changesBefore;
+  const made = porkbun.changes.length + after;
+  const loseNext = () => {
+    if (change === 'lost' && porkbun.changes.length === made) porkbun.changesAre = 'lost';
+  };
+  loseNext();
   porkbun.beforeAnswer = () => {
     if (porkbun.changes.length > made) throw new Error('The answer is lost');
+    loseNext();
   };
   await expect(applyChanges(database, settings, save, { say: () => undefined, signal })).rejects.toThrow();
   porkbun.beforeAnswer = () => undefined;
+  porkbun.changesAre = 'made';
 }
 async function point(values: Partial<Pointing> = {}) {
   expect(pointName(database, pointing(values), actor)).toMatchObject({ ok: true });
@@ -420,9 +429,7 @@ describe('two changes of one name', () => {
 
   it('create the name as the last one says when the first creation never arrived', async () => {
     pointName(database, pointing({ addresses: ipv4Only }), actor);
-    porkbun.changesAre = 'lost';
-    await cutOff();
-    porkbun.changesAre = 'made';
+    await cutOff({ change: 'lost' });
     const chosen = pointing({ seen: seen(), machineId: silverId, addresses: ipv4Only });
     expect(pointName(database, chosen, actor)).toMatchObject({ ok: true });
     await runSave(-2);
@@ -470,6 +477,42 @@ describe('two changes of one name', () => {
     expect(present()).toEqual(['A photos.example.com 192.0.2.20', 'AAAA photos.example.com 2001:db8::20']);
     // That job is done, so nothing is left to say.
     expect(pointName(database, stay, actor)).toMatchObject({ ok: false });
+  });
+
+  it.each(['copper', 'attic'])('are not undone to a half move, after the name went to %s', async (target) => {
+    addAddress(homeId, '192.0.2.50');
+    addAddress(homeId, '2001:db8::50');
+    await point();
+    pointName(database, pointing({ seen: seen(), machineId: silverId }), actor);
+    await cutOff({ after: 1, change: 'lost' });
+    await read();
+    const machineId = target === 'copper' ? copperId : homeId;
+    const result = pointName(database, pointing({ seen: seen(), machineId }), actor);
+    expect(result).toMatchObject({ ok: true });
+    await runSave(-2);
+    const saveId = await runSave(-1);
+    expect(undo(saveId)).toMatchObject({
+      ok: false,
+      problem: expect.stringContaining('at two machines before this') as string,
+    });
+    expect(nameOf('photos.example.com').lastMove).toBeNull();
+  });
+
+  it('follow the last of two new addresses', async () => {
+    await point({ addresses: ipv4Only });
+    addAddress(copperId, '192.0.2.22');
+    addAddress(copperId, '192.0.2.23');
+    const follow = (address: string) => {
+      database.update(machineAddress).set({ isPrimary: false }).where(eq(machineAddress.isPrimary, true)).run();
+      database.update(machineAddress).set({ isPrimary: true }).where(eq(machineAddress.address, address)).run();
+      const records = listOutdatedRecords(database).map(({ recordId, newAddress }) => ({ recordId, newAddress }));
+      expect(updateAddresses(database, { records }, actor)).toMatchObject({ ok: true });
+    };
+    follow('192.0.2.22');
+    follow('192.0.2.23');
+    await runSave(-2);
+    await runSave(-1);
+    expect(present()).toEqual(['A photos.example.com 192.0.2.23']);
   });
 
   it('do not let the update of an address stand in for a move', async () => {
@@ -855,6 +898,9 @@ describe('other records', () => {
       save({ type: 'CNAME', name, content: target, seen });
     // Nothing has this name, so the wildcard itself answers for it.
     expect(alias('*', 'one.example.com')).toMatchObject(refused);
+    expect(alias('*', 'one.example.com')).toMatchObject({
+      problem: expect.stringContaining('Fleet knows no record of one.example.com') as string,
+    });
     expect(alias('one', 'example.net')).toMatchObject({ ok: true });
     await runSave();
     const one = asSeen(other());
@@ -865,6 +911,10 @@ describe('other records', () => {
     expect(save({ name: 'two' })).toMatchObject({ ok: true });
     await runSave();
     expect(alias('one', 'two.example.com', one)).toMatchObject({ ok: true });
+    // The name above exists when only one below it has a record.
+    expect(save({ name: 'text.three' })).toMatchObject({ ok: true });
+    await runSave();
+    expect(alias('one', 'four.three.example.com', one)).toMatchObject({ ok: true });
   });
 
   it('cannot lead back to themselves over other aliases, also in another domain', async () => {
