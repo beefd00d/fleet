@@ -2,7 +2,7 @@
 title: A TrueNAS system
 version: 3.0.0
 created: 2026-12-31 10:29 CST
-modified: 2026-12-31 12:36 CST
+modified: 2026-12-31 13:28 CST
 tested:
 tested_versions:
 ---
@@ -50,7 +50,7 @@ Start again as often as you want. Fleet looks first, and does only what is missi
 - **"File exists" when the app is installed:** TrueNAS was turned off during an installation. This try has cleaned that up, so start again once more.
 - **Fleet cannot install the app at all:** [install it by hand](#install-tailscale-by-hand) and start again, or choose **Go on without the Tailscale app**. Pulse must then reach TrueNAS in another way.
 - **"Pulse cannot reach TrueNAS":** Pulse runs on the machine of Fleet. Check that your Tailscale policy lets it reach TrueNAS. Fleet has deleted the key that it made for Pulse.
-- **TrueNAS was off or did not answer:** Fleet could not take anything back. Look for the key `fleet-pulse` too. The next setup replaces it.
+- **TrueNAS was off or did not answer:** Look under "My API Keys" when it runs again. After a loss of power, a key that was just deleted can be back. Fleet could not take anything back. Look for the key `fleet-pulse` too. The next setup replaces it.
 
 ## Do it by hand
 

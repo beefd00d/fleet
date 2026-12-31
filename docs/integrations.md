@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.34.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 12:36 CST |
+| Last modified | 2026-12-31 13:28 CST |
 
 | Service | Client |
 |---|---|
@@ -446,6 +446,7 @@ Measured with TrueNAS 25.10.10, its app `tailscale` 1.4.38, Pulse 6.11.1 and a r
 - **An open connection goes on working after its key was deleted.** Only a new login is refused, with `AUTH_ERR`.
 - When a key is deleted at the same moment as a login, TrueNAS can answer with an error of its own code in place of `AUTH_ERR`. The next login is refused as usual.
 - **`api_key.query` returns the hash of every key** unless `select` leaves it out. `app.config` returns the Tailscale key in plain text, `core.get_jobs` hides it.
+- **A deletion that TrueNAS has confirmed can be undone by a loss of power.** Turned off right after its answer to `api_key.delete`, it started again with the key, which worked. Seen once.
 - After TrueNAS was turned off during `app.create`, the app is not listed, but the next `app.create` fails with `[Errno 17] File exists`. That failure removes the leftovers, and the one after it works. Seen twice.
 - **`tailscale0` is in no answer about interfaces.** So Fleet proves the join by reaching TrueNAS at its Tailscale address with the same certificate.
 - A user that is deleted leaves its keys behind, revoked and without a user name.
