@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.54.0 |
+| Version | 0.55.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 20:00 CST |
+| Last modified | 2026-12-30 21:45 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -38,7 +38,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 30 | Once, on Debian 13, lockdown's own undo could not start sshd (`systemctl start ssh.service` failed) when `fleet-rollback run` was started by hand at the same moment. Not reproduced in 60 further tries | The machine stayed closed with Tailscale SSH working | Run the setup again |
 | 31 | If someone uses the undo during lockdown and lockdown's own undo then fails, an armed state can stay that later closes SSH without a login proof. On a locked machine with firewall drift, an undo within about a second of the re-arm could be confirmed as locked. Found by reading | Rare races | One job per machine |
 | 32 | `fleet-restore-ssh` run while a locked machine switches to `fleet_sshd_mode: off` is reversed by the failing run | Has to be run again | Run it again |
-| 33 | An ordinary `install.sh` run prints "Public SSH is closed." from the fact alone, and never checks IPv6 from the workstation | Wrong when a rule was added after lockdown | Look from outside |
+| 33 | An ordinary `install.sh` run never tries SSH from the internet, and never IPv6. On the development branch it no longer says closed from the mark alone: it reads the firewall and says what it found, and that it did not try from outside. Published releases still print "Public SSH is closed." from the mark | Wrong in a release when a rule was added after lockdown | Look from outside |
 | 34 | Two installers for one machine at the same time collide while copying | One or both fail. The machine ends locked or as before, never in between | One at a time |
 | 35 | When Tailscale is only stopped, an ordinary run shows an empty sign-in link and waits up to 15 minutes | Slow, unclear failure | `sudo tailscale up` on the machine |
 | 36 | On a fresh central machine the tailnet certificate can take about two minutes, so 8443 and 8444 give a TLS error at first | Short wait after the install | Try again |
@@ -144,7 +144,10 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 163 | Lockdown, undo, an owner's deny rule before Fleet's rules: fixed on the development branch. The tool puts its rules first and says open only when no loaded or saved rule closes SSH again; otherwise it stays armed and names the rule. Shown on a guest with Debian 13 | None |
 | 164 | Lockdown, not to be fixed: root can switch the undo off. After `systemctl disable --now fleet-rollback.timer` on an armed machine the undo never came, also not after a power cycle (seen once from the internet on Ubuntu 24.04, cause from reading). `systemctl stop` alone does not do this | The provider's console |
 | 165 | Lockdown: an ordinary user who holds UFW's own lock (`/run/ufw.lock`) keeps the lockdown job hanging in `ufw` until the undo runs after about 15 minutes. SSH stays open, and the undo itself is not held up. The job does not name the holder | End that user's process |
-| 166 | An undo that an older version of the tool armed is confirmed by no role. It runs at its time, or at the next look of the timer when a setup with the new tool was cut off, and a setup that has to change the firewall stops until then | Start the setup again afterwards |
-| 167 | Lockdown, undo, on the development branch: the undo finds a stuck holder of its lock only by the name of the file. A root process that opened the lock through another path, such as a container with the machine's `/run` mounted, is not found: on a machine that was locked before, the undo then never runs and its message says that SSH is open, which is false (seen twice from the internet on Ubuntu 26.04). Root processes that take the lock again and again also keep it from restoring. An ordinary user cannot do either. Being fixed | End the holder, or restart the machine |
+| 166 | An undo that an older version of the tool armed is confirmed by no role. It runs at its time, or at the next look of the timer when a setup with the new tool was cut off. Until then every setup stops at the first role that would arm, also one that has nothing to change | Start the setup again afterwards |
+| 167 | Lockdown, undo. Fixed on the development branch, not yet in a release: the undo no longer depends on finding the holder of its lock. After 5 seconds it opens SSH in memory, ends the root processes it finds holding the lock by device and inode, and in every case replaces the lock file and goes on. Shown on guests of Ubuntu 26.04 and Debian 13: a holder in a container, 25 processes that take the lock again and again, a stopped holder beside 21 million open files, a full disk with the tailnet cut. Not yet tried from the internet, and not on Ubuntu 24.04 with many open files | None needed on the development branch. In a release: end the holder, or restart the machine |
 | 168 | Jobs: "Run again" on an unfinished job from before an update never runs a step that the update added, and the job can still end as succeeded | Start a new job instead of running the old one again |
 | 169 | Dashboard: no warning about a machine reaches it, also not when SSH answers from outside again on a machine that was closed; only the page of the machine says so | Open the page of the machine |
+| 170 | Undo on Debian with `ssh.socket` turned on by hand: when somebody deletes the file with its ports and leaves the unit running, the undo starts the unit again and it listens on port 22 only. The next setup stops because SSH listens on another port than it should | `sudo systemctl disable --now ssh.socket`, `sudo systemctl enable --now ssh.service`, then the setup again |
+| 171 | `fleet-restore-ssh` cut off by a hard reset in its first second leaves nothing armed and SSH as it was | Run it again after the restart |
+| 172 | The `sshd` role runs before `firewall` and does not look whether an undo waits, so the undo can take its changes away again afterwards. Being fixed together with release 0.1.4 | Run the setup again after the undo has run |
