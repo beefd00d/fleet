@@ -68,6 +68,10 @@ const explanations: Readonly<Record<string, string>> = {
   INSUFFICIENT_SCOPE: 'This key may not change DNS records. Give it the DNS permission at Porkbun',
 };
 
+const noReasonProblem = 'Porkbun refused this and gives no reason';
+/** Porkbun says this about many things, such as a value that it does not accept. */
+const emptyRefusal = /unable to \w+ the DNS record\.?$/i;
+
 interface PorkbunOptions {
   /** Without a slash at the end. */
   address: string;
@@ -84,7 +88,7 @@ export interface PorkbunKeyDetails {
 /** Porkbun's API v3. Endpoints, limits and surprises are in `docs/integrations.md`. */
 export function connectToPorkbun(options: PorkbunOptions): DnsProvider & { checkKeys(): Promise<PorkbunKeyDetails> } {
   const read = <Schema extends z.ZodType>(path: string, schema: Schema) => request(options, path, schema);
-  const change = <Schema extends z.ZodType>(path: string, schema: Schema, body: Record<string, unknown> = {}) =>
+  const change = <Schema extends z.ZodType>(path: string, schema: Schema, body: Record<string, string | number> = {}) =>
     request(options, path, schema, body);
   return {
     key: 'porkbun',
@@ -160,7 +164,7 @@ async function request<Schema extends z.ZodType>(
   { address, keys, signal }: PorkbunOptions,
   path: string,
   schema: Schema,
-  body?: Record<string, unknown>,
+  body?: Record<string, string | number>,
 ): Promise<z.infer<Schema>> {
   const headers = {
     'X-API-Key': keys.apiKey,
@@ -181,7 +185,8 @@ async function request<Schema extends z.ZodType>(
     isOutcomeUnknown ||= !outcome.wasRefused;
     const pause = outcome.pauseMilliseconds ?? firstPauseMilliseconds * 2 ** (attempt - 1);
     if (!outcome.canRepeat || attempt === largestAttempts || pause > longestPauseMilliseconds) {
-      throw new DnsProviderError(outcome.problem, {
+      const sent = outcome.problem === noReasonProblem && body?.content ? `. Fleet sent ${describeSent(body)}` : '';
+      throw new DnsProviderError(`${outcome.problem}${sent}`, {
         wasRefused: !isOutcomeUnknown,
         isTemporary: outcome.canRepeat,
         cause: outcome.cause,
@@ -227,13 +232,23 @@ async function send<Schema extends z.ZodType>(
   const details = failure.data;
   const isServerError = response.status >= serverErrors;
   return {
-    problem: details
-      ? (explanations[details.code] ?? `Porkbun refused: ${details.message.slice(0, longestReason) || details.code}`)
-      : `Porkbun answered with HTTP ${response.status}`,
+    problem: details ? explainRefusal(details) : `Porkbun answered with HTTP ${response.status}`,
     wasRefused: !isServerError,
     canRepeat: response.status === tooManyRequests || isServerError || Boolean(details?.next_action?.retryable),
     pauseMilliseconds: Number.isFinite(pauseSeconds) ? pauseSeconds * 1000 : undefined,
   };
+}
+
+function explainRefusal({ code, message }: z.infer<typeof failureSchema>): string {
+  if (emptyRefusal.test(message)) return explanations[code] ?? noReasonProblem;
+  return explanations[code] ?? `Porkbun refused: ${message.slice(0, longestReason) || code}`;
+}
+
+/** The keys are in the headers, and the note is for Fleet itself. */
+function describeSent({ type, name, content, prio, ttl }: Record<string, string | number>): string {
+  const extras = [...(prio === undefined ? [] : [`priority ${prio}`]), ...(ttl === undefined ? [] : [`TTL ${ttl}`])];
+  const place = name === '' ? 'the bare domain' : name;
+  return [`the ${type} record of ${place} with the value ${content}`, ...extras].join(', ');
 }
 
 function parseJson(text: string): unknown {

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.49.0 |
+| Version | 0.52.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 23:25 CST |
+| Last modified | 2026-12-31 01:09 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -301,7 +301,7 @@ shows one of the two. NS and SOA are filtered out at first, and a line above say
 (`searchRecords.ts`), which finds rows with all of its words, and pages of 50 (`usePages`). Searching, filtering and sorting come before the pages. `RecordType` has the color of each type, for all pages.
 
 **A domain that is not managed** has only its name in Fleet. Its records are never asked for. Turning Managed off changes nothing at Porkbun: the records of others are
-forgotten, and those of Fleet stay in the database for later.
+forgotten (one whose deletion has no answer yet stays until the next reading), and those of Fleet stay in the database for later.
 
 **What a reading does with a record:**
 
@@ -318,6 +318,9 @@ forgotten, and those of Fleet stay in the database for later.
   does not manage, because `publishMachineNames` would report it as a conflict for ever. One that was *deleted* comes back with the next setup of the machine, and the page says so.
 - **Put the value of Fleet back** queues `change_records`.
 
+**An extra A or AAAA record of others** beside a name can be deleted from the page, one at a time (`deleteRecords`, with `mayDelete` in `findSeenRows`). That is the only change that Fleet makes to a record it does not manage, and the way out
+when a name cannot be taken over (`findTakeOverProblem` in `takeOver.ts`). NS and SOA records never. **Undo** cannot put it back while the name has another address, and makes it a record of Fleet when it has none.
+
 **Manage in Fleet** (`takeOverRecords`) makes a record of others Fleet's own, without a change at Porkbun. When one machine has all addresses of the name, the records follow it:
 in the mode `primary` for a primary address, otherwise `specific`. NS and SOA are never taken over, nor a name with two A records, because Fleet points a name at one machine. An AAAA record joins the entry of its name when Fleet manages the A record.
 
@@ -328,7 +331,10 @@ saved then) and `after`.
 2. It checks all changes before the first one. When a record is neither `seen` nor `after`, the owner decided something else about it since (`saved`), or another record is in
    the way, nothing is changed. Neither is a new A or AAAA record made when the name has one in another entry, which would send visitors to two machines.
 3. Before each change it reads the records again and compares once more. It changes, then creates, then deletes, so that a name is never without a record in between.
-4. A change that is there already counts as done. So a job can run again at any time.
+4. A TTL that somebody changed at Porkbun stops a job only when the job changes the TTL too. Otherwise it is kept.
+5. A change that is there already counts as done. So a job can run again at any time.
+
+A change that an earlier job sent without seeing the answer is written into the output of that job (`addToOutput`), not of the one that finds out. The names of a machine have no such job, so there the next `update_names` or setup says it. When a reading finds out, only the history and the events have it.
 
 When a record was not as expected, the step reads the domains again, so that the page shows the difference, and fails.
 
@@ -356,6 +362,7 @@ With `coversNames` the job also stops when a record was added to the entry after
 **The check before saving** is the job `check_service`, because `web` asks no machine for anything. It changes nothing, and its result is `checkResult` in the parameters of the job.
 
 - It tries ports 80 and 443 of each new address. Then `askSite` asks the address for the site by name, whatever DNS says, and compares the status with the one of where the name points now.
+- **An address of the machine that Fleet runs on is `unchecked`,** here and in `test_site`: Fleet asks from behind its firewall, so an answer does not show that visitors get one.
 - A line is `passed`, `warning` or `unchecked`. **What nobody looked at is never `passed`**: the health of the machine, Dokploy and the certificate on the new machine are `unchecked` until those phases exist, and so is
   IPv6 when the central machine has none.
 - For a new name IPv4 and IPv6 are both chosen only when the service answered on both. An existing name keeps its families, as far as the new machine has them,
@@ -364,7 +371,7 @@ With `coversNames` the job also stops when a record was added to the entry after
 - The owner can save in spite of a warning, and without waiting for the check.
 
 **Undo** puts back `before` of each change that was made, as a new save, which can be undone too. `findUndoProblem` in `history.ts` says when that does not work: a record was changed again, something else has the
-name by now, the answer of Porkbun is unknown, its records are still being changed, a record of the name was added or moved
+name by now, the answer of Porkbun is unknown, its records are still being changed, a job is undoing it already, a record of the name was added or moved
 since, the machine has lost the address, or it is the name of a machine. The new save has the ID of the old one in `undoes`, and a job whose save was undone cannot be run again,
 unless the undo ended before its first change.
 
@@ -372,7 +379,7 @@ unless the undo ended before its first change.
 
 | Step | What it does |
 |---|---|
-| `wait_for_dns` | Asks 1.1.1.1, 8.8.8.8 and 9.9.9.9 for A and AAAA every 15 seconds, until all give exactly the new addresses, and none for a type that was removed. After 20 minutes it ends as skipped with what each still gives. Skipped at once when the domain has other nameservers, and outside production |
+| `wait_for_dns` | Asks the nameservers of the domain for A and AAAA, and 1.1.1.1, 8.8.8.8 and 9.9.9.9 only once they all have the change (see "Public DNS servers" in `docs/integrations.md`). It looks every 15 seconds, less often when nobody answers, until all give exactly the new addresses, and none for a type that was removed. After 20 minutes it ends as skipped with what each still gives. Skipped at once when the domain has other nameservers, and outside production |
 | `test_site` | Asks each new address for the site by name, as the check before saving does, and compares with the address before. Repeats that for 5 minutes, because a machine often gets its certificate only after DNS points at it, and then fails. So do HTTPS that is gone, a refusal (401, 403) where the site worked before, and one address that works beside one that does not; these three not after an undo. The same error at both addresses says nothing by itself, nor does a refusal where nothing worked before, and an address without a way there is "not checked": when no address says more, the step ends as skipped |
 
 Both read what is saved now (`readPointedSave`), and are skipped when the name was changed again since.
@@ -432,7 +439,9 @@ Server functions for the pages, in `src/functions/jobs.ts`:
   again too.
 
 - **A step that waits for something outside** returns `lookAgainIn(milliseconds, note)`. The step goes back to `pending`, the job goes back to the queue with `notBefore` in its parameters, and
-  `claimJob` leaves it there until then. So it takes none of the three places, holds up no update, and goes on after a restart of the worker. It is interrupted only when the worker is killed during a look, or stops just as a look has succeeded.
+  `claimJob` leaves it there until then. So it takes none of the three places, holds up no update, and goes on after a restart of the worker.
+  **All jobs that look again share one place:** `claimJob` starts one only when no other runs, so that any number of them leaves two places for other work. The others wait for a look, so it must be short: at most 4.5 seconds for DNS. `test_site` asks all addresses at once, and
+  an address with closed or silent ports only once, but a site that connects and says nothing can take 40 seconds.
   The step is called again from its beginning, with the `startedAt` of the first time, so that it can limit the wait. Pages show such a job as running, and it can be cancelled.
   Only for a job without `begin`, `end` and a machine: those would run each time, and another job could take the machine in between.
 
@@ -454,6 +463,8 @@ Server functions for the pages, in `src/functions/jobs.ts`:
 - **Cancel** sets the job to `cancelled` at once. The worker looks twice a second and stops the running step with
   everything that it started. Until then the machine is still taken and updates wait: `isHeldByWorker` in `runningJobs.ts`.
 - **A worker that stops** marks its jobs as interrupted, or its next start does. The owner runs them again by hand.
+- **`change_records` and `point_name` go back into the queue instead** (`settleInterruptedJob` in `claimJob.ts`), because half of such a change can leave a name at two machines. Going on is safe: `applyChanges` settles
+  what was sent, skips what is done and stops at anything the owner did not see. After 3 times (`timesContinued`), or more than an hour after it began, the job stays interrupted, in case it is what ends the worker, or the database is an old backup. A cancelled job stays cancelled.
 - **Output** passes `hideSecrets` line by line before it is saved: values that the step gave to `protectSecret`, and
   anything that looks like a secret. The page asks for new output with a cursor.
 - **With a full disk** the end of a job is saved again and again until it works (`saveUntilItWorks`), because a job that
@@ -1077,7 +1088,8 @@ for in the browser files.
 - **`src/start.ts` replaces the defaults of TanStack Start**, including its check for requests from other sites. That is
   why `crossSiteMiddleware` is listed there.
 - **Tailwind and Ant Design share one set of colors.** `src/theme/theme.ts` sets the tokens, Ant Design turns them into
-  CSS variables, and `styles.css` hands those to Tailwind. Set a color in one place only: the theme.
+  CSS variables, and `styles.css` hands those to Tailwind. Set a color in one place only: the theme. Text needs a contrast of 4.5 with
+  what is behind it, in light and dark. `readableColors` and the rules for tags in `styles.css` are there because the colors of antd have less. `expectReadableText` in the browser tests measures it.
 - **Styles are in layers**, and Tailwind's utilities come last, so `className` wins over Ant Design without `!important`.
   The order is in the first line of `styles.css`. Pro Components have a layer of their own, `antd-pro`. A layer that is
   missing there comes last and wins over everything.

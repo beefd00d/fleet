@@ -13,11 +13,12 @@ import { dnsRecord, domain } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { queueDomainReading, queueRecordsSave } from '../jobs/changeJobs';
 import { noteChange, recordForMachines } from './changeRecords';
-import { findTakeOverProblem, readOnlyTypes } from './domainPages';
+import { readOnlyTypes } from './domainPages';
 import { changedOutside, machineNamePurpose } from './machineNames';
-import { describeRecord, isAddressType, seenValuesOf, type ManagedRecord } from './planRecords';
+import { describeBeside, describeRecord, isAddressType, seenValuesOf, type ManagedRecord } from './planRecords';
 import { linkToMachine, readAddresses } from './recordAddresses';
 import { forgetForeignRecords } from './readDomains';
+import { findTakeOverProblem } from './takeOver';
 import { columnsOf, noLink, savedRecordOf, type SavedRecord } from './savedRecord';
 
 const goneProblem = 'This record is not there any more. Load the page again';
@@ -188,6 +189,6 @@ function keepOutside(
     .set({ ...columnsOf(after), outside: null, ...(isMachineName && { owner: 'external' }) })
     .where(eq(dnsRecord.id, record.id))
     .run();
-  const message = `${name}: kept ${values.content}, which was set outside Fleet`;
+  const message = `${name}: kept ${describeBeside(domainName, values, record)}, which was set outside Fleet`;
   recordForMachines(transaction, [record.machineId, link.machineId], message, actor);
 }

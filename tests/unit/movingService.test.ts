@@ -1,20 +1,21 @@
-import { eq } from 'drizzle-orm';
+import { eq, ne } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { dnsRecord, domain, job } from '../../src/server/database/schema';
+import { dnsRecord, domain, job, jobStep, machine } from '../../src/server/database/schema';
+import { applyChanges } from '../../src/server/dns/applyChanges';
 import { setDomainManaged } from '../../src/server/dns/changeDomains';
 import { pointName, saveOtherRecord, undoSave } from '../../src/server/dns/changeNames';
 import { readDomainList } from '../../src/server/dns/domainPages';
 import { readDomains } from '../../src/server/dns/readDomains';
 import { savePorkbunKeys } from '../../src/server/integrations/porkbunAccess';
 import { cancelJob, runJobAgain } from '../../src/server/jobs/changeJobs';
-import { claimJob, type Job } from '../../src/server/jobs/claimJob';
+import { claimJob, endInterruptedJobs, type Job } from '../../src/server/jobs/claimJob';
 import { jobParametersSchema } from '../../src/server/jobs/jobParameters';
 import { readJob, readJobLog } from '../../src/server/jobs/readJobs';
 import { addAddressTo } from '../../src/server/machines/addresses';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import { jobStepKeys, pointNameSchema, type Pointing } from '../../src/shared';
-import { askPublicDns, publicDnsServers } from '../../src/worker/domains/askPublicDns';
+import { askDnsServer, findNameserver, publicDnsServers } from '../../src/worker/domains/askDns';
 import { askSite, type SiteAnswer } from '../../src/worker/domains/askSite';
 import { testSite } from '../../src/worker/domains/testSite';
 import type { JobContext } from '../../src/worker/jobContext';
@@ -25,9 +26,10 @@ import { exampleKeys, startFakePorkbun, type FakePorkbun } from '../fakePorkbun'
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
 vi.mock('node:timers/promises', () => ({ setTimeout: () => Promise.resolve() }));
-vi.mock('../../src/worker/domains/askPublicDns', async (load) => ({
-  ...(await load<typeof import('../../src/worker/domains/askPublicDns')>()),
-  askPublicDns: vi.fn(),
+vi.mock('../../src/worker/domains/askDns', async (load) => ({
+  ...(await load<typeof import('../../src/worker/domains/askDns')>()),
+  askDnsServer: vi.fn(),
+  findNameserver: vi.fn(),
 }));
 vi.mock('../../src/worker/domains/askSite', () => ({ askSite: vi.fn() }));
 vi.mock('../../src/worker/ssh', async (load) => ({
@@ -48,9 +50,17 @@ let silverId: string;
 let domainId: string;
 /** What each public DNS server gives, or null when it does not answer. By default what is at Porkbun. */
 let publicDns: (server: string, type: string) => string[] | null;
+/** The same for the nameservers of the domain. */
+let ownDns: (server: string, type: string) => string[] | null;
+const nameservers: Record<string, string> = {
+  'curitiba.porkbun.com': '192.0.2.53',
+  'maceio.porkbun.com': '192.0.2.54',
+};
 /** What each address answers when it is asked for the site. */
 let sites: Record<string, SiteAnswer>;
 
+const isPublic = (server: string) => publicDnsServers.some((one) => one === server);
+const wereAskedInPublic = () => vi.mocked(askDnsServer).mock.calls.some(([server]) => isPublic(server));
 const atPorkbun = (type: string) =>
   porkbun.records.filter((record) => record.type === type).map(({ content }) => content);
 
@@ -82,19 +92,27 @@ beforeEach(async () => {
       }
     }
   });
+  for (const content of Object.keys(nameservers)) {
+    porkbun.records.push({ id: content, name: 'example.com', type: 'NS', content, ttl: '86400', prio: null });
+  }
   const { signal } = new AbortController();
   await readDomains(database, settings, signal);
   domainId = database.select().from(domain).where(eq(domain.name, 'example.com')).get()?.id ?? '';
   setDomainManaged(database, { domainId, managed: true }, actor);
   publicDns = (_, type) => atPorkbun(type);
+  ownDns = (_, type) => atPorkbun(type);
   sites = { '203.0.113.20': working, '2001:db8::20': working, '203.0.113.30': working };
-  vi.mocked(askPublicDns).mockImplementation((server, { type }) => Promise.resolve(publicDns(server, type)));
+  vi.mocked(askDnsServer).mockImplementation((server, { type }) =>
+    Promise.resolve((isPublic(server) ? publicDns : ownDns)(server, type)),
+  );
+  vi.mocked(findNameserver).mockImplementation((host) => Promise.resolve([nameservers[host] ?? '192.0.2.55']));
   vi.mocked(askSite).mockImplementation((_, address) => Promise.resolve(sites[address] ?? null));
   vi.mocked(probePort).mockResolvedValue('open');
   // The first reading of the records, which is a job too.
   await work();
 });
 
+const textRecord = { type: 'TXT' as const, seen: null, prio: null, ttl: 600, isEmailConfirmed: false };
 const photos = () =>
   readDomainList(database, settings)
     .domains.flatMap(({ names }) => names)
@@ -137,6 +155,12 @@ const read = (jobId: string) => {
 };
 const stepOf = (jobId: string, key: string) =>
   read(jobId).steps[jobStepKeys.point_name.findIndex((one) => one === key)];
+/** Until the job has looked at DNS for the first time. */
+async function workAndLook() {
+  await work();
+  pass(5000);
+  await work();
+}
 const pass = (milliseconds: number) => vi.setSystemTime(Date.now() + milliseconds);
 /** Lets time go by until the job has ended, and returns how many minutes that took. */
 async function finish(jobId: string) {
@@ -153,8 +177,8 @@ describe('moving a service', () => {
   it('changes both records, sees them in public DNS and tests the site', async () => {
     await finish(point());
     const jobId = move();
-    await work();
-    expect(porkbun.records.map(({ type, content }) => `${type} ${content}`)).toEqual(['A 203.0.113.30']);
+    await workAndLook();
+    expect([atPorkbun('A'), atPorkbun('AAAA')]).toEqual([['203.0.113.30'], []]);
     expect(read(jobId)).toMatchObject({ state: 'succeeded', move: { machineName: 'copper', problem: null } });
     expect(stepOf(jobId, 'wait_for_dns')?.note).toContain('agree');
     expect(stepOf(jobId, 'test_site')?.note).toBe(
@@ -168,11 +192,11 @@ describe('moving a service', () => {
     publicDns = (server, type) =>
       type === 'AAAA' && server === '9.9.9.9' && !isAaaaGone ? ['2001:db8::20'] : atPorkbun(type);
     const jobId = move();
-    await work();
+    await workAndLook();
     expect(read(jobId)).toMatchObject({ state: 'running', isActive: true });
     expect(stepOf(jobId, 'wait_for_dns')).toMatchObject({
       state: 'running',
-      note: '9.9.9.9 still gives 2001:db8::20 for AAAA',
+      note: "Porkbun's nameservers have it; waiting for public DNS. 9.9.9.9 still gives 2001:db8::20 for AAAA",
     });
     expect(stepOf(jobId, 'test_site')?.state).toBe('pending');
     expect(await work()).toBe(false);
@@ -184,8 +208,62 @@ describe('moving a service', () => {
     await work();
     expect(read(jobId).state).toBe('succeeded');
     expect(readJobLog(database, jobId, null).lines.map(({ text }) => text)).toEqual(
-      expect.arrayContaining([expect.stringContaining('After 3 minutes: 9.9.9.9 still gives')]),
+      expect.arrayContaining([expect.stringContaining('After 3 minutes: Porkbun')]),
     );
+  });
+
+  it('asks no public server before all nameservers of the domain have the new addresses', async () => {
+    let isPublished = false;
+    ownDns = (server, type) => (server === '192.0.2.54' && !isPublished ? [] : atPorkbun(type));
+    const jobId = point();
+    await work();
+    // Not even the nameservers are asked right after the change.
+    expect(askDnsServer).not.toHaveBeenCalled();
+    pass(5000);
+    await work();
+    expect(stepOf(jobId, 'wait_for_dns')?.note).toBe(
+      "Waiting for Porkbun's nameservers. maceio.porkbun.com still gives no address for A. " +
+        'maceio.porkbun.com still gives no address for AAAA',
+    );
+    expect(wereAskedInPublic()).toBe(false);
+    isPublished = true;
+    await finish(jobId);
+    expect(wereAskedInPublic()).toBe(true);
+    expect(read(jobId).state).toBe('succeeded');
+  });
+
+  it.each(['silent', 'unknown', 'not read'])('asks no public server when the nameservers are %s', async (state) => {
+    if (state === 'silent') ownDns = () => null;
+    if (state === 'unknown') vi.mocked(findNameserver).mockResolvedValue([]);
+    if (state === 'not read') database.delete(dnsRecord).where(eq(dnsRecord.type, 'NS')).run();
+    const jobId = point();
+    await finish(jobId);
+    expect(stepOf(jobId, 'wait_for_dns')).toMatchObject({
+      state: 'skipped',
+      note: expect.stringMatching(/did not agree within 20 minutes.*does not answer|no nameservers/) as string,
+    });
+    expect(wereAskedInPublic()).toBe(false);
+  });
+
+  it('needs an answer from one address of each nameserver, and looks less often while nobody answers', async () => {
+    vi.mocked(findNameserver).mockResolvedValue(['192.0.2.53', '192.0.2.54']);
+    ownDns = (server, type) => (server === '192.0.2.54' ? null : atPorkbun(type));
+    const answered = point();
+    await finish(answered);
+    expect(read(answered).state).toBe('succeeded');
+
+    ownDns = () => null;
+    const silent = move();
+    await work();
+    const pauses: number[] = [];
+    for (let look = 0; look < 6; look += 1) {
+      const row = database.select().from(job).where(eq(job.id, silent)).get();
+      const until = jobParametersSchema.parse(row?.parameters).notBefore ?? 0;
+      pauses.push((until - Date.now()) / 1000);
+      vi.setSystemTime(until);
+      await work();
+    }
+    expect(pauses).toEqual([5, 15, 20, 40, 60, 60]);
   });
 
   it('stops waiting after 20 minutes, and never calls that agreement', async () => {
@@ -338,7 +416,7 @@ describe('moving a service', () => {
     await finish(point());
     publicDns = () => ['203.0.113.20'];
     const jobId = move();
-    await work();
+    await workAndLook();
     database.transaction((transaction) =>
       addAddressTo(transaction, { machineId: silverId, address: '2001:db8::30', label: null, hosting: 'provider' }),
     );
@@ -399,11 +477,11 @@ describe('moving a service', () => {
     );
     porkbun.preflight = { ...porkbun.preflight, checks };
     await readDomains(database, settings, new AbortController().signal);
-    vi.mocked(askPublicDns).mockClear();
+    vi.mocked(askDnsServer).mockClear();
     const elsewhere = point();
     await finish(elsewhere);
     expect(stepOf(elsewhere, 'wait_for_dns')).toMatchObject({ state: 'skipped' });
-    expect(askPublicDns).not.toHaveBeenCalled();
+    expect(askDnsServer).not.toHaveBeenCalled();
   });
 
   it('only changes the records for a save that is no pointing of one name', () => {
@@ -427,15 +505,158 @@ describe('moving a service', () => {
   it('looks again after the worker was stopped', async () => {
     const jobId = point();
     const stopping = new AbortController();
-    vi.mocked(askPublicDns).mockImplementationOnce(() => {
+    vi.mocked(askDnsServer).mockImplementationOnce(() => {
       stopping.abort();
       return Promise.reject(new Error('Stopping'));
     });
+    await work();
+    pass(5000);
     await work(stopping.signal);
     expect(read(jobId)).toMatchObject({ state: 'running', isActive: true });
     await finish(jobId);
     expect(read(jobId).state).toBe('succeeded');
   });
+});
+
+describe('a worker that stops in the middle', () => {
+  const outputOf = (jobId: string) => readJobLog(database, jobId, null).lines.map(({ text }) => text);
+  /** Leaves the job as a worker that was killed after its first change, before the answer to the second one. */
+  async function killDuringMove() {
+    const jobId = move();
+    const claimed = claimJob(database, Object.keys(jobStepKeys));
+    const { save } = jobParametersSchema.parse(claimed?.parameters);
+    if (claimed?.id !== jobId || !save) throw new Error('Another job was taken');
+    database.update(jobStep).set({ status: 'running' }).where(eq(jobStep.jobId, jobId)).run();
+    database.update(jobStep).set({ status: 'pending' }).where(ne(jobStep.key, 'change_records')).run();
+    const present = porkbun.changes.length;
+    porkbun.beforeAnswer = () => {
+      if (porkbun.changes.length > present + 1) throw new Error('The answer is lost');
+    };
+    const { signal } = new AbortController();
+    await expect(applyChanges(database, settings, save, { say: () => undefined, signal })).rejects.toThrow();
+    porkbun.beforeAnswer = () => undefined;
+    return jobId;
+  }
+  const restart = () => endInterruptedJobs(database, () => undefined);
+
+  it('goes on by itself at the next start, so that no name stays at two machines', async () => {
+    database.transaction((transaction) =>
+      addAddressTo(transaction, { machineId: silverId, address: '2001:db8::30', label: null, hosting: 'provider' }),
+    );
+    await finish(point());
+    const jobId = move();
+    const stopping = new AbortController();
+    // The answer to the first of the two changes.
+    porkbun.beforeAnswer = () => stopping.abort();
+    await work(stopping.signal);
+    porkbun.beforeAnswer = () => undefined;
+    expect([atPorkbun('A'), atPorkbun('AAAA')]).toEqual([['203.0.113.30'], ['2001:db8::20']]);
+    expect(read(jobId)).toMatchObject({ state: 'queued', isActive: true });
+    await finish(jobId);
+    expect(read(jobId).state).toBe('succeeded');
+    expect(atPorkbun('AAAA')).toEqual([]);
+  });
+
+  it('settles a change without an answer, and says so in the output of its own job only', async () => {
+    await finish(point());
+    const jobId = await killDuringMove();
+    expect(restart()).toBe(1);
+    expect(read(jobId).state).toBe('queued');
+    // The reading or another job can be the first to find out.
+    const other = saveOtherRecord(database, { ...textRecord, domainId, name: 'hello', content: 'some text' }, actor);
+    if (!other.ok) throw new Error(other.problem);
+    database
+      .update(job)
+      .set({ createdAt: new Date(0) })
+      .where(eq(job.id, other.jobId))
+      .run();
+    await work();
+    expect(read(other.jobId).state).toBe('succeeded');
+    expect(outputOf(other.jobId)).toEqual(['TXT hello.example.com: none → some text']);
+    expect(outputOf(jobId)).toEqual(['Found out later: AAAA photos.example.com: 2001:db8::20 → none']);
+    await finish(jobId);
+    expect(read(jobId).state).toBe('succeeded');
+    expect([atPorkbun('A'), atPorkbun('AAAA')]).toEqual([['203.0.113.30'], []]);
+  });
+
+  it('changes nothing more when somebody else changed the record meanwhile', async () => {
+    await finish(point());
+    const jobId = move();
+    const stopping = new AbortController();
+    porkbun.beforeAnswer = () => stopping.abort();
+    await work(stopping.signal);
+    porkbun.beforeAnswer = () => undefined;
+    porkbun.records.forEach((record) => {
+      if (record.type === 'AAAA') record.content = '2001:db8::99';
+    });
+    await finish(jobId);
+    expect(read(jobId).state).toBe('failed');
+    expect(stepOf(jobId, 'change_records')?.note).toContain('was changed outside Fleet');
+    expect(atPorkbun('AAAA')).toEqual(['2001:db8::99']);
+  });
+
+  it('leaves a job to the owner that waited for the next start for too long', async () => {
+    const jobId = point();
+    const stopping = new AbortController();
+    porkbun.beforeAnswer = () => stopping.abort();
+    await work(stopping.signal);
+    porkbun.beforeAnswer = () => undefined;
+    expect(restart()).toBe(0);
+    expect(read(jobId).state).toBe('queued');
+    const { id, ...waiting } = database.select().from(job).where(eq(job.id, jobId)).get() as Job;
+    pass(61 * minute);
+    // This one has made its changes, and only looks at DNS again.
+    const parameters = { ...jobParametersSchema.parse(waiting.parameters), notBefore: Date.now() };
+    database.update(job).set({ parameters }).where(eq(job.id, id)).run();
+    expect(restart()).toBe(0);
+    database.update(job).set({ parameters: waiting.parameters }).where(eq(job.id, id)).run();
+    expect(restart()).toBe(1);
+    expect(read(jobId).state).toBe('interrupted');
+  });
+
+  it.each(['long ago', 'unreadable'])('leaves a job to the owner that is %s', (kind) => {
+    const jobId = point();
+    claimJob(database, Object.keys(jobStepKeys));
+    const change =
+      kind === 'long ago' ? { startedAt: new Date(Date.now() - 61 * minute) } : { parameters: { save: 'something' } };
+    database.update(job).set(change).where(eq(job.id, jobId)).run();
+    expect(restart()).toBe(1);
+    expect(database.select().from(job).where(eq(job.id, jobId)).get()?.status).toBe('failed');
+  });
+
+  it('leaves a job to the owner that ended the worker again and again, or was cancelled', async () => {
+    const jobId = point();
+    const running = () => {
+      claimJob(database, Object.keys(jobStepKeys));
+      return restart();
+    };
+    for (let start = 0; start < 3; start += 1) {
+      running();
+      expect(read(jobId).state).toBe('queued');
+    }
+    running();
+    expect(read(jobId).state).toBe('interrupted');
+    const again = { jobId, login: null, tryAnyway: false };
+    expect(runJobAgain(database, again, { actor, settings })).toMatchObject({ ok: true });
+    running();
+    expect(read(jobId).state).toBe('queued');
+    claimJob(database, Object.keys(jobStepKeys));
+    database.update(jobStep).set({ status: 'running' }).where(eq(jobStep.key, 'change_records')).run();
+    cancelJob(database, jobId, { actor, settings });
+    restart();
+    expect(read(jobId)).toMatchObject({ state: 'cancelled', isActive: false });
+  });
+});
+
+it('does not call the site fine at an address of the machine that Fleet runs on', async () => {
+  database.update(machine).set({ isCentral: true }).where(eq(machine.id, copperId)).run();
+  const jobId = point();
+  await finish(jobId);
+  expect(stepOf(jobId, 'test_site')).toMatchObject({
+    state: 'skipped',
+    note: expect.stringContaining('203.0.113.20: not checked, because Fleet runs on this machine') as string,
+  });
+  expect(askSite).not.toHaveBeenCalled();
 });
 
 describe('Point back', () => {
@@ -454,7 +675,7 @@ describe('Point back', () => {
     publicDns = () => ['203.0.113.20'];
     const moving = move();
     expect(read(moving).move).toBeNull();
-    await work();
+    await workAndLook();
     const offered = photos()?.lastMove;
     expect(offered).toMatchObject({ name: 'photos.example.com', machineName: 'copper', problem: null });
     expect(read(moving)).toMatchObject({ isActive: true, move: offered });
@@ -462,7 +683,7 @@ describe('Point back', () => {
     publicDns = (_, type) => atPorkbun(type);
     const back = pointBack(offered?.saveId ?? '');
     await finish(back);
-    expect(porkbun.records.map(({ content }) => content).toSorted()).toEqual(['2001:db8::20', '203.0.113.20']);
+    expect([atPorkbun('A'), atPorkbun('AAAA')]).toEqual([['203.0.113.20'], ['2001:db8::20']]);
     expect(read(back)).toMatchObject({ state: 'succeeded', move: null });
     expect(photos()?.lastMove).toBeNull();
     await finish(moving);
@@ -479,16 +700,30 @@ describe('Point back', () => {
     expect(read(again).move).toMatchObject({ machineName: 'copper', problem: null });
   });
 
+  it('is refused while another undo of the same move waits or runs', async () => {
+    await finish(point());
+    await finish(move());
+    const saveId = photos()?.lastMove?.saveId ?? '';
+    const back = pointBack(saveId);
+    const problem = 'A job is undoing it already';
+    expect(undoSave(database, { saveId, isEmailConfirmed: false }, actor)).toEqual({ ok: false, problem });
+    expect(photos()?.lastMove).toBeNull();
+    expect(database.select().from(job).where(eq(job.status, 'queued')).all()).toHaveLength(1);
+    await finish(back);
+    expect(undoSave(database, { saveId, isEmailConfirmed: false }, actor)).toMatchObject({ ok: false });
+    expect(atPorkbun('A')).toEqual(['203.0.113.20']);
+  });
+
   it('still works when the wait was cancelled', async () => {
     await finish(point());
     publicDns = () => [];
     const moving = move();
-    await work();
+    await workAndLook();
     expect(cancelJob(database, moving, { actor, settings })).toEqual({ ok: true });
     expect(read(moving)).toMatchObject({ state: 'cancelled', move: { problem: null } });
-    pointBack(photos()?.lastMove?.saveId ?? '');
+    const back = pointBack(photos()?.lastMove?.saveId ?? '');
     publicDns = (_, type) => atPorkbun(type);
-    await work();
+    await finish(back);
     expect(photos()?.machineId).toBe(copperId);
     expect(database.select().from(job).where(eq(job.status, 'queued')).all()).toEqual([]);
   });

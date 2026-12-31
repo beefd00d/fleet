@@ -208,7 +208,11 @@ export function PointName({ domains, edited, targets, suggested }: PointNameProp
           </Radio.Group>
         </Form.Item>
         {reach === 'tailnet' && (
-          <TailnetNote isServingPublicly={[runsOn, reached].some((target) => target?.servesPublicSites)} />
+          <TailnetNote
+            isServingPublicly={[runsOn, reached].some(
+              (target) => target?.servesPublicSites && hasAddress(target, 'internet'),
+            )}
+          />
         )}
         {runsOn && (
           <Form.Item

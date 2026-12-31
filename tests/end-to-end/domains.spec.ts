@@ -14,6 +14,7 @@ import type { RunningFleet } from '../startFleet';
 import {
   expect,
   expectCardsToHoldTheirContent,
+  expectReadableText,
   expectNoSidewaysScrolling,
   openPage,
   takeScreenshot,
@@ -48,6 +49,7 @@ function addMachines(database: Database) {
   const addresses = {
     copper: ['192.0.2.20', '192.0.2.21', '2001:db8::20', '100.64.0.20', 'fd7a:115c:a1e0::20'],
     silver: ['192.0.2.30'],
+    attic: ['100.64.0.50'],
   };
   Object.entries(addresses).forEach(([name, ofMachine], index) => {
     const { id: machineId } = database
@@ -154,6 +156,71 @@ test('says that Porkbun is not set up', async ({ page }) => {
   await expect(page.getByText('Fleet has not asked Porkbun yet')).toBeVisible();
   await expect(button(page, 'Read now')).toHaveCount(0);
   await expectToFit(page);
+});
+
+test('can be read in light and dark', async ({ page, startOwnFleet }) => {
+  const photos = addRecord('A', 'photos.example.com', '192.0.2.20');
+  addRecord('AAAA', 'photos.example.com', '2001:db8::20');
+  addRecord('A', 'old.example.com', '203.0.113.9');
+  addRecord('A', 'old.example.com', '203.0.113.10');
+  for (const type of ['CNAME', 'ALIAS', 'TXT', 'NS', 'SRV', 'CAA', 'SOA', 'HTTPS']) {
+    addRecord(type, `${type.toLowerCase()}.example.com`, 'a value');
+  }
+  addRecord('MX', 'example.com', 'mail.example.net', '10');
+  const fleet = await startWithDomains(startOwnFleet);
+  await openManaged(page, fleet);
+  await entry(page, 'photos.example.com').getByRole('button', { name: 'Manage in Fleet' }).click();
+  await page.getByRole('button', { name: 'Manage', exact: true }).click();
+  await expect(entry(page, 'photos.example.com')).not.toContainText('Not managed');
+  photos.content = '192.0.2.99';
+  await openTab(page, 'Domains');
+  await button(page, 'Read now').click();
+  await expect(page.getByText('Fleet reads the domains now')).toBeVisible();
+  await runJob(fleet);
+  await expect(page.getByRole('link', { name: '3 to look at' })).toBeVisible(jobTime);
+  await expectReadableText(page);
+  await openTab(page, 'Names');
+  await expectReadableText(page);
+  await takeScreenshot(page, 'readable-names');
+  await page.getByRole('link', { name: 'copper' }).hover();
+  await expectReadableText(page);
+  await entry(page, 'photos.example.com').getByRole('button', { name: 'Keep' }).click();
+  await page.getByRole('button', { name: 'More for photos.example.com' }).click();
+  const deleteEntry = page.getByRole('menuitem', { name: 'Delete' });
+  await expectReadableText(page);
+  await page.mouse.move(0, 0);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowUp');
+  await expect(deleteEntry).toHaveClass(/ant-dropdown-menu-item-active/);
+  await expectReadableText(page);
+  await deleteEntry.hover();
+  await expectReadableText(page);
+  await deleteEntry.click();
+  const deletion = page.getByRole('dialog', { name: /^Delete A and AAAA/ });
+  await expectReadableText(page);
+  await deletion.getByRole('button', { name: 'Delete' }).hover();
+  await expectReadableText(page);
+  await deletion.getByRole('button', { name: 'Cancel' }).click();
+  await expect(deletion).toBeHidden();
+  await openTab(page, 'Other records');
+  await button(page, 'Show all types').click();
+  await expect(others(page)).toHaveCount(9);
+  await expectReadableText(page);
+  await takeScreenshot(page, 'readable-others');
+  await button(page, 'Add a record').click();
+  const dialog = page.getByRole('dialog', { name: 'Add a record' });
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByText('This is no value for a record of type CNAME')).toBeVisible();
+  // The mouse is over the button.
+  await expectReadableText(page);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+  await openTab(page, 'History');
+  await expect(page.getByRole('list', { name: 'History' })).toBeVisible();
+  await expectReadableText(page);
+  await page.goto(`${fleet.address}/domains/point`);
+  await expect(page.getByText('Where can it be reached?')).toBeVisible();
+  await expectReadableText(page);
 });
 
 test('says that it does not know a domain in the address of the page', async ({ page }) => {
@@ -467,6 +534,12 @@ test('offers a second name for Tailscale only, and says what that means', async 
   await expect(page.getByText('Primary, now 100.64.0.20')).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'point-tailscale');
+  const publicNote = page.getByText('This machine also accepts visitors on its public address');
+  await expect(publicNote).toBeVisible();
+  // Its role is for visitors too, but it has no public address.
+  await choose(page, 'Machine that runs the service', 'attic');
+  await expect(page.getByText('Primary, now 100.64.0.50')).toBeVisible();
+  await expect(publicNote).toHaveCount(0);
   await choose(page, 'Machine that runs the service', 'silver');
   await expect(page.getByText('silver has no Tailscale address')).toBeVisible();
   await button(page, 'Check the service').click();
@@ -509,6 +582,66 @@ test('adds, changes and deletes another record, and asks once more for email', a
   await page.getByRole('dialog', { name: /email/ }).getByRole('button', { name: 'Change it' }).click();
   await finishJob(page, fleet);
   expect(porkbun.records).toHaveLength(1);
+});
+
+test('deletes an extra address of a name, which can move again then', async ({ page, startOwnFleet }) => {
+  addRecord('A', 'photos.example.com', '192.0.2.20');
+  const fleet = await startWithDomains(startOwnFleet);
+  await openManaged(page, fleet);
+  const photos = entry(page, 'photos.example.com');
+  await photos.getByRole('button', { name: 'Manage in Fleet' }).click();
+  await page.getByRole('button', { name: 'Manage', exact: true }).click();
+  await expect(photos).not.toContainText('Not managed');
+  addRecord('A', 'photos.example.com', '203.0.113.9');
+  await button(page, 'Read now').click();
+  await expect(page.getByText('Fleet reads the domains now')).toBeVisible();
+  await runJob(fleet);
+  await expect(photos).toHaveCount(2, jobTime);
+  const extra = photos.filter({ hasText: '203.0.113.9' });
+  await expect(extra).toContainText('Delete those that should not be there');
+  await expect(extra.getByRole('button', { name: 'Manage in Fleet' })).toHaveCount(0);
+  await expectToFit(page);
+  await extra.getByRole('button', { name: 'Delete A 203.0.113.9' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Delete A of photos.example.com?' });
+  await expect(dialog).toContainText('Its value is 203.0.113.9');
+  await dialog.getByRole('button', { name: 'Delete' }).click();
+  await finishJob(page, fleet);
+  expect(atPorkbun()).toEqual(['A photos.example.com 192.0.2.20']);
+  await expect(photos).toHaveCount(1);
+});
+
+test('asks for the service and the protocol in the name of an SRV record, and shows a new TTL', async ({
+  page,
+  startOwnFleet,
+}) => {
+  addRecord('A', 'photos.example.com', '192.0.2.20');
+  const fleet = await startWithDomains(startOwnFleet);
+  await openManaged(page, fleet);
+  await openTab(page, 'Other records');
+  await button(page, 'Add a record').click();
+  const dialog = page.getByRole('dialog', { name: 'Add a record' });
+  await choose(page, 'Type', 'SRV');
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('sip');
+  await dialog.getByRole('textbox', { name: 'Value' }).fill('5 70000 sip.example.net');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.locator('.ant-form-item-explain')).toContainText(['Begin with the service', 'This is no value']);
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('_sip._tcp');
+  await dialog.getByRole('textbox', { name: 'Value' }).fill('5 5060 sip.example.net');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await finishJob(page, fleet);
+  expect(porkbun.records.at(-1)).toMatchObject({ type: 'SRV', name: '_sip._tcp.example.com' });
+
+  await openTab(page, 'Other records');
+  await others(page).getByRole('button', { name: 'Edit' }).click();
+  const edit = page.getByRole('dialog', { name: /^Edit the SRV record/ });
+  await edit.getByLabel('Time to live, in seconds').fill('3600');
+  await edit.getByRole('button', { name: 'Save' }).click();
+  await finishJob(page, fleet);
+  await openTab(page, 'History');
+  await expect(page.getByRole('list', { name: 'History' }).locator('> li').first()).toContainText(
+    '10 5 5060 sip.example.net (TTL 600) → 10 5 5060 sip.example.net (TTL 3600)',
+  );
+  await expectToFit(page);
 });
 
 test('offers to update every record after an address changed', async ({ page, startOwnFleet }) => {

@@ -1,6 +1,9 @@
 import { isAddressType, isSameRecord, pointingTypes, wholeName } from './planRecords';
 import type { DnsRecordValues } from '../integrations/dnsProvider';
 
+/** Their value is the name that visitors get the addresses of. */
+const hostTypes: readonly string[] = ['CNAME', 'ALIAS'];
+
 /**
  * Why a record cannot be beside the others of its domain, as a sentence without a period, or null. `others` are those that
  * will be there with it, without the record itself.
@@ -13,6 +16,9 @@ export function findConflict(
   const name = wholeName(domain, record);
   if (record.type === 'CNAME' && record.name === '') {
     return `${name} is the bare domain, which cannot have a CNAME record. Use an ALIAS record`;
+  }
+  if (hostTypes.includes(record.type) && record.content.toLowerCase().replace(/\.$/, '') === name) {
+    return `${name} cannot be an alias of itself`;
   }
   const beside = others.filter((other) => other.name === record.name);
   if (beside.some((other) => isSameRecord(other, record))) {

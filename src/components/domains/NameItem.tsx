@@ -4,7 +4,7 @@ import { Button, Dropdown, Tag, Typography } from 'antd';
 import { addressScopeLabels, type AddressOwner, type PointedName, type ShownRecord } from '../../shared';
 import { CopyableText } from '../common/CopyableText';
 import { TimedValue } from '../common/TimedValue';
-import { useDeleteRecords } from './DeleteButton';
+import { DeleteButton, useDeleteRecords } from './DeleteButton';
 import { FindingText } from './FindingText';
 import { OutsideChange } from './OutsideChange';
 import { PointBackButton } from './PointBackButton';
@@ -37,7 +37,12 @@ export function NameItem({ domainName, entry, chosen }: NameItemProps) {
         </div>
         <div className="order-last flex w-full min-w-0 flex-wrap items-center gap-x-6 gap-y-1 md:order-none md:w-auto md:flex-1">
           {records.map((record) => (
-            <AddressRecord key={record.id} record={record} />
+            <span key={record.id} className="flex min-w-0 flex-wrap items-center gap-x-2">
+              <AddressRecord record={record} />
+              {owner === 'external' && takeOverProblem !== null && (
+                <DeleteButton name={name} records={[record]} label={`Delete ${record.type} ${record.content}`} />
+              )}
+            </span>
           ))}
           {runsOn && (
             <span className="text-text-secondary">

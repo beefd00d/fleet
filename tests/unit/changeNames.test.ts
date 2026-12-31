@@ -1,7 +1,7 @@
 import { eq, inArray } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { dnsChange, dnsRecord, domain, job, jobStep, machineAddress } from '../../src/server/database/schema';
+import { dnsChange, dnsRecord, domain, event, job, jobStep, machineAddress } from '../../src/server/database/schema';
 import { applyChanges } from '../../src/server/dns/applyChanges';
 import { setDomainManaged, settleOutsideChange, takeOverRecords } from '../../src/server/dns/changeDomains';
 import {
@@ -620,6 +620,88 @@ describe('other records', () => {
     expect(save({ seen, content: 'other text' })).toMatchObject({ ok: false });
   });
 
+  it('are refused when the TTL was changed at Porkbun and not read yet, and only when the TTL is what changes', async () => {
+    save({});
+    await runSave();
+    const seen = asSeen(other());
+    porkbun.records.forEach((record) => (record.ttl = '7200'));
+    save({ seen, ttl: 3600 });
+    await expect(runSave()).rejects.toThrow(
+      'The TTL of TXT hello.example.com was changed outside Fleet: it was 600, and now it is 7200',
+    );
+    expect(porkbun.records).toMatchObject([{ ttl: '7200' }]);
+    save({ seen, content: 'other text' });
+    await runSave();
+    expect(porkbun.records).toMatchObject([{ content: 'other text', ttl: '7200' }]);
+  });
+
+  it('show in the history and the events what changed besides the value', async () => {
+    save({});
+    await runSave();
+    save({ seen: asSeen(other()), ttl: 3600 });
+    const saveId = await runSave();
+    save({ seen: asSeen(other()), name: 'welcome', ttl: 3600 });
+    await runSave();
+    save({ type: 'MX', name: '', content: 'mail.example.net', prio: 10, isEmailConfirmed: true });
+    await runSave();
+    const mail = page().others.find(({ type }) => type === 'MX');
+    if (!mail) throw new Error('There is no MX record');
+    save({ seen: asSeen(mail), type: 'MX', name: '', content: 'mail.example.net', prio: 20, isEmailConfirmed: true });
+    await runSave();
+    expect(page().history.map(({ changes }) => changes[0])).toMatchObject([
+      { before: '10 mail.example.net', after: '20 mail.example.net', ttls: null },
+      { before: null, after: '10 mail.example.net' },
+      { name: 'welcome.example.com', formerName: 'hello.example.com', ttls: null },
+      { before: 'some text', after: 'some text', ttls: { before: 600, after: 3600 }, formerName: null },
+      { before: null, after: 'some text', ttls: null },
+    ]);
+    const messages = database.select().from(event).where(eq(event.type, 'dns_changed')).all();
+    expect(messages.map(({ message }) => message)).toEqual(
+      expect.arrayContaining([
+        'TXT hello.example.com: some text (TTL 600) → some text (TTL 3600)',
+        'TXT welcome.example.com, before hello.example.com: some text → some text',
+        'MX example.com: 10 mail.example.net → 20 mail.example.net',
+      ]),
+    );
+    porkbun.records.forEach((record) => (record.ttl = '7200'));
+    await read();
+    expect(undo(saveId)).toMatchObject({ ok: false, problem: expect.stringContaining('changed again') as string });
+  });
+
+  it('say what differs when only the priority or the name was changed at Porkbun', async () => {
+    const mail = { type: 'MX', name: '', content: 'mail.example.net', prio: 10, isEmailConfirmed: true } as const;
+    save(mail);
+    await runSave();
+    const seen = asSeen(other());
+    const change = (values: { prio?: string; name?: string }) => Object.assign(porkbun.records[0] ?? {}, values);
+    change({ prio: '20' });
+    save({ ...mail, seen, content: 'other.example.net' });
+    await expect(runSave()).rejects.toThrow(
+      'it was 10 mail.example.net, and now it is MX example.com with the value 20 mail',
+    );
+    await read();
+    change({ name: 'sub.example.com' });
+    await read();
+    const outside = page().others[0]?.outside;
+    if (outside?.state !== 'changed') throw new Error('Nothing was noticed');
+    const { state: _, ...now } = outside;
+    settleOutsideChange(database, { recordId: other().id, choice: 'keep', seen: now, isEmailConfirmed: true }, actor);
+    const messages = database.select().from(event).where(eq(event.type, 'dns_changed')).all();
+    expect(messages.map(({ message }) => message)).toEqual(
+      expect.arrayContaining([
+        'MX example.com was changed outside Fleet: 10 mail.example.net → 20 mail.example.net',
+        'MX example.com was changed outside Fleet: 10 mail.example.net → MX sub.example.com with 20 mail.example.net',
+        'MX example.com: kept MX sub.example.com with 20 mail.example.net, which was set outside Fleet',
+      ]),
+    );
+  });
+
+  it('cannot be an alias of themselves', () => {
+    const problem = expect.stringContaining('alias of itself') as string;
+    expect(save({ type: 'CNAME', content: 'Hello.example.com.' })).toMatchObject({ ok: false, problem });
+    expect(save({ type: 'ALIAS', name: '', content: 'example.com' })).toMatchObject({ ok: false, problem });
+  });
+
   it('can say that the domain receives no email', () => {
     expect(save({ type: 'MX', name: '', content: '.', prio: 0, isEmailConfirmed: true })).toMatchObject({ ok: true });
   });
@@ -638,17 +720,211 @@ describe('other records', () => {
     { type: 'MX', content: 'mail.example.net' },
     { type: 'TXT', prio: 10 },
     { type: 'CAA', content: 'letsencrypt.org' },
-    { type: 'SRV', content: 'sip.example.net', prio: 1 },
+    { type: 'SRV', name: '_sip._tcp', content: 'sip.example.net', prio: 1 },
+    { type: 'SRV', name: 'sip', content: '5 5060 sip.example.net', prio: 1 },
+    { type: 'SRV', name: '_sip', content: '5 5060 sip.example.net', prio: 1 },
+    { type: 'SRV', name: '_sip._tcp', content: '5 65536 sip.example.net', prio: 1 },
+    { type: 'SRV', name: '_sip._tcp', content: '65536 5060 sip.example.net', prio: 1 },
+    { type: 'CAA', content: '256 issue "letsencrypt.org"' },
     { type: 'CNAME', content: 'not a name' },
     { type: 'CNAME', content: '192.0.2.1' },
     { type: 'MX', content: '192.0.2.1', prio: 10 },
-    { type: 'SRV', content: '5 5060 192.0.2.1', prio: 1 },
+    { type: 'SRV', name: '_sip._tcp', content: '5 5060 192.0.2.1', prio: 1 },
     { name: 'a..b' },
     { ttl: 60 },
   ])('are not saved when they make no sense: %o', (values) => {
     expect(() => save(values as Partial<OtherRecordInput>)).toThrow();
     expect(porkbun.changes).toEqual([]);
   });
+});
+
+describe('an extra address record of others', () => {
+  const addForeign = (id: string, content: string) =>
+    porkbun.records.push({ id, type: 'A', name: 'photos.example.com', content, ttl: '600', prio: '0' });
+  const foreign = () =>
+    page()
+      .names.filter(({ owner }) => owner === 'external')
+      .flatMap(({ records }) => records);
+  const remove = (record: ShownRecord | undefined) =>
+    deleteRecords(database, { records: record ? [asSeen(record)] : [], isEmailConfirmed: false }, actor);
+
+  it('can be deleted beside a name of Fleet, which can move again then', async () => {
+    await point({ addresses: { ipv4: 'primary', ipv6: null } });
+    addForeign('7', '203.0.113.9');
+    await read();
+    const own = page().names.find(({ owner }) => owner === 'fleet');
+    const change = pointing({
+      seen: own?.records.map(asSeen),
+      machineId: silverId,
+      addresses: { ipv4: 'primary', ipv6: null },
+    });
+    expect(pointName(database, change, actor)).toMatchObject({
+      ok: false,
+      problem: expect.stringContaining('Delete the records that should not be there') as string,
+    });
+    expect(remove(foreign()[0])).toMatchObject({ ok: true });
+    await runSave();
+    expect(present()).toEqual(['A photos.example.com 192.0.2.20']);
+    expect(pointName(database, change, actor)).toMatchObject({ ok: true });
+  });
+
+  it('can be deleted when Fleet manages none of them, and the other one taken over', async () => {
+    addForeign('7', '203.0.113.9');
+    addForeign('8', '192.0.2.20');
+    await read();
+    expect(nameOf('photos.example.com').takeOverProblem).toContain('Delete those that should not be there');
+    remove(foreign().find(({ content }) => content === '203.0.113.9'));
+    await runSave();
+    expect(present()).toEqual(['A photos.example.com 192.0.2.20']);
+    expect(
+      takeOverRecords(
+        database,
+        foreign().map(({ id }) => id),
+        actor,
+      ),
+    ).toEqual({ ok: true });
+  });
+
+  it('is not deleted by a job from before the owner took it over', async () => {
+    addForeign('7', '203.0.113.9');
+    await read();
+    remove(foreign()[0]);
+    expect(takeOverRecords(database, [foreign()[0]?.id ?? ''], actor)).toEqual({ ok: true });
+    await expect(runSave()).rejects.toThrow('You decided something else');
+    expect(present()).toHaveLength(1);
+  });
+
+  it('is settled after Managed was turned off and on while the answer was missing', async () => {
+    addForeign('7', '203.0.113.9');
+    await read();
+    remove(foreign()[0]);
+    porkbun.beforeAnswer = () => {
+      throw new Error('The answer is lost');
+    };
+    await expect(runSave()).rejects.toThrow('cannot be reached');
+    setDomainManaged(database, { domainId, managed: false }, actor);
+    setDomainManaged(database, { domainId, managed: true }, actor);
+    await read();
+    expect(page().history[0]?.changes).toMatchObject([{ result: 'succeeded', after: null }]);
+    expect(foreign()).toEqual([]);
+  });
+
+  it('is not deleted when it is another one by now, and a nameserver never', async () => {
+    addForeign('7', '203.0.113.9');
+    porkbun.records.push({ id: '9', type: 'NS', name: 'example.com', content: 'maceio.porkbun.com', ttl: '86400' });
+    await read();
+    remove(foreign()[0]);
+    porkbun.records.forEach((record) => {
+      if (record.id === '7') record.content = '203.0.113.10';
+    });
+    await expect(runSave()).rejects.toThrow('was changed outside Fleet');
+    await read();
+    porkbun.records.forEach((record) => {
+      if (record.id === '7') record.content = '203.0.113.9';
+    });
+    // The row is behind, and the history would get its value.
+    await expect(runSave()).rejects.toThrow('was changed outside Fleet after this job was queued');
+    expect(remove(page().others.find(({ type }) => type === 'NS'))).toMatchObject({ ok: false });
+    expect(present()).toHaveLength(2);
+  });
+});
+
+describe('two managed domains', () => {
+  let otherId: string;
+  beforeEach(async () => {
+    otherId = findDomainId('example.dev');
+    setDomainManaged(database, { domainId: otherId, managed: true }, actor);
+    porkbun.records.push({
+      id: '5',
+      type: 'TXT',
+      name: 'hello.example.dev',
+      content: 'a text',
+      ttl: '600',
+      prio: null,
+    });
+    await read();
+  });
+  const foreignRow = () => {
+    const row = readDomainList(database, settings).domains.find(({ id }) => id === otherId)?.others[0];
+    if (!row) throw new Error('There is no record');
+    return row;
+  };
+
+  it('keep their records apart, also when an ID of one is sent with the other', async () => {
+    expect(takeOverRecords(database, [foreignRow().id], actor)).toEqual({ ok: true });
+    const seen = asSeen(foreignRow());
+    const record = { seen, type: 'TXT', content: 'other', prio: null, ttl: 600, isEmailConfirmed: false } as const;
+    expect(saveOtherRecord(database, { ...record, domainId, name: 'hello' }, actor)).toMatchObject({ ok: false });
+    await point({ addresses: { ipv4: 'primary', ipv6: null } });
+    const mixed = [seen, ...nameOf('photos.example.com').records.map(asSeen)];
+    expect(deleteRecords(database, { records: mixed, isEmailConfirmed: false }, actor)).toMatchObject({ ok: false });
+    expect(
+      takeOverRecords(
+        database,
+        mixed.map(({ recordId }) => recordId),
+        actor,
+      ),
+    ).toMatchObject({ ok: false });
+    expect(pointName(database, pointing({ domainId: otherId, seen: mixed.slice(1) }), actor)).toMatchObject({
+      ok: false,
+    });
+  });
+
+  it('get the record that was made for each of them', async () => {
+    const add = (id: string) =>
+      saveOtherRecord(
+        database,
+        {
+          domainId: id,
+          seen: null,
+          type: 'TXT',
+          name: 'both',
+          content: 'x',
+          prio: null,
+          ttl: 600,
+          isEmailConfirmed: false,
+        },
+        actor,
+      );
+    add(otherId);
+    await runSave();
+    expect(porkbun.records.map(({ name }) => name)).toEqual(['hello.example.dev', 'both.example.dev']);
+    add(domainId);
+    await runSave();
+    expect(porkbun.records.map(({ name }) => name)).toContain('both.example.com');
+    expect(readDomainList(database, settings).history).toHaveLength(2);
+  });
+});
+
+it('neither edits, deletes nor undoes the names of a machine', async () => {
+  const base = findDomainId('example.dev');
+  expect(await publishMachineNames(database, settings, { machineId: copperId, actor, signal })).toMatchObject({
+    status: 'succeeded',
+  });
+  await read();
+  const shown = readDomainList(database, settings);
+  const row = shown.domains.find(({ id }) => id === base);
+  const seen = row?.names.find(({ name }) => name === 'copper.example.dev')?.records.map(asSeen) ?? [];
+  expect(seen).toHaveLength(2);
+  const before = porkbun.records.map((record) => ({ ...record }));
+  const jobs = database.select().from(job).all().length;
+  expect(
+    pointName(database, pointing({ domainId: base, name: 'copper', seen, machineId: silverId }), actor),
+  ).toMatchObject({
+    ok: false,
+    problem: expect.stringContaining('follow the machine') as string,
+  });
+  expect(deleteRecords(database, { records: seen, isEmailConfirmed: false }, actor)).toMatchObject({ ok: false });
+  const alias = row?.others.find(({ type }) => type === 'CNAME');
+  expect(
+    deleteRecords(database, { records: alias ? [asSeen(alias)] : [], isEmailConfirmed: false }, actor),
+  ).toMatchObject({ ok: false });
+  expect(undo(shown.history[0]?.saveId ?? '')).toMatchObject({
+    ok: false,
+    problem: 'The names of machines follow the machine',
+  });
+  expect(porkbun.records).toEqual(before);
+  expect(database.select().from(job).all()).toHaveLength(jobs);
 });
 
 describe('an address that changed', () => {
