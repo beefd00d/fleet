@@ -20,6 +20,7 @@ import {
 } from '../../src/server/trueNas/trueNasSetup';
 import {
   isTrueNasJob,
+  previewTrueNasSetupSchema,
   jobStepKeys,
   jobTypes,
   listTrueNasChanges,
@@ -238,7 +239,7 @@ describe('looking', () => {
   it('refuses a key that is wrong, and one that is not of a full administrator', async () => {
     const wrong = await look({ apiKey: `8-${'t'.repeat(64)}` });
     expect(wrong.look).toMatchObject({ state: 'failed', problem: expect.stringContaining('refuses the API key') });
-    expect(show(wrong.jobId).temporaryKey?.text).toContain('so it does not work');
+    expect(show(wrong.jobId).temporaryKey?.text).toContain('refused a login of this user');
     for (const roles of [['READONLY_ADMIN'], ['SHARING_ADMIN'], []]) {
       system.users = [{ id: 33, username: administrator, roles, locked: false }];
       const { look: found } = await look();
@@ -452,7 +453,7 @@ describe('setting up', () => {
     };
     const failed = await setUp();
     expect(failed).toMatchObject({ state: 'failed', states: { truenas_user: 'succeeded', truenas_pulse: 'failed' } });
-    expect(failed.temporaryKey?.text).toContain('TrueNAS refuses the temporary key');
+    expect(failed.temporaryKey?.text).toContain('refused a login of this user');
     expectNoSecret();
   });
 });
@@ -474,6 +475,18 @@ describe('a TrueNAS that lies or is slow', () => {
       expect((await look()).look.state).toBe('failed');
       expect(JSON.stringify([output, database.select().from(jobStep).all()])).not.toContain('tttttttt');
     }
+  });
+
+  it('cannot hide a key in invisible signs', async () => {
+    trueNas.handlers['docker.config'] = () => ({ pool: temporaryKeyText.replace(/t{32}$/, `\u200b${'t'.repeat(32)}`) });
+    await readPlan();
+    expect(JSON.stringify(database.select().from(job).all())).not.toContain('tttttttt');
+  });
+
+  it('does not make a key dead that it asks a second factor for', async () => {
+    trueNas.loginResult = 'OTP_REQUIRED';
+    const { look: found } = await look();
+    expect(found).toMatchObject({ temporaryKey: expect.stringContaining('could not log in') });
   });
 
   it('can bring no key into the log when the one for Pulse cannot be taken back', async () => {
@@ -546,7 +559,7 @@ describe('a TrueNAS that lies or is slow', () => {
     };
     const failed = await setUp(true);
     expect(failed).toMatchObject({ state: 'failed', temporaryKey: { isGone: false } });
-    expect(failed.temporaryKey?.text).toContain('delete it if it is still there');
+    expect(failed.temporaryKey?.text).toContain('refused a login of this user');
   });
 
   it('is believed when the deletion works a moment later', async () => {
@@ -567,8 +580,41 @@ describe('a TrueNAS that lies or is slow', () => {
     const jobId = jobIdOf(approve(previewJobId));
     await trueNas.stop();
     await work();
-    expect(show(jobId).temporaryKey?.text).toContain('did not get far enough');
+    expect(show(jobId).temporaryKey?.text).toContain('could not log in with the temporary key');
   });
+});
+
+it('does not take another system behind the same public address for this one', async () => {
+  trueNas.handlers['system.general.config'] = () => ({ ui_httpsport: 443 });
+  const at = { host: address, port: 443, username: 'pulse', apiKey: '8-b', fingerprint: '', insecureSkipVerify: true };
+  pulse.connections = [{ id: 'truenas-1', name: 'other', ...at }];
+  expect((await readPlan()).plan.pulse).toEqual({ action: 'add', name: 'granite' });
+  // At its other addresses, this system answers at the port of its web page.
+  addAddress(machineId, '100.64.0.7');
+  pulse.connections = [{ id: 'truenas-1', name: 'granite', ...at, host: '100.64.0.7' }];
+  expect((await readPlan()).plan.pulse).toEqual({ action: 'none' });
+});
+
+it('takes no key for a user, because a user is saved', () => {
+  const place = { machineId, address, port: 443, fingerprint: trueNas.fingerprint, apiKey: temporaryKeyText };
+  expect(previewTrueNasSetupSchema.safeParse({ ...place, username: administrator }).success).toBe(true);
+  expect(previewTrueNasSetupSchema.safeParse({ ...place, username: temporaryKeyText }).success).toBe(false);
+});
+
+it('erases the key while the end of a job waits for a full disk', async () => {
+  for (const isFailing of [false, true]) {
+    if (isFailing) trueNas.keys = [];
+    const jobId = jobIdOf(preview());
+    database.$client
+      .exec(`CREATE TRIGGER full BEFORE UPDATE OF status ON job_step WHEN NEW.status IN ('succeeded', 'failed')
+      BEGIN SELECT RAISE(ABORT, 'full'); END`);
+    const ending = work();
+    await vi.waitFor(() => expect(trueNas.received.length).toBeGreaterThan(0));
+    await vi.waitFor(() => expect(listSealed()).toEqual([]));
+    expect(show(jobId).state).toBe('running');
+    database.$client.exec('DROP TRIGGER full');
+    await ending;
+  }
 });
 
 it('leaves a connection of Pulse to another system at the same address alone, and shows one that is off', async () => {

@@ -235,3 +235,4 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 302 | When the worker is killed, or stopped for an update of Fleet, in the moment between making the key `fleet-pulse` and giving it to Pulse, the key stays in TrueNAS | Nobody has a copy of it, and it may only look. The job says so | Set up again, which replaces it, or delete it |
 | 303 | TrueNAS keeps the Tailscale key of the app readable in its settings | None: it works once and for 15 minutes | None needed |
 | 304 | The setup of TrueNAS was tried with 25.10.10 on a virtual machine and one tailnet. Not with 27, not at home through a gateway, and not with a slow line or a tailnet that needs devices approved | A step can stop with another text than the guide has | Do it by hand as the guide says |
+| 305 | Another machine can stop being the home gateway while the setup of a TrueNAS system behind it runs | Fleet cannot delete its keys then, and says so | Delete them in TrueNAS |

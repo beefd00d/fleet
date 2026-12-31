@@ -327,7 +327,7 @@ async function takeKeyBack(
       access,
     );
     if (count > 0) return `Fleet deleted the API key "${pulseKeyName}" again`;
-    return hasAnswer ? `The API key "${pulseKeyName}" is not in TrueNAS any more` : keyCanBeLeft;
+    return hasAnswer ? `The API key "${pulseKeyName}" is not in TrueNAS` : keyCanBeLeft;
   } catch (error) {
     writeLog('warning', 'The key for Pulse could not be deleted again', {
       jobId: context.job.id,
@@ -371,7 +371,7 @@ const connectPulse: Step = async (context) => {
   const access = openAccess(context);
   const pulse = openPulse(settings);
   if ('problem' in pulse) throw new StepFailure(pulse.problem);
-  const reached = { isKeyAskedFor: false, hasAnswer: false, isConnected: false };
+  const reached = { isKeyAskedFor: false, hasAnswer: false, isSent: false, isConnected: false };
   try {
     const made = await withTemporaryKey(context, async (client) => {
       const now = await planPulse(client, context, target);
@@ -384,7 +384,11 @@ const connectPulse: Step = async (context) => {
       // Before the answer, which can be lost.
       reached.isKeyAskedFor = true;
       const newKey = { name: pulseKeyName, username: pulseUsername };
-      const { key } = await askFor(client, 'api_key.create', newKeySchema, [newKey]);
+      const { key } = await askFor(client, 'api_key.create', newKeySchema, [newKey]).catch((error: unknown) => {
+        // TrueNAS has ended with it then, and makes no key later.
+        reached.hasAnswer = error instanceof TrueNasError && error.kind === 'answer';
+        throw error;
+      });
       reached.hasAnswer = true;
       protectKey(context, key);
       return { key, webPort, plan: now.pulse };
@@ -402,6 +406,7 @@ const connectPulse: Step = async (context) => {
       webPort,
     });
     const asking = { access: pulse, signal };
+    reached.isSent = true;
     const id = await saveTrueNasConnection(asking, connection, plan.action === 'update' ? plan.id : null);
     reached.isConnected = true;
     if (!(await doesTrueNasConnectionWork(asking, id))) {
@@ -411,7 +416,10 @@ const connectPulse: Step = async (context) => {
   } catch (error) {
     // Pulse has the key and could log in with it, so it is not one that nobody has.
     if (!reached.isKeyAskedFor || (reached.isConnected && signal.aborted)) throw error;
-    const left = await takeKeyBack(context, { access, hasAnswer: reached.hasAnswer });
+    const keyLeft = await takeKeyBack(context, { access, hasAnswer: reached.hasAnswer });
+    const left = reached.isSent
+      ? `${keyLeft}. Pulse can have the connection without a key that works, which a new setup corrects`
+      : keyLeft;
     if (error instanceof StepFailure || error instanceof PulseError) {
       throw new StepFailure(`${error.message}. ${left}`);
     }
@@ -445,16 +453,17 @@ async function isKeyDead(context: SetupContext, access: TrueNasAccess): Promise<
   return false;
 }
 
-/** False when TrueNAS says that it did not, and still lists the key. */
-async function askToDelete(client: TrueNasClient, id: number, log: SetupContext['log']): Promise<boolean> {
+/** `deleting` when nobody knows, and null when TrueNAS says that it did not and still lists the key. */
+async function askToDelete(client: TrueNasClient, id: number, log: SetupContext['log']) {
   try {
     await client.call('api_key.delete', [id]);
-    return true;
+    return 'deleted';
   } catch (error) {
     if (!(error instanceof TrueNasError)) throw error;
     log(error.message);
+    if (error.kind !== 'answer') return 'deleting';
     // Somebody can have deleted it in the same moment, which TrueNAS answers with an error too.
-    return error.kind !== 'answer' || (await listKeys(client, ['id', '=', id])).length === 0;
+    return (await listKeys(client, ['id', '=', id])).length === 0 ? 'deleted' : null;
   }
 }
 
@@ -462,21 +471,22 @@ const deleteTemporaryKey: Step = async (context) => {
   const { database, job, log } = context;
   const access = openAccess(context);
   const save = (temporaryKey: TemporaryKeyState) => saveTrueNasJob(database, job.id, { temporaryKey });
-  const canBeDeleted = await withTemporaryKey(context, async (client) => {
+  const outcome = await withTemporaryKey(context, async (client) => {
     save('deleting');
-    return askToDelete(client, idOfKey(access.apiKey), log);
+    const result = await askToDelete(client, idOfKey(access.apiKey), log);
+    save(result ?? 'exists');
+    return result;
   });
-  const isDead = await isKeyDead(context, access);
-  if (isDead && canBeDeleted) {
-    save('dead');
-    return succeededWith('The key is deleted, and TrueNAS refused a new login with it');
+  if (!(await isKeyDead(context, access))) {
+    save('exists');
+    throw new StepFailure('The temporary key still works, so TrueNAS did not delete it');
   }
-  save(isDead ? 'refused' : 'exists');
-  throw new StepFailure(
-    isDead
-      ? 'TrueNAS refuses the temporary key now, but did not delete it'
-      : 'The temporary key still works, so TrueNAS did not delete it',
-  );
+  if (outcome === null) {
+    save('refused');
+    throw new StepFailure('TrueNAS refuses the temporary key now, but did not delete it');
+  }
+  save('dead');
+  return succeededWith('The key is deleted, and TrueNAS refused a new login with it');
 };
 
 export const setUpTrueNasJob: JobDefinition & { steps: Record<JobStepKey<'set_up_truenas'>, Step> } = {

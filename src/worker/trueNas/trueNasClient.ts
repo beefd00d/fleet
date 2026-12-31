@@ -102,6 +102,14 @@ export interface TrueNasClient {
 /** A key of TrueNAS begins with its number, which is no secret. */
 export const secretPartOf = (apiKey: string) => apiKey.slice(apiKey.indexOf('-') + 1);
 
+/** Finds a secret with invisible signs in it too. */
+function hideKnown(text: string, secrets: readonly string[]): string {
+  const visible = text.replace(/\p{C}/gu, '');
+  return secrets.some((secret) => visible.includes(secret))
+    ? secrets.reduce((result, secret) => result.replaceAll(secret, hiddenText), visible)
+    : text;
+}
+
 /**
  * Turns the messages of the socket into answers. Every wait ends when the socket does. Known secrets are taken out of
  * every answer here, before anything is cut, saved or logged, because TrueNAS could repeat them anywhere.
@@ -117,7 +125,7 @@ function createClient(
     try {
       const known = secrets();
       message = JSON.parse(content.toString(), (_, value: unknown) =>
-        typeof value === 'string' ? known.reduce((text, secret) => text.replaceAll(secret, hiddenText), value) : value,
+        typeof value === 'string' ? hideKnown(value, known) : value,
       ) as typeof message;
     } catch {
       return;

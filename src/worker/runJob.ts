@@ -68,6 +68,7 @@ export async function runJob(job: Job, { database, settings, definitions, stoppi
         stopping,
         cancelled: cancelled.signal,
         isOptional: row.key === definition.optionalStep,
+        isLast: row === steps.at(-1),
       });
       hasFailed = status === 'failed';
       isWaiting = status === 'pending';
@@ -80,6 +81,7 @@ export async function runJob(job: Job, { database, settings, definitions, stoppi
       problem: unsavedProblem,
     });
   } catch (error) {
+    forgetLogin(settings, job.id);
     writeLog('error', 'A job failed', {
       jobId: job.id,
       type: job.type,
@@ -92,12 +94,21 @@ export async function runJob(job: Job, { database, settings, definitions, stoppi
     });
   } finally {
     clearInterval(cancelTimer);
+    forgetLogin(settings, job.id);
     try {
-      eraseQueuedLogin(settings, job.id);
       if (directory) rmSync(directory, { recursive: true, force: true });
     } catch (error) {
       writeLog('error', 'The files of a job could not be deleted', { jobId: job.id, error: describeError(error) });
     }
+  }
+}
+
+/** Before the end of a job is saved too, because that can take until somebody frees the disk. */
+function forgetLogin(settings: WorkerSettings, jobId: string) {
+  try {
+    eraseQueuedLogin(settings, jobId);
+  } catch (error) {
+    writeLog('error', 'The login of a job could not be erased', { jobId, error: describeError(error) });
   }
 }
 
@@ -111,7 +122,14 @@ async function runStep(
     stopping,
     cancelled,
     isOptional,
-  }: { secrets: ReadonlySet<string>; stopping: AbortSignal; cancelled: AbortSignal; isOptional: boolean },
+    isLast,
+  }: {
+    secrets: ReadonlySet<string>;
+    stopping: AbortSignal;
+    cancelled: AbortSignal;
+    isOptional: boolean;
+    isLast: boolean;
+  },
 ): Promise<StepRow['status']> {
   const { database, settings, job } = context;
   // Only a step that waited has a time and has not ended. Running a job again takes it away.
@@ -155,8 +173,7 @@ async function runStep(
   } finally {
     log.close();
   }
-  // The job ends here. Saving that can take until somebody frees the disk, and the login must not wait so long.
-  if (result.status === 'failed') eraseQueuedLogin(settings, job.id);
+  if (result.status === 'failed' || (isLast && result.status !== 'pending')) forgetLogin(settings, job.id);
   await saveUntilItWorks(
     () => {
       log.save();

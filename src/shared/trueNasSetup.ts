@@ -104,9 +104,9 @@ export function describeTemporaryKey(state: TemporaryKeyState | null, name: stri
     deleting: `Fleet asked TrueNAS to delete the temporary key and does not know whether it did. ${whereToDelete}, and delete it if it is still there`,
     deleted: `TrueNAS says that it deleted the temporary key, but Fleet could not prove it with a login. ${whereToDelete}, and check that it is gone`,
     dead: `${key} is deleted on TrueNAS, and TrueNAS refused a login with it`,
-    refused: `TrueNAS refuses the temporary key, so it does not work. ${whereToDelete}, and delete it if it is still there`,
+    refused: `TrueNAS refused a login of this user with the temporary key. The key can still be there and work. ${whereToDelete}, and delete it if it is there`,
   };
-  const unused = `Fleet did not get far enough to try the temporary key, and did not delete it. ${whereToDelete}, and delete it there`;
+  const unused = `Fleet could not log in with the temporary key, or did not get that far, and did not delete it. ${whereToDelete}, and delete it there`;
   return `${state ? texts[state] : unused}. ${isErased}`;
 }
 

@@ -9,7 +9,7 @@ import type { TemporaryKeyState, TrueNasJob } from '../../shared';
 import { StepFailure, type JobContext } from '../jobContext';
 import { askFor, listKeys } from './planSetup';
 import { reachTrueNas } from './reachTrueNas';
-import { secretPartOf, TrueNasError, type TrueNasClient } from './trueNasClient';
+import { RefusedKeyError, secretPartOf, TrueNasError, type TrueNasClient } from './trueNasClient';
 
 const fullAdminRole = 'FULL_ADMIN';
 /** TrueNAS writes a set of names as `{"$set": [...]}`. */
@@ -45,7 +45,8 @@ export function openTrueNasMachine({ database, job }: Pick<SetupContext, 'databa
   const machineId = job.machineId ?? '';
   const name = database.select({ name: machine.name }).from(machine).where(eq(machine.id, machineId)).get()?.name;
   if (!name || !isActiveTrueNas(database, machineId)) throw new StepFailure(notTrueNasProblem);
-  return { machineId, name, port: readTrueNasJob(database, job.id).port };
+  const { address, port } = readTrueNasJob(database, job.id);
+  return { machineId, name, address, port };
 }
 
 export function openAccess(context: SetupContext): TrueNasAccess {
@@ -82,7 +83,7 @@ export async function withTemporaryKey<Result>(
       return work(client, access);
     });
   } catch (error) {
-    if (error instanceof TrueNasError && error.kind === 'key') save('refused');
+    if (error instanceof RefusedKeyError) save('refused');
     throw toFailure(error);
   }
 }
