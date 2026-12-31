@@ -185,7 +185,7 @@ export const test = base.extend<Fixtures>({
     },
     { auto: true },
   ],
-  startOwnFleet: async ({ page }, provide) => {
+  startOwnFleet: async ({ page }, provide, testInfo) => {
     const directory = mkdtempSync(join(tmpdir(), 'fleet-browser-'));
     const running: RunningFleet[] = [];
     await provide(async ({ prepare, installer, environment } = {}) => {
@@ -202,6 +202,10 @@ export const test = base.extend<Fixtures>({
       running.push(fleet);
       return fleet;
     });
+    // Playwright writes the text of the page only after this, when the page is empty.
+    if (testInfo.status !== testInfo.expectedStatus) {
+      writeFileSync(testInfo.outputPath('page.yaml'), await page.ariaSnapshot());
+    }
     // An open page would still ask, and complain that nobody answers.
     await page.goto('about:blank');
     await Promise.all(running.map((fleet) => fleet.stop()));

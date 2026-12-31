@@ -110,6 +110,15 @@ const expectOtherBuild = (page: Page, expected: boolean) =>
 const menu = (page: Page, name: string) => page.getByRole('menuitem', { name });
 /** Settings > Updates. The page of the machines has the same name, higher in the menu. */
 const fleetUpdates = (page: Page) => menu(page, 'Updates').last();
+/**
+ * Waits until the entries stand still. A pointer that is on a moving one stays behind and comes to lie on another, and the
+ * page of that one is then loaded in advance.
+ */
+async function openSettings(page: Page) {
+  await menu(page, 'Settings').click();
+  await expect(menu(page, 'Backups')).toBeVisible();
+  await expect(page.locator('.ant-motion-collapse')).toHaveCount(0);
+}
 
 const pagesAfterAnUpdate = [
   {
@@ -194,7 +203,7 @@ test('waits for Fleet while it restarts, and then goes on', async ({ page, fleet
 
   // The dashboard has the data of this page already, so only its code is missing.
   await openPage(page, fleet.address);
-  await menu(page, 'Settings').click();
+  await openSettings(page);
   await fleet.stop();
   await fleetUpdates(page).click();
   await expect(awayNotice(page)).toBeVisible();
@@ -220,7 +229,7 @@ test('does not load the page again before a change has its answer', async ({ pag
 test('finishes a change that waits for Fleet before the error page loads again', async ({ page, fleet }) => {
   // The dashboard has the data of the page Updates already, so only its code is missing.
   await openPage(page, fleet.address);
-  await menu(page, 'Settings').click();
+  await openSettings(page);
   await menu(page, 'Backups').click();
   await expect(page.getByRole('button', { name: 'Back up now' })).toBeVisible();
   await fleet.stop();
@@ -240,7 +249,7 @@ test('keeps what was typed after leaving a page that waits for Fleet', async ({ 
   await openPage(page, fleet.address);
   await page.locator('.ant-table').getByText('machine-01').click();
   await expect(page.getByRole('button', { name: 'Edit Notes' })).toBeVisible();
-  await menu(page, 'Settings').click();
+  await openSettings(page);
   await expect(fleetUpdates(page)).toBeVisible();
   await fleet.stop();
   await fleetUpdates(page).click();
