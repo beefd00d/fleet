@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.79.0 |
+| Version | 0.80.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:48 CST |
+| Last modified | 2026-12-31 08:27 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -96,7 +96,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 112 | After an update with the button only, a first login over Tailscale SSH fails until `install.sh` has run again, and the app says so. The owner's live machine is deployed by a script and has neither the worker's own network nor the exception, so this login does not work there | Use the other ways in on the live machine |
 | 114 | The updater, in the releases 0.1.0 to 0.1.2: a power cut or a kill of the updater's processes in the second where Compose replaces the containers left Fleet partly or fully down (11 of 16 cuts on Debian 13 and Ubuntu 24.04). Fixed in 0.1.3: 42 of 42 cuts recovered. The button does not bring the new updater | Update to 0.1.3 and run `install.sh` again. On a machine that is stuck: `sudo docker ps --all --quiet --filter label=com.docker.compose.project=fleet \| xargs sudo docker rm --force`, `sudo systemctl restart fleet-updater`, `sudo fleet install <version>` |
 | 115 | The browser test "loads the page again only once" in `restart.spec.ts` failed once in a full run after a merge and passed 4 of 4 alone | Run again |
-| 117 | Machines at home: nothing connects through the home gateway yet, so every home machine must join the tailnet itself. Not tested on a real home machine, router or SFTP account. The fixes after the review of these screens were not reviewed again | None |
+| 117 | Machines at home: the way through the home gateway was shown on VMs with a tunnel as the home network, not with a real router. SFTP accounts were not tried with a real one. The fixes after the review of the screens were not reviewed again | None |
 | 119 | Updates, small: a restart of the machine during an update is reported as "It was stopped by hand". After a power cut during the download the page can show the message of an earlier request. A second page left open offers "Update Fleet" again after a few seconds instead of following the update. `git pull` fails in a clone made with `--branch vX.Y.Z` | None needed |
 | 120 | Releases: 0.1.1 and 0.1.2 were only installed over an existing Fleet, never fresh, and 0.1.2 never on a plain provider image or on Debian with the published images. The daily check for releases was not seen running by itself, only "Check now" | None |
 | 121 | Guests of a Proxmox node: a guest that is deleted and replaced by one of the same kind and number between two reads continues the old row under the new name. Fleet logs in to each node every 5 minutes, which adds lines to its SSH log. In a database that ran the first version of the node setup, a public address typed on the node and then moved to a guest is deleted with that guest's row by the migration; the live machine had no such rows | None needed |
@@ -180,3 +180,5 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 200 | Reading the devices of the tailnet is written after Tailscale's description of its API and tested with invented devices. It was never tried with a real list, because the owner's client does not have the scope "Devices, Core: Read" yet | A field that Tailscale sends in another form makes the poll fail for all devices, and the message names the field. The dashboard and Discovered say so, and no machine is shown as down | Give the client the scope, then look at Discovered |
 | 201 | A machine that is not always on and whose Tailscale key has expired is only "Offline". The status gives no other reason while such a machine cannot be reached | The owner does not see why it does not come back | Look at the key in Tailscale, or turn off its expiry |
 | 202 | When the owner makes the poll of Tailscale or Pulse much slower than the other, a lasting disagreement is a warning only for 15 minutes after each reading | The status changes between Warning and Healthy or Down | Keep both schedules at 15 minutes or less |
+| 203 | The look at the open ports of a home asks more than 100 ports over IPv4. A forwarded port with another number and everything over IPv6 is not found. When the internet provider shares one address among customers, the ports can be those of somebody else | An empty list is no proof. The page says so | Look at the forwarded ports and UPnP in the router |
+| 204 | A Proxmox node that Fleet reaches only through the home gateway: its API on port 8006 does not go through the gateway | Pulse will not reach it | Let the node join the tailnet, which its setup does |

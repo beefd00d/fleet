@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.27.0 |
+| Version | 0.28.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:58 CST |
+| Last modified | 2026-12-31 08:27 CST |
 
 ## What Fleet is
 
@@ -24,10 +24,11 @@ to build. This file and `docs/` describe only what exists now.
   after a new identifier are also jobs of their own.
 - Guides: at `/guides`, from the files in `guides/`, and over the screens that need one. A test compares them with the code.
 - Settings: Updates (install a release, go back), Backups (list, back up now), Integrations (the keys of Tailscale and Porkbun), Diagnostics (how long tasks and jobs take and wait, and how much runs at once). No page changes a schedule.
-- Six scheduled tasks in the worker: the nightly backup, the daily check for releases, the daily refresh of what is
+- Machines at home: one with Tailscale is the gateway of its location, and Fleet reaches the others there through it. Network devices are only watched. The ports that are open at the address of a home are listed on the page of the gateway.
+- Eight scheduled tasks in the worker: the nightly backup, the daily check for releases, the daily refresh of what is
   detected (the specs and addresses of the central machine, and the reverse DNS names of all public addresses, and whether SSH answers from outside again on a
   machine where it was closed), and a look at
-  every Proxmox node each 5 minutes, and a reading of the records of all managed domains each 15 minutes. And every 6 hours a read-only audit of each managed machine over SSH.
+  every Proxmox node each 5 minutes, and a reading of the records of all managed domains each 15 minutes. And every 6 hours a read-only audit of each managed machine over SSH. Every 5 minutes a look at network devices and home machines without Tailscale, and once a day at the open ports of each home.
 - Monitoring is being built (Phase 3). What exists: schedules for each machine, the saved audit, reading the devices of Tailscale every 5 minutes, the health status with its reasons on the dashboard, and `/discovered` for devices that Fleet does not know.
   The rest is types, tables and stand-ins.
   "Monitoring: the foundation" in `docs/architecture.md` says where each part plugs in.
