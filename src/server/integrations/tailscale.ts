@@ -5,7 +5,8 @@ const answerMilliseconds = 30_000;
 const secondsPerMinute = 60;
 /** How the admin console calls what Fleet needs. In the API they are `auth_keys` and `devices:core:read`. */
 const keysScope = '"Auth Keys: Write"';
-const devicesScope = '"Devices, Core: Read"';
+const missingDevicesScope =
+  'The client may not read devices, so Fleet cannot see which machines are online. Give it the scope "Devices, Core: Read"';
 
 const badRequestStatus = 400;
 /** For a scope that the client does not have. Tested on 2026-12-30: it answers 404, and the documentation says 403. */
@@ -37,10 +38,17 @@ interface Connection {
   address: string;
   client: TailscaleClient;
   signal?: AbortSignal | undefined;
+  /** For each question. */
+  limitMilliseconds?: number;
 }
 
 /** Asks for the rights of the client. Every function throws a `TailscaleError` when it fails. */
-export async function connectToTailscale({ address, client, signal }: Connection) {
+export async function connectToTailscale({
+  address,
+  client,
+  signal,
+  limitMilliseconds = answerMilliseconds,
+}: Connection) {
   const ask = async (path: string, request: RequestInit = {}): Promise<unknown> => {
     let response: Response;
     try {
@@ -48,7 +56,7 @@ export async function connectToTailscale({ address, client, signal }: Connection
         ...request,
         // The secret must not follow to another address.
         redirect: 'error',
-        signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(answerMilliseconds)]),
+        signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(limitMilliseconds)]),
       });
       // Never the text of a refusal, because it could repeat what was sent.
       if (response.ok) return parseJson(await response.text());
@@ -88,7 +96,14 @@ export async function connectToTailscale({ address, client, signal }: Connection
     return read(authKeySchema, answer);
   };
 
+  /** All devices of the tailnet, as Tailscale describes them. */
+  const listDevices = () =>
+    ask('/tailnet/-/devices', { headers }).catch(
+      explain((status) => (missingScopeStatuses.includes(status) ? missingDevicesScope : undefined)),
+    );
+
   return {
+    listDevices,
     /** Makes a key with which one server can join the tailnet once. */
     createServerKey: async (validMinutes: number) =>
       (await createKey(false, validMinutes * secondsPerMinute, 'Fleet machine setup')).key,
@@ -106,11 +121,11 @@ export async function connectToTailscale({ address, client, signal }: Connection
     /** Null when the client may read devices, else what is missing. */
     findDevicesProblem: async (): Promise<string | null> => {
       try {
-        await ask('/tailnet/-/devices', { headers });
+        await listDevices();
         return null;
       } catch (error) {
-        if (!(error instanceof TailscaleError && missingScopeStatuses.includes(error.status ?? 0))) throw error;
-        return `The client may not read devices. Fleet will need the scope ${devicesScope} later, for monitoring`;
+        if (!(error instanceof TailscaleError && error.message === missingDevicesScope)) throw error;
+        return error.message;
       }
     },
   };

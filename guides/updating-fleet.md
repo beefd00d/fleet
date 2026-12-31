@@ -1,8 +1,8 @@
 ---
 title: Updating Fleet and going back
-version: 1.2.2
+version: 1.2.3
 created: 2026-12-30 06:45 CST
-modified: 2026-12-31 06:41 CST
+modified: 2026-12-31 07:48 CST
 tested: 2026-12-30
 tested_versions: Ubuntu 24.04
 tested_limits: IPv6 and a computer with macOS were not tested.
@@ -74,7 +74,7 @@ When the older version cannot read the database, the command ends with an error 
 
 ## Restoring a backup
 
-Fleet makes a backup every night, and before every update. They are in **Settings > Backups**, where **Back up now** makes one at once. They are on the same disk as Fleet, so keep a copy somewhere else too.
+Fleet makes a backup every night, and before every update. **Settings > Schedules** has the time. They are in **Settings > Backups**, where **Back up now** makes one at once. They are on the same disk as Fleet, so keep a copy somewhere else too.
 
 **Everything that was changed after the backup is lost.** Fleet saves the present database first, so you can go back to it in the same way.
 

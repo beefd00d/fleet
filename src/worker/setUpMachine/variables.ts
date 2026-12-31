@@ -1,6 +1,7 @@
 import { asc, eq } from 'drizzle-orm';
 import { location, machine, machineRole, role } from '../../server/database/schema';
 import { findNetworkForRoles } from '../../server/machines/homeNetwork';
+import { readWantedUpdates } from '../../server/updatesOfMachines/automaticUpdates';
 import { isTailscaleSsh, type Access } from '../../server/ssh/access';
 import { readFleetPublicKeys } from '../../server/ssh/fleetKeys';
 import { isProxmoxNode, serverTag } from '../../shared';
@@ -36,6 +37,7 @@ export function readVariables(
     .where(eq(machineRole.machineId, target.id))
     .orderBy(asc(role.code))
     .all();
+  const updates = readWantedUpdates(database, target.id);
   return {
     fleet_name: target.name,
     fleet_base_domain: settings.FLEET_BASE_DOMAIN ?? '',
@@ -48,6 +50,8 @@ export function readVariables(
     fleet_admin_ssh_keys: settings.FLEET_ADMIN_SSH_KEYS,
     fleet_setup_ssh_keys: [fleetKey],
     fleet_tailscale_tags: [serverTag],
+    fleet_automatic_updates: updates.isOn,
+    fleet_automatic_updates_time: updates.time ?? '',
     fleet_sshd_keeps_first_user: isTailscaleSsh(database, access),
   };
 }

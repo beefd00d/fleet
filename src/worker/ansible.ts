@@ -140,9 +140,9 @@ export function describeInventory({ access, files, variables, sudoPassword }: Pl
   return `${toYaml({ all: { hosts: { [name]: host } } })}\n`;
 }
 
-/** YAML reads JSON as it is. */
+/** YAML reads JSON as it is. An empty text stays unmarked, because Ansible reads `!unsafe ""` as null. */
 function toYaml(value: JsonValue): string {
-  if (typeof value === 'string') return `!unsafe ${JSON.stringify(value)}`;
+  if (typeof value === 'string' && value !== '') return `!unsafe ${JSON.stringify(value)}`;
   if (Array.isArray(value)) return `[${value.map(toYaml).join(', ')}]`;
   if (value !== null && typeof value === 'object') {
     const entries = Object.entries(value).map(([key, entry]) => `${JSON.stringify(key)}: ${toYaml(entry)}`);

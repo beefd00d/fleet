@@ -31,7 +31,8 @@ const judgeUnit =
       if (!subject.wasThere(key)) return null;
       return evidence.found([problemOf(makeId('unit', 'there'), 'Not installed any more', 'Installed', meaning)]);
     }
-    if (!unit) return evidence.found([]);
+    // Whether it is there is not known, and it may never have been.
+    if (!unit) return subject.wasThere(key) ? evidence.found([]) : null;
     return evidence.found(describeUnit(unit, meaning));
   };
 

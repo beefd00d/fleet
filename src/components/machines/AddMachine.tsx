@@ -6,6 +6,8 @@ import { rolesQuery } from '../../functions/catalog';
 import { addNewMachine } from '../../functions/machines';
 import { suggestLocationForAddress } from '../../functions/locations';
 import { homeLocationQuery } from '../../functions/locationsQuery';
+import { discoveredQuery, linkDiscovered } from '../../functions/monitoring';
+import type { DiscoveredDevice } from '../../server/matching/discovered';
 import {
   describeHosting,
   describeReservedOrder,
@@ -31,7 +33,12 @@ import { DetectedLocation } from '../locations/DetectedLocation';
 const steps = [{ title: 'Machine' }, { title: 'Location' }, { title: 'Name' }];
 
 /** Asks for one thing at a time. Nothing is saved before the last step. */
-export function AddMachine() {
+export function AddMachine({ discoveredId }: { discoveredId?: string | undefined }) {
+  const { data: device } = useQuery({
+    ...discoveredQuery(),
+    enabled: discoveredId !== undefined,
+    select: ({ found, ignored }) => [...found, ...ignored].find(({ id }) => id === discoveredId),
+  });
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<FirstAnswers | null>(null);
   const [chosenLocation, setChosenLocation] = useState<LocationChoice | null>(null);
@@ -39,6 +46,14 @@ export function AddMachine() {
 
   return (
     <Card>
+      {device && (
+        <Alert
+          type="info"
+          showIcon
+          className="mb-6"
+          title={`This adds ${device.name}, which ${device.service} knows. Fleet links the two`}
+        />
+      )}
       <Steps current={step} items={steps} size="small" titlePlacement="vertical" responsive={false} className="mb-6" />
       {/* Kept while hidden, so that going back shows what was filled in. */}
       <div hidden={step !== 0}>
@@ -66,7 +81,7 @@ export function AddMachine() {
         />
       )}
       {answers && chosenLocation && step === 2 && (
-        <NameStep answers={answers} location={chosenLocation} onBack={() => setStep(1)} />
+        <NameStep answers={answers} location={chosenLocation} device={device ?? null} onBack={() => setStep(1)} />
       )}
     </Card>
   );
@@ -151,12 +166,14 @@ function describeNewMachine(answers: FirstAnswers, { identifier, ...labels }: La
 interface NameStepProps {
   answers: FirstAnswers;
   location: LocationChoice;
+  /** What an outside service calls the machine already. */
+  device: DiscoveredDevice | null;
   onBack: () => void;
 }
 
-function NameStep({ answers, location, onBack }: NameStepProps) {
+function NameStep({ answers, location, device, onBack }: NameStepProps) {
   const { kind, address } = answers;
-  const [name, setName] = useState('');
+  const [name, setName] = useState(machineNameSchema.safeParse(device?.name).data ?? '');
   const [isSaving, setIsSaving] = useState(false);
   const { data: roles } = useSuspenseQuery(rolesQuery());
   const navigate = useNavigate();
@@ -193,6 +210,13 @@ function NameStep({ answers, location, onBack }: NameStepProps) {
       () => addNewMachine({ data: newMachine }),
       isForOrder ? `Reserved ${name}` : `Added ${name}`,
     );
+    // When this fails the machine is there all the same, and the device stays on the page Discovered.
+    if (result && device) {
+      await change(
+        () => linkDiscovered({ data: { itemId: device.id, machineId: result.machineId } }),
+        `Added ${name} and linked it to ${device.service}`,
+      );
+    }
     setIsSaving(false);
     if (result) await navigate({ to: '/machines/$machineId', params: { machineId: result.machineId } });
   };

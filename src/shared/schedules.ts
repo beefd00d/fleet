@@ -1,3 +1,6 @@
+import { z } from 'zod';
+import { idSchema } from './formats';
+
 // What Fleet does on a schedule. The table `schedule` decides when, so nothing outside this file has a time of its own.
 
 const minute = 60;
@@ -26,6 +29,8 @@ export const machineTaskKeys = ['full_check', 'quick_check', 'automatic_updates'
 export type MachineTaskKey = (typeof machineTaskKeys)[number];
 
 export type TaskKey = FleetTaskKey | MachineTaskKey;
+export const isMachineTask = (key: TaskKey): key is MachineTaskKey =>
+  (machineTaskKeys as readonly TaskKey[]).includes(key);
 
 /** Exactly one of them is set, as the table `schedule` demands. */
 export interface Timing {
@@ -45,6 +50,8 @@ export interface TaskDefinition {
   minimumSeconds: number;
   /** Why it cannot be shorter, for the owner who tries. */
   minimumReason: string;
+  /** The longest time that is allowed, for a task that does not work with a longer one, and why. */
+  maximum?: { seconds: number; reason: string };
   /** False while the task is only a stand-in. It has no row in `schedule` then, never runs, and no page may show it. */
   isBuilt: boolean;
   /**
@@ -57,6 +64,11 @@ export interface TaskDefinition {
   /** What the owner reads before turning the task off, and as long as it is off. */
   offWarning?: string;
 }
+
+/** Once a day is all that a machine which keeps the time itself can do. The groups are the minute and the hour. */
+export const dailyExpression = /^(\d{1,2}) (\d{1,2}) \* \* \*$/;
+export const isDaily = ({ intervalSeconds, cronExpression }: Timing): boolean =>
+  cronExpression === null ? intervalSeconds === day : dailyExpression.test(cronExpression);
 
 const every = (intervalSeconds: number): TaskDefinition['first'] => ({
   intervalSeconds,
@@ -120,20 +132,22 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     title: 'Location database refresh',
     first: at('0 4 2 * *'),
     ...dailyMinimum,
-    isBuilt: false,
+    isBuilt: true,
   },
   daily_summary: {
     title: 'Daily summary of findings',
     first: at('0 8 * * *'),
     ...dailyMinimum,
-    isBuilt: false,
+    isBuilt: true,
   },
   notifications_send: {
     title: 'Send notifications',
     first: every(30),
     ...serviceMinimum,
-    isBuilt: false,
+    isBuilt: true,
+    maximum: { seconds: 15 * minute, reason: 'A message that failed is tried again in this time' },
     integration: 'notifications',
+    offWarning: 'Fleet sends no messages, also not about a critical finding',
   },
   pulse_read: {
     title: 'Read Pulse',
@@ -146,7 +160,7 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     title: 'Read Tailscale',
     first: every(5 * minute),
     ...serviceMinimum,
-    isBuilt: false,
+    isBuilt: true,
     integration: 'tailscale',
   },
   full_check: {
@@ -167,8 +181,9 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     title: 'Automatic security updates',
     first: every(day),
     ...dailyMinimum,
-    isBuilt: false,
+    isBuilt: true,
     isKeptByMachine: true,
+    offWarning: 'Security updates then wait until somebody installs them',
   },
   restart_window: {
     title: 'Restart window',
@@ -204,6 +219,106 @@ export function toCronExpression(choice: CalendarChoice, minuteOfDay: number): s
   if (choice.every === 'week') return `${time} * * ${choice.weekday}`;
   return `${time} ${choice.every === 'month' ? choice.day : '*'} * *`;
 }
+
+const calendarExpression = /^(\d{1,2}) (\d{1,2}) (\*|\d{1,2}) \* (\*|[0-7])$/;
+const lastMinute = 59;
+const lastHour = 23;
+const minutesPerHour = 60;
+/** Later days are missing in some months. */
+export const latestDayOfMonth = 28;
+
+/** The opposite of `toCronExpression`. Null for an expression that is none of the plain choices. */
+export function readCronExpression(expression: string): { choice: CalendarChoice; minuteOfDay: number } | null {
+  const [, minutes, hours, dayOfMonth, weekday] = calendarExpression.exec(expression) ?? [];
+  if (!dayOfMonth || !weekday || Number(minutes) > lastMinute || Number(hours) > lastHour) return null;
+  const minuteOfDay = Number(hours) * minutesPerHour + Number(minutes);
+  if (dayOfMonth === '*') {
+    const choice: CalendarChoice =
+      weekday === '*' ? { every: 'day' } : { every: 'week', weekday: Number(weekday) % weekdays.length };
+    return { choice, minuteOfDay };
+  }
+  const chosenDay = Number(dayOfMonth);
+  if (weekday !== '*' || chosenDay < 1 || chosenDay > latestDayOfMonth) return null;
+  return { choice: { every: 'month', day: chosenDay }, minuteOfDay };
+}
+
+export const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+
+const ordinals = new Intl.PluralRules('en-US', { type: 'ordinal' });
+const ordinalEndings: Readonly<Partial<Record<Intl.LDMLPluralRule, string>>> = { one: 'st', two: 'nd', few: 'rd' };
+export const describeDay = (dayOfMonth: number) =>
+  `${dayOfMonth}${ordinalEndings[ordinals.select(dayOfMonth)] ?? 'th'}`;
+
+/** As the browser writes it in a field for a time, such as 08:00. */
+export const formatMinuteOfDay = (minuteOfDay: number) =>
+  [Math.floor(minuteOfDay / minutesPerHour), minuteOfDay % minutesPerHour]
+    .map((part) => String(part).padStart(2, '0'))
+    .join(':');
+
+const intervalUnits = [
+  [day, 'day'],
+  [hour, 'hour'],
+  [minute, 'minute'],
+  [1, 'second'],
+] as const;
+
+export function describeInterval(seconds: number): string {
+  const known = intervalChoices.find((choice) => choice.seconds === seconds);
+  if (known) return known.label;
+  const [size, unit] = intervalUnits.find(([unitSeconds]) => seconds % unitSeconds === 0) ?? intervalUnits[3];
+  const count = seconds / size;
+  return count === 1 ? `Every ${unit}` : `Every ${count} ${unit}s`;
+}
+
+/** A schedule in words, such as "Monthly, on the 1st, between 02:00 and 05:00". */
+export function describeTiming({ intervalSeconds, cronExpression, windowStart, windowEnd }: Timing): string {
+  const window =
+    windowStart === null || windowEnd === null
+      ? null
+      : `between ${formatMinuteOfDay(windowStart)} and ${formatMinuteOfDay(windowEnd)}`;
+  if (cronExpression === null) return [describeInterval(intervalSeconds ?? 0), window].filter(Boolean).join(', ');
+  const calendar = readCronExpression(cronExpression);
+  if (!calendar) return [`Cron expression ${cronExpression}`, window].filter(Boolean).join(', ');
+  const { choice, minuteOfDay } = calendar;
+  const time = window ?? `at ${formatMinuteOfDay(minuteOfDay)}`;
+  if (choice.every === 'day') return `Daily, ${time}`;
+  if (choice.every === 'week') return `Weekly, on ${weekdays[choice.weekday]}, ${time}`;
+  return `Monthly, on the ${describeDay(choice.day)}, ${time}`;
+}
+
+const longestIntervalSeconds = 366 * day;
+const longestExpression = 100;
+const minutesPerDay = 24 * minutesPerHour;
+const minuteOfDaySchema = z
+  .int()
+  .min(0)
+  .max(minutesPerDay - 1);
+export const timingSchema = z
+  .strictObject({
+    intervalSeconds: z.int().min(1).max(longestIntervalSeconds).nullable(),
+    cronExpression: z.string().trim().max(longestExpression).nullable(),
+    windowStart: minuteOfDaySchema.nullable(),
+    windowEnd: minuteOfDaySchema.nullable(),
+  })
+  .refine(
+    ({ intervalSeconds, cronExpression }) => (intervalSeconds === null) !== (cronExpression === null),
+    'Choose an interval or a cron expression',
+  )
+  .refine(
+    ({ windowStart, windowEnd }) => (windowStart === null) === (windowEnd === null),
+    'A window has a start and an end',
+  );
+
+/** One schedule: of Fleet itself or the default of all machines when `machineId` is null, and else of one machine. */
+export const scheduleTargetSchema = z.strictObject({
+  taskKey: z.enum([...fleetTaskKeys, ...machineTaskKeys]),
+  machineId: idSchema.nullable(),
+});
+export type ScheduleTarget = z.infer<typeof scheduleTargetSchema>;
+
+export const previewScheduleSchema = scheduleTargetSchema.extend({ timing: timingSchema });
+export const saveScheduleSchema = previewScheduleSchema.extend({ enabled: z.boolean() });
+export type ScheduleChange = z.infer<typeof saveScheduleSchema>;
 
 const runsThatMayFail = 3;
 const shortestLimitSeconds = 5 * minute;

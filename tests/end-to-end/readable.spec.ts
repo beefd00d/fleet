@@ -4,6 +4,7 @@ const paths = [
   '/',
   '/machines/new',
   '/checks',
+  '/discovered',
   '/domains',
   '/domains?tab=history',
   '/guides',
@@ -13,6 +14,7 @@ const paths = [
   '/settings/backups',
   '/settings/integrations',
   '/settings/checks',
+  '/settings/health',
 ];
 
 for (const path of paths) {

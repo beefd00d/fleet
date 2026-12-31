@@ -188,7 +188,14 @@ const presentChecks = {
     other_files_sha256: z.record(text, maybeText),
   }),
   'firewall.ssh_openings': z.array(
-    z.object({ family: addressFamilySchema, rule: text, source: maybeText, ports: z.unknown() }),
+    z.object({
+      family: addressFamilySchema,
+      rule: text,
+      source: maybeText,
+      ports: z.unknown(),
+      /** Only on a Proxmox node: the network cards for which Fleet's own rules refuse SSH before this rule counts. */
+      closed_interfaces: z.array(text).optional(),
+    }),
   ),
   'firewall.docker_rules': perFamily(
     z.object({
@@ -340,7 +347,16 @@ const laterChecks = {
       image_id: text,
       state: text,
       restart_policy: maybeText,
-      ports: z.array(z.object({ protocol: text, address: maybeText, port: port.nullable(), container_port: port })),
+      ports: z.array(
+        z.object({
+          protocol: text,
+          address: maybeText,
+          port: port.nullable(),
+          /** The number that the owner asked for. Null when Docker chose `port`, and missing from a program before 1.7.0. */
+          requested_port: port.nullable().optional(),
+          container_port: port,
+        }),
+      ),
       volumes: z.array(z.object({ source: text, target: text, is_read_only: z.boolean() })),
       networks: z.array(text),
       /** Only the names, never a value. */
@@ -379,6 +395,9 @@ const laterChecks = {
         direction: text,
         action: text,
         enabled: z.boolean(),
+        /** A ready-made rule of Proxmox, such as `Ping`, which stands for a protocol and ports. */
+        macro: maybeText.optional(),
+        icmp_type: maybeText.optional(),
         protocol: maybeText,
         source: maybeText,
         destination: maybeText,
@@ -388,6 +407,10 @@ const laterChecks = {
         comment: maybeText,
       }),
     ),
+    /** Every guest of the node. Their rules are above. */
+    guests: z
+      .array(z.object({ id: count, is_on: z.boolean(), policy_in: maybeText, policy_out: maybeText }))
+      .optional(),
   }),
 };
 

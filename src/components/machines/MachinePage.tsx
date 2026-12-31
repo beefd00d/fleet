@@ -3,17 +3,22 @@ import { Alert, Card, Space, Tabs, Tag, Timeline } from 'antd';
 import type { ReactNode } from 'react';
 import type { MachineEvent } from '../../server/events/events';
 import type { MachinePage as MachinePageData } from '../../server/machines/readMachine';
+import type { ShownSchedule } from '../../server/schedules/listSchedules';
 import { isServer, type JobSummary } from '../../shared';
 import { SetUpButton } from '../bootstrap/SetUpButton';
 import { MachineCheckList } from '../checks/MachineCheckList';
 import { keepTabsInPlace } from '../common/keepTabsInPlace';
 import { JobList } from '../jobs/JobList';
+import { MachineUpdates } from '../machineUpdates/MachineUpdates';
+import { SystemTab } from '../system/SystemTab';
+import { ScheduleList } from '../schedules/ScheduleList';
 import { AddressList } from './AddressList';
 import { AssignMachine } from './AssignMachine';
 import { DiskList } from './DiskList';
 import { GuestList } from './GuestList';
 import { MachineCosts, MachineOverview } from './MachineOverview';
 import { isMachineTab, type MachineTab } from './machineTabs';
+import { MachineSources } from './MachineSources';
 import { machineTitle } from './machineText';
 import { OrderCard } from './OrderCard';
 import { StatusText } from './StatusText';
@@ -22,12 +27,14 @@ interface MachinePageProps {
   machine: MachinePageData;
   events: MachineEvent[];
   jobs: JobSummary[];
+  /** Empty for a machine on which Fleet does nothing by itself. */
+  schedules: ShownSchedule[];
   tab?: MachineTab;
   onTab: (tab: MachineTab) => void;
 }
 
 /** Everything Fleet knows about one machine. */
-export function MachinePage({ machine, events, jobs, tab = 'overview', onTab }: MachinePageProps) {
+export function MachinePage({ machine, events, jobs, schedules, tab = 'overview', onTab }: MachinePageProps) {
   const { kind } = machine.details;
   const server = isServer(kind);
   // Those with nothing in them are places for what is not built yet, and stay hidden until then.
@@ -40,8 +47,18 @@ export function MachinePage({ machine, events, jobs, tab = 'overview', onTab }: 
       isHidden: !server || machine.setupExclusion !== null,
     },
     { key: 'firewall', label: 'Firewall', children: null, isHidden: true },
-    { key: 'updates', label: 'Updates', children: null, isHidden: true },
-    { key: 'system', label: 'System', children: null, isHidden: true },
+    {
+      key: 'updates',
+      label: 'Updates',
+      children: <MachineUpdates machineId={machine.id} />,
+      isHidden: !server || machine.lifecycle !== 'active',
+    },
+    {
+      key: 'system',
+      label: 'System',
+      children: <SystemTab key={machine.id} machineId={machine.id} />,
+      isHidden: !server,
+    },
     { key: 'usage', label: 'Usage', children: null, isHidden: true },
     { key: 'costs', label: server ? 'Costs and traffic' : 'Costs', children: <MachineCosts machine={machine} /> },
     {
@@ -52,7 +69,12 @@ export function MachinePage({ machine, events, jobs, tab = 'overview', onTab }: 
     },
     { key: 'disks', label: 'Disks', children: <DiskList machine={machine} />, isHidden: !server },
     { key: 'guests', label: 'Guests', children: <GuestList machine={machine} />, isHidden: !machine.guests },
-    { key: 'schedules', label: 'Schedules', children: null, isHidden: true },
+    {
+      key: 'schedules',
+      label: 'Schedules',
+      children: <ScheduleList schedules={schedules} />,
+      isHidden: schedules.length === 0,
+    },
     { key: 'jobs', label: 'Jobs', children: <JobList jobs={jobs} />, isHidden: !server },
     { key: 'events', label: 'Events', children: <EventList events={events} /> },
   ];
@@ -72,8 +94,9 @@ export function MachinePage({ machine, events, jobs, tab = 'overview', onTab }: 
       }
       content={
         <>
-          <StatusText status={machine.status} />
+          <StatusText status={machine.status} isDown={machine.isDown} />
           <span className="text-text-secondary"> · {machine.reasons.join('. ')}</span>
+          <MachineSources sources={machine.sources} />
           {machine.setupExclusion && <p className="mt-1 mb-0 text-text-secondary">{machine.setupExclusion}.</p>}
         </>
       }

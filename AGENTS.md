@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.27.0 |
+| Version | 0.31.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:01 CST |
+| Last modified | 2026-12-31 08:30 CST |
 
 ## What Fleet is
 
@@ -23,15 +23,18 @@ to build. This file and `docs/` describe only what exists now.
   Dokploy are skipped steps for now. Closing public SSH, turning off the user of the first login, and changing the names in DNS
   after a new identifier are also jobs of their own.
 - Guides: at `/guides`, from the files in `guides/`, and over the screens that need one. A test compares them with the code.
-- Settings: Updates (install a release, go back), Backups (list, back up now), Integrations (the keys of Tailscale and Porkbun), Diagnostics (how long tasks and jobs take and wait, and how much runs at once). No page changes a schedule.
 - Checks: at `/checks` and in a tab of each machine. Every 6 hours Fleet compares each machine with its expected state (SSH, firewall, users, keys, sudo, open ports, containers, services), every hour SSH and the firewall, and looks from outside. The owner accepts what is right with **This is expected**.
-  Everything critical that is new becomes a row of `notification`, which nothing sends yet. See "Checks" in `docs/architecture.md`.
-- Seven scheduled tasks in the worker: the nightly backup, the daily check for releases, the daily refresh of what is
+  Everything critical that is new is sent at once. See "Checks" in `docs/architecture.md`.
+- System details: the tab `System` of a machine, with everything that `fleet-audit` says, what changed between two days, and a search in that of all machines.
+- Settings: Updates (install a release, go back), Backups (list, back up now), Integrations (the keys of Tailscale and Porkbun), Schedules (when each task runs, its next runs, **Run now**), Notifications (a webhook, ntfy and Discord), Diagnostics (how long tasks and jobs take and wait, and how much runs at once). A machine can have a schedule of its own, on the tab Schedules of its page.
+- Eleven scheduled tasks in the worker: the nightly backup, the daily check for releases, the daily refresh of what is
   detected (the specs and addresses of the central machine, and the reverse DNS names of all public addresses, and whether SSH answers from outside again on a
   machine where it was closed), and a look at
-  every Proxmox node each 5 minutes, and a reading of the records of all managed domains each 15 minutes. And every 6 hours a read-only audit of each managed machine over SSH, with a short one every hour.
-- Monitoring is being built (Phase 3). Its foundation and the checks exist. Nothing puts a finding right or sends a message yet.
+  every Proxmox node each 5 minutes, and a reading of the records of all managed domains each 15 minutes. And every 6 hours a read-only audit of each managed machine over SSH, with a short one every hour. And the sending of messages each 30 seconds, the daily summary at 08:00, the devices of Tailscale each 5 minutes, and the location database each month.
+- Monitoring is being built (Phase 3). What exists: schedules for each machine, the saved audit, reading the devices of Tailscale every 5 minutes, the health status with its reasons on the dashboard, `/discovered` for devices that Fleet does not know, the schedules and notifications, and the checks.
+  The rest is types, tables and stand-ins. Nothing puts a finding right yet.
   "Monitoring: the foundation" in `docs/architecture.md` says where each part plugs in.
+- Updates of machines: a tab on the page of each machine with what waits, the end of support and the schedule of the automatic updates. Installing and restarting are jobs, for one machine at a time. See "The updates of a machine" in `docs/architecture.md`.
 - The `fleet` command on the central machine: `status`, `backup`, `restore`. The same program is the updater. See
   `docs/operations.md`.
 - Names in DNS: a client for Porkbun and a function that creates the names of a machine. The setup

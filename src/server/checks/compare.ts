@@ -196,8 +196,10 @@ function forget(
 /** `ok` only when all of it was read and nothing is open. */
 export function statusOf({ differences, actual, hasSeenFinding }: Omit<Comparison, 'expected'>): CheckStatus {
   if (hasSeenFinding) return 'changed';
-  if (!actual.isReviewed || actual.problem !== null || actual.notChecked !== null) return 'unknown';
-  return differences.length > 0 ? 'changed' : 'ok';
+  if (!actual.isReviewed || actual.problem !== null) return 'unknown';
+  // Still open, although nobody could look at it again. The dashboard goes by the status.
+  if (differences.length > 0) return 'changed';
+  return actual.notChecked === null ? 'ok' : 'unknown';
 }
 
 export interface OpenFinding extends CheckDifference {

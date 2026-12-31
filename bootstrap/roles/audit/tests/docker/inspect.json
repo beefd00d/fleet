@@ -1,0 +1,215 @@
+[
+ {
+  "Id": "6612fddaccbd22423b46b32f7c7f5884c5ace8496c9da02ddd81ecd66f279d46",
+  "Name": "/web",
+  "Image": "sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Mounts": [
+   {
+    "Type": "bind",
+    "Source": "/srv/data",
+    "Destination": "/data",
+    "Mode": "ro",
+    "RW": false,
+    "Propagation": "rprivate"
+   },
+   {
+    "Type": "volume",
+    "Name": "webvol",
+    "Source": "/var/lib/docker/volumes/webvol/_data",
+    "Destination": "/vol",
+    "Driver": "local",
+    "Mode": "z",
+    "RW": true,
+    "Propagation": ""
+   }
+  ],
+  "Config": {
+   "Image": "nginx:1.29-alpine",
+   "Env": [
+    "DB_PASSWORD=hunter2",
+    "MULTI=line1\nSECRET2=hunter2",
+    "WEIRD NAME hunter2=x",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    "NGINX_VERSION=1.29.8",
+    "PKG_RELEASE=1",
+    "DYNPKG_RELEASE=1",
+    "NJS_VERSION=0.9.6",
+    "NJS_RELEASE=1",
+    "ACME_VERSION=0.3.1"
+   ],
+   "Labels": {
+    "com.docker.compose.project": "pro\"j$(id)\nx"
+   },
+   "ExposedPorts": {
+    "443/tcp": {},
+    "80/tcp": {}
+   },
+   "Cmd": [
+    "nginx",
+    "-g",
+    "daemon off;"
+   ]
+  },
+  "HostConfig": {
+   "RestartPolicy": {
+    "Name": "unless-stopped",
+    "MaximumRetryCount": 0
+   },
+   "PortBindings": {
+    "443/tcp": [
+     {
+      "HostIp": "127.0.0.1",
+      "HostPort": "8443"
+     }
+    ],
+    "80/tcp": [
+     {
+      "HostIp": "",
+      "HostPort": "8080"
+     }
+    ]
+   }
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "443/tcp": [
+     {
+      "HostIp": "127.0.0.1",
+      "HostPort": "8443"
+     }
+    ],
+    "80/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "8080"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "8080"
+     }
+    ]
+   },
+   "Networks": {
+    "bridge": {}
+   }
+  }
+ },
+ {
+  "Id": "32e4eb2efd95ea85009a92c19f849ebd12937e79e4d126ff7be54f8acd6fd45b",
+  "Name": "/off",
+  "Image": "sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de",
+  "State": {
+   "Status": "exited",
+   "Running": false
+  },
+  "Mounts": [],
+  "Config": {
+   "Image": "nginx:1.29-alpine",
+   "Env": [
+    "TOKEN=hunter2",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    "NGINX_VERSION=1.29.8",
+    "PKG_RELEASE=1",
+    "DYNPKG_RELEASE=1",
+    "NJS_VERSION=0.9.6",
+    "NJS_RELEASE=1",
+    "ACME_VERSION=0.3.1"
+   ],
+   "Labels": {},
+   "ExposedPorts": {
+    "80/tcp": {},
+    "9000/tcp": {},
+    "9001/tcp": {}
+   },
+   "Cmd": [
+    "sh",
+    "-c",
+    "exit 3"
+   ]
+  },
+  "HostConfig": {
+   "RestartPolicy": {
+    "Name": "no",
+    "MaximumRetryCount": 0
+   },
+   "PortBindings": {
+    "9000/tcp": [
+     {
+      "HostIp": "",
+      "HostPort": "9000"
+     }
+    ],
+    "9001/tcp": [
+     {
+      "HostIp": "",
+      "HostPort": "9001"
+     }
+    ]
+   }
+  },
+  "NetworkSettings": {
+   "Ports": {},
+   "Networks": {
+    "side_net": {}
+   }
+  }
+ },
+ {
+  "Id": "b60c2a5dc69eb4b01d756747dd2aa06314aa85b8b4336598d6a0150a5ff2adaf",
+  "Name": "/never",
+  "Image": "sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de",
+  "State": {
+   "Status": "created",
+   "Running": false
+  },
+  "Mounts": [
+   {
+    "Type": "bind",
+    "Source": "/srv/$(touch pwned)\"",
+    "Destination": "/quote",
+    "Mode": "",
+    "RW": true,
+    "Propagation": "rprivate"
+   }
+  ],
+  "Config": {
+   "Image": "nginx:1.29-alpine",
+   "Env": [
+    "A=hunter2",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    "NGINX_VERSION=1.29.8",
+    "PKG_RELEASE=1",
+    "DYNPKG_RELEASE=1",
+    "NJS_VERSION=0.9.6",
+    "NJS_RELEASE=1",
+    "ACME_VERSION=0.3.1"
+   ],
+   "Labels": {},
+   "ExposedPorts": {
+    "80/tcp": {}
+   },
+   "Cmd": [
+    "nginx",
+    "-g",
+    "daemon off;"
+   ]
+  },
+  "HostConfig": {
+   "RestartPolicy": {
+    "Name": "no",
+    "MaximumRetryCount": 0
+   },
+   "PortBindings": {}
+  },
+  "NetworkSettings": {
+   "Ports": {},
+   "Networks": {
+    "bridge": {}
+   }
+  }
+ }
+]

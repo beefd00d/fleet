@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.64.0 |
+| Version | 0.69.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:01 CST |
+| Last modified | 2026-12-31 08:30 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -184,11 +184,15 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/machines/<id>/setup` | `machines.$machineId_.setup.tsx` | `bootstrap/SetUpMachine`: connection, fingerprint, login, review. See "Before a setup starts" | `jobs.ts`, `machines.ts` |
 | `/jobs/<id>` | `jobs.$jobId.tsx` | `jobs/JobPage`: steps, output, cancel, run again | `jobs.ts` |
 | `/domains` | `domains/index.tsx` | `domains/DomainsPage`: all domains on one page. A choice of domains, what is about all of them, then the tabs Names (`NameList`), Other records (`OtherRecords`), History (`DnsHistory`) and Domains (`DomainRows`, with **Managed**). See "Domains and their records" | `domains.ts` |
+| `/discovered` | `discovered.tsx` | `discovered/DiscoveredPage`: what an outside service knows and Fleet does not, what the owner linked, and what is ignored | `monitoring.ts` |
+| `/settings/health` | `settings/health.tsx` | `machines/HealthLimitsForm` | `monitoring.ts` |
 | `/domains/point` | `domains/point.tsx` | `domains/PointName`: a new name, or with `?record=` the entry of a record, then `PointReview` with what Fleet found there | `domains.ts` |
 | `/guides`, `/guides/<name>` | `guides/index.tsx`, `guides/$guide.tsx` | `guides/GuideList`: search, and **Download all guides** as one Markdown file. `guides/GuideText` shows one guide, here and in the drawer of `GuideLink` | None |
 | `/settings/setup` (Settings > Setup) | `settings/setup.tsx` | `setup/SetupChecklist`, with one form for each part | `setup.ts`, `locations.ts`, `catalog.ts` |
 | `/settings/updates` | `settings/updates.tsx` | `updates/UpdatePage`, which follows an update with `useUpdateProgress` | `updates.ts`, and the route `update-progress.ts` |
 | `/settings/backups` | `settings/backups.tsx` | `backups/BackupPage`: the list, and **Back up now** | `backups.ts` |
+| `/settings/schedules` | `settings/schedules.tsx` | `schedules/SchedulesPage`: a card for each task (`ScheduleList`), changed in `ScheduleForm`. The tab Schedules of a machine shows the same cards. `schedules/OffNotice` is also on the dashboard | `schedules.ts` |
+| `/settings/notifications` | `settings/notifications.tsx` | `notifications/NotificationsPage`: a `TargetCard` for each address, and the last 20 messages | `notifications.ts` |
 | `/settings/integrations` | `settings/integrations.tsx` | `integrations/PorkbunForm` and `integrations/TailscaleForm`, which `/settings/setup` shows too | `integrations.ts` |
 | `/checks` | `checks.tsx` | `checks/ChecksPage`: what is open on every machine, the worst first, with **This is expected** and **Check now**. The tab Checks of a machine is `checks/MachineCheckList`, which also shows what is right. See "Checks" | `checks.ts` |
 | `/settings/checks` | `settings/checks.tsx` | `checks/OutsideMachine`: the machine that looks from outside | `checks.ts` |
@@ -810,6 +814,7 @@ The task `proxmox_refresh` runs `readProxmoxNodes` (`src/worker/readProxmoxNodes
 | Addresses | `AddressList.tsx` | One group for each scope. In it IPv4 first, then the primary one. The order comes from `readMachine` |
 | Jobs | `jobs/JobList.tsx` | All jobs of the machine, newest first |
 | Disks | `DiskList.tsx` | One entry for each disk, then one for each array, pool and volume group, then filesystems that belong to none of them. The words come from `describeStorage` in `src/server/machines/describeStorage.ts` |
+| System | `system/SystemTab.tsx` | A search in all machines, what changed between two days, and the sections, each loaded when it is opened. All of it comes from `src/server/systemDetails/` and is made of the same names and facts |
 | Guests | `GuestList.tsx` | Only for a Proxmox node. Its virtual machines and containers. A row opens the details in place, and there is no page for a guest |
 | Events | `EventList` in `MachinePage.tsx` | The latest 100 |
 
@@ -854,12 +859,31 @@ identifier. Empty fields are shown as `-` or `Unknown`, because without a place 
 
 The table and the cards for phones show the same rows of `listMachines`, and both are always in the page. CSS shows one
 of them (`MachineTable.tsx`, from Tailwind's `md` up). A card has the name, identifier, status with its reasons,
-purpose, roles, provider, location, RAM and disk, in that order (`MachineCards.tsx`). It cuts no text, so a long one
+purpose, roles, provider, location, CPU, RAM, disk, traffic, updates and when it was last seen, in that order (`MachineCards.tsx`). It cuts no text, so a long one
 makes the card tall. Columns in `hiddenAtFirst` are off until the owner turns them on. The search looks at name,
 identifier, purpose and `alsoSearched` (`machineFilters.ts`). The guests of a Proxmox node are no machines, and are only on the page of the node.
 
-**The status with its reasons** comes from `describeStatus` in `src/server/machines/health.ts`, for `listMachines` and `readMachine`. A machine that is not `active` shows its lifecycle. An active one is
-`unknown`, with "Not monitored yet", because section 8 of the spec calls a machine without a linked integration that. It is `warning` when `listWarnings` in `warnings.ts` finds one of these:
+**The status with its reasons** comes from `describeStatus` in `src/server/machines/health.ts`, the one place with the rules of section 8 of the spec, in their order. It is pure: `readMonitoring`
+(`monitoring.ts`) reads everything about all machines, or one, from the database and hands it over. No page ever asks an outside service. A machine that is not `active` shows its lifecycle.
+
+| Status | When |
+|---|---|
+| `at_risk` | A check has a critical finding. One that cannot run now keeps the finding that it had. `isDown` says that the machine is down too: both are shown, counted and found by the filter |
+| `down` | Every service that knows something now says offline. When Pulse is stopped or not set up, Tailscale alone decides, and the other way round |
+| `warning` | The services disagree, something of the list below, or a limit of Settings > Health limits is reached |
+| `unknown` | No service is linked ("Not monitored yet"), all data is old, reading is switched off, or the service does not say |
+| `healthy` | None of these |
+| `offline` | Not in the spec's table. A machine with `always_on` false that is off: grey, no reasons besides that, and in none of the counts. Also with a critical finding, because nobody can reach it or repair it then |
+
+- **"Old" is only what `readOldestAcceptable` says** for the poll, so a slower schedule makes nothing old too early. Old data never makes a machine down or healthy. It stays on the page with its age: "Old data" beside the numbers, `OldDataNotice` above the table, and one line for each service on the page of the machine.
+- **Two services disagree only when they were read at about the same time,** within 15 minutes. With a slow schedule for one of them the newer reading counts.
+- **Disk and RAM are judged only from current data.** The end of a Tailscale key also from old data, because its date does not change by itself. Traffic comes from `traffic_period`; while the counting method is unknown, in and out count together.
+- **Limits** are the setting `health_limits` (`healthLimits.ts`), at first 85% disk, 95% RAM, 80% traffic and 14 days for a key.
+- **100 monitored machines** take about 200 ms for the whole page from the production build. `dashboard.spec.ts` fails above 500 ms.
+- The dashboard, Discovered and the state of the services load again every 30 seconds (`refreshMilliseconds`).
+- **Not there yet:** apps in error and monitors, which later packages add to `listWarnings`, and the columns for apps and errors.
+
+`listWarnings` in `warnings.ts` finds what is wrong without any service:
 
 - **SSH is open to the internet:** Fleet has closed it and the machine has gone back since, or a port of SSH has answered from outside after a job closed it or tried to.
   A new check takes the warning away when it gets to its end, or when it fails but could log in and then saw silence. A machine that was never closed has no warning, also when its first lockdown was undone and Fleet saw that. At home
@@ -867,7 +891,7 @@ identifier, purpose and `alsoSearched` (`machineFilters.ts`). The guests of a Pr
 - **The fingerprint of its SSH server has changed:** a login of a job, or a reading, met another key at an address that the machine still has. The look at a
   Proxmox node every 5 minutes does not save that, so there only a job finds it.
 
-Both come from the database and are as old as the last job or daily look. The page of the machine has the details. `at_risk`, `down` and `healthy` exist in the type, but nothing gives them before the monitoring of Phase 3.
+Both come from the database and are as old as the last job or daily look. The page of the machine has the details.
 What else the app can show now is in other places:
 
 | About | Where |
@@ -877,6 +901,27 @@ What else the app can show now is in other places:
 | Fleet itself, only on the dashboard | `UpdateNotice`, and the alert for an unfinished setup in `src/routes/index.tsx` |
 
 No notice is about a machine. Another warning about one belongs in `listWarnings`. Its text must be short, because the table shows it under the status.
+
+### Finding the machine of a device
+
+`readTailscale` in `src/worker/tasks/` runs every 5 minutes. In one transaction it links devices to machines, replaces the snapshots, and asks for `full_check` of a machine that is back online, also as another device, or that the owner has just linked. When
+Tailscale gives no answer, one that Fleet cannot read, or an empty list, nothing changes. An empty list cannot be right, because the central machine is on it.
+
+`planLinks` (`src/server/matching/planLinks.ts`) decides, without the database. A machine has at most one device, and the first rule that fits wins:
+
+1. **A link that the owner made,** also while the device is gone.
+2. **An address.** One device has an address of exactly one machine.
+3. **An earlier link,** so that a new name on either side changes nothing.
+4. **The name,** without regard to capitals, when exactly one device and one machine have it. Never for a device that somebody else shared or that is not approved, because its owner chose the name, and never for an ignored one.
+5. **An earlier link to a device that is gone.** The snapshot then says `isRemoved`, and the machine has the warning "No longer on your tailnet".
+
+- **After a new installation** Tailscale calls the machine `atlas-1`, because the old device still has the name. Fleet knows the new address when it has set the machine up, and links by it. Otherwise it never
+  guesses: the device is on Discovered, with a hint and with `atlas` chosen already.
+- **Everything else goes to Discovered** (`discovered_item`, page `/discovered`, `src/server/matching/discovered.ts`). Nothing becomes a machine by itself. **Add as a new machine** opens `/machines/new?discovered=<id>` with the name filled in, and
+  links the two at the end. **Link** replaces the earlier link of that machine and its snapshot. **Ignore** can be undone, and lasts until the device has an address of a machine.
+  The links of Fleet and of the owner are listed there too. Removing one of Fleet's ignores the device, or the next reading would link it by its name again; one that fits by address comes back.
+- An item that is gone from the service leaves the list. One that is ignored stays, so that it does not come back.
+- Pulse uses the same functions: `planLinks`, then `saveItems` in the transaction of its poll. A new service needs its label in `monitoringServices` (`src/shared/monitoring.ts`).
 
 ### A page that is open while Fleet restarts or is updated
 
@@ -932,8 +977,8 @@ picture. This keeps both the same:
 
 ## Monitoring: the foundation
 
-Phase 3 is built in packages on top of this. What exists: the schedules of machines, the audit on a schedule, the types, the tables, an outbox, and the checks (next section). What
-does not: anything that puts a finding right or sends a message. This section says how the parts work, and then where each package adds its own.
+Phase 3 is built in packages on top of this. What exists: the schedules of machines and their pages, the audit on a schedule, the types, the tables, the outbox and its sender, and the checks ("Checks"). What
+does not: anything that puts a finding right. This section says how the parts work, and then where each package adds its own.
 
 ### When a machine has its turn
 
@@ -947,8 +992,10 @@ once. The arithmetic is in `timing.ts` beside it.
   that of the window.
 - **A `cron_expression` without a window is exact,** so all machines without a row of their own start then, 4 at once.
 - **A window** is from `window_start` to `window_end`, minutes after midnight in `TZ`, also over midnight. A task never starts outside it. A missed run waits for the next one, and with a
-  `cron_expression` for the next one of the right day (`findDueRun`): a restart planned for Sunday never comes on Monday. Such a schedule counts from its last change, so switching it on in the middle of the week catches nothing up. When the clocks
+  `cron_expression` for the next one of the right day (`findDueRun`): a restart planned for Sunday never comes on Monday. When the clocks
   change, the window has an hour less or more.
+- **Every `cron_expression` counts from its last change** (`countFrom`), so switching it on catches nothing up. After a change, half of the task's minimum must have passed since its last run: a daily summary that is moved from 08:00 to 09:00 comes no second time on that day. It is `updated_at` that
+  counts: any other change of the row does the same. A machine that goes back to the default has lost its row, so a run of the default that it missed starts at once, and the preview says so. An interval counts from the last run, so a shorter one can be due at once.
 - **Clocks:** a time that spring leaves out runs once, right after the gap. A time that autumn has twice runs once.
 - **`requestTask`** adds a row to `task_request`. That run ignores the schedule and the window, also when the schedule is off. Asking twice before it starts gives one run. Asking
   during a run gives another one. An audit that is thrown away because of a job, or cut off by a stop of the worker, asks for itself again. One that ended with a crash of the worker does not, or it could crash it for ever.
@@ -974,7 +1021,7 @@ once. The arithmetic is in `timing.ts` beside it.
 throws loses only its own changes, and the log names it. The run still counts as `succeeded`.
 
 `readAuditCheck(audit, 'firewall.ufw_rules')` in `src/shared/audit.ts` is how to read the audit. It gives `known`, `partial`, `unknown` (the machine could not tell), `absent` (this machine has none) or `missing` (this
-`fleet-audit` is too old). Never take the last three for "nothing found". The checks that package A adds have their schema there already.
+`fleet-audit` is too old). Never take the last three for "nothing found". The checks that came with 1.7.0 are `laterChecks` there.
 
 A job that worked on a machine asks for `full_check` when it ends, also when it failed (`src/worker/checkAfterJob.ts`), except `read_host_key`, `test_login` and `update_names`.
 
@@ -998,29 +1045,73 @@ Of a job, `queued_at` was added for the wait. **Run again** uses the row of the 
 `readDiagnostics` (`src/server/diagnostics/`) counts all rows of the period in one pass. With 100 machines and 90 days (286,560 runs, 3,000 setups with 60 kB of output for each step) it took, on a workstation, about
 190 ms for 30 days of tasks, 120 ms for 30 days of steps and 20 ms for one day of tasks. The two indexes and the plus before `task_key` are what makes that so: SQLite has no statistics here, and takes the wrong index without it.
 
+### The updates of a machine
+
+The tab **Updates** (`src/components/machineUpdates/`) shows `update_state`, which `readers/updates.ts` fills from each audit. The rules are in `src/server/updatesOfMachines/`.
+
+- **Never "zero" without proof.** A count is null when the machine could not list its updates. With package lists older than 3 days, or of unknown age, the page says that it cannot say what waits.
+- **`findUpdatesProblem`** says why Fleet changes nothing: the central machine and a Proxmox node only get commands to copy. Each job asks it again when it starts.
+- **`data/os-support.json`** has the end of support of each system, with sources. `checkedOn` is when somebody compared all dates. After 183 days the page says that they can be out of date. Compare them for each release.
+  For Debian the end is that of LTS, whose updates come from the same source.
+- **The schedule** `automatic_updates` is kept by the machine. `readWantedUpdates` turns the row into what the role gets: an interval means the time of the system, `M H * * *` that time, and a window or a time of the
+  default row is spread over the machines. Any other expression, such as weekly, is refused (`isDaily`). `applyKeptSchedule` starts the job after a change on the tab or on the pages of schedules; a new default goes to each machine without a schedule of its own. `readVariables` passes it, so a repeated setup changes nothing.
+  `runRoles` saves what was written, and the page compares that with what is wanted. A machine without such a note was set up by an older version, whose role left out other packages, so the page offers to bring the schedule to it.
+- **`install_updates`** starts `fleet-updates.service` on the machine with `systemd-run` and reads its output every 3 seconds. dpkg goes on when the connection breaks, when the worker stops and when the job is cancelled. Script, output and result are in `/run/fleet-updates`,
+  in memory, so a full disk does not lose them. It waits up to 10 minutes for the locks of apt, and refuses when less than 500 MB are free (150 MB on a separate `/boot`). `security` runs `unattended-upgrade`, so it leaves out the
+  same packages as the timer. The folder is removed only after a job has read the result: the next job first shows and saves what an unread one did. A shutdown waits for the script (`trap`), up to 15 minutes. `all` runs `apt-get upgrade --with-new-pkgs`, which removes nothing. Neither changes the release or restarts the machine.
+- **`restart_machine`** runs only when the owner asks. It is refused while packages are being installed, and while another machine with the same main role restarts. It waits for a new boot ID.
+- Both compare the enabled services and the containers that run with those before (`runningServices.ts`), and fail with the names of what is missing. Docker is asked at its socket: `docker ps` refuses a daemon that is older than itself, which
+  is the normal state after `docker.io` of Ubuntu was updated.
+
 ### Where each package plugs in
 
 A stand-in is there to be replaced: keep its file, its key and its signature. To switch on a task set `isBuilt: true`. To show a tab, give it `children` and take `isHidden` away in `MachinePage.tsx`.
 
 | Package | Add your work to | Keys and types |
 |---|---|---|
-| A, `fleet-audit` | `bootstrap/roles/audit/**`, then a new recording beside `tests/recorded/fleetAudit/machine-after-setup.json` | `auditChecks` in `src/shared/audit.ts` has the names and forms. `later-checks.json` in the same folder is a made-up sample: replace it with a recorded one. `KNOWN_ISSUES.md` 199 is yours too |
+| A, `fleet-audit` | `bootstrap/roles/audit/**`, then a new recording beside `tests/recorded/fleetAudit/machine-after-setup.json` | `auditChecks` in `src/shared/audit.ts` has the names and forms. Built. `docker-and-proxmox.json` in the same folder is recorded, `later-checks.json` made up |
 | B, checks (built) | See "Checks". C puts its button into `checks/CheckItem` and D, I read `listFindings` of `src/server/checks/readChecks.ts` | `checkDefinitions`, `CheckDifference`, `appliesFrom`; task `quick_check`; tab `checks`; tables `expected_state`, `check_result`; `notify` |
 | C, fixes and firewall | `src/worker/fixes/`, `readMachine/readers/firewall.ts`, `src/server/firewall/`, roles `firewall_rules` and `remove_access` | `fixActions` (for `set_hostname` and `start_time_sync` give those tasks of `base` a tag of their own: the whole role updates all packages and may restart); jobs `fix_check`, `change_firewall`; settings `fleet_firewall_owner_rules`, `fleet_access_to_remove`; tab `firewall`; table `firewall_state` |
-| D, schedules and notifications | `src/worker/sendNotifications.ts`, `tasks/sendDailySummary.ts`, `src/server/notifications/`, `src/components/schedules/`, `src/components/notifications/` | Tasks `notifications_send`, `daily_summary`; `notification.severity`; `intervalChoices`, `toCronExpression`, `minimumSeconds`, `offWarning`; `requestTask`; tab `schedules`; table `notification` |
+| D, schedules and notifications | Built: see "The pages of schedules" and "Notifications" below | |
 | E, Pulse and traffic | `tasks/readPulse.ts`, `src/worker/pulse/`, `src/server/integrations/`, roles `pulse_agent` and `tailnet_services` | `Integration`, `UsageSnapshot`; task `pulse_read`; job `install_pulse_agent`; setting `fleet_tailnet_services`; tab `usage`; tables `traffic_period`, `traffic_counter`, `snapshot`, `integration_state` |
-| G, system details | `readMachine/readers/systemDetails.ts`, `src/server/systemDetails/`, `src/components/system/` | Tab `system`; table `system_details`. Software: the newest list whole, older ones as differences, kept 1 year, which the reader also cleans |
-| H, updates | `readMachine/readers/updates.ts`, `src/worker/updates/`, `tasks/restartInWindow.ts`, role `automatic_updates` | Jobs `install_updates`, `restart_machine`, `apply_update_schedule`, `update_machines`; tasks `automatic_updates`, `restart_window`; `schedule.applied_at` and `apply_problem`; tab `updates`; table `update_state`. **`readVariables` in `src/worker/setUpMachine/variables.ts` must then pass `fleet_automatic_updates` and its time,** or the step `base` of a setup that runs again puts back the defaults. `restart_needed_since`, `last_auto_success_at` and `firstSeenAt` of a waiting package are for "since when" |
-| I, Tailscale, matching, dashboard | `tasks/readTailscale.ts`, matching and health in `src/server/` | `ExternalItem`, `IntegrationHealth`; tasks `tailscale_read` and `location_database_refresh`, which is monthly and has no file yet; tables `integration_link`, `discovered_item`. When a machine is back online, `requestTask` for `full_check` |
+| G, system details | Built. The sections are saved by `saveDetection`; the reader only removes old versions. See "System details" in `docs/data-model.md` | A new part of a section: its form in `items.ts`, its value in `describeSections.ts`, its text in `parts.ts`. Page, changes and search follow by themselves |
+| H2, updates of several machines | `tasks/restartInWindow.ts`, `src/worker/updates/updateMachines.ts` | Job `update_machines`; task `restart_window`. For one machine see "The updates of a machine" |
+| I, Tailscale, matching, dashboard | Done. See "Finding the machine of a device" and "The dashboard" | `planLinks`, `saveItems`, `readMonitoring`, `readIntegrationHealth` |
 | J, home gateway; K, TrueNAS | Clients in `src/server/integrations/` | `Integration`. For a new poll add its key to `fleetTaskKeys` |
 
 `readMachine/`, `tasks/` and `fixes/` without more are below `src/worker/`.
 
 - **`notify(transaction, …)`** (`src/server/notifications/notify.ts`) puts a message in the outbox. Call it in the transaction that saves the finding. The same `dedupeKey` is never put there twice, so a finding that may come back needs
-  something in the key that changes, such as the moment when it was first seen, and a daily repeat needs the day.
+  something in the key that changes, such as the moment when it was first seen. **From a check, only for what is critical and new.** The daily summary reads all open differences from `check_result` by itself, so a call for a
+  warning says it twice there, and a daily repeat of a critical one too. What is in no `check_result`, such as traffic, calls it for a warning as well.
 - **A job of these** gets its details from `parameters`, checked with Zod, as `lock_down_machine` does. `src/shared/jobs.ts` has all seven titles and steps. Split a step there when one is not enough.
 - **Shared files** that several packages touch in one line each: `schedules.ts` and `jobs.ts` in `src/shared/`, `MachinePage.tsx`, `events.ts`. Keep those changes small.
 - **Another column or table:** no package makes a migration. Ask the lead, who makes one more at the end.
+
+### The pages of schedules
+
+- `listSchedules.ts` in `src/server/schedules/` reads what the cards show, `changeSchedules.ts` checks and saves. A task with `isBuilt` is on the pages by itself, with its minimum, its `maximum`, its `offWarning` and the tab of the machine.
+- **The next runs come from `listNextRuns` in `timing.ts`,** which asks the same functions as the scheduler. A test compares the two. Change them together.
+- **A machine whose schedule equals the default has no row.** Saving the same values deletes it, so it follows later changes of the default.
+- **The minimum of a cron expression** is the shortest time between two of its runs, counted in UTC (`findShortestPause`). In a timezone, a daily task would be under a day when the clocks change.
+- Only the plain choices can have a window. The form offers one only for tasks of machines, because one task has nothing to spread.
+- A task that the machine keeps (`isKeptByMachine`) has no **Run now** and no next runs. Saving empties `applied_at`, and the card says "Not on the machine yet" or `apply_problem` until it is filled. **Queue the job `apply_update_schedule` in `writeValues`** when it is built.
+- The timezone is `TZ` of the process, and the pages write times in `FLEET_TIMEZONE`. On a machine both are the same. In a test, set both.
+
+### Notifications
+
+`notify` → table `notification` → `sendNotifications` (worker, every 30 seconds, and within a second after a critical finding) → each address in the locked file `integrations/notifications`.
+
+- **What goes alone:** what is critical, or has no severity. Warnings and notices wait for `writeDailySummary` (`dailySummary.ts`), which also has every open difference of `check_result`, machines whose checks have not worked for 24 hours, and
+  critical messages that may not have arrived. A critical difference whose message was sent less than a day ago is left out. The message of a difference is the first critical one of the machine since `firstSeenAt`, so **call `notify` after the moment in `firstSeenAt`**, in the same transaction. When there is nothing to say, nothing is sent.
+- **A warning is taken out of the outbox when a summary shows it.** One without room waits for the next. When a summary is given up, the next one has its warnings again: `sent_at` of a warning is the moment in the `dedupe_key` of its summary.
+- **Never twice, so in doubt not again.** `sendMessage` tells apart `failed` (it surely did not arrive: no connection, or any answer but 2xx) and `unknown` (the connection was open and no answer came, or a proxy says so with 504 or 524). Only `failed` is tried again.
+  This is why it uses `node:http` and not `fetch`, which does not say whether anything was sent, and has the address in some error texts.
+- **Before each attempt a mark is saved** (setting `notification_deliveries`), so a worker that is killed in the middle leaves "may have arrived". It also remembers which address has a message that another one still waits for.
+  Marks that are left are settled at the start of a run, so a run ends only when every address has ended.
+  The addresses are read again before each message, because the owner can change them meanwhile. When the worker is stopped in the usual way, a message on its way gets 5 seconds for its answer.
+- **The pause is one of the address, not of the message:** 1, 2, 4, 8, then 15 minutes, or what a 429 asks for, up to an hour. One message that an address always refuses goes last, so others pass it. After 24 hours Fleet gives a message up.
+- **Text from machines** loses its control characters in `cleanText`. For Discord every sign that formats, links or mentions gets a backslash, the text is only in an embed, and `allowed_mentions` is empty.
 
 ## Checks
 
@@ -1175,12 +1266,14 @@ type that the worker does not know stays queued.
 | `specs_refresh` | Every 86,400 seconds | In the loop |
 | `proxmox_refresh` | Every 300 seconds | Beside the loop |
 | `domains_read` | Every 900 seconds | Beside the loop. Does nothing without the keys of Porkbun |
+| `notifications_send` | Every 30 seconds | Beside the loop. A poll: see `integration_state` |
+| `daily_summary` | `0 8 * * *` | Beside the loop. Only writes the message |
 | `full_check` | Every 21,600 seconds, for each machine | Beside the loop, on as many machines at once as the owner allows, at first 4 |
 | `quick_check` | Every 3,600 seconds, for each machine | The same as `full_check`. Only the sections `ssh` and `firewall`, and the look from outside |
 
-So the daily ones except the backup have no fixed time of day: it depends on when Fleet was installed and when they last ran.
+So the daily ones except the backup and the summary have no fixed time of day: it depends on when Fleet was installed and when they last ran.
 
-**To run one now,** call `requestTask` (`src/server/schedules/schedules.ts`). No page has a button for it yet.
+**To run one now,** call `requestTask` (`src/server/schedules/schedules.ts`), as **Run now** in Settings > Schedules does.
 
 - In a test, call the function that does the work, as `lockdown.test.ts` does with `lookAtLockedMachines(database, signal)`, `setUpMachine.test.ts` with `readProxmoxNodes(database, settings, signal)`, `domains.test.ts` with `readDomains(database, settings, signal)` and `readMachine.test.ts` with `readMachine({ database, settings, signal, machineId })`.
 - In a database for development, `.data/fleet.sqlite`, make it due: `update schedule_run set started_at = 0 where task_key = 'specs_refresh'`. When it has never run: `update schedule set created_at = 0 where task_key = 'specs_refresh'`.
@@ -1196,11 +1289,11 @@ How it runs:
 - **First run.** A new row counts from the moment it was added, so nothing runs at once.
 - **Missed runs.** A task that was missed, once or many times, runs once when the worker is back. One with a window waits for the next window.
 - **Off.** `schedule.enabled` set to false switches it off. The worker reads the row again every second, so any change
-  works at once, without a restart. No page and no code changes it yet. **A deleted row comes back** at the next start of the worker, switched
+  works at once, without a restart. **A deleted row comes back** at the next start of the worker, switched
   on and with its first schedule. After the row exists, a change to `first` in `taskDefinitions` does not reach it: that needs a migration.
 - **Failure.** `schedule_run.result` becomes `failed`. The reason is only in the log of `worker`, as `A scheduled task
   failed`. It is not tried again before its next time, and no event is written. `domains_read` also saves it in the setting `dns_reading`, and the page Domains shows it.
-- **Last run.** `findLastRun` in `schedules.ts`. The Backups page shows one, for `fleet_backup`, and Settings > Diagnostics that of each task that ran in the chosen period.
+- **Last run.** `findLastRun` in `schedules.ts`. The page Schedules shows that of each task, and Settings > Diagnostics that of each task that ran in the chosen period.
 - **The last run of a task is never removed,** however old. A task without a run counts from the day its row was added, so a
   rare one would run again at once.
 
@@ -1219,11 +1312,11 @@ Work on DNS is the exception: `domains_read` and the steps of jobs that read or 
 - One that changes a machine must be a job instead, because two changes would share the undo of the machine.
 - A task has no `JobContext`. For `fleet-audit` use `auditAlone` (`src/worker/readMachine/auditAlone.ts`). Another command needs a temporary folder, `writeKnownSshFiles` and `runSsh`, as in that file.
 
-**The download of the location database** is no scheduled task and leaves no `schedule_run`. `work` in `src/worker/main.ts` starts `fetchMissingLocationDatabase` (`src/worker/locationDatabase.ts`)
-once, without waiting for it. It calls `downloadLocationDatabase` (`src/server/integrations/dbIpCityLite.ts`), which may take
+**The first download of the location database** is no scheduled task and leaves no `schedule_run`. `work` in `src/worker/main.ts` starts `fetchMissingLocationDatabase` (`src/worker/locationDatabase.ts`)
+once, without waiting for it. The monthly task `location_database_refresh` is one. Both call `downloadOnce`, which joins a download that runs already, and that calls `downloadLocationDatabase` (`src/server/integrations/dbIpCityLite.ts`), which may take
 10 minutes and ends when its `signal` says that the worker stops. A task that waited for that function would keep
 new jobs from starting for as long.
-Never run two downloads at once, because both write `dbip-city-lite.mmdb.new`.
+Always use `downloadOnce`: two downloads at once would both write `dbip-city-lite.mmdb.new`.
 
 **A command of the `fleet` host program.** The program is one Python file without packages,
 `bootstrap/roles/fleet_app/files/fleet`.

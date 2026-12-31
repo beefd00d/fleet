@@ -15,6 +15,7 @@ import {
   machineAddress,
   notification,
 } from '../../src/server/database/schema';
+import { readMonitoring } from '../../src/server/machines/monitoring';
 import { parseWorkerSettings } from '../../src/server/settings';
 import { parseAudit, type CheckKey, type JobType } from '../../src/shared';
 import { createDatabase, prepareMachines } from '../testDatabase';
@@ -477,6 +478,14 @@ describe('a machine that Fleet has set up', () => {
     outside = { ...structuredClone(lookedAt), notChecked: [`Not tried from outside: ${ipv6}`] };
     check();
     expect(read('ssh_public_ports').differences).toHaveLength(1);
+    expect(
+      database
+        .select()
+        .from(checkResult)
+        .all()
+        .find(({ checkKey }) => checkKey === 'ssh_public_ports')?.status,
+    ).toBe('changed');
+    expect(readMonitoring(database, { machineId, now }).get(machineId)?.reasons.join()).toContain('Critical finding');
     expect(listFindings(database, now).map(({ severity }) => severity)).toContain('critical');
     outside.answers.push({ ...answerOpen(ipv6, 22), answer: 'silent' });
     outside.notChecked = [];
@@ -517,6 +526,13 @@ describe('a machine that Fleet has set up', () => {
     check();
     expect(read('firewall_rules')).toMatchObject({ state: 'changed', severity: 'critical' });
     expect(messages()).toHaveLength(1);
+  });
+
+  it('says nothing about Pulse on a machine that never had it, also when the login fails', () => {
+    check({ problem: 'no answer in time' });
+    expect(readMachineChecks(database, machineId, now).checks.map(({ key }) => key)).not.toContain(
+      'services_pulse_agent',
+    );
   });
 
   it('believes no program that only has the name of the one of Docker', () => {

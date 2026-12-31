@@ -69,6 +69,11 @@ describe('when the clocks change', () => {
     expect(isInWindow(window, new Date('2027-03-14T08:40:00Z'), 0)).toBe(false);
   });
 
+  it('places a run of the next day in the window of that day, which can be shorter', () => {
+    // The window ends at 11:04 UTC on the day when the clocks change.
+    expect(listRuns(every(86_400, [92, 364]), '2027-03-13T09:55:00Z', 1, 0.907)[0]).toMatch(/^2027-03-14T10:/);
+  });
+
   it('keeps an interval', () => {
     expect(listRuns(every(6 * 3600), '2027-03-14T00:00:00Z', 3)).toEqual([
       '2027-03-14T06:00',

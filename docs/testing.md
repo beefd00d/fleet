@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.70.0 |
+| Version | 0.76.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:01 CST |
+| Last modified | 2026-12-31 08:30 CST |
 
 ## The web app
 
@@ -51,12 +51,15 @@
 | `tests/unit/machineRules.test.ts` | What each kind has at each place: what is asked, refused and hidden, changes of kind, the home gateway, and what is never set up |
 | `tests/unit/schema.test.ts`, `migrate.test.ts` | The rules in the database. Fails when the schema has a change without a migration |
 | `tests/unit/detection.test.ts` | From the output of `fleet-audit` to specs, addresses, events and reverse names, against a real database |
+| `tests/unit/systemDetails.test.ts` | The versions of the system details: changes, answers with gaps, restarts of Docker, two answers at once, old versions, limits, the search. `tests/systemAudit.ts` puts both samples together into one audit |
+| `tests/end-to-end/system.spec.ts` | The System tab, also with HTML and very long names from a machine |
 | `tests/unit/describeStorage.test.ts` | What the Disks tab says about each recorded machine |
 | `tests/end-to-end/disks.spec.ts` | The Disks tab with those machines, and with nothing detected |
 | `tests/end-to-end/machine.spec.ts` | What was detected, and the groups of addresses. Edits fields in place: text, choice, switch, lists, numbers and a date, by keyboard and by click, a refused value, the question, emptied fields, two open fields, a change from elsewhere, the event after it, the hidden fields of a machine at home |
 | `tests/end-to-end/addMachine.spec.ts` | Adding a server at home, a network device and SFTP storage, and what their pages leave out. A rented server and an order are in `roles.spec.ts` |
 | `tests/unit/changeHosting.test.ts`, `tests/end-to-end/changeHosting.spec.ts` | Correcting whether a machine is rented or at home, and every reason against it. That the page offers exactly the kinds that the server accepts. The warning about a private address that two machines have |
-| `tests/end-to-end/dashboard.spec.ts` | Table and cards, search, filters, columns, the menu of a phone |
+| `tests/end-to-end/dashboard.spec.ts` | Table and cards, search, filters, columns, the menu of a phone, monitored machines and old data, and that 100 machines take under 500 ms |
+| `tests/end-to-end/discovered.spec.ts` | Linking, ignoring and adding devices, a Tailscale that cannot be read, Settings > Health limits |
 | `tests/end-to-end/reload.spec.ts` | That nothing moves or changes color during a reload: it looks at every picture of a slowed browser, and compares a page without scripts to the finished one. Add an element to `watchedOnComputer` and `watchedOnPhone` when a page gets a new part. Why it can fail: "The first picture is the last one" in `docs/architecture.md` |
 | `tests/end-to-end/restart.spec.ts` | A page that is open while Fleet restarts, and while another build takes its place. It makes that build itself, from a copy of `src/` with two server functions renamed and every component changed, so it runs in one project only |
 | `tests/integration/everyEntrance.test.ts` | Sign-in and a validator for every server function, by itself |
@@ -90,6 +93,10 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/runJob.test.ts` | Steps in order, skip, failure, run again, cancel, interruption, hidden secrets, a full disk, and `runCommand` |
 | `tests/unit/setUpMachine.test.ts` | The jobs `read_host_key`, `test_login`, `set_up_machine`, `set_up_proxmox_node` and `update_names` from start to end, and `readProxmoxNodes`. See "The stand-ins for ssh and Ansible" |
 | `tests/unit/lockdown.test.ts` | The other two jobs, `lock_down_machine` and `turn_off_first_login`, `lookAtLockedMachines`, and what the page says about public SSH. It has stand-ins of its own |
+| `tests/unit/health.test.ts` | The rules of the health status, each against those that come after it, old data, slow schedules, a machine that may be off |
+| `tests/unit/monitoring.test.ts` | What the status is made from: limits, the end of a key, findings, traffic, and answers in an unknown form |
+| `tests/unit/planLinks.test.ts` | Which machine a device is: capitals, two with one name, a machine that was installed again, links of the owner |
+| `tests/unit/readTailscale.test.ts` | The poll of Tailscale from start to end with `fakeTailscale.ts`, and what the owner does on Discovered |
 | `tests/unit/warnings.test.ts` | Which machines have a warning on the dashboard, and which must not |
 | `tests/unit/planRecords.test.ts` | Which records in DNS are made, changed and left alone |
 | `tests/unit/proxmox.test.ts` | Guests and storage of a node: new, gone, replaced, removed. Its job and the look every 5 minutes are in `setUpMachine.test.ts` |
@@ -108,14 +115,18 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/schedules.test.ts` | First schedules, switched off, missed runs, failures, runs that were cut off, 90 days. Of `scheduledTasks.ts` only that nothing starts during an update, in `updates.test.ts` |
 | `tests/unit/timing.test.ts` | When a schedule is next due: both changes of the clocks, windows, the spread over machines, what counts as old |
 | `tests/unit/machineSchedules.test.ts` | Schedules of machines against the default, changes without a restart, runs that were asked for, at most 4 machines at once when nothing is set, a busy machine, polls, the outbox |
+| `tests/unit/changeSchedules.test.ts` | What the pages of schedules show and save: own schedules, reset, minimums, **Run now**, the notice, and that the next runs are those that the scheduler starts, also when the clocks change |
+| `tests/unit/sendNotifications.test.ts` | The three formats, hostile text, pauses, two addresses, redirects, a killed and a stopped worker, the daily summary, and that no address is in the database, the log or the page. `tests/receiver.ts` is a real server on this computer that answers, refuses or hangs. One test waits 10 seconds for it |
+| `tests/end-to-end/schedules.spec.ts`, `notifications.spec.ts` | Both pages of Settings and the tab of a machine. The worker does not run there |
 | `tests/unit/readMachine.test.ts` | The audit without a job, with a stand-in for `ssh`: what is saved, that a failed login changes nothing, a job that starts meanwhile, the central machine |
+| `tests/unit/machineUpdates.test.ts`, `tests/end-to-end/machineUpdates.spec.ts` | The updates of machines: what the page says about an audit, support dates, the schedule, who is refused, and the jobs with a stand-in for `ssh`. The script that installs is not run by any test: try a change of it on a real machine |
 | `tests/unit/checks.test.ts` | The checks on the recorded audit, changed for each case: what is a finding, how loud, how often it is told, accepting, jobs, answers in part or none. Each case about a finding that must not end was once a fault |
 | `tests/unit/lookFromOutside.test.ts` | The look from outside with a stand-in for `ssh`: which ports, IPv6, the central machine, a machine that lies or fails, and `quick_check` |
 | `tests/end-to-end/checks.spec.ts` | The page Checks, the tab of a machine, accepting, and Settings > Checks, on a computer and a phone. The findings are made up by `addSampleChecks` |
 | `tests/unit/diagnostics.test.ts` | Settings > Diagnostics: median and 95%, periods and filters, what counts in no time, a second try of a job, why a task waited, and that a changed limit holds without a restart. How long the parts of a login take is in `readMachine.test.ts`. The speed with many rows has no test: the numbers in "Limits and measured times" in `docs/architecture.md` were measured by hand |
 | `tests/end-to-end/diagnostics.spec.ts` | That page: sorting, one row for each machine, the single runs, filters that survive a reload, and saving the limits |
-| `tests/unit/audit.test.ts` | The form of what `fleet-audit` says, on the recorded and the made-up sample |
-| `tests/unit/dbIpCityLite.test.ts` | Lookup and download of the location database, also `fetchMissingLocationDatabase` of the worker |
+| `tests/unit/audit.test.ts` | The form of what `fleet-audit` says, on two recorded samples and a made-up one |
+| `tests/unit/dbIpCityLite.test.ts` | Lookup and download of the location database, also at the start of the worker and with the monthly task |
 | `tests/unit/backups.test.ts` | Restoring, refusing a damaged file or another name, the 14 days, the list |
 | `tests/integration/database.test.ts` | The commands of `dist/web/database.js`: output and exit codes |
 | `tests/unit/updates.test.ts` | The list of releases, `startUpdate`, `settleUpdate`, no work during an update |
@@ -218,7 +229,7 @@ What else runs without a server, all of it also in `.github/workflows/ci.yml`:
 | `python3 -m unittest discover bootstrap/roles/audit/tests` | The program `fleet-audit` |
 | `python3 -m unittest discover bootstrap/roles/proxmox_firewall/tests` | The firewall rules of a Proxmox node, for made-up nodes. Ansible works out the real variables, so `ansible-playbook` must be in the `PATH`. Whether Proxmox accepts the rules shows only on a node |
 | `python3 -m unittest discover bootstrap/roles/firewall/tests` | The undo tool, in a namespace with its own `/etc` and `/var/lib` of a fixed size, and stand-ins for systemd, UFW, the clocks and Proxmox: a full disk, a damaged state, the deadline, the tries, a run that is stuck, programs and locks that hang, SSH settings that do not start, and which role may confirm. It shows nothing about the real firewall. Needs `unshare` for a normal user, or root |
-| `python3 -m unittest discover bootstrap/roles/fleet_app/tests` | The `fleet` program, and three parts of the installer: the check for an older clone, the ports, the options for one run, and how the role keeps Fleet's secret key. `test_secret_key.py` runs the real tasks, so `ansible-playbook` must be in the `PATH` with the collections in `ANSIBLE_COLLECTIONS_PATH`, and it needs `unshare` for a normal user, or `sudo` without a password. The others need only Python and bash |
+| `python3 -m unittest discover bootstrap/roles/fleet_app/tests` | The `fleet` program, and three parts of the installer: the check for an older clone, the ports, the options for one run, and how the role keeps Fleet's secret key. `test_secret_key.py` runs the real tasks, so `ansible-playbook` must be in the `PATH` with the collections in `ANSIBLE_COLLECTIONS_PATH`, and it needs `unshare` for a normal user, or `sudo` without a password. Only with `sudo` can it see that a file has the wrong owner. The others need Python and bash, and two tests of the `fleet` program ask a running Docker which containers there are |
 | `scripts/test-bootstrap.sh debian:13` | The roles `base`, `user`, `sshd` and `audit` in a container, and that a repeated run changes nothing. See "Releases, updates and backups" |
 
 **No automated test** covers the rest of `install.sh` or the other roles: `tailscale`, `firewall`, `docker`, `lockdown`, `dokploy_panel`,
@@ -245,8 +256,10 @@ Example addresses count as `reserved`, never `public`, so scopes are tested sepa
 2026-12-30. There the addresses were replaced afterwards, so the scope is still `public`. The app's tests and the browser tests
 read them. They are from before `fleet-audit` reported partitions, so they also test an older version.
 
-`machine-after-setup.json` is the whole answer of 1.6.0 on a virtual machine with Ubuntu 24.04 after all roles, recorded on 2026-12-31 with addresses, names and hardware replaced. `later-checks.json` is
-written by hand: it has the checks that `fleet-audit` does not have yet, in the form that `src/shared/audit.ts` expects.
+`machine-after-setup.json` is the whole answer of 1.6.0 on a virtual machine with Ubuntu 24.04 after all roles, recorded on 2026-12-31 with addresses, names and hardware replaced. `later-checks.json` has
+the checks that came with 1.7.0, written by hand, and the tests of the system details count on what is in it. `docker-and-proxmox.json` has the same checks recorded: the same day on a virtual machine with Ubuntu 24.04 and Docker, with fewer packages
+and units, and `proxmox.firewall` from a virtual machine with Proxmox VE 9.3. `requested_port` was added to it later. No physical machine was there for `hardware.maker`.
+`bootstrap/roles/audit/tests/proxmox-firewall/` has the rules and files of that node, and `docker/` what Docker said about three containers. After recording again, compare the whole answer with `src/shared/audit.ts`: a wrong type there makes a check unknown.
 
 **No physical machine, container, RAID, LVM, ZFS or Btrfs was recorded.** `bootstrap/roles/audit/tests/storage/` has made-up output of
 each program, written by hand and compared with no real machine, for five machines. The files `disks-*.json` in `tests/recorded/fleetAudit/` are what
@@ -470,9 +483,10 @@ The unit tests did not find that UFW was reported as active after `ufw disable`,
   sorts before `00-fleet.conf`, a program on the public address, a container on `0.0.0.0`, a `nat` redirect, a folder in
   place of `authorized_keys`, Docker stopped.
 - Put a different made-up word in each place that can hold a secret, such as a container's environment, a unit's command
-  line, a sudo rule, a key option and a private key pasted into `authorized_keys`. Then search the output for them.
-- `strace -f -e trace=%file,%network fleet-audit` must open nothing but `/dev/null` for writing, and connect only to
-  local sockets.
+  line, a sudo rule, a cron line, a key option and a private key pasted into `authorized_keys`. Then search the output for them.
+- `strace -f -e trace=%file,%network fleet-audit` must open nothing but `/dev/null` and nameless files in `/dev/shm` for writing, and connect only to
+  local sockets and to ports of the machine itself. On a Proxmox node `pvesh` also tries to make folders that are there already. The files below `/etc`, `/var/lib/apt`, `/var/lib/dpkg`, `/var/cache` and `/boot` must have the same times and sizes as before.
+- Run it while another program holds the locks of apt, with Docker stopped and with `dockerd` paused (`pkill -STOP dockerd`, about 50 seconds), with thousands of packages, and on a full disk.
 - On a machine set up with `central.yml`, replace the script with one that prints half a line and fails. After
   `systemctl start fleet-audit`, `latest.json` must be unchanged.
 

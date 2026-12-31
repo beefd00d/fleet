@@ -7,8 +7,11 @@ import { machineChecksQuery } from '../functions/checks';
 import { outdatedRecordsQuery } from '../functions/domains';
 import { machineAccessQuery, machineJobsQuery } from '../functions/jobs';
 import { locationsQuery } from '../functions/locationsQuery';
+import { machineUpdatesQuery } from '../functions/machineUpdates';
 import { machineEventsQuery, machineQuery } from '../functions/machines';
 import { publicSshQuery } from '../functions/publicSsh';
+import { systemChangesQuery, systemOverviewQuery } from '../functions/system';
+import { machineSchedulesQuery } from '../functions/schedules';
 import { idSchema } from '../shared';
 
 export const Route = createFileRoute('/machines/$machineId')({
@@ -21,11 +24,18 @@ export const Route = createFileRoute('/machines/$machineId')({
       queryClient.query({ ...machineChecksQuery(machineId), staleTime: 'static' }),
       queryClient.query({ ...machineJobsQuery(machineId), staleTime: 'static' }),
       queryClient.query({ ...machineAccessQuery(machineId), staleTime: 'static' }),
+      queryClient.query({ ...machineUpdatesQuery(machineId), staleTime: 'static' }),
       queryClient.query({ ...publicSshQuery(machineId), staleTime: 'static' }),
       queryClient.query({ ...rolesQuery(), staleTime: 'static' }),
       queryClient.query({ ...suggestionsQuery(), staleTime: 'static' }),
       queryClient.query({ ...locationsQuery(), staleTime: 'static' }),
       queryClient.query({ ...outdatedRecordsQuery(), staleTime: 'static' }),
+      // The tab says so itself when these fail. The rest of the page must open.
+      Promise.allSettled([
+        queryClient.query({ ...systemOverviewQuery(machineId), staleTime: 'static' }),
+        queryClient.query({ ...systemChangesQuery({ machineId }), staleTime: 'static' }),
+      ]),
+      queryClient.query({ ...machineSchedulesQuery(machineId), staleTime: 'static' }),
     ]);
     if (!machine) throw notFound();
   },
@@ -39,6 +49,7 @@ function Machine() {
   const { data: machine } = useSuspenseQuery(machineQuery(machineId));
   const { data: events } = useSuspenseQuery(machineEventsQuery(machineId));
   const { data: jobs } = useSuspenseQuery(machineJobsQuery(machineId));
+  const { data: schedules } = useSuspenseQuery(machineSchedulesQuery(machineId));
   // Gone for a moment after its order was cancelled, until the dashboard opens.
   return (
     machine && (
@@ -46,6 +57,7 @@ function Machine() {
         machine={machine}
         events={events}
         jobs={jobs}
+        schedules={schedules}
         tab={tab}
         onTab={(chosen) => void navigate({ search: { tab: chosen }, replace: true, resetScroll: false })}
       />

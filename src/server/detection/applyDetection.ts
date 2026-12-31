@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { and, desc, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import {
   addressFamilyLabels,
   addressScopeLabels,
@@ -8,14 +7,13 @@ import {
   virtualizationLabels,
   type ChangeResult,
   type Disk,
-  type JsonValue,
-  type SystemSection,
 } from '../../shared';
 import type { Database, Transaction } from '../database/connection';
-import { machine, machineAddress, systemDetails } from '../database/schema';
+import { machine, machineAddress } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { findPublicOwner } from '../machines/addresses';
 import { scopeAt } from '../machines/addressScope';
+import { saveSystemDetails } from '../systemDetails/saveSystemDetails';
 import { saveProxmox } from './saveProxmox';
 import { saveDetectedLockdown } from '../ssh/lockdownState';
 import { describeAudit, type DetectedAddress, type DetectedSpecs, type Detection } from './describeAudit';
@@ -67,13 +65,10 @@ export function applyDetection(
 export function saveDetection(transaction: Transaction, target: Machine, detection: Detection, answeredAt: Date) {
   // The clock of a machine can be wrong. A moment in the future would stay the latest one until it has passed.
   const seenAt = new Date(Math.min(answeredAt.getTime(), Date.now()));
-  const { system, hardware, disks, filesystems, addresses, lockdown } = detection;
-  if (system) saveSection(transaction, target.id, 'system', { ...system }, seenAt);
-  if (hardware) saveSection(transaction, target.id, 'hardware', { ...hardware }, seenAt);
+  const { addresses, lockdown } = detection;
+  saveSystemDetails(transaction, target.id, detection.sections, seenAt);
   // The page of the central machine reads its own file instead, because its SSH port can be another one.
   if (lockdown && !target.isCentral) saveDetectedLockdown(transaction, target, lockdown, seenAt);
-  if (disks) saveSection(transaction, target.id, 'disks', disks, seenAt);
-  if (filesystems) saveSection(transaction, target.id, 'filesystems', filesystems, seenAt);
   const changes = saveSpecs(transaction, target, detection.specs, seenAt);
   changes.push(...saveTailnetName(transaction, target, detection.tailnetName));
   const problems = [...detection.unread];
@@ -101,40 +96,6 @@ export function saveDetection(transaction: Transaction, target: Machine, detecti
     foreignAddresses,
     areAddressesRead: addresses?.completeFamilies.includes('ipv4') ?? false,
   };
-}
-
-/** Used and free space change all the time, and are no new version. */
-const leaveOutSpace = (key: string, value: unknown) => (key === 'space' ? undefined : value);
-
-/** Adds a row only when something is different, so that the older versions stay. */
-function saveSection(
-  transaction: Transaction,
-  machineId: string,
-  section: SystemSection,
-  data: Record<string, JsonValue>,
-  seenAt: Date,
-) {
-  const hash = createHash('sha256').update(JSON.stringify(data, leaveOutSpace)).digest('hex');
-  const latest = transaction
-    .select()
-    .from(systemDetails)
-    .where(and(eq(systemDetails.machineId, machineId), eq(systemDetails.section, section)))
-    .orderBy(desc(systemDetails.lastSeenAt), desc(systemDetails.firstSeenAt))
-    .limit(1)
-    .get();
-  if (latest?.hash === hash) {
-    transaction.update(systemDetails).set({ data, lastSeenAt: seenAt }).where(eq(systemDetails.id, latest.id)).run();
-    return;
-  }
-  transaction
-    .insert(systemDetails)
-    .values({ machineId, section, data, hash, firstSeenAt: seenAt, lastSeenAt: seenAt })
-    // The same answer again, read by a newer version of Fleet that takes more from it.
-    .onConflictDoUpdate({
-      target: [systemDetails.machineId, systemDetails.section, systemDetails.firstSeenAt],
-      set: { data, hash, lastSeenAt: seenAt },
-    })
-    .run();
 }
 
 const isAboutEqual = (before: number | null, after: number | null) =>

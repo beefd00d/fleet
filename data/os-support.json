@@ -1,0 +1,24 @@
+{
+  "checkedOn": "2026-12-31",
+  "sources": {
+    "ubuntu": "https://ubuntu.com/about/release-cycle",
+    "debian": "https://wiki.debian.org/LTS",
+    "proxmox": "https://pve.proxmox.com/pve-docs/chapter-pve-faq.html"
+  },
+  "systems": [
+    { "id": "ubuntu", "version": "20.04", "name": "Ubuntu 20.04 LTS", "supportEnds": "2025-05-31" },
+    { "id": "ubuntu", "version": "22.04", "name": "Ubuntu 22.04 LTS", "supportEnds": "2027-06-01" },
+    { "id": "ubuntu", "version": "24.04", "name": "Ubuntu 24.04 LTS", "supportEnds": "2029-05-31" },
+    { "id": "ubuntu", "version": "25.04", "name": "Ubuntu 25.04", "supportEnds": "2026-01-15" },
+    { "id": "ubuntu", "version": "25.10", "name": "Ubuntu 25.10", "supportEnds": "2026-07-09" },
+    { "id": "ubuntu", "version": "26.04", "name": "Ubuntu 26.04 LTS", "supportEnds": "2031-05-29" },
+    { "id": "ubuntu", "version": "26.10", "name": "Ubuntu 26.10", "supportEnds": "2027-07-15" },
+    { "id": "debian", "version": "10", "name": "Debian 10", "supportEnds": "2024-06-30" },
+    { "id": "debian", "version": "11", "name": "Debian 11", "supportEnds": "2026-08-31" },
+    { "id": "debian", "version": "12", "name": "Debian 12", "supportEnds": "2028-06-30" },
+    { "id": "debian", "version": "13", "name": "Debian 13", "supportEnds": "2030-06-30" },
+    { "id": "proxmox", "version": "7", "name": "Proxmox VE 7", "supportEnds": "2024-07-31" },
+    { "id": "proxmox", "version": "8", "name": "Proxmox VE 8", "supportEnds": "2026-08-31" },
+    { "id": "proxmox", "version": "9", "name": "Proxmox VE 9", "supportEnds": null }
+  ]
+}

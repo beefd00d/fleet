@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.28.0 |
+| Version | 0.29.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 05:30 CST |
+| Last modified | 2026-12-31 07:48 CST |
 
 | Service | Client |
 |---|---|
@@ -14,12 +14,27 @@
 | GitHub, list of releases | `checkForReleases` in `src/server/updates/releases.ts` |
 | GitHub, files of a release, signatures and images | Not in the app. `bootstrap/roles/fleet_app/files/fleet`, on the machine |
 | Tailscale, keys for new machines | `src/server/integrations/tailscale.ts`. The saved client and its test: `tailscaleAccess.ts` |
+| Tailscale, devices | `src/server/integrations/tailscaleDevices.ts`, the first `Integration` |
 | Tailscale, addresses of a name | `src/server/integrations/tailnetNames.ts`, through DNS and not the API |
 | Nameservers of a domain, and public DNS servers | `src/worker/domains/askDns.ts` |
+| Webhook, ntfy, Discord | `src/server/notifications/sendMessage.ts` |
 | Tailscale otherwise, Dokploy | None in the app. The roles use the commands on the machine |
 
 A new client goes into `src/server/integrations/`. For Tailscale and Dokploy, this file records what was
 proven on disposable Ubuntu 24.04 machines on 2026-12-29, by hand and then with the roles, for whoever writes the clients.
+
+## Webhook, ntfy and Discord
+
+One POST with JSON for each message, 10 seconds for the answer, no redirect. Any 2xx counts as arrived. Read on 2026-12-31: <https://docs.ntfy.sh/publish/> and
+<https://docs.discord.com/developers/resources/webhook>.
+
+| Format | What is sent | Limits |
+|---|---|---|
+| Webhook | `id`, `kind` (`finding`, `recovery`, `daily_summary`, `test`), `severity` or null, `machine` or null, `title`, `body`, `createdAt`. The `id` stays when a failed message is sent again | Fleet cuts the body at 3,500 bytes, for all |
+| ntfy | `topic`, `title`, `message`, `priority` to the address **without** the topic. Priority 5 is critical, 4 a warning, 3 the rest | Above 4,096 bytes ntfy makes a file of the message. A server that wants a login is not supported |
+| Discord | An embed and `allowed_mentions` with an empty `parse`, to `?wait=true`, because Discord otherwise answers before it has saved the message | 256 signs for a title and 4,096 for a text, after escaping |
+
+Tried on 2026-12-31: ntfy with ntfy.sh. Discord only with a stand-in, so what its app makes of the escaped text was not seen.
 
 ## DB-IP City Lite
 
@@ -35,7 +50,7 @@ Finds the city of an IP address. Client: `src/server/integrations/dbIpCityLite.t
 **Lookups stay on the machine.** Only the download goes out, and it contains nothing about the owner. The worker makes it
 when the file is missing or damaged, and tries again every hour until it is there. It looks only at its own start. Damaged
 means that the file does not open as a DB-IP database of cities. It needs `FLEET_LOCATION_DATABASE_ADDRESS`, which only
-the worker image sets, so tests and `pnpm dev` never download. **The monthly refresh is not scheduled yet.**
+the worker image sets, so tests and `pnpm dev` never download. The task `location_database_refresh` replaces it every month. When that fails, the old file stays, and the next try is a month later or **Run now**.
 
 - A download has 10 minutes and must be a readable city database before it replaces the old file. The size and format are
   all that can be checked: Fleet knows no checksum for it.
@@ -223,6 +238,24 @@ in `src/shared/integrations.ts`:
 - Without the rule: `tailscale: tailnet policy does not permit you to SSH to this node`, and ssh ends with 255.
 - When `tailscaled` starts again, the connection ends, but a command that runs on the machine goes on.
 
+### Reading the devices
+
+`GET /tailnet/-/devices`, every 5 minutes, with the scope `devices:core:read` ("Devices, Core: Read"). **Written after Tailscale's description of the API, read on 2026-12-31, and never tried with a real list,** because the
+client of the owner does not have the scope yet. `madeUpDevices` in `tests/recorded/tailscale.json` is invented after that description. Replace it with a recorded answer, without real names, when there is one.
+
+| Field | What Fleet makes of it |
+|---|---|
+| `nodeId` | The ID in `integration_link`. A new installation gives another one |
+| `name` | The name, up to the first dot. It has the `-1` of a second device. `hostname` is what the device calls itself, and is not used |
+| `connectedToControl` | Online or not. Missing counts as "does not say", and not as offline |
+| `lastSeen` | Left out while the device is connected |
+| `expires`, `keyExpiryDisabled` | The end of the key. A year 1 means none, and so does `keyExpiryDisabled` |
+| `isExternal`, `authorized` | Shared by somebody else, or not approved. Such a device is never found by its name |
+
+- Each request has 10 seconds, and is tried again after 1 and 4 seconds when Tailscale does not answer or has a fault. A refusal is not tried again.
+- Without a client the poll does nothing. Without the scope it fails with the sentence that says what to add, on Discovered and in Settings.
+- Text of a device is cut to 200 characters, and control characters are taken out.
+
 ### What a refusal of the API looks like
 
 Tested on 2026-12-30, recorded in `tests/recorded/tailscale.json`:
@@ -235,7 +268,7 @@ Tested on 2026-12-30, recorded in `tests/recorded/tailscale.json`:
 
 - A deleted key can still be read by its ID, with `revoked` and `invalid: true`.
 - The scopes are `auth_keys` ("Auth Keys: Write") and `devices:core:read` ("Devices, Core: Read"). The second one is only noted when
-  it is missing, because nothing uses it yet.
+  it is missing, because machines can be added without it.
 
 Create body: `{"name":"svc:fleet","ports":["tcp:443"]}`. On a change, send back both existing `addrs`.
 

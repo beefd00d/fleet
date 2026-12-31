@@ -237,16 +237,14 @@ describe('settleUpdate', () => {
       FLEET_HOST_DIRECTORY: hostDirectory,
     });
     addMissingSchedules(database);
-    database
-      .update(schedule)
-      .set({ createdAt: new Date(Date.now() - 3 * 86_400_000) })
-      .run();
+    const createdAt = new Date(Date.now() - 3 * 86_400_000);
+    database.update(schedule).set({ createdAt, updatedAt: createdAt }).run();
     report({});
     await runDueTasks(database, settings, { signal: new AbortController().signal, besideLoop: new Map() });
     expect(database.select().from(scheduleRun).all()).toEqual([]);
     report({ result: 'succeeded' });
     await runDueTasks(database, settings, { signal: new AbortController().signal, besideLoop: new Map() });
-    expect(database.select().from(scheduleRun).all()).toHaveLength(5);
+    expect(database.select().from(scheduleRun).all()).toHaveLength(6);
   });
 
   it('accepts the newer report of going back, which brings an old request with it', async () => {

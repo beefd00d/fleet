@@ -1,0 +1,10 @@
+2026-12-31 13:35:11,652 INFO Checking if system is running on battery is skipped. Please install powermgmt-base package to check power status and skip installing updates when the system is running on battery.
+2026-12-31 13:35:11,652 INFO Checking if connection is metered is skipped. Please install python3-gi package to detect metered connections and skip downloading updates.
+2026-12-31 13:35:11,652 INFO Starting unattended upgrades script
+2026-12-31 13:35:11,653 INFO Allowed origins are: origin=Debian,codename=trixie,label=Debian, origin=Debian,codename=trixie,label=Debian-Security, origin=Debian,codename=trixie-security,label=Debian-Security
+2026-12-31 13:35:11,653 INFO Initial blacklist: 
+2026-12-31 13:35:11,653 INFO Initial whitelist (not strict): 
+2026-12-31 13:35:13,990 ERROR failed to read deb file /var/lib/apt/lists/auxfiles/_etc_apt_mirrors_debian-security.list (E:Invalid archive signature)
+2026-12-31 13:35:14,465 INFO Packages that will be upgraded: linux-image-amd64 openssl
+2026-12-31 13:35:14,465 INFO Writing dpkg log to /var/log/unattended-upgrades/unattended-upgrades-dpkg.log
+2026-12-31 13:35:34,623 INFO All upgrades installed

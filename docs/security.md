@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.44.0 |
+| Version | 0.45.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:01 CST |
+| Last modified | 2026-12-31 08:30 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -115,8 +115,8 @@ With `--build` there is no signature. Root made the images on the same machine.
 
 ## Keys of outside services
 
-The keys of Porkbun and the client of Tailscale are entered in the app and saved in `integrations/porkbun` and
-`integrations/tailscale` in the data folder.
+The keys of Porkbun, the client of Tailscale and the addresses for notifications are entered in the app and saved in `integrations/porkbun`,
+`integrations/tailscale` and `integrations/notifications` in the data folder.
 
 - **Locked with `FLEET_SECRET_KEY`** (AES-256-GCM), which is outside that folder. So neither the folder nor a copy of it is enough.
   Backups of Fleet hold only the database, which never has the keys.
@@ -127,6 +127,9 @@ The keys of Porkbun and the client of Tailscale are entered in the app and saved
 - They are never logged. An error names the problem and not the request. The form accepts only letters, digits and `_` after the start,
   because Node repeats a header with a wrong character in its error message.
 - The clients follow no redirect, which would take the keys to another address.
+- **The address of a webhook and the topic of ntfy are secrets:** whoever has one can send to it, and with the topic also read. So no error, event or page has any part of them, not even the name of the server. Where a redirect leads is not repeated either.
+- An address may start with `http://`, for a receiver inside the tailnet. Over the internet everybody on the way could read it and the messages. Discord takes only `https://`.
+- **Messages leave Fleet.** They name machines and what is wrong with them, and ntfy.sh and Discord can read that. Never put a secret into one.
 
 ## Who can change DNS
 
@@ -222,7 +225,7 @@ How they work: "Checks" in `docs/architecture.md`.
 - **They find changes, not intruders.** Whoever has root on a machine can make its answer look right. Only the look from outside does not depend on it, and it sees only TCP ports.
 - **The machine that looks from outside is believed.** One that somebody has broken into can say "silent" for every port. It gets only addresses and ports, Fleet logs in there as it does for its own audit, and the program runs without sudo. Choose one that is not the most exposed.
 - **Everything a machine says is hostile text.** Control and direction characters are replaced, long texts are cut with a hash of the whole so that a change behind the cut still counts, and a list has at most 500 entries.
-- **A job of Fleet never ends an open finding.** The comment `fleet` on a rule of the firewall is text that anybody with root can write. A rule that gets it while a successful job of Fleet runs is taken for Fleet's own (`KNOWN_ISSUES.md` 200).
+- **A job of Fleet never ends an open finding.** The comment `fleet` on a rule of the firewall is text that anybody with root can write. A rule that gets it while a successful job of Fleet runs is taken for Fleet's own (`KNOWN_ISSUES.md` 217).
 - **Accepting is bound to what was shown**, so a second change cannot slip in behind the first.
 
 ## Published container ports
@@ -391,7 +394,7 @@ the machine shows the command and a button.
 
 The owner enters it in Settings > Integrations, and it is kept like the keys of Porkbun: see "Keys of outside services". The
 installer can bring one too, as `FLEET_TAILSCALE_CLIENT_ID` and `_SECRET` in `settings.env`. **What was entered in Fleet comes first,**
-also when it cannot be opened. It needs the scope `auth_keys` with `tag:server`. `devices:core:read` is optional. Whoever has it can add machines with that tag to the tailnet. Fleet makes a key for each machine that works once
+also when it cannot be opened. It needs the scope `auth_keys` with `tag:server`. `devices:core:read` is optional, and only reads: names, addresses, owners and last contact of every device on the tailnet, also of phones. Fleet keeps those that it does not know in `discovered_item`. Whoever has the client can add machines with that tag to the tailnet. Fleet makes a key for each machine that works once
 and for 15 minutes.
 
 **The test makes a real key:** ephemeral, for one use and one second, and deletes it at once.

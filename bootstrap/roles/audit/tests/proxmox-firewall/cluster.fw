@@ -1,0 +1,13 @@
+[OPTIONS]
+
+enable: 1
+
+[RULES]
+
+GROUP web -i vmbr0
+IN Ping(ACCEPT) # fleet
+
+[group web] # web servers
+
+IN ACCEPT -p tcp -dport 80,443 # token=hunter2secret
+
