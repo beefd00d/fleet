@@ -48,7 +48,7 @@ it('shows jobs, integrations, disks and ways into a machine from a copy', async 
   const audit: unknown = JSON.parse(readFileSync('tests/recorded/fleetAudit/disks-zfs-mirror.json', 'utf8'));
   expect(applyDetection(database, { machineId, audit })).toMatchObject({ ok: true });
   const readPages = (from: Database) => ({
-    job: readJob(from, jobId, 'alex'),
+    job: readJob(from, jobId, settings),
     log: readJobLog(from, jobId, null),
     jobs: listMachineJobs(from, machineId),
     machine: readMachine(from, machineId),

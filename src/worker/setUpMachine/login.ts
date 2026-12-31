@@ -66,7 +66,7 @@ export interface WayIn {
 }
 
 export function readLogin({ settings, job, protectSecret }: JobContext) {
-  const login = readQueuedLogin(settings, job.id);
+  const login = readQueuedLogin(settings, job);
   if (login?.sudoPassword) protectSecret(login.sudoPassword);
   if (login?.method === 'password') protectSecret(login.password);
   return login;
@@ -137,7 +137,7 @@ export async function logInFirst(context: JobContext): Promise<WayIn> {
       const sudo = await runOnMachine(context, access, files, { command: sudoCommand, loginWith: loginWithFleetKey });
       if (sudo.code === 0) sudoPassword = null;
     }
-    queueLogin(settings, job.id, { method: 'fleet_key', keyType: 'ed25519', sudoPassword });
+    queueLogin(settings, job, { method: 'fleet_key', keyType: 'ed25519', sudoPassword });
     log(
       sudoPassword === null
         ? "Added Fleet's public key and erased the password"

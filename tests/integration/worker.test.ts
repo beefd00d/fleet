@@ -1,9 +1,10 @@
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
 import { openDatabase } from '../../src/server/database/connection';
 import { fleetKey, job, jobStep, schedule, scheduleRun } from '../../src/server/database/schema';
+import { queuedLoginsDirectoryIn } from '../../src/server/settings';
 import { startFleet, startProcess } from '../startFleet';
 
 const startWorker = (dataDirectory: string, environment: Record<string, string> = {}) =>
@@ -54,6 +55,10 @@ describe('the worker', () => {
         FAKE_FREE_SPACE_FILE: freeSpaceFile,
       });
       await vi.waitFor(() => expect(worker.output()).toContain('no work starts'), 10_000);
+      const directory = queuedLoginsDirectoryIn(fleet.dataDirectory);
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(join(directory, 'left.1'), 'x');
+      await vi.waitFor(() => expect(readdirSync(directory)).toEqual([]), 10_000);
       await new Promise((resolve) => setTimeout(resolve, 2500));
       expect(database.select().from(job).all()).toMatchObject([{ status: 'queued' }]);
       expect(database.select().from(scheduleRun).all()).toEqual([]);

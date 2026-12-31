@@ -85,7 +85,7 @@ async function look() {
   const { signal: stopping } = new AbortController();
   await runJob(claimed, { database, settings, definitions: jobDefinitions, stopping });
 }
-const runOf = (jobId: string) => readJob(database, jobId, 'alex')?.updateRun;
+const runOf = (jobId: string) => readJob(database, jobId, settings)?.updateRun;
 const statesOf = (jobId: string) => runOf(jobId)?.machines.map(({ name, state }) => `${name} ${state}`);
 const childOf = (machineId: string) =>
   database
@@ -157,7 +157,7 @@ describe('updates on several machines', () => {
       await look();
     }
     expect(statesOf(jobId)).toEqual(['dune done', 'atlas done', 'cobalt done']);
-    expect(readJob(database, jobId, 'alex')).toMatchObject({ state: 'succeeded', canRunAgain: false });
+    expect(readJob(database, jobId, settings)).toMatchObject({ state: 'succeeded', canRunAgain: false });
     expect(database.select().from(job).where(eq(job.type, 'restart_machine')).all()).toEqual([]);
   });
 
@@ -175,7 +175,7 @@ describe('updates on several machines', () => {
     await look();
     expect(statesOf(jobId)).toEqual(['atlas done', 'cobalt failed', 'dune not_started']);
     expect(runOf(jobId)?.machines[1]?.note).toContain('Another program');
-    const page = readJob(database, jobId, 'alex');
+    const page = readJob(database, jobId, settings);
     expect(page).toMatchObject({ state: 'failed', canRunAgain: true });
     expect(page?.steps[0]?.note).toContain('did not start with the other 1');
     expect(childOf(dune)).toBeUndefined();
@@ -258,20 +258,20 @@ describe('updates on several machines', () => {
     claimJob(database, ['update_machines']);
     database.update(jobStep).set({ status: 'running' }).where(eq(jobStep.jobId, jobId)).run();
     endInterruptedJobs(database, () => {});
-    expect(readJob(database, jobId, 'alex')?.isActive).toBe(true);
+    expect(readJob(database, jobId, settings)?.isActive).toBe(true);
     await look();
     expect(statesOf(jobId)).toEqual(['atlas installing', 'cobalt waiting']);
 
     // Waiting for a place is no stop.
     pass(61 * minute);
     await look();
-    expect(readJob(database, jobId, 'alex')?.isActive).toBe(true);
+    expect(readJob(database, jobId, settings)?.isActive).toBe(true);
 
     pass(61 * minute);
     endInterruptedJobs(database, (transaction, ended) => {
       if (ended.type === 'update_machines') jobDefinitions.update_machines.end?.(transaction, ended);
     });
-    expect(readJob(database, jobId, 'alex')?.isActive).toBe(false);
+    expect(readJob(database, jobId, settings)?.isActive).toBe(false);
     expect(childOf(atlas)?.status).toBe('cancelled');
     expect(statesOf(jobId)).toEqual(['atlas not_started', 'cobalt not_started']);
   });
@@ -310,7 +310,7 @@ describe('updates on several machines', () => {
       .run();
     await look();
     expect(statesOf(jobId)).toEqual(['atlas failed', 'cobalt not_started']);
-    expect(readJob(database, jobId, 'alex')?.steps[0]?.note).toContain('No space');
+    expect(readJob(database, jobId, settings)?.steps[0]?.note).toContain('No space');
     expect(childOf(cobalt)).toBeUndefined();
   });
 

@@ -2,12 +2,7 @@ import { readdirSync, readFileSync, renameSync, statSync, writeFileSync } from '
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { hiddenText, hideSecrets } from '../../src/server/secrets/hideSecrets';
-import {
-  eraseForgottenLogins,
-  eraseQueuedLogin,
-  queueLogin,
-  readQueuedLogin,
-} from '../../src/server/secrets/queuedLogins';
+import { eraseQueuedLogin, queueLogin, readQueuedLogin } from '../../src/server/secrets/queuedLogins';
 import { readSealedFile, writeSealedFile } from '../../src/server/secrets/sealedFile';
 import type { Login } from '../../src/shared';
 import { createTemporaryDirectory } from '../testDatabase';
@@ -39,15 +34,14 @@ describe('a queued login', () => {
 
   it('can be read until it is erased, and is never on the disk in plain text', () => {
     const settings = { FLEET_DATA_DIRECTORY: createTemporaryDirectory(), FLEET_SECRET_KEY: secretKey };
-    queueLogin(settings, 'job', login);
-    queueLogin(settings, 'forgotten', login);
-    expect(readQueuedLogin(settings, 'job')).toEqual(login);
+    const run = { id: 'job', queuedAt: new Date(1) };
+    queueLogin(settings, run, login);
+    expect(readQueuedLogin(settings, run)).toEqual(login);
+    expect(readQueuedLogin(settings, { ...run, queuedAt: new Date(2) })).toBeNull();
     const directory = join(settings.FLEET_DATA_DIRECTORY, 'queued-logins');
-    expect(readFileSync(join(directory, 'job')).includes('correct horse')).toBe(false);
-    eraseForgottenLogins(settings, ['job']);
-    expect(readdirSync(directory)).toEqual(['job']);
-    eraseQueuedLogin(settings, 'job');
-    expect(readQueuedLogin(settings, 'job')).toBeNull();
+    expect(readFileSync(join(directory, 'job.1')).includes('correct horse')).toBe(false);
+    eraseQueuedLogin(settings, run);
+    expect(readdirSync(directory)).toEqual([]);
   });
 });
 

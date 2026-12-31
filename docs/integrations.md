@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.34.0 |
+| Version | 0.35.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 13:28 CST |
+| Last modified | 2026-12-31 13:59 CST |
 
 | Service | Client |
 |---|---|
@@ -443,6 +443,7 @@ Measured with TrueNAS 25.10.10, its app `tailscale` 1.4.38, Pulse 6.11.1 and a r
 | Give it to Pulse | `POST /api/truenas/connections/test`, then `POST /api/truenas/connections` or `PUT .../<id>`, then `POST .../<id>/test` | A test that cannot connect answers 400. Pulse gives up after 10 seconds |
 | Delete the temporary key | `api_key.delete`, then a new login | The number before the first `-` of a key is its ID |
 
+- `GET /api/truenas/connections` returns `fingerprint`, `insecureSkipVerify` and `username` of each connection, with the key hidden. Pulse compares the fingerprint only when `insecureSkipVerify` is true, so one that differs says nothing without it.
 - **An open connection goes on working after its key was deleted.** Only a new login is refused, with `AUTH_ERR`.
 - When a key is deleted at the same moment as a login, TrueNAS can answer with an error of its own code in place of `AUTH_ERR`. The next login is refused as usual.
 - **`api_key.query` returns the hash of every key** unless `select` leaves it out. `app.config` returns the Tailscale key in plain text, `core.get_jobs` hides it.

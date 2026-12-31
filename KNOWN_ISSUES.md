@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.104.0 |
+| Version | 0.105.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 14:37 CST |
+| Last modified | 2026-12-31 14:46 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -230,7 +230,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 279 | Pulse does not say whether a newer version of TrueNAS waits, whether a replication is off, or that one never ran | The page Updates says that nobody checks it. A replication that never ran is not shown | Look in TrueNAS, or enter a key as the extra |
 | 292 | `install.sh` shows no line about the check of the signature. Only the step of an update in Settings > Updates names it | Somebody who installs cannot see that the images were checked. They are: the installation stops when the check fails | None needed |
 | 293 | The page Domains does not notice the end of a job that was started on another page. Somebody who starts a change in DNS and opens Domains before the job has ended sees the records from before it | The page shows old records until the browser window gets the focus again or the page is opened again. Nothing wrong is saved, because a change is compared with the records that were seen | Load the page again |
-| 302 | When the worker is killed, or stopped for an update of Fleet, in the moment between making the key `fleet-pulse` and giving it to Pulse, the key stays in TrueNAS | Nobody has a copy of it, and it may only look. The job says so | Set up again, which replaces it, or delete it |
+| 302 | When the worker is killed, or needs more than a minute to stop, in the moment between making the key `fleet-pulse` and giving it to Pulse, the key stays in TrueNAS | Nobody has a copy of it, and it may only look. The job says so | Set up again, which replaces it, or delete it |
 | 303 | TrueNAS keeps the Tailscale key of the app readable in its settings | None: it works once and for 15 minutes | None needed |
 | 304 | The setup of TrueNAS was tried with 25.10.10 on a virtual machine and one tailnet. Not with 27, not at home through a gateway, and not with a slow line or a tailnet that needs devices approved | A step can stop with another text than the guide has | Do it by hand as the guide says |
 | 305 | Another machine can stop being the home gateway while the setup of a TrueNAS system behind it runs | Fleet cannot delete its keys then, and says so | Delete them in TrueNAS |
@@ -243,3 +243,8 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 333 | The check says "Port 5822: Open to the internet" when a wide rule covers it, also when a rule in front refuses that port. `fleet-audit` looks at each rule alone there | The finding is too strict, and nothing is open. The Firewall page judges the rules together | Remove the wide rule |
 | 334 | An undo of UFW or SSH that runs puts the whole settings back, so what somebody changed by hand in these minutes is lost | The preview says it | Change nothing on the machine by hand while a job runs |
 | 335 | The change and the undo of `remove_access` keep the owner, the group and the mode of a file, and not its ACLs or labels of SELinux | None on the systems that Fleet supports, which use neither for these files | None needed |
+| 342 | A connection of Pulse to this system through a hostname or another public address, without its fingerprint or with that of a proxy, is not recognised. When there is no key `fleet-pulse` in TrueNAS, the setup only says so and adds a second connection | Pulse shows the system twice | Choose that connection on the page before you approve, or delete one of the two in Pulse |
+| 343 | Two TrueNAS systems with the same certificate, such as a copied virtual machine or one certificate for all names, look like one when Pulse reads one of them | Fleet says that Pulse reads this system already, and connects nothing. It changes nothing either | Give each system its own certificate, or connect it in Pulse by hand |
+| 344 | A login that waits with a job in the queue while Fleet is updated from 0.2.0 or older is lost, because its file has another name now | The job fails and says that it needs the login | Enter the login again |
+| 345 | A disk that was full when Fleet stopped can keep the worker from opening the database, and so from erasing a login that it left | The encrypted file stays until there is room | Free the disk |
+| 346 | A connection of Pulse to the tailnet address or name of another TrueNAS system in Fleet counts as that system, also when a proxy there leads to this one or the same system is in Fleet twice | When it uses the key `fleet-pulse` of this system, a setup that replaces the key does not name it, and it stops working | Give it the address of the system itself in Pulse, or keep only one entry in Fleet |

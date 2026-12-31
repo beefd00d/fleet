@@ -1,13 +1,14 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import type { Database } from '../../src/server/database/connection';
+import { openDatabase, type Database } from '../../src/server/database/connection';
 import { job, jobStep, setting } from '../../src/server/database/schema';
 import { cancelJob, runJobAgain } from '../../src/server/jobs/changeJobs';
 import { claimJob } from '../../src/server/jobs/claimJob';
 import { readJob, readJobLog } from '../../src/server/jobs/readJobs';
-import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
+import { isLoginLeft, queueLogin, readQueuedLogin } from '../../src/server/secrets/queuedLogins';
+import { parseWorkerSettings, queuedLoginsDirectoryIn, type WorkerSettings } from '../../src/server/settings';
 import {
   lookAgainIn,
   skipped,
@@ -21,7 +22,8 @@ import type { JobDefinition } from '../../src/worker/jobDefinitions';
 import { runCommand } from '../../src/worker/runCommand';
 import { runJob } from '../../src/worker/runJob';
 import { saveAccess } from '../../src/server/ssh/access';
-import { jobDiskFullProblem } from '../../src/shared';
+import { cleanUp, eraseLeftLogins } from '../../src/worker/cleanUp';
+import { jobDiskFullProblem, type Login } from '../../src/shared';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
 const type = 'set_up_machine';
@@ -34,7 +36,10 @@ let accessId: string;
 beforeEach(async () => {
   vi.stubEnv('FLEET_OWNER_LOGINS', actor);
   database = await createDatabase();
-  settings = parseWorkerSettings({ FLEET_DATA_DIRECTORY: createTemporaryDirectory() });
+  settings = parseWorkerSettings({
+    FLEET_DATA_DIRECTORY: createTemporaryDirectory(),
+    FLEET_SECRET_KEY: 'a1'.repeat(32),
+  });
   machineId = prepareMachines(database).addMachine({ name: 'atlas' }).id;
   const way = { machineId, host: '192.0.2.10', port: 22, username: 'root' };
   accessId = saveAccess(database, way, { method: 'fleet_key', status: 'working', hostKey: null }).id;
@@ -71,7 +76,7 @@ function run(
 }
 
 const read = (id: string) => {
-  const page = readJob(database, id, 'alex');
+  const page = readJob(database, id, settings);
   if (!page) throw new Error('There is no job');
   return page;
 };
@@ -468,4 +473,137 @@ it('starts no job while an update runs', () => {
   const request = { version: '1.0.0', requestedAt: new Date().toISOString(), isRunning: true, problem: null };
   database.insert(setting).values({ key: 'fleet_update', value: request }).run();
   expect(claimJob(database, [type])).toBeUndefined();
+});
+
+describe('the login of a job', () => {
+  const login: Login = { method: 'password', password: 'correct horse', sudoPassword: null };
+  const directory = () => queuedLoginsDirectoryIn(settings.FLEET_DATA_DIRECTORY);
+  const runOf = (id: string) => {
+    const row = database.select().from(job).where(eq(job.id, id)).get();
+    if (!row) throw new Error('There is no job');
+    return row;
+  };
+  const queueWithLogin = (keys: string[]) => {
+    const id = queue(keys);
+    queueLogin(settings, runOf(id), login);
+    expect(readdirSync(directory())).toHaveLength(1);
+    return id;
+  };
+  const refuse = (status: string) =>
+    database.$client.exec(`CREATE TRIGGER full BEFORE UPDATE OF status ON job_step WHEN NEW.status = '${status}'
+      BEGIN SELECT RAISE(ABORT, 'full'); END`);
+
+  it('is erased while the end of a job that failed outside its steps cannot be saved', async () => {
+    const id = queueWithLogin(['first']);
+    database.update(job).set({ status: 'running' }).where(eq(job.id, id)).run();
+    // The mark that the step runs cannot be saved, and then not the end of the job.
+    refuse('running');
+    database.$client.exec(`CREATE TRIGGER end BEFORE UPDATE OF status ON job BEGIN SELECT RAISE(ABORT, 'full'); END`);
+    const stopping = new AbortController();
+    const claimed = runOf(id);
+    const ending = runJob(claimed, {
+      database,
+      settings,
+      definitions: { [type]: { steps: {} } },
+      stopping: stopping.signal,
+    });
+    await vi.waitFor(() => expect(readdirSync(directory())).toEqual([]), { timeout: 500 });
+    stopping.abort();
+    await ending;
+  });
+
+  it('is erased when the worker stops between two steps', async () => {
+    queueWithLogin(['first', 'second']);
+    const stopping = new AbortController();
+    const first: Step = () => {
+      stopping.abort();
+      return Promise.resolve(succeeded);
+    };
+    await run({ first, second: () => Promise.resolve(succeeded) }, { stopping: stopping.signal });
+    expect(readdirSync(directory())).toEqual([]);
+  });
+
+  it('hides no reason of a failure when it cannot be erased, and is erased later', async () => {
+    const id = queueWithLogin(['first']);
+    chmodSync(directory(), 0o500);
+    onTestFinished(() => chmodSync(directory(), 0o700));
+    await run({ first: () => Promise.reject(new StepFailure('It broke')) });
+    expect(read(id)).toMatchObject({ state: 'failed', steps: [{ note: 'It broke' }] });
+    expect(readdirSync(directory())).toHaveLength(1);
+    expect(isLoginLeft(settings, runOf(id))).toBe(true);
+    expect(() => eraseLeftLogins(database, settings)).not.toThrow();
+    chmodSync(directory(), 0o700);
+    eraseLeftLogins(database, settings);
+    expect(isLoginLeft(settings, runOf(id))).toBe(false);
+  });
+
+  it('of the next run stays when the last run still ends', async () => {
+    const id = queueWithLogin(['first']);
+    let hasRunAgain = false;
+    // As the page does it between the save of the failure and the end of `runJob`.
+    const end = () =>
+      queueMicrotask(() => {
+        hasRunAgain = runJobAgain(database, { jobId: id, login: null, tryAnyway: true }, { actor, settings }).ok;
+        queueLogin(settings, runOf(id), login);
+      });
+    await run({ first: () => Promise.reject(new StepFailure('It broke')) }, { end });
+    expect(hasRunAgain).toBe(true);
+    expect(readQueuedLogin(settings, runOf(id))).toEqual(login);
+  });
+
+  it('is erased by the worker when no job needs it, also what was cut off while it was written', () => {
+    const id = queueWithLogin(['first']);
+    const [kept = ''] = readdirSync(directory());
+    writeFileSync(join(directory(), `${crypto.randomUUID()}.1`), 'x');
+    writeFileSync(join(directory(), `${kept}.new`), 'x');
+    eraseLeftLogins(database, settings);
+    expect(readdirSync(directory())).toEqual([kept]);
+    database.update(job).set({ status: 'running' }).where(eq(job.id, id)).run();
+    eraseLeftLogins(database, settings);
+    expect(readdirSync(directory())).toEqual([kept]);
+  });
+
+  it('stays while the web process has not saved its job yet', () => {
+    queueWithLogin(['first']);
+    const web = openDatabase(database.$client.name);
+    onTestFinished(() => void web.$client.close());
+    web.$client.exec('BEGIN IMMEDIATE');
+    const name = `${crypto.randomUUID()}.1`;
+    writeFileSync(join(directory(), name), 'x');
+    const log = vi.spyOn(process.stdout, 'write');
+    const lockWait = database.$client.pragma('busy_timeout');
+    const start = Date.now();
+    eraseLeftLogins(database, settings);
+    // The whole worker stands still in the meantime.
+    expect(Date.now() - start).toBeLessThan(1000);
+    expect(database.$client.pragma('busy_timeout')).toEqual(lockWait);
+    expect(readdirSync(directory())).toContain(name);
+    expect(log).not.toHaveBeenCalled();
+    log.mockRestore();
+    web.$client.exec('ROLLBACK');
+    eraseLeftLogins(database, settings);
+    expect(readdirSync(directory())).not.toContain(name);
+  });
+
+  it('is erased although something before it cannot be, and a cancel works without erasing', () => {
+    const id = queueWithLogin(['first']);
+    mkdirSync(join(directory(), '0-folder'));
+    writeFileSync(join(directory(), 'z.1'), 'x');
+    eraseLeftLogins(database, settings);
+    expect(readdirSync(directory())).not.toContain('z.1');
+    chmodSync(directory(), 0o500);
+    onTestFinished(() => chmodSync(directory(), 0o700));
+    expect(cancelJob(database, id, { actor, settings })).toEqual({ ok: true });
+  });
+
+  it('of a killed worker is erased at the start, also when a full disk keeps the job from ending', () => {
+    const id = queueWithLogin(['first']);
+    database.update(job).set({ status: 'running' }).where(eq(job.id, id)).run();
+    database.$client.exec(`CREATE TRIGGER full BEFORE UPDATE ON job BEGIN SELECT RAISE(ABORT, 'full'); END`);
+    expect(() => cleanUp(database, settings)).toThrow('full');
+    expect(readdirSync(directory())).toEqual([]);
+    database.$client.exec('DROP TRIGGER full');
+    expect(cleanUp(database, settings)).toBe(1);
+    expect(read(id).state).toBe('interrupted');
+  });
 });

@@ -249,7 +249,7 @@ async function setUp(login: Login) {
   await runNext();
   return result.jobId;
 }
-const read = (id: string) => readJob(database, id, adminUser);
+const read = (id: string) => readJob(database, id, settings);
 const stateOf = (id: string) =>
   Object.fromEntries(read(id)?.steps.map(({ key, state, note }) => [key, { state, note }]) ?? []);
 const lifecycle = () => database.select().from(machine).where(eq(machine.id, machineId)).get()?.lifecycle;

@@ -5,20 +5,17 @@ import { countPendingMigrations } from '../server/database/migrate';
 import { lookUpNewAddresses } from '../server/detection/refreshReverseNames';
 import { hasRoomForWork } from '../server/disk';
 import { lookUpReverseNames } from '../server/integrations/reverseDns';
-import { claimJob, endInterruptedJobs, listQueuedJobs, type Job } from '../server/jobs/claimJob';
+import { claimJob, type Job } from '../server/jobs/claimJob';
 import { describeError, writeLog } from '../server/log';
-import { eraseForgottenLogins } from '../server/secrets/queuedLogins';
 import { saveWhenPossible } from '../server/saveWhenPossible';
-import { addMissingSchedules, failInterruptedRuns } from '../server/schedules/schedules';
 import { databaseFileIn, parseWorkerSettings, type WorkerSettings } from '../server/settings';
 import { refreshCentralMachine } from '../server/setup/centralFacts';
 import { makeMissingFleetKeys } from '../server/ssh/fleetKeys';
 import { isUpdating, settleUpdate } from '../server/updates/updates';
 import { readWorkLimits } from '../server/workLimits';
-import type { JobType } from '../shared';
+import { cleanUp, eraseLeftLogins } from './cleanUp';
 import { jobDefinitions } from './jobDefinitions';
 import { fetchMissingLocationDatabase } from './locationDatabase';
-import { checkAfterJob } from './checkAfterJob';
 import { runJob } from './runJob';
 import { saveUntilItWorks } from './saveUntilItWorks';
 import { mayLookUpNames, runDueTasks, type RunningTasks } from './scheduledTasks';
@@ -36,29 +33,12 @@ const isStopping = () => stopping.signal.aborted;
 /** Returns early when the worker is asked to stop. */
 const pause = () => wait(pollMilliseconds, undefined, { signal: stopping.signal }).catch(() => undefined);
 
-const findDefinition = ({ type }: Job) => (type in jobDefinitions ? jobDefinitions[type as JobType] : undefined);
-
 async function makeFleetKeys(database: Database, settings: WorkerSettings) {
   try {
     await saveWhenPossible(() => makeMissingFleetKeys(database, settings), stopping.signal);
   } catch (error) {
     writeLog('error', "Fleet's SSH keys could not be made", { error: describeError(error) });
   }
-}
-
-/** Ends what the last worker left. Gives the number of jobs among it. */
-function cleanUp(database: Database, settings: WorkerSettings): number {
-  const interruptedJobs = endInterruptedJobs(database, (transaction, ended) => {
-    findDefinition(ended)?.end?.(transaction, ended);
-    checkAfterJob(transaction, ended);
-  });
-  // As one step, because the web process saves a login just before the job that it belongs to.
-  database.transaction((transaction) => eraseForgottenLogins(settings, listQueuedJobs(transaction)), {
-    behavior: 'immediate',
-  });
-  failInterruptedRuns(database);
-  addMissingSchedules(database);
-  return interruptedJobs;
 }
 
 /** Undefined when there is none, or when it cannot be taken now, such as with a full disk. */
@@ -106,6 +86,7 @@ async function work() {
   const runningJobs = new Set<Promise<void>>();
   const besideLoop = new Map() as RunningTasks;
   let keys: Promise<void> | undefined;
+  let eraser: NodeJS.Timeout | undefined;
   try {
     while (!isStopping() && countPendingMigrations(database.$client, settings.FLEET_MIGRATIONS_DIRECTORY) > 0) {
       await pause();
@@ -120,6 +101,8 @@ async function work() {
     if (isStopping()) {
       return;
     }
+    // Not in the loop, which can wait for a full disk or a task.
+    eraser = setInterval(() => eraseLeftLogins(database, settings), pollMilliseconds);
     writeLog('info', 'The worker is ready', { interruptedJobs, jobTypes: Object.keys(jobDefinitions) });
 
     // Beside the jobs, because it can take minutes. It ends by itself when the worker stops.
@@ -130,7 +113,8 @@ async function work() {
   } finally {
     // They notice by themselves that the worker stops, and save how far they came.
     stopping.abort();
-    await Promise.all([keys, ...runningJobs, ...besideLoop.values()]);
+    await Promise.allSettled([keys, ...runningJobs, ...besideLoop.values()]);
+    clearInterval(eraser);
     database.$client.close();
   }
 }

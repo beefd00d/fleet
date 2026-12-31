@@ -149,7 +149,7 @@ async function work(stopping = new AbortController().signal) {
   return true;
 }
 const read = (jobId: string) => {
-  const page = readJob(database, jobId, 'alex');
+  const page = readJob(database, jobId, settings);
   if (!page) throw new Error('There is no job');
   return page;
 };

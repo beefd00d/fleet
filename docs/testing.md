@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.91.0 |
+| Version | 0.92.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 14:37 CST |
+| Last modified | 2026-12-31 14:46 CST |
 
 ## The web app
 
@@ -110,7 +110,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/readPulse.test.ts` | The poll of Pulse from start to end with `fakePulse.ts`, which plays its API with the recorded answers in `tests/recorded/pulse.json`: linking, Discovered, traffic, wrong tokens, Pulse stopped |
 | `tests/unit/trueNasInPulse.test.ts` | TrueNAS through Pulse with recorded answers: every part, the severities, old data, a part that fails, apps, the change between the two sources, and the look from outside |
 | `tests/unit/trueNas.test.ts` | TrueNAS with a key in Fleet, from the key to the message: the certificate, each refusal, old data, a failed pool, the gateway, that every job is refused, and that the key is nowhere. `tests/fakeTrueNas.ts` plays the API over TLS with recorded answers |
-| `tests/unit/setUpTrueNas.test.ts` | The setup with a temporary key: the list, each refusal, the exact changes, a second run, keys that are taken back, a job that is cancelled or cut off, and that no key is anywhere. `tests/fakeTrueNasSetup.ts` lets the fake TrueNAS be changed |
+| `tests/unit/setUpTrueNas.test.ts` | The setup with a temporary key: the list, each refusal, the exact changes, a second run, keys that are taken back, a job that is cancelled or cut off, connections of Pulse that are or may be this system, and that no key is anywhere. `tests/fakeTrueNasSetup.ts` lets the fake TrueNAS be changed |
 | `tests/end-to-end/trueNasSetup.spec.ts` | The same in the browser, up to the job that says what is true about the key |
 | `tests/end-to-end/trueNas.spec.ts` | Adding a system, its key, its certificate, a failed disk and a refused key in the browser, and a system that only Pulse reads. The test plays the worker |
 | `tests/unit/pulseSetup.test.ts` | The tokens of agents, and Proxmox nodes in Pulse |

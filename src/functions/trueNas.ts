@@ -76,7 +76,7 @@ export const previewSetupOfTrueNas = createServerFn({ method: 'POST' })
 
 export const fetchTrueNasLook = createServerFn({ method: 'GET' })
   .validator(jobIdSchema)
-  .handler(({ data }) => readTrueNasLook(getDatabase(), data.jobId));
+  .handler(({ data }) => readTrueNasLook(getDatabase(), data.jobId, getWebSettings()));
 
 export const trueNasLookQuery = (jobId: string) =>
   queryOptions({
