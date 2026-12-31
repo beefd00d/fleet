@@ -96,7 +96,7 @@ export function beginAfterEarlier(
   { change, row }: { change: PlannedChange; row: ManagedRecord | undefined },
 ): PlannedChange {
   const { saved, after, isForeign } = change;
-  if (saved === null || isForeign || !decidesAbout(save, change)) return change;
+  if (saved === null || isForeign) return change;
   const isAboutTtl = after !== null && after.ttl !== saved.ttl;
   const isAt = (record: SavedRecord | null) =>
     record === null
@@ -105,6 +105,8 @@ export function beginAfterEarlier(
   if (isAt(saved) || isAt(after)) return change;
   const last = readLastState(database, change, { saved, row });
   if (!last || !isAt(last.record)) return change;
+  const [lastSave] = listSaves(database, eq(saveIdOf, last.saveId));
+  if (!lastSave || !decidesAbout(save, change, { isOfWholeName: lastSave.coversNames ?? false })) return change;
   const place = readPlace(database, save.saveId);
   const lastPlace = readPlace(database, last.saveId);
   // The same one when it runs again.

@@ -479,11 +479,16 @@ describe('two changes of one name', () => {
     expect(pointName(database, stay, actor)).toMatchObject({ ok: false });
   });
 
-  it.each(['copper', 'attic'])('are not undone to a half move, after the name went to %s', async (target) => {
+  it.each([
+    { half: 'to another machine', target: 'copper' },
+    { half: 'to another machine', target: 'attic' },
+    { half: 'to Tailscale only', target: 'copper' },
+  ])('are not undone to a half move , after the name went to ', async ({ half, target }) => {
     addAddress(homeId, '192.0.2.50');
     addAddress(homeId, '2001:db8::50');
     await point();
-    pointName(database, pointing({ seen: seen(), machineId: silverId }), actor);
+    const moving = half === 'to Tailscale only' ? { reach: 'tailnet' as const } : { machineId: silverId };
+    expect(pointName(database, pointing({ seen: seen(), ...moving }), actor)).toMatchObject({ ok: true });
     await cutOff({ after: 1, change: 'lost' });
     await read();
     const machineId = target === 'copper' ? copperId : homeId;
@@ -493,12 +498,12 @@ describe('two changes of one name', () => {
     const saveId = await runSave(-1);
     expect(undo(saveId)).toMatchObject({
       ok: false,
-      problem: expect.stringContaining('at two machines before this') as string,
+      problem: expect.stringContaining('did not lead to the same place') as string,
     });
     expect(nameOf('photos.example.com').lastMove).toBeNull();
   });
 
-  it('follow the last of two new addresses', async () => {
+  it.each(['waits', 'was cut off'])('follow the last of two new addresses when the first one %s', async (first) => {
     await point({ addresses: ipv4Only });
     addAddress(copperId, '192.0.2.22');
     addAddress(copperId, '192.0.2.23');
@@ -509,6 +514,7 @@ describe('two changes of one name', () => {
       expect(updateAddresses(database, { records }, actor)).toMatchObject({ ok: true });
     };
     follow('192.0.2.22');
+    if (first === 'was cut off') await cutOff();
     follow('192.0.2.23');
     await runSave(-2);
     await runSave(-1);

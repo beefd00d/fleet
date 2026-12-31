@@ -106,12 +106,15 @@ export function findUndoProblem(database: Reader, changes: readonly SavedChange[
         other?.link && isAddressType(other.type) && other.name === before?.name ? other.link : [],
       ),
     ];
-    const isAtAnotherMachine = others.some(
-      ({ groupId, machineId }) =>
-        groupId === link?.groupId && machineId !== null && link.machineId !== null && machineId !== link.machineId,
+    const wasSplit = others.some(
+      ({ groupId, machineId, reach }) =>
+        groupId === link?.groupId &&
+        machineId !== null &&
+        link.machineId !== null &&
+        (machineId !== link.machineId || reach !== link.reach),
     );
-    if (before && isAddressType(before.type) && isAtAnotherMachine) {
-      return 'The records of this name were at two machines before this';
+    if (before && isAddressType(before.type) && wasSplit) {
+      return 'Before this, the records of this name did not lead to the same place';
     }
     if (before && !hasAddressStill(database, before))
       return `The machine does not have the address ${before.content} any more`;
