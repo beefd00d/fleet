@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.47.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 19:52 CST |
+| Last modified | 2026-12-30 19:58 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -726,7 +726,7 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
 | `saved_at` | When the state that an undo goes back to was saved. UTC, whole seconds, always in this form with a `Z` at the end. Arming again and `extend` do not change it. `unknown` when the state has no readable time. Null when nothing is armed |
 | `seconds_left` | Whole seconds until the deadline. The undo begins up to 20 seconds before it. 0 when the time is over or the deadline cannot be read. Null when nothing is armed |
 | `last_run` | The content of `last-run.json`, below. Null when no undo has ever run here. It stays after a later `arm` or `confirm`, so compare `finished_at` with the one from before to see whether an undo ran meanwhile |
-| `blocked_by` | A text that says what is in the way of the undo, such as `fleet-rollback due (process 1234, for 40 seconds)`. Null when nothing is. From `/run/fleet-rollback.blocked`, so it is gone after a restart |
+| `blocked_by` | A text that says what is in the way of the undo, such as `fleet-rollback due (process 1234, for 40 seconds)` or `an opening that could not be removed`. Null when nothing is. From `/run/fleet-rollback.blocked`, so it is gone after a restart |
 
 The app reads it in `src/worker/lockdown/undoState.ts`. It ignores fields that it does not know, so a new one is safe there.
 
@@ -742,18 +742,19 @@ The app reads it in `src/worker/lockdown/undoState.ts`. It ignores fields that i
 | `saved_at` | When the state that it went back to was saved, or `unknown` |
 | `result` | `restored`, or `incomplete` when a step failed or SSH was opened instead |
 | `failures` | How many steps failed |
-| `saved_state` | `usable` or `damaged` |
+| `saved_state` | `usable`, or `damaged` when it was not used: it is damaged or missing, or SSH does not work with its settings |
 | `ssh` | `as before`, `open`, `open until the next restart` or `not open` |
 
 Releases up to 0.1.3 wrote neither `saved_state` nor `ssh`. Who writes the file:
 
 | Run | Writes it |
 |---|---|
-| The timer, and `run` without a folder | Yes. Each try of an undo that did not succeed writes it again |
-| `fleet-restore-ssh` | Yes. It is `run /var/lib/fleet/before-lockdown`, and `open` when that folder has no saved state |
+| The timer, and `run`, with or without a folder | Yes. Each try of an undo that did not succeed writes it again |
+| `fleet-restore-ssh` | Yes. It is `run /var/lib/fleet/before-lockdown`, and `open` when that folder does not exist. When the state in the folder is damaged, `run` opens SSH itself, or uses that of an armed undo |
 | `open` | Yes, with `incomplete`, and `damaged` for the state that it did not use |
 | `run` that finds no saved state (exit code 3) | No |
-| `arm`, `extend`, `confirm`, `keep`, `prepare` | No |
+| `arm`, `extend` | Only when they undo the change themselves: the armed state is damaged, or the wait cannot be started again |
+| `confirm`, `keep`, `prepare` | No |
 
 ### The program, its tests and who installs it
 
@@ -997,7 +998,7 @@ Exit code 0 means that the audit ran, whatever it found. 2 is a wrong option or 
 else a failure of the script itself. `--section <name>` runs one area. The app uses it for `proxmox`, every 5 minutes on each node.
 
 **Only the central machine has a timer for it,** which runs the whole audit every hour and saves the result there: see "On the central machine". On another machine it runs only when Fleet
-logs in for a job, or when a role or a person starts it. There is no hourly check of SSH and the firewall.
+logs in for a job or for the look at a Proxmox node, or when a role or a person starts it. There is no hourly check of SSH and the firewall.
 
 ### JSON layout
 
@@ -1129,7 +1130,7 @@ What `value` holds. A **unit** is `running`, `starts_at_boot`, `active_state` an
 | `services.clock` | `synchronized`: whether the system says that its clock is synchronized |
 | `services.journal_storage` | `persistent` |
 | `recovery.fleet_restore_ssh`, `fleet_rollback` | `present`, and when it is true `sha256`, `owner`, `mode` |
-| `recovery.undo` | `armed`, `saved_at`, `last_run`, as in "What `status` prints". Not `armed_by`, `seconds_left` or `blocked_by` |
+| `recovery.undo` | `armed` and `last_run`, as in "What `status` prints". `saved_at` is the time in `rollback/saved/complete`, also when nothing is armed, or null without that file. Not `armed_by`, `seconds_left` or `blocked_by` |
 | `recovery.lockdown` | `locked_down` and `confirmed_at` from the mark, false and null without one. `restore_goes_back_to`: when the state for `fleet-restore-ssh` was saved, or null |
 | `proxmox.node` | `name`, `version`, `in_cluster` |
 | `proxmox.storage` | List of `name`, `type`, `enabled`, `active`, `shared`, `content`, `size_bytes`, `used_bytes` |

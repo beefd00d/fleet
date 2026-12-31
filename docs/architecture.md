@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.37.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 19:52 CST |
+| Last modified | 2026-12-30 19:58 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -388,7 +388,7 @@ The functions for a login are in `src/worker/ssh.ts` and `src/worker/setUpMachin
 
 | Function | Use |
 |---|---|
-| `openWayIn(context)` | Gives a `WayIn` (`access`, `files`, `sudoPassword`): the best login that Fleet has. Throws `StepFailure` when there is none. Every step after the first begins with it |
+| `openWayIn(context)` | Gives a `WayIn` (`access`, `files`, `sudoPassword`): the best login that Fleet has. Throws `StepFailure` when there is none. Most steps that log in after the first one begin with it. The lockdown uses `findTailnetAccess` instead, because only the login over the tailnet counts there |
 | `readFromMachine(context, wayIn, command, input?)` | Runs a fixed command as the user of the login, with Fleet's key |
 | `runAsRoot(context, wayIn, { script, loginWith?, timeoutMilliseconds? })` | Runs a fixed shell script as root, also when sudo asks for the password of the first login. When the user cannot become root, nothing of the script runs, the exit code is 0 all the same, and the output is only `sudo=missing`, `sudo=password` or `sudo=refused`. So look at the output |
 | `proveAdminLogin(context, wayIn, { host, port })` | A new login as the admin user with sudo. Saves that way as `working` |
@@ -412,7 +412,7 @@ why in `ssh_access.status`:
 | Could not connect | `unreachable`, only when it was `working` | No |
 | No answer within the time limit | Not changed | No |
 
-**A command must never end with 255 itself:** ssh uses that code for its own failures, so Fleet would take it for a login that failed.
+**A command must never end with 255 itself:** ssh uses that code for its own failures, so Fleet would take it for a login that failed. With a password login the same is true for 5, which `sshpass` uses for a wrong password, and Fleet counts it as refused.
 
 ### Setting up a machine
 
@@ -498,20 +498,20 @@ The step `lockdown` of a setup and the job `lock_down_machine` run the same func
 
   | Name | What and where | Who writes it |
   |---|---|---|
-  | **The mark** | `/etc/ansible/facts.d/fleet_lockdown.fact` on the machine, with `locked_down` and `confirmed_at`. The roles read it as `fleet_is_locked_down`, and `fleet-audit` reports it as `recovery.lockdown` | Only `fleet-rollback confirm lockdown`. An undo puts back what was there before |
+  | **The mark** | `/etc/ansible/facts.d/fleet_lockdown.fact` on the machine, with `locked_down` and `confirmed_at`. The roles read it as `fleet_is_locked_down`, and `fleet-audit` reports it as `recovery.lockdown` | Only `fleet-rollback confirm lockdown`. An undo puts back what was there before, and removes the mark when the saved state cannot be used |
   | **The saved row** | The row `lockdown` of `snapshot` for the machine (`LockdownState` in `src/server/ssh/lockdownState.ts`): `isLockedDown`, `since`, and what the last check found. `fetched_at` is when Fleet learned it | The job, `applyDetection` and the daily look from outside. The central machine has none, because its page reads `latest.json` |
   | **The page state** | `open`, `closed`, `closed_unseen` or `unknown`, made from the saved row at each request and never stored | `describeState` |
 
-  `isLockedDown` in the saved row is also true from the start of a check until it ends, and after one that failed (`saveUnfinishedCheck`), whether or not the machine has the mark. So it never means "closed" by itself. No row means that Fleet does not know.
+  `isLockedDown` in the saved row is also true from the start of a check until it ends, and after it when Fleet could not find out what the machine did, or a change stayed without the mark (`saveUnfinishedCheck`). `failure` then says why. When the machine has answered that it went back or is as before, the row says false. So it never means "closed" by itself. No row means that Fleet does not know.
   A Proxmox node never has the mark and never has a page state: `readPublicSsh` answers null. Its saved row says only `isLockedDown: false`, from the full audit in its setup, and nothing uses it.
 - **The page has four states** (`describeState` in `publicSsh.ts`): `open`, `closed`, `closed_unseen` and `unknown`. "Closed" needs all of: a job that got to its end (`hasCheckFinished`), the mark on the machine, no port of SSH that Fleet does not expect, now or after the next start, no rule, loaded or saved,
   that lets SSH in, and silence from outside at every public address of the machine. `closed_unseen` is the same without the last one, and names the addresses. Only a timeout is silence: another error means that Fleet could not ask. Silence counts only at an address where each of the ports 22 and 5822 has answered Fleet before, also with a refusal, at the latest in the look right before the change. Otherwise the reason can be the network of the worker (a route that leads nowhere, a provider that drops port 22), and the address goes to `unprovenAddresses`. When a port last answered is in `snapshot` too, as `public_ssh_answers`, and outlives the state. A port that is silent before a lockdown, on a machine that is not locked down, loses its answer. A machine that was closed before Fleet first looked, or by an older version, stays `closed_unseen`, also after **Check it now**, until SSH was open once and is closed again. A port is asked up to three times before that counts, and the job reads the addresses of the machine first. `closed_unseen` is also the best state of the
   central machine, which cannot look at itself from outside, and of a machine at home without a public IPv6 address. A public address that Fleet has under another machine ends the job with its name, because Fleet does not look at it. Without an answer about the ports or the rules it is
   `unknown`. What was found, and what to do, is in `finding`. After a check that failed it is `unknown` or `open`, never closed, and `failure` keeps the reason until a job gets to its end. When it is closed, `finding` says what the last check covered, and that a restart was not checked when the audit on the machine is too old for that (`isRestartChecked`). A setup that reads the machine again can only make the state worse. The daily task `specs_refresh` asks 22 and 5822, and for the greeting of an SSH server each TCP port that UFW lets everybody reach (`publicPorts`, from the last check), on every
   public address of each machine whose saved row has `isLockedDown` (`lookAtLockedMachines` in `src/worker/lockdown/lookFromOutside.ts`), so it notices within a day that `fleet-restore-ssh` or `ufw disable` has opened SSH again. It logs in nowhere, does not see IPv6 without a route, and silence
-  changes nothing. A refusal has passed the firewall, so the state is `unknown` then. A job forgets the state before its first login, so one that fails, is cancelled or cannot log in never leaves "closed".
+  changes nothing. A refusal has passed the firewall, so the state is `unknown` then. A job replaces the state with "a check has not ended" before its first login, so one that fails, is cancelled or cannot log in never leaves "closed".
 - **Whether a machine is closed** comes from the machine, never from the result of a job: the mark that the undo tool
-  writes, also as `recovery.lockdown` in `fleet-audit`. It is kept in `snapshot`, and removed while the job runs, so the
+  writes, also as `recovery.lockdown` in `fleet-audit`. Fleet keeps it in the saved row. While the job runs, that row says only that a check has not ended (`saveUnfinishedCheck`), so the
   page says "does not know" after a cut-off one. No schedule logs in to read it again, so the page shows when it was read, and
   **Check it now** starts the same job, which changes nothing on a closed machine, except the rule for a home network that has changed. For the central machine the page reads `latest.json` directly.
 
@@ -646,7 +646,8 @@ The task `proxmox_refresh` runs `readProxmoxNodes` (`src/worker/readProxmoxNodes
 
 **Public SSH** is a part of Overview, between the login command and Hardware: `PublicSsh` in `src/components/ssh/PublicSsh.tsx`. It shows the page state, what was found, and the users that can be turned off. Its data comes from
 `fetchPublicSsh`, then `readPublicSsh` in `src/server/ssh/publicSsh.ts`. The part is missing when that answers null: for a Proxmox node, for what Fleet does not set up, and before the first setup.
-The button is in `ClosePublicSsh.tsx`. It says **Check it now** when the page state is `closed` or `closed_unseen`, and else **Close public SSH**. Both open the same review and start the same job. For the central machine a command is there instead.
+The button is in `ClosePublicSsh.tsx`. It says **Check it now** when the page state is `closed` or `closed_unseen`, and else **Close public SSH**. Both open the same review and start the same job. For the central machine a command is there instead, only while the state is not closed. When `findLockdownProblem` gives a reason, that
+reason is shown and there is no button.
 
 **The open tab is in the address** (`?tab=disks`, `machineTabs.ts`), so a link can point to it and a reload stays there. Overview
 links to Disks that way. A new tab needs its key in that list too.
@@ -896,7 +897,7 @@ everything that waits: the worker waits for the task when it stops.
 **Such a task can meet a machine on which a job runs.** Nothing keeps them apart: only two jobs exclude each other.
 
 - One that only reads need not avoid it. `readProxmoxNodes` does not look for a job. It skips a node that is not `active`, so also one in its first setup, but it reads an active node whose setup runs again.
-- Before it saves something that a job writes too, it must look whether that has changed since. `lookAtLockedMachines` compares the time of the saved row and then saves nothing.
+- Before it saves something that a job writes too, it must look whether that has changed since. `lookAtLockedMachines` compares the time of the saved row and then leaves that row alone. It still saves when a port answered (`public_ssh_answers`).
 - One that changes a machine must be a job instead, because two changes would share the undo of the machine.
 - A task has no `JobContext`. It makes its own temporary folder and uses `writeKnownSshFiles` and `runSsh`, as `readNode` in `src/worker/readProxmoxNodes.ts` does.
 

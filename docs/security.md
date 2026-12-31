@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.35.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 19:52 CST |
+| Last modified | 2026-12-30 19:58 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -223,7 +223,7 @@ are in `DOCKER-USER`, which Docker checks before its own and never empties. They
   because every container port would be open.
 - **Docker networks with a custom interface name** are still closed to the internet, but their containers cannot use
   another container's published port through the host's address.
-- **`ufw disable` also opens a locked down machine.** `fleet_ssh_port` answers from the internet at once. Nothing warns.
+- **`ufw disable` also opens a locked down machine.** `fleet_ssh_port` answers from the internet at once. No notice appears, but the page of the machine says so after the next daily look from outside.
 - `ufw disable` leaves the IPv4 Docker rules in place until the next restart. Container ports on IPv6 and Swarm's 2377
   are public at once, and after the restart every published port is, and containers reach Tailscale SSH.
 - **A reload must not open the machine.** `ufw reload` removes every rule and loads them again, and for 0.6 to 1.1

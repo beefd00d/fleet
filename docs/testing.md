@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.51.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 19:52 CST |
+| Last modified | 2026-12-30 19:58 CST |
 
 ## The web app
 
@@ -128,10 +128,11 @@ No test covers `fleet restore` or an update with real containers. That is done b
 ### The stand-ins for ssh and Ansible
 
 In `tests/unit/setUpMachine.test.ts` the object `programs` has a small shell script for each of `ssh-keyscan`, `sshpass`, `ssh` and `ansible-playbook`. Before each test they are written into the temporary folder `fakes`, which is first in
-`PATH`. The worker's own code runs unchanged, except that `probePort` and `waitForPort` are replaced (`ports.probe`, `ports.wait`), so no test asks a real port. `runNext()` claims the next job and runs it.
+`PATH`. The worker's own code runs unchanged, except that `probePort` and `waitForPort` can be replaced (`ports.probe`, `ports.wait`). `ports.wait` is the real one by default and asks a small server that the test opens on 127.0.0.1. No test asks another machine. `runNext()` claims the next job and runs it.
 
 - **How `ssh` finds its answer:** it looks at its last argument, the command, in a `case`. A script for root all has the same command (`asRoot`), so that one is told apart by words in the input, such as `END_OF_FLEET_AUDIT`.
 - **A command that it does not know gives no output and exit code 0.** So a step with a new command needs a new line in that `case`.
+- **A script for root that it does not know gets the answer of the check in `preflight`** (`sudo=works`, `system=debian-13` and so on). So a new script needs a line in the inner `case`, by a word that only it has.
 - **A test changes the answers with files in `fakes`:**
 
 | File | Effect |

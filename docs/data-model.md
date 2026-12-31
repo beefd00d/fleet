@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.27.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 19:52 CST |
+| Last modified | 2026-12-30 19:58 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -119,7 +119,7 @@ migrations**, because Drizzle rebuilds a table to change it and SQLite then drop
 
 ## Allowed values
 
-**A value that is not in this table needs a migration,** because a check in the database refuses it. The lists are in `src/shared/values.ts`, and `allowedValues` in the schema makes the checks from them. After a change of a list
+**A new value for one of the columns in this table needs a migration,** because a check in the database refuses it. The lists are in `src/shared/values.ts`, and `allowedValues` in the schema makes the checks from them. After a change of a list
 run `pnpm db:generate`.
 
 | Table | Columns with a list |
