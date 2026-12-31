@@ -2,6 +2,7 @@ import type { Transaction } from '../server/database/connection';
 import type { Job } from '../server/jobs/claimJob';
 import type { JobStepKey, JobType } from '../shared';
 import type { JobContext, Step } from './jobContext';
+import { checkService } from './domains/checkService';
 import { changeRecords, readAllDomains } from './domains/records';
 import { explainCutOffLockdown, lockDownMachine } from './lockdown/closePublicSsh';
 import { explainCutOffTurnOff, turnOffFirstLogin } from './lockdown/turnOffFirstLogin';
@@ -36,5 +37,6 @@ export const jobDefinitions: { readonly [Type in JobType]: CompleteDefinition<Ty
   },
   update_names: { steps: { dns: publishNames } },
   read_domains: { steps: { read_domains: readAllDomains } },
+  check_service: { steps: { check_service: checkService } },
   change_records: { steps: { change_records: changeRecords } },
 };

@@ -1,12 +1,16 @@
 import { createFileRoute, notFound } from '@tanstack/react-router';
 import { DomainPage } from '../../components/domains/DomainPage';
-import { domainQuery } from '../../functions/domains';
+import { domainQuery, outdatedRecordsQuery } from '../../functions/domains';
 import { domainNameSchema } from '../../shared';
 
 export const Route = createFileRoute('/domains/$name')({
   loader: async ({ context: { queryClient }, params: { name } }) => {
     if (!domainNameSchema.safeParse({ name }).success) throw notFound();
-    if (!(await queryClient.query({ ...domainQuery(name), staleTime: 'static' }))) throw notFound();
+    const [domain] = await Promise.all([
+      queryClient.query({ ...domainQuery(name), staleTime: 'static' }),
+      queryClient.query({ ...outdatedRecordsQuery(), staleTime: 'static' }),
+    ]);
+    if (!domain) throw notFound();
   },
   component: Domain,
 });

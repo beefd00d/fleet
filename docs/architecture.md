@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.38.0 |
+| Version | 0.39.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 20:26 CST |
+| Last modified | 2026-12-30 21:48 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -184,6 +184,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/jobs/<id>` | `jobs.$jobId.tsx` | `jobs/JobPage`: steps, output, cancel, run again | `jobs.ts` |
 | `/domains` | `domains/index.tsx` | `domains/DomainListPage`: the domains that the key of Porkbun sees, and **Managed** | `domains.ts` |
 | `/domains/<domain>` | `domains/$name.tsx` | `domains/DomainPage`: names with their A and AAAA records (`NameItem`), and the other records (`OtherRecordItem`). See "Domains and their records" | `domains.ts` |
+| `/domains/<domain>/point` | `domains/$name_.point.tsx` | `domains/PointName`: a new name, or with `?record=` the entry of a record, then `PointReview` with what Fleet found there | `domains.ts` |
 | `/guides`, `/guides/<name>` | `guides/index.tsx`, `guides/$guide.tsx` | `guides/GuideList`: search, and **Download all guides** as one Markdown file. `guides/GuideText` shows one guide, here and in the drawer of `GuideLink` | None |
 | `/settings/setup` (Settings > Setup) | `settings/setup.tsx` | `setup/SetupChecklist`, with one form for each part | `setup.ts`, `locations.ts`, `catalog.ts` |
 | `/settings/updates` | `settings/updates.tsx` | `updates/UpdatePage`, which follows an update with `useUpdateProgress` | `updates.ts`, and the route `update-progress.ts` |
@@ -321,6 +322,36 @@ saved then) and `after`.
 
 When a record was not as expected, the step reads the domains again, so that the page shows the difference, and fails.
 
+### What the owner changes
+
+Everything is in `src/server/dns/changeNames.ts`. Each function checks the input against what is saved now and queues one `change_records`. All of them send the records as the page
+showed them (`SeenRecord`), and are refused when one is something else by now or has a change outside that nobody decided about.
+
+| What | Function |
+|---|---|
+| Point a name at a machine, and move it | `pointName`. `planPointing.ts` decides which records change |
+| CNAME, ALIAS, TXT, MX, SRV and CAA | `saveOtherRecord`. The rules for each type are `contentPatterns` in `src/shared/domains.ts` |
+| Delete an entry or a record | `deleteRecords` |
+| Undo | `undoSave`, for everything with the same `save_id` |
+| Follow the new address of a machine | `listOutdatedRecords` and `updateAddresses` |
+
+**Pointing a name.** The records are A and AAAA, never a CNAME, and share a `group_id`. The owner chooses the machine that runs the service. When that one has no address for the chosen reach, they
+also choose the machine that visitors reach, such as one with the role `prx`: the records have its address (`machine_id`), and the first one is `runs_on_machine_id`. The address is `primary`, which follows
+the machine, or one address of it.
+
+**The check before saving** is the job `check_service`, because `web` asks no machine for anything. It changes nothing, and its result is `checkResult` in the parameters of the job.
+
+- It tries ports 80 and 443 of each new address. Then `askSite` asks the address for the site by name, whatever DNS says, and compares the status with the one of where the name points now.
+- A line is `passed`, `warning` or `unchecked`. **What nobody looked at is never `passed`**: the health of the machine, Dokploy and the certificate on the new machine are `unchecked` until those phases exist, and so is
+  IPv6 when the central machine has none.
+- For a new name IPv4 and IPv6 are both chosen only when the service answered on both. An existing name keeps its families, as far as the new machine has them.
+- The owner can save in spite of a warning, and without waiting for the check.
+
+**Undo** puts back `before` of each change that was made, as a new save, which can be undone too. `findUndoProblem` in `history.ts` says when that does not work: a record was changed again, something else has the
+name by now, the answer of Porkbun is unknown, or it is the name of a machine.
+
+**A new address.** Nothing is saved about it: `listOutdatedRecords` compares each record of Fleet with the address that its machine has now. The page of the machine and the Domains pages show the list with one button for all.
+
 ## Jobs
 
 The contract is `src/shared/jobs.ts`: types of jobs, their steps, states, and what pages send and get.
@@ -408,10 +439,11 @@ for each type, and `pnpm typecheck` fails when a key has none.
 | `lock_down_machine` | `lockdown` | `lockDownMachine` in `src/worker/lockdown/closePublicSsh.ts`. In a setup the step of this name is `lockDownNewMachine`, in the same file |
 | `turn_off_first_login` | `turn_off_first_login` | `turnOffFirstLogin` in `src/worker/lockdown/turnOffFirstLogin.ts` |
 | `update_names` | `dns` | `publishNames` in `src/worker/setUpMachine/index.ts` |
+| `check_service` | `check_service` | `checkService` in `src/worker/domains/checkService.ts` |
 | `read_domains` | `read_domains` | `readAllDomains` in `src/worker/domains/records.ts` |
 | `change_records` | `change_records` | `changeRecords` in the same file |
 
-The last two belong to no machine (`isDomainJob`), so any number of them can be in the queue, and `oneAtATime` makes them wait for each other.
+The last three belong to no machine (`isDomainJob`), so any number of them can be in the queue. `oneAtATime` makes the two that ask Porkbun wait for each other.
 
 The database has no list of job types or steps, so a new one needs no migration. See "Allowed values" in `docs/data-model.md`.
 

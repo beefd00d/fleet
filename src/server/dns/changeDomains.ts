@@ -7,7 +7,6 @@ import {
   type ManagedChange,
   type OutsideChoice,
   type OutsideValues,
-  type SeenValues,
 } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
 import { dnsRecord, domain } from '../database/schema';
@@ -16,7 +15,7 @@ import { queueDomainReading, queueRecordsSave } from '../jobs/changeJobs';
 import { noteChange, recordForMachines } from './changeRecords';
 import { findTakeOverProblem, readOnlyTypes } from './domainPages';
 import { changedOutside, machineNamePurpose } from './machineNames';
-import { describeRecord, isAddressType, wholeName, type ManagedRecord } from './planRecords';
+import { describeRecord, isAddressType, seenValuesOf, type ManagedRecord } from './planRecords';
 import { linkToMachine, readAddresses } from './recordAddresses';
 import { forgetForeignRecords } from './readDomains';
 import { columnsOf, noLink, savedRecordOf, type SavedRecord } from './savedRecord';
@@ -147,14 +146,6 @@ export function settleOutsideChange(
     { behavior: 'immediate' },
   );
 }
-
-/** As the page shows it. */
-export const seenValuesOf = (domainName: string, values: SeenValues): SeenValues => ({
-  type: values.type,
-  name: wholeName(domainName, values),
-  content: values.content,
-  prio: values.prio,
-});
 
 const valuesOf = ({ type, name, content, ttl, prio }: OutsideValues): OutsideValues => ({
   type,

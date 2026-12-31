@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import type { Database, Reader, Transaction } from '../database/connection';
-import { dnsChange, dnsRecord, domain } from '../database/schema';
+import { dnsChange, dnsRecord, domain, machine, machineAddress } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { DnsProviderError, logProviderFailure, type DnsProvider, type DomainCheck } from '../integrations/dnsProvider';
 import {
@@ -11,7 +11,7 @@ import {
   type SettledChange,
   type UnfinishedChange,
 } from './planRecords';
-import { columnsOf, savedRecordOf, savedRecordSchema, type SavedRecord } from './savedRecord';
+import { columnsOf, noLink, savedRecordOf, savedRecordSchema, type SavedRecord } from './savedRecord';
 
 /** What every change to the records of one domain works with. */
 export interface Zone {
@@ -113,7 +113,12 @@ function insertRecord(
 ): ManagedRecord {
   // An old row keeps the note that its record was deleted until there is a new one, so that the owner is asked again when
   // this one is never made.
-  const values = { ...columnsOf(after), domainId, owner: 'fleet', externalId: null } as const;
+  const values = {
+    ...columnsOf(keepValidLink(transaction, after)),
+    domainId,
+    owner: 'fleet',
+    externalId: null,
+  } as const;
   return transaction
     .insert(dnsRecord)
     .values({ ...(recordId && { id: recordId }), ...values })
@@ -122,13 +127,29 @@ function insertRecord(
     .get();
 }
 
+/**
+ * An address can be removed from a machine between the decision and the change, or before an undo. The record then keeps its
+ * value and follows no machine, because the database refuses a link to nothing.
+ */
+export function keepValidLink(database: Reader, after: SavedRecord): SavedRecord {
+  const { link } = after;
+  if (!link) return after;
+  const exists = (id: string | null, table: typeof machine | typeof machineAddress) =>
+    id === null || database.select({ id: table.id }).from(table).where(eq(table.id, id)).get() !== undefined;
+  const { groupId, runsOnMachineId } = link;
+  if (!exists(link.machineId, machine) || !exists(link.machineAddressId, machineAddress)) {
+    return { ...after, link: { ...noLink, groupId } };
+  }
+  return exists(runsOnMachineId, machine) ? after : { ...after, link: { ...link, runsOnMachineId: null } };
+}
+
 type FinishedChange = Omit<SettledChange, 'wasMade'>;
 
 function finishChange(transaction: Transaction, zone: Zone, finished: FinishedChange) {
   const { changeId, record, after, externalId, actor } = finished;
   transaction.update(dnsChange).set({ result: 'succeeded' }).where(eq(dnsChange.id, changeId)).run();
   if (after) {
-    const { ttl, ...columns } = columnsOf(after);
+    const { ttl, ...columns } = columnsOf(keepValidLink(transaction, after));
     transaction
       .update(dnsRecord)
       // A TTL that did not change can have been read again since the change was planned.

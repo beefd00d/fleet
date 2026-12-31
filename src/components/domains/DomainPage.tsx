@@ -3,8 +3,11 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Alert, Button, Card, Empty } from 'antd';
 import { domainQuery } from '../../functions/domains';
+import { DnsHistory } from './DnsHistory';
 import { NameItem } from './NameItem';
+import { OtherRecordForm } from './OtherRecordForm';
 import { OtherRecordItem } from './OtherRecordItem';
+import { OutdatedRecords } from './OutdatedRecords';
 import { useDomainReading } from './useDomainReading';
 
 /** The records of one domain, as they were at the last reading. */
@@ -12,7 +15,7 @@ export function DomainPage({ name }: { name: string }) {
   const { data: domain } = useSuspenseQuery(domainQuery(name));
   const { isReading, read } = useDomainReading();
   if (!domain) return null;
-  const { managed, readAt, problem, readingProblem, areNameserversOk, names, others, hasKeys } = domain;
+  const { managed, readAt, problem, readingProblem, areNameserversOk, names, others, history, hasKeys } = domain;
   return (
     <PageContainer
       title={<span className="break-all">{name}</span>}
@@ -56,28 +59,42 @@ export function DomainPage({ name }: { name: string }) {
         )}
         {managed ? (
           <>
-            <Card size="small" title="Names">
+            <OutdatedRecords />
+            <Card
+              size="small"
+              title="Names"
+              extra={
+                <Link to="/domains/$name/point" params={{ name }}>
+                  Point a name at a machine
+                </Link>
+              }
+            >
               {names.length === 0 ? (
                 <Empty description="No name points at an address yet" />
               ) : (
                 <ul aria-label="Names" className="m-0 flex list-none flex-col gap-2 p-0">
                   {names.map((entry) => (
-                    <NameItem key={entry.key} entry={entry} />
+                    <NameItem key={entry.key} domainName={name} entry={entry} />
                   ))}
                 </ul>
               )}
             </Card>
-            <Card size="small" title="Other records">
+            <Card size="small" title="Other records" extra={<OtherRecordForm domain={domain} record={null} />}>
               {others.length === 0 ? (
                 <Empty description="No other records" />
               ) : (
                 <ul aria-label="Other records" className="m-0 flex list-none flex-col gap-2 p-0">
                   {others.map((record) => (
-                    <OtherRecordItem key={record.id} record={record} />
+                    <OtherRecordItem key={record.id} domain={domain} record={record} />
                   ))}
                 </ul>
               )}
             </Card>
+            {history.length > 0 && (
+              <Card size="small" title="History">
+                <DnsHistory history={history} />
+              </Card>
+            )}
           </>
         ) : (
           <Alert

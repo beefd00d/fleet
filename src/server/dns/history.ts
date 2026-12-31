@@ -1,0 +1,113 @@
+import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { isUsedForEmail, type DnsSave } from '../../shared';
+import type { Reader } from '../database/connection';
+import { dnsChange, dnsRecord, domain } from '../database/schema';
+import { formatMoment } from '../formatMoment';
+import { findConflict } from './findConflict';
+import { machineNamePurpose } from './machineNames';
+import { describeValue, isUnchanged, wholeName } from './planRecords';
+import { listOthers, outsideProblem } from './planPointing';
+import { savedRecordSchema } from './savedRecord';
+
+/** The page shows the newest changes. Older ones stay in the database. */
+const shownChanges = 60;
+
+const selectChanges = (database: Reader) =>
+  database
+    .select({ change: dnsChange, domainName: domain.name, isManaged: domain.managed })
+    .from(dnsChange)
+    .innerJoin(domain, eq(dnsChange.domainId, domain.id))
+    .$dynamic();
+
+const parseChange = ({ change, ...ofDomain }: ReturnType<ReturnType<typeof selectChanges>['all']>[number]) => ({
+  ...change,
+  ...ofDomain,
+  before: change.before === null ? null : savedRecordSchema.parse(change.before),
+  after: change.after === null ? null : savedRecordSchema.parse(change.after),
+});
+type SavedChange = ReturnType<typeof parseChange>;
+
+/** Everything that was saved at once, in the order in which it was made. */
+export const listSave = (database: Reader, saveId: string): SavedChange[] =>
+  selectChanges(database).where(eq(dnsChange.saveId, saveId)).orderBy(dnsChange.changedAt).all().map(parseChange);
+
+export const isEmailSave = (changes: readonly SavedChange[]) =>
+  changes.some(({ before, after }) => [before, after].some((record) => record !== null && isUsedForEmail(record)));
+
+/** Why everything that was saved at once cannot be put back, or null. */
+export function findUndoProblem(database: Reader, changes: readonly SavedChange[]): string | null {
+  const made = changes.filter(({ result }) => result === 'succeeded');
+  if (changes.some(({ result }) => result === 'pending')) {
+    return 'Fleet does not know yet whether this was made. Choose "Read now" first';
+  }
+  if (made.length === 0) return 'Nothing was changed';
+  if (made.some(({ saveId }) => saveId === null)) return 'It was made before Fleet could undo changes';
+  if (made.some(({ isManaged }) => !isManaged)) return 'Fleet does not manage this domain any more';
+  if (made.some(({ before, after }) => (after ?? before)?.link?.purpose === machineNamePurpose)) {
+    return 'The names of machines follow the machine';
+  }
+  const ownIds = made.flatMap(({ dnsRecordId }) => dnsRecordId ?? []);
+  for (const { dnsRecordId, domainId, domainName, before, after } of made) {
+    if (after === null) {
+      const conflict = before && findConflict(domainName, before, listOthers(database, domainId, ownIds));
+      if (conflict) return conflict;
+      continue;
+    }
+    const row = dnsRecordId ? database.select().from(dnsRecord).where(eq(dnsRecord.id, dnsRecordId)).get() : undefined;
+    if (!row || row.owner !== 'fleet' || !isUnchanged(row, after)) return 'It was changed again since then';
+    if (row.outside) return outsideProblem;
+  }
+  return null;
+}
+
+/** What was changed in a domain. A save is shown whole, also when it changed other domains. */
+export function readHistory(database: Reader, domainId: string): DnsSave[] {
+  const recent = selectChanges(database)
+    .where(eq(dnsChange.domainId, domainId))
+    .orderBy(desc(dnsChange.changedAt))
+    .limit(shownChanges)
+    .all()
+    .map(parseChange);
+  const saveIds = [...new Set(recent.flatMap(({ saveId }) => saveId ?? []))];
+  const together = selectChanges(database)
+    .where(and(isNotNull(dnsChange.saveId), inArray(dnsChange.saveId, saveIds)))
+    .orderBy(dnsChange.changedAt)
+    .all()
+    .map(parseChange);
+  const groups = new Map<string, SavedChange[]>();
+  for (const change of recent) {
+    const key = change.saveId ?? change.id;
+    if (!groups.has(key)) {
+      groups.set(key, change.saveId === null ? [change] : together.filter(({ saveId }) => saveId === key));
+    }
+  }
+  return [...groups].flatMap(([key, changes]): DnsSave[] => {
+    const [first] = changes;
+    if (!first) return [];
+    return [
+      {
+        key,
+        saveId: first.saveId,
+        reason: first.reason ?? 'Changed',
+        actor: first.actor,
+        changedAt: formatMoment(first.changedAt),
+        changes: changes.flatMap(({ id, domainName, before, after, result }) => {
+          const record = after ?? before;
+          if (!record) return [];
+          return [
+            {
+              key: id,
+              type: record.type,
+              name: wholeName(domainName, record),
+              before: before && describeValue(before),
+              after: after && describeValue(after),
+              result,
+            },
+          ];
+        }),
+        undoProblem: findUndoProblem(database, changes),
+        isForEmail: isEmailSave(changes),
+      },
+    ];
+  });
+}

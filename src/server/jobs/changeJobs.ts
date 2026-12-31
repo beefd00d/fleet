@@ -7,6 +7,7 @@ import {
   refusedLoginMinutes,
   refusedLoginsBeforeWarning,
   type ChangeResult,
+  type CheckRequest,
   type Connection,
   type HostKeyReading,
   type FirstLoginRemoval,
@@ -244,6 +245,10 @@ export function queueRecordsSave(transaction: Transaction, save: RecordsSave): s
   recordJobEvent(transaction, 'change_records', { machineId: null, actor: save.actor });
   return queueJob(transaction, 'change_records', null, { save });
 }
+
+/** Asks the machine for the service, and changes nothing. */
+export const queueServiceCheck = (transaction: Transaction, check: CheckRequest): string =>
+  queueJob(transaction, 'check_service', null, { check });
 
 /** Reads the domains and their records now. One that waits already will see the same. */
 export function queueDomainReading(transaction: Transaction): string {

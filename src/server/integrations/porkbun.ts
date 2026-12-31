@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import { z } from 'zod';
 import type { PorkbunKeys } from '../../shared';
-import { DnsProviderError, typesWithPriority, type DnsProvider } from './dnsProvider';
+import { typesWithPriority } from '../../shared';
+import { DnsProviderError, type DnsProvider } from './dnsProvider';
 
 const answerLimitMilliseconds = 10_000;
 const largestAttempts = 3;

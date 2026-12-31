@@ -1,6 +1,6 @@
-import type { RecordOutcome } from '../../shared';
+import { typesWithPriority, type RecordOutcome, type SeenValues } from '../../shared';
 import type { dnsRecord } from '../database/schema';
-import { typesWithPriority, type DnsRecordValues, type PresentDnsRecord } from '../integrations/dnsProvider';
+import type { DnsRecordValues, PresentDnsRecord } from '../integrations/dnsProvider';
 import { columnsOf, type SavedRecord } from './savedRecord';
 import { describeAddress } from '../machines/addressScope';
 
@@ -117,6 +117,14 @@ export const wholeName = (domain: string, { name }: DnsRecordValues) => [name, d
 /** The value with the priority, as the owner reads it. */
 export const describeValue = ({ type, content, prio }: DnsRecordValues & { prio: number | null }) =>
   typesWithPriority.includes(type) ? `${prio ?? 0} ${content}` : content;
+
+/** As the pages show it. */
+export const seenValuesOf = (domain: string, values: DnsRecordValues & { prio: number | null }): SeenValues => ({
+  type: values.type,
+  name: wholeName(domain, values),
+  content: values.content,
+  prio: values.prio,
+});
 
 export const describeRecord = (domain: string, record: DnsRecordValues) =>
   `${record.type} ${wholeName(domain, record)}`;

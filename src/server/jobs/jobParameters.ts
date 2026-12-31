@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { failureReasonSchema, fingerprintSchema, idSchema } from '../../shared';
+import { checkRequestSchema, failureReasonSchema, fingerprintSchema, idSchema, serviceCheckSchema } from '../../shared';
 import type { Transaction } from '../database/connection';
 import { job } from '../database/schema';
 import { recordsSaveSchema } from '../dns/applyChanges';
@@ -23,6 +23,9 @@ export const jobParametersSchema = z.object({
   firstLogin: z.string().optional(),
   /** The records in DNS to change. */
   save: recordsSaveSchema.optional(),
+  /** The service to look for before its name points at a machine, and what was found. */
+  check: checkRequestSchema.optional(),
+  checkResult: serviceCheckSchema.optional(),
   /** Of the last failure. */
   failureReason: failureReasonSchema.optional(),
 });

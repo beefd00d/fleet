@@ -1,0 +1,478 @@
+import { eq } from 'drizzle-orm';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import type { Database } from '../../src/server/database/connection';
+import { dnsChange, dnsRecord, domain, job, machineAddress } from '../../src/server/database/schema';
+import { applyChanges } from '../../src/server/dns/applyChanges';
+import { setDomainManaged, takeOverRecords } from '../../src/server/dns/changeDomains';
+import {
+  deleteRecords,
+  listOutdatedRecords,
+  listPointTargets,
+  pointName,
+  saveOtherRecord,
+  startServiceCheck,
+  undoSave,
+  updateAddresses,
+} from '../../src/server/dns/changeNames';
+import { readDomainPage } from '../../src/server/dns/domainPages';
+import { publishMachineNames } from '../../src/server/dns/machineNames';
+import { readDomains } from '../../src/server/dns/readDomains';
+import { savePorkbunKeys, type PorkbunSettings } from '../../src/server/integrations/porkbunAccess';
+import { jobParametersSchema } from '../../src/server/jobs/jobParameters';
+import { addAddressTo } from '../../src/server/machines/addresses';
+import { readMachine } from '../../src/server/machines/readMachine';
+import {
+  pointNameSchema,
+  saveOtherRecordSchema,
+  type OtherRecordInput,
+  type Pointing,
+  type SeenRecord,
+  type ShownRecord,
+} from '../../src/shared';
+import { exampleKeys, startFakePorkbun, type FakePorkbun } from '../fakePorkbun';
+import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
+
+vi.mock('node:timers/promises', () => ({ setTimeout: () => Promise.resolve() }));
+
+const actor = 'owner@example.dev';
+const { signal } = new AbortController();
+let database: Database;
+let settings: PorkbunSettings;
+let porkbun: FakePorkbun;
+/** Two public IPv4 addresses, IPv6 and Tailscale. */
+let copperId: string;
+/** One public IPv4 address. */
+let silverId: string;
+/** At home, with a private address and Tailscale. */
+let homeId: string;
+let domainId: string;
+
+const addAddress = (machineId: string, address: string, label: string | null = null) =>
+  database.transaction((transaction) => addAddressTo(transaction, { machineId, address, label, hosting: 'provider' }));
+const read = () => readDomains(database, settings, signal);
+
+beforeEach(async () => {
+  vi.stubEnv('FLEET_OWNER_LOGINS', actor);
+  const directory = createTemporaryDirectory();
+  database = await createDatabase(directory);
+  porkbun = await startFakePorkbun();
+  onTestFinished(() => porkbun.stop());
+  porkbun.domains.push({ name: 'example.com', apiAccess: 1 });
+  settings = {
+    FLEET_DATA_DIRECTORY: directory,
+    FLEET_SECRET_KEY: 'a'.repeat(64),
+    FLEET_BASE_DOMAIN: 'example.dev',
+    FLEET_PORKBUN_ADDRESS: porkbun.address,
+  };
+  await savePorkbunKeys(database, settings, exampleKeys, actor);
+  const { addMachine } = prepareMachines(database);
+  copperId = addMachine({ name: 'copper', identifier: 'app01.nyc', sequence: 1, lifecycle: 'active' }).id;
+  silverId = addMachine({ name: 'silver', identifier: 'app02.nyc', sequence: 2, lifecycle: 'active' }).id;
+  homeId = addMachine({ name: 'attic', identifier: 'app03.nyc', sequence: 3, lifecycle: 'active' }).id;
+  addAddress(copperId, '192.0.2.20');
+  addAddress(copperId, '192.0.2.21', 'Client site');
+  for (const address of ['2001:db8::20', '100.64.0.20', 'fd7a:115c:a1e0::20']) addAddress(copperId, address);
+  addAddress(silverId, '192.0.2.30');
+  addAddress(homeId, '10.0.0.5');
+  addAddress(homeId, '100.64.0.50');
+  await read();
+  domainId = database.select().from(domain).where(eq(domain.name, 'example.com')).get()?.id ?? '';
+  setDomainManaged(database, { domainId, managed: true }, actor);
+  await read();
+});
+
+const page = () => {
+  const found = readDomainPage(database, settings, 'example.com');
+  if (!found) throw new Error('There is no such page');
+  return found;
+};
+const nameOf = (name: string) => {
+  const found = page().names.find((entry) => entry.name === name);
+  if (!found) throw new Error(`There is no name ${name}`);
+  return found;
+};
+const asSeen = ({ id, type, name, content, prio }: ShownRecord): SeenRecord => ({
+  recordId: id,
+  type,
+  name,
+  content,
+  prio,
+});
+const addressIdOf = (address: string) =>
+  database.select().from(machineAddress).where(eq(machineAddress.address, address)).get()?.id ?? '';
+const pointing = (values: Partial<Pointing> = {}): Pointing =>
+  pointNameSchema.parse({
+    domainId,
+    seen: [],
+    name: 'photos',
+    machineId: copperId,
+    runsOnMachineId: null,
+    reach: 'internet',
+    addresses: { ipv4: 'primary', ipv6: 'primary' },
+    ...values,
+  });
+/** Runs the changes that were queued last, as the worker does. */
+async function runSave() {
+  const row = database.select().from(job).where(eq(job.type, 'change_records')).all().at(-1);
+  const { save } = jobParametersSchema.parse(row?.parameters);
+  if (!save) throw new Error('No change is queued');
+  await applyChanges(database, settings, save, { say: () => undefined, signal });
+  return save.saveId;
+}
+async function point(values: Partial<Pointing> = {}) {
+  expect(pointName(database, pointing(values), actor)).toMatchObject({ ok: true });
+  return runSave();
+}
+/** What is at Porkbun, such as `A photos.example.com 192.0.2.20`. */
+const present = () =>
+  porkbun.records
+    .filter(({ name }) => name.endsWith('example.com'))
+    .map(({ type, name, content }) => `${type} ${name} ${content}`)
+    .toSorted();
+const undo = (saveId: string) => undoSave(database, { saveId, isEmailConfirmed: false }, actor);
+
+describe('pointing a name at a machine', () => {
+  it('lists the addresses of a machine with their kind', () => {
+    const copper = listPointTargets(database).find(({ id }) => id === copperId);
+    expect(copper?.addresses.map(({ address, reach, isPrimary }) => [address, reach, isPrimary])).toEqual(
+      expect.arrayContaining([
+        ['192.0.2.20', 'internet', true],
+        ['192.0.2.21', 'internet', false],
+        ['2001:db8::20', 'internet', true],
+        ['100.64.0.20', 'tailnet', true],
+        ['fd7a:115c:a1e0::20', 'tailnet', true],
+      ]),
+    );
+    const home = listPointTargets(database).find(({ id }) => id === homeId);
+    expect(home?.addresses.map(({ address }) => address)).toEqual(['100.64.0.50']);
+  });
+
+  it.each<{ addresses: Pointing['addresses']; expected: string[] }>([
+    {
+      addresses: { ipv4: 'primary', ipv6: 'primary' },
+      expected: ['A photos.example.com 192.0.2.20', 'AAAA photos.example.com 2001:db8::20'],
+    },
+    { addresses: { ipv4: 'primary', ipv6: null }, expected: ['A photos.example.com 192.0.2.20'] },
+    { addresses: { ipv4: null, ipv6: 'primary' }, expected: ['AAAA photos.example.com 2001:db8::20'] },
+  ])('uses the primary addresses: $addresses', async ({ addresses, expected }) => {
+    await point({ addresses });
+    expect(present()).toEqual(expected);
+    expect(nameOf('photos.example.com')).toMatchObject({ owner: 'fleet', reach: 'internet', machineId: copperId });
+  });
+
+  it('uses a specific address, and the Tailscale addresses', async () => {
+    await point({ addresses: { ipv4: addressIdOf('192.0.2.21'), ipv6: 'primary' } });
+    await point({ name: 'photos-ts', reach: 'tailnet' });
+    await point({ name: '', addresses: { ipv4: 'primary', ipv6: null } });
+    expect(present()).toEqual([
+      'A example.com 192.0.2.20',
+      'A photos-ts.example.com 100.64.0.20',
+      'A photos.example.com 192.0.2.21',
+      'AAAA photos-ts.example.com fd7a:115c:a1e0::20',
+      'AAAA photos.example.com 2001:db8::20',
+    ]);
+    const { records } = nameOf('photos.example.com');
+    expect(records.map(({ chosenAddressId }) => chosenAddressId)).toEqual([addressIdOf('192.0.2.21'), null]);
+    expect(nameOf('photos-ts.example.com')).toMatchObject({ reach: 'tailnet', records: [{}, {}] });
+  });
+
+  it('refuses an address of another machine or of the other kind', () => {
+    const wrong = [addressIdOf('192.0.2.30'), addressIdOf('100.64.0.20')];
+    for (const ipv4 of wrong) {
+      expect(pointName(database, pointing({ addresses: { ipv4, ipv6: null } }), actor)).toMatchObject({ ok: false });
+    }
+    expect(pointName(database, pointing({ machineId: homeId }), actor)).toMatchObject({ ok: false });
+  });
+
+  it('points at the machine that visitors reach, and shows the one that the service runs on', async () => {
+    await point({ machineId: silverId, runsOnMachineId: homeId, addresses: { ipv4: 'primary', ipv6: null } });
+    expect(present()).toEqual(['A photos.example.com 192.0.2.30']);
+    expect(nameOf('photos.example.com')).toMatchObject({ machineId: silverId, runsOn: { machineName: 'attic' } });
+    expect(readMachine(database, homeId)?.namesBehindOthers).toEqual(['photos.example.com']);
+    const [address] = readMachine(database, silverId)?.addresses ?? [];
+    expect(address).toMatchObject({ address: '192.0.2.30', names: ['photos.example.com'] });
+  });
+
+  it('refuses a name that is taken, before anything is queued', async () => {
+    porkbun.records.push(
+      { id: '1', type: 'CNAME', name: 'shop.example.com', content: 'shop.example.net', ttl: '600', prio: '0' },
+      { id: '2', type: 'A', name: 'old.example.com', content: '203.0.113.9', ttl: '600', prio: '0' },
+    );
+    await read();
+    expect(pointName(database, pointing({ name: 'shop' }), actor)).toMatchObject({
+      problem: expect.stringContaining('CNAME') as string,
+    });
+    expect(pointName(database, pointing({ name: 'old' }), actor)).toMatchObject({
+      problem: expect.stringContaining('Manage in Fleet') as string,
+    });
+    expect(porkbun.changes).toEqual([]);
+  });
+
+  it('refuses the name of a machine', async () => {
+    await publishMachineNames(database, settings, { machineId: copperId, actor });
+    const rows = database.select().from(dnsRecord).where(eq(dnsRecord.purpose, 'machine_name')).all();
+    const [row] = rows;
+    if (!row) throw new Error('The machine has no name');
+    const seen = [
+      { recordId: row.id, type: row.type, name: `${row.name}.example.dev`, content: row.content, prio: row.prio },
+    ];
+    expect(deleteRecords(database, { records: seen, isEmailConfirmed: false }, actor)).toMatchObject({ ok: false });
+    const input = pointing({ domainId: row.domainId, seen, name: row.name, machineId: silverId });
+    expect(pointName(database, input, actor)).toMatchObject({ ok: false });
+  });
+
+  it('queues a check with the addresses of now and later', async () => {
+    await point();
+    const seen = nameOf('photos.example.com').records.map(asSeen);
+    const input = pointing({ seen, machineId: silverId, addresses: { ipv4: 'primary', ipv6: null } });
+    const result = startServiceCheck(database, input);
+    if (!result.ok) throw new Error(result.problem);
+    const row = database.select().from(job).where(eq(job.id, result.jobId)).get();
+    expect(jobParametersSchema.parse(row?.parameters).check).toEqual({
+      domainId,
+      name: 'photos.example.com',
+      machineId: silverId,
+      targets: [{ family: 'ipv4', address: '192.0.2.30' }],
+      current: [
+        { family: 'ipv4', address: '192.0.2.20' },
+        { family: 'ipv6', address: '2001:db8::20' },
+      ],
+    });
+  });
+});
+
+describe('editing a name', () => {
+  beforeEach(async () => {
+    await point();
+  });
+  const seen = () => nameOf('photos.example.com').records.map(asSeen);
+
+  it('changes both records together, and undoes both together', async () => {
+    addAddress(silverId, '2001:db8::30');
+    const saveId = await point({ seen: seen(), machineId: silverId });
+    expect(present()).toEqual(['A photos.example.com 192.0.2.30', 'AAAA photos.example.com 2001:db8::30']);
+    expect(undo(saveId)).toMatchObject({ ok: true });
+    const undoId = await runSave();
+    expect(present()).toEqual(['A photos.example.com 192.0.2.20', 'AAAA photos.example.com 2001:db8::20']);
+    expect(nameOf('photos.example.com').machineId).toBe(copperId);
+    expect(undo(saveId)).toMatchObject({ ok: false });
+    expect(undo(undoId)).toMatchObject({ ok: true });
+  });
+
+  it('removes the AAAA record for a machine without IPv6, and undo brings it back in the same entry', async () => {
+    const saveId = await point({ seen: seen(), machineId: silverId, addresses: { ipv4: 'primary', ipv6: null } });
+    expect(present()).toEqual(['A photos.example.com 192.0.2.30']);
+    undo(saveId);
+    await runSave();
+    expect(present()).toEqual(['A photos.example.com 192.0.2.20', 'AAAA photos.example.com 2001:db8::20']);
+    const groups = database.select({ groupId: dnsRecord.groupId }).from(dnsRecord).all();
+    expect(new Set(groups.map(({ groupId }) => groupId)).size).toBe(1);
+  });
+
+  it('refuses what is not as the owner saw it', async () => {
+    const [first] = porkbun.records;
+    if (!first) throw new Error('There is no record');
+    const before = seen();
+    first.content = '203.0.113.9';
+    await read();
+    const input = pointing({ seen: before, machineId: silverId, addresses: { ipv4: 'primary', ipv6: null } });
+    expect(pointName(database, input, actor)).toMatchObject({ ok: false });
+    first.content = '192.0.2.20';
+    await read();
+    expect(pointName(database, input, actor)).toMatchObject({ ok: true });
+    // Changed between the click and the job.
+    first.content = '203.0.113.9';
+    await expect(runSave()).rejects.toThrow('was changed outside Fleet');
+    expect(first.content).toBe('203.0.113.9');
+    expect(present()).toHaveLength(2);
+  });
+
+  it('says that nothing changes', () => {
+    expect(pointName(database, pointing({ seen: seen() }), actor)).toMatchObject({
+      problem: expect.stringContaining('nothing changes') as string,
+    });
+  });
+
+  it('is deleted with both records, and undo brings both back', async () => {
+    expect(deleteRecords(database, { records: seen(), isEmailConfirmed: false }, actor)).toMatchObject({ ok: true });
+    const saveId = await runSave();
+    expect(present()).toEqual([]);
+    expect(page().names).toEqual([]);
+    expect(page().history[0]).toMatchObject({ saveId, undoProblem: null, reason: 'Delete photos.example.com' });
+    undo(saveId);
+    await runSave();
+    expect(present()).toHaveLength(2);
+    expect(nameOf('photos.example.com')).toMatchObject({ machineId: copperId, records: [{}, {}] });
+  });
+
+  it('cannot bring a deleted name back beside another one', async () => {
+    deleteRecords(database, { records: seen(), isEmailConfirmed: false }, actor);
+    const saveId = await runSave();
+    await point({ machineId: silverId, addresses: { ipv4: 'primary', ipv6: null } });
+    expect(undo(saveId)).toMatchObject({ ok: false });
+  });
+});
+
+describe('other records', () => {
+  const save = (values: Partial<OtherRecordInput>) =>
+    saveOtherRecord(
+      database,
+      saveOtherRecordSchema.parse({
+        domainId,
+        seen: null,
+        type: 'TXT',
+        name: 'hello',
+        content: 'some text',
+        prio: null,
+        ttl: 600,
+        isEmailConfirmed: false,
+        ...values,
+      }),
+      actor,
+    );
+  const other = () => {
+    const [record] = page().others;
+    if (!record) throw new Error('There is no record');
+    return record;
+  };
+
+  it('are added, changed, deleted and brought back', async () => {
+    expect(save({})).toMatchObject({ ok: true });
+    await runSave();
+    expect(save({ seen: asSeen(other()), content: 'other text', ttl: 3600 })).toMatchObject({ ok: true });
+    await runSave();
+    expect(porkbun.records).toMatchObject([{ type: 'TXT', content: 'other text', ttl: '3600' }]);
+    deleteRecords(database, { records: [asSeen(other())], isEmailConfirmed: false }, actor);
+    const saveId = await runSave();
+    expect(porkbun.records).toEqual([]);
+    undo(saveId);
+    await runSave();
+    expect(porkbun.records).toMatchObject([{ type: 'TXT', content: 'other text', ttl: '3600' }]);
+  });
+
+  it.each([
+    { type: 'MX', name: '', content: 'mail.example.net', prio: 10 },
+    { type: 'TXT', name: '', content: 'v=spf1 -all' },
+    { type: 'TXT', name: '_dmarc', content: 'anything' },
+  ] as const)('ask once more when they are for email: $type $name', async (values) => {
+    expect(save(values)).toMatchObject({ ok: false, problem: expect.stringContaining('email') as string });
+    expect(save({ ...values, isEmailConfirmed: true })).toMatchObject({ ok: true });
+    const saveId = await runSave();
+    expect(deleteRecords(database, { records: [asSeen(other())], isEmailConfirmed: false }, actor)).toMatchObject({
+      ok: false,
+    });
+    expect(undo(saveId)).toMatchObject({ ok: false });
+  });
+
+  it('cannot be a CNAME beside another record or on the bare domain', async () => {
+    save({});
+    await runSave();
+    expect(save({ type: 'CNAME', content: 'shop.example.net' })).toMatchObject({ ok: false });
+    expect(save({ type: 'CNAME', name: '', content: 'shop.example.net' })).toMatchObject({ ok: false });
+    expect(save({ type: 'ALIAS', name: '', content: 'shop.example.net' })).toMatchObject({ ok: true });
+  });
+
+  it.each([
+    { type: 'NS' },
+    { type: 'A', content: '192.0.2.20' },
+    { type: 'MX', content: 'mail.example.net' },
+    { type: 'TXT', prio: 10 },
+    { type: 'CAA', content: 'letsencrypt.org' },
+    { type: 'SRV', content: 'sip.example.net', prio: 1 },
+    { type: 'CNAME', content: 'not a name' },
+    { name: 'a..b' },
+    { ttl: 60 },
+  ])('are not saved when they make no sense: %o', (values) => {
+    expect(() => save(values as Partial<OtherRecordInput>)).toThrow();
+    expect(porkbun.changes).toEqual([]);
+  });
+});
+
+describe('an address that changed', () => {
+  const changeAddress = (from: string, to: string) =>
+    database.update(machineAddress).set({ address: to }).where(eq(machineAddress.address, from)).run();
+
+  it('is offered for every record that uses it, and changed in one step', async () => {
+    await point();
+    await point({ name: 'music', addresses: { ipv4: 'primary', ipv6: null } });
+    await point({ name: 'client', addresses: { ipv4: addressIdOf('192.0.2.21'), ipv6: null } });
+    expect(listOutdatedRecords(database)).toEqual([]);
+    changeAddress('192.0.2.20', '192.0.2.40');
+    const outdated = listOutdatedRecords(database);
+    expect(outdated.map(({ name, content, newAddress }) => [name, content, newAddress])).toEqual([
+      ['music.example.com', '192.0.2.20', '192.0.2.40'],
+      ['photos.example.com', '192.0.2.20', '192.0.2.40'],
+    ]);
+    const records = outdated.map(({ recordId, newAddress }) => ({ recordId, newAddress }));
+    expect(updateAddresses(database, { records }, actor)).toMatchObject({ ok: true });
+    await runSave();
+    expect(present()).toEqual([
+      'A client.example.com 192.0.2.21',
+      'A music.example.com 192.0.2.40',
+      'A photos.example.com 192.0.2.40',
+      'AAAA photos.example.com 2001:db8::20',
+    ]);
+    expect(listOutdatedRecords(database)).toEqual([]);
+    expect(updateAddresses(database, { records }, actor)).toMatchObject({ ok: false });
+  });
+});
+
+describe('the history', () => {
+  it('keeps before and after of everything, and says when it cannot be undone', async () => {
+    porkbun.records.push({
+      id: '1',
+      type: 'A',
+      name: 'old.example.com',
+      content: '192.0.2.20',
+      ttl: '600',
+      prio: '0',
+    });
+    await read();
+    const old = nameOf('old.example.com');
+    takeOverRecords(
+      database,
+      old.records.map(({ id }) => id),
+      actor,
+    );
+    await point({
+      name: 'old',
+      seen: nameOf('old.example.com').records.map(asSeen),
+      machineId: silverId,
+      addresses: { ipv4: 'primary', ipv6: null },
+    });
+    await point({
+      name: 'old',
+      seen: nameOf('old.example.com').records.map(asSeen),
+      addresses: { ipv4: 'primary', ipv6: null },
+    });
+    const [last, first] = page().history;
+    expect(last).toMatchObject({
+      reason: 'Point old.example.com at copper',
+      actor,
+      undoProblem: null,
+      changes: [{ before: '192.0.2.30', after: '192.0.2.20', result: 'succeeded' }],
+    });
+    expect(first?.undoProblem).toContain('changed again');
+  });
+
+  it('does not undo a change whose answer was lost before it is known what happened', async () => {
+    pointName(database, pointing({ addresses: { ipv4: 'primary', ipv6: null } }), actor);
+    porkbun.beforeAnswer = () => {
+      throw new Error('The answer is lost');
+    };
+    await expect(runSave()).rejects.toThrow('cannot be reached');
+    const saveId = database.select().from(dnsChange).get()?.saveId ?? '';
+    expect(undo(saveId)).toMatchObject({ ok: false, problem: expect.stringContaining('Read now') as string });
+    porkbun.beforeAnswer = () => undefined;
+    await read();
+    expect(undo(saveId)).toMatchObject({ ok: true });
+    await runSave();
+    expect(present()).toEqual([]);
+  });
+
+  it('does not undo in a domain that Fleet does not manage any more', async () => {
+    const saveId = await point();
+    setDomainManaged(database, { domainId, managed: false }, actor);
+    expect(undo(saveId)).toMatchObject({ ok: false });
+  });
+});

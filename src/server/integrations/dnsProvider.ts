@@ -7,9 +7,6 @@ export interface DnsRecordValues {
   content: string;
 }
 
-/** The types whose records have a priority. */
-export const typesWithPriority: readonly string[] = ['MX', 'SRV'];
-
 export interface PresentDnsRecord extends DnsRecordValues {
   externalId: string;
   ttl: number;

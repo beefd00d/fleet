@@ -9,6 +9,7 @@ import { connectToPorkbun } from '../integrations/porkbun';
 import { readPorkbunKeys, type PorkbunSettings } from '../integrations/porkbunAccess';
 import {
   checkBeforeFirstChange,
+  keepValidLink,
   listUnfinishedChanges,
   makeChange,
   noteChange,
@@ -224,7 +225,7 @@ function followProvider(
       if (after) {
         transaction
           .update(dnsRecord)
-          .set({ ...columnsOf(after), outside: null })
+          .set({ ...columnsOf(keepValidLink(transaction, after)), outside: null })
           .where(eq(dnsRecord.id, row.id))
           .run();
       } else {

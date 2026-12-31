@@ -1,10 +1,10 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { AddressFamily } from '../../shared';
 import type { Reader } from '../database/connection';
-import { machine, machineAddress } from '../database/schema';
+import { dnsRecord, domain, machine, machineAddress } from '../database/schema';
 import type { DnsRecordValues } from '../integrations/dnsProvider';
 import { normalizeAddress } from '../machines/addressScope';
-import { isAddressType, type ManagedRecord } from './planRecords';
+import { isAddressType, wholeName, type ManagedRecord } from './planRecords';
 import { noLink, type RecordLink } from './savedRecord';
 
 export const readAddresses = (database: Reader) =>
@@ -23,6 +23,36 @@ export const familyOfType = (type: string): AddressFamily => (type === 'AAAA' ? 
 
 export const findOwners = (known: readonly KnownAddress[], { type, content }: DnsRecordValues) =>
   isAddressType(type) ? known.filter(({ address }) => address.address === normalizeAddress(content)) : [];
+
+export interface NamesOfMachine {
+  /** By address: the names that point at it. */
+  byAddress: Map<string, string[]>;
+  /** The names of services that run here, and that visitors reach through another machine. */
+  behindOthers: string[];
+}
+
+/** From the last reading of the managed domains. */
+export function listNamesOfMachine(database: Reader, machineId: string, addresses: readonly string[]): NamesOfMachine {
+  const byAddress = new Map<string, string[]>();
+  const behindOthers = new Set<string>();
+  const rows = database
+    .select({ record: dnsRecord, domainName: domain.name })
+    .from(dnsRecord)
+    .innerJoin(domain, and(eq(dnsRecord.domainId, domain.id), eq(domain.managed, true)))
+    .orderBy(domain.name, dnsRecord.name)
+    .all();
+  for (const { record, domainName } of rows) {
+    if (record.outside?.state === 'deleted') continue;
+    const present = record.outside ?? record;
+    const name = wholeName(domainName, present);
+    if (record.runsOnMachineId === machineId) behindOthers.add(name);
+    const address = isAddressType(present.type) ? normalizeAddress(present.content) : null;
+    if (address !== null && addresses.includes(address)) {
+      byAddress.set(address, [...new Set([...(byAddress.get(address) ?? []), name])]);
+    }
+  }
+  return { byAddress, behindOthers: [...behindOthers] };
+}
 
 /** The address that a record of a machine must have by now, or null when the machine has none that fits. */
 export function findWantedAddress(known: readonly KnownAddress[], record: ManagedRecord): string | null {

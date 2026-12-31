@@ -1,8 +1,12 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { DomainListPage } from '../../components/domains/DomainListPage';
-import { domainsQuery } from '../../functions/domains';
+import { domainsQuery, outdatedRecordsQuery } from '../../functions/domains';
 
 export const Route = createFileRoute('/domains/')({
-  loader: ({ context }) => context.queryClient.query({ ...domainsQuery(), staleTime: 'static' }),
+  loader: ({ context: { queryClient } }) =>
+    Promise.all([
+      queryClient.query({ ...domainsQuery(), staleTime: 'static' }),
+      queryClient.query({ ...outdatedRecordsQuery(), staleTime: 'static' }),
+    ]),
   component: DomainListPage,
 });

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.28.0 |
+| Version | 0.29.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 20:26 CST |
+| Last modified | 2026-12-30 21:48 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -294,7 +294,8 @@ See "Names of machines in DNS" and "Domains and their records" in `docs/architec
 - `purpose` is `machine_name` for the names of machines. `publishMachineNames` touches no others.
 - **The CNAME of the identifier has a `machine_id` too**, and so the mode `primary`, although its content is the machine's name and no
   address. Look at `type` before working out `content` from an address.
-- A and AAAA of a machine share a `group_id`. The CNAME has none.
+- A and AAAA of a name share a `group_id`. Other records have none.
+- `machine_id` is the machine whose address the record has. `runs_on_machine_id` is the one that the service runs on, only when that is another one.
 - `external_id` is null, and the `dns_change` is `pending`, from before a request until its answer. The next call settles it.
 - `dns_change.before` and `after` are a `SavedRecord` (`savedRecord.ts`): the values and what only Fleet knows, such as the machine. Null for a record that is
   created or deleted. Rows of Fleet 0.1 have only `{type, name, content}`.
@@ -319,7 +320,8 @@ The database does not check these.
 - Update rows of `service` in place. Deleting and adding them again empties `monitor.service_id` and
   `dns_record.service_id`.
 - Set `machine.accepts_new_services` for a machine with the role `app`. The column's default is no.
-- Refuse to retire a machine while DNS records point at it. Only deleting it is refused by the database.
+- Refuse to retire a machine while DNS records point at it, and offer to move them first. Those are the rows with its ID in `machine_id` or `runs_on_machine_id` whose
+  `purpose` is not `machine_name`. Only deleting it is refused by the database.
 - `dns_record.machine_address_id` must be an address of `dns_record.machine_id`.
 - Do not change the code of a role in use. Identifiers would keep the old one.
 - Store IPv6 addresses in one spelling (RFC 5952), or the same address can be there twice.
@@ -440,7 +442,7 @@ would fail the jobs of the first.
 
 | Column | Rule |
 |---|---|
-| `job.parameters` | `accessId`, the row of `ssh_access` that the job uses (absent for the jobs about names and domains, which log in nowhere), for a setup or a login test the `fingerprint` that the owner confirmed and `hasLoggedIn` once a login worked, for a reading that found another host key `changedHostKey`, and `failureReason` of the last failure. For closing public SSH `mayRestart`, and at home the `homeNetwork` that the owner confirmed. For `change_records` the `save`: the changes, with what the owner saw. Never a secret |
+| `job.parameters` | `accessId`, the row of `ssh_access` that the job uses (absent for the jobs about names and domains, which log in nowhere), for a setup or a login test the `fingerprint` that the owner confirmed and `hasLoggedIn` once a login worked, for a reading that found another host key `changedHostKey`, and `failureReason` of the last failure. For closing public SSH `mayRestart`, and at home the `homeNetwork` that the owner confirmed. For `change_records` the `save`: the changes, with what the owner saw. For `check_service` the `check`, and afterwards the `checkResult`. Never a secret |
 | `job.status` | `cancelled` while a step is still `running` means that the worker has not let go yet. The machine stays taken |
 | `job_step.output` | Lines, only ever added to. Running a step again adds a line that says so. Secrets are hidden before it is saved |
 | `job_step.error` | The sentence for the owner, also for a `skipped` step |

@@ -5,6 +5,7 @@ import { Alert, App, Button, Card, Empty, Switch, Tag } from 'antd';
 import { domainsQuery, saveManaged } from '../../functions/domains';
 import type { DomainRow } from '../../shared';
 import { useChange } from '../common/useChange';
+import { OutdatedRecords } from './OutdatedRecords';
 import { useDomainReading } from './useDomainReading';
 
 /** Every domain that the key of Porkbun can see. **Managed** is the one place that lets Fleet change a domain. */
@@ -38,6 +39,7 @@ export function DomainListPage() {
           />
         )}
         {list.problem && <Alert type="error" showIcon title={`The domains could not be read: ${list.problem}`} />}
+        <OutdatedRecords />
         <Card size="small">
           {list.domains.length === 0 ? (
             <Empty

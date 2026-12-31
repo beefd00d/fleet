@@ -1,6 +1,14 @@
 import { z } from 'zod';
 import { idSchema } from './formats';
-import type { AddressFamily, AddressScope, DnsRecordOwner, ReachKind } from './values';
+import {
+  addressFamilySchema,
+  reachKindSchema,
+  type AddressFamily,
+  type AddressScope,
+  type DnsChangeResult,
+  type DnsRecordOwner,
+  type ReachKind,
+} from './values';
 
 // The contract of the Domains pages. See "Domains and DNS records" in `docs/architecture.md`.
 
@@ -91,6 +99,8 @@ export interface ShownRecord {
   ttl: number;
   prio: number | null;
   owner: DnsRecordOwner;
+  /** The address of the machine that was chosen for it. Null when it follows the primary one, or no machine. */
+  chosenAddressId: string | null;
   /** Null when the record is at the provider as Fleet saved it. */
   outside: ({ state: 'changed' } & SeenValues) | { state: 'deleted' } | null;
   /** For A and AAAA: who has the address. More than one only for private addresses. */
@@ -114,6 +124,8 @@ export interface PointedName {
   /** Kept by Fleet for a machine, from its name and identifier. Not changed here. */
   isMachineName: boolean;
   reach: ReachKind | null;
+  /** The machine that the records follow. Null when they follow none. */
+  machineId: string | null;
   /** The machine that the service runs on, when visitors reach it through another one. */
   runsOn: { machineId: string; machineName: string } | null;
   records: ShownRecord[];
@@ -135,6 +147,29 @@ export interface DomainPage extends DomainRow {
   readingProblem: string | null;
   names: PointedName[];
   others: OtherRecord[];
+  history: DnsSave[];
+}
+
+/** Everything that was changed at once, newest first in a list. */
+export interface DnsSave {
+  key: string;
+  /** Null for changes of Fleet 0.1. */
+  saveId: string | null;
+  reason: string;
+  actor: string;
+  /** Ready to show. */
+  changedAt: string;
+  changes: {
+    key: string;
+    type: string;
+    name: string;
+    before: string | null;
+    after: string | null;
+    result: DnsChangeResult;
+  }[];
+  /** Why **Undo** does not work for it, or null. */
+  undoProblem: string | null;
+  isForEmail: boolean;
 }
 
 export const recordTypeOfFamily = { ipv4: 'A', ipv6: 'AAAA' } as const satisfies Record<AddressFamily, string>;
@@ -145,3 +180,185 @@ const emailTexts = /^"?(v=spf1|v=dmarc1|v=dkim1|v=stsv1|v=tlsrptv1)/i;
 /** Whether a mistake in this record can stop email. */
 export const isUsedForEmail = ({ type, name, content }: { type: string; name: string; content: string }) =>
   type === 'MX' || emailNames.test(name) || (type === 'TXT' && emailTexts.test(content));
+
+const seenRecordSchema = seenValuesSchema.extend({ recordId: idSchema });
+export type SeenRecord = z.infer<typeof seenRecordSchema>;
+
+const label = '[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?';
+const longestName = 200;
+/** The part before the domain. Empty for the bare domain. The first part can be `*`. */
+export const recordNameSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(longestName)
+  .regex(new RegExp(`^((\\*|${label})(\\.${label})*)?$`), 'Use letters, digits, hyphens and dots, such as "photos"');
+
+/** For a form, which shows its own message. */
+export const isUsableRecordName = (name: string) => recordNameSchema.safeParse(name).success;
+
+/** `primary` follows the machine. An ID is one address of it. */
+const addressChoiceSchema = z.union([z.literal('primary'), idSchema]);
+export type AddressChoice = z.infer<typeof addressChoiceSchema>;
+
+export const pointNameSchema = z.strictObject({
+  domainId: idSchema,
+  /** The records of the name that is edited. Empty for a new one. */
+  seen: z.array(seenRecordSchema).max(2),
+  name: recordNameSchema,
+  /** The machine that visitors reach. */
+  machineId: idSchema,
+  /** The one that the service runs on, when that is another one. */
+  runsOnMachineId: idSchema.nullable(),
+  reach: reachKindSchema,
+  /** Null for a family that gets no record. */
+  addresses: z
+    .strictObject({ ipv4: addressChoiceSchema.nullable(), ipv6: addressChoiceSchema.nullable() })
+    .refine(({ ipv4, ipv6 }) => ipv4 !== null || ipv6 !== null, 'Choose at least one address'),
+});
+export type Pointing = z.infer<typeof pointNameSchema>;
+
+export interface PointTarget {
+  id: string;
+  name: string;
+  mainRoleCode: string | null;
+  /** Its role opens ports 80 and 443 to the internet. */
+  servesPublicSites: boolean;
+  /** Only those that a name can point at. */
+  addresses: {
+    id: string;
+    address: string;
+    family: AddressFamily;
+    reach: ReachKind;
+    label: string | null;
+    isPrimary: boolean;
+  }[];
+}
+
+const checkedAddressSchema = z.object({ family: addressFamilySchema, address: z.string() });
+/** What a job is told to look at before a name points at a machine. */
+export const checkRequestSchema = z.object({
+  domainId: idSchema,
+  /** The whole name. */
+  name: z.string(),
+  machineId: idSchema,
+  targets: z.array(checkedAddressSchema),
+  /** Where the name points now. */
+  current: z.array(checkedAddressSchema),
+});
+export type CheckRequest = z.infer<typeof checkRequestSchema>;
+
+const checkStates = ['passed', 'warning', 'unchecked'] as const;
+export type CheckState = (typeof checkStates)[number];
+const familyAnswerSchema = z.boolean().nullable();
+/** What was found out about a service before its name points at a machine. */
+export const serviceCheckSchema = z.object({
+  lines: z.array(z.object({ state: z.enum(checkStates), text: z.string() })),
+  /** Whether the site works at the new address of each family. Null when that was not checked, or there is none. */
+  answers: z.object({ ipv4: familyAnswerSchema, ipv6: familyAnswerSchema }),
+});
+export type ServiceCheck = z.infer<typeof serviceCheckSchema>;
+
+/** The types that the owner adds by hand. A and AAAA come from pointing a name at a machine. */
+export const otherRecordTypes = ['CNAME', 'ALIAS', 'TXT', 'MX', 'SRV', 'CAA'] as const;
+const otherRecordTypeSchema = z.enum(otherRecordTypes);
+export type OtherRecordType = (typeof otherRecordTypes)[number];
+
+export const otherRecordHints: Readonly<Record<OtherRecordType, { purpose: string; example: string }>> = {
+  CNAME: {
+    purpose:
+      'Makes the name an alias of another name. Nothing else can have the same name, so the bare domain cannot have one.',
+    example: 'shop.example.net',
+  },
+  ALIAS: {
+    purpose:
+      'Like a CNAME, but also for the bare domain. Porkbun looks up the other name and answers with its addresses.',
+    example: 'shop.example.net',
+  },
+  TXT: {
+    purpose:
+      'A text that other services read, such as proof that the domain is yours, or who may send email for it (SPF, DKIM, DMARC).',
+    example: 'v=spf1 include:mail.example.net -all',
+  },
+  MX: {
+    purpose: 'Says which server receives email for the domain. The one with the lowest priority is tried first.',
+    example: 'mail.example.net',
+  },
+  SRV: {
+    purpose:
+      'Says on which server and port a service runs, for programs that ask for it. The value is weight, port and server.',
+    example: '5 5060 sip.example.net',
+  },
+  CAA: {
+    purpose: 'Says who may issue HTTPS certificates for the domain. A wrong one stops new certificates.',
+    example: '0 issue "letsencrypt.org"',
+  },
+};
+
+/** The types whose records have a priority. */
+export const typesWithPriority: readonly string[] = ['MX', 'SRV'];
+
+const hostPattern = new RegExp(`^${label}(\\.${label})*\\.?$`, 'i');
+const contentPatterns: Readonly<Record<OtherRecordType, RegExp>> = {
+  CNAME: hostPattern,
+  ALIAS: hostPattern,
+  MX: hostPattern,
+  // Everything that can be typed, without line breaks.
+  TXT: /^[^\p{Cc}]+$/u,
+  SRV: new RegExp(`^\\d{1,5} \\d{1,5} (\\.|${label}(\\.${label})*\\.?)$`, 'i'),
+  CAA: /^\d{1,3} (issue|issuewild|iodef) "[^"\p{Cc}]*"$/u,
+};
+const longestContent = 2048;
+
+export const isRecordContent = (type: OtherRecordType, content: string) =>
+  content.length <= longestContent && contentPatterns[type].test(content);
+
+export const shortestTtlSeconds = 600;
+const longestTtlSeconds = 86_400;
+const highestPriority = 65_535;
+
+export const saveOtherRecordSchema = z
+  .strictObject({
+    domainId: idSchema,
+    /** Null for a new record. */
+    seen: seenRecordSchema.nullable(),
+    type: otherRecordTypeSchema,
+    name: recordNameSchema,
+    content: z.string().trim(),
+    prio: z.int().min(0).max(highestPriority).nullable(),
+    ttl: z.int().min(shortestTtlSeconds).max(longestTtlSeconds),
+    isEmailConfirmed: z.boolean(),
+  })
+  .refine(({ type, content }) => isRecordContent(type, content), 'This value does not fit the type of the record')
+  .refine(({ type, prio }) => typesWithPriority.includes(type) === (prio !== null), 'Only MX and SRV have a priority');
+export type OtherRecordInput = z.infer<typeof saveOtherRecordSchema>;
+
+export const deleteRecordsSchema = z.strictObject({
+  records: z.array(seenRecordSchema).min(1).max(mostRecordsAtOnce),
+  isEmailConfirmed: z.boolean(),
+});
+export type RecordsToDelete = z.infer<typeof deleteRecordsSchema>;
+
+export const undoSaveSchema = z.strictObject({ saveId: idSchema, isEmailConfirmed: z.boolean() });
+export type UndoRequest = z.infer<typeof undoSaveSchema>;
+
+/** A record that still has an earlier address of its machine. */
+export interface OutdatedRecord {
+  recordId: string;
+  type: string;
+  name: string;
+  domainName: string;
+  machineId: string;
+  machineName: string;
+  content: string;
+  newAddress: string;
+}
+
+const mostAddressUpdates = 500;
+export const updateAddressesSchema = z.strictObject({
+  records: z
+    .array(z.strictObject({ recordId: idSchema, newAddress: z.string() }))
+    .min(1)
+    .max(mostAddressUpdates),
+});
+export type AddressUpdates = z.infer<typeof updateAddressesSchema>;

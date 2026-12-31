@@ -1,0 +1,139 @@
+import { createServer, type RequestListener } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import type { Database } from '../../src/server/database/connection';
+import type { Job } from '../../src/server/jobs/claimJob';
+import { queueServiceCheck } from '../../src/server/jobs/changeJobs';
+import { readServiceCheck } from '../../src/server/jobs/readJobs';
+import { job } from '../../src/server/database/schema';
+import type { CheckRequest } from '../../src/shared';
+import { askSite, type SiteAnswer } from '../../src/worker/domains/askSite';
+import { checkService } from '../../src/worker/domains/checkService';
+import type { JobContext } from '../../src/worker/jobContext';
+import { probePort, type PortAnswer } from '../../src/worker/ssh';
+import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
+
+vi.mock('../../src/worker/ssh', async (load) => ({
+  ...(await load<typeof import('../../src/worker/ssh')>()),
+  probePort: vi.fn(),
+}));
+vi.mock('../../src/worker/domains/askSite', async (load) => {
+  const present = await load<typeof import('../../src/worker/domains/askSite')>();
+  return { ...present, askSite: vi.fn(present.askSite) };
+});
+
+const { signal } = new AbortController();
+const localhost = '127.0.0.1';
+/** Nothing listens there. */
+const closedPort = 1;
+
+describe('asking an address for a site by its name', () => {
+  async function serve(listener: RequestListener) {
+    const server = createServer(listener);
+    await new Promise<void>((resolve) => server.listen(0, localhost, resolve));
+    onTestFinished(() => void server.close());
+    return (server.address() as AddressInfo).port;
+  }
+
+  it('sends the name, follows no redirect and falls back to HTTP', async () => {
+    const asked: (string | undefined)[] = [];
+    const http = await serve(({ headers }, response) => {
+      asked.push(headers.host);
+      response.writeHead(301, { Location: 'https://elsewhere.example.net/' }).end();
+    });
+    const answer = await askSite('photos.example.com', localhost, signal, { https: closedPort, http });
+    expect(answer).toEqual({ protocol: 'http', status: 301, certificateProblem: null });
+    expect(asked).toEqual(['photos.example.com']);
+  });
+
+  it('is null when nothing answers, and stops with the job', async () => {
+    const ports = { https: closedPort, http: closedPort };
+    expect(await askSite('photos.example.com', localhost, signal, ports)).toBeNull();
+    const stopping = new AbortController();
+    const http = await serve(() => stopping.abort(new Error('Stopping')));
+    await expect(
+      askSite('photos.example.com', localhost, stopping.signal, { https: closedPort, http }),
+    ).rejects.toThrow('Stopping');
+  });
+});
+
+describe('the check before a name points at a machine', () => {
+  let database: Database;
+  let machineId: string;
+  beforeEach(async () => {
+    database = await createDatabase(createTemporaryDirectory());
+    const { addMachine } = prepareMachines(database);
+    machineId = addMachine({ name: 'silver', identifier: 'app02.nyc', sequence: 2, lifecycle: 'active' }).id;
+  });
+
+  const working: SiteAnswer = { protocol: 'https', status: 200, certificateProblem: null };
+  async function check(
+    values: Partial<CheckRequest>,
+    ports: Record<string, PortAnswer>,
+    sites: Record<string, SiteAnswer> = {},
+  ) {
+    vi.mocked(probePort).mockImplementation((address) => Promise.resolve(ports[address] ?? 'silent'));
+    vi.mocked(askSite).mockImplementation((_, address) => Promise.resolve(sites[address] ?? null));
+    const request = {
+      domainId: machineId,
+      name: 'photos.example.com',
+      machineId,
+      targets: [{ family: 'ipv4' as const, address: '203.0.113.30' }],
+      current: [],
+      ...values,
+    };
+    const jobId = database.transaction((transaction) => queueServiceCheck(transaction, request));
+    const row = database.select().from(job).all().at(-1) as Job;
+    await checkService({ database, job: row, signal, log: () => undefined } as unknown as JobContext);
+    const result = readServiceCheck(database, jobId);
+    if (!result) throw new Error('Nothing was saved');
+    return result;
+  }
+  const linesOf = (result: Awaited<ReturnType<typeof check>>, state: string) =>
+    result.lines.filter((line) => line.state === state).map(({ text }) => text);
+
+  it('never says that something is fine that it did not look at', async () => {
+    const result = await check({}, { '203.0.113.30': 'open' }, { '203.0.113.30': working });
+    expect(result.answers).toEqual({ ipv4: true, ipv6: null });
+    expect(linesOf(result, 'passed')).toHaveLength(3);
+    expect(linesOf(result, 'unchecked').join()).toMatch(/healthy.*Dokploy.*certificate/);
+    expect(linesOf(result, 'warning')).toEqual([]);
+  });
+
+  it('does not check IPv6 when Fleet has none', async () => {
+    const targets = [{ family: 'ipv6' as const, address: '2001:db8::30' }];
+    const result = await check({ targets }, { '2001:db8::30': 'no_route' });
+    expect(result.answers).toEqual({ ipv4: null, ipv6: null });
+    expect(linesOf(result, 'unchecked').join()).toContain('2001:db8::30: not checked');
+    expect(askSite).not.toHaveBeenCalled();
+  });
+
+  it('warns about closed ports, no answer and an error of the site', async () => {
+    const closed = await check({}, { '203.0.113.30': 'refused' });
+    expect(linesOf(closed, 'warning')).toEqual([
+      'Port 80 of 203.0.113.30 is closed',
+      'Port 443 of 203.0.113.30 is closed',
+    ]);
+    const silent = await check({}, { '203.0.113.30': 'open' });
+    expect(silent.answers.ipv4).toBe(false);
+    const missing = await check({}, { '203.0.113.30': 'open' }, { '203.0.113.30': { ...working, status: 404 } });
+    expect(missing.answers.ipv4).toBe(false);
+    expect(linesOf(missing, 'warning').join()).toContain('404');
+  });
+
+  it('compares with where the name points now, and reports a wrong certificate', async () => {
+    const current = [{ family: 'ipv4' as const, address: '203.0.113.20' }];
+    const ports = { '203.0.113.30': 'open' as const };
+    const other = { ...working, status: 302, certificateProblem: 'DEPTH_ZERO_SELF_SIGNED_CERT' };
+    const result = await check({ current }, ports, { '203.0.113.20': working, '203.0.113.30': other });
+    const warnings = linesOf(result, 'warning').join();
+    expect(warnings).toContain('302 over HTTPS, and 203.0.113.20 with 200 over HTTPS');
+    expect(warnings).toContain('DEPTH_ZERO_SELF_SIGNED_CERT');
+  });
+
+  it('asks nobody about a name that stands for many', async () => {
+    const result = await check({ name: '*.example.com' }, { '203.0.113.30': 'open' });
+    expect(result.answers.ipv4).toBeNull();
+    expect(askSite).not.toHaveBeenCalled();
+  });
+});

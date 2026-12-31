@@ -3,13 +3,16 @@ import { Alert, Tag } from 'antd';
 import { addressScopeLabels, type AddressOwner, type PointedName, type ShownRecord } from '../../shared';
 import { TimedValue } from '../common/TimedValue';
 import { CopyableText } from '../common/CopyableText';
+import { DeleteButton } from './DeleteButton';
 import { OutsideChange } from './OutsideChange';
 import { RecordValue } from './RecordValue';
+import { withoutDomain } from './recordText';
 import { TakeOverButton } from './TakeOverButton';
 
 /** One name with its A and AAAA records, and the machine that has each address. */
-export function NameItem({ entry }: { entry: PointedName }) {
+export function NameItem({ domainName, entry }: { domainName: string; entry: PointedName }) {
   const { name, owner, isMachineName, reach, runsOn, records, warnings, takeOverProblem } = entry;
+  const canChange = owner === 'fleet' && !isMachineName && records.every(({ outside }) => outside === null);
   return (
     <li className="rounded-lg border border-border p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -24,6 +27,7 @@ export function NameItem({ entry }: { entry: PointedName }) {
         {owner === 'external' && takeOverProblem === null && (
           <TakeOverButton recordIds={records.map(({ id }) => id)} name={name} />
         )}
+        {canChange && <NameActions domainName={domainName} entry={entry} />}
       </div>
       {runsOn && (
         <div className="mt-1 text-text-secondary">
@@ -45,6 +49,39 @@ export function NameItem({ entry }: { entry: PointedName }) {
       {takeOverProblem && owner === 'external' && <div className="mt-2 text-text-secondary">{takeOverProblem}.</div>}
     </li>
   );
+}
+
+function NameActions({
+  domainName,
+  entry: { name, reach, machineId, records },
+}: {
+  domainName: string;
+  entry: PointedName;
+}) {
+  const place = withoutDomain(name, domainName);
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Link to="/domains/$name/point" params={{ name: domainName }} search={{ record: records[0]?.id }}>
+        Edit
+      </Link>
+      <DeleteButton name={name} records={records} />
+      {reach === 'internet' && machineId && !place.startsWith('*') && (
+        <Link
+          to="/domains/$name/point"
+          params={{ name: domainName }}
+          search={{ name: tailnetNameOf(place), machine: machineId, reach: 'tailnet' }}
+        >
+          Add a name for Tailscale only
+        </Link>
+      )}
+    </div>
+  );
+}
+
+/** `photos` becomes `photos-ts`, and the bare domain `ts`. */
+function tailnetNameOf(place: string) {
+  const [first = '', ...others] = place.split('.');
+  return [first ? `${first}-ts` : 'ts', ...others].join('.');
 }
 
 function AddressRecord({ record }: { record: ShownRecord }) {

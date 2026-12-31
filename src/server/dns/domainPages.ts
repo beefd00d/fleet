@@ -15,6 +15,7 @@ import { formatMoment } from '../formatMoment';
 import { readPorkbunKeys, type PorkbunSettings } from '../integrations/porkbunAccess';
 import { describeAddress, normalizeAddress } from '../machines/addressScope';
 import { readSavedSetting } from '../savedSettings';
+import { readHistory } from './history';
 import { machineNamePurpose } from './machineNames';
 import { isAddressType, wholeName, type ManagedRecord } from './planRecords';
 import { readingKey, readingSchema } from './readDomains';
@@ -94,6 +95,7 @@ export function readDomainPage(database: Reader, settings: PorkbunSettings, name
     hasKeys: readPorkbunKeys(settings).state === 'set',
     readingProblem: readReading(database)?.problem ?? null,
     ...(row.managed ? readRecords(database, row, known) : { names: [], others: [] }),
+    history: row.managed ? readHistory(database, row.id) : [],
   };
 }
 
@@ -129,6 +131,7 @@ function readRecords(database: Reader, { id, name: domainName }: Domain, known: 
         owner: first.owner,
         isMachineName: first.purpose === machineNamePurpose,
         reach: first.reach,
+        machineId: first.machineId,
         runsOn:
           runsOnMachineId === null
             ? null
@@ -163,6 +166,7 @@ function describeShown(domainName: string, row: ManagedRecord, known: Known): Sh
     ttl,
     prio,
     owner,
+    chosenAddressId: row.machineAddressId,
     outside:
       outside?.state === 'changed'
         ? {

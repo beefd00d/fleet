@@ -1,0 +1,17 @@
+import type { SeenRecord, ShownRecord } from '../../shared';
+
+/** What the owner sees, for the server to compare. */
+export const seenRecordOf = ({ id, type, name, content, prio }: ShownRecord): SeenRecord => ({
+  recordId: id,
+  type,
+  name,
+  content,
+  prio,
+});
+
+/** The part before the domain. The owner may type the whole name. Empty for the bare domain. */
+export function withoutDomain(text: string, domainName: string): string {
+  const name = text.trim().toLowerCase().replace(/\.$/, '');
+  if (name === domainName) return '';
+  return name.endsWith(`.${domainName}`) ? name.slice(0, -domainName.length - 1) : name;
+}

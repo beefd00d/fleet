@@ -23,6 +23,7 @@ import { Route as SettingsBackupsRouteImport } from './routes/settings/backups'
 import { Route as SettingsIntegrationsRouteImport } from './routes/settings/integrations'
 import { Route as SettingsSetupRouteImport } from './routes/settings/setup'
 import { Route as SettingsUpdatesRouteImport } from './routes/settings/updates'
+import { Route as DomainsNamePointRouteImport } from './routes/domains/$name_.point'
 import { Route as MachinesMachineIdSetupRouteImport } from './routes/machines.$machineId_.setup'
 
 const IndexRoute = IndexRouteImport.update({
@@ -95,6 +96,11 @@ const SettingsUpdatesRoute = SettingsUpdatesRouteImport.update({
   path: '/settings/updates',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DomainsNamePointRoute = DomainsNamePointRouteImport.update({
+  id: '/domains/$name_/point',
+  path: '/domains/$name/point',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MachinesMachineIdSetupRoute = MachinesMachineIdSetupRouteImport.update({
   id: '/machines/$machineId_/setup',
   path: '/machines/$machineId/setup',
@@ -116,6 +122,7 @@ export interface FileRoutesByFullPath {
   '/settings/updates': typeof SettingsUpdatesRoute
   '/domains/': typeof DomainsIndexRoute
   '/guides/': typeof GuidesIndexRoute
+  '/domains/$name/point': typeof DomainsNamePointRoute
   '/machines/$machineId/setup': typeof MachinesMachineIdSetupRoute
 }
 export interface FileRoutesByTo {
@@ -133,6 +140,7 @@ export interface FileRoutesByTo {
   '/settings/updates': typeof SettingsUpdatesRoute
   '/domains': typeof DomainsIndexRoute
   '/guides': typeof GuidesIndexRoute
+  '/domains/$name/point': typeof DomainsNamePointRoute
   '/machines/$machineId/setup': typeof MachinesMachineIdSetupRoute
 }
 export interface FileRoutesById {
@@ -151,6 +159,7 @@ export interface FileRoutesById {
   '/settings/updates': typeof SettingsUpdatesRoute
   '/domains/': typeof DomainsIndexRoute
   '/guides/': typeof GuidesIndexRoute
+  '/domains/$name_/point': typeof DomainsNamePointRoute
   '/machines/$machineId_/setup': typeof MachinesMachineIdSetupRoute
 }
 export interface FileRouteTypes {
@@ -170,6 +179,7 @@ export interface FileRouteTypes {
     | '/settings/updates'
     | '/domains/'
     | '/guides/'
+    | '/domains/$name/point'
     | '/machines/$machineId/setup'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -187,6 +197,7 @@ export interface FileRouteTypes {
     | '/settings/updates'
     | '/domains'
     | '/guides'
+    | '/domains/$name/point'
     | '/machines/$machineId/setup'
   id:
     | '__root__'
@@ -204,6 +215,7 @@ export interface FileRouteTypes {
     | '/settings/updates'
     | '/domains/'
     | '/guides/'
+    | '/domains/$name_/point'
     | '/machines/$machineId_/setup'
   fileRoutesById: FileRoutesById
 }
@@ -222,6 +234,7 @@ export interface RootRouteChildren {
   SettingsUpdatesRoute: typeof SettingsUpdatesRoute
   DomainsIndexRoute: typeof DomainsIndexRoute
   GuidesIndexRoute: typeof GuidesIndexRoute
+  DomainsNamePointRoute: typeof DomainsNamePointRoute
   MachinesMachineIdSetupRoute: typeof MachinesMachineIdSetupRoute
 }
 
@@ -325,6 +338,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsUpdatesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/domains/$name_/point': {
+      id: '/domains/$name_/point'
+      path: '/domains/$name/point'
+      fullPath: '/domains/$name/point'
+      preLoaderRoute: typeof DomainsNamePointRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/machines/$machineId_/setup': {
       id: '/machines/$machineId_/setup'
       path: '/machines/$machineId/setup'
@@ -350,6 +370,7 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsUpdatesRoute: SettingsUpdatesRoute,
   DomainsIndexRoute: DomainsIndexRoute,
   GuidesIndexRoute: GuidesIndexRoute,
+  DomainsNamePointRoute: DomainsNamePointRoute,
   MachinesMachineIdSetupRoute: MachinesMachineIdSetupRoute,
 }
 export const routeTree = rootRouteImport

@@ -13,6 +13,7 @@ export const jobTypes = [
   'turn_off_first_login',
   'update_names',
   'read_domains',
+  'check_service',
   'change_records',
 ] as const;
 export const jobTypeSchema = z.enum(jobTypes);
@@ -27,6 +28,7 @@ export const jobTitles: Readonly<Record<JobType, string>> = {
   turn_off_first_login: 'Turn off the first login',
   update_names: 'Update the names in DNS',
   read_domains: 'Read the domains',
+  check_service: 'Check a service before its name points at a machine',
   change_records: 'Change records in DNS',
 };
 
@@ -71,11 +73,12 @@ export const jobStepKeys = {
   turn_off_first_login: ['turn_off_first_login'],
   update_names: ['dns'],
   read_domains: ['read_domains'],
+  check_service: ['check_service'],
   change_records: ['change_records'],
 } as const satisfies Record<JobType, readonly string[]>;
 
 /** The jobs about domains. They belong to no machine and need no login. */
-const domainJobTypes = ['read_domains', 'change_records'] as const satisfies JobType[];
+const domainJobTypes = ['read_domains', 'check_service', 'change_records'] as const satisfies JobType[];
 export const isDomainJob = (type: string) => (domainJobTypes as readonly string[]).includes(type);
 
 /** The jobs that set up a machine from the first login on. The kind of the machine decides which one. */
@@ -110,6 +113,7 @@ export const jobStepTitles: Readonly<Record<JobStepKey, string>> = {
   finalize: 'Finish',
   turn_off_first_login: 'Turn off the first login',
   read_domains: 'Read the domains and their records',
+  check_service: 'Ask the machine for the service',
   change_records: 'Change the records',
 };
 
