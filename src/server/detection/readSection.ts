@@ -15,7 +15,7 @@ export function readSection<Data>(
     .select({ data: systemDetails.data, seenAt: systemDetails.lastSeenAt })
     .from(systemDetails)
     .where(and(eq(systemDetails.machineId, machineId), eq(systemDetails.section, section)))
-    .orderBy(desc(systemDetails.lastSeenAt), desc(systemDetails.firstSeenAt))
+    .orderBy(desc(systemDetails.firstSeenAt))
     .limit(1)
     .get();
   const { success, data } = schema.safeParse(latest?.data);

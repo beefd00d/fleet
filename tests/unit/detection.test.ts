@@ -64,8 +64,10 @@ describe('describeAudit', () => {
       },
       // Recorded before fleet-audit reported partitions. The page then shows the short form.
       disks: null,
-      system: { hostname: 'atlas', kernel },
-      hardware: { sockets: 1, cores: 2, threads: 2, swapMb: 0 },
+      sections: {
+        system: { hostname: { value: 'atlas' }, kernel: { value: kernel } },
+        hardware: { sockets: { value: 1 }, cores: { value: 2 }, threads: { value: 2 }, swapMb: { value: 0 } },
+      },
       unread: [],
     });
     expect(detection?.specs.ramMb).toBeGreaterThan(3800);
@@ -137,7 +139,10 @@ describe('describeAudit', () => {
     const detection = describeAudit(audit);
     expect(detection?.specs).toMatchObject({ threads: 2, os: 'Ubuntu 24.04.5 LTS' });
     for (const missing of ['ramMb', 'arch', 'diskTotalGb']) expect(detection?.specs).not.toHaveProperty(missing);
-    expect(detection).toMatchObject({ system: null, hardware: null });
+    expect(detection?.sections).toMatchObject({
+      system: { hostname: { value: 'atlas' }, kernel: { reason: 'command failed' } },
+      hardware: { threads: { value: 2 }, ramMb: { reason: 'unexpected answer' } },
+    });
     expect(detection?.unread).toEqual(['system.kernel: command failed', 'hardware.memory: unexpected answer']);
   });
 
@@ -307,12 +312,12 @@ describe('applyDetection', () => {
     apply(recorded('ubuntu-24.04'));
     apply(recorded('ubuntu-24.04'), daysLater(1));
     apply(recorded('ubuntu-26.04'), daysLater(2));
-    // The same answer again, for example after an update of Fleet.
-    apply(recorded('ubuntu-24.04'), daysLater(2));
+    // The same answer again, for example after an update of Fleet that takes more from it.
+    apply(recorded('debian-13'), daysLater(2));
     const versions = database.select().from(systemDetails).where(eq(systemDetails.section, 'system')).all();
     expect(versions).toHaveLength(2);
     expect(versions[0]).toMatchObject({ firstSeenAt: start, lastSeenAt: daysLater(1) });
-    expect(versions[1]).toMatchObject({ firstSeenAt: daysLater(2), data: { kernel: '6.8.0-163-generic' } });
+    expect(versions[1]).toMatchObject({ firstSeenAt: daysLater(2), data: { kernel: '6.12.122+deb13-amd64' } });
   });
 
   it('keeps old values of what could not be read, and takes addresses from an older fleet-audit', () => {

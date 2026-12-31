@@ -7,6 +7,7 @@ import { isServer, type JobSummary } from '../../shared';
 import { SetUpButton } from '../bootstrap/SetUpButton';
 import { keepTabsInPlace } from '../common/keepTabsInPlace';
 import { JobList } from '../jobs/JobList';
+import { SystemTab } from '../system/SystemTab';
 import { AddressList } from './AddressList';
 import { AssignMachine } from './AssignMachine';
 import { DiskList } from './DiskList';
@@ -35,7 +36,7 @@ export function MachinePage({ machine, events, jobs, tab = 'overview', onTab }: 
     { key: 'checks', label: 'Checks', children: null, isHidden: true },
     { key: 'firewall', label: 'Firewall', children: null, isHidden: true },
     { key: 'updates', label: 'Updates', children: null, isHidden: true },
-    { key: 'system', label: 'System', children: null, isHidden: true },
+    { key: 'system', label: 'System', children: <SystemTab machineId={machine.id} />, isHidden: !server },
     { key: 'usage', label: 'Usage', children: null, isHidden: true },
     { key: 'costs', label: server ? 'Costs and traffic' : 'Costs', children: <MachineCosts machine={machine} /> },
     {

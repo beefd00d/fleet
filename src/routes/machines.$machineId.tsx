@@ -8,6 +8,7 @@ import { machineAccessQuery, machineJobsQuery } from '../functions/jobs';
 import { locationsQuery } from '../functions/locationsQuery';
 import { machineEventsQuery, machineQuery } from '../functions/machines';
 import { publicSshQuery } from '../functions/publicSsh';
+import { systemChangesQuery, systemOverviewQuery } from '../functions/system';
 import { idSchema } from '../shared';
 
 export const Route = createFileRoute('/machines/$machineId')({
@@ -24,6 +25,8 @@ export const Route = createFileRoute('/machines/$machineId')({
       queryClient.query({ ...suggestionsQuery(), staleTime: 'static' }),
       queryClient.query({ ...locationsQuery(), staleTime: 'static' }),
       queryClient.query({ ...outdatedRecordsQuery(), staleTime: 'static' }),
+      queryClient.query({ ...systemOverviewQuery(machineId), staleTime: 'static' }),
+      queryClient.query({ ...systemChangesQuery({ machineId }), staleTime: 'static' }),
     ]);
     if (!machine) throw notFound();
   },
