@@ -10,7 +10,7 @@ export interface WatchedDevice {
   route: Route;
 }
 
-const outsideHomeProblem =
+export const outsideHomeProblem =
   'Its address is a private one, and it is not at home. Fleet reaches a device elsewhere only at a public address';
 
 /**

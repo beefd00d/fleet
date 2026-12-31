@@ -10,6 +10,7 @@ import { findUnappliedReason, readAppliedAt, readWantedUpdates } from './automat
 import { findUpdatesProblem } from './findUpdatesProblem';
 import { formatDay } from './formatDay';
 import { findSystem, isListOutdated, judgeSupport, supportList } from './systemSupport';
+import { readTrueNasUpdates } from './trueNasUpdates';
 import { areListsOld } from './updateUrgency';
 
 type State = typeof updateState.$inferSelect;
@@ -88,6 +89,7 @@ export function readMachineUpdates(
           notApplied: findUnappliedReason(database, machineId, settings.FLEET_TIMEZONE),
           isOnThere: turnedOn && turnedOn.status === 'known' ? turnedOn.value.turned_on : null,
         },
+    trueNas: readTrueNasUpdates(database, machineId, now),
     problem,
     commands: target.isCentral ? centralCommands : isNode ? proxmoxCommands : [],
   };

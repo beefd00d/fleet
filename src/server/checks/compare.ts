@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   checkDefinitions,
+  outsideCheckKeys,
   type CheckDifference,
   type CheckKey,
   type CheckSeverity,
@@ -212,7 +213,7 @@ export interface OpenFinding extends CheckDifference {
 }
 
 /** On these the finding is that everybody reaches it, which is worse than what the machine says about the same port. */
-const outsideChecks: readonly CheckKey[] = ['ssh_public_ports', 'exposure_from_outside'];
+const outsideChecks: readonly CheckKey[] = outsideCheckKeys;
 
 /**
  * Without what only follows from something that the owner has been told: about a port, that it is open to everybody, and while the firewall

@@ -16,7 +16,13 @@ import { useState } from 'react';
 import { allMachineUpdatesQuery } from '../../functions/machineUpdates';
 import { countSecurityUpdates, updateUrgencies, type MachineUpdatesRow, type UpdateUrgency } from '../../shared';
 import { TimedValue } from '../common/TimedValue';
-import { describeWaiting, machineTitle, notApplicableText, unknownText } from '../machines/machineText';
+import {
+  describeTrueNasUpdate,
+  describeWaiting,
+  machineTitle,
+  notApplicableText,
+  unknownText,
+} from '../machines/machineText';
 import { updateFilters, type UpdateFilter } from './updatesSearch';
 
 const urgencies: Record<UpdateUrgency, { label: string; badge: BadgeProps['status'] }> = {
@@ -73,7 +79,7 @@ const columns: TableColumnsType<MachineUpdatesRow> = [
     key: 'support',
     width: 130,
     sorter: bySupport,
-    render: (_, { supportEnds }) => supportEnds?.text ?? unknownText,
+    render: (_, row) => describeSupport(row),
   },
 ];
 
@@ -163,7 +169,7 @@ function MachineCards({ rows }: { rows: MachineUpdatesRow[] }) {
                   { key: 'waiting', label: 'Waiting', children: <Waiting row={row} /> },
                   { key: 'restart', label: 'Restart needed', children: describeRestart(row) },
                   { key: 'automatic', label: 'Automatic updates', children: <Automatic row={row} /> },
-                  { key: 'support', label: 'Support ends', children: row.supportEnds?.text ?? unknownText },
+                  { key: 'support', label: 'Support ends', children: describeSupport(row) },
                 ]}
               />
             </Card>
@@ -196,7 +202,8 @@ function Urgency({ row: { urgency, reasons } }: { row: MachineUpdatesRow }) {
   );
 }
 
-function Waiting({ row: { waiting, listsRefreshedAt, paidPlanCount } }: { row: MachineUpdatesRow }) {
+function Waiting({ row: { waiting, listsRefreshedAt, paidPlanCount, trueNas } }: { row: MachineUpdatesRow }) {
+  if (trueNas) return <TimedValue timeText={`Read ${trueNas.readAt}`}>{describeTrueNasUpdate(trueNas)}</TimedValue>;
   const text = describeWaiting(waiting);
   if (!waiting) return text;
   return (
@@ -209,14 +216,19 @@ function Waiting({ row: { waiting, listsRefreshedAt, paidPlanCount } }: { row: M
   );
 }
 
-function describeRestart({ restartNeeded, restartNeededSince }: MachineUpdatesRow): string {
+const describeSupport = ({ supportEnds, trueNas }: MachineUpdatesRow) =>
+  trueNas ? notApplicableText : (supportEnds?.text ?? unknownText);
+
+function describeRestart({ restartNeeded, restartNeededSince, trueNas }: MachineUpdatesRow): string {
+  if (trueNas) return notApplicableText;
   if (restartNeeded === null) return unknownText;
   if (!restartNeeded) return 'No';
   return restartNeededSince ? `Since ${restartNeededSince.text}` : 'Yes';
 }
 
 function Automatic({ row }: { row: MachineUpdatesRow }) {
-  const { automaticIsOn, lastAutoSuccess, hasAutoRunFailed, notApplied } = row;
+  const { automaticIsOn, lastAutoSuccess, hasAutoRunFailed, notApplied, trueNas } = row;
+  if (trueNas) return notApplicableText;
   const isTurnedOff = automaticIsOn === false;
   return (
     <div>

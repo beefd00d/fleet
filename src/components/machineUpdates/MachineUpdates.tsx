@@ -1,7 +1,7 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { Alert, Empty } from 'antd';
 import { machineUpdatesQuery } from '../../functions/machineUpdates';
-import type { MachineUpdates as Updates } from '../../shared';
+import { trueNasSources, type MachineUpdates as Updates } from '../../shared';
 import { Command } from '../common/Command';
 import { TimedValue } from '../common/TimedValue';
 import { AutomaticUpdates } from './AutomaticUpdates';
@@ -15,7 +15,8 @@ type Found = NonNullable<Updates['found']>;
 export function MachineUpdates({ machineId }: { machineId: string }) {
   const { data: updates } = useSuspenseQuery(machineUpdatesQuery(machineId));
   if (!updates) return null;
-  const { found, support, automatic, problem, commands } = updates;
+  const { found, support, automatic, problem, commands, trueNas } = updates;
+  if (trueNas) return <TrueNasVersion trueNas={trueNas} />;
   // apt leaves the held ones alone, whoever asks.
   const installable = (found?.packages ?? []).filter(({ name }) => !found?.heldPackages.includes(name));
   return (
@@ -55,6 +56,37 @@ export function MachineUpdates({ machineId }: { machineId: string }) {
         </p>
       )}
     </>
+  );
+}
+
+/** Fleet never updates TrueNAS, so there is no button. */
+function TrueNasVersion({ trueNas }: { trueNas: NonNullable<Updates['trueNas']> }) {
+  const { source, version, newVersion, problem, readAt, isCurrent } = trueNas;
+  return (
+    <section aria-label="Version of TrueNAS">
+      <h3 className="mt-0 mb-2 text-base font-semibold">Version of TrueNAS</h3>
+      {!isCurrent && (
+        <Alert
+          className="mb-3"
+          type="warning"
+          showIcon
+          title={`Old data, read by ${trueNasSources[source]} ${readAt}`}
+        />
+      )}
+      <p className="mt-0 mb-2">
+        <TimedValue timeText={`Read ${readAt}`}>{version}</TimedValue>
+      </p>
+      <p className="mt-0 mb-2 break-words">
+        {problem
+          ? `It is not known whether there is a newer version. ${problem}`
+          : newVersion
+            ? `Version ${newVersion} is there to install.`
+            : 'TrueNAS knows no newer version.'}
+      </p>
+      <p className="mb-0 text-text-secondary">
+        Fleet never updates TrueNAS. Do it there, under System and then Update, and read its release notes first.
+      </p>
+    </section>
   );
 }
 

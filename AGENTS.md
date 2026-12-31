@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.34.0 |
+| Version | 0.35.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 10:22 CST |
+| Last modified | 2026-12-31 11:47 CST |
 
 ## What Fleet is
 
@@ -30,10 +30,10 @@ to build. This file and `docs/` describe only what exists now.
 - Updates: at `/updates`, the waiting updates, needed restarts, automatic updates and end of support of all machines, the most urgent first. Installing is on the page of each machine.
 - Settings: Updates (install a release, go back), Backups (list, back up now), Integrations (the keys of Tailscale and Porkbun, and the access to Pulse), Schedules (when each task runs, its next runs, **Run now**), Notifications (a webhook, ntfy and Discord), Diagnostics (how long tasks and jobs take and wait, and how much runs at once). A machine can have a schedule of its own, on the tab Schedules of its page.
 - Machines at home: one with Tailscale is the gateway of its location, and Fleet reaches the others there through it. Network devices are only watched. The ports that are open at the address of a home are listed on the page of the gateway.
-- Fourteen scheduled tasks in the worker: the nightly backup, the daily check for releases, the daily refresh of what is
+- Fifteen scheduled tasks in the worker: the nightly backup, the daily check for releases, the daily refresh of what is
   detected (the specs and addresses of the central machine, and the reverse DNS names of all public addresses, and whether SSH answers from outside again on a
   machine where it was closed), and a look at
-  every Proxmox node each 5 minutes, and a reading of the records of all managed domains each 15 minutes. And every 6 hours a read-only audit of each managed machine over SSH, with a short one every hour. And the sending of messages each 30 seconds, the daily summary at 08:00, the devices of Tailscale each 5 minutes, and the location database each month. Every 5 minutes a look at network devices and home machines without Tailscale, and once a day at the open ports of each home. Every 30 seconds a reading of Pulse, once it is connected.
+  every Proxmox node each 5 minutes, and a reading of the records of all managed domains each 15 minutes. And every 6 hours a read-only audit of each managed machine over SSH, with a short one every hour. And the sending of messages each 30 seconds, the daily summary at 08:00, the devices of Tailscale each 5 minutes, and the location database each month. Every 5 minutes a look at network devices and home machines without Tailscale, and once a day at the open ports of each home. Every 30 seconds a reading of Pulse, once it is connected. Every 5 minutes a reading of each TrueNAS system that has a key.
 - Monitoring is being built (Phase 3). What exists: schedules for each machine, the saved audit, reading the devices of Tailscale every 5 minutes, the health status with its reasons on the dashboard, `/discovered` for devices that Fleet does not know, the schedules and notifications, and the checks.
   The rest is types, tables and stand-ins.
   "Monitoring: the foundation" in `docs/architecture.md` says where each part plugs in.
@@ -47,6 +47,8 @@ to build. This file and `docs/` describe only what exists now.
 - Domains: at `/domains`, the domains that the Porkbun key sees, which of them Fleet manages, and their records with the machine that each points at.
   A record that was changed at Porkbun is shown with both values, and the owner chooses. Names are pointed at machines, other records edited, and every change can be undone.
   After a name was pointed, the job watches public DNS and tests the site. A move can be pointed back in one step. Dokploy, certificates and monitors are not part of it yet.
+- TrueNAS: a machine with this main role is only watched. Its pools, disks, alerts, apps and version come from
+  Pulse, and its public addresses are tried from outside. With a read-only key on the tab TrueNAS, an extra beyond the spec, Fleet also asks it directly. No job can be started for it.
 - For a machine without SSH: server functions that make a key to join the tailnet, find the machine there and test a login.
   The screens before a setup use them.
 - Proxmox nodes have a setup of their own, `bootstrap/proxmox.yml`. Their guests are no machines but rows of `guest`, shown on the page of the

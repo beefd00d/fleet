@@ -221,7 +221,9 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
               : [
                   { label: 'CPU threads', children: threadsText(machine) },
                   { label: 'RAM', children: memoryText(machine) },
-                  { label: 'Source', children: 'Pulse' },
+                  ...(machine.cpuModel ? [{ label: 'CPU', children: machine.cpuModel }] : []),
+                  ...(machine.isTrueNas && machine.os ? [{ label: 'System', children: machine.os }] : []),
+                  { label: 'Source', children: machine.isTrueNas && machine.os ? 'TrueNAS' : 'Pulse' },
                 ]),
             { label: machine.threads === null ? 'CPU, RAM and disk' : 'Everything else', children: notDetectedText },
           ]}

@@ -14,6 +14,17 @@ export const isHeldByWorker = (database: Reader) =>
     ),
   );
 
+/** Whether a job of this machine waits or runs. */
+export const hasJobAhead = (database: Reader, machineId: string) =>
+  Boolean(
+    database
+      .select({ id: job.id })
+      .from(job)
+      .where(and(eq(job.machineId, machineId), or(eq(job.status, 'queued'), isHeldByWorker(database))))
+      .limit(1)
+      .get(),
+  );
+
 export const isJobRunning = (database: Reader) =>
   Boolean(database.select({ id: job.id }).from(job).where(isHeldByWorker(database)).limit(1).get());
 

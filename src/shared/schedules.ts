@@ -23,6 +23,7 @@ export const fleetTaskKeys = [
   'tailscale_read',
   'network_read',
   'home_ports_check',
+  'truenas_read',
 ] as const;
 export type FleetTaskKey = (typeof fleetTaskKeys)[number];
 
@@ -180,6 +181,15 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     minimumReason: 'An internet provider can take frequent looks for an attack',
     isBuilt: true,
     offWarning: 'Fleet does not notice when a router starts to let the internet in',
+  },
+  truenas_read: {
+    title: 'Ask TrueNAS systems with a key directly',
+    first: every(5 * minute),
+    minimumSeconds: minute,
+    minimumReason: 'Each time Fleet logs in to every TrueNAS system that it has a key of',
+    isBuilt: true,
+    integration: 'truenas',
+    offWarning: 'Fleet shows only what Pulse says about TrueNAS',
   },
   full_check: {
     title: 'Full setup check',

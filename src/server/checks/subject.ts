@@ -41,6 +41,8 @@ export function readSubject(
     audit: Audit | { problem: string };
     outside: OutsideLook;
     homeLook?: HomeLook;
+    trueNas?: NonNullable<Subject['trueNas']>;
+    isOnlyFromOutside?: boolean;
     now: Date;
   },
 ): Subject {

@@ -12,6 +12,7 @@ import {
 import type { Database, Reader, Transaction } from '../database/connection';
 import { integrationState, schedule, scheduleRun, taskRequest } from '../database/schema';
 import { describeError, writeLog } from '../log';
+import { listTrueNasSeenFromOutside } from '../checks/judgedMachines';
 import { listCheckedMachines } from '../machines/checkedMachines';
 import { saveWhenPossible } from '../saveWhenPossible';
 import { findDueRun, findLongestPause, spreadOf, findNextRun } from './timing';
@@ -70,6 +71,10 @@ export function findDueTasks(database: Database, now = new Date(), noteClosed?: 
   const machineTargets = machineTaskKeys
     .filter((key) => isBuilt(key) && !taskDefinitions[key].isKeptByMachine)
     .flatMap((taskKey) => machineIds.map((machineId) => ({ taskKey, machineId })));
+  const outsideTargets = listTrueNasSeenFromOutside(database).map(({ id }) => ({
+    taskKey: 'full_check' as const,
+    machineId: id,
+  }));
   const findDue = (target: Target): DueTask[] => {
     const matches = (row: { taskKey: string; machineId: string | null }) =>
       row.taskKey === target.taskKey && row.machineId === target.machineId;
@@ -103,7 +108,9 @@ export function findDueTasks(database: Database, now = new Date(), noteClosed?: 
   };
   return [
     ...fleetTargets.flatMap(findDue),
-    ...machineTargets.flatMap(findDue).sort((first, second) => first.dueAt.getTime() - second.dueAt.getTime()),
+    ...[...machineTargets, ...outsideTargets]
+      .flatMap(findDue)
+      .sort((first, second) => first.dueAt.getTime() - second.dueAt.getTime()),
   ];
 }
 

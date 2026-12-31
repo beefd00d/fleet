@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.46.0 |
+| Version | 0.48.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 10:50 CST |
+| Last modified | 2026-12-31 11:47 CST |
 
 ## Standing rules for everyone working on this
 
@@ -108,7 +108,8 @@ Open points:
 | Home gateway | Merged: Fleet reaches machines at home through their gateway, asks network devices, and makes the open ports of a home findings of the checks. The limits are in `KNOWN_ISSUES.md` 225, 226 and 252 |
 | Fix it and the page Firewall | Built, waiting for its merge and for the test by another agent. Shown on guests of Ubuntu 24.04, 26.04 and Debian 13 with the real worker code: the five changes of the spec, a cut tailnet, a restart and a killed worker. Not tried: a machine at home and a real public address |
 | Pulse and traffic | Being built |
-| TrueNAS, updates on several machines, the acceptance test of the phase | Not begun. They come after the two above, in this order |
+| TrueNAS | Built on the branch `p3-truenas`: tab, checks, updates, look from outside and guide, from Pulse and without a key in Fleet. A key in Fleet is an extra that waits for the owner's answer. The setup with a temporary admin key (section 8 of the spec) belongs to this phase and is not built: it waits for an answer too. Its log servers can only come in phase 4 |
+| Updates on several machines, the acceptance test of the phase | Not begun. They come after the ones above, in this order |
 
 ## Next
 

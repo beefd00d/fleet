@@ -28,6 +28,7 @@ let database: Database;
 let pulse: FakePulse;
 let settings: WorkerSettings;
 let atlasId: string;
+let machines: ReturnType<typeof prepareMachines>;
 
 beforeEach(async () => {
   vi.stubEnv('FLEET_OWNER_LOGINS', actor);
@@ -39,7 +40,7 @@ beforeEach(async () => {
     FLEET_DATA_DIRECTORY: createTemporaryDirectory(),
     FLEET_SECRET_KEY: 'a'.repeat(64),
   });
-  const machines = prepareMachines(database);
+  machines = prepareMachines(database);
   machines.addMachine({ name: 'harbor', isCentral: true, lifecycle: 'active' });
   atlasId = machines.addMachine({ name: 'atlas', lifecycle: 'active', manageLevel: 'manage' }).id;
   savePulseAccess(database, settings, pulse.access, actor);

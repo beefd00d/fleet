@@ -3,6 +3,7 @@ import type { Reader, Transaction } from '../../server/database/connection';
 import { machine } from '../../server/database/schema';
 import { saveDetection } from '../../server/detection/applyDetection';
 import { describeAudit } from '../../server/detection/describeAudit';
+import { listTrueNasSeenFromOutside } from '../../server/checks/judgedMachines';
 import { listPortsInUse } from '../../server/checks/judges/exposure';
 import { hasJobWorkedSince, readSavedAudit, saveAudit } from '../../server/detection/savedAudit';
 import { describeError, writeLog } from '../../server/log';
@@ -10,6 +11,7 @@ import { logProblems, readCentralAudit } from '../../server/setup/centralFacts';
 import { listCheckedMachines } from '../../server/machines/checkedMachines';
 import { requestTask, type TaskOutcome } from '../../server/schedules/schedules';
 import { parseAudit } from '../../shared';
+import { lookAtTrueNasFromOutside } from '../checks/lookAtTrueNasFromOutside';
 import { lookFromOutside } from '../checks/lookFromOutside';
 import { auditAlone, type MachineReading } from './auditAlone';
 import type { AuditReader } from './auditReader';
@@ -34,12 +36,15 @@ const jobWorked = 'A job worked on the machine meanwhile. Fleet looks again when
 
 /**
  * Runs fleet-audit on one machine without a job, and saves the answer with everything that Fleet takes from it. Fleet does not log in to
- * its own machine, whose timer leaves the answer in a file. Throws when there is no answer.
+ * its own machine, whose timer leaves the answer in a file. A TrueNAS system is only looked at from outside. Throws when there is no answer.
  */
 export async function readMachine(reading: MachineReading): Promise<TaskOutcome> {
   const { database, settings, machineId, signal } = reading;
   const startedAt = new Date();
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
+  if (target && listTrueNasSeenFromOutside(database).some(({ id }) => id === machineId)) {
+    return lookAtTrueNasFromOutside(reading, target);
+  }
   if (!target || !isChecked(database, machineId)) return { skipped: notChecked };
   if (target.isCentral && !settings.FLEET_AUDIT_DIRECTORY) {
     return { skipped: 'fleet-audit does not run beside this Fleet' };

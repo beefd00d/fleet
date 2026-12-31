@@ -24,6 +24,7 @@ import { MachineSources } from './MachineSources';
 import { machineTitle } from './machineText';
 import { OrderCard } from './OrderCard';
 import { StatusText } from './StatusText';
+import { TrueNasTab } from './trueNas/TrueNasTab';
 
 interface MachinePageProps {
   machine: MachinePageData;
@@ -39,14 +40,21 @@ interface MachinePageProps {
 export function MachinePage({ machine, events, jobs, schedules, tab = 'overview', onTab }: MachinePageProps) {
   const { kind } = machine.details;
   const server = isServer(kind);
+  const isWatchedTrueNas = machine.isTrueNas && machine.lifecycle === 'active';
   // Those with nothing in them are places for what is not built yet, and stay hidden until then.
   const tabs: { key: MachineTab; label: string; children: ReactNode; isHidden?: boolean }[] = [
     { key: 'overview', label: 'Overview', children: <MachineOverview machine={machine} /> },
     {
+      key: 'truenas',
+      label: 'TrueNAS',
+      children: <TrueNasTab key={machine.id} machineId={machine.id} />,
+      isHidden: !isWatchedTrueNas,
+    },
+    {
       key: 'checks',
       label: 'Checks',
-      children: <MachineCheckList machineId={machine.id} />,
-      isHidden: !server || machine.setupExclusion !== null,
+      children: <MachineCheckList machineId={machine.id} isTrueNas={machine.isTrueNas} />,
+      isHidden: !server || (machine.setupExclusion !== null && !isWatchedTrueNas),
     },
     {
       key: 'firewall',
@@ -64,7 +72,8 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
       key: 'system',
       label: 'System',
       children: <SystemTab key={machine.id} machineId={machine.id} />,
-      isHidden: !server,
+      // Both come from a login on the machine, and Fleet has none on TrueNAS.
+      isHidden: !server || machine.isTrueNas,
     },
     { key: 'usage', label: 'Usage', children: <MachineUsage machineId={machine.id} />, isHidden: !server },
     { key: 'costs', label: server ? 'Costs and traffic' : 'Costs', children: <MachineCosts machine={machine} /> },
@@ -74,7 +83,7 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
       children: <AddressList machine={machine} />,
       isHidden: kind === 'sftp' && machine.addresses.length === 0,
     },
-    { key: 'disks', label: 'Disks', children: <DiskList machine={machine} />, isHidden: !server },
+    { key: 'disks', label: 'Disks', children: <DiskList machine={machine} />, isHidden: !server || machine.isTrueNas },
     { key: 'guests', label: 'Guests', children: <GuestList machine={machine} />, isHidden: !machine.guests },
     {
       key: 'schedules',

@@ -2,10 +2,31 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { PulseAccess } from '../src/shared';
 import recorded from './recorded/pulse.json' with { type: 'json' };
+import recordedTrueNas from './recorded/pulseTrueNas.json' with { type: 'json' };
 
 export const [harborItem, atlasItem] = recorded.page.data as [PulseItem, PulseItem];
 export type PulseItem = (typeof recorded.page.data)[number];
 export const atlasAlert = recorded.alerts[0];
+
+export interface PulseTrueNasAnswer {
+  /** With each part that Pulse lists by itself, such as pools and disks. */
+  resources: { type: string; name: string; tags?: string[] }[];
+  /** Of the replications. Null while Pulse answers that question with an error. */
+  runs: object[] | null;
+}
+export type TrueNasState = 'healthy' | 'degraded' | 'faulted';
+/** What Pulse said about the same system in three states, as if it had read it just now. */
+export function trueNasInPulse(state: TrueNasState, name = 'granite', readAt = new Date()): PulseTrueNasAnswer {
+  const { resources, runs } = structuredClone(recordedTrueNas[state]);
+  return {
+    resources: resources.map((one) => ({
+      ...one,
+      lastSeen: readAt.toISOString(),
+      ...(one.type === 'agent' && { name }),
+    })),
+    runs,
+  };
+}
 
 const itemsPerPage = 100;
 const okStatus = 200;
@@ -16,6 +37,8 @@ export interface FakePulse {
   access: PulseAccess;
   items: object[];
   alerts: unknown;
+  /** The TrueNAS systems that Pulse reads by itself. */
+  trueNas: PulseTrueNasAnswer;
   /** False while Pulse answers nothing but errors. */
   isWorking: boolean;
   requests: string[];
@@ -35,6 +58,7 @@ export async function startFakePulse(): Promise<FakePulse> {
     },
     items: recorded.page.data,
     alerts: [],
+    trueNas: { resources: [], runs: [] },
     isWorking: true,
     requests: [],
     tokens: [],
@@ -78,10 +102,20 @@ export async function startFakePulse(): Promise<FakePulse> {
     if (!fake.isWorking) return { status: 500, body: null };
     if (token === fake.access.readToken) {
       if (pathname === '/api/alerts/active') return { status: okStatus, body: fake.alerts };
+      if (pathname === '/api/recovery/points') {
+        const { runs } = fake.trueNas;
+        return runs ? { status: okStatus, body: { data: runs } } : { status: 500, body: null };
+      }
       if (pathname !== '/api/resources') return recorded.missingScope;
       const page = Number(searchParams.get('page') ?? 1);
-      const data = fake.items.slice((page - 1) * itemsPerPage, page * itemsPerPage);
-      return { status: okStatus, body: { data, meta: { totalPages: Math.ceil(fake.items.length / itemsPerPage) } } };
+      const types = searchParams.get('type')?.split(',') ?? [];
+      const tag = searchParams.get('tags');
+      const parts = fake.trueNas.resources.filter(
+        ({ type, tags }) => types.includes(type) && (tag === null || tags?.includes(tag)),
+      );
+      const found = searchParams.get('source') === 'truenas' ? parts : [...fake.items, ...parts];
+      const data = found.slice((page - 1) * itemsPerPage, page * itemsPerPage);
+      return { status: okStatus, body: { data, meta: { totalPages: Math.ceil(found.length / itemsPerPage) } } };
     }
     if (token !== fake.access.setupToken) return { status: recorded.wrongToken.status, body: null };
     const isReading = pathname === '/api/resources' || pathname === '/api/alerts/active';

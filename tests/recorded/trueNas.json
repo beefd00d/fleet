@@ -1,0 +1,893 @@
+{
+  "about": "Answers of TrueNAS 25.10.10 to a key of a user with the role Readonly Admin, from a test machine. Shortened, and the hostname replaced.",
+  "answers": {
+    "system.info": {
+      "version": "25.10.10",
+      "buildtime": {
+        "$date": 1797676058000
+      },
+      "hostname": "granite",
+      "physmem": 8333586432,
+      "model": "Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz",
+      "cores": 4,
+      "physical_cores": 4,
+      "loadavg": [0.205078125, 0.35009765625, 0.1826171875],
+      "uptime": "0:04:36.496848",
+      "uptime_seconds": 276.49684813,
+      "system_serial": "Not Specified",
+      "system_product": "Standard PC (i440FX + PIIX, 1996)",
+      "system_product_version": "pc-i440fx-11.1",
+      "license": null,
+      "boottime": {
+        "$date": 1798734298000
+      },
+      "datetime": {
+        "$date": 1798734575000
+      },
+      "timezone": "America/Los_Angeles",
+      "system_manufacturer": "QEMU",
+      "ecc_memory": true
+    },
+    "auth.me": {
+      "pw_name": "fleet",
+      "privilege": {
+        "roles": {
+          "$set": ["READONLY_ADMIN", "POOL_READ", "DISK_READ", "ALERT_LIST_READ"]
+        }
+      }
+    },
+    "pool.query": [
+      {
+        "id": 1,
+        "name": "tank",
+        "guid": "9769195066388568406",
+        "status": "ONLINE",
+        "path": "/mnt/tank",
+        "scan": {
+          "function": "RESILVER",
+          "state": "FINISHED",
+          "start_time": {
+            "$date": 1798733736000
+          },
+          "end_time": {
+            "$date": 1798733736000
+          },
+          "percentage": 0,
+          "bytes_to_process": 49152,
+          "bytes_processed": 2605056,
+          "bytes_issued": 0,
+          "pause": null,
+          "errors": 0,
+          "total_secs_left": null
+        },
+        "expand": null,
+        "healthy": true,
+        "warning": false,
+        "status_code": "OK",
+        "status_detail": null,
+        "size": 4026531840,
+        "allocated": 2744320,
+        "free": 4023787520,
+        "freeing": 0,
+        "dedup_table_size": 0,
+        "dedup_table_quota": "auto",
+        "fragmentation": "1",
+        "topology": {
+          "data": [
+            {
+              "name": "mirror-0",
+              "type": "MIRROR",
+              "path": null,
+              "guid": "12845687600149363325",
+              "status": "ONLINE",
+              "stats": {
+                "timestamp": 213362747508,
+                "read_errors": 0,
+                "write_errors": 0,
+                "checksum_errors": 0,
+                "size": 4026531840,
+                "allocated": 2744320,
+                "fragmentation": 1,
+                "self_healed": 0,
+                "configured_ashift": 12,
+                "logical_ashift": 9,
+                "physical_ashift": 9
+              },
+              "children": [
+                {
+                  "name": "f6b54081-f706-49d4-a5c6-e80f66bea5d1",
+                  "type": "DISK",
+                  "path": "/dev/disk/by-partuuid/f6b54081-f706-49d4-a5c6-e80f66bea5d1",
+                  "guid": "11856831846928905671",
+                  "status": "ONLINE",
+                  "stats": {
+                    "timestamp": 213362910103,
+                    "read_errors": 0,
+                    "write_errors": 0,
+                    "checksum_errors": 0,
+                    "size": 0,
+                    "allocated": 0,
+                    "fragmentation": 0,
+                    "self_healed": 0,
+                    "configured_ashift": 12,
+                    "logical_ashift": 9,
+                    "physical_ashift": 9
+                  },
+                  "children": [],
+                  "device": "sdc1",
+                  "disk": "sdc",
+                  "unavail_disk": null
+                },
+                {
+                  "name": "a47c778c-5316-47af-acef-3c4b6825d38d",
+                  "type": "DISK",
+                  "path": "/dev/disk/by-partuuid/a47c778c-5316-47af-acef-3c4b6825d38d",
+                  "guid": "10245907705438324119",
+                  "status": "ONLINE",
+                  "stats": {
+                    "timestamp": 213362977336,
+                    "read_errors": 0,
+                    "write_errors": 0,
+                    "checksum_errors": 0,
+                    "size": 0,
+                    "allocated": 0,
+                    "fragmentation": 0,
+                    "self_healed": 0,
+                    "configured_ashift": 12,
+                    "logical_ashift": 9,
+                    "physical_ashift": 9
+                  },
+                  "children": [],
+                  "device": "sdb1",
+                  "disk": "sdb",
+                  "unavail_disk": null
+                }
+              ],
+              "unavail_disk": null
+            }
+          ],
+          "log": [],
+          "cache": [],
+          "spare": [],
+          "special": [],
+          "dedup": []
+        }
+      },
+      {
+        "id": 2,
+        "name": "vault",
+        "guid": "2852410848266712756",
+        "status": "ONLINE",
+        "path": "/mnt/vault",
+        "scan": {
+          "function": null,
+          "state": null,
+          "start_time": null,
+          "end_time": null,
+          "percentage": null,
+          "bytes_to_process": null,
+          "bytes_processed": null,
+          "bytes_issued": null,
+          "pause": null,
+          "errors": null,
+          "total_secs_left": null
+        },
+        "expand": {
+          "state": null,
+          "expanding_vdev": null,
+          "start_time": null,
+          "end_time": null,
+          "bytes_to_reflow": null,
+          "bytes_reflowed": null,
+          "waiting_for_resilver": null,
+          "total_secs_left": null,
+          "percentage": null
+        },
+        "healthy": true,
+        "warning": false,
+        "status_code": "OK",
+        "status_detail": null,
+        "size": 4026531840,
+        "allocated": 417792,
+        "free": 4026114048,
+        "freeing": 0,
+        "dedup_table_size": 0,
+        "dedup_table_quota": "auto",
+        "fragmentation": "1",
+        "topology": {
+          "data": [
+            {
+              "name": "mirror-0",
+              "type": "MIRROR",
+              "path": null,
+              "guid": "5914991801539741348",
+              "status": "ONLINE",
+              "stats": {
+                "timestamp": 212662802035,
+                "read_errors": 0,
+                "write_errors": 0,
+                "checksum_errors": 0,
+                "size": 4026531840,
+                "allocated": 417792,
+                "fragmentation": 1,
+                "self_healed": 0,
+                "configured_ashift": 12,
+                "logical_ashift": 9,
+                "physical_ashift": 9
+              },
+              "children": [
+                {
+                  "name": "b8ba08b9-4d14-4c78-bf32-39b1067f21a2",
+                  "type": "DISK",
+                  "path": "/dev/disk/by-partuuid/b8ba08b9-4d14-4c78-bf32-39b1067f21a2",
+                  "guid": "1810928033641282992",
+                  "status": "ONLINE",
+                  "stats": {
+                    "timestamp": 212662879329,
+                    "read_errors": 0,
+                    "write_errors": 0,
+                    "checksum_errors": 0,
+                    "size": 0,
+                    "allocated": 0,
+                    "fragmentation": 0,
+                    "self_healed": 0,
+                    "configured_ashift": 12,
+                    "logical_ashift": 9,
+                    "physical_ashift": 9
+                  },
+                  "children": [],
+                  "device": "sdd1",
+                  "disk": "sdd",
+                  "unavail_disk": null
+                },
+                {
+                  "name": "f865ee33-c1a5-486a-b7b4-af80d628e9c1",
+                  "type": "DISK",
+                  "path": "/dev/disk/by-partuuid/f865ee33-c1a5-486a-b7b4-af80d628e9c1",
+                  "guid": "16398411993982463315",
+                  "status": "ONLINE",
+                  "stats": {
+                    "timestamp": 212662922119,
+                    "read_errors": 0,
+                    "write_errors": 0,
+                    "checksum_errors": 0,
+                    "size": 0,
+                    "allocated": 0,
+                    "fragmentation": 0,
+                    "self_healed": 0,
+                    "configured_ashift": 12,
+                    "logical_ashift": 9,
+                    "physical_ashift": 9
+                  },
+                  "children": [],
+                  "device": "sde1",
+                  "disk": "sde",
+                  "unavail_disk": null
+                }
+              ],
+              "unavail_disk": null
+            }
+          ],
+          "log": [],
+          "cache": [],
+          "spare": [],
+          "special": [],
+          "dedup": []
+        }
+      }
+    ],
+    "boot.get_state": {
+      "name": "boot-pool",
+      "status": "ONLINE",
+      "path": "/",
+      "scan": {
+        "function": null,
+        "state": null,
+        "start_time": null,
+        "end_time": null,
+        "percentage": null,
+        "bytes_to_process": null,
+        "bytes_processed": null,
+        "bytes_issued": null,
+        "pause": null,
+        "errors": null,
+        "total_secs_left": null
+      },
+      "expand": {
+        "state": null,
+        "expanding_vdev": null,
+        "start_time": null,
+        "end_time": null,
+        "bytes_to_reflow": null,
+        "bytes_reflowed": null,
+        "waiting_for_resilver": null,
+        "total_secs_left": null,
+        "percentage": null
+      },
+      "is_upgraded": false,
+      "healthy": true,
+      "warning": false,
+      "status_code": "OK",
+      "status_detail": null,
+      "size": 20401094656,
+      "allocated": 3610333184,
+      "free": 16790761472,
+      "freeing": 0,
+      "dedup_table_size": 0,
+      "dedup_table_quota": "auto",
+      "fragmentation": "0",
+      "topology": {
+        "data": [
+          {
+            "name": "sda3",
+            "type": "DISK",
+            "path": "/dev/sda3",
+            "guid": "6185392467781123206",
+            "status": "ONLINE",
+            "stats": {
+              "timestamp": 261221120680,
+              "read_errors": 0,
+              "write_errors": 0,
+              "checksum_errors": 0,
+              "size": 20401094656,
+              "allocated": 3610333184,
+              "fragmentation": 0,
+              "self_healed": 0,
+              "configured_ashift": 12,
+              "logical_ashift": 9,
+              "physical_ashift": 9
+            },
+            "children": [],
+            "device": "sda3",
+            "disk": "sda",
+            "unavail_disk": null
+          }
+        ],
+        "log": [],
+        "cache": [],
+        "spare": [],
+        "special": [],
+        "dedup": []
+      }
+    },
+    "disk.query": [
+      {
+        "identifier": "{serial}BOOT0",
+        "name": "sda",
+        "subsystem": "scsi",
+        "number": 2048,
+        "serial": "BOOT0",
+        "lunid": null,
+        "size": 21474836480,
+        "description": "",
+        "transfermode": "Auto",
+        "hddstandby": "ALWAYS ON",
+        "advpowermgmt": "DISABLED",
+        "expiretime": null,
+        "model": "QEMU_HARDDISK",
+        "rotationrate": null,
+        "type": "HDD",
+        "zfs_guid": null,
+        "bus": "SCSI",
+        "devname": "sda",
+        "enclosure": null,
+        "pool": "boot-pool"
+      },
+      {
+        "identifier": "{serial}DATA1",
+        "name": "sdc",
+        "subsystem": "scsi",
+        "number": 2080,
+        "serial": "DATA1",
+        "lunid": null,
+        "size": 4294967296,
+        "description": "",
+        "transfermode": "Auto",
+        "hddstandby": "ALWAYS ON",
+        "advpowermgmt": "DISABLED",
+        "expiretime": null,
+        "model": "QEMU_HARDDISK",
+        "rotationrate": null,
+        "type": "HDD",
+        "zfs_guid": "11856831846928905671",
+        "bus": "SCSI",
+        "devname": "sdc",
+        "enclosure": null,
+        "pool": "tank"
+      },
+      {
+        "identifier": "{serial}DATA2",
+        "name": "sdb",
+        "subsystem": "scsi",
+        "number": 2064,
+        "serial": "DATA2",
+        "lunid": null,
+        "size": 4294967296,
+        "description": "",
+        "transfermode": "Auto",
+        "hddstandby": "ALWAYS ON",
+        "advpowermgmt": "DISABLED",
+        "expiretime": null,
+        "model": "QEMU_HARDDISK",
+        "rotationrate": null,
+        "type": "HDD",
+        "zfs_guid": "10245907705438324119",
+        "bus": "SCSI",
+        "devname": "sdb",
+        "enclosure": null,
+        "pool": "tank"
+      },
+      {
+        "identifier": "{serial}DATA3",
+        "name": "sdd",
+        "subsystem": "scsi",
+        "number": 2096,
+        "serial": "DATA3",
+        "lunid": null,
+        "size": 4294967296,
+        "description": "",
+        "transfermode": "Auto",
+        "hddstandby": "ALWAYS ON",
+        "advpowermgmt": "DISABLED",
+        "expiretime": null,
+        "model": "QEMU_HARDDISK",
+        "rotationrate": null,
+        "type": "HDD",
+        "zfs_guid": "1810928033641282992",
+        "bus": "SCSI",
+        "devname": "sdd",
+        "enclosure": null,
+        "pool": "vault"
+      },
+      {
+        "identifier": "{serial}DATA4",
+        "name": "sde",
+        "subsystem": "scsi",
+        "number": 2112,
+        "serial": "DATA4",
+        "lunid": null,
+        "size": 4294967296,
+        "description": "",
+        "transfermode": "Auto",
+        "hddstandby": "ALWAYS ON",
+        "advpowermgmt": "DISABLED",
+        "expiretime": null,
+        "model": "QEMU_HARDDISK",
+        "rotationrate": null,
+        "type": "HDD",
+        "zfs_guid": "16398411993982463315",
+        "bus": "SCSI",
+        "devname": "sde",
+        "enclosure": null,
+        "pool": "vault"
+      }
+    ],
+    "disk.temperatures": {
+      "sda": 31,
+      "sdb": 33,
+      "sdc": 32,
+      "sdd": null,
+      "sde": 30
+    },
+    "alert.list": [],
+    "replication.query": [
+      {
+        "id": 1,
+        "name": "nightly",
+        "direction": "PUSH",
+        "transport": "LOCAL",
+        "source_datasets": ["tank/data"],
+        "target_dataset": "vault/data",
+        "enabled": true,
+        "state": {
+          "state": "FINISHED",
+          "datetime": {
+            "$date": 1798734038000
+          },
+          "last_snapshot": "tank/data@daily"
+        }
+      }
+    ],
+    "service.query": [
+      {
+        "id": 4,
+        "service": "cifs",
+        "enable": false,
+        "state": "STOPPED",
+        "pids": []
+      },
+      {
+        "id": 6,
+        "service": "ftp",
+        "enable": false,
+        "state": "STOPPED",
+        "pids": []
+      },
+      {
+        "id": 7,
+        "service": "iscsitarget",
+        "enable": false,
+        "state": "STOPPED",
+        "pids": []
+      },
+      {
+        "id": 9,
+        "service": "nfs",
+        "enable": false,
+        "state": "STOPPED",
+        "pids": []
+      },
+      {
+        "id": 10,
+        "service": "snmp",
+        "enable": false,
+        "state": "STOPPED",
+        "pids": []
+      },
+      {
+        "id": 11,
+        "service": "ssh",
+        "enable": false,
+        "state": "STOPPED",
+        "pids": []
+      },
+      {
+        "id": 14,
+        "service": "ups",
+        "enable": false,
+        "state": "STOPPED",
+        "pids": []
+      },
+      {
+        "id": 27,
+        "service": "nvmet",
+        "enable": false,
+        "state": "STOPPED",
+        "pids": []
+      }
+    ],
+    "app.query": [],
+    "vm.query": [],
+    "update.status": {
+      "code": "NORMAL",
+      "status": {
+        "current_version": {
+          "train": "TrueNAS-SCALE-Goldeye",
+          "profile": "GENERAL",
+          "matches_profile": true
+        },
+        "new_version": null
+      },
+      "error": null,
+      "update_download_progress": null
+    }
+  },
+  "live": {
+    "cpu": {
+      "cpu": {
+        "usage": 11,
+        "temp": null
+      }
+    },
+    "memory": {
+      "arc_size": 3778178624,
+      "arc_free_memory": 3074781184,
+      "arc_available_memory": 2726720000,
+      "physical_memory_total": 8333590528,
+      "physical_memory_available": 3249696768
+    }
+  },
+  "degradedPools": [
+    {
+      "id": 1,
+      "name": "tank",
+      "guid": "9769195066388568406",
+      "status": "DEGRADED",
+      "path": "/mnt/tank",
+      "scan": {
+        "function": null,
+        "state": null,
+        "start_time": null,
+        "end_time": null,
+        "percentage": null,
+        "bytes_to_process": null,
+        "bytes_processed": null,
+        "bytes_issued": null,
+        "pause": null,
+        "errors": null,
+        "total_secs_left": null
+      },
+      "expand": {
+        "state": null,
+        "expanding_vdev": null,
+        "start_time": null,
+        "end_time": null,
+        "bytes_to_reflow": null,
+        "bytes_reflowed": null,
+        "waiting_for_resilver": null,
+        "total_secs_left": null,
+        "percentage": null
+      },
+      "healthy": false,
+      "warning": false,
+      "status_code": "OFFLINE_DEV",
+      "status_detail": "One or more devices has been taken offline by the administrator. Sufficient replicas exist for the pool to continue functioning in a degraded state.",
+      "size": 4026531840,
+      "allocated": 2605056,
+      "free": 4023926784,
+      "freeing": 0,
+      "dedup_table_size": 0,
+      "dedup_table_quota": "auto",
+      "fragmentation": "0",
+      "topology": {
+        "data": [
+          {
+            "name": "mirror-0",
+            "type": "MIRROR",
+            "path": null,
+            "guid": "12845687600149363325",
+            "status": "DEGRADED",
+            "stats": {
+              "timestamp": 64695549533,
+              "read_errors": 0,
+              "write_errors": 0,
+              "checksum_errors": 0,
+              "size": 4026531840,
+              "allocated": 2605056,
+              "fragmentation": 0,
+              "self_healed": 0,
+              "configured_ashift": 12,
+              "logical_ashift": 12,
+              "physical_ashift": 9
+            },
+            "children": [
+              {
+                "name": "f6b54081-f706-49d4-a5c6-e80f66bea5d1",
+                "type": "DISK",
+                "path": "/dev/disk/by-partuuid/f6b54081-f706-49d4-a5c6-e80f66bea5d1",
+                "guid": "11856831846928905671",
+                "status": "ONLINE",
+                "stats": {
+                  "timestamp": 64695635161,
+                  "read_errors": 0,
+                  "write_errors": 0,
+                  "checksum_errors": 0,
+                  "size": 0,
+                  "allocated": 0,
+                  "fragmentation": 0,
+                  "self_healed": 0,
+                  "configured_ashift": 12,
+                  "logical_ashift": 9,
+                  "physical_ashift": 9
+                },
+                "children": [],
+                "device": "sdc1",
+                "disk": "sdc",
+                "unavail_disk": null
+              },
+              {
+                "name": "a47c778c-5316-47af-acef-3c4b6825d38d",
+                "type": "DISK",
+                "path": "/dev/disk/by-partuuid/a47c778c-5316-47af-acef-3c4b6825d38d",
+                "guid": "10245907705438324119",
+                "status": "OFFLINE",
+                "stats": {
+                  "timestamp": 64695706404,
+                  "read_errors": 0,
+                  "write_errors": 0,
+                  "checksum_errors": 0,
+                  "size": 0,
+                  "allocated": 0,
+                  "fragmentation": 0,
+                  "self_healed": 0,
+                  "configured_ashift": 12,
+                  "logical_ashift": 9,
+                  "physical_ashift": 9
+                },
+                "children": [],
+                "device": "sdb1",
+                "disk": "sdb",
+                "unavail_disk": {
+                  "identifier": "{serial}DATA2",
+                  "name": "sdc",
+                  "subsystem": "scsi",
+                  "number": 2080,
+                  "serial": "DATA2",
+                  "lunid": null,
+                  "size": 4294967296,
+                  "description": "",
+                  "transfermode": "Auto",
+                  "hddstandby": "ALWAYS ON",
+                  "advpowermgmt": "DISABLED",
+                  "expiretime": null,
+                  "model": "QEMU_HARDDISK",
+                  "rotationrate": null,
+                  "type": "HDD",
+                  "zfs_guid": "10245907705438324119",
+                  "bus": "SCSI",
+                  "devname": "sdc",
+                  "enclosure": null,
+                  "pool": null
+                }
+              }
+            ],
+            "unavail_disk": null
+          }
+        ],
+        "log": [],
+        "cache": [],
+        "spare": [],
+        "special": [],
+        "dedup": []
+      }
+    },
+    {
+      "id": 2,
+      "name": "vault",
+      "guid": "2852410848266712756",
+      "status": "ONLINE",
+      "path": "/mnt/vault",
+      "scan": {
+        "function": null,
+        "state": null,
+        "start_time": null,
+        "end_time": null,
+        "percentage": null,
+        "bytes_to_process": null,
+        "bytes_processed": null,
+        "bytes_issued": null,
+        "pause": null,
+        "errors": null,
+        "total_secs_left": null
+      },
+      "expand": {
+        "state": null,
+        "expanding_vdev": null,
+        "start_time": null,
+        "end_time": null,
+        "bytes_to_reflow": null,
+        "bytes_reflowed": null,
+        "waiting_for_resilver": null,
+        "total_secs_left": null,
+        "percentage": null
+      },
+      "healthy": true,
+      "warning": false,
+      "status_code": "OK",
+      "status_detail": null,
+      "size": 4026531840,
+      "allocated": 417792,
+      "free": 4026114048,
+      "freeing": 0,
+      "dedup_table_size": 0,
+      "dedup_table_quota": "auto",
+      "fragmentation": "0",
+      "topology": {
+        "data": [
+          {
+            "name": "mirror-0",
+            "type": "MIRROR",
+            "path": null,
+            "guid": "5914991801539741348",
+            "status": "ONLINE",
+            "stats": {
+              "timestamp": 58103709862,
+              "read_errors": 0,
+              "write_errors": 0,
+              "checksum_errors": 0,
+              "size": 4026531840,
+              "allocated": 417792,
+              "fragmentation": 0,
+              "self_healed": 0,
+              "configured_ashift": 12,
+              "logical_ashift": 12,
+              "physical_ashift": 9
+            },
+            "children": [
+              {
+                "name": "b8ba08b9-4d14-4c78-bf32-39b1067f21a2",
+                "type": "DISK",
+                "path": "/dev/disk/by-partuuid/b8ba08b9-4d14-4c78-bf32-39b1067f21a2",
+                "guid": "1810928033641282992",
+                "status": "ONLINE",
+                "stats": {
+                  "timestamp": 58103773240,
+                  "read_errors": 0,
+                  "write_errors": 0,
+                  "checksum_errors": 0,
+                  "size": 0,
+                  "allocated": 0,
+                  "fragmentation": 0,
+                  "self_healed": 0,
+                  "configured_ashift": 12,
+                  "logical_ashift": 9,
+                  "physical_ashift": 9
+                },
+                "children": [],
+                "device": "sdd1",
+                "disk": "sdd",
+                "unavail_disk": null
+              },
+              {
+                "name": "f865ee33-c1a5-486a-b7b4-af80d628e9c1",
+                "type": "DISK",
+                "path": "/dev/disk/by-partuuid/f865ee33-c1a5-486a-b7b4-af80d628e9c1",
+                "guid": "16398411993982463315",
+                "status": "ONLINE",
+                "stats": {
+                  "timestamp": 58103809624,
+                  "read_errors": 0,
+                  "write_errors": 0,
+                  "checksum_errors": 0,
+                  "size": 0,
+                  "allocated": 0,
+                  "fragmentation": 0,
+                  "self_healed": 0,
+                  "configured_ashift": 12,
+                  "logical_ashift": 9,
+                  "physical_ashift": 9
+                },
+                "children": [],
+                "device": "sde1",
+                "disk": "sde",
+                "unavail_disk": null
+              }
+            ],
+            "unavail_disk": null
+          }
+        ],
+        "log": [],
+        "cache": [],
+        "spare": [],
+        "special": [],
+        "dedup": []
+      }
+    }
+  ],
+  "degradedAlert": {
+    "uuid": "cea9fd62-0ee7-4146-a887-b6c88381d0f3",
+    "source": "VolumeStatus",
+    "klass": "VolumeStatus",
+    "datetime": {
+      "$date": 1798733717000
+    },
+    "last_occurrence": {
+      "$date": 1798733717000
+    },
+    "dismissed": false,
+    "level": "CRITICAL",
+    "formatted": "Pool tank state is DEGRADED: One or more devices has been taken offline by the administrator. Sufficient replicas exist for the pool to continue functioning in a degraded state.<br>The following devices are not healthy:<ul><li>Disk QEMU_HARDDISK DATA2 is OFFLINE</li></ul>"
+  },
+  "failedReplication": {
+    "state": "ERROR",
+    "datetime": {
+      "$date": 1798734038000
+    },
+    "error": "cannot open 'tank/data': dataset does not exist.",
+    "last_snapshot": null
+  },
+  "replicationAlert": {
+    "uuid": "cda19ac1-a4a3-4e73-9bf2-700a37267a72",
+    "source": "Replication",
+    "klass": "ReplicationFailed",
+    "args": {
+      "name": "nightly",
+      "message": "cannot open 'tank/data': dataset does not exist."
+    },
+    "node": "Controller A",
+    "key": "[1, \"2026-12-31T16:20:38+00:00\"]",
+    "datetime": {
+      "$date": 1798734038000
+    },
+    "last_occurrence": {
+      "$date": 1798734550000
+    },
+    "dismissed": false,
+    "mail": null,
+    "text": "Replication \"%(name)s\" failed: %(message)s.",
+    "id": "cda19ac1-a4a3-4e73-9bf2-700a37267a72",
+    "level": "CRITICAL",
+    "formatted": "Replication \"nightly\" failed: cannot open 'tank/data': dataset does not exist..",
+    "one_shot": false
+  }
+}

@@ -1,4 +1,4 @@
-import { isRented, isServer, type MachineFirewall, type WaitingUpdates } from '../../shared';
+import { isRented, isServer, type MachineFirewall, type TrueNasUpdates, type WaitingUpdates } from '../../shared';
 import type { MachineSummary } from '../../server/machines/listMachines';
 
 export const unknownText = 'Unknown';
@@ -60,6 +60,12 @@ export function trafficText({
 export function updatesText({ kind, updatesWaiting }: Pick<MachineSummary, 'kind' | 'updatesWaiting'>): string {
   if (!isServer(kind)) return notApplicableText;
   return describeWaiting(updatesWaiting);
+}
+
+/** TrueNAS replaces its whole system at once, so there is one version and no list of packages. */
+export function describeTrueNasUpdate({ newVersion, problem, isCurrent }: TrueNasUpdates): string {
+  if (problem || !isCurrent) return unknownText;
+  return newVersion ? `Version ${newVersion}` : 'None';
 }
 
 const firewallTexts: Readonly<Record<NonNullable<MachineFirewall>, string>> = {

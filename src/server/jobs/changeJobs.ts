@@ -59,7 +59,7 @@ import {
 import { findRestartProblem, findUpdatesProblem } from '../updatesOfMachines/findUpdatesProblem';
 import { jobParametersSchema, type JobParameters } from './jobParameters';
 import { cancelledNote, type Job } from './claimJob';
-import { isSaveUndone } from './runningJobs';
+import { hasJobAhead, isSaveUndone } from './runningJobs';
 import { setupJobTypeOf } from './setupPlan';
 
 type JobStarted = ChangeResult<{ jobId: string }>;
@@ -82,15 +82,6 @@ function queueJob(
     .run();
   return id;
 }
-
-const isWaitingOrRunning = (database: Reader, machineId: string) =>
-  Boolean(
-    database
-      .select({ id: job.id })
-      .from(job)
-      .where(and(eq(job.machineId, machineId), inArray(job.status, ['queued', 'running'])))
-      .get(),
-  ) || hasRunningStep(database, eq(job.machineId, machineId));
 
 const hasRunningStep = (database: Reader, condition: ReturnType<typeof eq>) =>
   Boolean(
@@ -127,7 +118,7 @@ export function startHostKeyReading(
     (transaction) => {
       const problem =
         findSetupProblem(transaction, machineId, settings) ??
-        (isWaitingOrRunning(transaction, machineId) ? busyProblem : null);
+        (hasJobAhead(transaction, machineId) ? busyProblem : null);
       if (problem) return { ok: false, problem };
       const known = findKnownWay(transaction, machineId, connection);
       if (!known) return { ok: false, problem: 'This address is no longer on the list' };
@@ -183,7 +174,7 @@ function startWithLogin(
   return withLogin(database, settings, login, (transaction) => {
     const problem =
       findSetupProblem(transaction, machineId, settings) ??
-      (isWaitingOrRunning(transaction, machineId) ? busyProblem : null) ??
+      (hasJobAhead(transaction, machineId) ? busyProblem : null) ??
       findRefusalProblem(transaction, machineId, tryAnyway);
     if (problem) return { ok: false, problem };
     const known = findKnownWay(transaction, machineId, connection);
@@ -319,7 +310,7 @@ export function startNamesUpdate(
 ): JobStarted {
   return database.transaction(
     (transaction) => {
-      if (isWaitingOrRunning(transaction, machineId)) return { ok: false, problem: busyProblem };
+      if (hasJobAhead(transaction, machineId)) return { ok: false, problem: busyProblem };
       const jobId = queueNamesUpdate(transaction, machineId, { actor, settings });
       return jobId ? { ok: true, jobId } : { ok: false, problem: 'Fleet has made no names in DNS for this machine' };
     },
@@ -375,7 +366,7 @@ function startWithFleetKey(
 ): JobStarted {
   return database.transaction(
     (transaction) => {
-      const problem = findProblem(transaction) ?? (isWaitingOrRunning(transaction, machineId) ? busyProblem : null);
+      const problem = findProblem(transaction) ?? (hasJobAhead(transaction, machineId) ? busyProblem : null);
       if (problem) return { ok: false, problem };
       const access = findLogin(transaction);
       if (!access?.hostKey) return { ok: false, problem: 'Fleet has no login that works on this machine' };
@@ -480,7 +471,7 @@ export function runJobAgain(
     }
     if (!target?.machineId || !parameters.success) return { ok: false, problem: 'This job cannot be run again' };
     const { machineId } = target;
-    if (isWaitingOrRunning(transaction, machineId)) return { ok: false, problem: busyProblem };
+    if (hasJobAhead(transaction, machineId)) return { ok: false, problem: busyProblem };
     const { FLEET_ADMIN_USER: adminUser } = settings;
     if (!login && needsLogin(transaction, target, adminUser)) {
       return { ok: false, problem: 'Fleet cannot log in by itself yet. Enter the login again' };

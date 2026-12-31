@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.86.0 |
+| Version | 0.87.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 12:01 CST |
+| Last modified | 2026-12-31 12:04 CST |
 
 ## The web app
 
@@ -110,6 +110,9 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/proxmox.test.ts` | Guests and storage of a node: new, gone, replaced, removed. Its job and the look every 5 minutes are in `setUpMachine.test.ts` |
 | `tests/unit/setupPlan.test.ts` | What the owner reads before a setup. That the job skips the same steps is in `setUpMachine.test.ts` |
 | `tests/unit/readPulse.test.ts` | The poll of Pulse from start to end with `fakePulse.ts`, which plays its API with the recorded answers in `tests/recorded/pulse.json`: linking, Discovered, traffic, wrong tokens, Pulse stopped |
+| `tests/unit/trueNasInPulse.test.ts` | TrueNAS through Pulse with recorded answers: every part, the severities, old data, a part that fails, apps, the change between the two sources, and the look from outside |
+| `tests/unit/trueNas.test.ts` | TrueNAS with a key in Fleet, from the key to the message: the certificate, each refusal, old data, a failed pool, the gateway, that every job is refused, and that the key is nowhere. `tests/fakeTrueNas.ts` plays the API over TLS with recorded answers |
+| `tests/end-to-end/trueNas.spec.ts` | Adding a system, its key, its certificate, a failed disk and a refused key in the browser, and a system that only Pulse reads. The test plays the worker |
 | `tests/unit/pulseSetup.test.ts` | The tokens of agents, and Proxmox nodes in Pulse |
 | `tests/unit/traffic.test.ts` | Periods with every reset day, counters that start again, and which interfaces count |
 | `tests/end-to-end/usage.spec.ts` | The tab Usage with new and with old data, and the access to Pulse in Settings |
@@ -528,6 +531,15 @@ home network. A router is a network namespace on the bridge of the gateway. A se
 - Stop `tailscaled` on the gateway during "Update the system". The job must name the gateway, and **Run again** must finish it.
 - Make a new host key on the machine behind the gateway. The next check must refuse it before the login.
 - The switch of the test node was not touched. A test with a real router is still open.
+
+### A TrueNAS system
+
+The installer of the ISO has no answer file: send its keys with `qm monitor` (`sendkey`). 8 GB of RAM, a disk of 20 GB for the system and pairs of 4 GB with serial numbers of their own (`serial=DATA1`). Everything after that goes over the API.
+
+- `pool.offline` on one disk of a mirror, then `pool.online`. There must be a warning and no message. Take both disks of another mirror away: that is critical, with one message.
+- For Pulse: run it on another machine, connect TrueNAS there with "TLS fingerprint" and "Skip TLS verification", then stop TrueNAS. The tab must keep the data and call it old.
+- Delete the key in use, and look at the page: the text, and the pools from before.
+- Behind a gateway: `AllowTcpForwarding no` in its `sshd`, then the gateway off. Each must be named, and not TrueNAS.
 
 ### A Proxmox node
 
