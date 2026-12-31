@@ -30,7 +30,9 @@
         timeout 30 tailscale serve --service={{ tailnet_services_pulse_service }} --https=443
         http://127.0.0.1:{{ tailnet_services_pulse_port }}
       when: tailnet_services_pulse_service not in ((tailnet_services_hosted.stdout | default('{}', true) | from_json).Services | default({}, true))
-      changed_when: true
+      register: tailnet_services_offered
+      changed_when: tailnet_services_offered.rc == 0
+      failed_when: false # The next task finds out whether it works, and agents have another address until it does.
 
     - name: Ask Pulse under that name
       ansible.builtin.uri:

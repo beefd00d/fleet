@@ -95,7 +95,6 @@
 - name: Let the worker through the firewall
   community.general.ufw:
     rule: allow
-    direction: in
     interface_in: "{{ tailnet_services_worker_bridge }}"
     to_ip: "{{ tailnet_services_network.stdout }}"
     to_port: "{{ tailnet_services_pulse_port }}"
