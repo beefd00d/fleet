@@ -318,7 +318,7 @@ async function takeKeyBack(
       async (client) => {
         let deleted = await deletePulseKeys(client);
         // TrueNAS can still be making the key that it was asked for.
-        for (let tries = 0; !hasAnswer && deleted === 0 && tries < lateKeyTries; tries += 1) {
+        for (let tries = hasAnswer ? 0 : lateKeyTries; deleted === 0 && tries > 0; tries -= 1) {
           await wait(lateKeyPauseMilliseconds, undefined, { signal });
           deleted = await deletePulseKeys(client);
         }
