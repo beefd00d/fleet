@@ -217,14 +217,22 @@ require_lock() {
   exit "$EXIT_NOT_ARMED"
 }
 
+# For the one step in which a run gets through or loses its lock. Only root can open the file, as with the lock itself.
+take_replace_lock() {
+  { (umask 077 && : >> "$LOCK.replace") && chmod 600 "$LOCK.replace" && exec 8< "$LOCK.replace"; } 2>/dev/null &&
+    flock -w "$URGENT_LOCK_WAIT_SECONDS" 8
+}
+
 # Under the same lock as replace_lock, so either this run is through or the undo has taken over, and never both.
 finish() {
-  exec 8> "$LOCK.replace" && flock -w "$URGENT_LOCK_WAIT_SECONDS" 8
+  take_replace_lock
   require_lock
   chmod "$MODE_FINISHED" /proc/self/fd/9 2>/dev/null
   # Again, because an undo does not wait for that lock without end.
   require_lock
-  exec 8>&-
+  # An undo that is about to end this run must not make it fail now.
+  trap '' TERM
+  exec 8<&-
 }
 
 # As /proc writes it, with the numbers of the device and the file. Not the name: a container can have the file under another
@@ -313,14 +321,14 @@ replace_lock() {
   local new=$LOCK.new.$$ is_done=false is_alone=false
   exec 7< "$LOCK"
   # Two at once would both go on. When a program keeps this file too, has_lock still finds the one that came last.
-  exec 8> "$LOCK.replace" && flock -w "$URGENT_LOCK_WAIT_SECONDS" 8 && is_alone=true
+  ! take_replace_lock || is_alone=true
   if [ "$(lock_id)" = "$1" ]; then
     (umask 077 && : > "$new") && exec 9< "$new" && flock -n 9 && note_holder && mv -fT "$new" "$LOCK" && is_done=true
     rm -f "$new"
   fi
   # Without the lock, a run in the middle of "finish" still finds that it was replaced, whatever its mark says.
   if [ "$is_alone" = true ] && is_finished 7; then is_last_run_finished=true; else is_last_run_finished=false; fi
-  exec 7<&- 8>&-
+  exec 7<&- 8<&-
   [ "$is_done" = true ] && has_lock
 }
 
