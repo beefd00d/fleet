@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.41.0 |
+| Version | 0.42.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 22:03 CST |
+| Last modified | 2026-12-30 22:41 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -289,6 +289,9 @@ owner decided, and queues a job.
 | What a page shows | `domainPages.ts`. It finds the machine of an address when the page is opened, so a machine that is added later is there at once |
 | Changing records | The job `change_records`, which calls `applyChanges` in `applyChanges.ts` |
 | Whether a record can be beside the others | `findConflict.ts` |
+
+**Findings.** `ShownRecord.finding` and `PointedName.findings` are codes, and `src/components/domains/findings.ts` has their words. Each record or name has a short text beside it. What that means is said once
+for the page, above the names, with how many there are. So a new finding gets both texts, and never an alert for each record. A change outside Fleet is the exception, because the owner chooses for each one.
 
 **A domain that is not managed** has only its name in Fleet. Its records are never asked for. Turning Managed off changes nothing at Porkbun: the records of others are
 forgotten, and those of Fleet stay in the database for later.

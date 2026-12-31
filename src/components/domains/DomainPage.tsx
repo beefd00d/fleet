@@ -4,6 +4,7 @@ import { Link } from '@tanstack/react-router';
 import { Alert, Button, Card, Empty } from 'antd';
 import { domainQuery } from '../../functions/domains';
 import { DnsHistory } from './DnsHistory';
+import { explainFindings } from './findings';
 import { NameItem } from './NameItem';
 import { OtherRecordForm } from './OtherRecordForm';
 import { OtherRecordItem } from './OtherRecordItem';
@@ -60,6 +61,9 @@ export function DomainPage({ name }: { name: string }) {
         {managed ? (
           <>
             <OutdatedRecords />
+            {explainFindings(domain).map((text) => (
+              <Alert key={text} type="warning" showIcon title={text} />
+            ))}
             <Card
               size="small"
               title="Names"

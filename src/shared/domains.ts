@@ -90,6 +90,10 @@ export interface AddressOwner {
   reverseLookedUpAt: string | null;
 }
 
+/** What the owner has to know about a record or a name. The page has the words. */
+export type RecordFinding = 'unknown_public_address' | 'unknown_private_address' | 'missing_address';
+export type NameFinding = 'mixed_reach' | 'several_entries' | 'different_machines' | 'only_ipv6';
+
 export interface ShownRecord {
   id: string;
   type: string;
@@ -111,8 +115,8 @@ export interface ShownRecord {
   guest: string | null;
   /** Kept by Fleet for a machine, from its name and identifier. Not changed here. */
   isMachineName: boolean;
-  /** What the owner has to know about it, as whole sentences without a period. */
-  warnings: string[];
+  /** About the address that is at the provider now. */
+  finding: RecordFinding | null;
   isForEmail: boolean;
 }
 
@@ -129,7 +133,7 @@ export interface PointedName {
   /** The machine that the service runs on, when visitors reach it through another one. */
   runsOn: { machineId: string; machineName: string } | null;
   records: ShownRecord[];
-  warnings: string[];
+  findings: NameFinding[];
   /** Why **Manage in Fleet** does not work for it, or null. Only for a name that Fleet does not manage. */
   takeOverProblem: string | null;
 }
