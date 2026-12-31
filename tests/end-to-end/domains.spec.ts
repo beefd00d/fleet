@@ -534,6 +534,31 @@ test('points a name at a machine, moves it to another one and points it back', a
   expect(atPorkbun()).toHaveLength(3);
 });
 
+test('fills the form with what a job has just changed, after going back to it', async ({ page, startOwnFleet }) => {
+  addRecord('A', 'photos.example.com', '192.0.2.20');
+  const fleet = await startWithDomains(startOwnFleet);
+  await openManaged(page, fleet);
+  const photos = entry(page, 'photos.example.com');
+  await photos.getByRole('button', { name: 'Manage in Fleet' }).click();
+  await page.getByRole('button', { name: 'Manage', exact: true }).click();
+  await photos.getByRole('link', { name: 'Edit' }).click();
+  await choose(page, 'Machine that runs the service', 'silver');
+  await button(page, 'Check the service').click();
+  await expect(page.getByText('Fleet asks the machine for the service')).toBeVisible();
+  found = { lines: [{ state: 'passed', text: 'Port 443 is open' }], answers: { ipv4: true, ipv6: null } };
+  await runJob(fleet);
+  await expect(page.getByText('Port 443 is open')).toBeVisible(jobTime);
+  await button(page, 'Move').click();
+  await expect(page).toHaveURL(/\/jobs\//);
+  await runJob(fleet);
+  await expect(page.getByText('Done', { exact: true }).first()).toBeVisible(jobTime);
+  await page.goBack();
+  await expect(page.getByText('Where can it be reached?')).toBeVisible();
+  // It must not have been filled from the old records, because nothing fills it again.
+  const runsOn = page.locator('.ant-form-item').filter({ hasText: 'Machine that runs the service' });
+  await expect(runsOn.getByTitle('silver')).toBeVisible();
+});
+
 test('offers a second name for Tailscale only, and says what that means', async ({ page, startOwnFleet }) => {
   addRecord('A', 'photos.example.com', '192.0.2.20');
   const fleet = await startWithDomains(startOwnFleet);
