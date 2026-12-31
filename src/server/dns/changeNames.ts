@@ -18,7 +18,7 @@ import { queueRecordsSave, queueServiceCheck } from '../jobs/changeJobs';
 import type { PlannedChange } from './applyChanges';
 import { emailProblem, findManagedRows } from './changeDomains';
 import { findConflict } from './findConflict';
-import { findUndoProblem, isEmailSave, listSave, listSiblingsOfSave } from './history';
+import { findUndoProblem, isEmailSave, listSave, listSiblingsOfSave, undoPrefix } from './history';
 import { normalizeAddress } from '../machines/addressScope';
 import { machineNamePurpose } from './machineNames';
 import {
@@ -34,7 +34,7 @@ import { findWantedAddress, readAddresses } from './recordAddresses';
 import { listSiblingsOf } from './siblings';
 import { noLink, savedRecordOf, type SavedRecord } from './savedRecord';
 
-// What the owner changes on the Domains pages. Each function checks it, and queues the job that does it.
+// What the owner changes on the page Domains. Each function checks it, and queues the job that does it.
 
 type JobQueued = ChangeResult<{ jobId: string }>;
 
@@ -181,7 +181,7 @@ export const undoSave = (database: Database, { saveId, isEmailConfirmed }: UndoR
       const values = savedRecordOf(row);
       return { domainId: row.domainId, recordId: row.id, seen: values, saved: values, after: values };
     });
-    const reason = `Undo: ${save[0]?.reason ?? ''}`;
+    const reason = `${undoPrefix}${save[0]?.reason ?? ''}`;
     return queueSave(transaction, { reason, actor, changes: [...changes, ...stay], coversNames: true, undoes: saveId });
   });
 

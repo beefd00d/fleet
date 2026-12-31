@@ -1,7 +1,7 @@
 import { and, desc, eq, gt, inArray, isNotNull } from 'drizzle-orm';
-import { isUsedForEmail, type DnsSave } from '../../shared';
+import { isUsedForEmail, type DnsSave, type Move } from '../../shared';
 import type { Reader } from '../database/connection';
-import { dnsChange, dnsRecord, domain } from '../database/schema';
+import { dnsChange, dnsRecord, domain, machine } from '../database/schema';
 import { formatMoment } from '../formatMoment';
 import { findConflict } from './findConflict';
 import { machineNamePurpose } from './machineNames';
@@ -12,8 +12,10 @@ import { findOwners, readAddresses } from './recordAddresses';
 import { listSiblings } from './siblings';
 import { savedRecordSchema, type SavedRecord } from './savedRecord';
 
-/** The page shows the newest changes. Older ones stay in the database. */
+/** For each domain, so that a busy one does not hide another. Older changes stay in the database. */
 const shownChanges = 60;
+/** How the reason of an undo begins. */
+export const undoPrefix = 'Undo: ';
 
 const selectChanges = (database: Reader) =>
   database
@@ -100,17 +102,17 @@ export function findUndoProblem(database: Reader, changes: readonly SavedChange[
   }
   const ownIds = made.flatMap(({ dnsRecordId }) => dnsRecordId ?? []);
   for (const { dnsRecordId, domainId, domainName, before, after } of made) {
-    const others = before ? listOthers(database, domainId, ownIds) : [];
+    const findOthers = () => listOthers(database, domainId, ownIds);
     // A record that comes back, or gets its earlier name back, can find something else there.
     if (before && isAddressType(before.type) && before.name !== after?.name) {
-      const isTaken = others.some(
+      const isTaken = findOthers().some(
         ({ type, name, groupId }) =>
           isAddressType(type) && name === before.name && (groupId === null || groupId !== before.link?.groupId),
       );
       if (isTaken) return 'The name has another entry by now';
     }
     if (after === null) {
-      const conflict = before && findConflict(domainName, before, others);
+      const conflict = before && findConflict(domainName, before, findOthers());
       if (conflict) return conflict;
       continue;
     }
@@ -121,14 +123,53 @@ export function findUndoProblem(database: Reader, changes: readonly SavedChange[
   return null;
 }
 
-/** What was changed in a domain. A save is shown whole, also when it changed other domains. */
-export function readHistory(database: Reader, domainId: string): DnsSave[] {
-  const recent = selectChanges(database)
-    .where(eq(dnsChange.domainId, domainId))
+/** The undo of an undo makes the move again. */
+const isPointingBack = (reason: string) => reason.split(undoPrefix).length % 2 === 0;
+
+/** A move is a change after which a record follows another machine. */
+export function readMove(database: Reader, saveId: string): Move | null {
+  const changes = listSave(database, saveId);
+  const moved = changes.find(({ before, after, result }) => {
+    if (result === 'failed') return false;
+    const [from, to] = [before?.link?.machineId, after?.link?.machineId];
+    return Boolean(from) && Boolean(to) && from !== to;
+  });
+  // Pointing back is no move to offer that for: it would lead to the machine that the owner just left.
+  if (!moved?.before || isPointingBack(moved.reason ?? '')) return null;
+  const machineId = moved.before.link?.machineId ?? '';
+  return {
+    name: wholeName(moved.domainName, moved.before),
+    saveId,
+    machineName: database.select().from(machine).where(eq(machine.id, machineId)).get()?.name ?? 'the machine before',
+    problem: findUndoProblem(database, changes),
+  };
+}
+
+/** The last change of these records, when it was a move that can be undone. */
+export function findLastMove(database: Reader, recordIds: string[]): Move | null {
+  const last = database
+    .select({ saveId: dnsChange.saveId })
+    .from(dnsChange)
+    .where(and(inArray(dnsChange.dnsRecordId, recordIds), eq(dnsChange.result, 'succeeded')))
     .orderBy(desc(dnsChange.changedAt))
-    .limit(shownChanges)
-    .all()
-    .map(parseChange);
+    .limit(1)
+    .get();
+  const move = last?.saveId ? readMove(database, last.saveId) : null;
+  return move?.problem === null ? move : null;
+}
+
+/** What was changed in these domains, newest first. A save is there once and whole, also when it changed several. */
+export function readHistory(database: Reader, domainIds: readonly string[]): DnsSave[] {
+  const recent = domainIds
+    .flatMap((domainId) =>
+      selectChanges(database)
+        .where(eq(dnsChange.domainId, domainId))
+        .orderBy(desc(dnsChange.changedAt))
+        .limit(shownChanges)
+        .all(),
+    )
+    .map(parseChange)
+    .toSorted((first, second) => second.changedAt.getTime() - first.changedAt.getTime());
   const saveIds = [...new Set(recent.flatMap(({ saveId }) => saveId ?? []))];
   const together = selectChanges(database)
     .where(and(isNotNull(dnsChange.saveId), inArray(dnsChange.saveId, saveIds)))
@@ -149,6 +190,7 @@ export function readHistory(database: Reader, domainId: string): DnsSave[] {
       {
         key,
         saveId: first.saveId,
+        domainNames: [...new Set(changes.map(({ domainName }) => domainName))],
         reason: first.reason ?? 'Changed',
         actor: first.actor,
         changedAt: formatMoment(first.changedAt),

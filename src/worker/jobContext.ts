@@ -12,6 +12,8 @@ export interface JobContext {
   signal: AbortSignal;
   /** Only this job and only Fleet can read it. In memory on the central machine, and removed when the job ends. */
   directory: string;
+  /** When this step began. Stays the same while it looks again and again. */
+  startedAt: Date;
   /** Adds a line to the output of the step. Known secrets are hidden. */
   log: (text: string) => void;
   /** Call it before a secret is used, so that it never reaches the output. */
@@ -33,4 +35,10 @@ export class StepFailure extends Error {
 }
 
 export const succeeded: StepResult = { status: 'succeeded' };
+export const succeededWith = (note: string): StepResult => ({ status: 'succeeded', note });
 export const skipped = (note: string): StepResult => ({ status: 'skipped', note });
+export const lookAgainIn = (milliseconds: number, note: string): StepResult => ({
+  status: 'waiting',
+  note,
+  until: new Date(Date.now() + milliseconds),
+});

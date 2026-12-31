@@ -9,7 +9,6 @@ import {
   recordTypeOfFamily,
   type AddressFamily,
   type CheckState,
-  type DomainPage,
   type PointedName,
   type Pointing,
   type PointTarget,
@@ -17,7 +16,9 @@ import {
 } from '../../shared';
 import { CopyableAddress } from '../common/CopyableAddress';
 import { useChange } from '../common/useChange';
+import { MovingNote } from './MovingNote';
 import { addressesOf } from './PointName';
+import { RecordType } from './RecordType';
 
 const familyChoices = {
   both: { label: 'IPv4 and IPv6', families: ['ipv4', 'ipv6'] },
@@ -25,6 +26,11 @@ const familyChoices = {
   ipv6: { label: 'IPv6 only', families: ['ipv6'] },
 } as const satisfies Record<string, { label: string; families: readonly AddressFamily[] }>;
 type FamilyChoice = keyof typeof familyChoices;
+
+const saveLabels = {
+  move: { checked: 'Move', unsure: 'Move anyway', unchecked: 'Move without the check' },
+  save: { checked: 'Save', unsure: 'Save anyway', unchecked: 'Save without the check' },
+} as const;
 
 const stateIcons: Readonly<Record<CheckState, ReactNode>> = {
   passed: <CheckCircleOutlined className="text-success" aria-label="Fine" />,
@@ -34,8 +40,9 @@ const stateIcons: Readonly<Record<CheckState, ReactNode>> = {
 
 interface PointReviewProps {
   pointing: Pointing;
+  /** The whole name, with the domain. */
+  name: string;
   jobId: string;
-  domain: DomainPage;
   entry: PointedName | null;
   reached: PointTarget;
   runsOn: PointTarget;
@@ -45,7 +52,7 @@ interface PointReviewProps {
 
 /** What Fleet found at the new addresses, and exactly which records change. */
 export function PointReview(props: PointReviewProps) {
-  const { pointing, jobId, entry, reached, runsOn, onBack, onSaved } = props;
+  const { pointing, name, jobId, entry, reached, runsOn, onBack, onSaved } = props;
   const change = useChange();
   const { data: job } = useQuery(jobQuery(jobId));
   const hasEnded = job?.isActive === false;
@@ -58,6 +65,9 @@ export function PointReview(props: PointReviewProps) {
   const families: readonly AddressFamily[] = familyChoices[choice].families;
   const isUnsure = !check || check.lines.some(({ state }) => state === 'warning');
   const isMove = entry !== null && entry.machineId !== reached.id;
+
+  const labels = saveLabels[isMove ? 'move' : 'save'];
+  const from = entry?.records.flatMap(({ owners }) => owners)[0]?.machineName ?? 'the old machine';
 
   const addressOf = (family: AddressFamily) => {
     const picked = pointing.addresses[family];
@@ -128,7 +138,7 @@ export function PointReview(props: PointReviewProps) {
           title={
             check.answers.ipv6 === null
               ? 'Fleet did not check whether the service answers over IPv6'
-              : 'The service does not answer over IPv6'
+              : 'The service does not work over IPv6, or Fleet cannot tell'
           }
           description="A wrong AAAA record makes a site fail for some visitors only, which is hard to notice."
         />
@@ -164,12 +174,13 @@ export function PointReview(props: PointReviewProps) {
           description={`Visitors reach ${reached.name}, and the service runs on ${runsOn.name}. Fleet does not configure the proxy between them.`}
         />
       )}
+      {isMove && <MovingNote from={from} />}
       <section aria-label="What changes in DNS">
-        <h3 className="mt-0 mb-2 text-base font-semibold">What changes in DNS</h3>
+        <h3 className="mt-0 mb-2 text-base font-semibold break-all">What changes in DNS for {name}</h3>
         <ul className="m-0 flex list-none flex-col gap-1 p-0">
           {changes.map(({ type, before, after }) => (
             <li key={type} className="wrap-anywhere">
-              {type}: {before === undefined ? 'none' : <CopyableAddress address={before} />}
+              <RecordType type={type} /> {before === undefined ? 'none' : <CopyableAddress address={before} />}
               {before === after ? (
                 ' (stays)'
               ) : (
@@ -181,7 +192,7 @@ export function PointReview(props: PointReviewProps) {
       </section>
       <Space wrap>
         <Button type="primary" loading={isSaving} onClick={() => void save()}>
-          {!hasEnded ? 'Save without the check' : isUnsure ? 'Save anyway' : 'Save'}
+          {!hasEnded ? labels.unchecked : isUnsure ? labels.unsure : labels.checked}
         </Button>
         <Button onClick={onBack}>Back</Button>
       </Space>

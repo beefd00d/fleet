@@ -9,7 +9,7 @@ import {
   isUsableRecordName,
   type AddressChoice,
   type AddressFamily,
-  type DomainPage,
+  type DomainRow,
   type PointedName,
   type Pointing,
   type PointTarget,
@@ -17,18 +17,26 @@ import {
 } from '../../shared';
 import { useChange } from '../common/useChange';
 import { useHeldPage } from '../connection/heldPage';
+import { DomainField, rejectOtherDomain } from './DomainField';
 import { PointReview } from './PointReview';
 import { seenRecordOf, withoutDomain } from './recordText';
 
 interface PointNameProps {
-  domain: DomainPage;
+  /** Those that Fleet manages. */
+  domains: readonly DomainRow[];
   /** The name that is edited, or null for a new one. */
-  entry: PointedName | null;
+  edited: { domainId: string; entry: PointedName } | null;
   targets: PointTarget[];
-  suggested: { name?: string | undefined; machine?: string | undefined; reach?: ReachKind | undefined };
+  suggested: {
+    domain?: string | undefined;
+    name?: string | undefined;
+    machine?: string | undefined;
+    reach?: ReachKind | undefined;
+  };
 }
 
 interface Values {
+  domainId?: string;
   name?: string;
   /** Where the service runs. */
   runsOnId: string;
@@ -54,7 +62,7 @@ const hasAddress = (target: PointTarget | undefined, reach: ReachKind) =>
   addressFamilies.some((family) => addressesOf(target, reach, family).length > 0);
 
 /** First the machine and its addresses, then what Fleet found there. Nothing changes before the second screen. */
-export function PointName({ domain, entry, targets, suggested }: PointNameProps) {
+export function PointName({ domains, edited, targets, suggested }: PointNameProps) {
   const [form] = Form.useForm<Values>();
   const change = useChange();
   const navigate = useNavigate();
@@ -62,6 +70,11 @@ export function PointName({ domain, entry, targets, suggested }: PointNameProps)
   const [review, setReview] = useState<{ pointing: Pointing; jobId: string } | null>(null);
   useHeldPage(review !== null);
 
+  const entry = edited?.entry ?? null;
+  const suggestedDomain = domains.length === 1 ? domains[0] : domains.find(({ name }) => name === suggested.domain);
+  const chosenDomainId = Form.useWatch<string | undefined>('domainId', form) ?? suggestedDomain?.id;
+  const domainId = edited?.domainId ?? chosenDomainId;
+  const domainName = domains.find(({ id }) => id === domainId)?.name;
   const runsOnId =
     Form.useWatch<string | undefined>('runsOnId', form) ??
     entry?.runsOn?.machineId ??
@@ -95,13 +108,13 @@ export function PointName({ domain, entry, targets, suggested }: PointNameProps)
   };
 
   const start = async (values: Values) => {
-    if (!reached || !runsOn) return;
+    if (!reached || !runsOn || !domainId) return;
     const choose = (family: AddressFamily) =>
       addressesOf(reached, values.reach, family).length > 0 ? (values[family] ?? 'primary') : null;
     const pointing: Pointing = {
-      domainId: domain.id,
+      domainId,
       seen: entry?.records.map(seenRecordOf) ?? [],
-      name: withoutDomain(entry?.name ?? values.name ?? '', domain.name),
+      name: withoutDomain(entry?.name ?? values.name ?? '', domainName),
       machineId: reached.id,
       runsOnMachineId: reached.id === runsOn.id ? null : runsOn.id,
       reach: values.reach,
@@ -118,7 +131,7 @@ export function PointName({ domain, entry, targets, suggested }: PointNameProps)
       {review && reached && runsOn && (
         <PointReview
           {...review}
-          domain={domain}
+          name={[review.pointing.name, domainName].filter(Boolean).join('.')}
           entry={entry}
           reached={reached}
           runsOn={runsOn}
@@ -133,6 +146,7 @@ export function PointName({ domain, entry, targets, suggested }: PointNameProps)
         layout="vertical"
         className={review ? 'hidden' : 'max-w-xl'}
         initialValues={{
+          domainId: suggestedDomain?.id,
           name: suggested.name,
           runsOnId,
           reach,
@@ -142,21 +156,29 @@ export function PointName({ domain, entry, targets, suggested }: PointNameProps)
         }}
         onFinish={(values) => void start(values)}
       >
+        {!entry && <DomainField domains={domains} />}
         {!entry && (
           <Form.Item
             name="name"
+            dependencies={['domainId']}
             label="Name"
-            extra={`Leave it empty for ${domain.name} itself`}
+            extra={`Leave it empty for ${domainName ?? 'the domain'} itself`}
             rules={[
               {
                 validator: (_, text: string | undefined) =>
-                  isUsableRecordName(withoutDomain(text ?? '', domain.name))
+                  isUsableRecordName(withoutDomain(text ?? '', domainName))
                     ? Promise.resolve()
                     : Promise.reject(new Error('Use letters, digits, hyphens and dots, such as "photos"')),
               },
+              rejectOtherDomain(domains, domainName),
             ]}
           >
-            <Input placeholder="photos" suffix={`.${domain.name}`} autoComplete="off" autoCapitalize="none" />
+            <Input
+              placeholder="photos"
+              suffix={domainName && `.${domainName}`}
+              autoComplete="off"
+              autoCapitalize="none"
+            />
           </Form.Item>
         )}
         <Form.Item

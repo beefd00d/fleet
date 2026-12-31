@@ -1,10 +1,11 @@
 import { PageContainer } from '@ant-design/pro-components';
 import { Alert, Card, Space, Tabs, Tag, Timeline } from 'antd';
-import type { MouseEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { MachineEvent } from '../../server/events/events';
 import type { MachinePage as MachinePageData } from '../../server/machines/readMachine';
 import { isServer, type JobSummary } from '../../shared';
 import { SetUpButton } from '../bootstrap/SetUpButton';
+import { keepTabsInPlace } from '../common/keepTabsInPlace';
 import { JobList } from '../jobs/JobList';
 import { AddressList } from './AddressList';
 import { AssignMachine } from './AssignMachine';
@@ -22,14 +23,6 @@ interface MachinePageProps {
   jobs: JobSummary[];
   tab?: MachineTab;
   onTab: (tab: MachineTab) => void;
-}
-
-/**
- * Ant Design scrolls a tab into view when it gets the focus, which a mouse or finger gives before its click. On a phone the
- * click then lands beside the tab and opens nothing. The keyboard still moves the focus.
- */
-function keepTabsInPlace(event: MouseEvent) {
-  if ((event.target as Element).closest('[role="tab"]')) event.preventDefault();
 }
 
 /** Everything Fleet knows about one machine. */

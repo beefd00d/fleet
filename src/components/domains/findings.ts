@@ -1,4 +1,4 @@
-import type { DomainPage, NameFinding, RecordFinding } from '../../shared';
+import type { DomainRow, NameFinding, RecordFinding, ShownRecord } from '../../shared';
 
 type Finding = NameFinding | RecordFinding;
 
@@ -33,13 +33,29 @@ const explanations: Readonly<Partial<Record<Finding, (count: number) => string>>
   only_ipv6: (count) => `${countNames(count, 'has', 'have')} only an IPv6 address, which some visitors cannot reach.`,
 };
 
+/** The boxes with the choice are at the records, so this says on which tab. */
+function explainOutside({ names, others }: Pick<DomainRow, 'names' | 'others'>): string[] {
+  const isOutside = ({ outside }: ShownRecord) => outside !== null;
+  const ofNames = names.flatMap(({ records }) => records).filter(isOutside).length;
+  const ofOthers = others.filter(isOutside).length;
+  const count = ofNames + ofOthers;
+  if (count === 0) return [];
+  const tabs = [...(ofNames > 0 ? ['Names'] : []), ...(ofOthers > 0 ? ['Other records'] : [])].join(' and ');
+  return [
+    `${count === 1 ? '1 record was' : `${count} records were`} changed or deleted outside Fleet. Choose what to keep, under ${tabs}.`,
+  ];
+}
+
 /** One sentence for each kind of finding on the page. */
-export function explainFindings({ names, others }: Pick<DomainPage, 'names' | 'others'>): string[] {
+export function explainFindings({ names, others }: Pick<DomainRow, 'names' | 'others'>): string[] {
   const found = new Map<Finding, Set<string>>();
   const add = (finding: Finding, subject: string) => found.set(finding, (found.get(finding) ?? new Set()).add(subject));
   // Two entries can have the same name.
   for (const { name, findings } of names) for (const finding of findings) add(finding, name);
   // Another record can have been made one with an address outside Fleet.
   for (const { id, finding } of [...names.flatMap(({ records }) => records), ...others]) if (finding) add(finding, id);
-  return [...found].flatMap(([finding, subjects]) => explanations[finding]?.(subjects.size) ?? []);
+  return [
+    ...explainOutside({ names, others }),
+    ...[...found].flatMap(([finding, subjects]) => explanations[finding]?.(subjects.size) ?? []),
+  ];
 }

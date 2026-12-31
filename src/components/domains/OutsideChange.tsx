@@ -4,6 +4,7 @@ import { settleOutsideChange } from '../../functions/domains';
 import type { OutsideChoice, ShownRecord } from '../../shared';
 import { useChange } from '../common/useChange';
 import { FindingText } from './FindingText';
+import { RecordType } from './RecordType';
 import { RecordValue } from './RecordValue';
 import { useConfirmEmail } from './useConfirmEmail';
 
@@ -48,7 +49,7 @@ export function OutsideChange({ record }: { record: ShownRecord }) {
                 <>
                   {(outside.name !== name || outside.type !== type) && (
                     <div className="break-all">
-                      {outside.type} {outside.name}
+                      <RecordType type={outside.type} /> {outside.name}
                     </div>
                   )}
                   <RecordValue type={outside.type} content={outside.content} prio={outside.prio} />

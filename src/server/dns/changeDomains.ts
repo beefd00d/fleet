@@ -36,7 +36,13 @@ export function setDomainManaged(
 ): ChangeResult<{ jobId: string | null }> {
   return database.transaction(
     (transaction) => {
-      const [row] = transaction.update(domain).set({ managed }).where(eq(domain.id, domainId)).returning().all();
+      // Its records are forgotten, so it counts as not read until the next reading.
+      const [row] = transaction
+        .update(domain)
+        .set({ managed, ...(!managed && { lastSyncedAt: null }) })
+        .where(eq(domain.id, domainId))
+        .returning()
+        .all();
       if (!row) return { ok: false, problem: 'This domain is not on the list any more' };
       const message = managed ? `Fleet manages ${row.name} now` : `Fleet does not manage ${row.name} any more`;
       recordEvent(transaction, { machineId: null, type: 'dns_changed', message, actor });

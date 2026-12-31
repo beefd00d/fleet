@@ -3,6 +3,7 @@ import { Alert, Button, Spin, Tag, type TagProps } from 'antd';
 import type { ReactNode } from 'react';
 import { namesPreviewQuery } from '../../functions/dns';
 import type { PreviewedRecord, RecordOutcome } from '../../shared';
+import { RecordType } from '../domains/RecordType';
 
 const outcomes: Record<RecordOutcome, { text: string; color: TagProps['color'] }> = {
   create: { text: 'New', color: 'success' },
@@ -99,7 +100,7 @@ function RecordRow({ record: { outcome, type, name, present, wanted, explanation
           {text}
         </Tag>
         <span className="break-all">
-          {type} <strong>{name}</strong>
+          <RecordType type={type} /> <strong>{name}</strong>
         </span>
       </dt>
       <dd className="m-0 mt-1">

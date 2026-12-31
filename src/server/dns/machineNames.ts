@@ -351,7 +351,7 @@ function saveCurrentRecords(
   { managed, settled, lost }: CurrentRecords,
   { machineId, present }: { machineId: string; present: PresentDnsRecord[] },
 ) {
-  const { domainId, say, domainName } = zone;
+  const { say, domainName } = zone;
   const now = new Date();
   settleChanges(transaction, zone, settled);
   for (const record of managed) {
@@ -365,7 +365,6 @@ function saveCurrentRecords(
     recordForMachines(transaction, [machineId], message, zone.provider.key);
     say(message);
   }
-  transaction.update(domain).set({ lastSyncedAt: now }).where(eq(domain.id, domainId)).run();
 }
 
 /** Follows a change that somebody else made. It is in the history like one of Fleet's own. */

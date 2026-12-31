@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.21.0 |
+| Version | 0.22.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 21:48 CST |
+| Last modified | 2026-12-30 22:28 CST |
 
 ## What Fleet is
 
@@ -34,7 +34,7 @@ to build. This file and `docs/` describe only what exists now.
   of a machine calls it.
 - Domains: at `/domains`, the domains that the Porkbun key sees, which of them Fleet manages, and their records with the machine that each points at.
   A record that was changed at Porkbun is shown with both values, and the owner chooses. Names are pointed at machines, other records edited, and every change can be undone.
-  After a move nothing watches public DNS or tests the site yet.
+  After a name was pointed, the job watches public DNS and tests the site. A move can be pointed back in one step. Dokploy, certificates and monitors are not part of it yet.
 - For a machine without SSH: server functions that make a key to join the tailnet, find the machine there and test a login.
   The screens before a setup use them.
 - Proxmox nodes have a setup of their own, `bootstrap/proxmox.yml`. Their guests are no machines but rows of `guest`, shown on the page of the

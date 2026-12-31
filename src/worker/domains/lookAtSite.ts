@@ -1,0 +1,73 @@
+import { describeAddress } from '../../server/machines/addressScope';
+import { probePort, type PortAnswer } from '../ssh';
+import { askSite, type SiteAnswer } from './askSite';
+
+export const webPorts = [80, 443] as const;
+const firstRedirectStatus = 300;
+export const firstErrorStatus = 400;
+/** The site is there, and asks who you are. */
+const loginStatuses: readonly number[] = [401, 403];
+
+export const isLoginAnswer = ({ status }: SiteAnswer) => loginStatuses.includes(status);
+export const sameAnswerNote = 'Both give the same answer, which does not show that the service works';
+
+/** Without HTTPS a redirect proves little: it most likely leads to HTTPS, which did not answer. */
+const isWorking = (answer: SiteAnswer) =>
+  answer.status < (answer.protocol === 'https' ? firstErrorStatus : firstRedirectStatus) || isLoginAnswer(answer);
+
+const describeAnswer = ({ protocol, status }: SiteAnswer) => `${status} over ${protocol.toUpperCase()}`;
+
+/** Only addresses that visitors can use. A record can point at anything, also into the network of Fleet itself. */
+export const isAskable = (address: string) => ['public', 'tailnet'].includes(describeAddress(address).scope ?? '');
+
+export const isWildcard = (name: string) => name.startsWith('*');
+
+export async function askWebPorts(address: string, signal: AbortSignal): Promise<PortAnswer[]> {
+  const answers = await Promise.all(webPorts.map((port) => probePort(address, port, signal)));
+  signal.throwIfAborted();
+  return answers;
+}
+
+/** False when Fleet cannot even try, such as over IPv6 on a machine without it. */
+export const isReachable = async (address: string, signal: AbortSignal) =>
+  (await askWebPorts(address, signal)).some((answer) => answer !== 'no_route');
+
+export interface SiteComparison {
+  answer: SiteAnswer | null;
+  /** The answer where the name pointed before. Null when there is none, or nothing to compare with. */
+  earlier: SiteAnswer | null;
+  /** Something else answers at `present`, or should. */
+  isCompared: boolean;
+  isFine: boolean;
+  /** Not fine, but the other address answers the same. So it can be normal for this site, or missing at both. */
+  isSame: boolean;
+  /** It works where the name points now, and answers in another way here. */
+  isOther: boolean;
+  description: string;
+}
+
+/** Asks an address for a site by its name, and the one where the name points or pointed for the same. */
+export async function compareSite(
+  name: string,
+  { address, present }: { address: string; present: string | null },
+  signal: AbortSignal,
+): Promise<SiteComparison> {
+  const answer = await askSite(name, address, signal);
+  const isCompared = answer !== null && present !== null && present !== address && isAskable(present);
+  const earlier = isCompared ? await askSite(name, present, signal) : null;
+  if (!answer) {
+    const description = `${address} gives no answer when it is asked for ${name}`;
+    return { answer, earlier, isCompared, isFine: false, isSame: false, isOther: false, description };
+  }
+  const isFine = isWorking(answer);
+  const comparison = earlier ? `, and ${present} with ${describeAnswer(earlier)}` : '';
+  return {
+    answer,
+    earlier,
+    isCompared,
+    isFine,
+    isSame: !isFine && earlier?.protocol === answer.protocol && earlier.status === answer.status,
+    isOther: earlier !== null && isWorking(earlier) && earlier.status !== answer.status,
+    description: `${address} answers for ${name} with ${describeAnswer(answer)}${comparison}`,
+  };
+}

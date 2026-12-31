@@ -13,6 +13,7 @@ import {
 } from '../../shared';
 import type { Database, Reader } from '../database/connection';
 import { domain, job, jobStep, machine } from '../database/schema';
+import { readMove } from '../dns/history';
 import { formatMoment } from '../formatMoment';
 import { countRefusedLogins } from '../ssh/access';
 import { needsLogin } from './changeJobs';
@@ -109,6 +110,9 @@ export function readJob(database: Database, jobId: string, adminUser: string | u
     if (!row || !isKnownType(row.job)) return null;
     const { status, machineId, parameters } = row.job;
     const steps = readSteps(transaction, jobId);
+    // It waits for something outside and looks again soon, which is no waiting for its turn.
+    const isLookingAgain = status === 'queued' && steps.some((step) => step.status === 'pending' && step.startedAt);
+    const save = jobParametersSchema.safeParse(parameters).data?.save;
     const isWaitingOrRunning = status === 'queued' || status === 'running';
     const isActive = isWaitingOrRunning || steps.some((step) => step.status === 'running');
     return {
@@ -116,12 +120,14 @@ export function readJob(database: Database, jobId: string, adminUser: string | u
         row.job,
         steps.some((step) => stateOfStep(step) === 'interrupted'),
       ),
+      ...(isLookingAgain && { state: 'running' as const }),
       machineId,
       machineName: row.machineName,
+      move: save && row.job.type === 'point_name' ? readMove(transaction, save.saveId) : null,
       steps: steps.map((step) => ({
         key: step.key,
         title: step.key in jobStepTitles ? jobStepTitles[step.key as JobStepKey] : step.key,
-        state: stateOfStep(step),
+        state: isLookingAgain && step.startedAt && step.status === 'pending' ? 'running' : stateOfStep(step),
         note: step.error,
         startedAt: step.startedAt && formatMoment(step.startedAt),
         finishedAt: step.finishedAt && formatMoment(step.finishedAt),

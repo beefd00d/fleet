@@ -8,7 +8,15 @@ import { cancelJob, runJobAgain } from '../../src/server/jobs/changeJobs';
 import { claimJob } from '../../src/server/jobs/claimJob';
 import { readJob, readJobLog } from '../../src/server/jobs/readJobs';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
-import { skipped, StepFailure, succeeded, type JobContext, type Step } from '../../src/worker/jobContext';
+import {
+  lookAgainIn,
+  skipped,
+  StepFailure,
+  succeeded,
+  succeededWith,
+  type JobContext,
+  type Step,
+} from '../../src/worker/jobContext';
 import type { JobDefinition } from '../../src/worker/jobDefinitions';
 import { runCommand } from '../../src/worker/runCommand';
 import { runJob } from '../../src/worker/runJob';
@@ -244,6 +252,73 @@ describe('runJob', () => {
     await run({ first }, { begin });
     expect(read(id)).toMatchObject({ state: 'failed', steps: [{ state: 'failed', note: jobDiskFullProblem }] });
     expect(first).not.toHaveBeenCalled();
+  });
+});
+
+describe('a step that looks again later', () => {
+  const minute = 60_000;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => void vi.useRealTimers());
+  });
+  const passTime = (milliseconds: number) => vi.setSystemTime(Date.now() + milliseconds);
+
+  it('leaves its place to other jobs, and goes on with the same step', async () => {
+    const id = queue(['first', 'second', 'third']);
+    const first = vi.fn(() => Promise.resolve(succeeded));
+    const starts: Date[] = [];
+    const second: Step = ({ startedAt, log }) => {
+      starts.push(startedAt);
+      log(`Look ${starts.length}`);
+      return Promise.resolve(starts.length < 3 ? lookAgainIn(minute, 'Not there yet') : succeededWith('It is there'));
+    };
+    const steps = { first, second, third: () => Promise.resolve(succeeded) };
+    await run(steps);
+    expect(read(id)).toMatchObject({ state: 'running', isActive: true });
+    expect(read(id).steps).toMatchObject([
+      { state: 'succeeded' },
+      { state: 'running', note: 'Not there yet', finishedAt: null },
+      { state: 'pending' },
+    ]);
+    const startedAt = () => database.select().from(job).where(eq(job.id, id)).get()?.startedAt;
+    const begun = startedAt();
+    expect(claimJob(database, [type])).toBeUndefined();
+    // The machine is free meanwhile, and the job in between is not the one that waits.
+    const other = queue(['first']);
+    await run({ first });
+    expect(read(other).state).toBe('succeeded');
+
+    for (let look = 0; look < 2; look += 1) {
+      passTime(minute);
+      await run(steps);
+    }
+    expect(read(id)).toMatchObject({ state: 'succeeded' });
+    expect(read(id).steps[1]).toMatchObject({ state: 'succeeded', note: 'It is there' });
+    expect(new Set(starts.map(Number)).size).toBe(1);
+    expect(startedAt()).toEqual(begun);
+    expect(first).toHaveBeenCalledTimes(2);
+    expect(readJobLog(database, id, null).lines.map(({ text }) => text)).toEqual(['Look 1', 'Look 2', 'Look 3']);
+  });
+
+  it('can be cancelled while it waits and while it looks', async () => {
+    const options = { actor, settings };
+    const id = queue(['first']);
+    const first: Step = () => Promise.resolve(lookAgainIn(minute, 'Not there yet'));
+    await run({ first });
+    expect(cancelJob(database, id, options)).toEqual({ ok: true });
+    expect(read(id)).toMatchObject({ state: 'cancelled', isActive: false, steps: [{ state: 'failed' }] });
+    passTime(minute);
+    expect(claimJob(database, [type])).toBeUndefined();
+
+    const looking = queue(['first']);
+    await run({
+      first: (context) => {
+        cancelJob(database, looking, options);
+        return first(context);
+      },
+    });
+    expect(read(looking)).toMatchObject({ state: 'cancelled', isActive: false, steps: [{ state: 'failed' }] });
+    expect(claimJob(database, [type])).toBeUndefined();
   });
 });
 

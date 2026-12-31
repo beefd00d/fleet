@@ -1,7 +1,7 @@
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { dnsChange, dnsRecord, domain, job, machineAddress } from '../../src/server/database/schema';
+import { dnsChange, dnsRecord, domain, job, jobStep, machineAddress } from '../../src/server/database/schema';
 import { applyChanges } from '../../src/server/dns/applyChanges';
 import { setDomainManaged, settleOutsideChange, takeOverRecords } from '../../src/server/dns/changeDomains';
 import {
@@ -14,7 +14,7 @@ import {
   undoSave,
   updateAddresses,
 } from '../../src/server/dns/changeNames';
-import { readDomainPage } from '../../src/server/dns/domainPages';
+import { readDomainList } from '../../src/server/dns/domainPages';
 import { publishMachineNames } from '../../src/server/dns/machineNames';
 import { readDomains } from '../../src/server/dns/readDomains';
 import { savePorkbunKeys, type PorkbunSettings } from '../../src/server/integrations/porkbunAccess';
@@ -36,6 +36,7 @@ import { createDatabase, createTemporaryDirectory, prepareMachines } from '../te
 
 vi.mock('node:timers/promises', () => ({ setTimeout: () => Promise.resolve() }));
 
+const savingTypes = ['change_records', 'point_name'];
 const actor = 'owner@example.dev';
 const { signal } = new AbortController();
 let database: Database;
@@ -83,10 +84,12 @@ beforeEach(async () => {
   await read();
 });
 
+const findDomainId = (name: string) => database.select().from(domain).where(eq(domain.name, name)).get()?.id ?? '';
 const page = () => {
-  const found = readDomainPage(database, settings, 'example.com');
-  if (!found) throw new Error('There is no such page');
-  return found;
+  const { domains, history } = readDomainList(database, settings);
+  const found = domains.find(({ name }) => name === 'example.com');
+  if (!found) throw new Error('There is no such domain');
+  return { ...found, history };
 };
 const nameOf = (name: string) => {
   const found = page().names.find((entry) => entry.name === name);
@@ -116,10 +119,13 @@ const pointing = (values: Partial<Pointing> = {}): Pointing =>
   });
 /** Runs one of the changes that were queued, the last one by default, as the worker does. */
 async function runSave(position = -1) {
-  const row = database.select().from(job).where(eq(job.type, 'change_records')).all().at(position);
+  const row = database.select().from(job).where(inArray(job.type, savingTypes)).all().at(position);
   const { save } = jobParametersSchema.parse(row?.parameters);
   if (!row || !save) throw new Error('No change is queued');
-  const end = (status: 'succeeded' | 'failed') => database.update(job).set({ status }).where(eq(job.id, row.id)).run();
+  const end = (status: 'succeeded' | 'failed') => {
+    database.update(job).set({ status }).where(eq(job.id, row.id)).run();
+    database.update(jobStep).set({ status }).where(eq(jobStep.jobId, row.id)).run();
+  };
   try {
     await applyChanges(database, settings, save, { say: () => undefined, signal });
   } catch (error) {
@@ -510,7 +516,7 @@ describe('two changes of one name', () => {
   it('are not made again after they were undone', async () => {
     await point();
     const saveId = await point({ seen: seen(), machineId: silverId });
-    const jobId = database.select().from(job).where(eq(job.type, 'change_records')).all().at(-1)?.id ?? '';
+    const jobId = database.select().from(job).where(inArray(job.type, savingTypes)).all().at(-1)?.id ?? '';
     const again = () =>
       runJobAgain(
         database,
@@ -675,6 +681,35 @@ describe('an address that changed', () => {
 });
 
 describe('the history', () => {
+  it('has a change of several domains once, and keeps the changes of a quiet domain beside a busy one', () => {
+    const otherId = findDomainId('example.dev');
+    const add = (ofDomain: string, saveId: string, minute: number) =>
+      database
+        .insert(dnsChange)
+        .values({
+          domainId: ofDomain,
+          saveId,
+          after: { type: 'TXT', name: '', content: saveId, ttl: 600, prio: null },
+          reason: saveId,
+          actor,
+          result: 'succeeded',
+          changedAt: new Date(Date.UTC(2026, 0, 1, 0, minute)),
+        })
+        .run();
+    add(otherId, 'quiet', 0);
+    add(domainId, 'both', 1);
+    add(otherId, 'both', 1);
+    for (let index = 0; index < 59; index += 1) add(domainId, `busy ${index}`, 2 + index);
+    const { history } = readDomainList(database, settings);
+    expect(history).toHaveLength(61);
+    expect(history.at(0)).toMatchObject({ reason: 'busy 58', domainNames: ['example.com'] });
+    expect(history.at(-2)).toMatchObject({
+      reason: 'both',
+      changes: [{ name: 'example.com' }, { name: 'example.dev' }],
+    });
+    expect(history.at(-1)).toMatchObject({ reason: 'quiet', domainNames: ['example.dev'] });
+  });
+
   it('keeps before and after of everything, and says when it cannot be undone', async () => {
     porkbun.records.push({
       id: '1',

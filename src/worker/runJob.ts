@@ -2,10 +2,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, asc, eq, inArray } from 'drizzle-orm';
-import type { Database } from '../server/database/connection';
+import type { Database, Transaction } from '../server/database/connection';
 import { job as jobTable, jobStep } from '../server/database/schema';
 import { isDiskFull } from '../server/disk';
-import { endInterruptedJob, interruptedNote, type Job } from '../server/jobs/claimJob';
+import { cancelledNote, endInterruptedJob, interruptedNote, type Job } from '../server/jobs/claimJob';
 import { saveJobParameters } from '../server/jobs/jobParameters';
 import { describeError, writeLog } from '../server/log';
 import { hideSecrets } from '../server/secrets/hideSecrets';
@@ -19,7 +19,6 @@ import { StepLog } from './stepLog';
 
 const cancelCheckMilliseconds = 500;
 const unsavedProblem = 'The state of a job could not be saved';
-export const cancelledNote = 'Cancelled while this step was running';
 
 type StepRow = typeof jobStep.$inferSelect;
 
@@ -46,7 +45,7 @@ export async function runJob(job: Job, { database, settings, definitions, stoppi
   const definition = definitions[job.type];
   try {
     directory = mkdtempSync(join(tmpdir(), 'fleet-job-'));
-    const context: Omit<JobContext, 'log'> = {
+    const context: Omit<JobContext, 'log' | 'startedAt'> = {
       database,
       settings,
       job,
@@ -58,14 +57,17 @@ export async function runJob(job: Job, { database, settings, definitions, stoppi
     definition.begin?.(context);
     const steps = database.select().from(jobStep).where(eq(jobStep.jobId, job.id)).orderBy(asc(jobStep.order)).all();
     let hasFailed = false;
+    let isWaiting = false;
     for (const row of steps.filter(({ status }) => status === 'pending')) {
       if (stopping.aborted || isCancelled(database, job.id)) break;
       const step = definition.steps[row.key];
-      if (!(await runStep(row, step, context, { secrets, stopping, cancelled: cancelled.signal }))) {
-        hasFailed = true;
-        break;
-      }
+      const status = await runStep(row, step, context, { secrets, stopping, cancelled: cancelled.signal });
+      hasFailed = status === 'failed';
+      isWaiting = status === 'pending';
+      if (hasFailed || isWaiting) break;
     }
+    // It is in the queue again, or was cancelled.
+    if (isWaiting) return;
     await saveUntilItWorks(() => endJob(database, job.id, { hasFailed, isStopping: stopping.aborted, definition }), {
       signal: stopping,
       problem: unsavedProblem,
@@ -92,29 +94,33 @@ export async function runJob(job: Job, { database, settings, definitions, stoppi
   }
 }
 
-/** False when the job must not go on. */
+/** How the step is saved. The job goes on after `succeeded` and `skipped` only. `pending` means that it looks again later. */
 async function runStep(
   row: StepRow,
   step: Step | undefined,
-  context: Omit<JobContext, 'log'>,
+  context: Omit<JobContext, 'log' | 'startedAt'>,
   { secrets, stopping, cancelled }: { secrets: ReadonlySet<string>; stopping: AbortSignal; cancelled: AbortSignal },
-): Promise<boolean> {
+): Promise<StepRow['status']> {
   const { database, job } = context;
+  // Only a step that waited has a time and has not ended. Running a job again takes it away.
+  const isLookingAgain = row.startedAt !== null;
+  const startedAt = row.startedAt ?? new Date();
   database
     .update(jobStep)
-    .set({ status: 'running', startedAt: new Date(), finishedAt: null, error: null })
+    .set({ status: 'running', startedAt, finishedAt: null, error: isLookingAgain ? row.error : null })
     .where(eq(jobStep.id, row.id))
     .run();
   const log = new StepLog(database, row.id, secrets);
   let result: Pick<StepRow, 'status' | 'error'>;
   let failureReason: FailureReason | undefined;
+  let until: Date | undefined;
   try {
     // A line between the output of the last try and this one.
-    if (row.output) log.write(`--- Run again on ${new Date().toISOString()}`);
+    if (row.output && !isLookingAgain) log.write(`--- Run again on ${new Date().toISOString()}`);
     if (!step) throw new Error(`There is no step ${row.key}`);
-    const outcome = await step({ ...context, log: log.write });
-    result =
-      outcome.status === 'skipped' ? { status: 'skipped', error: outcome.note } : { status: 'succeeded', error: null };
+    const outcome = await step({ ...context, startedAt, log: log.write });
+    if (outcome.status === 'waiting') ({ until } = outcome);
+    result = { status: outcome.status === 'waiting' ? 'pending' : outcome.status, error: outcome.note ?? null };
     if (outcome.status === 'skipped') log.write(`Skipped: ${outcome.note}`);
   } catch (error) {
     const reason = hideSecrets(describeError(error), secrets);
@@ -139,17 +145,35 @@ async function runStep(
         (transaction) => {
           transaction
             .update(jobStep)
-            .set({ ...result, finishedAt: new Date() })
+            .set({ ...result, finishedAt: until ? null : new Date() })
             .where(eq(jobStep.id, row.id))
             .run();
           if (failureReason) saveJobParameters(transaction, job.id, { failureReason });
+          if (until && !putBackInQueue(transaction, job.id, until)) {
+            transaction
+              .update(jobStep)
+              .set({ status: 'failed', error: cancelledNote, finishedAt: new Date() })
+              .where(eq(jobStep.id, row.id))
+              .run();
+          }
         },
         { behavior: 'immediate' },
       );
     },
     { signal: stopping, problem: unsavedProblem },
   );
-  return result.status !== 'failed';
+  return result.status;
+}
+
+/** Until then the job takes no place from others. False for one that was cancelled meanwhile, which stays cancelled. */
+function putBackInQueue(transaction: Transaction, jobId: string, until: Date): boolean {
+  saveJobParameters(transaction, jobId, { notBefore: until.getTime() });
+  const { changes } = transaction
+    .update(jobTable)
+    .set({ status: 'queued' })
+    .where(and(eq(jobTable.id, jobId), eq(jobTable.status, 'running')))
+    .run();
+  return changes > 0;
 }
 
 const explainUnexpected = (error: unknown, secrets: ReadonlySet<string>) =>

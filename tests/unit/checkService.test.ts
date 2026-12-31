@@ -118,6 +118,15 @@ describe('the check before a name points at a machine', () => {
     expect(silent.answers.ipv4).toBe(false);
     const missing = await check({}, { '203.0.113.30': 'open' }, { '203.0.113.30': { ...working, status: 404 } });
     expect(missing.answers.ipv4).toBe(false);
+    // The old one was stopped, and its proxy gives an error too.
+    const error = { ...working, status: 404 };
+    const same = await check(
+      { current: [{ family: 'ipv4', address: '203.0.113.20' }] },
+      { '203.0.113.30': 'open' },
+      { '203.0.113.20': error, '203.0.113.30': error },
+    );
+    expect(same.answers.ipv4).toBe(false);
+    expect(linesOf(same, 'warning').join()).toContain('does not show that the service works');
     expect(linesOf(missing, 'warning').join()).toContain('404');
   });
 

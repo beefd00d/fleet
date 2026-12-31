@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.21.0 |
+| Version | 0.22.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 20:26 CST |
+| Last modified | 2026-12-30 22:28 CST |
 
 | Service | Client |
 |---|---|
@@ -15,6 +15,7 @@
 | GitHub, files of a release, signatures and images | Not in the app. `bootstrap/roles/fleet_app/files/fleet`, on the machine |
 | Tailscale, keys for new machines | `src/server/integrations/tailscale.ts`. The saved client and its test: `tailscaleAccess.ts` |
 | Tailscale, addresses of a name | `src/server/integrations/tailnetNames.ts`, through DNS and not the API |
+| Public DNS servers | `src/worker/domains/askPublicDns.ts` |
 | Tailscale otherwise, Dokploy | None in the app. The roles use the commands on the machine |
 
 A new client goes into `src/server/integrations/`. For Tailscale and Dokploy, this file records what was
@@ -68,6 +69,22 @@ Finds the names of the public addresses of all machines, to show them. Nothing i
   refresh.
 - Whoever runs the address writes the answer. Fleet keeps at most 5 names and only shows them. Never trust one.
 - `NODE_ENV` must be `production`. Tests and `pnpm dev` therefore never ask, and unit tests pass a function of their own.
+
+## Public DNS servers
+
+After a name was pointed at a machine, the worker asks 1.1.1.1 (Cloudflare), 8.8.8.8 (Google) and 9.9.9.9 (Quad9) for its A and AAAA records.
+
+| | |
+|---|---|
+| How | Plain DNS over UDP port 53, with the resolver of Node (`askPublicDns.ts`). No key |
+| How often | Every 15 seconds until all agree, at most 20 minutes for each change |
+| Time limit | 5 seconds for each try, 2 tries |
+| Tested | 2026-12-30 with `example.com`: an address, and a name that does not exist |
+
+- "No such name" and "no record of this type" are answers. A refusal, a server error and silence are "does not answer", which never counts as agreement.
+- Each company has many servers with a memory of their own, so the same address can give the old answer again after a new one. Fleet asks once more only while they disagree.
+- An answer that was asked for before the change stays there until its TTL is over, which is at least 10 minutes at Porkbun.
+- A network that sends all DNS to a server of its own gives that server's answers instead. Fleet cannot see that.
 
 ## Porkbun
 

@@ -24,6 +24,8 @@ export const guideLinks = {
   updating: { guide: 'updating-fleet' },
   goingBack: { guide: 'updating-fleet', heading: 'going-back' },
   restore: { guide: 'updating-fleet', heading: 'restoring-a-backup' },
+  movingService: { guide: 'moving-a-service' },
+  movingProblems: { guide: 'moving-a-service', heading: 'if-something-goes-wrong' },
   machineSetup: { guide: 'updating-fleet', heading: 'when-the-machines-setup-changes-too' },
 } as const satisfies Record<string, GuidePlace>;
 
@@ -62,4 +64,5 @@ export const failedJobLinks: Readonly<Record<JobType, GuidePlace | null>> = {
   read_domains: null,
   check_service: null,
   change_records: null,
+  point_name: guideLinks.movingProblems,
 };

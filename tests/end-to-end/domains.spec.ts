@@ -9,7 +9,7 @@ import { changeRecords, readAllDomains } from '../../src/worker/domains/records'
 import { exampleKeys, startFakePorkbun, type FakePorkbun } from '../fakePorkbun';
 import { saveJobParameters } from '../../src/server/jobs/jobParameters';
 import type { ServiceCheck } from '../../src/shared';
-import { succeeded, type Step } from '../../src/worker/jobContext';
+import { lookAgainIn, succeeded, type Step } from '../../src/worker/jobContext';
 import type { RunningFleet } from '../startFleet';
 import {
   expect,
@@ -19,10 +19,11 @@ import {
   takeScreenshot,
   test,
 } from './helpers';
-import { work } from './playWorker';
+import { done, work } from './playWorker';
 
 let porkbun: FakePorkbun;
 test.beforeEach(async () => {
+  waitForDns = done;
   porkbun = await startFakePorkbun();
   porkbun.domains.push({ name: 'example.com', apiAccess: 1 });
 });
@@ -30,7 +31,13 @@ test.afterEach(() => porkbun.stop());
 
 // The page asks for a job once a second, and other work on this computer can slow the answer.
 const jobTime = { timeout: 15_000 };
+/** Longer than a test, so that the job does not look again in it. */
+const longWait = 10 * 60_000;
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).locator('visible=true');
+/** A table on a computer and a list on a phone. */
+const others = (page: Page) =>
+  page.locator('tr[data-row-key], ul[aria-label="Other records"] > li').locator('visible=true');
+const openTab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true }).click();
 const entry = (page: Page, text: string) =>
   page.getByRole('list', { name: 'Names' }).locator('> li').filter({ hasText: text });
 
@@ -95,7 +102,13 @@ async function startWithDomains(startOwnFleet: StartOwnFleet) {
 const runJob = ({ dataDirectory }: RunningFleet) =>
   work(
     dataDirectory,
-    { read_domains: readAllDomains, change_records: changeRecords, check_service: checkService },
+    {
+      read_domains: readAllDomains,
+      change_records: changeRecords,
+      check_service: checkService,
+      wait_for_dns: (context) => waitForDns(context),
+      test_site: done,
+    },
     workerEnvironment(),
   );
 
@@ -105,6 +118,9 @@ const checkService: Step = ({ database, job }) => {
   database.transaction((transaction) => saveJobParameters(transaction, job.id, { checkResult: found }));
   return Promise.resolve(succeeded);
 };
+
+/** The worker asks real DNS servers, so a test plays that too. */
+let waitForDns: Step = done;
 
 let nextId = 9000;
 const addRecord = (type: string, name: string, content: string, prio = '0') => {
@@ -118,9 +134,9 @@ async function expectToFit(page: Page) {
   await expectCardsToHoldTheirContent(page);
 }
 
-/** Opens the page of example.com after Managed was turned on there. */
+/** Opens the records of example.com after Managed was turned on there. */
 async function openManaged(page: Page, fleet: RunningFleet) {
-  await openPage(page, `${fleet.address}/domains`);
+  await openPage(page, `${fleet.address}/domains?tab=domains`);
   await button(page, 'Read now').click();
   await expect(page.getByText('Fleet reads the domains now')).toBeVisible();
   await runJob(fleet);
@@ -133,16 +149,17 @@ async function openManaged(page: Page, fleet: RunningFleet) {
 }
 
 test('says that Porkbun is not set up', async ({ page }) => {
-  await openPage(page, '/domains');
+  await openPage(page, '/domains?tab=domains');
   await expect(page.getByText('Porkbun is not set up')).toBeVisible();
   await expect(page.getByText('Fleet has not asked Porkbun yet')).toBeVisible();
   await expect(button(page, 'Read now')).toHaveCount(0);
   await expectToFit(page);
 });
 
-test('shows a missing domain as a missing page', async ({ page }) => {
-  await openPage(page, '/domains/nothing.example.com');
-  await expect(page.getByText('Names')).toHaveCount(0);
+test('says that it does not know a domain in the address of the page', async ({ page }) => {
+  await openPage(page, '/domains?domains=nothing.example.com');
+  await expect(page.getByText('Fleet knows no such domain: nothing.example.com')).toBeVisible();
+  await expect(page.getByText('Fleet has not asked Porkbun yet')).toBeVisible();
 });
 
 test('lists the domains, and the records of a managed one with their machines', async ({ page, startOwnFleet }) => {
@@ -161,22 +178,131 @@ test('lists the domains, and the records of a managed one with their machines', 
   await expect(photos).toContainText('192.0.2.20');
   await expect(photos).toContainText('2001:db8::20');
   await expect(photos.getByRole('link', { name: 'copper' })).toHaveCount(2);
-  await expect(photos).toContainText('Not managed by Fleet');
+  await expect(photos).toContainText('Not managed');
   // Short beside each record, and the risk once for all of them.
   await expect(page.getByText('No machine in Fleet has this address', { exact: true })).toHaveCount(3);
   await expect(page.getByText(/could run a site under your name/)).toHaveCount(1);
   await expect(page.getByRole('alert').filter({ hasText: '3 records point at addresses' })).toBeVisible();
-  const others = page.getByRole('list', { name: 'Other records' }).locator('> li');
-  await expect(others.filter({ hasText: 'mail.example.net' }).first()).toContainText('Email');
-  await expect(others.filter({ hasText: 'maceio' })).toContainText('Never changed by Fleet');
-  await expect(others.filter({ hasText: 'maceio' }).getByRole('button', { name: 'Manage in Fleet' })).toHaveCount(0);
+  await photos.getByText('192.0.2.20').hover();
+  await expect(page.getByRole('tooltip')).toContainText('copper: Public, primary. Reverse DNS: unknown.');
+  await page.mouse.move(0, 0);
   await expectToFit(page);
   await takeScreenshot(page, 'domain');
-  await page.getByRole('link', { name: 'All domains' }).click();
-  await expect(page.getByText('3 to look at')).toBeVisible();
+  const search = page.getByRole('searchbox', { name: 'Search names, addresses and machines' });
+  await search.fill('COPPER photos');
+  await expect(page.getByRole('list', { name: 'Names' }).locator('> li')).toHaveCount(1);
+  await search.fill('nothing like this');
+  await expect(page.getByText('No name fits this search')).toBeVisible();
+
+  await openTab(page, 'Other records');
+  await expect(page).toHaveURL(/tab=others/);
+  await expect(others(page)).toHaveCount(2);
+  await expect(others(page).filter({ hasText: 'mail.example.net' }).first()).toContainText('Email');
+  await expect(page.getByText('Not shown: 1 record of type NS')).toBeVisible();
+  await expectToFit(page);
+  await takeScreenshot(page, 'domain-others');
+  await page.getByRole('searchbox', { name: 'Search names and values' }).fill('spf1');
+  await expect(others(page)).toHaveCount(1);
+  await page.getByRole('searchbox', { name: 'Search names and values' }).fill('');
+  await button(page, 'Show all types').click();
+  await expect(others(page)).toHaveCount(3);
+  const nameserver = others(page).filter({ hasText: 'maceio' });
+  await expect(nameserver).toContainText('Never changed by Fleet');
+  await expect(nameserver.getByRole('button', { name: 'Manage in Fleet' })).toHaveCount(0);
+  // Taking a type away in the filter says so again.
+  await page.getByLabel('Types').click();
+  await page.locator('.ant-select-item-option', { hasText: 'TXT' }).locator('visible=true').click();
+  await expect(others(page)).toHaveCount(2);
+  await expect(page.getByText('Not shown: 1 record of type TXT')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await expect(page.getByRole('tab', { name: 'Other records' })).toHaveAttribute('aria-selected', 'true');
+  await expect(others(page)).toHaveCount(2);
+
+  await openTab(page, 'History');
+  await expect(page.getByText('Fleet has changed nothing here yet')).toBeVisible();
+  await openTab(page, 'Domains');
   await expectToFit(page);
   await takeScreenshot(page, 'domains');
+  await page.getByRole('link', { name: '3 to look at' }).click();
+  await expect(photos).toBeVisible();
   expect(porkbun.changes).toEqual([]);
+});
+
+test('shows several domains at once in pages, and only the chosen ones', async ({ page, startOwnFleet }, {
+  project,
+}) => {
+  porkbun.domains.push({ name: 'example.dev', apiAccess: 1 });
+  addRecord('A', 'photos.example.com', '192.0.2.20');
+  addRecord('A', 'wiki.example.dev', '203.0.113.9');
+  for (let index = 1; index <= 60; index += 1) {
+    const number = String(index).padStart(2, '0');
+    addRecord('TXT', `text${number}.example.com`, `value ${number}`);
+  }
+  addRecord('TXT', 'example.dev', 'the last one');
+  const fleet = await startWithDomains(startOwnFleet);
+  await openManaged(page, fleet);
+  await expect(entry(page, 'wiki.example.dev')).toHaveCount(0);
+  await expect(page.getByText(/could run a site under your name/)).toHaveCount(0);
+
+  await page.getByRole('combobox', { name: 'Show only these domains' }).click();
+  await page.locator('.ant-select-item-option', { hasText: 'example.com' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page).not.toHaveURL(/domains=/);
+  await expect(entry(page, 'photos.example.com')).toHaveCount(1);
+  await expect(entry(page, 'wiki.example.dev')).toHaveCount(1);
+  await expect(page.getByText(/could run a site under your name/)).toHaveCount(1);
+
+  await openTab(page, 'Other records');
+  await expect(others(page)).toHaveCount(50);
+  await expectToFit(page);
+  await takeScreenshot(page, 'domains-others');
+  await page.getByRole('listitem', { name: '2', exact: true }).locator('visible=true').click();
+  await expect(others(page)).toHaveCount(11);
+  await expect(others(page).filter({ hasText: 'the last one' })).toHaveCount(1);
+  // The search looks in all pages, and starts at the first one.
+  await page.getByRole('searchbox', { name: 'Search names and values' }).fill('text0');
+  await expect(others(page)).toHaveCount(9);
+  await page.getByRole('searchbox', { name: 'Search names and values' }).fill('');
+  await expect(others(page)).toHaveCount(50);
+  const domainHeader = page.getByRole('columnheader', { name: 'Domain', exact: true });
+  if (project.name.startsWith('computer')) {
+    await page.getByRole('listitem', { name: '2', exact: true }).locator('visible=true').click();
+    await expect(others(page)).toHaveCount(11);
+    await domainHeader.click();
+    await domainHeader.click();
+    await expect(others(page).first()).toContainText('the last one');
+  }
+
+  await button(page, 'Add a record').click();
+  const dialog = page.getByRole('dialog', { name: 'Add a record' });
+  await dialog.getByRole('textbox', { name: 'Value' }).fill('shop.example.net');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.locator('.ant-form-item-explain').getByText('Choose a domain')).toBeVisible();
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('shop.example.com');
+  await choose(page, 'Domain', 'example.dev');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByText('This name is in example.com, and example.dev is chosen')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  // Nothing of that is left when the form opens again for another domain.
+  await page.getByRole('combobox', { name: 'Show only these domains' }).click();
+  await page.locator('.ant-select-item-option', { hasText: 'example.com' }).locator('visible=true').click();
+  await page.keyboard.press('Escape');
+  await button(page, 'Add a record').click();
+  await expect(dialog.getByTitle('example.com', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue('');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(button(page, 'Add a record')).toBeFocused();
+  await page.getByRole('button', { name: 'clear' }).first().click();
+
+  await openTab(page, 'Names');
+  await page.getByRole('link', { name: 'Point a name at a machine' }).click();
+  await choose(page, 'Domain', 'example.dev');
+  await expect(page.getByText('Leave it empty for example.dev itself')).toBeVisible();
+  await page.getByRole('link', { name: 'Back to Domains' }).click();
+  await expect(entry(page, 'photos.example.com')).toHaveCount(1);
+  await expect(entry(page, 'wiki.example.dev')).toHaveCount(1);
+  await expectToFit(page);
 });
 
 test('warns when the nameservers are not those of Porkbun', async ({ page, startOwnFleet }) => {
@@ -186,7 +312,7 @@ test('warns when the nameservers are not those of Porkbun', async ({ page, start
   );
   porkbun.preflight = { ...porkbun.preflight, checks };
   await openManaged(page, await startWithDomains(startOwnFleet));
-  await expect(page.getByText('This domain does not use the nameservers of Porkbun')).toBeVisible();
+  await expect(page.getByText('Not on the nameservers of Porkbun: example.com')).toBeVisible();
   await expectToFit(page);
 });
 
@@ -200,7 +326,7 @@ test('shows both values of a record that was changed outside, and does what the 
   const photos = entry(page, 'photos.example.com');
   await photos.getByRole('button', { name: 'Manage in Fleet' }).click();
   await page.getByRole('button', { name: 'Manage', exact: true }).click();
-  await expect(photos).not.toContainText('Not managed by Fleet');
+  await expect(photos).not.toContainText('Not managed');
 
   const changeOutside = async (content: string) => {
     record.content = content;
@@ -208,6 +334,7 @@ test('shows both values of a record that was changed outside, and does what the 
     await expect(page.getByText('Fleet reads the domains now').last()).toBeVisible();
     await runJob(fleet);
     await expect(photos).toContainText('was changed outside Fleet', jobTime);
+    await expect(page.getByText('1 record was changed or deleted outside Fleet')).toBeVisible();
     await expect(photos.getByRole('definition')).toContainText(['192.0.2.20', content]);
   };
   await changeOutside('203.0.113.9');
@@ -226,10 +353,10 @@ test('shows both values of a record that was changed outside, and does what the 
 });
 
 const choose = async (page: Page, label: string, option: string) => {
-  await page.getByLabel(label).click();
+  // The name of a required field begins with an asterisk.
+  await page.getByRole('combobox', { name: new RegExp(`^(\\* ?)?${label}$`) }).click();
   await page.locator('.ant-select-item-option', { hasText: option }).locator('visible=true').click();
 };
-const others = (page: Page) => page.getByRole('list', { name: 'Other records' }).locator('> li');
 /** From the page of a job that was just queued back to the domain, after the worker did it. */
 async function finishJob(page: Page, fleet: RunningFleet) {
   await expect(page).toHaveURL(/\/jobs\//);
@@ -240,7 +367,7 @@ async function finishJob(page: Page, fleet: RunningFleet) {
 }
 const atPorkbun = () => porkbun.records.map(({ type, name, content }) => `${type} ${name} ${content}`).toSorted();
 
-test('points a name at a machine, moves it to another one and undoes that', async ({ page, startOwnFleet }) => {
+test('points a name at a machine, moves it to another one and points it back', async ({ page, startOwnFleet }) => {
   addRecord('A', 'old.example.com', '192.0.2.30');
   const fleet = await startWithDomains(startOwnFleet);
   await openManaged(page, fleet);
@@ -263,7 +390,9 @@ test('points a name at a machine, moves it to another one and undoes that', asyn
   await runJob(fleet);
   await expect(page.getByText('Port 443 of 192.0.2.21 is open')).toBeVisible(jobTime);
   await expect(page.getByRole('radio', { name: 'IPv4 and IPv6' })).toBeChecked();
-  await expect(page.getByRole('region', { name: 'What changes in DNS' })).toContainText('2001:db8::20');
+  const changes = page.getByRole('region', { name: 'What changes in DNS' });
+  await expect(changes).toContainText('What changes in DNS for photos.example.com');
+  await expect(changes).toContainText('2001:db8::20');
   await button(page, 'Save').click();
   await finishJob(page, fleet);
   expect(atPorkbun()).toEqual([
@@ -286,18 +415,37 @@ test('points a name at a machine, moves it to another one and undoes that', asyn
   await expect(page.getByText('silver has no IPv6 address, so the AAAA record is removed')).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'point-review');
-  await button(page, 'Save anyway').click();
-  await finishJob(page, fleet);
+  const note = page.getByRole('alert').filter({ hasText: 'This moves visitors, not data' });
+  await expect(note).toContainText('Stop anything that writes data on copper before the switch');
+  await expect(note.getByRole('button', { name: 'How to move a service' })).toBeVisible();
+  waitForDns = () => Promise.resolve(lookAgainIn(longWait, '9.9.9.9 still gives 192.0.2.21 for A'));
+  await button(page, 'Move anyway').click();
+  await expect(page).toHaveURL(/\/jobs\//);
+  await runJob(fleet);
+  await expect(page.getByText('9.9.9.9 still gives 192.0.2.21 for A')).toBeVisible(jobTime);
+  await expect(button(page, 'Cancel the job')).toBeVisible();
+  await expect(note.getByRole('button', { name: 'Point back' })).toBeVisible();
+  await expectToFit(page);
+  await takeScreenshot(page, 'moving-job');
+  await page.getByRole('link', { name: 'example.com', exact: true }).click();
   expect(atPorkbun()).toEqual(['A old.example.com 192.0.2.30', 'A photos.example.com 192.0.2.30']);
 
+  await openTab(page, 'History');
   const history = page.getByRole('list', { name: 'History' }).locator('> li');
   await expect(history.first()).toContainText('Point photos.example.com at silver');
   await expectToFit(page);
   await takeScreenshot(page, 'domain-history');
-  await history.first().getByRole('button', { name: 'Undo' }).click();
-  await page.getByRole('tooltip').getByRole('button', { name: 'Undo' }).click();
+  await page.getByRole('searchbox', { name: 'Search the changes' }).fill('at copper');
+  await expect(history).toHaveCount(1);
+  await openTab(page, 'Names');
+  await takeScreenshot(page, 'domain-names');
+  waitForDns = done;
+  await photos.getByRole('button', { name: 'Point back' }).click();
+  await expect(page.getByRole('tooltip')).toContainText('is not copied back');
+  await page.getByRole('tooltip').getByRole('button', { name: 'Point back' }).click();
   await finishJob(page, fleet);
   await expect(photos).toContainText('192.0.2.21');
+  await expect(photos.getByRole('button', { name: 'Point back' })).toHaveCount(0);
   expect(atPorkbun()).toHaveLength(3);
 });
 
@@ -308,7 +456,11 @@ test('offers a second name for Tailscale only, and says what that means', async 
   const photos = entry(page, 'photos.example.com');
   await photos.getByRole('button', { name: 'Manage in Fleet' }).click();
   await page.getByRole('button', { name: 'Manage', exact: true }).click();
-  await photos.getByRole('link', { name: 'Add a name for Tailscale only' }).click();
+  await photos.getByRole('button', { name: 'More for photos.example.com' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Delete' })).toBeVisible();
+  await takeScreenshot(page, 'domain-more');
+  await page.getByRole('menuitem', { name: 'Add a name for Tailscale only' }).click();
+  await expect(page.getByTitle('example.com', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('photos-ts');
   await expect(page.getByRole('radio', { name: 'Tailscale only' })).toBeChecked();
   await expect(page.getByText('DNS alone does not make a service private')).toBeVisible();
@@ -325,8 +477,10 @@ test('adds, changes and deletes another record, and asks once more for email', a
   addRecord('A', 'photos.example.com', '192.0.2.20');
   const fleet = await startWithDomains(startOwnFleet);
   await openManaged(page, fleet);
+  await openTab(page, 'Other records');
   await button(page, 'Add a record').click();
   const dialog = page.getByRole('dialog', { name: 'Add a record' });
+  await expect(dialog.getByTitle('example.com', { exact: true })).toBeVisible();
   await choose(page, 'Type', 'MX');
   await expect(dialog).toContainText('Says which server receives email');
   await dialog.getByRole('textbox', { name: 'Value' }).fill('not a server');
@@ -340,6 +494,7 @@ test('adds, changes and deletes another record, and asks once more for email', a
   await finishJob(page, fleet);
   expect(porkbun.records.at(-1)).toMatchObject({ type: 'MX', name: 'example.com', prio: '10' });
 
+  await openTab(page, 'Other records');
   await others(page).getByRole('button', { name: 'Edit' }).click();
   const edit = page.getByRole('dialog', { name: 'Edit the MX record of example.com' });
   await edit.getByLabel('Priority').fill('20');
@@ -348,6 +503,7 @@ test('adds, changes and deletes another record, and asks once more for email', a
   await finishJob(page, fleet);
   expect(porkbun.records.at(-1)).toMatchObject({ content: 'mail.example.net', prio: '20' });
 
+  await openTab(page, 'Other records');
   await others(page).getByRole('button', { name: 'Delete' }).click();
   await page.getByRole('dialog', { name: 'Delete MX of example.com?' }).getByRole('button', { name: 'Delete' }).click();
   await page.getByRole('dialog', { name: /email/ }).getByRole('button', { name: 'Change it' }).click();
@@ -362,7 +518,7 @@ test('offers to update every record after an address changed', async ({ page, st
   const photos = entry(page, 'photos.example.com');
   await photos.getByRole('button', { name: 'Manage in Fleet' }).click();
   await page.getByRole('button', { name: 'Manage', exact: true }).click();
-  await expect(photos).not.toContainText('Not managed by Fleet');
+  await expect(photos).not.toContainText('Not managed');
   const database = openDatabase(databaseFileIn(fleet.dataDirectory));
   database.update(machineAddress).set({ address: '192.0.2.31' }).where(eq(machineAddress.address, '192.0.2.30')).run();
   database.$client.close();
@@ -372,6 +528,12 @@ test('offers to update every record after an address changed', async ({ page, st
   await expect(page.getByText('1 record in DNS still has an earlier address of a machine')).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'outdated-records');
+  const outdated = page.getByText('1 record in DNS still has an earlier address of a machine');
+  await openPage(page, `${fleet.address}/domains?domains=example.dev`);
+  await expect(page.getByText('No name points at an address yet')).toBeVisible();
+  await expect(outdated).toHaveCount(0);
+  await openPage(page, `${fleet.address}/domains?domains=example.com`);
+  await expect(outdated).toBeVisible();
   await button(page, 'Update 1 record').click();
   await finishJob(page, fleet);
   expect(atPorkbun()).toEqual(['A photos.example.com 192.0.2.31']);

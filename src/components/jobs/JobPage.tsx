@@ -12,6 +12,8 @@ import {
   type JobStepView,
 } from '../../shared';
 import { useChange } from '../common/useChange';
+import { MovingNote } from '../domains/MovingNote';
+import { PointBackButton } from '../domains/PointBackButton';
 import { GuideLink } from '../guides/GuideLink';
 import { failedJobLinks } from '../guides/guideLinks';
 import { firstLoginValues, LoginFields, readLogin, refusalQuestion, type LoginValues } from './LoginFields';
@@ -38,7 +40,7 @@ export function JobPage({ jobId }: { jobId: string }) {
             </Link>
           )}
           {job.domainNames.map((name) => (
-            <Link key={name} to="/domains/$name" params={{ name }}>
+            <Link key={name} to="/domains" search={{ domains: name }}>
               {name}
             </Link>
           ))}
@@ -49,6 +51,19 @@ export function JobPage({ jobId }: { jobId: string }) {
       }
       extra={<JobActions job={job} />}
     >
+      {job.move && (
+        <div className="mb-4">
+          <MovingNote from={job.move.machineName} isDone>
+            {job.move.problem === null ? (
+              <PointBackButton move={job.move} />
+            ) : (
+              <span>
+                Fleet cannot point {job.move.name} back: {job.move.problem}.
+              </span>
+            )}
+          </MovingNote>
+        </div>
+      )}
       <Card size="small">
         <StepList steps={job.steps} lines={lines} />
       </Card>

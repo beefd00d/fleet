@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.37.0 |
+| Version | 0.39.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 21:48 CST |
+| Last modified | 2026-12-30 23:14 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -130,7 +130,7 @@ The keys of Porkbun and the client of Tailscale are entered in the app and saved
 
 ## Who can change DNS
 
-- **Only `worker` changes or reads records for the Domains pages.** `web` queues a job. It opens the keys only for their test, the preview of names, and to know whether they are there.
+- **Only `worker` changes or reads records for the page Domains.** `web` queues a job. It opens the keys only for their test, the preview of names, and to know whether they are there.
 - **A domain that is not managed is never touched.** `applyChanges` looks at `domain.managed` at the start and again before each change, so a job in the queue stops too when Managed is turned off.
 - **A record that Fleet did not make is never changed** before the owner chose **Manage in Fleet**. NS and SOA records can never be taken over.
 - **Nothing is overwritten that the owner has not seen.** Right before each change the record is compared with what the page showed.
@@ -139,6 +139,9 @@ The keys of Porkbun and the client of Tailscale are entered in the app and saved
   and reads only the status. It accepts a wrong certificate, because it reports that, and nothing secret is sent.
 - **A name for Tailscale only is no protection.** Fleet does not yet block a request for it on the public address of the machine, and the form says so.
 - The key at Porkbun is the limit that holds even when Fleet has a fault or was taken over: give it only the domains that Fleet should manage.
+
+**What others learn from a change.** After a name was pointed at a machine, the worker asks Cloudflare, Google and Quad9 for that name, without encryption. They learn the name and the public address
+of the central machine. The name is public in DNS anyway. The test of the site asks only the new address and the one before, and only when they are public or on the tailnet.
 
 ## Who can reach what
 

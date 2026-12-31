@@ -1,26 +1,46 @@
 import { useNavigate } from '@tanstack/react-router';
-import { Button, Popconfirm, Tag } from 'antd';
+import { Button, Empty, Pagination, Popconfirm, Tag } from 'antd';
+import { useState } from 'react';
 import { undoSave } from '../../functions/domains';
 import type { DnsSave } from '../../shared';
 import { CopyableAddress } from '../common/CopyableAddress';
 import { useChange } from '../common/useChange';
+import { RecordType } from './RecordType';
+import { SearchBox } from './SearchBox';
+import { searchHistory } from './searchRecords';
+import { usePages } from './usePages';
 import { useConfirmEmail } from './useConfirmEmail';
 
-/** Every change to the records of a domain, with what was there before. */
-export function DnsHistory({ history }: { history: DnsSave[] }) {
+/** Every change to the records, with what was there before. */
+export function DnsHistory({ history, chosen }: { history: readonly DnsSave[]; chosen: string | undefined }) {
+  const [search, setSearch] = useState('');
+  const found = searchHistory(history, search);
+  const { pickPage, pagination } = usePages(found.length, `${chosen ?? ''} ${search}`);
   return (
-    <ul aria-label="History" className="m-0 flex list-none flex-col gap-2 p-0">
-      {history.map((save) => (
-        <SaveItem key={save.key} save={save} />
-      ))}
-    </ul>
+    <>
+      <div className="mb-2">
+        <SearchBox label="Search the changes" value={search} onChange={setSearch} />
+      </div>
+      {found.length === 0 ? (
+        <Empty
+          description={history.length === 0 ? 'Fleet has changed nothing here yet' : 'No change fits this search'}
+        />
+      ) : (
+        <ul aria-label="History" className="m-0 list-none p-0">
+          {pickPage(found).map((save) => (
+            <SaveItem key={save.key} save={save} />
+          ))}
+        </ul>
+      )}
+      <Pagination {...pagination} className="mt-2" align="end" />
+    </>
   );
 }
 
 function SaveItem({ save }: { save: DnsSave }) {
   const { saveId, reason, actor, changedAt, changes, undoProblem, isForEmail } = save;
   return (
-    <li className="rounded-lg border border-border p-3">
+    <li className="border-0 border-t border-solid border-border py-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="wrap-anywhere">{reason}</div>
@@ -33,7 +53,8 @@ function SaveItem({ save }: { save: DnsSave }) {
       <ul className="m-0 mt-2 flex list-none flex-col gap-1 p-0">
         {changes.map(({ key, type, name, before, after, result }) => (
           <li key={key} className="wrap-anywhere">
-            {type} {name}: <HistoryValue type={type} value={before} /> → <HistoryValue type={type} value={after} />
+            <RecordType type={type} /> {name}: <HistoryValue type={type} value={before} /> →{' '}
+            <HistoryValue type={type} value={after} />
             {result === 'failed' && <Tag className="ml-2">Not made</Tag>}
             {result === 'pending' && (
               <Tag className="ml-2" color="warning">

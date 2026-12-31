@@ -5,7 +5,7 @@ import { dnsChange, dnsRecord, domain, event, job, machineAddress } from '../../
 import { applyChanges } from '../../src/server/dns/applyChanges';
 import { RecordsChanged } from '../../src/server/dns/changeRecords';
 import { setDomainManaged, settleOutsideChange, takeOverRecords } from '../../src/server/dns/changeDomains';
-import { readDomainList, readDomainPage } from '../../src/server/dns/domainPages';
+import { readDomainList } from '../../src/server/dns/domainPages';
 import { publishMachineNames } from '../../src/server/dns/machineNames';
 import { oneAtATime } from '../../src/server/dns/oneAtATime';
 import { readDomains } from '../../src/server/dns/readDomains';
@@ -72,9 +72,10 @@ const addRecord = (type: string, name: string, content: string, prio: string | n
   return record;
 };
 const page = (name = 'example.com') => {
-  const found = readDomainPage(database, settings, name);
-  if (!found) throw new Error('There is no such page');
-  return found;
+  const { domains, history } = readDomainList(database, settings);
+  const found = domains.find((row) => row.name === name);
+  if (!found) throw new Error('There is no such domain');
+  return { ...found, history };
 };
 const nameOf = (name: string) => {
   const found = page().names.find((entry) => entry.name === name);
@@ -170,7 +171,6 @@ describe('reading the domains', () => {
     await porkbun.stop();
     expect(await read()).toEqual({ status: 'failed', problem: 'Porkbun cannot be reached' });
     expect(readDomainList(database, settings).problem).toBe('Porkbun cannot be reached');
-    expect(page().readingProblem).toBe('Porkbun cannot be reached');
     expect(page().names).toHaveLength(1);
   });
 
@@ -198,6 +198,9 @@ describe('reading the domains', () => {
     expect(database.select({ name: dnsRecord.name }).from(dnsRecord).all()).toEqual([{ name: 'photos' }]);
     expect(page().names).toEqual([]);
     expect(changes()).toBe(0);
+    setDomainManaged(database, { domainId: findDomain('example.com').id, managed: true }, actor);
+    // Not as an empty domain that was read.
+    expect(page().readAt).toBeNull();
   });
 });
 

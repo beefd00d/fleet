@@ -8,6 +8,7 @@ export const ownerLogin = 'owner@example.dev';
 export const signedHeaders = { 'Tailscale-User-Login': ownerLogin };
 
 const startLimitMilliseconds = 15_000;
+const mostPortTries = 5;
 
 export interface RunningProcess {
   output: () => string;
@@ -25,18 +26,19 @@ export async function startFleet(
   directory = process.cwd(),
 ): Promise<RunningFleet> {
   const dataDirectory = environment.FLEET_DATA_DIRECTORY ?? mkdtempSync(join(tmpdir(), 'fleet-test-'));
-  const port = environment.FLEET_PORT ?? (await findFreePort());
-  const running = await startProcess(
-    'dist/web/main.js',
-    {
-      NODE_ENV: 'production',
-      FLEET_DATA_DIRECTORY: dataDirectory,
-      FLEET_OWNER_LOGINS: ownerLogin,
-      FLEET_PORT: String(port),
-      ...environment,
-    },
-    'Fleet is ready',
-    directory,
+  const { port, running } = await startOnPort(environment.FLEET_PORT, (chosen) =>
+    startProcess(
+      'dist/web/main.js',
+      {
+        NODE_ENV: 'production',
+        FLEET_DATA_DIRECTORY: dataDirectory,
+        FLEET_OWNER_LOGINS: ownerLogin,
+        ...environment,
+        FLEET_PORT: chosen,
+      },
+      'Fleet is ready',
+      directory,
+    ),
   );
   return {
     ...running,
@@ -50,6 +52,23 @@ export async function startFleet(
       return code;
     },
   };
+}
+
+/** A free port can be taken by something else before Fleet has it, so without a fixed one this tries another. */
+export async function startOnPort(
+  fixedPort: string | undefined,
+  start: (port: string) => Promise<RunningProcess>,
+  findPort = findFreePort,
+): Promise<{ port: string; running: RunningProcess }> {
+  for (let tries = 1; ; tries += 1) {
+    const port = fixedPort ?? String(await findPort());
+    try {
+      return { port, running: await start(port) };
+    } catch (error) {
+      const isTaken = error instanceof Error && error.message.includes('EADDRINUSE');
+      if (!isTaken || fixedPort !== undefined || tries === mostPortTries) throw error;
+    }
+  }
 }
 
 /** Starts a process and waits until its log contains `readyText`. Rejects with the log when it ends first. */
