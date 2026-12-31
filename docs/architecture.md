@@ -1218,12 +1218,12 @@ There is one form of the data, `TrueNasData` in `src/shared/trueNas.ts`, and two
 
   | It is | When |
   |---|---|
-  | this system | its certificate is the confirmed one, or its address and port can only be this system: the entered ones, the tailnet, or a private address in the home of Fleet |
-  | another system | it is tied to another certificate, works with one at the address of this system, or uses another user than `pulse` |
-  | unsure | anything else, such as a hostname without a certificate, or another public address |
+  | this system | its address and port can only be this system: the entered ones, the tailnet, or a private address in the home of Fleet. Or it works and is tied to the confirmed certificate |
+  | another system | it uses another user than `pulse`, or leads to the tailnet address or name of another TrueNAS system in Fleet |
+  | unsure | anything else: a hostname, another public address, one that works with another certificate, such as behind a proxy, and one with the same certificate that does not work |
 
   A public address is never paired with the port of the web page, because a router can lead that port to another system. The ID of a connection that is changed is compared too, because its text has only the name.
-- **An unsure connection stops the setup only when the key `fleet-pulse` would be deleted** (`findUndecided`). The page asks which one is this system, and `decideConnection` turns the answer into a change that is approved like the others. The server and every step of the job check the same.
+- **An unsure connection stops the setup only when the key `fleet-pulse` would be deleted** (`findUndecided`). The page asks which one is this system, and `decideConnection` turns the answer into a change that is approved like the others. The others that stay unsure are named where the key is deleted. The server and every step of the job check the same.
 - **TrueNAS can go on with what Fleet asked for after Fleet stopped waiting.** So a slow answer while the app is installed is no failure, and `takeKeyBack` looks more than once.
 - With nothing left to change, a setup still deletes the temporary key.
 

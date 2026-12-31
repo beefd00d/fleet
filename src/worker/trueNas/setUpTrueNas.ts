@@ -383,7 +383,7 @@ const connectPulse: Step = async (context) => {
       requirePossible(now);
       if (now.pulse.action === 'none') return null;
       if (now.user !== 'none') throw new StepFailure(`The user "${pulseUsername}" is gone again. Look again`);
-      requireApproval(context, { key: now.key, pulse: now.pulse });
+      requireApproval(context, { key: now.key, pulse: now.pulse, unsure: now.unsure });
       const webPort = await readWebPort(client);
       if (now.key === 'replace') await deletePulseKeys(client);
       // Before the answer, which can be lost.

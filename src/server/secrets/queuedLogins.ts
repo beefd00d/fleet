@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { inArray } from 'drizzle-orm';
 import type { z } from 'zod';
@@ -49,9 +49,15 @@ export const readQueuedTemporaryKey = (settings: SecretSettings, run: JobRun): s
 export const eraseQueuedLogin = (settings: SecretSettings, run: JobRun) =>
   rmSync(fileOf(settings, run), { force: true });
 
-/** Whether the sealed file is still there, such as when it could not be erased. */
-export const isLoginLeft = (settings: Pick<SecretSettings, 'FLEET_DATA_DIRECTORY'>, run: JobRun) =>
-  existsSync(fileOf(settings, run));
+/** Whether the sealed file can still be there, such as when it could not be erased. */
+export function isLoginLeft(settings: Pick<SecretSettings, 'FLEET_DATA_DIRECTORY'>, run: JobRun): boolean {
+  try {
+    // Undefined only when it is not there. Every other problem is thrown, and proves nothing.
+    return statSync(fileOf(settings, run), { throwIfNoEntry: false }) !== undefined;
+  } catch {
+    return true;
+  }
+}
 
 /**
  * Erases every file but those of jobs in these states: what a worker or a server function that was cut off left behind,
@@ -74,7 +80,16 @@ export function eraseForgottenLogins(
         .all()
         .map(nameOf);
       const forgotten = readdirSync(directory).filter((name) => !kept.includes(name));
-      for (const name of forgotten) rmSync(join(directory, name), { force: true });
+      const problems: unknown[] = [];
+      for (const name of forgotten) {
+        try {
+          rmSync(join(directory, name), { force: true });
+        } catch (error) {
+          problems.push(error);
+        }
+      }
+      // Only now, so that one that cannot be erased keeps no other.
+      if (problems.length > 0) throw problems[0];
     },
     { behavior: 'immediate' },
   );

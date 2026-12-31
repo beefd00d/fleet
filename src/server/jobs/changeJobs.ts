@@ -33,6 +33,7 @@ import type { PorkbunSettings } from '../integrations/porkbunAccess';
 import type { PulseSettings } from '../integrations/pulseAccess';
 import { findPulseProblem } from '../machines/pulseUsage';
 import { readMainRoleCode } from '../machines/mainRole';
+import { describeError, writeLog } from '../log';
 import { eraseQueuedLogin, queueLogin, type JobRun, type SecretSettings } from '../secrets/queuedLogins';
 import {
   canLogInAlone,
@@ -443,7 +444,12 @@ export function cancelJob(
     },
     { behavior: 'immediate' },
   );
-  if (cancelledRun) eraseQueuedLogin(settings, cancelledRun);
+  try {
+    if (cancelledRun) eraseQueuedLogin(settings, cancelledRun);
+  } catch (error) {
+    // The job is cancelled nevertheless, and the worker goes on trying.
+    writeLog('error', 'The login of a job could not be erased', { jobId, error: describeError(error) });
+  }
   return result;
 }
 

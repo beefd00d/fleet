@@ -16,7 +16,7 @@ let lastEraseProblem: string | undefined;
 
 /**
  * Erases the logins that no job needs any more. Never throws, because a worker that did not start would watch nothing, and
- * the file would still be there. The loop of the worker calls it again and again.
+ * the file would still be there. The worker calls it each second.
  */
 export function eraseLeftLogins(
   database: Database,

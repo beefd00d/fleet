@@ -14,6 +14,7 @@ import {
 import { readTailscaleClient, unreadableClientProblem } from '../../server/integrations/tailscaleAccess';
 import { describeAddress } from '../../server/machines/addressScope';
 import type { WorkerSettings } from '../../server/settings';
+import { listTrueNasMachines } from '../../server/trueNas/trueNasSnapshot';
 import { cleanText } from '../../server/trueNas/plainText';
 import {
   decideConnection,
@@ -226,24 +227,58 @@ export interface SetupTarget {
 const isSameFingerprint = (first: string, second: string) =>
   first.replaceAll(':', '').toUpperCase() === second.replaceAll(':', '').toUpperCase();
 
+/** The names and addresses on the tailnet of the other TrueNAS systems in Fleet. Each belongs to one machine only. */
+function listOtherHosts(database: Reader, machineId: string): ReadonlySet<string> {
+  const others = listTrueNasMachines(database).filter(({ id }) => id !== machineId);
+  return new Set(
+    others
+      .flatMap(({ id }) => {
+        const saved = database.select().from(machine).where(eq(machine.id, id)).get();
+        const addresses = database
+          .select({ address: machineAddress.address })
+          .from(machineAddress)
+          .where(and(eq(machineAddress.machineId, id), eq(machineAddress.status, 'active')))
+          .all()
+          .map(({ address }) => address)
+          .filter((address) => describeAddress(address).scope === 'tailnet');
+        return saved?.tailnetName ? [...addresses, saved.tailnetName] : addresses;
+      })
+      .map((host) => placeOf({ host, port: null }).host),
+  );
+}
+
 /** Sorts the connections of Pulse by whether they lead to this system. */
-function tellApart(
+async function tellApart(
   connections: readonly SavedTrueNasConnection[],
-  { fingerprint }: SetupTarget,
-  places: ReadonlySet<string>,
+  works: (connection: SavedTrueNasConnection) => Promise<boolean>,
+  {
+    fingerprint,
+    places,
+    otherHosts,
+  }: { fingerprint: string; places: ReadonlySet<string>; otherHosts: ReadonlySet<string> },
 ) {
-  const own: SavedTrueNasConnection[] = [];
-  const unsure: SavedTrueNasConnection[] = [];
-  const others: SavedTrueNasConnection[] = [];
+  let isRead = false;
+  let broken: SavedTrueNasConnection | undefined;
+  const unsure: (SavedTrueNasConnection & { works: boolean })[] = [];
+  const ofOtherUsers: string[] = [];
   for (const one of connections) {
-    const hasOwnCertificate = one.fingerprint !== null && isSameFingerprint(one.fingerprint, fingerprint);
-    if (hasOwnCertificate) own.unshift(one);
-    else if (places.has(keyOfPlace(placeOf(one)))) own.push(one);
-    // One that expects another certificate does not work with this system, and another user cannot use the key of this one.
-    else if (one.isTiedToCertificate || (one.username !== null && one.username !== pulseUsername)) others.push(one);
-    else unsure.push(one);
+    const isAtOwnPlace = places.has(keyOfPlace(placeOf(one)));
+    const hasOwnCertificate = one.isTiedToCertificate && isSameFingerprint(one.fingerprint ?? '', fingerprint);
+    // Only what cannot use the key of this system is certainly another one. A proxy can have a certificate of its own.
+    if (!isAtOwnPlace && !hasOwnCertificate) {
+      if (otherHosts.has(placeOf(one).host)) continue;
+      if (one.username !== null && one.username !== pulseUsername) {
+        ofOtherUsers.push(one.name);
+        continue;
+      }
+    }
+    const isWorking = await works(one);
+    if (isWorking && (hasOwnCertificate || (isAtOwnPlace && !one.isTiedToCertificate))) isRead = true;
+    // One with the same certificate elsewhere can be another system: two can share a certificate.
+    else if (!isWorking && isAtOwnPlace) broken ??= one;
+    else unsure.push({ ...one, works: isWorking });
   }
-  return { own, unsure, others };
+  return { isRead, broken, unsure, ofOtherUsers };
 }
 
 export type PulsePlan = Pick<TrueNasPlan, 'user' | 'key' | 'pulse' | 'unsure' | 'problems' | 'notes'>;
@@ -272,27 +307,22 @@ export async function planPulse(
   if ('problem' in access) return withoutChange([access.problem]);
   let pulse: TrueNasPlan['pulse'];
   let unsure: TrueNasPlan['unsure'];
-  let others: string[];
+  let ofOtherUsers: string[];
   try {
     const asking = { access, signal };
     const works = async ({ id, isOn }: SavedTrueNasConnection) => isOn && (await doesTrueNasConnectionWork(asking, id));
-    const places = listOwnPlaces(database, target, await readWebPort(client));
-    const found = tellApart(await listTrueNasConnections(asking), target, places);
-    let broken: SavedTrueNasConnection | undefined;
-    for (const one of found.own) {
-      if (!(await works(one))) broken ??= one;
-      else if (!one.isTiedToCertificate || (one.fingerprint && isSameFingerprint(one.fingerprint, target.fingerprint)))
-        return withoutChange();
-      // Pulse finds another certificate there than Fleet does, so it is another system.
-      else found.others.push(one);
-    }
+    const found = await tellApart(await listTrueNasConnections(asking), works, {
+      fingerprint: target.fingerprint,
+      places: listOwnPlaces(database, target, await readWebPort(client)),
+      otherHosts: listOtherHosts(database, target.machineId),
+    });
+    if (found.isRead) return withoutChange();
+    const { broken } = found;
     pulse = broken
-      ? { action: 'update', id: broken.id, name: broken.name, ...placeOf(broken), works: false }
+      ? { action: 'update', id: broken.id, name: broken.name, ...placeOf(broken), works: false, isChosen: false }
       : { action: 'add', name: target.name };
-    unsure = await Promise.all(
-      found.unsure.map(async (one) => ({ id: one.id, name: one.name, ...placeOf(one), works: await works(one) })),
-    );
-    others = found.others.map((one) => one.name);
+    unsure = found.unsure.map((one) => ({ id: one.id, name: one.name, ...placeOf(one), works: one.works }));
+    ({ ofOtherUsers } = found);
   } catch (error) {
     if (!(error instanceof PulseError)) throw error;
     return withoutChange([error.message]);
@@ -306,9 +336,9 @@ export async function planPulse(
     unsure,
     problems: [user, key].flatMap((one) => ('problem' in one ? [one.problem] : [])),
     notes:
-      pulse.action === 'add' && others.length > 0
+      pulse.action === 'add' && ofOtherUsers.length > 0
         ? [
-            `Pulse has other TrueNAS systems already: ${others.join(', ')}. If one of them is this one, delete it in Pulse first, so that it is not there twice`,
+            `Pulse has other TrueNAS systems already: ${ofOtherUsers.join(', ')}. If one of them is this one, delete it in Pulse first, so that it is not there twice`,
           ]
         : [],
   };

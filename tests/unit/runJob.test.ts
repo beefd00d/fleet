@@ -1,8 +1,8 @@
-import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import type { Database } from '../../src/server/database/connection';
+import { openDatabase, type Database } from '../../src/server/database/connection';
 import { job, jobStep, setting } from '../../src/server/database/schema';
 import { cancelJob, runJobAgain } from '../../src/server/jobs/changeJobs';
 import { claimJob } from '../../src/server/jobs/claimJob';
@@ -561,6 +561,32 @@ describe('the login of a job', () => {
     database.update(job).set({ status: 'running' }).where(eq(job.id, id)).run();
     eraseLeftLogins(database, settings);
     expect(readdirSync(directory())).toEqual([kept]);
+  });
+
+  it('stays while the web process has not saved its job yet', () => {
+    queueWithLogin(['first']);
+    const web = openDatabase(database.$client.name);
+    onTestFinished(() => void web.$client.close());
+    database.$client.pragma('busy_timeout = 50');
+    web.$client.exec('BEGIN IMMEDIATE');
+    const name = `${crypto.randomUUID()}.1`;
+    writeFileSync(join(directory(), name), 'x');
+    eraseLeftLogins(database, settings);
+    expect(readdirSync(directory())).toContain(name);
+    web.$client.exec('ROLLBACK');
+    eraseLeftLogins(database, settings);
+    expect(readdirSync(directory())).not.toContain(name);
+  });
+
+  it('is erased although something before it cannot be, and a cancel works without erasing', () => {
+    const id = queueWithLogin(['first']);
+    mkdirSync(join(directory(), '0-folder'));
+    writeFileSync(join(directory(), 'z.1'), 'x');
+    eraseLeftLogins(database, settings);
+    expect(readdirSync(directory())).not.toContain('z.1');
+    chmodSync(directory(), 0o500);
+    onTestFinished(() => chmodSync(directory(), 0o700));
+    expect(cancelJob(database, id, { actor, settings })).toEqual({ ok: true });
   });
 
   it('of a killed worker is erased at the start, also when a full disk keeps the job from ending', () => {

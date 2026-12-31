@@ -374,8 +374,8 @@ function ConnectionChoice({ plan, chosenId, onChoose }: ConnectionChoiceProps) {
           />
           {undecided && (
             <p className="mt-2 mb-0">
-              If none of them is, look in Pulse which key they use. Delete the key "{pulseKeyName}" in TrueNAS only when
-              none of them needs it, and look again.
+              If none of them is, you can delete the key "{pulseKeyName}" in TrueNAS yourself and look again. A
+              connection that needs it stops working then, until you give it a new key in Pulse.
             </p>
           )}
         </>

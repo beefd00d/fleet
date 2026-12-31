@@ -19,6 +19,7 @@ import {
 } from '../../src/server/trueNas/trueNasSetup';
 import {
   decideConnection,
+  findUndecided,
   isTrueNasJob,
   previewTrueNasSetupSchema,
   jobStepKeys,
@@ -680,8 +681,15 @@ describe('a connection that Pulse has already', () => {
     const fingerprint = trueNas.fingerprint.replaceAll(':', '').toLowerCase();
     const plan = await planWith({ ...place, fingerprint });
     expect(plan).toMatchObject({ user: 'none', key: 'none', pulse: { action: 'none' }, unsure: [] });
+    // Two systems can share a certificate, so one that does not work is not changed without being asked.
     pulse.canLogIn = () => false;
-    expect((await planWith({ ...place, fingerprint })).pulse).toMatchObject({ action: 'update', id: 'truenas-1' });
+    expect(await planWith({ ...place, fingerprint })).toMatchObject({
+      pulse: { action: 'add' },
+      unsure: [{ id: 'truenas-1', works: false }],
+    });
+    // Pulse does not compare it then, so it can be an old one.
+    pulse.canLogIn = () => true;
+    expect((await planWith({ ...place, fingerprint, insecureSkipVerify: false })).unsure).toHaveLength(1);
   });
 
   it('is found at an IPv6 address however it is written', async () => {
@@ -700,7 +708,7 @@ describe('a connection that Pulse has already', () => {
     for (const host of ['203.0.113.9', '192.168.1.20']) {
       addAddress(machineId, host);
       expect((await planWith({ host })).pulse).toEqual({ action: 'add', name: 'granite' });
-      expect((await planWith({ host, fingerprint: otherFingerprint })).unsure).toEqual([]);
+      expect((await planWith({ host })).unsure).toHaveLength(1);
     }
     const { id: centralId } = machines.addMachine({
       name: 'harbor',
@@ -712,11 +720,51 @@ describe('a connection that Pulse has already', () => {
     database.update(machine).set({ isHomeGateway: true }).where(eq(machine.id, centralId)).run();
     database.update(machine).set({ hosting: 'home', locationId }).where(eq(machine.id, machineId)).run();
     expect((await planWith({ host: '192.168.1.20' })).pulse).toEqual({ action: 'none' });
+    // Without Fleet as its gateway, Pulse can have another machine at that address.
+    database.update(machine).set({ isHomeGateway: false }).where(eq(machine.id, centralId)).run();
+    expect((await planWith({ host: '192.168.1.20' })).unsure).toHaveLength(1);
   });
 
-  it('is another system when Pulse finds another certificate there', async () => {
-    const plan = await planWith({ host: address, port: trueNas.port, fingerprint: otherFingerprint });
-    expect(plan).toMatchObject({ pulse: { action: 'add' }, notes: [expect.stringContaining('basalt')] });
+  it('is asked about when it works with another certificate, such as one of a proxy', async () => {
+    addPulseKey();
+    for (const place of [{ host: address, port: trueNas.port }, {}]) {
+      const plan = await planWith({ ...place, fingerprint: otherFingerprint });
+      expect(plan).toMatchObject({ key: 'replace', pulse: { action: 'add' }, unsure: [{ works: true }] });
+      expect(findUndecided(plan)).toContain('"basalt", which works now');
+    }
+  });
+
+  it('is no question when it leads to another TrueNAS system of Fleet on the tailnet', async () => {
+    addPulseKey();
+    const { id } = machines.addMachine({
+      name: 'basalt',
+      primaryRoleId: machines.trueNas.id,
+      tailnetName: 'basalt.tail1234.ts.net',
+      lifecycle: 'active',
+    });
+    addAddress(id, '100.64.0.9');
+    for (const host of ['100.64.0.9', 'Basalt.tail1234.ts.net.']) {
+      expect(await planWith({ host, fingerprint: otherFingerprint })).toMatchObject({ unsure: [], notes: [] });
+    }
+  });
+
+  it('that can lose its key is named in the change that the owner approves', async () => {
+    addPulseKey();
+    pulse.connections = [saved({}), saved({ id: 'truenas-2', name: 'marble', host: 'marble.example.dev' })];
+    const { jobId, plan } = await readPlan();
+    const [deletion] = listTrueNasChanges(decideConnection(plan, 'truenas-1'), { withoutTailscale: true });
+    expect(deletion).toContain('If "marble" in Pulse needs that key, it stops working');
+    // One more than the owner has seen stops the job.
+    const known = pulse.connections;
+    pulse.connections = [...pulse.connections, saved({ id: 'truenas-3', name: 'slate', host: 'slate.example.dev' })];
+    const setupId = jobIdOf(approve(jobId, true, 'truenas-1'));
+    await work();
+    expect(show(setupId)).toMatchObject({ state: 'failed' });
+    expect(system.changes).toEqual([]);
+    pulse.connections = known;
+    const nextId = jobIdOf(approve((await readPlan()).jobId, true, 'truenas-1'));
+    await work();
+    expect(show(nextId)).toMatchObject({ state: 'succeeded' });
   });
 
   it('loses no key while Fleet cannot tell it apart, until the owner says which it is', async () => {
@@ -755,7 +803,10 @@ describe('a connection that Pulse has already', () => {
 
   it('of another user keeps no key, and one without a key in TrueNAS leaves the choice', async () => {
     addPulseKey();
-    expect((await planWith({ username: 'other' })).unsure).toEqual([]);
+    expect(await planWith({ username: 'other' })).toMatchObject({
+      unsure: [],
+      notes: [expect.stringContaining('basalt')],
+    });
     system.apiKeys = system.apiKeys.filter(({ name }) => name !== 'fleet-pulse');
     pulse.connections = [saved({})];
     const { jobId, plan } = await readPlan();
@@ -776,6 +827,9 @@ it('says so when the copy of the key could not be erased', async () => {
   expect(readTrueNasLook(database, jobId, settings)).toMatchObject({
     temporaryKey: expect.stringContaining('could not erase its own copy yet'),
   });
+  // A folder that cannot be read proves nothing.
+  chmodSync(directory, 0o000);
+  expect(show(jobId).temporaryKey?.text).toContain('could not erase its own copy yet');
   chmodSync(directory, 0o700);
   cleanUp(database, settings);
   expect(show(jobId).temporaryKey?.text).toContain('Fleet has erased its copy');

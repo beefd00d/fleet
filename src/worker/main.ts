@@ -86,6 +86,7 @@ async function work() {
   const runningJobs = new Set<Promise<void>>();
   const besideLoop = new Map() as RunningTasks;
   let keys: Promise<void> | undefined;
+  let eraser: NodeJS.Timeout | undefined;
   try {
     while (!isStopping() && countPendingMigrations(database.$client, settings.FLEET_MIGRATIONS_DIRECTORY) > 0) {
       await pause();
@@ -100,6 +101,8 @@ async function work() {
     if (isStopping()) {
       return;
     }
+    // Not in the loop, which can wait for a full disk or a task.
+    eraser = setInterval(() => eraseLeftLogins(database, settings), pollMilliseconds);
     writeLog('info', 'The worker is ready', { interruptedJobs, jobTypes: Object.keys(jobDefinitions) });
 
     // Beside the jobs, because it can take minutes. It ends by itself when the worker stops.
@@ -111,6 +114,7 @@ async function work() {
     // They notice by themselves that the worker stops, and save how far they came.
     stopping.abort();
     await Promise.all([keys, ...runningJobs, ...besideLoop.values()]);
+    clearInterval(eraser);
     database.$client.close();
   }
 }
@@ -131,8 +135,6 @@ async function workUntilStopped(
   let nextRefresh = settings.FLEET_AUDIT_DIRECTORY ? 0 : Infinity;
   let wasDiskFull = false;
   while (!isStopping()) {
-    // Also with a full disk and during an update.
-    eraseLeftLogins(database, settings);
     await saveWhenPossible(() => settleUpdate(database, settings.FLEET_HOST_DIRECTORY), stopping.signal);
     const isDiskFull = !hasRoomForWork(databaseFile);
     if (isDiskFull !== wasDiskFull) {

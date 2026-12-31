@@ -44,6 +44,8 @@ export const trueNasPlanSchema = z.object({
     z.object({
       action: z.literal('update'),
       ...connectionShape,
+      /** The owner says that it is this system. */
+      isChosen: z.boolean().default(false),
     }),
     z.object({ action: z.literal('none') }),
   ]),
@@ -61,19 +63,21 @@ type Undecided = Pick<TrueNasPlan, 'key' | 'pulse' | 'unsure'>;
 export function decideConnection<Plan extends Undecided>(plan: Plan, connectionId: string | null): Plan {
   const chosen = plan.unsure.find(({ id }) => id === connectionId);
   if (!chosen || plan.pulse.action === 'none') return plan;
-  return { ...plan, pulse: { action: 'update', ...chosen }, unsure: [] };
+  const unsure = plan.unsure.filter((one) => one !== chosen);
+  return { ...plan, pulse: { action: 'update', ...chosen, isChosen: true }, unsure };
 }
 
 /** Why the owner has to say first which connection is this system, or null. */
 export function findUndecided({ key, pulse, unsure }: Undecided): string | null {
   if (key !== 'replace' || pulse.action === 'none' || unsure.length === 0) return null;
+  if (pulse.action === 'update' && pulse.isChosen) return null;
   const names = unsure.map(({ name, works }) => `"${name}"${works ? ', which works now' : ''}`).join(' and ');
   return `Fleet would delete the API key "${pulseKeyName}" in TrueNAS, but cannot tell whether Pulse uses it for ${names}`;
 }
 
 /** Every change, as the owner approves it. The job stops before a change whose text is not among the approved ones. */
 export function listTrueNasChanges(
-  { tailscale, user, key, pulse }: TrueNasPlan,
+  { tailscale, user, key, pulse, unsure }: TrueNasPlan,
   { withoutTailscale }: { withoutTailscale: boolean },
 ): string[] {
   const changes: string[] = [];
@@ -88,14 +92,19 @@ export function listTrueNasChanges(
       `In TrueNAS: creates the user "${pulseUsername}" without a password, in the group "${trueNasReadOnlyGroup}", which may only look`,
     );
   }
-  if (key === 'replace') changes.push(`In TrueNAS: deletes the old API key "${pulseKeyName}" of that user`);
+  if (key === 'replace') {
+    const others = unsure.map(({ name }) => `"${name}"`).join(' and ');
+    changes.push(
+      `In TrueNAS: deletes the old API key "${pulseKeyName}" of that user${others && `. If ${others} in Pulse needs that key, it stops working`}`,
+    );
+  }
   if (key !== 'none') changes.push(`In TrueNAS: creates the API key "${pulseKeyName}" for the user "${pulseUsername}"`);
   if (pulse.action === 'add') {
     changes.push(`In Pulse: adds "${pulse.name}" with that key and the fingerprint of the certificate`);
   }
   if (pulse.action === 'update') {
     changes.push(
-      `In Pulse: changes the connection "${pulse.name}" to ${pulse.host}:${pulse.port}, ${pulse.works ? 'which works now and is this system, as you say' : 'which does not work now'}. It gets an address that works, the user "${pulseUsername}", that key and the fingerprint, and is turned on with all that Pulse can watch`,
+      `In Pulse: changes the connection "${pulse.name}" to ${pulse.host}:${pulse.port}, which ${pulse.works ? 'works' : 'does not work'} now${pulse.isChosen ? ' and is this system, as you say' : ''}. It gets an address that works, the user "${pulseUsername}", that key and the fingerprint, and is turned on with all that Pulse can watch`,
     );
   }
   return changes;

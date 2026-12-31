@@ -45,7 +45,7 @@ Start again as often as you want. Fleet looks first, and does only what is missi
 
 - **"This is no key of an administrator":** the user of the key needs the role "Full Admin".
 - **"Something is different since you approved the changes":** somebody changed TrueNAS or Pulse in between. Look at the new list.
-- **"Does Pulse have this system already?":** Pulse has a connection that Fleet cannot tell apart from this system. Look at its address in Pulse. Choose it when it is this system, and Fleet corrects it. If none is, find out in Pulse which of them uses the key `fleet-pulse` of this TrueNAS. When none does, delete that key and look again.
+- **"Does Pulse have this system already?":** Pulse has a connection that Fleet cannot tell apart from this system. Look at its address in Pulse. Choose it when it is this system, and Fleet corrects it. If none is, delete the key `fleet-pulse` in TrueNAS and look again. A connection that needs that key stops working then, until you give it a new one in Pulse.
 - **"TrueNAS has no pool for apps yet":** open "Apps" in TrueNAS and choose one.
 - **The app did not join your tailnet:** look at its log in TrueNAS. Delete the app there before you start again.
 - **"File exists" when the app is installed:** TrueNAS was turned off during an installation. This try has cleaned that up, so start again once more.
