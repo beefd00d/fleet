@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.55.0 |
+| Version | 0.57.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 21:45 CST |
+| Last modified | 2026-12-30 21:56 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -144,10 +144,10 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 163 | Lockdown, undo, an owner's deny rule before Fleet's rules: fixed on the development branch. The tool puts its rules first and says open only when no loaded or saved rule closes SSH again; otherwise it stays armed and names the rule. Shown on a guest with Debian 13 | None |
 | 164 | Lockdown, not to be fixed: root can switch the undo off. After `systemctl disable --now fleet-rollback.timer` on an armed machine the undo never came, also not after a power cycle (seen once from the internet on Ubuntu 24.04, cause from reading). `systemctl stop` alone does not do this | The provider's console |
 | 165 | Lockdown: an ordinary user who holds UFW's own lock (`/run/ufw.lock`) keeps the lockdown job hanging in `ufw` until the undo runs after about 15 minutes. SSH stays open, and the undo itself is not held up. The job does not name the holder | End that user's process |
-| 166 | An undo that an older version of the tool armed is confirmed by no role. It runs at its time, or at the next look of the timer when a setup with the new tool was cut off. Until then every setup stops at the first role that would arm, also one that has nothing to change | Start the setup again afterwards |
+| 166 | An undo that an older version of the tool armed is confirmed by no role. Every setup stops at it, before it changes SSH or the firewall. On a machine on which no lockdown was ever started its old timer stays, and every start of `install.sh` reloads systemd, which begins the whole wait again | Wait 15 minutes without starting a setup. Or, only after a normal setup with the new version, without `--lockdown`, has stopped with "An earlier change waits" or "an undo has begun", `sudo fleet-rollback run`. Then start the setup again |
 | 167 | Lockdown, undo. Fixed on the development branch, not yet in a release: the undo no longer depends on finding the holder of its lock. After 5 seconds it opens SSH in memory, ends the root processes it finds holding the lock by device and inode, and in every case replaces the lock file and goes on. Shown on guests of Ubuntu 26.04 and Debian 13: a holder in a container, 25 processes that take the lock again and again, a stopped holder beside 21 million open files, a full disk with the tailnet cut. Not yet tried from the internet, and not on Ubuntu 24.04 with many open files | None needed on the development branch. In a release: end the holder, or restart the machine |
 | 168 | Jobs: "Run again" on an unfinished job from before an update never runs a step that the update added, and the job can still end as succeeded | Start a new job instead of running the old one again |
 | 169 | Dashboard: no warning about a machine reaches it, also not when SSH answers from outside again on a machine that was closed; only the page of the machine says so | Open the page of the machine |
 | 170 | Undo on Debian with `ssh.socket` turned on by hand: when somebody deletes the file with its ports and leaves the unit running, the undo starts the unit again and it listens on port 22 only. The next setup stops because SSH listens on another port than it should | `sudo systemctl disable --now ssh.socket`, `sudo systemctl enable --now ssh.service`, then the setup again |
 | 171 | `fleet-restore-ssh` cut off by a hard reset in its first second leaves nothing armed and SSH as it was | Run it again after the restart |
-| 172 | The `sshd` role runs before `firewall` and does not look whether an undo waits, so the undo can take its changes away again afterwards. Being fixed together with release 0.1.4 | Run the setup again after the undo has run |
+| 172 | Fixed on the development branch and in 0.1.4, not yet in a release: the role `sshd` ran before `firewall` and did not look whether an undo waits, so the undo could take its changes away again afterwards. Now it stops first | In a release: run the setup again after the undo has run |

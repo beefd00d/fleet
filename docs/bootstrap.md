@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.49.0 |
+| Version | 0.52.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 20:31 CST |
+| Last modified | 2026-12-30 22:02 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -449,6 +449,16 @@ Which ports, and who can reach them: "The SSH ports".
 
 - Run from a workstation, the role switches Ansible to the admin user **before** it changes anything. If that login
   fails, the play stops with root still open.
+- **It stops before its first change while an undo waits,** because that undo would put the old settings of SSH back after the run. Two undos do not stop it: that of the lockdown
+  role, which includes this one, and that of the role `firewall` when it comes later in the same run, because it then finishes its own change and confirms it. With `--tags sshd` alone or `--skip-tags firewall`
+  nobody would confirm it, so then it stops the role too: run the whole setup, or undo that change first. **Fleet's jobs run each role by its tag,** so a new job within minutes after one that was cut off in the
+  step `firewall` stops at the step `users`. "Run again" on the old job begins at the firewall, and goes on.
+- **It starts the wait of that undo of `firewall` again,** so that it hardly ever runs between the two roles and takes the settings of SSH back unnoticed. That still happens when `tailscale`, which comes between them, needs longer than
+  `fleet_rollback_minutes`. When the undo has begun already, arming fails with "an undo has begun" and the run stops.
+- **Where an undo tool is installed, the role first brings it up to date,** with `undo-tool.yml` of the role `firewall`, and only then asks it. It leaves the ports in `/etc/default/fleet-rollback` as they are, because SSH does not listen on a new `fleet_ssh_port` yet. Where 0.1.3 left
+  none, it writes 22 and those of `sshd -T`: without them the tool assumes 5822, takes a good saved state with another port for one that does not work, never finishes, and would stop every setup. In a preview the old tool
+  stays, so the preview does not stop at an undo. The one of 0.1.3 takes what a cut-off confirmation left for an armed undo, so
+  every setup would stop for ever, and its `run` can delete live files. A new machine has no tool yet, and gets it from the role `firewall`.
 - `Port` lines add up across files, unlike other settings, so the role turns off every other one. A forgotten
   `Port 22` would otherwise survive lockdown. **The same goes for `ListenStream=` lines of `ssh.socket`,** in its own unit file and in `ssh.socket.d`, on every system. The
   role comments them out with `# Set in 00-fleet.conf: ` and the task "Say which ports were turned off" names them.
@@ -693,8 +703,9 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
 - **Such a state cannot show that its `sshd_config` was cut off,** and a short one is valid: sshd then uses its defaults, such as port 22 alone and passwords. So its settings of SSH are used only when all of this is true: a
   main file that differs from the live one ends with a line break and has the `Include` line for `sshd_config.d` when that folder has files, sshd uses one of the ports that the undo opens, no kind of password login goes on that was off,
   no `AllowUsers`, `AllowGroups`, `DenyUsers` or `DenyGroups` is gone, and `PermitRootLogin`, `UsePAM` and `Subsystem` differ from the live ones only when a file says so. Else the live files stay, SSH is opened, and `last_run` says `incomplete` and `damaged`. So it does not turn passwords on again where that was intended. Other settings, such as `Match` and `ListenAddress`, are not compared: a file that was cut exactly at a line break and lost only those is used.
-- **An undo that an older version has armed** has no deadline that this tool can read, so it counts as due: it runs at the next look of the timer, early and never late. Until systemd has loaded the new units, its old timer goes on, so nobody knows how long it still waits. No role takes it over or confirms it. Every setup
-  stops at "Arm the automatic undo" until it has run, and then has to be started again.
+- **An undo that an older version has armed** has no deadline that this tool can read, so it counts as due: it runs at the next look of the timer, early and never late. Until systemd has loaded the new units, its old timer goes on, so nobody knows how long it still waits. No role takes it over or confirms it. Every setup stops at it, in the role `sshd`,
+  and has to be started again once it has run. **Do not just repeat `install.sh`:** `start.sh` reloads systemd, and on a machine on which no lockdown was ever started the old timer stays, whose whole wait every reload begins again. Wait
+  without starting a setup, or run `sudo fleet-rollback run`, which is the new tool once a setup has stopped at "Stop while an earlier change waits". After `--lockdown`, or a setup that failed earlier, it can still be the old one: do not use it then.
 
 **What it restores**
 
