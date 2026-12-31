@@ -7,26 +7,28 @@ import { oneAtATime } from '../server/dns/oneAtATime';
 import { readDomains } from '../server/dns/readDomains';
 import { lookUpReverseNames } from '../server/integrations/reverseDns';
 import { describeError, writeLog } from '../server/log';
-import {
-  findDueTasks,
-  removeOldRuns,
-  runScheduledTask,
-  type DueTask,
-  type TaskKey,
-} from '../server/schedules/schedules';
+import { listBusyMachines } from '../server/machines/checkedMachines';
+import { findDueTasks, removeOldRuns, runScheduledTask, type DueTask } from '../server/schedules/schedules';
 import { backupDirectoryIn, databaseFileIn, type WorkerSettings } from '../server/settings';
 import { refreshCentralMachine } from '../server/setup/centralFacts';
 import { checkForReleases } from '../server/updates/releases';
 import { isUpdating } from '../server/updates/updates';
+import { taskDefinitions, type FleetTaskKey, type MachineTaskKey, type TaskKey } from '../shared';
 import { lookAtLockedMachines } from './lockdown/lookFromOutside';
+import { readMachine } from './readMachine/readMachine';
 import { readProxmoxNodes } from './readProxmoxNodes';
-
-type Task = (database: Database, settings: WorkerSettings, signal: AbortSignal) => Promise<void>;
+import { sendNotifications } from './sendNotifications';
+import { quickCheck } from './tasks/quickCheck';
+import { readPulse } from './tasks/readPulse';
+import { readTailscale } from './tasks/readTailscale';
+import { restartInWindow } from './tasks/restartInWindow';
+import { sendDailySummary } from './tasks/sendDailySummary';
+import { notBuiltTask, type FleetTask, type MachineTask } from './tasks/task';
 
 /** Tests and `pnpm dev` never ask an outside service by themselves. */
 export const mayLookUpNames = (mode: WorkerSettings['NODE_ENV']) => mode === 'production';
 
-const tasks: Record<TaskKey, Task> = {
+const fleetTasks: Record<FleetTaskKey, FleetTask> = {
   fleet_backup: async (database, { FLEET_DATA_DIRECTORY }) => {
     await backUpDatabase(database.$client, backupDirectoryIn(FLEET_DATA_DIRECTORY), 'scheduled');
     removeOldBackups(FLEET_DATA_DIRECTORY);
@@ -54,19 +56,46 @@ const tasks: Record<TaskKey, Task> = {
     const result = await oneAtATime(() => readDomains(database, settings, signal));
     if (result.status === 'failed') throw new Error(result.problem);
   },
+  daily_summary: sendDailySummary,
+  notifications_send: sendNotifications,
+  pulse_read: readPulse,
+  tailscale_read: readTailscale,
 };
 
-/** They wait for other machines and services, so the loop, which starts the jobs, does not wait for them. */
-const tasksBesideLoop: readonly TaskKey[] = ['proxmox_refresh', 'domains_read'];
+const machineTasks: Record<MachineTaskKey, MachineTask> = {
+  full_check: readMachine,
+  quick_check: quickCheck,
+  // The machine keeps this time itself.
+  automatic_updates: notBuiltTask,
+  restart_window: restartInWindow,
+};
 
-/** `besideLoop` holds what still runs from an earlier call, by task. */
+/** They need nothing from outside, so the loop, which starts the jobs, waits for them. */
+const tasksInLoop: readonly TaskKey[] = ['fleet_backup', 'fleet_release_check', 'specs_refresh'];
+const mostMachinesAtOnce = 4;
+
+/** What runs beside the loop: a task of Fleet by its key, or the one task that a machine can have at a time. */
+export type RunningTasks = Map<string, Promise<void>>;
+const machineMark = 'machine ';
+const placeOf = ({ taskKey, machineId }: DueTask) => (machineId ? `${machineMark}${machineId}` : taskKey);
+const countMachines = (besideLoop: RunningTasks) =>
+  [...besideLoop.keys()].filter((place) => place.startsWith(machineMark)).length;
+
+/** `besideLoop` holds what still runs from an earlier call. */
 export async function runDueTasks(
   database: Database,
   settings: WorkerSettings,
-  { signal, besideLoop }: { signal: AbortSignal; besideLoop: Map<TaskKey, Promise<void>> },
+  { signal, besideLoop }: { signal: AbortSignal; besideLoop: RunningTasks },
 ) {
   for (const due of findDueTasks(database)) {
-    if (besideLoop.has(due.taskKey)) continue;
+    const place = placeOf(due);
+    if (besideLoop.has(place)) continue;
+    // It stays due, and starts when there is room or when the job has ended.
+    if (
+      due.machineId &&
+      (countMachines(besideLoop) >= mostMachinesAtOnce || listBusyMachines(database).has(due.machineId))
+    )
+      continue;
     // Asked for each, because the task before can take long and a backup uses space.
     if (
       signal.aborted ||
@@ -76,23 +105,38 @@ export async function runDueTasks(
       return;
     }
     const running = runTask(database, settings, due, signal);
-    if (!tasksBesideLoop.includes(due.taskKey)) {
+    if (tasksInLoop.includes(due.taskKey)) {
       await running;
       continue;
     }
     besideLoop.set(
-      due.taskKey,
-      running.finally(() => besideLoop.delete(due.taskKey)),
+      place,
+      running.finally(() => besideLoop.delete(place)),
     );
   }
 }
 
+/** The last problem of each poll, so that one that fails every 30 seconds does not fill the log. */
+const pollProblems = new Map<TaskKey, string>();
+
 /** Never throws. */
 async function runTask(database: Database, settings: WorkerSettings, due: DueTask, signal: AbortSignal) {
+  const { taskKey, machineId } = due;
+  const isPoll = taskDefinitions[taskKey].integration !== undefined;
+  const details = { task: taskKey, ...(machineId && { machineId }) };
+  const task = () =>
+    machineId
+      ? machineTasks[taskKey as MachineTaskKey]({ database, settings, signal, machineId })
+      : fleetTasks[taskKey as FleetTaskKey](database, settings, signal);
   try {
-    await runScheduledTask(database, due, () => tasks[due.taskKey](database, settings, signal), signal);
-    writeLog('info', 'A scheduled task finished', { task: due.taskKey });
+    const outcome = await runScheduledTask(database, due, task, signal);
+    pollProblems.delete(taskKey);
+    if (!isPoll)
+      writeLog('info', 'A scheduled task finished', { ...details, ...(outcome && { skipped: outcome.skipped }) });
   } catch (error) {
-    writeLog('error', 'A scheduled task failed', { task: due.taskKey, error: describeError(error) });
+    const problem = describeError(error);
+    if (isPoll && pollProblems.get(taskKey) === problem) return;
+    if (isPoll) pollProblems.set(taskKey, problem);
+    writeLog('error', 'A scheduled task failed', { ...details, error: problem });
   }
 }

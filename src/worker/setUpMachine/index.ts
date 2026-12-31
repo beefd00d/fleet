@@ -8,6 +8,7 @@ import type { JobStepKey, SetupJobType } from '../../shared';
 import { skipped, StepFailure, succeeded, type Step } from '../jobContext';
 import type { JobDefinition } from '../jobDefinitions';
 import { explainCutOffLockdown, lockDownNewMachine } from '../lockdown/closePublicSsh';
+import { isNotBuilt } from '../notBuilt';
 import { checkMachine } from './checkMachine';
 import { detectMachine } from './detectMachine';
 import { keepHostKeys, logInFirst } from './login';
@@ -21,9 +22,6 @@ const runsRoles =
     await runRoles(context, ...tags);
     return succeeded;
   };
-
-/** Not built yet. `findStepSkip` has the reason that the owner sees. */
-export const isNotBuilt: Step = () => Promise.reject(new StepFailure('Fleet cannot do this step yet'));
 
 export const publishNames: Step = async ({ database, settings, job, log, signal }) => {
   const result = await oneAtATime(() =>

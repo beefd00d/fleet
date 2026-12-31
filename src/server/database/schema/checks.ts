@@ -1,4 +1,5 @@
 import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import type { CheckDifference } from '../../../shared/checks';
 import type { BenchmarkMachine, JsonValue, WaitingPackage } from '../../../shared/documents';
 import {
   benchmarkStatuses,
@@ -40,6 +41,13 @@ export const checkResult = sqliteTable(
     actual: json<JsonValue>(),
     firstSeenAt: timestamp().notNull(),
     checkedAt: timestamp().notNull(),
+    differences: json<CheckDifference[]>(),
+    /** Since when the check cannot run. Null while it can. */
+    unknownSince: timestamp(),
+    // What the check found before it could not run any more, so that a failed login hides no open finding. Not checked by
+    // the database: see "Migrations" in docs/data-model.md.
+    lastKnownStatus: text({ enum: checkStatuses }),
+    lastKnownSeverity: text({ enum: checkSeverities }),
   },
   (table) => [
     allowedValues('check_result_status_allowed', table.status, checkStatuses),
@@ -82,6 +90,8 @@ export const firewallState = sqliteTable(
       .notNull()
       .$defaultFn(() => []),
     dockerRulesPresent: flag(),
+    /** Whether the firewall covers IPv6 too. */
+    ipv6: flag(),
     checkedAt: timestamp().notNull(),
   },
   (table) => [allowedValues('firewall_state_type_allowed', table.type, firewallTypes)],
@@ -155,5 +165,9 @@ export const updateState = sqliteTable('update_state', {
   lastAutoResult: text(),
   newRelease: text(),
   supportEnds: calendarDate(),
+  /** Names of the packages that somebody holds back on the machine. */
+  heldPackages: json<string[]>(),
+  /** Security updates that need a paid plan, such as Ubuntu Pro. */
+  paidPlanCount: integer(),
   checkedAt: timestamp().notNull(),
 });

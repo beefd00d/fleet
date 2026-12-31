@@ -19,3 +19,7 @@ export * from './jobs';
 export * from './setupPlan';
 export * from './storage';
 export * from './connection';
+export * from './audit';
+export * from './checks';
+export * from './monitoring';
+export * from './schedules';

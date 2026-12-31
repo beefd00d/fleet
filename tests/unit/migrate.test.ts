@@ -7,15 +7,19 @@ import { describe, expect, it, onTestFinished } from 'vitest';
 import { openDatabase } from '../../src/server/database/connection';
 import { countPendingMigrations, migrateDatabase } from '../../src/server/database/migrate';
 import {
+  checkResult,
   event,
+  firewallState,
   integrationLink,
   machine,
   machineAddress,
   machineTag,
   role,
+  schedule,
   setting,
   snapshot,
   tag,
+  updateState,
 } from '../../src/server/database/schema';
 import { removeTriggers } from '../../src/server/database/triggers';
 import { firstRoles } from '../../src/server/seed/roles';
@@ -67,6 +71,55 @@ describe('migrateDatabase', () => {
       backupFile: null,
     });
     expect(existsSync(backupDirectory)).toBe(false);
+  });
+
+  it('brings a database of the published 0.1.4 up to date with what it holds', async () => {
+    const directory = createTemporaryDirectory();
+    // 0.1.4 had only the first migration, which never changes.
+    const old = join(directory, 'migrations');
+    cpSync(migrationsDirectory, old, { recursive: true });
+    const journal = readJournal(old);
+    writeFileSync(
+      join(old, 'meta/_journal.json'),
+      JSON.stringify({ ...journal, entries: journal.entries.slice(0, 1) }),
+    );
+    const database = openDatabase(join(directory, 'fleet.sqlite'));
+    onTestFinished(() => {
+      database.$client.close();
+    });
+    const backupDirectory = join(directory, 'backups');
+    await migrateDatabase(database, { migrationsDirectory: old, backupDirectory });
+    const now = Date.now();
+    const insert = (table: string, values: Record<string, unknown>) => {
+      const row = { id: table, created_at: now, updated_at: now, ...values };
+      const names = Object.keys(row);
+      database.$client
+        .prepare(`insert into ${table} (${names.join(', ')}) values (${names.map((name) => `@${name}`).join(', ')})`)
+        .run(row);
+    };
+    insert('machine', { name: 'atlas', kind: 'vps' });
+    insert('schedule', { task_key: 'fleet_backup', cron_expression: '15 4 * * *', enabled: 0 });
+    const checked = { machine_id: 'machine', checked_at: now };
+    insert('check_result', {
+      ...checked,
+      check_key: 'firewall_on',
+      status: 'ok',
+      severity: 'critical',
+      first_seen_at: now,
+    });
+    insert('firewall_state', { ...checked, type: 'ufw', active: 1, rules: '[]' });
+    insert('update_state', { ...checked, packages: '[]', restart_reasons: '[]' });
+
+    const { applied } = await migrateDatabase(database, { migrationsDirectory, backupDirectory });
+    expect(applied).toBe(journal.entries.length - 1);
+    expect(database.select().from(schedule).all()).toMatchObject([
+      { cronExpression: '15 4 * * *', enabled: false, appliedAt: null, applyProblem: null },
+    ]);
+    expect(database.select().from(checkResult).all()).toMatchObject([
+      { checkKey: 'firewall_on', status: 'ok', differences: null, unknownSince: null, lastKnownStatus: null },
+    ]);
+    expect(database.select().from(firewallState).all()).toMatchObject([{ active: true, ipv6: null }]);
+    expect(database.select().from(updateState).all()).toMatchObject([{ heldPackages: null, paidPlanCount: null }]);
   });
 
   it('copies the database first, including what is only in the WAL file', async () => {

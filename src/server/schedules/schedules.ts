@@ -1,107 +1,203 @@
-import { and, desc, eq, exists, gt, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, gt, isNull, lt, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
-import { Cron } from 'croner';
-import type { Database } from '../database/connection';
-import { schedule, scheduleRun } from '../database/schema';
+import {
+  fleetTaskKeys,
+  machineTaskKeys,
+  oldestAcceptable,
+  taskDefinitions,
+  type MachineTaskKey,
+  type TaskKey,
+} from '../../shared';
+import type { Database, Reader, Transaction } from '../database/connection';
+import { integrationState, schedule, scheduleRun, taskRequest } from '../database/schema';
+import { describeError, writeLog } from '../log';
+import { listCheckedMachines } from '../machines/checkedMachines';
 import { saveWhenPossible } from '../saveWhenPossible';
+import { findLongestPause, findNextRun, isInWindow, spreadOf } from './timing';
 
-const millisecondsPerSecond = 1000;
 const runRetentionMilliseconds = 90 * 86_400_000;
 
-/** How often Fleet asks each Proxmox node for its guests and its storage. */
-export const guestReadSeconds = 5 * 60;
+type Schedule = typeof schedule.$inferSelect;
 
-/** How often Fleet reads the records of the domains that it manages. */
-const domainReadSeconds = 15 * 60;
+const isBuilt = (key: TaskKey) => taskDefinitions[key].isBuilt;
+const builtTaskKeys = [...fleetTaskKeys, ...machineTaskKeys].filter(isBuilt);
 
-export type TaskKey = 'fleet_backup' | 'fleet_release_check' | 'specs_refresh' | 'proxmox_refresh' | 'domains_read';
-
-/** Only the first values. After that the table counts, so a change to a schedule works at once. */
-const firstSchedules: Record<TaskKey, { cronExpression: string } | { intervalSeconds: number }> = {
-  fleet_backup: { cronExpression: '30 2 * * *' },
-  fleet_release_check: { intervalSeconds: 86_400 },
-  specs_refresh: { intervalSeconds: 86_400 },
-  proxmox_refresh: { intervalSeconds: guestReadSeconds },
-  domains_read: { intervalSeconds: domainReadSeconds },
-};
-const taskKeys = Object.keys(firstSchedules) as TaskKey[];
-
+/** The default rows. A row that exists stays, because the owner can have changed it. */
 export function addMissingSchedules(database: Database) {
-  const existing = new Set(
-    database
-      .select({ taskKey: schedule.taskKey })
-      .from(schedule)
-      .where(isNull(schedule.machineId))
-      .all()
-      .map(({ taskKey }) => taskKey),
-  );
-  for (const taskKey of taskKeys.filter((key) => !existing.has(key))) {
+  const existing = new Set(listDefaults(database).map(({ taskKey }) => taskKey));
+  for (const taskKey of builtTaskKeys.filter((key) => !existing.has(key))) {
     database
       .insert(schedule)
-      .values({ taskKey, ...firstSchedules[taskKey] })
+      .values({ taskKey, ...taskDefinitions[taskKey].first })
       .run();
   }
 }
 
+const listDefaults = (database: Reader) => database.select().from(schedule).where(isNull(schedule.machineId)).all();
+
 export interface DueTask {
   taskKey: TaskKey;
+  /** Null for a task of Fleet itself. */
+  machineId?: string | null;
   dueAt: Date;
 }
 
-/**
- * The tasks of Fleet itself that should have started by now. One that was missed several times is due once. Cron
- * expressions follow the timezone of the process (`TZ`), also when the clocks change.
- */
-export function findDueTasks(database: Database, now = new Date()): DueTask[] {
-  return database
-    .select()
-    .from(schedule)
-    .where(and(isNull(schedule.machineId), eq(schedule.enabled, true), inArray(schedule.taskKey, taskKeys)))
-    .all()
-    .flatMap((row) => {
-      const last = database
-        .select({ startedAt: scheduleRun.startedAt })
-        .from(scheduleRun)
-        .where(and(eq(scheduleRun.taskKey, row.taskKey), isNull(scheduleRun.machineId)))
-        .orderBy(desc(scheduleRun.startedAt))
-        .limit(1)
-        .get();
-      const dueAt = findNextTime(row, last?.startedAt ?? row.createdAt);
-      return dueAt && dueAt <= now ? [{ taskKey: row.taskKey as TaskKey, dueAt }] : [];
-    });
+/** One place where a task runs: in Fleet itself, or on one machine. */
+interface Target {
+  taskKey: TaskKey;
+  machineId: string | null;
 }
 
-function findNextTime(row: typeof schedule.$inferSelect, after: Date): Date | null {
-  return row.cronExpression
-    ? new Cron(row.cronExpression).nextRun(after)
-    : new Date(after.getTime() + (row.intervalSeconds ?? 0) * millisecondsPerSecond);
+const isTarget = (table: typeof schedule | typeof scheduleRun | typeof taskRequest, { taskKey, machineId }: Target) =>
+  and(eq(table.taskKey, taskKey), machineId === null ? isNull(table.machineId) : eq(table.machineId, machineId));
+
+/**
+ * The tasks that should have started by now: those of Fleet, and then those of the machines, the one that waits the longest first. One that was missed several times is due once. The own
+ * row of a machine wins over the default. Read from the tables each time, so that a change of the owner works at once.
+ */
+export function findDueTasks(database: Database, now = new Date()): DueTask[] {
+  const rows = database.select().from(schedule).all();
+  const requests = database.select().from(taskRequest).all();
+  const machineIds = listCheckedMachines(database).map(({ id }) => id);
+  const fleetTargets = fleetTaskKeys.filter(isBuilt).map((taskKey) => ({ taskKey, machineId: null }));
+  const machineTargets = machineTaskKeys
+    .filter((key) => isBuilt(key) && !taskDefinitions[key].isKeptByMachine)
+    .flatMap((taskKey) => machineIds.map((machineId) => ({ taskKey, machineId })));
+  const findDue = (target: Target): DueTask[] => {
+    const matches = (row: { taskKey: string; machineId: string | null }) =>
+      row.taskKey === target.taskKey && row.machineId === target.machineId;
+    const request = requests.find(matches);
+    if (request) return [{ ...target, dueAt: request.requestedAt }];
+    const row =
+      rows.find(matches) ?? rows.find(({ taskKey, machineId }) => taskKey === target.taskKey && machineId === null);
+    if (!row?.enabled) return [];
+    const spread = target.machineId === null ? null : spreadOf(target.taskKey, target.machineId);
+    try {
+      const lastStart = findLastStart(database, target);
+      if (lastStart === 'off') return [];
+      const dueAt = findNextRun(row, lastStart ?? row.createdAt, spread);
+      return dueAt && dueAt <= now && isInWindow(row, now, spread) ? [{ ...target, dueAt }] : [];
+    } catch (error) {
+      reportBrokenSchedule(row, error);
+      return [];
+    }
+  };
+  return [
+    ...fleetTargets.flatMap(findDue),
+    ...machineTargets.flatMap(findDue).sort((first, second) => first.dueAt.getTime() - second.dueAt.getTime()),
+  ];
 }
+
+const reportedSchedules = new Set<string>();
+
+/** Once for each version of the row. A schedule that cannot be read must stop no other task. */
+function reportBrokenSchedule({ id, taskKey, updatedAt }: Schedule, error: unknown) {
+  const version = `${id} ${updatedAt.getTime()}`;
+  if (reportedSchedules.has(version)) return;
+  reportedSchedules.add(version);
+  writeLog('error', 'A schedule cannot be used', { task: taskKey, error: describeError(error) });
+}
+
+function findLastStart(database: Reader, target: Target): Date | 'off' | null {
+  const { integration } = taskDefinitions[target.taskKey];
+  if (!integration) return findLastRun(database, target.taskKey, target.machineId)?.startedAt ?? null;
+  const state = database.select().from(integrationState).where(eq(integrationState.integration, integration)).get();
+  return state?.enabled === false ? 'off' : (state?.lastAttemptAt ?? null);
+}
+
+/**
+ * Asks for a run as soon as possible, whatever the schedule says: for **Run now** and **Check now**, after a job, and when a machine
+ * is back. Asking twice before it starts gives one run.
+ */
+export function requestTask(
+  database: Pick<Transaction, 'insert'>,
+  { actor, ...target }: { taskKey: MachineTaskKey; machineId: string; actor: string } | (Target & { actor: string }),
+) {
+  database
+    .insert(taskRequest)
+    .values({ ...target, actor, requestedAt: new Date() })
+    .onConflictDoNothing()
+    .run();
+}
+
+export interface TaskSkip {
+  /** Why it did not do its work this time, for the owner. */
+  skipped: string;
+}
+/** Nothing when the task did its work. */
+export type TaskOutcome = TaskSkip | void;
 
 /** Runs a task and saves how it went. A failure is not repeated before the next time that the task is due. */
 export async function runScheduledTask(
   database: Database,
-  { taskKey, dueAt }: DueTask,
-  task: () => Promise<void>,
+  { taskKey, machineId = null, dueAt }: DueTask,
+  task: () => Promise<TaskOutcome>,
   signal: AbortSignal,
 ) {
+  const target = { taskKey, machineId };
   const startedAt = new Date();
-  const { id } = database
-    .insert(scheduleRun)
-    .values({ taskKey, dueAt, startedAt, result: 'running' })
-    .returning({ id: scheduleRun.id })
-    .get();
-  const finish = (result: 'succeeded' | 'failed') => {
+  const { integration } = taskDefinitions[taskKey];
+  const start = (save: (transaction: Transaction) => string) =>
+    database.transaction(
+      (transaction) => {
+        // Before the run, so that a request that comes while it runs starts another one.
+        transaction.delete(taskRequest).where(isTarget(taskRequest, target)).run();
+        return save(transaction);
+      },
+      { behavior: 'immediate' },
+    );
+
+  if (integration) {
+    start((transaction) => {
+      transaction
+        .insert(integrationState)
+        .values({ integration, lastAttemptAt: startedAt })
+        .onConflictDoUpdate({ target: integrationState.integration, set: { lastAttemptAt: startedAt } })
+        .run();
+      return integration;
+    });
+    const finish = (values: Partial<typeof integrationState.$inferInsert>) =>
+      saveWhenPossible(
+        () => database.update(integrationState).set(values).where(eq(integrationState.integration, integration)).run(),
+        signal,
+      );
+    try {
+      const outcome = await task();
+      await finish(outcome ? { problem: outcome.skipped } : { lastSuccessAt: startedAt, problem: null });
+      return outcome;
+    } catch (error) {
+      await finish({ problem: describeError(error) });
+      throw error;
+    }
+  }
+
+  const id = start(
+    (transaction) =>
+      transaction
+        .insert(scheduleRun)
+        .values({ ...target, dueAt, startedAt, result: 'running' })
+        .returning({ id: scheduleRun.id })
+        .get().id,
+  );
+  const finish = (values: Pick<typeof scheduleRun.$inferInsert, 'result' | 'skipReason'>) => {
     const finishedAt = new Date();
-    const save = () => database.update(scheduleRun).set({ result, finishedAt }).where(eq(scheduleRun.id, id)).run();
+    const save = () =>
+      database
+        .update(scheduleRun)
+        .set({ ...values, finishedAt })
+        .where(eq(scheduleRun.id, id))
+        .run();
     return saveWhenPossible(save, signal);
   };
+  let outcome: TaskOutcome;
   try {
-    await task();
+    outcome = await task();
   } catch (error) {
-    await finish('failed');
+    await finish({ result: 'failed' });
     throw error;
   }
-  await finish('succeeded');
+  await finish(outcome ? { result: 'skipped', skipReason: outcome.skipped } : { result: 'succeeded' });
+  return outcome;
 }
 
 /** Only for the start of the worker: nothing can be running yet. */
@@ -132,11 +228,32 @@ export function removeOldRuns(database: Database, now = Date.now()) {
     .run();
 }
 
-export const findLastRun = (database: Database, taskKey: TaskKey) =>
+/** Sorted by when it was due, as in the index. Every run is due after the one before it has started. */
+export const findLastRun = (database: Reader, taskKey: TaskKey, machineId: string | null = null) =>
   database
     .select({ startedAt: scheduleRun.startedAt, result: scheduleRun.result })
     .from(scheduleRun)
-    .where(eq(scheduleRun.taskKey, taskKey))
-    .orderBy(desc(scheduleRun.startedAt))
+    .where(isTarget(scheduleRun, { taskKey, machineId }))
+    .orderBy(desc(scheduleRun.dueAt))
     .limit(1)
     .get();
+
+/** The row that counts: the machine's own, or else the default. */
+export const readSchedule = (database: Reader, taskKey: TaskKey, machineId: string | null = null) =>
+  (machineId !== null && database.select().from(schedule).where(isTarget(schedule, { taskKey, machineId })).get()) ||
+  database
+    .select()
+    .from(schedule)
+    .where(isTarget(schedule, { taskKey, machineId: null }))
+    .get() ||
+  taskDefinitions[taskKey].first;
+
+/**
+ * From which age on the data of a task counts as old, in milliseconds. Null when the task is off or never runs again: the page then says
+ * that, instead of calling the data old.
+ */
+export function readOldestAcceptable(database: Reader, taskKey: TaskKey, machineId: string | null = null) {
+  const row = readSchedule(database, taskKey, machineId);
+  const pauseSeconds = row.enabled ? findLongestPause(row, new Date()) : null;
+  return pauseSeconds === null ? null : oldestAcceptable(pauseSeconds);
+}

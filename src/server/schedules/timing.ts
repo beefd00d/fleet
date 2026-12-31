@@ -1,0 +1,88 @@
+import { createHash } from 'node:crypto';
+import { Cron } from 'croner';
+import type { Timing } from '../../shared';
+
+const millisecondsPerSecond = 1000;
+const millisecondsPerMinute = 60_000;
+const minutesPerHour = 60;
+const minutesPerDay = 24 * minutesPerHour;
+const millisecondsPerDay = minutesPerDay * millisecondsPerMinute;
+/** The day on which the clocks go back has 25 hours. */
+const longestDayMilliseconds = 25 * minutesPerHour * millisecondsPerMinute;
+const runsCompared = 13;
+
+const add = (moment: Date, milliseconds: number) => new Date(moment.getTime() + milliseconds);
+
+/**
+ * From 0 to 1, always the same for a machine and a task. Machines that share a schedule start at different times that way, and each
+ * keeps its own time.
+ */
+export const spreadOf = (taskKey: string, machineId: string): number =>
+  createHash('sha256').update(`${taskKey} ${machineId}`).digest().readUInt32BE() / 2 ** 32;
+
+/**
+ * When a task runs next after this moment, or null for never. `spread` moves it within the interval or the window, for a task that runs once for
+ * each machine. A cron expression without a window is exact. It follows the timezone of the process (`TZ`): a time that is
+ * left out when the clocks change runs at the next one that exists, and a time that comes twice runs once.
+ */
+export function findNextRun(timing: Timing, after: Date, spread: number | null): Date | null {
+  const next = findNextStart(timing, after, spread);
+  return next && placeInWindow(timing, next, spread ?? 0);
+}
+
+function findNextStart({ cronExpression, intervalSeconds }: Timing, after: Date, spread: number | null): Date | null {
+  if (cronExpression) return new Cron(cronExpression).nextRun(after);
+  const interval = (intervalSeconds ?? 0) * millisecondsPerSecond;
+  if (spread === null) return add(after, interval);
+  // On a grid, so that the machines stay apart also after they all waited for Fleet.
+  const offset = spread * interval;
+  return new Date((Math.floor((after.getTime() - offset) / interval) + 1) * interval + offset);
+}
+
+/** Null for a schedule without one. */
+function findWindow({ windowStart, windowEnd }: Timing, moment: Date): { start: Date; end: Date; next: Date } | null {
+  if (windowStart === null || windowEnd === null) return null;
+  const everyDayAt = (minuteOfDay: number) =>
+    new Cron(`${minuteOfDay % minutesPerHour} ${Math.floor(minuteOfDay / minutesPerHour)} * * *`);
+  const followingRun = (cron: Cron, after: Date) => cron.nextRun(after) ?? add(after, millisecondsPerDay);
+  const starts = everyDayAt(windowStart);
+  let start = followingRun(starts, add(moment, -longestDayMilliseconds - millisecondsPerMinute));
+  let next = followingRun(starts, start);
+  while (next <= moment) {
+    start = next;
+    next = followingRun(starts, start);
+  }
+  const minutes = (windowEnd - windowStart + minutesPerDay) % minutesPerDay || minutesPerDay;
+  // The clocks can change inside the window, and its end can be a time that this day does not have.
+  const end = Math.min(
+    add(start, minutes * millisecondsPerMinute).getTime(),
+    followingRun(everyDayAt(windowEnd), start).getTime(),
+  );
+  return { start, end: new Date(end), next };
+}
+
+/** The first moment from this one on that is in the window and not before the machine's own time in it. */
+function placeInWindow(timing: Timing, moment: Date, spread: number): Date {
+  const window = findWindow(timing, moment);
+  if (!window) return moment;
+  const { start, end, next } = window;
+  const share = spread * (end.getTime() - start.getTime());
+  return moment < end ? new Date(Math.max(moment.getTime(), start.getTime() + share)) : add(next, share);
+}
+
+/** Whether a run that is due may start now. One that was missed waits for the next window. */
+export const isInWindow = (timing: Timing, now: Date, spread: number | null): boolean =>
+  placeInWindow(timing, now, spread ?? 0) <= now;
+
+/** The longest time between two runs in seconds, or null when it never runs again. */
+export function findLongestPause(timing: Timing, now: Date): number | null {
+  const { cronExpression, intervalSeconds, windowStart } = timing;
+  if (!cronExpression) {
+    // The window comes once a day, so a run can wait for the next one.
+    return (intervalSeconds ?? 0) + (windowStart === null ? 0 : millisecondsPerDay / millisecondsPerSecond);
+  }
+  const runs = new Cron(cronExpression).nextRuns(runsCompared, now);
+  if (runs.length < 2) return null;
+  const pauses = runs.slice(1).map((run, index) => run.getTime() - (runs[index]?.getTime() ?? 0));
+  return Math.max(...pauses) / millisecondsPerSecond;
+}

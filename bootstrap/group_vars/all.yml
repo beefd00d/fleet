@@ -35,6 +35,14 @@ fleet_tailscale_accept_dns: true  # Off on Proxmox nodes, whose containers copy 
 fleet_rollback_minutes: 5         # Lockdown needs at least 5
 fleet_lockdown_reboot: true       # Restart once with the undo armed. False on machines already in use
 
+# --- Automatic security updates
+fleet_automatic_updates: true     # Only from the security sources of the distribution. Never restarts the machine
+fleet_automatic_updates_time: ""  # In UTC, such as "03:40". Empty keeps the time of the system, which differs by machine
+
+# --- Changes that Fleet asks for in a single run. Never saved on the machine
+fleet_firewall_owner_rules: []    # Rules that the owner made in Fleet. They get the comment "fleet owner"
+fleet_access_to_remove: {}        # One user, key or container port to lock, take out or stop
+
 # --- Services that may not exist yet. Empty skips the step with a note
 fleet_log_servers: []             # URLs of the VictoriaLogs servers
 fleet_pulse_url: ""
@@ -42,6 +50,7 @@ fleet_pulse_token_file: ""
 fleet_dokploy_public_key: ""
 
 # --- Central machine only
+fleet_tailnet_services: []        # Apps with a name of their own on the tailnet, such as Pulse
 fleet_app_serve_port: 8443        # Fleet on the machine's own tailnet name. 443 belongs to Traefik
 fleet_dokploy_panel_serve_port: 8444 # Dokploy's panel there
 fleet_owner_login: ""             # Tailscale login allowed to use Fleet. Empty: whoever signed the machine in

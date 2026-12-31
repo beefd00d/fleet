@@ -1,0 +1,6 @@
+---
+- name: Restart the timer of the updates
+  ansible.builtin.systemd_service:
+    name: apt-daily-upgrade.timer
+    daemon_reload: true
+    state: restarted

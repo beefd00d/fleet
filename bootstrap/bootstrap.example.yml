@@ -55,6 +55,20 @@ fleet_rollback_minutes: 5
 # Restart once during lockdown, to prove that Tailscale comes back by itself. Use false on machines already in use.
 fleet_lockdown_reboot: true
 
+# --- Automatic security updates
+
+# Installs security updates of the distribution every day. Never Docker or Tailscale, and never restarts the machine.
+fleet_automatic_updates: true
+# When, in UTC, such as "03:40". Empty keeps the time of the system, which is a different one on each machine.
+fleet_automatic_updates_time: ""
+
+# --- Changes that Fleet asks for in a single run. Leave them empty here
+
+# Firewall rules that the owner made in Fleet.
+fleet_firewall_owner_rules: []
+# One user, key or container port to lock, take out or stop.
+fleet_access_to_remove: {}
+
 # --- Services that may not exist yet. Empty skips the step with a note
 
 # Addresses of the VictoriaLogs servers.
@@ -67,6 +81,8 @@ fleet_dokploy_public_key: ""
 
 # --- Central machine only
 
+# Apps that get a name of their own on the tailnet, such as Pulse. Not available yet.
+fleet_tailnet_services: []
 # Ports of Fleet and of the Dokploy panel on the machine's own tailnet name. The same ports are taken as for fleet_ssh_port.
 fleet_app_serve_port: 8443
 fleet_dokploy_panel_serve_port: 8444

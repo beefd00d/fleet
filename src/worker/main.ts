@@ -9,7 +9,7 @@ import { claimJob, endInterruptedJobs, listQueuedJobs, type Job } from '../serve
 import { describeError, writeLog } from '../server/log';
 import { eraseForgottenLogins } from '../server/secrets/queuedLogins';
 import { saveWhenPossible } from '../server/saveWhenPossible';
-import { addMissingSchedules, failInterruptedRuns, type TaskKey } from '../server/schedules/schedules';
+import { addMissingSchedules, failInterruptedRuns } from '../server/schedules/schedules';
 import { databaseFileIn, parseWorkerSettings, type WorkerSettings } from '../server/settings';
 import { refreshCentralMachine } from '../server/setup/centralFacts';
 import { makeMissingFleetKeys } from '../server/ssh/fleetKeys';
@@ -17,9 +17,10 @@ import { isUpdating, settleUpdate } from '../server/updates/updates';
 import type { JobType } from '../shared';
 import { jobDefinitions } from './jobDefinitions';
 import { fetchMissingLocationDatabase } from './locationDatabase';
+import { checkAfterJob } from './checkAfterJob';
 import { runJob } from './runJob';
 import { saveUntilItWorks } from './saveUntilItWorks';
-import { mayLookUpNames, runDueTasks } from './scheduledTasks';
+import { mayLookUpNames, runDueTasks, type RunningTasks } from './scheduledTasks';
 
 const pollMilliseconds = 1000;
 /** Each runs Ansible, which needs about 150 MB. */
@@ -48,9 +49,10 @@ async function makeFleetKeys(database: Database, settings: WorkerSettings) {
 
 /** Ends what the last worker left. Gives the number of jobs among it. */
 function cleanUp(database: Database, settings: WorkerSettings): number {
-  const interruptedJobs = endInterruptedJobs(database, (transaction, ended) =>
-    findDefinition(ended)?.end?.(transaction, ended),
-  );
+  const interruptedJobs = endInterruptedJobs(database, (transaction, ended) => {
+    findDefinition(ended)?.end?.(transaction, ended);
+    checkAfterJob(transaction, ended);
+  });
   // As one step, because the web process saves a login just before the job that it belongs to.
   database.transaction((transaction) => eraseForgottenLogins(settings, listQueuedJobs(transaction)), {
     behavior: 'immediate',
@@ -103,7 +105,7 @@ async function work() {
     return;
   }
   const runningJobs = new Set<Promise<void>>();
-  const besideLoop = new Map<TaskKey, Promise<void>>();
+  const besideLoop = new Map() as RunningTasks;
   let keys: Promise<void> | undefined;
   try {
     while (!isStopping() && countPendingMigrations(database.$client, settings.FLEET_MIGRATIONS_DIRECTORY) > 0) {
@@ -137,7 +139,7 @@ async function work() {
 interface RunningWork {
   runningJobs: Set<Promise<void>>;
   /** Scheduled tasks that the loop does not wait for. */
-  besideLoop: Map<TaskKey, Promise<void>>;
+  besideLoop: RunningTasks;
 }
 
 async function workUntilStopped(

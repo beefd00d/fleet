@@ -12,6 +12,7 @@ import { hideSecrets } from '../server/secrets/hideSecrets';
 import { eraseQueuedLogin } from '../server/secrets/queuedLogins';
 import type { WorkerSettings } from '../server/settings';
 import { jobDiskFullProblem, type FailureReason } from '../shared';
+import { checkAfterJob } from './checkAfterJob';
 import { StepFailure, type JobContext, type Step } from './jobContext';
 import type { JobDefinition } from './jobDefinitions';
 import { saveUntilItWorks } from './saveUntilItWorks';
@@ -220,7 +221,9 @@ function endJob(database: Database, jobId: string, { hasFailed, isStopping, defi
           .run();
       }
       const ended = transaction.select().from(jobTable).where(eq(jobTable.id, jobId)).get();
-      if (ended) definition?.end?.(transaction, ended);
+      if (!ended) return;
+      definition?.end?.(transaction, ended);
+      checkAfterJob(transaction, ended);
     },
     { behavior: 'immediate' },
   );

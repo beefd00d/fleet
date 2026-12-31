@@ -1,0 +1,7 @@
+---
+# Never without a word, so that nobody believes that it was done.
+- name: Stop when services on the tailnet are asked for
+  ansible.builtin.assert:
+    that: fleet_tailnet_services | length == 0
+    fail_msg: "This version of the setup cannot do this yet. Leave fleet_tailnet_services empty"
+    quiet: true

@@ -1,0 +1,13 @@
+import type { Database } from '../../server/database/connection';
+import type { TaskOutcome } from '../../server/schedules/schedules';
+import type { WorkerSettings } from '../../server/settings';
+import type { MachineReading } from '../readMachine/auditAlone';
+
+/** A task of Fleet itself. */
+export type FleetTask = (database: Database, settings: WorkerSettings, signal: AbortSignal) => Promise<TaskOutcome>;
+
+/** A task that runs once for each machine. */
+export type MachineTask = (reading: MachineReading) => Promise<TaskOutcome>;
+
+/** For a key whose `isBuilt` in `src/shared/schedules.ts` is false, so nothing starts it. */
+export const notBuiltTask = () => Promise.reject(new Error('Fleet cannot do this task yet'));

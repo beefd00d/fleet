@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import type { JsonValue } from '../../../shared/documents';
-import { jobStatuses, jobStepStatuses, scheduleRunResults } from '../../../shared/values';
+import { jobStatuses, jobStepStatuses, notificationKinds, scheduleRunResults } from '../../../shared/values';
 import { allowedValues, baseColumns, flag, json, timestamp } from './columns';
 import { machine } from './machines';
 
@@ -82,6 +82,9 @@ export const schedule = sqliteTable(
     // Minutes after midnight in the configured timezone. The end may be before the start, for a window over midnight.
     windowStart: integer(),
     windowEnd: integer(),
+    // Only for a schedule that the machine keeps itself, such as the one of its automatic updates.
+    appliedAt: timestamp(),
+    applyProblem: text(),
   },
   (table) => [
     check('schedule_one_timing', sql`(${table.intervalSeconds} is null) <> (${table.cronExpression} is null)`),
@@ -118,3 +121,58 @@ export const scheduleRun = sqliteTable(
     index('schedule_run_due_at_index').on(table.dueAt),
   ],
 );
+
+/** A task that must run soon, whatever its schedule says. The row goes away when the run starts. */
+export const taskRequest = sqliteTable(
+  'task_request',
+  {
+    ...baseColumns(),
+    taskKey: text().notNull(),
+    machineId: text().references(() => machine.id, { onDelete: 'cascade' }),
+    requestedAt: timestamp().notNull(),
+    actor: text().notNull(),
+  },
+  (table) => [
+    uniqueIndex('task_request_machine_unique').on(table.taskKey, table.machineId),
+    // As for the defaults of `schedule`.
+    uniqueIndex('task_request_fleet_unique')
+      .on(table.taskKey)
+      .where(sql`${table.machineId} is null`),
+  ],
+);
+
+/** What waits to be sent to the owner, and what was sent. */
+export const notification = sqliteTable(
+  'notification',
+  {
+    ...baseColumns(),
+    /** The same finding gets the same key, so that it is sent once. */
+    dedupeKey: text().notNull().unique(),
+    kind: text({ enum: notificationKinds }).notNull(),
+    machineId: text().references(() => machine.id, { onDelete: 'set null' }),
+    title: text().notNull(),
+    body: text().notNull(),
+    nextAttemptAt: timestamp().notNull(),
+    sentAt: timestamp(),
+    attempts: integer().notNull().default(0),
+    lastError: text(),
+  },
+  (table) => [
+    allowedValues('notification_kind_allowed', table.kind, notificationKinds),
+    index('notification_waiting_index')
+      .on(table.nextAttemptAt)
+      .where(sql`${table.sentAt} is null`),
+    index('notification_machine_index').on(table.machineId),
+  ],
+);
+
+/** How the last poll of an outside service went. Overwritten on each poll. */
+export const integrationState = sqliteTable('integration_state', {
+  ...baseColumns(),
+  integration: text().notNull().unique(),
+  enabled: flag().notNull().default(true),
+  lastAttemptAt: timestamp(),
+  lastSuccessAt: timestamp(),
+  /** Why the last poll failed. Null when it worked. */
+  problem: text(),
+});

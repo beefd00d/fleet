@@ -1,0 +1,95 @@
+import { eq } from 'drizzle-orm';
+import type { Transaction } from '../../server/database/connection';
+import { machine } from '../../server/database/schema';
+import { saveDetection } from '../../server/detection/applyDetection';
+import { describeAudit } from '../../server/detection/describeAudit';
+import { hasJobWorkedSince, saveAudit } from '../../server/detection/savedAudit';
+import { describeError, writeLog } from '../../server/log';
+import { logProblems, readCentralAudit } from '../../server/setup/centralFacts';
+import type { TaskOutcome } from '../../server/schedules/schedules';
+import { parseAudit } from '../../shared';
+import { auditAlone, type MachineReading } from './auditAlone';
+import type { AuditReader } from './auditReader';
+import { checksReader } from './readers/checks';
+import { firewallReader } from './readers/firewall';
+import { systemDetailsReader } from './readers/systemDetails';
+import { updatesReader } from './readers/updates';
+
+/** The checks come last, because they can use what the others have saved. */
+const readers: Readonly<Record<string, AuditReader>> = {
+  systemDetails: systemDetailsReader,
+  firewall: firewallReader,
+  updates: updatesReader,
+  checks: checksReader,
+};
+
+type Machine = typeof machine.$inferSelect;
+
+const unknownForm = 'The answer of fleet-audit has a form that this version of Fleet does not know';
+const jobWorked = 'A job worked on the machine meanwhile. Fleet looks again when it has ended';
+
+/**
+ * Runs fleet-audit on one machine without a job, and saves the answer with everything that Fleet takes from it. Fleet does not log in to
+ * its own machine, whose timer leaves the answer in a file. Throws when there is no answer.
+ */
+export async function readMachine(reading: MachineReading): Promise<TaskOutcome> {
+  const { database, machineId, signal } = reading;
+  const startedAt = new Date();
+  const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
+  if (!target) return { skipped: 'This machine no longer exists' };
+  if (target.isCentral && !reading.settings.FLEET_AUDIT_DIRECTORY) {
+    return { skipped: 'fleet-audit does not run beside this Fleet' };
+  }
+  let answer: { audit: unknown; seenAt: Date } | { problem: string };
+  try {
+    answer = await askMachine(reading, target);
+  } catch (error) {
+    signal.throwIfAborted();
+    answer = { problem: describeError(error) };
+  }
+  const audit = 'audit' in answer ? parseAudit(answer.audit) : null;
+  const detection = audit && describeAudit(audit);
+
+  const problem = 'problem' in answer ? answer.problem : unknownForm;
+  const outcome = database.transaction(
+    (transaction): TaskOutcome => {
+      // Asked in the same step that saves, so that no job can start in between.
+      if (hasJobWorkedSince(transaction, machineId, startedAt)) return { skipped: jobWorked };
+      const current = transaction.select().from(machine).where(eq(machine.id, machineId)).get();
+      if (!current) return { skipped: 'This machine no longer exists' };
+      if (!audit || !detection || !('seenAt' in answer)) {
+        callReaders(transaction, (reader, inner) =>
+          reader.fail?.(inner, { machine: current, problem, failedAt: new Date() }),
+        );
+        return undefined;
+      }
+      const { seenAt } = answer;
+      saveAudit(transaction, machineId, audit, seenAt);
+      logProblems(saveDetection(transaction, current, detection, seenAt));
+      callReaders(transaction, (reader, inner) => reader.read(inner, { machine: current, audit, seenAt }));
+      return undefined;
+    },
+    { behavior: 'immediate' },
+  );
+  if (!outcome && !detection) throw new Error(`${target.name}: ${problem}`);
+  return outcome;
+}
+
+async function askMachine(reading: MachineReading, { isCentral }: Machine) {
+  const { FLEET_AUDIT_DIRECTORY: directory } = reading.settings;
+  if (isCentral && directory) return readCentralAudit(directory);
+  const answer = await auditAlone(reading);
+  // Not the time that the machine gives, because its clock can be wrong.
+  return 'audit' in answer ? { ...answer, seenAt: new Date() } : answer;
+}
+
+/** Each in a step of its own, so that a fault in one does not cost the audit or the others. */
+function callReaders(transaction: Transaction, call: (reader: AuditReader, inner: Transaction) => void) {
+  for (const [name, reader] of Object.entries(readers)) {
+    try {
+      transaction.transaction((inner) => call(reader, inner));
+    } catch (error) {
+      writeLog('error', 'A part of an audit could not be used', { reader: name, error: describeError(error) });
+    }
+  }
+}

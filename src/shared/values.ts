@@ -107,6 +107,9 @@ export const checkSeverities = ['critical', 'warning', 'notice'] as const;
 export const checkSeveritySchema = z.enum(checkSeverities);
 export type CheckSeverity = z.infer<typeof checkSeveritySchema>;
 
+export const notificationKinds = ['finding', 'recovery', 'daily_summary', 'test'] as const;
+export type NotificationKind = (typeof notificationKinds)[number];
+
 export const systemSections = [
   'system',
   'hardware',

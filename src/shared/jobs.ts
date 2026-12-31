@@ -16,6 +16,14 @@ export const jobTypes = [
   'check_service',
   'change_records',
   'point_name',
+  // Stand-ins until they are built. No page starts them yet.
+  'fix_check',
+  'change_firewall',
+  'install_updates',
+  'apply_update_schedule',
+  'install_pulse_agent',
+  'restart_machine',
+  'update_machines',
 ] as const;
 export const jobTypeSchema = z.enum(jobTypes);
 export type JobType = z.infer<typeof jobTypeSchema>;
@@ -32,6 +40,13 @@ export const jobTitles: Readonly<Record<JobType, string>> = {
   check_service: 'Check a service before its name points at a machine',
   change_records: 'Change records in DNS',
   point_name: 'Point a name at a machine',
+  fix_check: 'Fix a finding',
+  change_firewall: 'Change the firewall',
+  install_updates: 'Install updates',
+  apply_update_schedule: 'Change the time of the automatic updates',
+  install_pulse_agent: 'Install the Pulse agent',
+  restart_machine: 'Restart the machine',
+  update_machines: 'Install updates on several machines',
 };
 
 /** The steps of each job, in the order in which they run. */
@@ -78,6 +93,13 @@ export const jobStepKeys = {
   check_service: ['check_service'],
   change_records: ['change_records'],
   point_name: ['change_records', 'wait_for_dns', 'test_site'],
+  fix_check: ['fix_check'],
+  change_firewall: ['change_firewall'],
+  install_updates: ['install_updates'],
+  apply_update_schedule: ['apply_update_schedule'],
+  install_pulse_agent: ['pulse'],
+  restart_machine: ['restart_machine'],
+  update_machines: ['update_machines'],
 } as const satisfies Record<JobType, readonly string[]>;
 
 /** The jobs about domains. They belong to no machine and need no login. */
@@ -120,6 +142,12 @@ export const jobStepTitles: Readonly<Record<JobStepKey, string>> = {
   change_records: 'Change the records',
   wait_for_dns: 'Wait until public DNS shows it',
   test_site: 'Test the site',
+  fix_check: 'Put it back as expected',
+  change_firewall: 'Change the rules',
+  install_updates: 'Install the updates',
+  apply_update_schedule: 'Save the time on the machine',
+  restart_machine: 'Restart the machine',
+  update_machines: 'Update one machine after the other',
 };
 
 /**

@@ -3,7 +3,7 @@ import type { GuestKind } from '../../shared';
 import type { Reader } from '../database/connection';
 import { guest, snapshot } from '../database/schema';
 import { formatMoment } from '../formatMoment';
-import { guestReadSeconds } from '../schedules/schedules';
+import { readOldestAcceptable } from '../schedules/schedules';
 
 /** The name in the table `snapshot`. */
 export const proxmoxIntegration = 'proxmox';
@@ -17,9 +17,6 @@ export interface ProxmoxFacts {
   /** In milliseconds. Null before the first list of guests. The node can answer while its guests cannot be read. */
   guestsReadAt: number | null;
 }
-
-/** One reading can fail, such as while the node restarts. */
-const oldestReadMilliseconds = 3 * guestReadSeconds * 1000;
 
 export function readProxmoxPayload(database: Reader, machineId: string) {
   const row = database
@@ -36,12 +33,13 @@ export function readProxmoxFacts(database: Reader, machineId: string) {
   const found = readProxmoxPayload(database, machineId);
   if (!found) return null;
   const { version, storage, guestsReadAt } = found.payload;
+  const oldest = readOldestAcceptable(database, 'proxmox_refresh');
   return {
     version,
     storage,
     // Without a time in what was saved before there was a table of guests.
     guestsReadAt: guestsReadAt ? formatMoment(new Date(guestsReadAt)) : null,
-    isOutdated: Boolean(guestsReadAt) && Date.now() - Number(guestsReadAt) > oldestReadMilliseconds,
+    isOutdated: guestsReadAt !== null && oldest !== null && Date.now() - guestsReadAt > oldest,
   };
 }
 

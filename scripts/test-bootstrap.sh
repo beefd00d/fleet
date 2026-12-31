@@ -6,7 +6,7 @@
 set -euo pipefail
 
 system=$1
-roles=base,user,sshd,audit
+roles=base,automatic_updates,user,sshd,audit
 repository=$(cd "$(dirname "$0")/.." && pwd)
 # The system can be given with a digest.
 name=${system%@*}

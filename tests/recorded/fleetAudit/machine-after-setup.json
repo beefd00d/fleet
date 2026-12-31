@@ -1,0 +1,1352 @@
+{
+  "schema_version": 1,
+  "script_version": "1.6.0",
+  "generated_at": "2026-12-31T12:49:35Z",
+  "duration_milliseconds": 1429,
+  "sections": {
+    "system": {
+      "hostname": {
+        "status": "known",
+        "value": {
+          "running": "atlas",
+          "configured": "atlas"
+        }
+      },
+      "operating_system": {
+        "status": "known",
+        "value": {
+          "name": "Ubuntu 24.04.5 LTS",
+          "id": "ubuntu",
+          "version_id": "24.04"
+        }
+      },
+      "kernel": {
+        "status": "known",
+        "value": {
+          "release": "6.8.0-163-generic",
+          "architecture": "x86_64"
+        }
+      },
+      "virtualization": {
+        "status": "known",
+        "value": {
+          "type": "kvm",
+          "is_container": false
+        }
+      }
+    },
+    "hardware": {
+      "processor": {
+        "status": "known",
+        "value": {
+          "model": "Example CPU 2.40GHz",
+          "maximum_megahertz": null,
+          "sockets": 1,
+          "cores": 4,
+          "threads": 4
+        }
+      },
+      "memory": {
+        "status": "known",
+        "value": {
+          "total_kilobytes": 4009124,
+          "swap_kilobytes": 0
+        }
+      },
+      "disks": {
+        "status": "known",
+        "value": [
+          {
+            "name": "sda",
+            "model": "Virtual disk",
+            "serial": "drive-scsi0",
+            "size_bytes": 21474836480,
+            "rotational": false,
+            "transport": null,
+            "mount_points": ["/", "/boot", "/boot/efi"],
+            "arrays": [],
+            "volumes": [
+              {
+                "name": "sda1",
+                "type_name": "Linux filesystem",
+                "size_bytes": 20400029184,
+                "filesystem_type": "ext4",
+                "label": "cloudimg-rootfs",
+                "encrypted": false,
+                "group": null,
+                "mount_points": ["/"]
+              },
+              {
+                "name": "sda14",
+                "type_name": "BIOS boot",
+                "size_bytes": 4194304,
+                "filesystem_type": null,
+                "label": null,
+                "encrypted": false,
+                "group": null,
+                "mount_points": []
+              },
+              {
+                "name": "sda15",
+                "type_name": "EFI System",
+                "size_bytes": 111149056,
+                "filesystem_type": "vfat",
+                "label": "UEFI",
+                "encrypted": false,
+                "group": null,
+                "mount_points": ["/boot/efi"]
+              },
+              {
+                "name": "sda16",
+                "type_name": "Linux extended boot",
+                "size_bytes": 957350400,
+                "filesystem_type": "ext4",
+                "label": "BOOT",
+                "encrypted": false,
+                "group": null,
+                "mount_points": ["/boot"]
+              }
+            ]
+          }
+        ]
+      },
+      "disk_groups": {
+        "status": "known",
+        "value": []
+      },
+      "filesystems": {
+        "status": "known",
+        "value": [
+          {
+            "type": "ext4",
+            "mount_points": ["/"],
+            "read_only": false,
+            "size_bytes": 19682557952,
+            "used_bytes": 2890608640,
+            "free_bytes": 16775172096
+          },
+          {
+            "type": "ext4",
+            "mount_points": ["/boot"],
+            "read_only": false,
+            "size_bytes": 923156480,
+            "used_bytes": 122523648,
+            "free_bytes": 735989760
+          },
+          {
+            "type": "vfat",
+            "mount_points": ["/boot/efi"],
+            "read_only": false,
+            "size_bytes": 109395456,
+            "used_bytes": 6399488,
+            "free_bytes": 102995968
+          }
+        ]
+      }
+    },
+    "network": {
+      "addresses": {
+        "status": "known",
+        "value": [
+          {
+            "interface": "eth0",
+            "family": "ipv4",
+            "address": "192.0.2.14",
+            "prefix_length": 24,
+            "scope": "private"
+          },
+          {
+            "interface": "tailscale0",
+            "family": "ipv4",
+            "address": "100.64.0.9",
+            "prefix_length": 32,
+            "scope": "tailnet"
+          },
+          {
+            "interface": "tailscale0",
+            "family": "ipv6",
+            "address": "fd7a:115c:a1e0::9",
+            "prefix_length": 128,
+            "scope": "tailnet"
+          }
+        ]
+      },
+      "outgoing": {
+        "status": "known",
+        "value": {
+          "ipv4": "192.0.2.14",
+          "ipv6": null
+        }
+      },
+      "cloud_init": {
+        "status": "known",
+        "value": {
+          "cloud": "unknown",
+          "addresses": []
+        }
+      }
+    },
+    "ssh": {
+      "settings": {
+        "status": "known",
+        "value": {
+          "port": [22, 5822],
+          "listenaddress": ["[::]:22", "0.0.0.0:22", "[::]:5822", "0.0.0.0:5822"],
+          "permitrootlogin": "no",
+          "passwordauthentication": "no",
+          "kbdinteractiveauthentication": "no",
+          "pubkeyauthentication": "yes",
+          "permitemptypasswords": "no",
+          "hostbasedauthentication": "no",
+          "gssapiauthentication": "no",
+          "authenticationmethods": "any",
+          "authorizedkeysfile": [".ssh/authorized_keys", ".ssh/authorized_keys2"],
+          "authorizedkeyscommand": "none",
+          "trustedusercakeys": "none",
+          "allowusers": [],
+          "denyusers": [],
+          "allowgroups": [],
+          "denygroups": [],
+          "allowtcpforwarding": "yes",
+          "allowstreamlocalforwarding": "yes",
+          "gatewayports": "no"
+        }
+      },
+      "match_blocks": {
+        "status": "known",
+        "value": []
+      },
+      "start": {
+        "status": "known",
+        "value": {
+          "command": "/usr/sbin/sshd -D $SSHD_OPTS",
+          "options": ""
+        }
+      },
+      "units": {
+        "status": "known",
+        "value": {
+          "service": {
+            "running": true,
+            "starts_at_boot": false,
+            "active_state": "active",
+            "enabled_state": "disabled"
+          },
+          "socket": {
+            "running": true,
+            "starts_at_boot": true,
+            "active_state": "active",
+            "enabled_state": "enabled"
+          }
+        }
+      },
+      "listening": {
+        "status": "known",
+        "value": [
+          {
+            "protocol": "tcp",
+            "address": "0.0.0.0",
+            "interface": null,
+            "port": 22,
+            "scope": "any",
+            "processes": [
+              {
+                "program": "sshd",
+                "executable": "/usr/sbin/sshd",
+                "user": "root",
+                "unit": "ssh.service"
+              },
+              {
+                "program": "systemd",
+                "executable": "/usr/lib/systemd/systemd",
+                "user": "root",
+                "unit": "init.scope"
+              }
+            ]
+          },
+          {
+            "protocol": "tcp",
+            "address": "::",
+            "interface": null,
+            "port": 22,
+            "scope": "any",
+            "processes": [
+              {
+                "program": "sshd",
+                "executable": "/usr/sbin/sshd",
+                "user": "root",
+                "unit": "ssh.service"
+              },
+              {
+                "program": "systemd",
+                "executable": "/usr/lib/systemd/systemd",
+                "user": "root",
+                "unit": "init.scope"
+              }
+            ]
+          },
+          {
+            "protocol": "tcp",
+            "address": "0.0.0.0",
+            "interface": null,
+            "port": 5822,
+            "scope": "any",
+            "processes": [
+              {
+                "program": "sshd",
+                "executable": "/usr/sbin/sshd",
+                "user": "root",
+                "unit": "ssh.service"
+              },
+              {
+                "program": "systemd",
+                "executable": "/usr/lib/systemd/systemd",
+                "user": "root",
+                "unit": "init.scope"
+              }
+            ]
+          },
+          {
+            "protocol": "tcp",
+            "address": "::",
+            "interface": null,
+            "port": 5822,
+            "scope": "any",
+            "processes": [
+              {
+                "program": "sshd",
+                "executable": "/usr/sbin/sshd",
+                "user": "root",
+                "unit": "ssh.service"
+              },
+              {
+                "program": "systemd",
+                "executable": "/usr/lib/systemd/systemd",
+                "user": "root",
+                "unit": "init.scope"
+              }
+            ]
+          }
+        ]
+      },
+      "at_next_start": {
+        "status": "known",
+        "value": [
+          {
+            "unit": "ssh.socket",
+            "ports": [22, 5822]
+          }
+        ]
+      },
+      "authorized_keys": {
+        "status": "known",
+        "value": [
+          {
+            "user": "root",
+            "path": "/root/.ssh/authorized_keys",
+            "keys": [
+              {
+                "type": "ssh-ed25519",
+                "fingerprint": "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                "comment": "fleet",
+                "options": []
+              }
+            ],
+            "invalid_lines": []
+          },
+          {
+            "user": "alex",
+            "path": "/home/alex/.ssh/authorized_keys",
+            "keys": [
+              {
+                "type": "ssh-ed25519",
+                "fingerprint": "SHA256:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+                "comment": "fleet",
+                "options": []
+              }
+            ],
+            "invalid_lines": []
+          }
+        ]
+      }
+    },
+    "firewall": {
+      "ufw_loaded": {
+        "status": "known",
+        "value": {
+          "ipv4": {
+            "active": true,
+            "policies": {
+              "input": "DROP",
+              "forward": "DROP",
+              "output": "ACCEPT"
+            },
+            "rules": [
+              "-A ufw-after-input -p udp -m udp --dport 137 -j ufw-skip-to-policy-input",
+              "-A ufw-after-input -p udp -m udp --dport 138 -j ufw-skip-to-policy-input",
+              "-A ufw-after-input -p tcp -m tcp --dport 139 -j ufw-skip-to-policy-input",
+              "-A ufw-after-input -p tcp -m tcp --dport 445 -j ufw-skip-to-policy-input",
+              "-A ufw-after-input -p udp -m udp --dport 67 -j ufw-skip-to-policy-input",
+              "-A ufw-after-input -p udp -m udp --dport 68 -j ufw-skip-to-policy-input",
+              "-A ufw-after-input -m addrtype --dst-type BROADCAST -j ufw-skip-to-policy-input",
+              "-A ufw-after-logging-forward -m limit --limit 3/min --limit-burst 10 -j LOG --log-prefix \"[UFW BLOCK] \"",
+              "-A ufw-after-logging-input -m limit --limit 3/min --limit-burst 10 -j LOG --log-prefix \"[UFW BLOCK] \"",
+              "-A ufw-before-forward -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
+              "-A ufw-before-forward -p icmp -m icmp --icmp-type 3 -j ACCEPT",
+              "-A ufw-before-forward -p icmp -m icmp --icmp-type 11 -j ACCEPT",
+              "-A ufw-before-forward -p icmp -m icmp --icmp-type 12 -j ACCEPT",
+              "-A ufw-before-forward -p icmp -m icmp --icmp-type 8 -j ACCEPT",
+              "-A ufw-before-forward -j ufw-user-forward",
+              "-A ufw-before-input -i lo -j ACCEPT",
+              "-A ufw-before-input -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
+              "-A ufw-before-input -m conntrack --ctstate INVALID -j ufw-logging-deny",
+              "-A ufw-before-input -m conntrack --ctstate INVALID -j DROP",
+              "-A ufw-before-input -p icmp -m icmp --icmp-type 3 -j ACCEPT",
+              "-A ufw-before-input -p icmp -m icmp --icmp-type 11 -j ACCEPT",
+              "-A ufw-before-input -p icmp -m icmp --icmp-type 12 -j ACCEPT",
+              "-A ufw-before-input -p icmp -m icmp --icmp-type 8 -j ACCEPT",
+              "-A ufw-before-input -p udp -m udp --sport 67 --dport 68 -j ACCEPT",
+              "-A ufw-before-input -j ufw-not-local",
+              "-A ufw-before-input -d 224.0.0.251/32 -p udp -m udp --dport 5353 -j ACCEPT",
+              "-A ufw-before-input -d 239.255.255.250/32 -p udp -m udp --dport 1900 -j ACCEPT",
+              "-A ufw-before-input -j ufw-user-input",
+              "-A ufw-before-output -o lo -j ACCEPT",
+              "-A ufw-before-output -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
+              "-A ufw-before-output -j ufw-user-output",
+              "-A ufw-logging-allow -m limit --limit 3/min --limit-burst 10 -j LOG --log-prefix \"[UFW ALLOW] \"",
+              "-A ufw-logging-deny -m conntrack --ctstate INVALID -m limit --limit 3/min --limit-burst 10 -j RETURN",
+              "-A ufw-logging-deny -m limit --limit 3/min --limit-burst 10 -j LOG --log-prefix \"[UFW BLOCK] \"",
+              "-A ufw-not-local -m addrtype --dst-type LOCAL -j RETURN",
+              "-A ufw-not-local -m addrtype --dst-type MULTICAST -j RETURN",
+              "-A ufw-not-local -m addrtype --dst-type BROADCAST -j RETURN",
+              "-A ufw-not-local -m limit --limit 3/min --limit-burst 10 -j ufw-logging-deny",
+              "-A ufw-not-local -j DROP",
+              "-A ufw-skip-to-policy-forward -j DROP",
+              "-A ufw-skip-to-policy-input -j DROP",
+              "-A ufw-skip-to-policy-output -j ACCEPT",
+              "-A ufw-track-output -p tcp -m conntrack --ctstate NEW -j ACCEPT",
+              "-A ufw-track-output -p udp -m conntrack --ctstate NEW -j ACCEPT",
+              "-A ufw-user-input -i tailscale0 -j ACCEPT",
+              "-A ufw-user-input -p tcp -m tcp --dport 22 -j ACCEPT",
+              "-A ufw-user-input -p tcp -m tcp --dport 5822 -j ACCEPT",
+              "-A ufw-user-input -p tcp -m tcp --dport 80 -j ACCEPT",
+              "-A ufw-user-input -p tcp -m tcp --dport 443 -j ACCEPT",
+              "-A ufw-user-input -p udp -m udp --dport 443 -j ACCEPT",
+              "-A ufw-user-limit -m limit --limit 3/min -j LOG --log-prefix \"[UFW LIMIT BLOCK] \"",
+              "-A ufw-user-limit -j REJECT --reject-with icmp-port-unreachable",
+              "-A ufw-user-limit-accept -j ACCEPT"
+            ]
+          },
+          "ipv6": {
+            "active": true,
+            "policies": {
+              "input": "DROP",
+              "forward": "DROP",
+              "output": "ACCEPT"
+            },
+            "rules": [
+              "-A ufw6-after-input -p udp -m udp --dport 137 -j ufw6-skip-to-policy-input",
+              "-A ufw6-after-input -p udp -m udp --dport 138 -j ufw6-skip-to-policy-input",
+              "-A ufw6-after-input -p tcp -m tcp --dport 139 -j ufw6-skip-to-policy-input",
+              "-A ufw6-after-input -p tcp -m tcp --dport 445 -j ufw6-skip-to-policy-input",
+              "-A ufw6-after-input -p udp -m udp --dport 546 -j ufw6-skip-to-policy-input",
+              "-A ufw6-after-input -p udp -m udp --dport 547 -j ufw6-skip-to-policy-input",
+              "-A ufw6-after-logging-forward -m limit --limit 3/min --limit-burst 10 -j LOG --log-prefix \"[UFW BLOCK] \"",
+              "-A ufw6-after-logging-input -m limit --limit 3/min --limit-burst 10 -j LOG --log-prefix \"[UFW BLOCK] \"",
+              "-A ufw6-before-forward -m rt --rt-type 0 -j DROP",
+              "-A ufw6-before-forward -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
+              "-A ufw6-before-forward -p ipv6-icmp -m icmp6 --icmpv6-type 1 -j ACCEPT",
+              "-A ufw6-before-forward -p ipv6-icmp -m icmp6 --icmpv6-type 2 -j ACCEPT",
+              "-A ufw6-before-forward -p ipv6-icmp -m icmp6 --icmpv6-type 3 -j ACCEPT",
+              "-A ufw6-before-forward -p ipv6-icmp -m icmp6 --icmpv6-type 4 -j ACCEPT",
+              "-A ufw6-before-forward -p ipv6-icmp -m icmp6 --icmpv6-type 128 -j ACCEPT",
+              "-A ufw6-before-forward -p ipv6-icmp -m icmp6 --icmpv6-type 129 -j ACCEPT",
+              "-A ufw6-before-forward -j ufw6-user-forward",
+              "-A ufw6-before-input -i lo -j ACCEPT",
+              "-A ufw6-before-input -m rt --rt-type 0 -j DROP",
+              "-A ufw6-before-input -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
+              "-A ufw6-before-input -p ipv6-icmp -m icmp6 --icmpv6-type 129 -j ACCEPT",
+              "-A ufw6-before-input -m conntrack --ctstate INVALID -j ufw6-logging-deny",
+              "-A ufw6-before-input -m conntrack --ctstate INVALID -j DROP",
+              "-A ufw6-before-input -p ipv6-icmp -m icmp6 --icmpv6-type 1 -j ACCEPT",
+              "-A ufw6-before-input -p ipv6-icmp -m icmp6 --icmpv6-type 2 -j ACCEPT",
+              "-A ufw6-before-input -p ipv6-icmp -m icmp6 --icmpv6-type 3 -j ACCEPT",
+              "-A ufw6-before-input -p ipv6-icmp -m icmp6 --icmpv6-type 4 -j ACCEPT",
+              "-A ufw6-before-input -p ipv6-icmp -m icmp6 --icmpv6-type 128 -j ACCEPT",
+              "-A ufw6-before-input -p ipv6-icmp -m icmp6 --icmpv6-type 133 -m hl --hl-eq 255 -j ACCEPT",
+              "-A ufw6-before-input -p ipv6-icmp -m icmp6 --icmpv6-type 134 -m hl --hl-eq 255 -j ACCEPT",
+              "-A ufw6-before-input -p ipv6-icmp -m icmp6 --icmpv6-type 135 -m hl --hl-eq 255 -j ACCEPT",
+              "-A ufw6-before-input -p ipv6-icmp -m icmp6 --icmpv6-type 136 -m hl --hl-eq 255 -j ACCEPT",
+              "-A ufw6-before-input -p ipv6-icmp -m icmp6 --icmpv6-type 141 -m hl --hl-eq 255 -j ACCEPT",
+              "-A ufw6-before-input -p ipv6-icmp -m icmp6 --icmpv6-type 142 -m hl --hl-eq 255 -j ACCEPT",
+              "-A ufw6-before-input -s fe80::/10 -p ipv6-icmp -m icmp6 --icmpv6-type 130 -j ACCEPT",
+              "-A ufw6-before-input -s fe80::/10 -p ipv6-icmp -m icmp6 --icmpv6-type 131 -j ACCEPT",
+              "-A ufw6-before-input -s fe80::/10 -p ipv6-icmp -m icmp6 --icmpv6-type 132 -j ACCEPT",
+              "-A ufw6-before-input -s fe80::/10 -p ipv6-icmp -m icmp6 --icmpv6-type 143 -j ACCEPT",
+              "-A ufw6-before-input -p ipv6-icmp -m icmp6 --icmpv6-type 148 -m hl --hl-eq 255 -j ACCEPT",
+              "-A ufw6-before-input -p ipv6-icmp -m icmp6 --icmpv6-type 149 -m hl --hl-eq 255 -j ACCEPT",
+              "-A ufw6-before-input -s fe80::/10 -p ipv6-icmp -m icmp6 --icmpv6-type 151 -m hl --hl-eq 1 -j ACCEPT",
+              "-A ufw6-before-input -s fe80::/10 -p ipv6-icmp -m icmp6 --icmpv6-type 152 -m hl --hl-eq 1 -j ACCEPT",
+              "-A ufw6-before-input -s fe80::/10 -p ipv6-icmp -m icmp6 --icmpv6-type 153 -m hl --hl-eq 1 -j ACCEPT",
+              "-A ufw6-before-input -p ipv6-icmp -m icmp6 --icmpv6-type 144 -j ACCEPT",
+              "-A ufw6-before-input -p ipv6-icmp -m icmp6 --icmpv6-type 145 -j ACCEPT",
+              "-A ufw6-before-input -p ipv6-icmp -m icmp6 --icmpv6-type 146 -j ACCEPT",
+              "-A ufw6-before-input -p ipv6-icmp -m icmp6 --icmpv6-type 147 -j ACCEPT",
+              "-A ufw6-before-input -s fe80::/10 -d fe80::/10 -p udp -m udp --sport 547 --dport 546 -j ACCEPT",
+              "-A ufw6-before-input -d ff02::fb/128 -p udp -m udp --dport 5353 -j ACCEPT",
+              "-A ufw6-before-input -d ff02::f/128 -p udp -m udp --dport 1900 -j ACCEPT",
+              "-A ufw6-before-input -j ufw6-user-input",
+              "-A ufw6-before-output -o lo -j ACCEPT",
+              "-A ufw6-before-output -m rt --rt-type 0 -j DROP",
+              "-A ufw6-before-output -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
+              "-A ufw6-before-output -p ipv6-icmp -m icmp6 --icmpv6-type 1 -j ACCEPT",
+              "-A ufw6-before-output -p ipv6-icmp -m icmp6 --icmpv6-type 2 -j ACCEPT",
+              "-A ufw6-before-output -p ipv6-icmp -m icmp6 --icmpv6-type 3 -j ACCEPT",
+              "-A ufw6-before-output -p ipv6-icmp -m icmp6 --icmpv6-type 4 -j ACCEPT",
+              "-A ufw6-before-output -p ipv6-icmp -m icmp6 --icmpv6-type 128 -j ACCEPT",
+              "-A ufw6-before-output -p ipv6-icmp -m icmp6 --icmpv6-type 129 -j ACCEPT",
+              "-A ufw6-before-output -p ipv6-icmp -m icmp6 --icmpv6-type 133 -m hl --hl-eq 255 -j ACCEPT",
+              "-A ufw6-before-output -p ipv6-icmp -m icmp6 --icmpv6-type 136 -m hl --hl-eq 255 -j ACCEPT",
+              "-A ufw6-before-output -p ipv6-icmp -m icmp6 --icmpv6-type 135 -m hl --hl-eq 255 -j ACCEPT",
+              "-A ufw6-before-output -p ipv6-icmp -m icmp6 --icmpv6-type 134 -m hl --hl-eq 255 -j ACCEPT",
+              "-A ufw6-before-output -p ipv6-icmp -m icmp6 --icmpv6-type 141 -m hl --hl-eq 255 -j ACCEPT",
+              "-A ufw6-before-output -p ipv6-icmp -m icmp6 --icmpv6-type 142 -m hl --hl-eq 255 -j ACCEPT",
+              "-A ufw6-before-output -s fe80::/10 -p ipv6-icmp -m icmp6 --icmpv6-type 130 -j ACCEPT",
+              "-A ufw6-before-output -s fe80::/10 -p ipv6-icmp -m icmp6 --icmpv6-type 131 -j ACCEPT",
+              "-A ufw6-before-output -s fe80::/10 -p ipv6-icmp -m icmp6 --icmpv6-type 132 -j ACCEPT",
+              "-A ufw6-before-output -s fe80::/10 -p ipv6-icmp -m icmp6 --icmpv6-type 143 -j ACCEPT",
+              "-A ufw6-before-output -p ipv6-icmp -m icmp6 --icmpv6-type 148 -m hl --hl-eq 255 -j ACCEPT",
+              "-A ufw6-before-output -p ipv6-icmp -m icmp6 --icmpv6-type 149 -m hl --hl-eq 255 -j ACCEPT",
+              "-A ufw6-before-output -s fe80::/10 -p ipv6-icmp -m icmp6 --icmpv6-type 151 -m hl --hl-eq 1 -j ACCEPT",
+              "-A ufw6-before-output -s fe80::/10 -p ipv6-icmp -m icmp6 --icmpv6-type 152 -m hl --hl-eq 1 -j ACCEPT",
+              "-A ufw6-before-output -s fe80::/10 -p ipv6-icmp -m icmp6 --icmpv6-type 153 -m hl --hl-eq 1 -j ACCEPT",
+              "-A ufw6-before-output -j ufw6-user-output",
+              "-A ufw6-logging-allow -m limit --limit 3/min --limit-burst 10 -j LOG --log-prefix \"[UFW ALLOW] \"",
+              "-A ufw6-logging-deny -m conntrack --ctstate INVALID -m limit --limit 3/min --limit-burst 10 -j RETURN",
+              "-A ufw6-logging-deny -m limit --limit 3/min --limit-burst 10 -j LOG --log-prefix \"[UFW BLOCK] \"",
+              "-A ufw6-skip-to-policy-forward -j DROP",
+              "-A ufw6-skip-to-policy-input -j DROP",
+              "-A ufw6-skip-to-policy-output -j ACCEPT",
+              "-A ufw6-track-output -p tcp -m conntrack --ctstate NEW -j ACCEPT",
+              "-A ufw6-track-output -p udp -m conntrack --ctstate NEW -j ACCEPT",
+              "-A ufw6-user-input -i tailscale0 -j ACCEPT",
+              "-A ufw6-user-input -p tcp -m tcp --dport 22 -j ACCEPT",
+              "-A ufw6-user-input -p tcp -m tcp --dport 5822 -j ACCEPT",
+              "-A ufw6-user-input -p tcp -m tcp --dport 80 -j ACCEPT",
+              "-A ufw6-user-input -p tcp -m tcp --dport 443 -j ACCEPT",
+              "-A ufw6-user-input -p udp -m udp --dport 443 -j ACCEPT",
+              "-A ufw6-user-limit -m limit --limit 3/min -j LOG --log-prefix \"[UFW LIMIT BLOCK] \"",
+              "-A ufw6-user-limit -j REJECT --reject-with icmp6-port-unreachable",
+              "-A ufw6-user-limit-accept -j ACCEPT"
+            ]
+          }
+        }
+      },
+      "ufw_settings": {
+        "status": "known",
+        "value": {
+          "starts_at_boot": true,
+          "logging": "low",
+          "ipv6": true,
+          "default_policies": {
+            "incoming": "deny",
+            "outgoing": "allow",
+            "routed": "deny"
+          }
+        }
+      },
+      "ufw_rules": {
+        "status": "known",
+        "value": {
+          "rules": [
+            {
+              "family": "ipv4",
+              "action": "allow",
+              "direction": "in",
+              "protocol": "any",
+              "to_address": "0.0.0.0/0",
+              "to_port": "any",
+              "to_application": null,
+              "from_address": "0.0.0.0/0",
+              "from_port": "any",
+              "from_application": null,
+              "interface_in": "tailscale0",
+              "interface_out": null,
+              "log": null,
+              "comment": "fleet"
+            },
+            {
+              "family": "ipv4",
+              "action": "allow",
+              "direction": "in",
+              "protocol": "tcp",
+              "to_address": "0.0.0.0/0",
+              "to_port": "22",
+              "to_application": null,
+              "from_address": "0.0.0.0/0",
+              "from_port": "any",
+              "from_application": null,
+              "interface_in": null,
+              "interface_out": null,
+              "log": null,
+              "comment": "fleet"
+            },
+            {
+              "family": "ipv4",
+              "action": "allow",
+              "direction": "in",
+              "protocol": "tcp",
+              "to_address": "0.0.0.0/0",
+              "to_port": "5822",
+              "to_application": null,
+              "from_address": "0.0.0.0/0",
+              "from_port": "any",
+              "from_application": null,
+              "interface_in": null,
+              "interface_out": null,
+              "log": null,
+              "comment": "fleet"
+            },
+            {
+              "family": "ipv4",
+              "action": "allow",
+              "direction": "in",
+              "protocol": "tcp",
+              "to_address": "0.0.0.0/0",
+              "to_port": "80",
+              "to_application": null,
+              "from_address": "0.0.0.0/0",
+              "from_port": "any",
+              "from_application": null,
+              "interface_in": null,
+              "interface_out": null,
+              "log": null,
+              "comment": "fleet"
+            },
+            {
+              "family": "ipv4",
+              "action": "allow",
+              "direction": "in",
+              "protocol": "tcp",
+              "to_address": "0.0.0.0/0",
+              "to_port": "443",
+              "to_application": null,
+              "from_address": "0.0.0.0/0",
+              "from_port": "any",
+              "from_application": null,
+              "interface_in": null,
+              "interface_out": null,
+              "log": null,
+              "comment": "fleet"
+            },
+            {
+              "family": "ipv4",
+              "action": "allow",
+              "direction": "in",
+              "protocol": "udp",
+              "to_address": "0.0.0.0/0",
+              "to_port": "443",
+              "to_application": null,
+              "from_address": "0.0.0.0/0",
+              "from_port": "any",
+              "from_application": null,
+              "interface_in": null,
+              "interface_out": null,
+              "log": null,
+              "comment": "fleet"
+            },
+            {
+              "family": "ipv6",
+              "action": "allow",
+              "direction": "in",
+              "protocol": "any",
+              "to_address": "::/0",
+              "to_port": "any",
+              "to_application": null,
+              "from_address": "::/0",
+              "from_port": "any",
+              "from_application": null,
+              "interface_in": "tailscale0",
+              "interface_out": null,
+              "log": null,
+              "comment": "fleet"
+            },
+            {
+              "family": "ipv6",
+              "action": "allow",
+              "direction": "in",
+              "protocol": "tcp",
+              "to_address": "::/0",
+              "to_port": "22",
+              "to_application": null,
+              "from_address": "::/0",
+              "from_port": "any",
+              "from_application": null,
+              "interface_in": null,
+              "interface_out": null,
+              "log": null,
+              "comment": "fleet"
+            },
+            {
+              "family": "ipv6",
+              "action": "allow",
+              "direction": "in",
+              "protocol": "tcp",
+              "to_address": "::/0",
+              "to_port": "5822",
+              "to_application": null,
+              "from_address": "::/0",
+              "from_port": "any",
+              "from_application": null,
+              "interface_in": null,
+              "interface_out": null,
+              "log": null,
+              "comment": "fleet"
+            },
+            {
+              "family": "ipv6",
+              "action": "allow",
+              "direction": "in",
+              "protocol": "tcp",
+              "to_address": "::/0",
+              "to_port": "80",
+              "to_application": null,
+              "from_address": "::/0",
+              "from_port": "any",
+              "from_application": null,
+              "interface_in": null,
+              "interface_out": null,
+              "log": null,
+              "comment": "fleet"
+            },
+            {
+              "family": "ipv6",
+              "action": "allow",
+              "direction": "in",
+              "protocol": "tcp",
+              "to_address": "::/0",
+              "to_port": "443",
+              "to_application": null,
+              "from_address": "::/0",
+              "from_port": "any",
+              "from_application": null,
+              "interface_in": null,
+              "interface_out": null,
+              "log": null,
+              "comment": "fleet"
+            },
+            {
+              "family": "ipv6",
+              "action": "allow",
+              "direction": "in",
+              "protocol": "udp",
+              "to_address": "::/0",
+              "to_port": "443",
+              "to_application": null,
+              "from_address": "::/0",
+              "from_port": "any",
+              "from_application": null,
+              "interface_in": null,
+              "interface_out": null,
+              "log": null,
+              "comment": "fleet"
+            }
+          ],
+          "other_files_sha256": {
+            "before.init": "d582653d9c9fa311fd671091f4811c1be6c624cee188ad8beacdb0726aac9c7a",
+            "before.rules": "d63bc8bb2df0d20909267b7b40cb5cc187baba6e0baf95bbf71ac14f92df8e6c",
+            "before6.rules": "e31099b46c2ae40afa92e90dbe5d575c438327e1a4374355872f5eb37db3307b",
+            "after.init": "523a889a415aa8c3ddd171aa5c306517b794a5113ddc2ba9cdae053c5bf20ab0",
+            "after.rules": "9c0c682b2784f238b5f57e2fb44fa6f65e6fdc77050ae35841ecc48ad28e6d55",
+            "after6.rules": "f7ce4c88a2f90c9cfeaf2ff2b741bcb8975dddc9d5a9cb1c293036e742740c18"
+          }
+        }
+      },
+      "ssh_openings": {
+        "status": "known",
+        "value": [
+          {
+            "family": "ipv4",
+            "rule": "-A ufw-user-input -p tcp -m tcp --dport 22 -j ACCEPT",
+            "source": null,
+            "ports": [22]
+          },
+          {
+            "family": "ipv4",
+            "rule": "-A ufw-user-input -p tcp -m tcp --dport 5822 -j ACCEPT",
+            "source": null,
+            "ports": [5822]
+          },
+          {
+            "family": "ipv6",
+            "rule": "-A ufw6-user-input -p tcp -m tcp --dport 22 -j ACCEPT",
+            "source": null,
+            "ports": [22]
+          },
+          {
+            "family": "ipv6",
+            "rule": "-A ufw6-user-input -p tcp -m tcp --dport 5822 -j ACCEPT",
+            "source": null,
+            "ports": [5822]
+          }
+        ]
+      },
+      "docker_rules": {
+        "status": "known",
+        "value": {
+          "ipv4": {
+            "in_file": [
+              "-A DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -i tailscale0 -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -i docker0 -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -i docker_gwbridge -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -i br-+ -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -p tcp -m conntrack --ctstate DNAT --ctorigdstport 80 -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -p tcp -m conntrack --ctstate DNAT --ctorigdstport 443 -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -p udp -m conntrack --ctstate DNAT --ctorigdstport 443 -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -o docker0 -m comment --comment fleet -j DROP",
+              "-A DOCKER-USER -o docker_gwbridge -m comment --comment fleet -j DROP",
+              "-A DOCKER-USER -o br-+ -m comment --comment fleet -j DROP",
+              "-A DOCKER-USER -m conntrack --ctstate DNAT -m comment --comment fleet -j DROP",
+              "-A fleet-tailnet -o tailscale0 -p tcp -m tcp --dport 22 -m comment --comment fleet -j DROP"
+            ],
+            "loaded": [
+              "-A DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -i tailscale0 -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -i docker0 -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -i docker_gwbridge -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -i br-+ -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -p tcp -m conntrack --ctstate DNAT --ctorigdstport 80 -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -p tcp -m conntrack --ctstate DNAT --ctorigdstport 443 -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -p udp -m conntrack --ctstate DNAT --ctorigdstport 443 -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -o docker0 -m comment --comment fleet -j DROP",
+              "-A DOCKER-USER -o docker_gwbridge -m comment --comment fleet -j DROP",
+              "-A DOCKER-USER -o br-+ -m comment --comment fleet -j DROP",
+              "-A DOCKER-USER -m conntrack --ctstate DNAT -m comment --comment fleet -j DROP",
+              "-A fleet-tailnet -o tailscale0 -p tcp -m tcp --dport 22 -m comment --comment fleet -j DROP"
+            ],
+            "used_by_docker": true,
+            "tailnet_rules_come_first": true
+          },
+          "ipv6": {
+            "in_file": [
+              "-A DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -i tailscale0 -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -i docker0 -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -i docker_gwbridge -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -i br-+ -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -p tcp -m conntrack --ctstate DNAT --ctorigdstport 80 -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -p tcp -m conntrack --ctstate DNAT --ctorigdstport 443 -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -p udp -m conntrack --ctstate DNAT --ctorigdstport 443 -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -o docker0 -m comment --comment fleet -j DROP",
+              "-A DOCKER-USER -o docker_gwbridge -m comment --comment fleet -j DROP",
+              "-A DOCKER-USER -o br-+ -m comment --comment fleet -j DROP",
+              "-A DOCKER-USER -m conntrack --ctstate DNAT -m comment --comment fleet -j DROP",
+              "-A fleet-tailnet -o tailscale0 -p tcp -m tcp --dport 22 -m comment --comment fleet -j DROP"
+            ],
+            "loaded": [
+              "-A DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -i tailscale0 -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -i docker0 -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -i docker_gwbridge -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -i br-+ -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -p tcp -m conntrack --ctstate DNAT --ctorigdstport 80 -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -p tcp -m conntrack --ctstate DNAT --ctorigdstport 443 -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -p udp -m conntrack --ctstate DNAT --ctorigdstport 443 -m comment --comment fleet -j RETURN",
+              "-A DOCKER-USER -o docker0 -m comment --comment fleet -j DROP",
+              "-A DOCKER-USER -o docker_gwbridge -m comment --comment fleet -j DROP",
+              "-A DOCKER-USER -o br-+ -m comment --comment fleet -j DROP",
+              "-A DOCKER-USER -m conntrack --ctstate DNAT -m comment --comment fleet -j DROP",
+              "-A fleet-tailnet -o tailscale0 -p tcp -m tcp --dport 22 -m comment --comment fleet -j DROP"
+            ],
+            "used_by_docker": true,
+            "tailnet_rules_come_first": true
+          }
+        }
+      },
+      "other_firewalls": {
+        "status": "known",
+        "value": {
+          "services": [],
+          "nftables_tables": [],
+          "legacy_iptables_tables": [],
+          "rules": {
+            "ipv4": [],
+            "ipv6": []
+          }
+        }
+      }
+    },
+    "exposure": {
+      "listening": {
+        "status": "known",
+        "value": [
+          {
+            "protocol": "tcp",
+            "address": "0.0.0.0",
+            "interface": null,
+            "port": 22,
+            "scope": "any",
+            "processes": [
+              {
+                "program": "sshd",
+                "executable": "/usr/sbin/sshd",
+                "user": "root",
+                "unit": "ssh.service"
+              },
+              {
+                "program": "systemd",
+                "executable": "/usr/lib/systemd/systemd",
+                "user": "root",
+                "unit": "init.scope"
+              }
+            ]
+          },
+          {
+            "protocol": "tcp",
+            "address": "::",
+            "interface": null,
+            "port": 22,
+            "scope": "any",
+            "processes": [
+              {
+                "program": "sshd",
+                "executable": "/usr/sbin/sshd",
+                "user": "root",
+                "unit": "ssh.service"
+              },
+              {
+                "program": "systemd",
+                "executable": "/usr/lib/systemd/systemd",
+                "user": "root",
+                "unit": "init.scope"
+              }
+            ]
+          },
+          {
+            "protocol": "tcp",
+            "address": "127.0.0.53",
+            "interface": "lo",
+            "port": 53,
+            "scope": "loopback",
+            "processes": [
+              {
+                "program": "systemd-resolve",
+                "executable": "/usr/lib/systemd/systemd-resolved",
+                "user": "systemd-resolve",
+                "unit": "systemd-resolved.service"
+              }
+            ]
+          },
+          {
+            "protocol": "tcp",
+            "address": "127.0.0.54",
+            "interface": null,
+            "port": 53,
+            "scope": "loopback",
+            "processes": [
+              {
+                "program": "systemd-resolve",
+                "executable": "/usr/lib/systemd/systemd-resolved",
+                "user": "systemd-resolve",
+                "unit": "systemd-resolved.service"
+              }
+            ]
+          },
+          {
+            "protocol": "tcp",
+            "address": "0.0.0.0",
+            "interface": null,
+            "port": 5822,
+            "scope": "any",
+            "processes": [
+              {
+                "program": "sshd",
+                "executable": "/usr/sbin/sshd",
+                "user": "root",
+                "unit": "ssh.service"
+              },
+              {
+                "program": "systemd",
+                "executable": "/usr/lib/systemd/systemd",
+                "user": "root",
+                "unit": "init.scope"
+              }
+            ]
+          },
+          {
+            "protocol": "tcp",
+            "address": "::",
+            "interface": null,
+            "port": 5822,
+            "scope": "any",
+            "processes": [
+              {
+                "program": "sshd",
+                "executable": "/usr/sbin/sshd",
+                "user": "root",
+                "unit": "ssh.service"
+              },
+              {
+                "program": "systemd",
+                "executable": "/usr/lib/systemd/systemd",
+                "user": "root",
+                "unit": "init.scope"
+              }
+            ]
+          },
+          {
+            "protocol": "tcp",
+            "address": "100.64.0.9",
+            "interface": "tailscale0",
+            "port": 55266,
+            "scope": "tailnet",
+            "processes": [
+              {
+                "program": "tailscaled",
+                "executable": "/usr/sbin/tailscaled",
+                "user": "root",
+                "unit": "tailscaled.service"
+              }
+            ]
+          },
+          {
+            "protocol": "tcp",
+            "address": "fd7a:115c:a1e0::9",
+            "interface": "tailscale0",
+            "port": 60086,
+            "scope": "tailnet",
+            "processes": [
+              {
+                "program": "tailscaled",
+                "executable": "/usr/sbin/tailscaled",
+                "user": "root",
+                "unit": "tailscaled.service"
+              }
+            ]
+          },
+          {
+            "protocol": "udp",
+            "address": "127.0.0.53",
+            "interface": "lo",
+            "port": 53,
+            "scope": "loopback",
+            "processes": [
+              {
+                "program": "systemd-resolve",
+                "executable": "/usr/lib/systemd/systemd-resolved",
+                "user": "systemd-resolve",
+                "unit": "systemd-resolved.service"
+              }
+            ]
+          },
+          {
+            "protocol": "udp",
+            "address": "127.0.0.54",
+            "interface": null,
+            "port": 53,
+            "scope": "loopback",
+            "processes": [
+              {
+                "program": "systemd-resolve",
+                "executable": "/usr/lib/systemd/systemd-resolved",
+                "user": "systemd-resolve",
+                "unit": "systemd-resolved.service"
+              }
+            ]
+          },
+          {
+            "protocol": "udp",
+            "address": "0.0.0.0",
+            "interface": null,
+            "port": 41641,
+            "scope": "any",
+            "processes": [
+              {
+                "program": "tailscaled",
+                "executable": "/usr/sbin/tailscaled",
+                "user": "root",
+                "unit": "tailscaled.service"
+              }
+            ]
+          },
+          {
+            "protocol": "udp",
+            "address": "::",
+            "interface": null,
+            "port": 41641,
+            "scope": "any",
+            "processes": [
+              {
+                "program": "tailscaled",
+                "executable": "/usr/sbin/tailscaled",
+                "user": "root",
+                "unit": "tailscaled.service"
+              }
+            ]
+          }
+        ]
+      },
+      "container_ports": {
+        "status": "known",
+        "value": {
+          "containers": [],
+          "services": []
+        }
+      }
+    },
+    "accounts": {
+      "login_users": {
+        "status": "known",
+        "value": [
+          {
+            "name": "root",
+            "user_id": 0,
+            "group_id": 0,
+            "home": "/root",
+            "shell": "/bin/bash",
+            "password": "locked"
+          },
+          {
+            "name": "sync",
+            "user_id": 4,
+            "group_id": 65534,
+            "home": "/bin",
+            "shell": "/bin/sync",
+            "password": "locked"
+          },
+          {
+            "name": "alex",
+            "user_id": 1000,
+            "group_id": 1000,
+            "home": "/home/alex",
+            "shell": "/bin/bash",
+            "password": "set"
+          }
+        ]
+      },
+      "admin_groups": {
+        "status": "known",
+        "value": {
+          "sudo": ["alex"],
+          "lxd": [],
+          "admin": [],
+          "docker": []
+        }
+      },
+      "sudo_rules": {
+        "status": "known",
+        "value": [
+          {
+            "file": "/etc/sudoers",
+            "text": "Defaults env_reset",
+            "without_password": false
+          },
+          {
+            "file": "/etc/sudoers",
+            "text": "Defaults mail_badpass",
+            "without_password": false
+          },
+          {
+            "file": "/etc/sudoers",
+            "text": "Defaults secure_path=\"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin\"",
+            "without_password": false
+          },
+          {
+            "file": "/etc/sudoers",
+            "text": "Defaults use_pty",
+            "without_password": false
+          },
+          {
+            "file": "/etc/sudoers",
+            "text": "root ALL=(ALL:ALL) ALL",
+            "without_password": false
+          },
+          {
+            "file": "/etc/sudoers",
+            "text": "%admin ALL=(ALL) ALL",
+            "without_password": false
+          },
+          {
+            "file": "/etc/sudoers",
+            "text": "%sudo ALL=(ALL:ALL) ALL",
+            "without_password": false
+          },
+          {
+            "file": "/etc/sudoers.d/90-cloud-init-users",
+            "text": "root ALL=(ALL) NOPASSWD:ALL",
+            "without_password": true
+          },
+          {
+            "file": "/etc/sudoers.d/90-fleet",
+            "text": "alex ALL=(ALL:ALL) NOPASSWD: ALL",
+            "without_password": true
+          }
+        ]
+      }
+    },
+    "tailscale": {
+      "service": {
+        "status": "known",
+        "value": {
+          "running": true,
+          "starts_at_boot": true,
+          "active_state": "active",
+          "enabled_state": "enabled"
+        }
+      },
+      "connection": {
+        "status": "known",
+        "value": {
+          "connected": true,
+          "state": "Running",
+          "tags": ["tag:server"],
+          "key_expires_at": null,
+          "addresses": {
+            "ipv4": "100.64.0.9",
+            "ipv6": "fd7a:115c:a1e0::9"
+          }
+        }
+      },
+      "name": {
+        "status": "known",
+        "value": {
+          "full_name": "atlas.example-tailnet.ts.net"
+        }
+      },
+      "ssh": {
+        "status": "known",
+        "value": {
+          "on": true
+        }
+      }
+    },
+    "services": {
+      "fail2ban": {
+        "status": "known",
+        "value": {
+          "running": true,
+          "starts_at_boot": true,
+          "active_state": "active",
+          "enabled_state": "enabled"
+        }
+      },
+      "docker": {
+        "status": "known",
+        "value": {
+          "running": true,
+          "starts_at_boot": true,
+          "active_state": "active",
+          "enabled_state": "enabled"
+        }
+      },
+      "automatic_updates": {
+        "status": "known",
+        "value": {
+          "turned_on": true,
+          "units": {
+            "unattended-upgrades.service": {
+              "running": true,
+              "starts_at_boot": true,
+              "active_state": "active",
+              "enabled_state": "enabled"
+            },
+            "apt-daily.timer": {
+              "running": true,
+              "starts_at_boot": true,
+              "active_state": "active",
+              "enabled_state": "enabled"
+            },
+            "apt-daily-upgrade.timer": {
+              "running": true,
+              "starts_at_boot": true,
+              "active_state": "active",
+              "enabled_state": "enabled"
+            }
+          }
+        }
+      },
+      "time_sync": {
+        "status": "known",
+        "value": {
+          "unit": "systemd-timesyncd.service",
+          "running": true,
+          "starts_at_boot": true,
+          "active_state": "active",
+          "enabled_state": "enabled"
+        }
+      },
+      "clock": {
+        "status": "known",
+        "value": {
+          "synchronized": true
+        }
+      },
+      "journal_storage": {
+        "status": "known",
+        "value": {
+          "persistent": true
+        }
+      },
+      "pulse_agent": {
+        "status": "unknown",
+        "reason": "not installed"
+      },
+      "vlagent": {
+        "status": "unknown",
+        "reason": "not installed"
+      },
+      "journal_upload": {
+        "status": "unknown",
+        "reason": "not installed"
+      }
+    },
+    "recovery": {
+      "fleet_restore_ssh": {
+        "status": "known",
+        "value": {
+          "present": false
+        }
+      },
+      "fleet_rollback": {
+        "status": "known",
+        "value": {
+          "present": true,
+          "sha256": "52a1e66cb8b55d3b3bdc35d28d37f601c0ac102bb6207a6ac1d6a27cc355eeb1",
+          "owner": "root",
+          "mode": "0755"
+        }
+      },
+      "undo": {
+        "status": "known",
+        "value": {
+          "armed": false,
+          "saved_at": null,
+          "last_run": null
+        }
+      },
+      "lockdown": {
+        "status": "known",
+        "value": {
+          "locked_down": false,
+          "confirmed_at": null,
+          "restore_goes_back_to": null
+        }
+      }
+    },
+    "proxmox": {
+      "node": {
+        "status": "unknown",
+        "reason": "not installed"
+      },
+      "storage": {
+        "status": "unknown",
+        "reason": "not installed"
+      },
+      "guests": {
+        "status": "unknown",
+        "reason": "not installed"
+      }
+    }
+  }
+}

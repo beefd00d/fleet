@@ -1,0 +1,3 @@
+---
+dependencies:
+  - role: not_proxmox

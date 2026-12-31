@@ -1,0 +1,7 @@
+---
+# Never without a word, so that nobody believes that it was done.
+- name: Stop when rules of the owner are asked for
+  ansible.builtin.assert:
+    that: fleet_firewall_owner_rules | length == 0
+    fail_msg: "This version of the setup cannot do this yet. Leave fleet_firewall_owner_rules empty"
+    quiet: true

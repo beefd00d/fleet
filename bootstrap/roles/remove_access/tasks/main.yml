@@ -1,0 +1,7 @@
+---
+# Never without a word, so that nobody believes that it was done.
+- name: Stop when something has to be removed
+  ansible.builtin.assert:
+    that: fleet_access_to_remove | length == 0
+    fail_msg: "This version of the setup cannot do this yet. Leave fleet_access_to_remove empty"
+    quiet: true

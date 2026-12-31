@@ -43,6 +43,13 @@
       "when": 1798683174006,
       "tag": "0005_dns_outside_and_saves",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798721703118,
+      "tag": "0006_monitoring",
+      "breakpoints": true
     }
   ]
 }

@@ -9,7 +9,10 @@ export type EventType =
   | 'address_added'
   | 'address_changed'
   | 'address_removed'
+  | 'check_accepted'
+  | 'check_changed'
   | 'dns_changed'
+  | 'firewall_changed'
   | 'fleet_update'
   | 'integration_changed'
   | 'job_cancelled'
@@ -22,7 +25,9 @@ export type EventType =
   | 'machine_set_up'
   | 'order_cancelled'
   | 'public_ssh_closed'
-  | 'reserved_names_changed';
+  | 'reserved_names_changed'
+  | 'schedule_changed'
+  | 'updates_installed';
 
 interface NewEvent {
   machineId: string | null;

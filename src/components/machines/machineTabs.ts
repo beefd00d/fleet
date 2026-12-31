@@ -1,6 +1,20 @@
 import { z } from 'zod';
 
-const machineTabs = ['overview', 'costs', 'addresses', 'disks', 'guests', 'jobs', 'events'] as const;
+const machineTabs = [
+  'overview',
+  'checks',
+  'firewall',
+  'updates',
+  'system',
+  'usage',
+  'costs',
+  'addresses',
+  'disks',
+  'guests',
+  'schedules',
+  'jobs',
+  'events',
+] as const;
 const machineTabSchema = z.enum(machineTabs);
 export type MachineTab = z.infer<typeof machineTabSchema>;
 

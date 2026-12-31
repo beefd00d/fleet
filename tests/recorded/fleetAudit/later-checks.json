@@ -1,0 +1,262 @@
+{
+  "schema_version": 1,
+  "script_version": "1.7.0",
+  "generated_at": "2026-12-31T12:00:00Z",
+  "sections": {
+    "system": {
+      "timezone": {
+        "status": "known",
+        "value": {
+          "name": "Etc/UTC"
+        }
+      },
+      "last_start": {
+        "status": "known",
+        "value": {
+          "started_at": "2026-12-24T06:12:40Z"
+        }
+      }
+    },
+    "hardware": {
+      "maker": {
+        "status": "known",
+        "value": {
+          "maker": "Example Systems",
+          "model": "R1",
+          "serial": "EX-0001",
+          "bios_version": "2.4"
+        }
+      },
+      "filesystems": {
+        "status": "known",
+        "value": [
+          {
+            "type": "ext4",
+            "mount_points": ["/"],
+            "read_only": false,
+            "size_bytes": 19682557952,
+            "used_bytes": 2186596352,
+            "free_bytes": 17479184384,
+            "options": ["rw", "relatime"],
+            "inodes_total": 2490368,
+            "inodes_used": 81920
+          }
+        ]
+      }
+    },
+    "network": {
+      "interfaces": {
+        "status": "known",
+        "value": [
+          {
+            "name": "eth0",
+            "hardware_address": "02:00:00:00:00:01",
+            "is_up": true,
+            "megabits_per_second": null
+          }
+        ]
+      },
+      "routes": {
+        "status": "known",
+        "value": [
+          {
+            "family": "ipv4",
+            "destination": "default",
+            "gateway": "192.0.2.1",
+            "interface": "eth0"
+          },
+          {
+            "family": "ipv4",
+            "destination": "192.0.2.0/24",
+            "gateway": null,
+            "interface": "eth0"
+          }
+        ]
+      },
+      "dns_servers": {
+        "status": "known",
+        "value": [
+          {
+            "address": "192.0.2.53",
+            "interface": "eth0"
+          }
+        ]
+      }
+    },
+    "software": {
+      "packages": {
+        "status": "known",
+        "value": [
+          {
+            "name": "openssl",
+            "version": "3.0.13-0ubuntu3.5",
+            "architecture": "amd64",
+            "source": "Ubuntu"
+          },
+          {
+            "name": "docker-ce",
+            "version": "5:29.1.3-1~ubuntu.24.04~noble",
+            "architecture": "amd64",
+            "source": "Docker"
+          }
+        ]
+      },
+      "versions": {
+        "status": "known",
+        "value": {
+          "docker": "29.1.3",
+          "tailscale": "1.92.3",
+          "pulse_agent": null
+        }
+      }
+    },
+    "schedules": {
+      "boot_services": {
+        "status": "known",
+        "value": [
+          {
+            "unit": "docker.service",
+            "description": "Docker Application Container Engine"
+          }
+        ]
+      },
+      "timers": {
+        "status": "known",
+        "value": [
+          {
+            "unit": "apt-daily-upgrade.timer",
+            "starts": "apt-daily-upgrade.service",
+            "next_run_at": "2027-01-01T06:21:00Z",
+            "last_run_at": "2026-12-31T06:14:00Z"
+          }
+        ]
+      },
+      "cron_jobs": {
+        "status": "known",
+        "value": [
+          {
+            "file": "/etc/cron.d/backup",
+            "user": "root",
+            "schedule": "0 3 * * *",
+            "command": "/usr/local/bin/backup --token <hidden>"
+          }
+        ]
+      }
+    },
+    "containers": {
+      "containers": {
+        "status": "known",
+        "value": [
+          {
+            "name": "web",
+            "image": "nginx:1.29",
+            "image_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "state": "running",
+            "restart_policy": "unless-stopped",
+            "ports": [
+              {
+                "protocol": "tcp",
+                "address": "0.0.0.0",
+                "port": 8080,
+                "container_port": 80
+              }
+            ],
+            "volumes": [
+              {
+                "source": "web-data",
+                "target": "/usr/share/nginx/html",
+                "is_read_only": true
+              }
+            ],
+            "networks": ["bridge"],
+            "environment_names": ["NGINX_VERSION"],
+            "compose_project": null,
+            "swarm_service": null
+          }
+        ]
+      }
+    },
+    "updates": {
+      "waiting": {
+        "status": "known",
+        "value": [
+          {
+            "name": "openssl",
+            "installed": "3.0.13-0ubuntu3.5",
+            "available": "3.0.13-0ubuntu3.6",
+            "is_security": true
+          },
+          {
+            "name": "tzdata",
+            "installed": "2026a",
+            "available": "2026b",
+            "is_security": false
+          }
+        ]
+      },
+      "lists": {
+        "status": "known",
+        "value": {
+          "refreshed_at": "2026-12-31T06:14:00Z"
+        }
+      },
+      "held": {
+        "status": "known",
+        "value": ["docker-ce"]
+      },
+      "paid_plan": {
+        "status": "known",
+        "value": {
+          "security_count": 4
+        }
+      },
+      "restart": {
+        "status": "known",
+        "value": {
+          "needed": true,
+          "reasons": ["linux-image-6.8.0-164-generic"]
+        }
+      },
+      "automatic_run": {
+        "status": "known",
+        "value": {
+          "last_run_at": "2026-12-31T06:20:00Z",
+          "result": "succeeded",
+          "problem": null
+        }
+      },
+      "release": {
+        "status": "known",
+        "value": {
+          "newer": "Ubuntu 26.04 LTS"
+        }
+      }
+    },
+    "proxmox": {
+      "firewall": {
+        "status": "known",
+        "value": {
+          "is_on": true,
+          "policy_in": "DROP",
+          "policy_out": "ACCEPT",
+          "rules": [
+            {
+              "level": "node",
+              "owner": null,
+              "direction": "in",
+              "action": "ACCEPT",
+              "enabled": true,
+              "protocol": "tcp",
+              "source": null,
+              "destination": null,
+              "source_port": null,
+              "destination_port": "443",
+              "interface": "vmbr0",
+              "comment": "fleet"
+            }
+          ]
+        }
+      }
+    }
+  }
+}
