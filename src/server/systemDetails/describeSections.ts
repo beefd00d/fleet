@@ -204,10 +204,7 @@ export function describeSections(
       containerPorts: withStoppedContainers(
         readAuditCheck(audit, 'containers.containers'),
         list('exposure.container_ports', ({ containers }) =>
-          containers.map(({ container, scope, ...port }): ContainerPortItem => {
-            const published = describePort(port);
-            return { container, ...published, scope, ...(published.isChosenByDocker && { now: { port: port.port } }) };
-          }),
+          describeContainerPorts(containers, readAuditCheck(audit, 'containers.containers')),
         ),
       ),
       servicePorts: list('exposure.container_ports', ({ services }) =>
@@ -332,10 +329,9 @@ function withStoppedContainers(
   ports: PartAnswer | undefined,
 ): PartAnswer | undefined {
   if (!ports || !('value' in ports)) return ports;
+  // Without them nobody knows which ports the owner chose, or which containers are down.
+  if (containers.status === 'unknown') return { reason: `The containers could not be read: ${containers.reason}` };
   const problems = [...(ports.problems ?? [])];
-  if (containers.status === 'unknown') {
-    return { ...ports, problems: [...problems, `The containers could not be read: ${containers.reason}`] };
-  }
   if (containers.status !== 'known' && containers.status !== 'partial') return ports;
   const stopped = new Set(
     describeContainers(containers.value)
@@ -351,6 +347,36 @@ function withStoppedContainers(
   if (stopped.size === 0) return ports;
   const isOfStopped = (item: object) => stopped.has((item as ContainerPortItem).container);
   return { ...ports, problems, ...(!ports.problems && { canMiss: isOfStopped }) };
+}
+
+const portKey = (container: string, port: { protocol: string; port: number | null; container_port: number }) =>
+  JSON.stringify([container, port.protocol, port.port, port.container_port]);
+
+/** The list of the ports does not say who chose the number of one, but that of the containers does. */
+function describeContainerPorts(
+  ports: AuditValue<'exposure.container_ports'>['containers'],
+  containers: AuditAnswer<AuditValue<'containers.containers'>>,
+): ContainerPortItem[] {
+  const listed = containers.status === 'known' || containers.status === 'partial' ? containers.value : [];
+  const nameOf = (container: (typeof listed)[number]) => container.swarm_service ?? container.name;
+  const names = new Set(listed.map(nameOf));
+  const asked = new Set(
+    listed.flatMap((container) =>
+      container.ports
+        .filter((port) => typeof port.requested_port === 'number')
+        .map((port) => portKey(nameOf(container), port)),
+    ),
+  );
+  return ports
+    .filter(
+      // Nobody can tell who chose these. The list counts as incomplete then, so what is known of them stays.
+      ({ container, port }) => containers.status !== 'partial' || names.has(container) || !isChancePort(port),
+    )
+    .map(({ container, scope, ...port }) => {
+      const requested = asked.has(portKey(container, port)) ? port.port : null;
+      const published = describePort({ ...port, requested_port: requested });
+      return { container, ...published, scope, ...(published.isChosenByDocker && { now: { port: port.port } }) };
+    });
 }
 
 function describeListening(sockets: AuditValue<'exposure.listening'>): ListeningItem[] {
@@ -379,14 +405,17 @@ function describePort({
   protocol,
   address,
   port,
+  requested_port: requestedPort = null,
   container_port: containerPort,
 }: {
   protocol: string;
   address: string | null;
   port: number | null;
+  /** Missing from an older fleet-audit. */
+  requested_port?: number | null | undefined;
   container_port: number;
 }): PublishedPort {
-  return port !== null && isChancePort(port)
+  return port !== null && requestedPort === null && isChancePort(port)
     ? { protocol, address, port: null, containerPort, isChosenByDocker: true }
     : { protocol, address, port, containerPort };
 }
