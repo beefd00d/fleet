@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, isNull } from 'drizzle-orm';
 import {
   isUsedForEmail,
   type AddressOwner,
@@ -10,10 +10,10 @@ import {
   type ShownRecord,
 } from '../../shared';
 import type { Reader } from '../database/connection';
-import { dnsRecord, domain, machine } from '../database/schema';
+import { dnsRecord, domain, guest, machine } from '../database/schema';
 import { formatMoment } from '../formatMoment';
 import { readPorkbunKeys, type PorkbunSettings } from '../integrations/porkbunAccess';
-import { normalizeAddress } from '../machines/addressScope';
+import { describeAddress, normalizeAddress } from '../machines/addressScope';
 import { readSavedSetting } from '../savedSettings';
 import { machineNamePurpose } from './machineNames';
 import { isAddressType, wholeName, type ManagedRecord } from './planRecords';
@@ -25,11 +25,35 @@ type Domain = typeof domain.$inferSelect;
 /** The nameservers and the record about the domain itself. Changing them can take the whole domain offline. */
 export const readOnlyTypes: readonly string[] = ['NS', 'SOA'];
 
+/** Who can have the address of a record. */
+interface Known {
+  addresses: KnownAddress[];
+  guests: { name: string; addresses: string[] }[];
+}
+
+const readKnown = (database: Reader): Known => ({
+  addresses: readAddresses(database),
+  guests: database
+    .select({ guest, nodeName: machine.name })
+    .from(guest)
+    .innerJoin(machine, eq(guest.nodeId, machine.id))
+    .where(isNull(guest.goneAt))
+    .all()
+    .map(({ guest: { name, number, addresses }, nodeName }) => ({
+      name: `${name ?? `Guest ${number}`} on ${nodeName ?? 'a Proxmox node'}`,
+      addresses: addresses.map(({ address }) => normalizeAddress(address)),
+    })),
+});
+
+/** Guests are no machines, but their addresses are not somebody else's. */
+const findGuest = ({ guests }: Known, content: string) =>
+  guests.find(({ addresses }) => addresses.includes(normalizeAddress(content)))?.name ?? null;
+
 const readReading = (database: Reader) => readSavedSetting(database, readingKey, readingSchema);
 
 export function readDomainList(database: Reader, settings: PorkbunSettings): DomainList {
   const reading = readReading(database);
-  const known = readAddresses(database);
+  const known = readKnown(database);
   return {
     keys: readPorkbunKeys(settings).state,
     askedAt: reading && formatMoment(new Date(reading.askedAt)),
@@ -43,7 +67,7 @@ export function readDomainList(database: Reader, settings: PorkbunSettings): Dom
   };
 }
 
-function describeDomain(database: Reader, row: Domain, known: readonly KnownAddress[]): DomainRow {
+function describeDomain(database: Reader, row: Domain, known: Known): DomainRow {
   const { names, others } = row.managed ? readRecords(database, row, known) : { names: [], others: [] };
   const records = [...names.flatMap((entry) => entry.records), ...others];
   return {
@@ -64,10 +88,11 @@ function describeDomain(database: Reader, row: Domain, known: readonly KnownAddr
 export function readDomainPage(database: Reader, settings: PorkbunSettings, name: string): DomainPage | null {
   const row = database.select().from(domain).where(eq(domain.name, name)).get();
   if (!row) return null;
-  const known = readAddresses(database);
+  const known = readKnown(database);
   return {
     ...describeDomain(database, row, known),
     hasKeys: readPorkbunKeys(settings).state === 'set',
+    readingProblem: readReading(database)?.problem ?? null,
     ...(row.managed ? readRecords(database, row, known) : { names: [], others: [] }),
   };
 }
@@ -76,7 +101,7 @@ export function readDomainPage(database: Reader, settings: PorkbunSettings, name
 const compareNames = (first: { name: string }, second: { name: string }) =>
   first.name.split('.').length - second.name.split('.').length || first.name.localeCompare(second.name);
 
-function readRecords(database: Reader, { id, name: domainName }: Domain, known: readonly KnownAddress[]) {
+function readRecords(database: Reader, { id, name: domainName }: Domain, known: Known) {
   const rows = database.select().from(dnsRecord).where(eq(dnsRecord.domainId, id)).orderBy(asc(dnsRecord.type)).all();
   const groups = new Map<string, ManagedRecord[]>();
   for (const row of rows.filter(({ type }) => isAddressType(type))) {
@@ -96,6 +121,7 @@ function readRecords(database: Reader, { id, name: domainName }: Domain, known: 
     if (!first) return [];
     const records = group.map((row) => describeShown(domainName, row, known));
     const { runsOnMachineId } = first;
+    const ofName = rows.filter(({ type, name }) => isAddressType(type) && name === first.name);
     return [
       {
         key,
@@ -108,8 +134,8 @@ function readRecords(database: Reader, { id, name: domainName }: Domain, known: 
             ? null
             : { machineId: runsOnMachineId, machineName: machineNames.get(runsOnMachineId) ?? '' },
         records,
-        warnings: listNameWarnings(records),
-        takeOverProblem: findTakeOverProblem(group),
+        warnings: listNameWarnings(records, ofName.length > group.length),
+        takeOverProblem: findTakeOverProblem(ofName),
       },
     ];
   });
@@ -117,18 +143,18 @@ function readRecords(database: Reader, { id, name: domainName }: Domain, known: 
     .filter(({ type }) => !isAddressType(type))
     .map((row): OtherRecord => ({
       ...describeShown(domainName, row, known),
-      isMachineName: row.purpose === machineNamePurpose,
       isReadOnly: readOnlyTypes.includes(row.type),
     }));
   return { names: names.sort(compareNames), others: others.sort(compareNames) };
 }
 
-function describeShown(domainName: string, row: ManagedRecord, known: readonly KnownAddress[]): ShownRecord {
+function describeShown(domainName: string, row: ManagedRecord, known: Known): ShownRecord {
   const { id, type, content, ttl, prio, owner, outside } = row;
   // Visitors get what is at the provider, so that is what the machines are looked up for.
   const present = outside?.state === 'changed' ? { ...row, ...outside } : row;
-  const owners = findOwners(known, present).map(describeOwner);
-  const wanted = outside ? null : findWantedAddress(known, row);
+  const owners = findOwners(known.addresses, present).map(describeOwner);
+  const guestName = owners.length === 0 && isAddressType(present.type) ? findGuest(known, present.content) : null;
+  const wanted = outside ? null : findWantedAddress(known.addresses, row);
   return {
     id,
     type,
@@ -149,8 +175,10 @@ function describeShown(domainName: string, row: ManagedRecord, known: readonly K
         : outside,
     owners,
     newAddress: wanted !== null && wanted !== normalizeAddress(content) ? wanted : null,
-    warnings: outside?.state === 'deleted' ? [] : listAddressWarnings(present, owners),
-    isForEmail: isUsedForEmail(row),
+    guest: guestName,
+    warnings: outside?.state === 'deleted' || guestName ? [] : listAddressWarnings(present, owners),
+    isForEmail: isUsedForEmail(row) || isUsedForEmail(present),
+    isMachineName: row.purpose === machineNamePurpose,
   };
 }
 
@@ -165,35 +193,42 @@ const describeOwner = ({ address, machineName }: KnownAddress): AddressOwner => 
   reverseLookedUpAt: address.reverseLookedUpAt && formatMoment(address.reverseLookedUpAt),
 });
 
-function listAddressWarnings({ type }: { type: string }, owners: readonly AddressOwner[]): string[] {
+function listAddressWarnings(
+  { type, content }: { type: string; content: string },
+  owners: readonly AddressOwner[],
+): string[] {
   if (!isAddressType(type)) return [];
   if (owners.length === 0) {
-    return [
-      'No machine in Fleet has this address. It may belong to someone else now, who could run a site under your name',
-    ];
+    const risk = '. It may belong to someone else now, who could run a site under your name';
+    const isPublic = describeAddress(content).scope === 'public';
+    return [`No machine in Fleet has this address${isPublic ? risk : ''}`];
   }
   return owners.every(({ isMissing }) => isMissing)
     ? [`This address was not found on ${owners.map(({ machineName }) => machineName).join(', ')} lately`]
     : [];
 }
 
-function listNameWarnings(records: readonly ShownRecord[]): string[] {
+function listNameWarnings(records: readonly ShownRecord[], hasOtherEntry: boolean): string[] {
   const present = records.filter(({ outside }) => outside?.state !== 'deleted');
   const warnings: string[] = [];
+  if (hasOtherEntry) warnings.push('There is another entry for this name, and visitors get the records of both');
   const [first, ...others] = present;
   const isElsewhere = ({ owners }: ShownRecord) =>
     !owners.some(({ machineId }) => first?.owners.some((owner) => owner.machineId === machineId));
   if (first && first.owners.length > 0 && others.some((record) => record.owners.length > 0 && isElsewhere(record))) {
     warnings.push('The records of this name point at different machines, so visitors reach one or the other');
   }
-  if (first && present.every(({ type }) => type === 'AAAA')) {
+  if (first && !hasOtherEntry && present.every(({ type }) => type === 'AAAA')) {
     warnings.push('This name has only an IPv6 address, so some visitors cannot reach it');
   }
   return warnings;
 }
 
-/** Why Fleet cannot take over the A and AAAA records of one name. */
+/** Why Fleet cannot take over A and AAAA records. `records` are all of that name. */
 export function findTakeOverProblem(records: readonly ManagedRecord[]): string | null {
+  if (records.some(({ owner, purpose }) => owner === 'fleet' && purpose === machineNamePurpose)) {
+    return 'This is the name of a machine, which Fleet keeps itself. Remove the other record at Porkbun';
+  }
   const types = records.map(({ type }) => type);
   return new Set(types).size < types.length
     ? 'This name has several addresses of the same kind. Fleet points a name at one machine, so change this one at Porkbun'

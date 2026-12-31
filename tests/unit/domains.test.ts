@@ -2,14 +2,17 @@ import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import { dnsChange, dnsRecord, domain, event, job, machineAddress } from '../../src/server/database/schema';
-import { applyChanges, RecordsChanged } from '../../src/server/dns/applyChanges';
+import { applyChanges } from '../../src/server/dns/applyChanges';
+import { RecordsChanged } from '../../src/server/dns/changeRecords';
 import { setDomainManaged, settleOutsideChange, takeOverRecords } from '../../src/server/dns/changeDomains';
 import { readDomainList, readDomainPage } from '../../src/server/dns/domainPages';
 import { publishMachineNames } from '../../src/server/dns/machineNames';
+import { oneAtATime } from '../../src/server/dns/oneAtATime';
 import { readDomains } from '../../src/server/dns/readDomains';
 import { savePorkbunKeys, type PorkbunSettings } from '../../src/server/integrations/porkbunAccess';
 import { jobParametersSchema } from '../../src/server/jobs/jobParameters';
-import { addAddressTo } from '../../src/server/machines/addresses';
+import { addAddressTo, removeAddress } from '../../src/server/machines/addresses';
+import type { SeenValues } from '../../src/shared';
 import { exampleKeys, startFakePorkbun, type FakePorkbun } from '../fakePorkbun';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
@@ -166,6 +169,7 @@ describe('reading the domains', () => {
     await porkbun.stop();
     expect(await read()).toEqual({ status: 'failed', problem: 'Porkbun cannot be reached' });
     expect(readDomainList(database, settings).problem).toBe('Porkbun cannot be reached');
+    expect(page().readingProblem).toBe('Porkbun cannot be reached');
     expect(page().names).toHaveLength(1);
   });
 
@@ -241,8 +245,12 @@ describe('a record that was changed outside Fleet', () => {
     if (!found) throw new Error('There is no record');
     return found;
   };
-  const settle = (choice: 'keep' | 'restore', seenContent: string | null) =>
-    settleOutsideChange(database, { recordId: shown().id, choice, seenContent, isEmailConfirmed: false }, actor);
+  /** As the page sends it, with the value that it showed. */
+  const settle = (choice: 'keep' | 'restore', seenContent: string | null, seen?: Partial<SeenValues>) => {
+    const { id, type, name } = shown();
+    const values = seenContent === null ? null : { type, name, content: seenContent, prio: null, ...seen };
+    return settleOutsideChange(database, { recordId: id, choice, seen: values, isEmailConfirmed: false }, actor);
+  };
 
   it('is shown with both values, once, and never overwritten by itself', async () => {
     record.content = '203.0.113.9';
@@ -302,16 +310,78 @@ describe('a record that was changed outside Fleet', () => {
     expect(page().names).toEqual([]);
   });
 
-  it('stays noticed when Porkbun refuses to create it again', async () => {
+  it('stays noticed when Porkbun refuses to create it again, or never gets the request', async () => {
     porkbun.records.length = 0;
     await read();
     settle('restore', null);
-    porkbun.beforeAnswer = () => undefined;
     const { id } = shown();
-    addRecord('CNAME', 'photos.example.com', 'elsewhere.example.net');
-    await expect(runSave()).rejects.toThrow('CNAME');
-    await read();
+    porkbun.changesAre = 'refused';
+    await expect(runSave()).rejects.toThrow();
+    expect(changes()).toBe(1);
     expect(shown()).toMatchObject({ id, outside: { state: 'deleted' } });
+
+    porkbun.changesAre = 'lost';
+    await expect(runSave()).rejects.toThrow('cannot be reached');
+    await read();
+    porkbun.changesAre = 'made';
+    expect(porkbun.records).toEqual([]);
+    expect(shown()).toMatchObject({ id, outside: { state: 'deleted' } });
+    await runSave();
+    expect(shown()).toMatchObject({ id, outside: null });
+  });
+
+  it('is not put back by a job from before the owner chose to keep it', async () => {
+    record.content = '192.0.2.10';
+    await read();
+    settle('restore', '192.0.2.10');
+    settle('keep', '192.0.2.10');
+    await expect(runSave()).rejects.toThrow('You decided something else');
+    porkbun.records.length = 0;
+    await read();
+    settle('restore', null);
+    settle('keep', null);
+    await expect(runSave()).rejects.toThrow('You decided something else');
+    expect(changes()).toBe(0);
+  });
+
+  it('is refused when more than the value differs from what the owner saw', async () => {
+    record.content = '203.0.113.9';
+    record.name = 'other.example.com';
+    await read();
+    expect(settle('restore', '203.0.113.9')).toMatchObject({ ok: false });
+    expect(settle('restore', '203.0.113.9', { name: 'other.example.com' })).toMatchObject({ ok: true });
+  });
+
+  it('keeps in the history what was at Porkbun, and not what Fleet had saved', async () => {
+    record.content = '203.0.113.9';
+    await read();
+    settle('restore', '203.0.113.9');
+    await runSave();
+    expect(database.select().from(dnsChange).all()).toMatchObject([
+      { before: { content: '203.0.113.9' }, after: { content: '192.0.2.20' } },
+    ]);
+  });
+
+  it('stops when Managed is turned off or the record changes after the first look', async () => {
+    record.content = '203.0.113.9';
+    await read();
+    settle('restore', '203.0.113.9');
+    let looks = 0;
+    porkbun.beforeRetrieve = () => {
+      looks += 1;
+      if (looks === 2) record.content = '203.0.113.10';
+    };
+    await expect(runSave()).rejects.toThrow('was changed outside Fleet');
+    record.content = '203.0.113.9';
+    looks = 0;
+    porkbun.beforeRetrieve = () => {
+      looks += 1;
+      if (looks === 2) {
+        setDomainManaged(database, { domainId: findDomain('example.com').id, managed: false }, actor);
+      }
+    };
+    await expect(runSave()).rejects.toThrow('not managed by Fleet');
+    expect(changes()).toBe(0);
   });
 
   it('is not taken for one when only the TTL is another', async () => {
@@ -357,7 +427,12 @@ it('leaves the name of a machine to the owner after a change outside was kept', 
   const recordId = found?.records[0]?.id ?? '';
   settleOutsideChange(
     database,
-    { recordId, choice: 'keep', seenContent: '203.0.113.9', isEmailConfirmed: false },
+    {
+      recordId,
+      choice: 'keep',
+      seen: { type: 'A', name: 'atlas.example.dev', content: '203.0.113.9', prio: null },
+      isEmailConfirmed: false,
+    },
     actor,
   );
   // Fleet does not write its own value back.
@@ -365,6 +440,93 @@ it('leaves the name of a machine to the owner after a change outside was kept', 
     status: 'failed',
   });
   expect(porkbun.records[0]?.content).toBe('203.0.113.9');
+});
+
+it('stops making the names of a machine when Managed is turned off in between', async () => {
+  await read();
+  porkbun.beforeAnswer = () => {
+    setDomainManaged(database, { domainId: findDomain('example.dev').id, managed: false }, actor);
+  };
+  expect(await publishMachineNames(database, settings, { machineId: atlasId, actor })).toMatchObject({
+    status: 'failed',
+    problem: expect.stringContaining('not managed by Fleet any more') as string,
+  });
+  expect(porkbun.records).toHaveLength(1);
+});
+
+it('asks before a record for email is changed, also when it became one outside Fleet', async () => {
+  const record = addRecord('TXT', 'example.com', 'site-verification=1');
+  const mail = addRecord('MX', 'example.com', 'mail.example.net', '10');
+  await read();
+  await manage('example.com');
+  takeOverRecords(database, [page().others[1]?.id ?? ''], actor);
+  takeOverRecords(database, [page().others[0]?.id ?? ''], actor);
+  record.content = 'v=spf1 -all';
+  mail.prio = '20';
+  await read();
+  const restore = (type: string, isEmailConfirmed: boolean) => {
+    const shown = page().others.find((candidate) => candidate.type === type);
+    if (shown?.outside?.state !== 'changed') throw new Error('It was not noticed');
+    const { state: _, ...seen } = shown.outside;
+    return settleOutsideChange(database, { recordId: shown.id, choice: 'restore', seen, isEmailConfirmed }, actor);
+  };
+  expect(restore('TXT', false)).toMatchObject({ ok: false, problem: expect.stringContaining('email') as string });
+  expect(restore('MX', false)).toMatchObject({ ok: false });
+  expect(restore('MX', true)).toMatchObject({ ok: true });
+  // The request is lost before Porkbun gets it, so the other priority is still there.
+  porkbun.changesAre = 'lost';
+  await expect(runSave()).rejects.toThrow('cannot be reached');
+  await read();
+  expect(database.select().from(dnsChange).all()).toMatchObject([{ result: 'failed' }]);
+  porkbun.changesAre = 'made';
+  expect(await runSave()).toContain('MX example.com: 20 mail.example.net → 10 mail.example.net');
+});
+
+it('joins a record to the entry of its name, and refuses a second one of the same kind', async () => {
+  addRecord('A', 'photos.example.com', '192.0.2.20');
+  await read();
+  await manage('example.com');
+  takeOver('photos.example.com');
+  addRecord('A', 'photos.example.com', '192.0.2.10');
+  addRecord('AAAA', 'music.example.com', '2001:db8::20');
+  await read();
+  const entries = page().names.filter(({ name }) => name === 'photos.example.com');
+  expect(entries).toHaveLength(2);
+  expect(entries.every(({ warnings }) => warnings.some((text) => text.includes('another entry')))).toBe(true);
+  const added = entries.find(({ owner }) => owner === 'external');
+  expect(added?.takeOverProblem).not.toBeNull();
+  expect(takeOverRecords(database, [added?.records[0]?.id ?? ''], actor)).toMatchObject({ ok: false });
+  porkbun.records.splice(1, 1);
+  addRecord('AAAA', 'photos.example.com', '2001:db8::20');
+  await read();
+  const half = page().names.find(({ name, owner }) => name === 'photos.example.com' && owner === 'external');
+  expect(takeOverRecords(database, [half?.records[0]?.id ?? ''], actor)).toEqual({ ok: true });
+  expect(nameOf('photos.example.com').records).toHaveLength(2);
+});
+
+it('does not remove an address that a name uses', async () => {
+  addRecord('A', 'photos.example.com', '192.0.2.21');
+  await read();
+  await manage('example.com');
+  takeOver('photos.example.com');
+  const row = database.select().from(machineAddress).where(eq(machineAddress.address, '192.0.2.21')).get();
+  expect(removeAddress(database, row?.id ?? '', actor)).toEqual({
+    ok: false,
+    problem: expect.stringContaining('photos.example.com') as string,
+  });
+});
+
+it('does work on DNS one after the other, also after a failure', async () => {
+  const order: string[] = [];
+  const work = (name: string, fails = false) =>
+    oneAtATime(async () => {
+      order.push(`${name} starts`);
+      await Promise.resolve();
+      order.push(`${name} ends`);
+      if (fails) throw new Error(name);
+    });
+  await Promise.allSettled([work('first', true), work('second')]);
+  expect(order).toEqual(['first starts', 'first ends', 'second starts', 'second ends']);
 });
 
 it('shows a new address of a machine that a record does not have yet', async () => {

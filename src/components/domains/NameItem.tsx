@@ -48,13 +48,14 @@ export function NameItem({ entry }: { entry: PointedName }) {
 }
 
 function AddressRecord({ record }: { record: ShownRecord }) {
-  const { type, content, prio, outside, owners, newAddress, warnings } = record;
+  const { type, content, prio, outside, owners, guest, newAddress, warnings } = record;
   return (
     <li>
       <div className="flex flex-wrap items-center gap-2">
         <Tag>{type}</Tag>
         <RecordValue type={type} content={content} prio={prio} />
         {!outside && owners.map((owner) => <OwnerText key={owner.machineId} owner={owner} />)}
+        {!outside && guest && <span className="text-text-secondary">{guest}</span>}
       </div>
       {newAddress && (
         <Alert

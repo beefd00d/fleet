@@ -289,6 +289,7 @@ See "Names of machines in DNS" and "Domains and their records" in `docs/architec
   each time a job makes names, until it is true.
 - `dns_record` holds all records of the managed domains, as they were at the last reading. `owner` is `fleet` for those that Fleet made or took over, and
   `external` for all others, which code never changes at Porkbun.
+- A deleted record of Fleet that is being made again has no `external_id` and keeps `outside`, so that the owner is asked again when it is never made.
 - `outside` is what is at Porkbun when somebody changed or deleted a record of Fleet there, until the owner has chosen. The other columns keep what Fleet saved.
 - `purpose` is `machine_name` for the names of machines. `publishMachineNames` touches no others.
 - **The CNAME of the identifier has a `machine_id` too**, and so the mode `primary`, although its content is the machine's name and no
@@ -297,6 +298,7 @@ See "Names of machines in DNS" and "Domains and their records" in `docs/architec
 - `external_id` is null, and the `dns_change` is `pending`, from before a request until its answer. The next call settles it.
 - `dns_change.before` and `after` are a `SavedRecord` (`savedRecord.ts`): the values and what only Fleet knows, such as the machine. Null for a record that is
   created or deleted. Rows of Fleet 0.1 have only `{type, name, content}`.
+  `before` is what was at Porkbun, also when Fleet had saved something else.
 - `dns_change.save_id` is the same for everything that was saved at once. Rows of Fleet 0.1 have none.
 - What the last reading found out about the domains themselves is the setting `dns_reading`.
 

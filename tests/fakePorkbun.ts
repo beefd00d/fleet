@@ -32,6 +32,10 @@ export interface FakePorkbun {
   delayMilliseconds: number;
   /** Called after a change was made and before its answer is sent. Throw to lose the answer. */
   beforeAnswer: () => void;
+  /** Called before the records of a domain are read. */
+  beforeRetrieve: () => void;
+  /** Requests for a change are lost on their way, or refused. */
+  changesAre: 'made' | 'lost' | 'refused';
   stop: () => Promise<void>;
 }
 
@@ -50,6 +54,8 @@ export async function startFakePorkbun(): Promise<FakePorkbun> {
     warnings: [],
     delayMilliseconds: 0,
     beforeAnswer: () => undefined,
+    beforeRetrieve: () => undefined,
+    changesAre: 'made',
     stop: () =>
       new Promise((resolve) => {
         server.close(() => resolve());
@@ -63,6 +69,7 @@ export async function startFakePorkbun(): Promise<FakePorkbun> {
     body: Partial<Record<'name' | 'type' | 'content' | 'notes', string> & Record<'ttl' | 'prio', number>>,
   ) => {
     fake.changes.push(`dns/${action}`);
+    if (fake.changesAre === 'refused') return recorded.duplicate;
     const name = body.name ? `${body.name}.${domain}` : domain;
     const numbers = {
       ...(body.ttl !== undefined && { ttl: String(body.ttl) }),
@@ -99,6 +106,7 @@ export async function startFakePorkbun(): Promise<FakePorkbun> {
     if (domain === undefined || !fake.domains.some(({ name }) => name === domain)) return recorded.wrongDomain;
     if (action === 'preflight') return fake.preflight;
     if (action === 'retrieve') {
+      fake.beforeRetrieve();
       const isInDomain = ({ name }: FakeRecord) => name === domain || name.endsWith(`.${domain}`);
       return { ...recorded.retrieve, records: fake.records.filter(isInDomain) };
     }
@@ -116,6 +124,10 @@ export async function startFakePorkbun(): Promise<FakePorkbun> {
         fake.refusals -= 1;
         response.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': '1' });
         response.end(JSON.stringify({ status: 'ERROR', code: 'RATE_LIMIT_EXCEEDED', message: 'Too many requests' }));
+        return;
+      }
+      if (request.method === 'POST' && fake.changesAre === 'lost') {
+        request.socket.destroy();
         return;
       }
       const isKnown =

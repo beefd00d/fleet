@@ -16,6 +16,7 @@ import {
   listUnfinishedChanges,
   makeChange,
   noteChange,
+  RecordsChanged,
   recordForMachines,
   settleChanges,
   type Zone,
@@ -253,6 +254,7 @@ export async function publishMachineNames(
     }
     return { status: 'succeeded', lines: [...new Set(lines)] };
   } catch (error) {
+    if (error instanceof RecordsChanged) return failed(error.message, lines);
     if (!(error instanceof DnsProviderError)) throw error;
     logProviderFailure('Names in DNS could not be updated', error);
     return failed(error.message, lines);

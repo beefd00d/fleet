@@ -156,7 +156,7 @@ In `tests/unit/setUpMachine.test.ts` the object `programs` has a small shell scr
 ### Services and files in tests
 
 **Porkbun in tests.** `tests/recorded/porkbun.json` has real answers with example values. `startFakePorkbun` in
-`tests/fakePorkbun.ts` is a small server that gives them, keeps records, and can lose an answer (`beforeAnswer`) or refuse requests as too many (`refusals`).
+`tests/fakePorkbun.ts` is a small server that gives them, keeps records, and can lose an answer (`beforeAnswer`), lose or refuse a change (`changesAre`), or refuse requests as too many (`refusals`).
 It knows `example.dev`, and what a test adds to `domains`. Change its `records` to play somebody who changes them at Porkbun. Point
 `FLEET_PORKBUN_ADDRESS` to it. No test asks the real service. After a change to the client, try it once by hand with a domain for
 tests, names that start with `fleet-test-`, and addresses for documentation, and compare the list of records before and after.

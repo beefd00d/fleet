@@ -1,4 +1,5 @@
-import { applyChanges, RecordsChanged } from '../../server/dns/applyChanges';
+import { applyChanges } from '../../server/dns/applyChanges';
+import { RecordsChanged } from '../../server/dns/changeRecords';
 import { oneAtATime } from '../../server/dns/oneAtATime';
 import { readDomains } from '../../server/dns/readDomains';
 import { DnsProviderError } from '../../server/integrations/dnsProvider';

@@ -15,8 +15,11 @@ export function OutsideChange({ record }: { record: ShownRecord }) {
   if (!outside) return null;
   const settle = async (choice: OutsideChoice['choice']) => {
     if (choice === 'restore' && record.isForEmail && !(await confirmEmail())) return;
-    const seenContent = outside.state === 'changed' ? outside.content : null;
-    const data = { recordId: id, choice, seenContent, isEmailConfirmed: record.isForEmail };
+    const seen =
+      outside.state === 'changed'
+        ? { type: outside.type, name: outside.name, content: outside.content, prio: outside.prio }
+        : null;
+    const data = { recordId: id, choice, seen, isEmailConfirmed: record.isForEmail };
     const result = await change(
       () => settleOutsideChange({ data }),
       choice === 'keep' ? 'Kept' : 'The job is in the queue',
@@ -52,6 +55,11 @@ export function OutsideChange({ record }: { record: ShownRecord }) {
               )}
             </dd>
           </dl>
+          {record.isMachineName && outside.state === 'deleted' && (
+            <p className="mt-0">
+              This is a name of a machine. If you keep it deleted, the next setup of the machine creates it again.
+            </p>
+          )}
           <Space wrap>
             <Button size="small" onClick={() => void settle('keep')}>
               Keep what is at Porkbun

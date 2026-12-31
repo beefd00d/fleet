@@ -301,19 +301,21 @@ forgotten, and those of Fleet stay in the database for later.
 | Fleet's, changed or deleted at Porkbun | The saved value stays, and `outside` gets the other one. One event says so, not one for each reading |
 | Fleet's, and `outside` was set, but it is as saved again | `outside` is emptied, with an event |
 
-**The owner chooses** (`settleOutsideChange`), and sends the value that the page showed. It is refused when it is another one by now.
+**The owner chooses** (`settleOutsideChange`), and sends the record that the page showed. It is refused when anything of it is different by now.
 
 - **Keep what is at Porkbun** changes only the database. The machine is found again from the address. The name of a machine becomes a record that Fleet
-  does not manage, because `publishMachineNames` would report it as a conflict for ever.
+  does not manage, because `publishMachineNames` would report it as a conflict for ever. One that was *deleted* comes back with the next setup of the machine, and the page says so.
 - **Put the value of Fleet back** queues `change_records`.
 
 **Manage in Fleet** (`takeOverRecords`) makes a record of others Fleet's own, without a change at Porkbun. When one machine has all addresses of the name, the records follow it:
-in the mode `primary` for a primary address, otherwise `specific`. NS and SOA are never taken over, nor a name with two A records, because Fleet points a name at one machine.
+in the mode `primary` for a primary address, otherwise `specific`. NS and SOA are never taken over, nor a name with two A records, because Fleet points a name at one machine. An AAAA record joins the entry of its name when Fleet manages the A record.
 
-**`applyChanges` never overwrites what the owner has not seen.** A job has a list of changes, each with `seen` (what was there when the owner decided) and `after`.
+**`applyChanges` never overwrites what the owner has not seen.** A job has a list of changes, each with `seen` (what was at Porkbun when the owner decided), `saved` (what Fleet had
+saved then) and `after`.
 
 1. It reads the records of each domain and settles changes that were cut off.
-2. It checks all changes before the first one. When a record is neither `seen` nor `after`, or another one is in the way, nothing is changed.
+2. It checks all changes before the first one. When a record is neither `seen` nor `after`, the owner decided something else about it since (`saved`), or another record is in
+   the way, nothing is changed.
 3. Before each change it reads the records again and compares once more. It changes, then creates, then deletes, so that a name is never without a record in between.
 4. A change that is there already counts as done. So a job can run again at any time.
 

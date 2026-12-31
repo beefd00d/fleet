@@ -3,7 +3,14 @@ import type { Database, Reader, Transaction } from '../database/connection';
 import { dnsChange, dnsRecord, domain } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { DnsProviderError, logProviderFailure, type DnsProvider, type DomainCheck } from '../integrations/dnsProvider';
-import { describeRecord, noteOf, type ManagedRecord, type SettledChange, type UnfinishedChange } from './planRecords';
+import {
+  describeRecord,
+  describeValue,
+  noteOf,
+  type ManagedRecord,
+  type SettledChange,
+  type UnfinishedChange,
+} from './planRecords';
 import { columnsOf, savedRecordOf, savedRecordSchema, type SavedRecord } from './savedRecord';
 
 /** What every change to the records of one domain works with. */
@@ -30,10 +37,13 @@ export interface ChangeReason {
   saveId: string;
 }
 
+/** The records or the domain are not as the owner saw them. The message is for the owner. */
+export class RecordsChanged extends Error {}
+
 /** Notes the change first, so that one that is cut off is not forgotten. Never run two calls at once. */
 export async function makeChange(zone: Zone, change: ZoneChange, why: ChangeReason) {
   const { database, provider, domainName } = zone;
-  const { changeId, record, previous } = beginChange(zone, change, why);
+  const { changeId, record } = beginChange(zone, change, why);
   const after = change.action === 'delete' ? null : change.after;
   let { externalId } = record;
   let warnings: string[];
@@ -52,7 +62,7 @@ export async function makeChange(zone: Zone, change: ZoneChange, why: ChangeReas
     }
   } catch (error) {
     if (error instanceof DnsProviderError && error.wasRefused) {
-      database.transaction((transaction) => undoChange(transaction, changeId, previous ?? record));
+      database.transaction((transaction) => undoChange(transaction, changeId, record));
     }
     throw error;
   }
@@ -70,15 +80,18 @@ function savedIdOf({ externalId }: ManagedRecord): string {
 const beginChange = ({ database, domainId, actor }: Zone, change: ZoneChange, { reason, saveId }: ChangeReason) =>
   database.transaction(
     (transaction) => {
-      const previous =
-        change.action === 'create' && change.recordId ? findRecord(transaction, change.recordId) : undefined;
+      // Looked at here, because the owner can turn Managed off while the provider is asked for the records.
+      const target = transaction.select().from(domain).where(eq(domain.id, domainId)).get();
+      if (!target?.managed) {
+        throw new RecordsChanged(`${target?.name ?? 'This domain'} is not managed by Fleet any more, so Fleet stopped`);
+      }
       const record = change.action === 'create' ? insertRecord(transaction, domainId, change) : change.record;
       const { id: changeId } = transaction
         .insert(dnsChange)
         .values({
           dnsRecordId: record.id,
           domainId,
-          before: change.action === 'create' ? null : savedRecordOf(change.record),
+          before: change.action === 'create' ? null : presentRecordOf(change.record),
           after: change.action === 'delete' ? null : change.after,
           reason,
           saveId,
@@ -88,20 +101,19 @@ const beginChange = ({ database, domainId, actor }: Zone, change: ZoneChange, { 
         })
         .returning({ id: dnsChange.id })
         .get();
-      return { changeId, record, previous };
+      return { changeId, record };
     },
     { behavior: 'immediate' },
   );
-
-const findRecord = (database: Reader, recordId: string): ManagedRecord | undefined =>
-  database.select().from(dnsRecord).where(eq(dnsRecord.id, recordId)).get();
 
 function insertRecord(
   transaction: Transaction,
   domainId: string,
   { recordId, after }: Extract<ZoneChange, { action: 'create' }>,
 ): ManagedRecord {
-  const values = { ...columnsOf(after), domainId, owner: 'fleet', externalId: null, outside: null } as const;
+  // An old row keeps the note that its record was deleted until there is a new one, so that the owner is asked again when
+  // this one is never made.
+  const values = { ...columnsOf(after), domainId, owner: 'fleet', externalId: null } as const;
   return transaction
     .insert(dnsRecord)
     .values({ ...(recordId && { id: recordId }), ...values })
@@ -126,17 +138,23 @@ function finishChange(transaction: Transaction, zone: Zone, finished: FinishedCh
   } else {
     transaction.delete(dnsRecord).where(eq(dnsRecord.id, record.id)).run();
   }
-  const before = record.externalId === null ? 'none' : (contentAtProvider(record) ?? 'none');
-  const message = `${describeRecord(zone.domainName, after ?? record)}: ${before} → ${after?.content ?? 'none'}`;
+  const before = record.externalId === null ? null : presentRecordOf(record);
+  const message = `${describeRecord(zone.domainName, after ?? record)}: ${valueOf(before)} → ${valueOf(after)}`;
   recordForMachines(transaction, [record.machineId, after?.link?.machineId], message, actor);
   zone.say(message);
 }
 
 /** What visitors got before the change. That is not what Fleet saved when somebody else had changed it. */
-const contentAtProvider = ({ outside, content }: ManagedRecord) => {
-  if (!outside) return content;
-  return outside.state === 'changed' ? outside.content : null;
-};
+function presentRecordOf(record: ManagedRecord): SavedRecord | null {
+  const { outside } = record;
+  const saved = savedRecordOf(record);
+  if (!outside) return saved;
+  if (outside.state === 'deleted') return null;
+  const { type, name, content, ttl, prio } = outside;
+  return { type, name, content, ttl, prio, link: saved.link };
+}
+
+const valueOf = (record: SavedRecord | null) => (record ? describeValue(record) : 'none');
 
 /** Each machine that a record points at, or did, has it in its events. Without a machine it is an event of Fleet. */
 export function recordForMachines(
@@ -151,10 +169,11 @@ export function recordForMachines(
   }
 }
 
-/** `record` is the row as it was before the change. */
+/** `record` is the row as it was before the change. A new one goes, unless the owner still has to decide about it. */
 function undoChange(transaction: Transaction, changeId: string, record: ManagedRecord) {
   transaction.update(dnsChange).set({ result: 'failed' }).where(eq(dnsChange.id, changeId)).run();
-  if (record.externalId === null) transaction.delete(dnsRecord).where(eq(dnsRecord.id, record.id)).run();
+  if (record.externalId === null && !record.outside)
+    transaction.delete(dnsRecord).where(eq(dnsRecord.id, record.id)).run();
   else transaction.update(dnsRecord).set(record).where(eq(dnsRecord.id, record.id)).run();
 }
 

@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { eq, inArray } from 'drizzle-orm';
+import { isDeepStrictEqual } from 'node:util';
+import { and, eq, inArray } from 'drizzle-orm';
 import {
   isUsedForEmail,
   type ChangeResult,
   type ManagedChange,
   type OutsideChoice,
   type OutsideValues,
+  type SeenValues,
 } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
 import { dnsRecord, domain } from '../database/schema';
@@ -14,7 +16,7 @@ import { queueDomainReading, queueRecordsSave } from '../jobs/changeJobs';
 import { noteChange, recordForMachines } from './changeRecords';
 import { findTakeOverProblem, readOnlyTypes } from './domainPages';
 import { changedOutside, machineNamePurpose } from './machineNames';
-import { describeRecord, isAddressType, type ManagedRecord } from './planRecords';
+import { describeRecord, isAddressType, wholeName, type ManagedRecord } from './planRecords';
 import { linkToMachine, readAddresses } from './recordAddresses';
 import { forgetForeignRecords } from './readDomains';
 import { columnsOf, noLink, savedRecordOf, type SavedRecord } from './savedRecord';
@@ -61,6 +63,15 @@ export function findManagedRows(database: Reader, recordIds: readonly string[]) 
   return { domain: first.domain, records: rows.map(({ record }) => record) };
 }
 
+/** The A and AAAA records of a name, whoever made them. */
+const listPointing = (database: Reader, { domainId, name }: ManagedRecord) =>
+  database
+    .select()
+    .from(dnsRecord)
+    .where(and(eq(dnsRecord.domainId, domainId), eq(dnsRecord.name, name)))
+    .all()
+    .filter(({ type }) => isAddressType(type));
+
 /** **Manage in Fleet**: from now on Fleet may change these records. They stay as they are. */
 export function takeOverRecords(database: Database, recordIds: readonly string[], actor: string): ChangeResult {
   return database.transaction(
@@ -77,9 +88,12 @@ export function takeOverRecords(database: Database, recordIds: readonly string[]
       if (records.length > 1 && (!arePointing || records.some(({ name }) => name !== first?.name))) {
         return { ok: false, problem: 'Only the A and AAAA records of one name belong together' };
       }
-      const problem = arePointing ? findTakeOverProblem(records) : null;
+      const ofName = arePointing && first ? listPointing(transaction, first) : [];
+      const problem = findTakeOverProblem(ofName);
       if (problem) return { ok: false, problem };
-      const links = linkToMachine(readAddresses(transaction), records, arePointing ? randomUUID() : null);
+      // One that belongs to a name that Fleet manages already joins its entry.
+      const groupId = arePointing ? (ofName.find(({ owner }) => owner === 'fleet')?.groupId ?? randomUUID()) : null;
+      const links = linkToMachine(readAddresses(transaction), records, groupId);
       records.forEach((record, index) => {
         const link = links[index] ?? noLink;
         transaction
@@ -99,7 +113,7 @@ export function takeOverRecords(database: Database, recordIds: readonly string[]
 /** What the owner chose for a record that somebody changed at the provider. Only `restore` changes anything there. */
 export function settleOutsideChange(
   database: Database,
-  { recordId, choice, seenContent, isEmailConfirmed }: OutsideChoice,
+  { recordId, choice, seen: seenByOwner, isEmailConfirmed }: OutsideChoice,
   actor: string,
 ): ChangeResult<{ jobId: string | null }> {
   return database.transaction(
@@ -108,27 +122,39 @@ export function settleOutsideChange(
       const [record] = found?.records ?? [];
       if (!found || !record) return { ok: false, problem: goneProblem };
       const { outside } = record;
-      const isAsSeen = outside && (outside.state === 'changed' ? outside.content : null) === seenContent;
+      const present = outside?.state === 'changed' ? outside : null;
+      const isAsSeen = outside && isDeepStrictEqual(present && seenValuesOf(found.domain.name, present), seenByOwner);
       if (!isAsSeen) return { ok: false, problem: 'It has changed again since you looked. Load the page again' };
       if (choice === 'keep') {
         keepOutside(transaction, record, { domainName: found.domain.name, actor });
         return { ok: true, jobId: null };
       }
-      if (!isEmailConfirmed && isUsedForEmail(record)) return { ok: false, problem: emailProblem };
+      if (!isEmailConfirmed && [record, present].some((values) => values && isUsedForEmail(values)))
+        return { ok: false, problem: emailProblem };
       const after = savedRecordOf(record);
-      const seen: SavedRecord | null = outside.state === 'changed' ? { ...valuesOf(outside), link: after.link } : null;
+      const seen: SavedRecord | null = present && { ...valuesOf(present), link: after.link };
       const jobId = queueRecordsSave(transaction, {
         saveId: randomUUID(),
         reason: 'Put back after a change outside Fleet',
         actor,
         // The TTL is not what the owner chose here.
-        changes: [{ domainId: found.domain.id, recordId, seen, after: { ...after, ttl: seen?.ttl ?? after.ttl } }],
+        changes: [
+          { domainId: found.domain.id, recordId, seen, saved: after, after: { ...after, ttl: seen?.ttl ?? after.ttl } },
+        ],
       });
       return { ok: true, jobId };
     },
     { behavior: 'immediate' },
   );
 }
+
+/** As the page shows it. */
+export const seenValuesOf = (domainName: string, values: SeenValues): SeenValues => ({
+  type: values.type,
+  name: wholeName(domainName, values),
+  content: values.content,
+  prio: values.prio,
+});
 
 const valuesOf = ({ type, name, content, ttl, prio }: OutsideValues): OutsideValues => ({
   type,

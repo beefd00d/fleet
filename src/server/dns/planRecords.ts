@@ -66,7 +66,9 @@ export function findCurrentRecords(
     const found = present.find((candidate) =>
       record.externalId === null ? candidate.note === noteOf(record) : candidate.externalId === record.externalId,
     );
-    const wasMade = after === null ? !found : found !== undefined && isSameRecord(found, after);
+    // The TTL counts only when it is what the change was about.
+    const hasTtl = found?.ttl === after?.ttl || after?.ttl === record.ttl;
+    const wasMade = after === null ? !found : found !== undefined && isUnchanged(found, after) && hasTtl;
     return { ...change, wasMade, externalId: found?.externalId ?? record.externalId };
   });
   const known = saved.flatMap((record): ManagedRecord[] => {
@@ -111,6 +113,10 @@ export const isUnchanged = (
 ) => isSameRecord(first, second) && (!hasPriority(first) || (first.prio ?? 0) === (second.prio ?? 0));
 
 export const wholeName = (domain: string, { name }: DnsRecordValues) => [name, domain].filter(Boolean).join('.');
+
+/** The value with the priority, as the owner reads it. */
+export const describeValue = ({ type, content, prio }: DnsRecordValues & { prio: number | null }) =>
+  typesWithPriority.includes(type) ? `${prio ?? 0} ${content}` : content;
 
 export const describeRecord = (domain: string, record: DnsRecordValues) =>
   `${record.type} ${wholeName(domain, record)}`;

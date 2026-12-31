@@ -174,7 +174,7 @@ describe('correcting whether a machine is rented or at home', () => {
           const record = { domainId, machineId, type: 'A', name: 'copper', content: '203.0.113.10' };
           database
             .insert(dnsRecord)
-            .values({ ...record, owner: 'fleet', addressMode: 'primary' })
+            .values({ ...record, owner: 'fleet', addressMode: 'primary', purpose: 'machine_name' })
             .run();
         },
         'already made names in DNS',

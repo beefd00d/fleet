@@ -23,12 +23,21 @@ export type ManagedChange = z.infer<typeof setManagedSchema>;
 const mostRecordsAtOnce = 20;
 export const recordIdsSchema = z.strictObject({ recordIds: z.array(idSchema).min(1).max(mostRecordsAtOnce) });
 
+/** A record as the page showed it, with the whole name. A change is refused when it is something else by now. */
+export const seenValuesSchema = z.strictObject({
+  type: z.string(),
+  name: z.string(),
+  content: z.string(),
+  prio: z.number().nullable(),
+});
+export type SeenValues = z.infer<typeof seenValuesSchema>;
+
 export const settleOutsideChangeSchema = z.strictObject({
   recordId: idSchema,
   /** `keep` takes over what is at the provider. `restore` puts the value of Fleet back. */
   choice: z.enum(['keep', 'restore']),
-  /** What the owner saw at the provider. Null when the record was deleted. Refused when it is something else by now. */
-  seenContent: z.string().nullable(),
+  /** What the owner saw at the provider. Null when the record was deleted. */
+  seen: seenValuesSchema.nullable(),
   /** The owner confirmed that a mistake stops email. */
   isEmailConfirmed: z.boolean(),
 });
@@ -43,7 +52,7 @@ export interface DomainRow {
   areNameserversOk: boolean | null;
   /** Ready to show. Null when its records were never read. */
   readAt: string | null;
-  /** Why its records could not be read the last time, or null. */
+  /** Why its records could not be read or changed the last time, or null. */
   problem: string | null;
   /** Null for a domain that is not managed. */
   recordCount: number | null;
@@ -83,13 +92,15 @@ export interface ShownRecord {
   prio: number | null;
   owner: DnsRecordOwner;
   /** Null when the record is at the provider as Fleet saved it. */
-  outside:
-    | ({ state: 'changed'; name: string; type: string; content: string; prio: number | null } | { state: 'deleted' })
-    | null;
+  outside: ({ state: 'changed' } & SeenValues) | { state: 'deleted' } | null;
   /** For A and AAAA: who has the address. More than one only for private addresses. */
   owners: AddressOwner[];
   /** The address that the machine has now, when the record still has an earlier one. */
   newAddress: string | null;
+  /** The virtual machine or container of a Proxmox node that has the address, when no machine has it. */
+  guest: string | null;
+  /** Kept by Fleet for a machine, from its name and identifier. Not changed here. */
+  isMachineName: boolean;
   /** What the owner has to know about it, as whole sentences without a period. */
   warnings: string[];
   isForEmail: boolean;
@@ -112,7 +123,6 @@ export interface PointedName {
 }
 
 export interface OtherRecord extends ShownRecord {
-  isMachineName: boolean;
   /** NS and SOA records are only shown. */
   isReadOnly: boolean;
 }
@@ -121,6 +131,8 @@ export interface OtherRecord extends ShownRecord {
 export interface DomainPage extends DomainRow {
   /** Whether the keys are there, without which nothing can be changed. */
   hasKeys: boolean;
+  /** Why the last reading of all domains gave nothing, or null. */
+  readingProblem: string | null;
   names: PointedName[];
   others: OtherRecord[];
 }

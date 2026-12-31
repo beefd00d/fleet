@@ -12,7 +12,7 @@ export function DomainPage({ name }: { name: string }) {
   const { data: domain } = useSuspenseQuery(domainQuery(name));
   const { isReading, read } = useDomainReading();
   if (!domain) return null;
-  const { managed, readAt, problem, areNameserversOk, names, others, hasKeys } = domain;
+  const { managed, readAt, problem, readingProblem, areNameserversOk, names, others, hasKeys } = domain;
   return (
     <PageContainer
       title={<span className="break-all">{name}</span>}
@@ -32,6 +32,14 @@ export function DomainPage({ name }: { name: string }) {
       }
     >
       <div className="flex flex-col gap-4">
+        {readingProblem && (
+          <Alert
+            type="error"
+            showIcon
+            title={`The domains could not be read: ${readingProblem}`}
+            description={readAt && `The records are those of ${readAt}.`}
+          />
+        )}
         {problem && (
           <Alert type="error" showIcon title={problem} description={readAt && `The records are those of ${readAt}.`} />
         )}

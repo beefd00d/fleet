@@ -12,6 +12,7 @@ import {
   listUnfinishedChanges,
   makeChange,
   noteChange,
+  RecordsChanged,
   settleChanges,
   type Zone,
 } from './changeRecords';
@@ -26,6 +27,8 @@ const plannedChangeSchema = z.object({
   recordId: idSchema,
   /** What was at the provider when the owner decided. Null when there was no such record. */
   seen: savedRecordSchema.nullable(),
+  /** What Fleet had saved then. Another decision about the record in between ends this one. Null without a row. */
+  saved: savedRecordSchema.nullable(),
   /** Null to delete it. */
   after: savedRecordSchema.nullable(),
 });
@@ -98,9 +101,6 @@ export async function applyChanges(
   }
 }
 
-/** The records are not as the owner saw them. The message is for the owner. */
-export class RecordsChanged extends Error {}
-
 /** A name must never be without a record in between, so deleting comes last. */
 const sortChanges = (changes: PlannedChange[]) => {
   const order = ({ seen, after }: PlannedChange) => (after === null ? 2 : seen === null ? 1 : 0);
@@ -142,9 +142,15 @@ function decide(
   change: PlannedChange,
   { present, ofZone }: { present: readonly PresentDnsRecord[]; ofZone: readonly PlannedChange[] },
 ): Decision {
-  const { seen, after } = change;
+  const { seen, saved, after } = change;
   const row = findRow(database, change);
   const found = findPresent(present, row);
+  const isDecidedAgain =
+    saved !== null && (row ? !isUnchanged(row, saved) && !(after && isUnchanged(row, after)) : after !== null);
+  if (isDecidedAgain) {
+    const about = describeRecord(domainName, saved);
+    return { state: 'problem', problem: `You decided something else about ${about} after this job was queued` };
+  }
   if (row && row.owner !== 'fleet') {
     return { state: 'problem', problem: `${describeRecord(domainName, row)} is not managed by Fleet` };
   }
@@ -183,8 +189,9 @@ async function applyChange(
   { ofZone, why }: { ofZone: readonly PlannedChange[]; why: { reason: string; saveId: string } },
 ) {
   const { database, provider, domainName, say } = zone;
+  const present = await provider.list(domainName);
   requireManaged(database, zone.domainId);
-  const decision = decide(zone, change, { present: await provider.list(domainName), ofZone });
+  const decision = decide(zone, change, { present, ofZone });
   if (decision.state === 'problem') throw new RecordsChanged(decision.problem);
   const row = findRow(database, change);
   const { recordId, seen } = change;
