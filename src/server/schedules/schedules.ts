@@ -6,6 +6,7 @@ import {
   oldestAcceptable,
   taskDefinitions,
   type MachineTaskKey,
+  type RunTimings,
   type TaskKey,
 } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
@@ -40,6 +41,8 @@ export interface DueTask {
   /** Null for a task of Fleet itself. */
   machineId?: string | null;
   dueAt: Date;
+  /** It follows a schedule with a window, so a long wait was for that. */
+  hasWindow?: boolean;
 }
 
 /** One place where a task runs: in Fleet itself, or on one machine. */
@@ -81,7 +84,7 @@ export function findDueTasks(database: Database, now = new Date()): DueTask[] {
       // The clock was set back. A poll must not wait until it is that late again.
       if (lastPoll && lastPoll > now) return [{ ...target, dueAt: now }];
       const dueAt = findDueRun(row, countFrom(row, lastStart ?? row.createdAt), now, spread);
-      return dueAt ? [{ ...target, dueAt }] : [];
+      return dueAt ? [{ ...target, dueAt, hasWindow: row.windowStart !== null }] : [];
     } catch (error) {
       reportBrokenSchedule(row, error);
       return [];
@@ -140,12 +143,18 @@ export type TaskOutcome = TaskSkip | void;
 /** A task that changes something on the machine is never repeated by itself. */
 const onlyLooks = (taskKey: TaskKey) => taskKey === 'full_check' || taskKey === 'quick_check';
 
-/** Runs a task and saves how it went. A failure is not repeated before the next time that the task is due. */
+const present = (timings: RunTimings) => (Object.keys(timings).length > 0 ? timings : null);
+
+/**
+ * Runs a task and saves how it went. A failure is not repeated before the next time that the task is due. `timings` is saved at the start
+ * and at the end, so the task can add to it.
+ */
 export async function runScheduledTask(
   database: Database,
   { taskKey, machineId = null, dueAt }: DueTask,
   task: () => Promise<TaskOutcome>,
   signal: AbortSignal,
+  timings: RunTimings = {},
 ) {
   const target = { taskKey, machineId };
   const startedAt = new Date();
@@ -188,7 +197,7 @@ export async function runScheduledTask(
     (transaction) =>
       transaction
         .insert(scheduleRun)
-        .values({ ...target, dueAt, startedAt, result: 'running' })
+        .values({ ...target, dueAt, startedAt, result: 'running', timings: present(timings) })
         .returning({ id: scheduleRun.id })
         .get().id,
   );
@@ -197,7 +206,7 @@ export async function runScheduledTask(
     const save = () =>
       database
         .update(scheduleRun)
-        .set({ ...values, finishedAt })
+        .set({ ...values, finishedAt, timings: present(timings) })
         .where(eq(scheduleRun.id, id))
         .run();
     return saveWhenPossible(save, signal);
@@ -206,6 +215,7 @@ export async function runScheduledTask(
   try {
     outcome = await task();
   } catch (error) {
+    if (signal.aborted) timings.isCutOff = true;
     await finish({ result: 'failed' });
     // Fleet was stopped or updated in the middle, and somebody can be waiting for the result.
     if (signal.aborted && machineId && onlyLooks(taskKey)) {
@@ -221,7 +231,11 @@ export async function runScheduledTask(
 export function failInterruptedRuns(database: Database) {
   database
     .update(scheduleRun)
-    .set({ result: 'failed', finishedAt: new Date() })
+    .set({
+      result: 'failed',
+      finishedAt: new Date(),
+      timings: sql`json_set(coalesce(${scheduleRun.timings}, '{}'), '$.isCutOff', json('true'))`,
+    })
     .where(eq(scheduleRun.result, 'running'))
     .run();
 }

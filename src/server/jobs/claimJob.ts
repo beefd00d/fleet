@@ -145,7 +145,7 @@ function continueJob(transaction: Transaction, { id, type, startedAt, parameters
     .run();
   transaction
     .update(job)
-    .set({ status: 'queued', parameters: { ...parameters, timesContinued: timesContinued + 1 } })
+    .set({ status: 'queued', queuedAt: new Date(), parameters: { ...parameters, timesContinued: timesContinued + 1 } })
     .where(eq(job.id, id))
     .run();
   return true;

@@ -13,7 +13,15 @@ import { backupDirectoryIn, databaseFileIn, type WorkerSettings } from '../serve
 import { refreshCentralMachine } from '../server/setup/centralFacts';
 import { checkForReleases } from '../server/updates/releases';
 import { isUpdating } from '../server/updates/updates';
-import { taskDefinitions, type FleetTaskKey, type MachineTaskKey, type TaskKey } from '../shared';
+import { readWorkLimits } from '../server/workLimits';
+import {
+  taskDefinitions,
+  type FleetTaskKey,
+  type MachineRead,
+  type MachineTaskKey,
+  type RunTimings,
+  type TaskKey,
+} from '../shared';
 import { lookAtLockedMachines } from './lockdown/lookFromOutside';
 import { readMachine } from './readMachine/readMachine';
 import { readProxmoxNodes } from './readProxmoxNodes';
@@ -24,6 +32,7 @@ import { readTailscale } from './tasks/readTailscale';
 import { restartInWindow } from './tasks/restartInWindow';
 import { sendDailySummary } from './tasks/sendDailySummary';
 import { notBuiltTask, type FleetTask, type MachineTask } from './tasks/task';
+import { noteWait, takeWaits } from './waits';
 
 /** Tests and `pnpm dev` never ask an outside service by themselves. */
 export const mayLookUpNames = (mode: WorkerSettings['NODE_ENV']) => mode === 'production';
@@ -73,7 +82,6 @@ const machineTasks: Record<MachineTaskKey, MachineTask> = {
 
 /** They need nothing from outside, so the loop, which starts the jobs, waits for them. */
 const tasksInLoop: readonly TaskKey[] = ['fleet_backup', 'fleet_release_check', 'specs_refresh'];
-const mostMachinesAtOnce = 4;
 
 /** What runs beside the loop: a task of Fleet by its key, or the one task that a machine can have at a time. */
 export type RunningTasks = Map<string, Promise<void>>;
@@ -88,15 +96,24 @@ export async function runDueTasks(
   settings: WorkerSettings,
   { signal, besideLoop }: { signal: AbortSignal; besideLoop: RunningTasks },
 ) {
+  // No job starts while this runs, so both hold for all of them.
+  const { machinesAtOnce } = readWorkLimits(database);
+  const busyMachines = listBusyMachines(database);
   for (const due of findDueTasks(database)) {
     const place = placeOf(due);
-    if (besideLoop.has(place)) continue;
-    // It stays due, and starts when there is room or when the job has ended.
-    if (
-      due.machineId &&
-      (countMachines(besideLoop) >= mostMachinesAtOnce || listBusyMachines(database).has(due.machineId))
-    )
+    if (besideLoop.has(place)) {
+      noteWait(due, 'other_run');
       continue;
+    }
+    // It stays due, and starts when there is room or when the job has ended.
+    if (due.machineId && busyMachines.has(due.machineId)) {
+      noteWait(due, 'job');
+      continue;
+    }
+    if (due.machineId && countMachines(besideLoop) >= machinesAtOnce) {
+      noteWait(due, 'limit');
+      continue;
+    }
     // Asked for each, because the task before can take long and a backup uses space.
     if (
       signal.aborted ||
@@ -125,12 +142,20 @@ async function runTask(database: Database, settings: WorkerSettings, due: DueTas
   const { taskKey, machineId } = due;
   const isPoll = taskDefinitions[taskKey].integration !== undefined;
   const details = { task: taskKey, ...(machineId && { machineId }) };
-  const task = () =>
-    machineId
-      ? machineTasks[taskKey as MachineTaskKey]({ database, settings, signal, machineId })
-      : fleetTasks[taskKey as FleetTaskKey](database, settings, signal);
+  const reads: MachineRead[] = [];
+  const waits = takeWaits(due);
+  const timings: RunTimings = waits ? { waits } : {};
+  const task = async () => {
+    try {
+      return machineId
+        ? await machineTasks[taskKey as MachineTaskKey]({ database, settings, signal, machineId, reads })
+        : await fleetTasks[taskKey as FleetTaskKey](database, settings, signal, reads);
+    } finally {
+      if (reads.length > 0) timings.reads = reads;
+    }
+  };
   try {
-    const outcome = await runScheduledTask(database, due, task, signal);
+    const outcome = await runScheduledTask(database, due, task, signal, timings);
     pollProblems.delete(taskKey);
     if (!isPoll)
       writeLog('info', 'A scheduled task finished', { ...details, ...(outcome && { skipped: outcome.skipped }) });
