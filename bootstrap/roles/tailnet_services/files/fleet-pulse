@@ -287,13 +287,22 @@ def access(settings):
     return changed, []
 
 
+def is_restore_cut_off():
+    """Whether the data from before is not back yet. A Pulse that is only stopped may be deployed, which can be the repair."""
+    try:
+        with open(BACKUP_JOURNAL_FILE) as file:
+            return json.load(file).get("phase") == "replacing"
+    except FileNotFoundError:
+        return False
+
+
 def run_command(name, settings):
     if settings.get("is_locked"):
         return access(settings)
     with open(LOCK_FILE, "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if os.path.exists(BACKUP_JOURNAL_FILE):
-            raise Problem("A backup or restore of Pulse was cut off. Run: sudo systemctl restart fleet-pulse-backup. Then try again")
+        if is_restore_cut_off():
+            raise Problem("A restore of Pulse was cut off. Run: sudo systemctl restart fleet-pulse-backup. Then try again")
         return {"deploy": deploy, "access": access}[name](settings)
 
 

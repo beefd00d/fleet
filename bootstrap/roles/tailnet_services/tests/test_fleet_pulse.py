@@ -1,6 +1,7 @@
 """Tests for the program that runs Pulse through Dokploy and makes its tokens, against made-up answers of both."""
 
 import base64
+import fcntl
 import importlib.machinery
 import importlib.util
 import json
@@ -190,6 +191,42 @@ class FleetPulse(unittest.TestCase):
         self.program.save_state({})
         with self.assertRaisesRegex(self.program.Problem, "has an admin already"):
             self.program.access(ADDRESSES)
+
+
+class LockTest(unittest.TestCase):
+    """fleet-pulse-backup stops Pulse and moves its data, and nothing may be deployed meanwhile."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = pathlib.Path(folder.name)
+        self.program = load()
+        self.program.LOCK_FILE = str(self.folder / "lock")
+        self.program.BACKUP_JOURNAL_FILE = str(self.folder / "journal")
+        self.program.deploy = lambda _: "locked" if self.is_locked() else "open"
+        self.program.access = self.program.deploy
+
+    def is_locked(self):
+        with open(self.program.LOCK_FILE, "w") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+        return False
+
+    def test_takes_the_lock_unless_the_caller_has_it(self):
+        self.assertEqual([self.program.run_command(name, {}) for name in ("deploy", "access")], ["locked", "locked"])
+        self.assertEqual(self.program.run_command("access", {"is_locked": True}), "open")
+
+    def test_refuses_only_while_the_data_is_not_back(self):
+        for journal, is_refused in (
+            ({"action": "backup"}, False), ({"action": "restore", "phase": "starting"}, False), ({"action": "restore", "phase": "replacing"}, True),
+        ):
+            (self.folder / "journal").write_text(json.dumps(journal))
+            if is_refused:
+                self.assertRaisesRegex(self.program.Problem, "was cut off", self.program.run_command, "deploy", {})
+            else:
+                self.assertEqual(self.program.run_command("deploy", {}), "locked")
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
 import contextlib
 import datetime
 import errno
+import fcntl
 import importlib.machinery
 import importlib.util
 import io
@@ -10,6 +11,7 @@ import json
 import os
 import pathlib
 import shutil
+import signal
 import sqlite3
 import sys
 import tarfile
@@ -61,12 +63,14 @@ class FakeMachine:
             else:
                 self.state = "running"
         elif name == "fleet-pulse access":
+            handover = pathlib.Path(self.pulse.HANDOVER_FILE)
             assert json.loads(given)["is_locked"] is True
             saved = json.loads(pathlib.Path(self.pulse.STATE_FILE).read_text())
             if saved["admin_password"] != self.settings()["password"]:
                 status, output = 1, json.dumps({"problem": "Pulse does not accept the password"})
             else:
                 pathlib.Path(self.pulse.AGENT_TOKEN_FILE).write_text(saved["tokens"]["agent"]["token"] + "\n")
+                handover.write_text(json.dumps({**json.loads(handover.read_text()), "readToken": saved["tokens"]["read"]["token"]}))
         return mock.Mock(returncode=status, stdout=output, stderr="")
 
     def settings(self):
@@ -93,13 +97,14 @@ class PulseBackupTest(unittest.TestCase):
         self.backups = backups
         for name, path in {
             "BACKUP_FOLDER": backups, "STAGING_FOLDER": backups / ".unfinished", "JOURNAL_FILE": backups / ".journal.json",
-            "LOCK_FILE": self.folder / "lock", "STATE_FILE": self.folder / "private/pulse.json",
+            "ATTEMPTS_FILE": backups / ".attempts.json", "LOCK_FILE": self.folder / "lock", "STATE_FILE": self.folder / "private/pulse.json",
             "AGENT_TOKEN_FILE": self.folder / "private/agent-token", "AGENT_COPY_FILE": self.folder / "agent/token",
             "HANDOVER_FILE": self.folder / "status/pulse.json", "REQUEST_FILE": self.folder / "request/pulse-backup",
             "REPORT_FILE": self.folder / "status/pulse-backups.json",
         }.items():
             setattr(self.pulse, name, str(path))
         # The tests do not run as root, so the owner of a file can only be the user itself.
+        self.pulse.CHECK_USER, self.pulse.CHECK_RIGHTS = -1, {}
         write_file = self.pulse.write_file
         self.pulse.write_file = lambda path, content, mode, owner=None: write_file(path, content, mode, (os.getuid(), os.getgid()))
         self.pulse.READY_SECONDS = self.pulse.START_SECONDS = 0
@@ -113,6 +118,7 @@ class PulseBackupTest(unittest.TestCase):
         self.write("private/agent-token", "agent-1\n")
         self.write("agent/token", "agent-1\n")
         self.write("status/pulse.json", json.dumps({"address": "http://192.0.2.1:7655", "agentAddress": "https://pulse.example.ts.net"}))
+        self.undo_restore = self.pulse.undo_restore
         self.data = self.machine.data
         (self.data / "audit").mkdir(parents=True)
         (self.data / "empty").mkdir()
@@ -141,7 +147,7 @@ class PulseBackupTest(unittest.TestCase):
         return json.loads((self.folder / "status/pulse-backups.json").read_text())
 
     def names(self):
-        return sorted(path.name for path in self.backups.iterdir())
+        return sorted(path.name for path in self.backups.iterdir() if path.name != ".attempts.json")
 
     def back_up(self, reason="manual"):
         self.pulse.run_backup(reason)
@@ -270,6 +276,36 @@ class BackupTest(PulseBackupTest):
         with self.assertRaisesRegex(self.pulse.Problem, "metrics.db of Pulse is damaged"):
             self.pulse.run_backup("scheduled")
         self.assertEqual(self.names(), [old])
+
+    def test_checks_a_database_as_another_user_in_a_folder_of_its_own(self):
+        self.pulse.CHECK_RIGHTS = {"user": 65534, "group": 65534, "extra_groups": []}
+        (self.data / "metrics.db-journal").write_bytes(b"names /etc/shadow")
+        with mock.patch.object(self.pulse.subprocess, "run") as run:
+            def check(command, cwd, **named):
+                self.assertEqual((named["user"], named["group"], named["extra_groups"]), (65534, 65534, []))
+                self.assertEqual(sorted(os.listdir(cwd)), ["database", "database-journal"])
+                return mock.Mock(stdout="ok\n")
+            run.side_effect = check
+            self.back_up()
+        run.assert_called_once()
+
+    def test_opens_no_link_that_took_the_place_of_a_file(self):
+        (self.data / "link").symlink_to(self.folder / "private/pulse.json")
+        (self.data / "folder").symlink_to(self.folder / "private")
+        for path in ("link", "folder/pulse.json"):
+            self.assertRaises(OSError, self.pulse.open_data_file, str(self.data), path)
+
+    def test_keeps_the_owner_of_every_file(self):
+        with mock.patch.object(os, "chown") as chown:
+            (self.folder / "copy").mkdir()
+            self.pulse.copy_data(str(self.data), str(self.folder / "copy"))
+        self.assertEqual(len(chown.call_args_list), len(self.pulse.list_entries(str(self.data))))
+        self.assertEqual({call.args[1:] for call in chown.call_args_list}, {(os.getuid(), os.getgid())})
+
+    def test_two_at_the_same_moment_do_not_replace_each_other(self):
+        moment = self.pulse.now()
+        with mock.patch.object(self.pulse, "now", lambda: moment):
+            self.assertNotEqual(*(self.pulse.write_archive(str(self.data), "manual", IMAGE, STATE) for _ in range(2)))
 
     def test_never_follows_a_link_out_of_the_data(self):
         secret = self.folder / "secret"
@@ -417,6 +453,41 @@ class RestoreTest(PulseBackupTest):
             self.assertFalse(os.path.exists(self.pulse.JOURNAL_FILE))
             self.assertIn("undone", self.pulse.describe_status()["problems"][0])
 
+    def test_puts_back_all_tokens_also_of_a_pulse_that_was_stopped(self):
+        name = self.back_up()
+        self.change_after_backup()
+        self.write("private/agent-token", "agent-2\n")
+        self.write("agent/token", "agent-2\n")
+        handover = json.dumps({"address": "a", "agentAddress": "b", "readToken": "read-2"})
+        self.write("status/pulse.json", handover)
+        self.machine.state = "exited"
+        with mock.patch.object(self.pulse, "finish_restore", side_effect=self.pulse.Problem("cut")), mock.patch.object(
+            self.pulse, "give_agent_its_token", side_effect=self.pulse.Problem("it was cut off")):
+            with self.assertRaisesRegex(self.pulse.Problem, "undone"):
+                self.pulse.run_restore(name)
+        self.assertEqual(self.machine.state, "exited")
+        self.assertEqual([(self.folder / path).read_text() for path in ("status/pulse.json", "private/agent-token", "agent/token")],
+                         [handover, "agent-2\n", "agent-2\n"])
+
+    def test_present_data_that_cannot_be_packed_does_not_stop_a_restore(self):
+        name = self.back_up()
+        with open(self.data / "sparse", "wb") as file:
+            file.truncate(10 ** 13)
+        self.pulse.run_restore(name)
+        self.assertFalse((self.data / "sparse").exists())
+        [kept] = [folder for folder in os.listdir(self.folder / "volume") if folder != "_data"]
+        self.assertTrue((self.folder / "volume" / kept / "sparse").exists())
+        self.assertIn(kept, self.report()["last"]["message"])
+
+    def test_forged_numbers_are_a_damaged_file(self):
+        original = (self.backups / self.back_up()).read_bytes()
+        name = self.names()[0]
+        for text in (lambda manifest: json.dumps({**manifest, "entries": [{**entry, "uid": 2 ** 40} for entry in manifest["entries"]]}),
+                     lambda _: "[" * 200_000):
+            (self.backups / name).write_bytes(original)
+            self.refuse(self.rewrite(name, lambda members, text=text: [
+                (members[0][0], text(json.loads(members[0][1])).encode()), *members[1:]]), "damaged, or no backup of Pulse")
+
     def make_archive(self):
         return self.pulse.write_archive(str(self.data), "manual", IMAGE, STATE)
 
@@ -460,6 +531,29 @@ class RestoreTest(PulseBackupTest):
             self.fail("The restore never came to its end")
         self.assertGreater(len(outcomes), 10)
         self.assertEqual(outcomes, sorted(outcomes))
+
+    def test_a_second_power_cut_while_the_first_is_put_in_order(self):
+        name = self.back_up()
+        self.change_after_backup()
+        new = self.snapshot()
+        kept = self.folder.with_name(self.folder.name + "-kept")
+        shutil.copytree(self.folder, kept)
+        self.addCleanup(shutil.rmtree, kept)
+        for step in range(1, 40):
+            shutil.rmtree(self.folder)
+            shutil.copytree(kept, self.folder)
+            self.machine.state = "running"
+            with mock.patch.object(self.pulse, "give_access", side_effect=PowerCut), contextlib.suppress(PowerCut):
+                self.pulse.undo_restore = mock.Mock(side_effect=PowerCut)
+                self.pulse.run_restore(name)
+            self.pulse.undo_restore = self.undo_restore
+            has_ended = self.cut_power_at(step, self.pulse.recover)
+            self.pulse.recover()
+            self.assertEqual((self.snapshot(), self.machine.state), (new, "running"), step)
+            self.assertFalse(os.path.exists(self.pulse.JOURNAL_FILE), step)
+            if has_ended:
+                return
+        self.fail("It was never put in order")
 
     def test_a_power_cut_during_a_backup(self):
         before = self.snapshot()
@@ -506,6 +600,83 @@ class RestoreTest(PulseBackupTest):
         return True
 
 
+class ProgramTest(PulseBackupTest):
+    """The whole program with real signals and the real lock."""
+
+    def main(self, *arguments):
+        handlers = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
+        try:
+            with mock.patch.object(sys, "argv", ["program", *arguments]), mock.patch.object(os, "geteuid", lambda: 0), mock.patch.object(os, "umask"):
+                return self.pulse.main()
+        finally:
+            for number, handler in handlers.items():
+                signal.signal(number, handler)
+
+    def is_locked(self):
+        with open(self.pulse.LOCK_FILE, "w") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+        return False
+
+    def test_a_signal_never_leaves_pulse_stopped(self):
+        name = self.back_up()
+        before = self.snapshot()
+        for arguments in (("backup",), ("restore", name)):
+            for command in ("docker stop", "docker start", "fleet-pulse access"):
+                with self.subTest(arguments, command=command):
+                    # Twice, because the second one comes while the first is dealt with.
+                    self.machine.on_command = lambda run, command=command: run == command and [os.kill(os.getpid(), signal.SIGTERM) for _ in range(2)]
+                    is_reached = command != "fleet-pulse access" or arguments[0] == "restore"
+                    self.assertEqual(self.main(*arguments), int(is_reached))
+                    self.assertEqual((self.machine.state, self.snapshot()), ("running", before))
+                    self.assertFalse(os.path.exists(self.pulse.JOURNAL_FILE))
+
+    def test_holds_the_lock_and_asks_the_service_to_look_after_it(self):
+        locked, modes = [], []
+
+        def look(command):
+            locked.append(self.is_locked())
+            if command == "docker stop":
+                modes.append(os.stat(self.pulse.JOURNAL_FILE).st_mode & 0o777)
+
+        self.machine.on_command = look
+        self.assertEqual(self.main("backup"), 0)
+        self.assertEqual((set(locked), modes), ({True}, [0o600]))
+        commands = self.machine.commands
+        self.assertLess(commands.index("systemctl start"), commands.index("docker stop"))
+        self.assertFalse(self.is_locked())
+
+    def test_the_service_runs_again_while_pulse_is_not_back(self):
+        self.pulse.write_json(self.pulse.JOURNAL_FILE, {"action": "backup"})
+        self.machine.state, self.machine.cannot_start = "exited", 2
+        self.assertEqual(self.main("handle-request"), 75)
+        self.assertEqual(self.main("handle-request"), 0)
+        self.assertEqual(self.machine.state, "running")
+
+    def test_a_container_that_is_gone_does_not_block_the_repair(self):
+        name = self.back_up()
+        self.change_after_backup()
+        before = self.snapshot()
+
+        def remove(command):
+            if command == "fleet-pulse access":
+                self.machine.state, self.machine.cannot_start = "", 1
+
+        self.machine.on_command = remove
+        self.assertEqual(self.main("restore", name), 1)
+        self.assertEqual(self.snapshot(), before)
+        self.assertFalse(os.path.exists(self.pulse.JOURNAL_FILE))
+        self.assertIn("The container of Pulse is gone", self.output.getvalue())
+
+    def test_names_get_to_the_disk_before_the_backup_counts(self):
+        synced = []
+        with mock.patch.object(self.pulse, "sync_folder", lambda path: synced.append((path, bool(self.pulse.list_backups())))):
+            self.back_up()
+        self.assertIn((str(self.backups), True), synced)
+
+
 class RequestTest(PulseBackupTest):
     def ask_for(self, content):
         self.write("request/pulse-backup", content)
@@ -528,20 +699,31 @@ class RequestTest(PulseBackupTest):
         self.assertNotIn("docker stop", self.machine.commands)
         self.assertNotIn("etc", self.output.getvalue())
 
+    def age_attempts(self, **age):
+        attempts = json.loads((self.backups / ".attempts.json").read_text())
+        for attempt in attempts:
+            attempt["at"] = self.pulse.as_text(self.pulse.now() - datetime.timedelta(**age))
+        self.write("backups/.attempts.json", json.dumps(attempts))
+
     def test_the_app_cannot_keep_pulse_stopped(self):
-        self.ask_for("manual")
-        self.ask_for("scheduled")
-        self.assertEqual(self.machine.commands.count("docker stop"), 1)
-        report = self.report()
-        report["last"]["at"] = self.pulse.as_text(self.pulse.now() - datetime.timedelta(minutes=11))
-        self.write("status/pulse-backups.json", json.dumps(report))
-        for number in range(6):
-            moment = self.pulse.as_text(self.pulse.now() - datetime.timedelta(hours=2, seconds=number)).replace(":", "-")
-            self.write(f"backups/pulse-manual-{moment}.tar.gz", "")
-        self.ask_for("manual")
-        self.assertEqual(self.machine.commands.count("docker stop"), 1)
-        self.ask_for("scheduled")
-        self.assertEqual(self.machine.commands.count("docker stop"), 2)
+        def count_stops(reason):
+            self.machine.commands = []
+            with contextlib.suppress(self.pulse.Problem):
+                self.ask_for(reason)
+            return self.machine.commands.count("docker stop")
+
+        # Also when each of them fails after Pulse was stopped.
+        with mock.patch.object(self.pulse, "check_databases", side_effect=self.pulse.Problem("damaged")):
+            self.assertEqual(count_stops("manual"), 1)
+            self.assertEqual([count_stops("manual"), count_stops("scheduled")], [0, 0])
+            for expected in (1, 1, 1, 1, 1, 0):
+                self.age_attempts(minutes=11)
+                self.assertEqual(count_stops("manual"), expected)
+        self.assertEqual([count_stops("scheduled"), count_stops("scheduled")], [1, 0])
+        self.age_attempts(minutes=11)
+        self.pulse.run_backup("manual")
+        self.age_attempts(hours=25)
+        self.assertEqual(count_stops("manual"), 1)
 
     def test_the_list_is_the_same_the_second_time(self):
         self.assertTrue(self.pulse.save_report())
