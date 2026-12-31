@@ -158,17 +158,17 @@ describe('the download of the database', () => {
       const database = await createDatabase();
       await Promise.all([
         fetchMissingLocationDatabase(settings, signal),
-        refreshLocationDatabase(database, settings, signal),
+        refreshLocationDatabase(database, settings, signal, []),
       ]);
       expect(source.requests).toHaveLength(1);
-      await refreshLocationDatabase(database, settings, signal);
+      await refreshLocationDatabase(database, settings, signal, []);
       expect(source.requests).toHaveLength(2);
-      expect(await refreshLocationDatabase(database, settingsFor(), signal)).toMatchObject({
+      expect(await refreshLocationDatabase(database, settingsFor(), signal, [])).toMatchObject({
         skipped: expect.any(String) as string,
       });
 
       const failing = await serve((_, response) => response.writeHead(503).end());
-      await expect(refreshLocationDatabase(database, settingsFor(failing.address), signal)).rejects.toThrow('503');
+      await expect(refreshLocationDatabase(database, settingsFor(failing.address), signal, [])).rejects.toThrow('503');
       expect(lookUpAddress(databaseFile, address)).toMatchObject({ city: 'New York' });
     });
 

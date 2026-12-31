@@ -63,7 +63,7 @@ const poll = () =>
   runScheduledTask(
     database,
     { taskKey: 'tailscale_read', dueAt: new Date() },
-    () => readTailscale(database, settings, signal),
+    () => readTailscale(database, settings, signal, []),
     signal,
   );
 const setAtlas = (values: object) => (tailscale.devices = [harborDevice, { ...atlasDevice, ...values }, phoneDevice]);

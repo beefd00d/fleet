@@ -76,13 +76,13 @@ describe('the limits', () => {
 
   it.each([29, 57, 58])('are reached at exactly %d percent', (diskPercent) => {
     save('pulse', { ...usage, diskUsedBytes: diskPercent });
-    saveHealthLimits(database, { ...firstHealthLimits, diskPercent });
+    saveHealthLimits(database, { ...firstHealthLimits, diskPercent }, 'owner@example.dev');
     expect(reasons()).toEqual([`Disk ${diskPercent}% full`]);
   });
 
   it('are those of the owner', () => {
     save('pulse', { ...usage, diskUsedBytes: 60 });
-    saveHealthLimits(database, { ...firstHealthLimits, diskPercent: 60 });
+    saveHealthLimits(database, { ...firstHealthLimits, diskPercent: 60 }, 'owner@example.dev');
     expect(reasons()).toEqual(['Disk 60% full']);
   });
 

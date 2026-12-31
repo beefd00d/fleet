@@ -27,6 +27,8 @@ export interface CommandResult {
   output: string;
   problems: string;
   hasTimedOut: boolean;
+  /** Milliseconds from the start to the first output. Null without any. */
+  firstOutputAfter: number | null;
 }
 
 /** Runs a program with a list of arguments, never through a shell. Throws when it cannot start or the job must stop. */
@@ -47,6 +49,9 @@ export function runCommand(command: string, parameters: string[], options: Comma
       killGroup(child.pid, 'SIGTERM');
       killTimer = setTimeout(() => killGroup(child.pid, 'SIGKILL'), killAfterMilliseconds);
     };
+    const startedAt = performance.now();
+    let firstOutputAfter: number | null = null;
+    child.stdout.once('data', () => (firstOutputAfter = performance.now() - startedAt));
     let hasTimedOut = false;
     const limit =
       timeoutMilliseconds &&
@@ -103,7 +108,7 @@ export function runCommand(command: string, parameters: string[], options: Comma
       // After what the program itself said, because the last line is the reason that the owner reads.
       if (isTooLong) problems.push('The answer is too long');
       if (signal.aborted) reject(signal.reason as Error);
-      else resolve({ code, output: output.join('\n'), problems: problems.join('\n'), hasTimedOut });
+      else resolve({ code, output: output.join('\n'), problems: problems.join('\n'), hasTimedOut, firstOutputAfter });
     });
 
     // A program that ends without reading closes its side, which is no failure of ours.

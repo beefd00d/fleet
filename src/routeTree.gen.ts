@@ -21,6 +21,7 @@ import { Route as JobsJobIdRouteImport } from './routes/jobs.$jobId'
 import { Route as MachinesMachineIdRouteImport } from './routes/machines.$machineId'
 import { Route as MachinesNewRouteImport } from './routes/machines.new'
 import { Route as SettingsBackupsRouteImport } from './routes/settings/backups'
+import { Route as SettingsDiagnosticsRouteImport } from './routes/settings/diagnostics'
 import { Route as SettingsHealthRouteImport } from './routes/settings/health'
 import { Route as SettingsIntegrationsRouteImport } from './routes/settings/integrations'
 import { Route as SettingsSetupRouteImport } from './routes/settings/setup'
@@ -87,6 +88,11 @@ const SettingsBackupsRoute = SettingsBackupsRouteImport.update({
   path: '/settings/backups',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsDiagnosticsRoute = SettingsDiagnosticsRouteImport.update({
+  id: '/settings/diagnostics',
+  path: '/settings/diagnostics',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsHealthRoute = SettingsHealthRouteImport.update({
   id: '/settings/health',
   path: '/settings/health',
@@ -124,6 +130,7 @@ export interface FileRoutesByFullPath {
   '/machines/$machineId': typeof MachinesMachineIdRoute
   '/machines/new': typeof MachinesNewRoute
   '/settings/backups': typeof SettingsBackupsRoute
+  '/settings/diagnostics': typeof SettingsDiagnosticsRoute
   '/settings/health': typeof SettingsHealthRoute
   '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/setup': typeof SettingsSetupRoute
@@ -143,6 +150,7 @@ export interface FileRoutesByTo {
   '/machines/$machineId': typeof MachinesMachineIdRoute
   '/machines/new': typeof MachinesNewRoute
   '/settings/backups': typeof SettingsBackupsRoute
+  '/settings/diagnostics': typeof SettingsDiagnosticsRoute
   '/settings/health': typeof SettingsHealthRoute
   '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/setup': typeof SettingsSetupRoute
@@ -163,6 +171,7 @@ export interface FileRoutesById {
   '/machines/$machineId': typeof MachinesMachineIdRoute
   '/machines/new': typeof MachinesNewRoute
   '/settings/backups': typeof SettingsBackupsRoute
+  '/settings/diagnostics': typeof SettingsDiagnosticsRoute
   '/settings/health': typeof SettingsHealthRoute
   '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/setup': typeof SettingsSetupRoute
@@ -184,6 +193,7 @@ export interface FileRouteTypes {
     | '/machines/$machineId'
     | '/machines/new'
     | '/settings/backups'
+    | '/settings/diagnostics'
     | '/settings/health'
     | '/settings/integrations'
     | '/settings/setup'
@@ -203,6 +213,7 @@ export interface FileRouteTypes {
     | '/machines/$machineId'
     | '/machines/new'
     | '/settings/backups'
+    | '/settings/diagnostics'
     | '/settings/health'
     | '/settings/integrations'
     | '/settings/setup'
@@ -222,6 +233,7 @@ export interface FileRouteTypes {
     | '/machines/$machineId'
     | '/machines/new'
     | '/settings/backups'
+    | '/settings/diagnostics'
     | '/settings/health'
     | '/settings/integrations'
     | '/settings/setup'
@@ -242,6 +254,7 @@ export interface RootRouteChildren {
   MachinesMachineIdRoute: typeof MachinesMachineIdRoute
   MachinesNewRoute: typeof MachinesNewRoute
   SettingsBackupsRoute: typeof SettingsBackupsRoute
+  SettingsDiagnosticsRoute: typeof SettingsDiagnosticsRoute
   SettingsHealthRoute: typeof SettingsHealthRoute
   SettingsIntegrationsRoute: typeof SettingsIntegrationsRoute
   SettingsSetupRoute: typeof SettingsSetupRoute
@@ -337,6 +350,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsBackupsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings/diagnostics': {
+      id: '/settings/diagnostics'
+      path: '/settings/diagnostics'
+      fullPath: '/settings/diagnostics'
+      preLoaderRoute: typeof SettingsDiagnosticsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings/health': {
       id: '/settings/health'
       path: '/settings/health'
@@ -386,6 +406,7 @@ const rootRouteChildren: RootRouteChildren = {
   MachinesMachineIdRoute: MachinesMachineIdRoute,
   MachinesNewRoute: MachinesNewRoute,
   SettingsBackupsRoute: SettingsBackupsRoute,
+  SettingsDiagnosticsRoute: SettingsDiagnosticsRoute,
   SettingsHealthRoute: SettingsHealthRoute,
   SettingsIntegrationsRoute: SettingsIntegrationsRoute,
   SettingsSetupRoute: SettingsSetupRoute,

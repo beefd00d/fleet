@@ -65,4 +65,4 @@ export const healthLimitsQuery = () => queryOptions({ queryKey: ['healthLimits']
 
 export const saveLimits = createServerFn({ method: 'POST' })
   .validator(healthLimitsSchema)
-  .handler(({ data }) => saveHealthLimits(getDatabase(), data));
+  .handler(({ data, context }) => saveHealthLimits(getDatabase(), data, actorOf(context)));
