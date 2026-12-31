@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.88.0 |
+| Version | 0.89.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:32 CST |
+| Last modified | 2026-12-31 09:39 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -202,8 +202,8 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 224 | The look from outside was tried over IPv4 only, between two guests on one bridge with stand-in addresses. IPv6 and a real public address were tried only with a stand-in for `ssh` | The workstation and the test guests have no public IPv6 |
 | 225 | The look at the open ports of a home asks more than 100 ports over IPv4. A forwarded port with another number and everything over IPv6 is not found. When the internet provider shares one address among customers, the ports can be those of somebody else | An empty list is no proof. The page says so | Look at the forwarded ports and UPnP in the router |
 | 226 | A Proxmox node that Fleet reaches only through the home gateway: its API on port 8006 does not go through the gateway | Pulse will not reach it | Let the node join the tailnet, which its setup does |
-| 227 | The open ports of a home are on the page of the gateway and in the messages, but are no finding of the checks. They do not make the gateway `at risk`, and the owner cannot accept one | A port that was opened on purpose stays on the list. It is told once | None needed |
 | 248 | After **Go back** to 0.1.4, Settings > Updates shows "Installed 0.1.4" after about 10 seconds, with no progress until it is loaded again. Fleet still watches 0.1.4 for 2 minutes, and puts back 0.2.0 and its data if it fails. What was changed in 0.1.4 meanwhile is then lost. The page is the one of the published 0.1.4, so it cannot be repaired | Wait 3 minutes, load the page again, and change nothing before that |
 | 249 | After a downgrade that was undone, with `install.sh --allow-downgrade` from an older clone, the last line says to run the same command again. That fails again. The right hint is higher up: `sudo fleet install X.Y.Z --allow-downgrade --backup <file>` | Use the command with `--backup`, or run `install.sh` from the newer clone to repair the setup |
 | 250 | On one of two machines, the first save of the Porkbun keys showed "Fleet stopped answering. Look whether this was done before you try again", although the keys were saved. The cause is not known | Load the page again and look at the card of Porkbun. Enter the keys again only when they are missing |
 | 251 | The browser test "deletes an extra address of a name, which can move again then" (`tests/end-to-end/domains.spec.ts:605`) failed once in CI, in the project "phone, dark": after 5 seconds the page did not show exactly one entry of the name (`toHaveCount(1)`). It passed when it was run again. Nobody has looked for the cause | Run it again. If it fails more often, look whether the page or only the test is too slow |
+| 252 | **Check now** on a home gateway also asks for a new look at the open ports of the home, but the page says "Fleet checks now" only while the check of the machine itself runs. The look at the home can take a minute longer | A port that was closed is still shown for a moment. Load the page again after a minute |

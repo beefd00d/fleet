@@ -3,8 +3,14 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'n
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { acceptCheck } from '../../src/server/checks/accept';
+import { saveResults } from '../../src/server/checks/saveResults';
+import { readSubject } from '../../src/server/checks/subject';
 import type { Database } from '../../src/server/database/connection';
 import {
+  checkResult,
+  event,
+  expectedState,
   location,
   machine,
   machineAddress,
@@ -17,9 +23,10 @@ import { findRoute } from '../../src/server/home/homeGateway';
 import { describeHomePorts, readHomePorts, readNetworkSnapshot } from '../../src/server/home/homeSnapshots';
 import { startHostKeyReading } from '../../src/server/jobs/changeJobs';
 import { claimJob } from '../../src/server/jobs/claimJob';
-import { readMachineChecks } from '../../src/server/checks/readChecks';
+import { checkNow, readMachineChecks } from '../../src/server/checks/readChecks';
 import { writeDailySummary } from '../../src/server/notifications/dailySummary';
 import { readJob } from '../../src/server/jobs/readJobs';
+import { updateMachine } from '../../src/server/machines/changeMachine';
 import { readMonitoring } from '../../src/server/machines/monitoring';
 import { addMissingSchedules } from '../../src/server/schedules/schedules';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
@@ -490,34 +497,62 @@ describe('the open ports of a home', () => {
       Promise.resolve(host === publicAddress && open.includes(port) ? 'open' : 'silent'),
     );
 
-  it('lists them, tells the owner once, and keeps the address nowhere', async () => {
+  const look = async (...open: number[]) => {
     say(publicAddress, publicAddress);
-    answerOn(443, 8080);
+    answerOn(...open);
     await check();
+  };
+  const readPorts = () =>
+    readMachineChecks(database, gatewayId).checks.find(({ key }) => key === 'exposure_home_ports');
+  const findings = () => readPorts()?.differences.map(({ actual, severity }) => [actual, severity]);
+  const describePort = (port: number) => `Port ${port} answers at the public address of the home`;
+  const accept = (port: number) => {
+    const seen = (readPorts()?.differences ?? [])
+      .filter(({ actual }) => actual === describePort(port))
+      .map(({ mark: shown }) => shown);
+    const input = { machineId: gatewayId, checkKey: 'exposure_home_ports', reason: 'I opened it', seen } as const;
+    expect(acceptCheck(database, input, actor)).toEqual({ ok: true });
+  };
+  const messages = () => database.select().from(notification).all();
+  const isAtRisk = () =>
+    readMonitoring(database, { machineId: gatewayId }).get(gatewayId)?.reasons.includes('Critical finding: Exposure');
+  beforeEach(() => void database.update(machine).set({ manageLevel: 'manage' }).run());
+
+  it('lists them as findings, tells the owner once, and keeps the address nowhere', async () => {
+    await look(443, 8080);
     expect(openPorts()).toEqual([443, 8080]);
-    say(publicAddress, publicAddress);
-    answerOn(8080);
-    await check();
-    expect(openPorts()).toEqual([8080]);
-    expect(describeHomePorts(database, gatewayId)).toMatchObject({ problem: null, openPorts: [{ port: 8080 }] });
-    say(publicAddress, publicAddress);
-    answerOn(8080, 22);
-    await check();
-    const sent = database.select().from(notification).all();
-    // What was open at the first look can be meant so. The next one is news, and is sent at once.
-    expect(sent.map(({ title, severity }) => [title, severity])).toEqual([
-      ['Ports 443, 8080 are open at the home of harbor', 'warning'],
-      ['Port 22 is open at the home of harbor', 'critical'],
+    // What was open at the first look can be meant so.
+    expect(findings()).toEqual([
+      [describePort(443), 'warning'],
+      [describePort(8080), 'warning'],
     ]);
+    expect(messages()).toEqual([]);
+    expect(isAtRisk()).toBe(false);
+    await look(8080);
+    expect(findings()).toEqual([[describePort(8080), 'warning']]);
+    expect(describeHomePorts(database, gatewayId)).toMatchObject({ problem: null, openPorts: [{ port: 8080 }] });
+    // The next one is news, and is sent at once.
+    await look(8080, 22);
+    await look(8080, 22);
+    expect(findings()).toEqual([
+      [describePort(22), 'critical'],
+      [describePort(8080), 'warning'],
+    ]);
+    expect(isAtRisk()).toBe(true);
+    const sent = messages();
+    expect(sent).toMatchObject([{ severity: 'critical', title: 'harbor: a critical finding', machineId: gatewayId }]);
+    expect(sent[0]?.body).toContain(describePort(22));
+    expect(sent[0]?.body).toContain('UPnP');
+    expect(sent[0]?.body).not.toContain('broken in');
     expect(database.select({ taskKey: taskRequest.taskKey }).from(taskRequest).all()).toEqual([
       { taskKey: 'notifications_send' },
     ]);
     expect(database.transaction((transaction) => writeDailySummary(transaction))).toBe(true);
-    const summary = database.select().from(notification).all().at(-1);
-    expect(summary?.body).toContain('Ports 443, 8080 are open at the home of harbor');
-    expect(summary?.body).not.toContain(publicAddress);
+    const summary = messages().at(-1);
+    expect(summary?.body).toContain('Port 8080 of the home was open');
+    expect(summary?.body).not.toContain('Port 22 ');
     // Two logins on the gateway for each look, without anything that it wrote.
-    expect(reads).toHaveLength(6);
+    expect(reads).toHaveLength(8);
     expect(reads[0]).toEqual({
       machineId: gatewayId,
       login: expect.any(Number),
@@ -525,8 +560,84 @@ describe('the open ports of a home', () => {
       save: null,
       answerBytes: expect.any(Number),
     });
-    const stored = JSON.stringify([sent, database.select().from(snapshot).all(), sshLog()]);
-    expect(stored).not.toContain(publicAddress);
+    const tables = [notification, snapshot, checkResult, event].map((table) => database.select().from(table).all());
+    expect(JSON.stringify([tables, sshLog()])).not.toContain(publicAddress);
+  });
+
+  it('is silent about a port that the owner accepted, also when it is closed for one look', async () => {
+    await look();
+    await look(8123, 22);
+    accept(8123);
+    expect(findings()).toEqual([[describePort(22), 'critical']]);
+    accept(22);
+    expect(readPorts()?.state).toBe('ok');
+    expect(isAtRisk()).toBe(false);
+    await look(22);
+    await look(8123, 22);
+    expect(readPorts()?.state).toBe('ok');
+    expect(messages()).toHaveLength(1);
+  });
+
+  it('keeps asking an accepted port that is none of the usual ones', async () => {
+    const unusual = 45_001;
+    const expected = { items: [{ id: `home-port|${unusual}`, value: describePort(unusual) }] };
+    database
+      .insert(expectedState)
+      .values({ machineId: gatewayId, checkKey: 'exposure_home_ports', expected, setBy: 'owner' })
+      .run();
+    await look(unusual);
+    expect(openPorts()).toEqual([unusual]);
+    expect(readPorts()?.state).toBe('ok');
+  });
+
+  it('keeps a finding while nobody can look, and leaves it alone in the checks of the machine itself', async () => {
+    await look();
+    await look(22);
+    mark('off-100.64.0.5');
+    await expect(check()).rejects.toThrow();
+    expect(readPorts()).toMatchObject({ state: 'unknown', differences: [{ severity: 'critical' }] });
+    expect(isAtRisk()).toBe(true);
+    const before = readPorts();
+    const target = database.select().from(machine).where(eq(machine.id, gatewayId)).get();
+    if (!target) throw new Error('No gateway');
+    const outside = { answers: [], problems: [], notChecked: [] };
+    const found = { machine: target, audit: { problem: 'no answer in time' }, outside, now: new Date() };
+    database.transaction((transaction) => saveResults(transaction, readSubject(transaction, settings, found)));
+    expect(readPorts()).toEqual(before);
+    expect(messages()).toHaveLength(1);
+  });
+
+  it('says that nobody looks at the home of Fleet itself, without a warning', async () => {
+    database.update(machine).set({ isCentral: true }).where(eq(machine.id, gatewayId)).run();
+    await check();
+    expect(readPorts()).toMatchObject({ state: 'not_checked', note: expect.stringContaining('from outside') });
+  });
+
+  it('has no findings for a gateway that Fleet has not set up yet', async () => {
+    database.update(machine).set({ manageLevel: 'record' }).where(eq(machine.id, gatewayId)).run();
+    await look(22);
+    expect(openPorts()).toEqual([22]);
+    expect(database.select().from(checkResult).all()).toEqual([]);
+  });
+
+  it('forgets what was found and accepted when the machine is no gateway any more', async () => {
+    await look(443, 22);
+    accept(443);
+    const { updatedAt } = database.select().from(machine).where(eq(machine.id, gatewayId)).get() ?? {};
+    const seenUpdatedAt = updatedAt?.getTime() ?? 0;
+    const input = { machineId: gatewayId, seenUpdatedAt, changes: { isHomeGateway: false } };
+    expect(updateMachine(database, input, actor)).toEqual({ ok: true });
+    expect(readPorts()).toBeUndefined();
+    expect(database.select().from(expectedState).all()).toEqual([]);
+    expect(readHomePorts(database, gatewayId)).toBeNull();
+  });
+
+  it('looks at the home again with Check now on its gateway', () => {
+    const asked = () => database.select({ taskKey: taskRequest.taskKey }).from(taskRequest).all();
+    expect(checkNow(database, serverId, actor)).toEqual({ ok: true });
+    expect(asked()).toEqual([{ taskKey: 'full_check' }]);
+    expect(checkNow(database, gatewayId, actor)).toEqual({ ok: true });
+    expect(asked()).toContainEqual({ taskKey: 'home_ports_check' });
   });
 
   it('looks again when the address changed during the look, and gives up after the second time', async () => {

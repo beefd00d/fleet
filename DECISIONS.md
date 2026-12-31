@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.80.0 |
+| Version | 0.81.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:15 CST |
+| Last modified | 2026-12-31 09:39 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -343,3 +343,5 @@ Choices made where the spec left room, with the reason. Newest last.
 | 331 | At the address of a home more than 100 usual ports are asked once a day, those that were open before, and those on which a machine of the home listens. Not all, and only IPv4 | 65,535 connections look like an attack to a provider, the address can go to a stranger during the look, and a gateway that was taken over could name any address |
 | 332 | The address of a home is never saved, logged or shown to the owner either | The spec: "Do not publish it". Nobody needs it in Fleet |
 | 333 | A port that is new at the address of a home is one critical message for each look, sent at once. What the first look finds is a warning in the daily summary | The spec: an unexpected port that answers from outside is critical. At the first look nobody has said yet what is expected |
+| 354 | The open ports of a home are the check `exposure_home_ports` of its gateway, a rule with exceptions and not a list to review once. This replaces the messages of decision 333, and keeps its severities | A list that nobody has reviewed alerts nothing, so a port opened before the review would never be told. As a rule each port is accepted by itself, and a new one is critical from the second look on |
+| 355 | What was accepted at a home is forgotten when its gateway is switched off, moves or gets another hosting | The same port at another home is another device behind another router |

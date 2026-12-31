@@ -47,7 +47,12 @@ export const readActual = (row: Pick<typeof checkResult.$inferSelect, 'actual'>)
 const longestAwayMilliseconds = 24 * 60 * 60 * 1000;
 /** Here the thing itself must stay. In the other lists only something more is a finding. */
 const isMissingFinding = (key: CheckKey, { id }: ExpectedItem) => key === 'firewall_rules' && id !== 'order';
-const mayComeBack: readonly CheckKey[] = ['exposure_from_outside', 'exposure_programs', 'exposure_containers'];
+const mayComeBack: readonly CheckKey[] = [
+  'exposure_from_outside',
+  'exposure_programs',
+  'exposure_containers',
+  'exposure_home_ports',
+];
 
 const severityOrder: Readonly<Record<CheckSeverity, number>> = { critical: 0, warning: 1, notice: 2 };
 export const compareSeverity = (first: CheckSeverity, second: CheckSeverity) =>

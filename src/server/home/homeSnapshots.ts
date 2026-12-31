@@ -1,6 +1,7 @@
 import { and, eq, notInArray } from 'drizzle-orm';
 import type { z } from 'zod';
 import {
+  homePortsCheckKey,
   homePortsSnapshotSchema,
   networkSnapshotSchema,
   type HomePortsSnapshot,
@@ -8,7 +9,7 @@ import {
   type NetworkSnapshot,
 } from '../../shared';
 import type { Reader, Transaction } from '../database/connection';
-import { snapshot } from '../database/schema';
+import { checkResult, expectedState, snapshot } from '../database/schema';
 import { formatMoment } from '../formatMoment';
 import { requestTask } from '../schedules/schedules';
 
@@ -48,12 +49,23 @@ export function saveHomeSnapshot(
     .run();
 }
 
-/** When a machine becomes the gateway of a home: what was found at another home says nothing about this one, and both are asked soon. */
-export function startWatchingHome(transaction: Transaction, machineId: string, actor: string) {
+/** When a machine is no gateway of this home any more. What was found and accepted there says nothing about another home. */
+export function forgetHome(transaction: Transaction, machineId: string) {
   transaction
     .delete(snapshot)
     .where(and(eq(snapshot.machineId, machineId), eq(snapshot.integration, homePortsKey)))
     .run();
+  for (const table of [checkResult, expectedState]) {
+    transaction
+      .delete(table)
+      .where(and(eq(table.machineId, machineId), eq(table.checkKey, homePortsCheckKey)))
+      .run();
+  }
+}
+
+/** When a machine becomes the gateway of a home. Both are asked soon. */
+export function startWatchingHome(transaction: Transaction, machineId: string, actor: string) {
+  forgetHome(transaction, machineId);
   requestTask(transaction, { taskKey: 'home_ports_check', machineId: null, actor });
   requestTask(transaction, { taskKey: 'network_read', machineId: null, actor });
 }

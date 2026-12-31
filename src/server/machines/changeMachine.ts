@@ -26,7 +26,7 @@ import type { Database, Reader, Transaction } from '../database/connection';
 import { location, machine, machineAddress, machineRole, machineTag, provider, role, tag } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { findOtherGateway } from '../home/homeGateway';
-import { startWatchingHome } from '../home/homeSnapshots';
+import { forgetHome, startWatchingHome } from '../home/homeSnapshots';
 import { isUsable, listAccess } from '../ssh/access';
 import { findIdentifierProblem, findLocationProblem, findNumberProblem, releaseUnusedLocations } from './labelRules';
 import { readDetails } from './readMachine';
@@ -95,6 +95,7 @@ export function updateMachine(database: Database, input: MachineUpdate, actor: s
         .where(eq(machine.id, machineId))
         .run();
       if (details.isHomeGateway && !target.isHomeGateway) startWatchingHome(transaction, machineId, actor);
+      if (!details.isHomeGateway && target.isHomeGateway) forgetHome(transaction, machineId);
       transaction.delete(machineRole).where(eq(machineRole.machineId, machineId)).run();
       roles.ids.forEach((roleId) => transaction.insert(machineRole).values({ machineId, roleId }).run());
       transaction.delete(machineTag).where(eq(machineTag.machineId, machineId)).run();

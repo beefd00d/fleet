@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.44.0 |
+| Version | 0.45.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:32 CST |
+| Last modified | 2026-12-31 09:39 CST |
 
 ## Standing rules for everyone working on this
 
@@ -105,7 +105,7 @@ Open points:
 | Package I: Tailscale, matching, Discovered, health status, dashboard | Merged. Never tried with a real list of devices: the owner's client needs the scope "Devices, Core: Read" |
 | Tab System and the sections of the audit behind it | Merged: `fleet-audit` reads software, schedules, containers, updates, routes and the firewall of a Proxmox node, and the tab shows each section with its changes and a search. What was tried is in `KNOWN_ISSUES.md` 207 |
 | Updates of a machine and the page Updates | Merged: installing security updates, restarting a machine and its schedule are jobs, and the page lists all machines by urgency |
-| Home gateway | Merged: Fleet reaches machines at home through their gateway, asks network devices, and lists the open ports of a home. The limits are in `KNOWN_ISSUES.md` 225 to 227 |
+| Home gateway | Merged: Fleet reaches machines at home through their gateway, asks network devices, and makes the open ports of a home findings of the checks. The limits are in `KNOWN_ISSUES.md` 225, 226 and 252 |
 | Fix it and the page Firewall | Being built |
 | Pulse and traffic | Being built |
 | TrueNAS, updates on several machines, the acceptance test of the phase | Not begun. They come after the two above, in this order |

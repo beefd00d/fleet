@@ -154,6 +154,13 @@ export const checkDefinitions = {
     fix: 'stop_container',
     appliesFrom: 'reviewed',
   },
+  exposure_home_ports: {
+    area: 'exposure',
+    title: 'No unexpected port answers at the home',
+    severity: 'critical',
+    fix: null,
+    appliesFrom: 'always',
+  },
   accounts_logins: {
     area: 'accounts',
     title: 'No new users who can log in',
@@ -284,6 +291,8 @@ export const checkDefinitions = {
 
 export type CheckKey = keyof typeof checkDefinitions;
 export const checkKeys = Object.keys(checkDefinitions) as [CheckKey, ...CheckKey[]];
+/** Judged only when `home_ports_check` has looked at the home of a gateway. A check of the machine itself says nothing about it. */
+export const homePortsCheckKey = 'exposure_home_ports' satisfies CheckKey;
 export const checkKeySchema = z.enum(checkKeys);
 export const isCheckKey = (key: string): key is CheckKey => checkKeySchema.safeParse(key).success;
 

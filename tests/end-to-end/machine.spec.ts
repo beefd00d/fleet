@@ -1,7 +1,11 @@
 import type { Page } from '@playwright/test';
 import { eq } from 'drizzle-orm';
+import { saveResults } from '../../src/server/checks/saveResults';
+import { readSubject } from '../../src/server/checks/subject';
 import { machine } from '../../src/server/database/schema';
 import { homePortsKey, networkKey, saveHomeSnapshot } from '../../src/server/home/homeSnapshots';
+import { parseWorkerSettings } from '../../src/server/settings';
+import { homePortsCheckKey } from '../../src/shared';
 import {
   expect,
   expectCardsToHoldTheirContent,
@@ -44,13 +48,26 @@ test('shows what a device answers, and the open ports of a home without its addr
       const home = { kind: 'dedicated', hosting: 'home' } as const;
       database
         .update(machine)
-        .set({ ...home, isHomeGateway: true })
+        .set({ ...home, isHomeGateway: true, lifecycle: 'active', manageLevel: 'manage' })
         .where(eq(machine.id, gatewayId))
         .run();
       database.update(machine).set({ hosting: 'home', kind: 'network_device' }).where(eq(machine.id, deviceId)).run();
-      const openPorts = [{ port: 8080, firstSeenAt: now.toISOString() }];
+      const openPorts = [{ port: 8080, firstSeenAt: now.toISOString(), isFromFirstLook: true }];
       const ports = { openPorts, askedPorts: 118, checkedAt: now.toISOString(), problem: null };
       saveHomeSnapshot(database, gatewayId, { integration: homePortsKey, payload: ports }, now);
+      const gateway = database.select().from(machine).where(eq(machine.id, gatewayId)).get();
+      if (!gateway) throw new Error('No gateway');
+      const found = {
+        machine: gateway,
+        audit: { problem: 'Only the home was looked at' },
+        outside: { answers: [], problems: [], notChecked: [] },
+        homeLook: { openPorts, problem: null, notChecked: null },
+        now,
+      };
+      const settings = parseWorkerSettings({ NODE_ENV: 'test', FLEET_DATA_DIRECTORY: '/nowhere' });
+      database.transaction((transaction) =>
+        saveResults(transaction, readSubject(transaction, settings, found), { keys: [homePortsCheckKey] }),
+      );
       const answer = {
         address: '192.168.1.1',
         locationId: null,
@@ -68,6 +85,13 @@ test('shows what a device answers, and the open ports of a home without its addr
   await expect(page.getByRole('region', { name: 'Open ports at home' })).toContainText('Port 8080, first seen');
   await expectNoSidewaysScrolling(page);
   await takeScreenshot(page, 'home-ports');
+  await page.getByRole('region', { name: 'Open ports at home' }).getByRole('link', { name: 'Checks' }).click();
+  await expect(page.getByRole('tab', { name: 'Checks' })).toHaveAttribute('aria-selected', 'true');
+  const finding = page.getByRole('listitem').filter({ hasText: 'No unexpected port answers at the home' });
+  await expect(finding).toContainText('Port 8080 answers at the public address of the home');
+  await expect(finding.getByRole('button', { name: 'This is expected' })).toBeVisible();
+  await expectNoSidewaysScrolling(page);
+  await takeScreenshot(page, 'home-ports-finding');
   await openPage(page, address);
   await openMachine(page, 'machine-02');
   await expect(page.getByRole('region', { name: 'Network check' })).toContainText('Online. It answers in 3 ms');

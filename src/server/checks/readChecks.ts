@@ -145,6 +145,13 @@ export function checkNow(database: Database, machineId: string | null, actor: st
       };
     }
     for (const { id } of targets) requestTask(transaction, { taskKey: 'full_check', machineId: id, actor });
+    const targetIds = targets.map(({ id }) => id);
+    const gateway = transaction
+      .select({ id: machine.id })
+      .from(machine)
+      .where(and(eq(machine.isHomeGateway, true), inArray(machine.id, targetIds)))
+      .get();
+    if (gateway) requestTask(transaction, { taskKey: 'home_ports_check', machineId: null, actor });
     return { ok: true };
   });
 }

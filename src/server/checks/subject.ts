@@ -12,7 +12,7 @@ import type { WorkerSettings } from '../settings';
 import { fingerprintOf } from '../ssh/fingerprint';
 import { listPublicAddresses } from '../ssh/lockdownState';
 import { readAutomaticSince } from '../updatesOfMachines/automaticUpdates';
-import type { OutsideLook, Subject } from './observation';
+import type { HomeLook, OutsideLook, Subject } from './observation';
 
 export type CheckSettings = Pick<
   WorkerSettings,
@@ -36,7 +36,13 @@ function hashRestoreProgram({ FLEET_BOOTSTRAP_DIRECTORY: directory }: CheckSetti
 export function readSubject(
   database: Reader,
   settings: CheckSettings,
-  found: { machine: typeof machine.$inferSelect; audit: Audit | { problem: string }; outside: OutsideLook; now: Date },
+  found: {
+    machine: typeof machine.$inferSelect;
+    audit: Audit | { problem: string };
+    outside: OutsideLook;
+    homeLook?: HomeLook;
+    now: Date;
+  },
 ): Subject {
   const { id } = found.machine;
   const roleCode = readMainRoleCode(database, id);
@@ -50,6 +56,7 @@ export function readSubject(
       .map(({ key }) => key),
   );
   return {
+    homeLook: null,
     ...found,
     roleCode,
     adminUser: settings.FLEET_ADMIN_USER,
