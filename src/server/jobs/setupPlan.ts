@@ -17,6 +17,7 @@ import { findNamesSkip } from '../dns/machineNames';
 import type { PorkbunSettings } from '../integrations/porkbunAccess';
 import { readPulseAccess, type PulseSettings } from '../integrations/pulseAccess';
 import { readTailscaleClient, type TailscaleSettings } from '../integrations/tailscaleAccess';
+import { isOnTailnet } from '../machines/tailnet';
 import type { WorkerSettings } from '../settings';
 
 type SetupStepKey = JobStepKey<SetupJobType>;
@@ -53,8 +54,10 @@ const skipRules: Partial<Record<SetupStepKey, SkipRule>> = {
   pulse: (database, settings, machineId) =>
     readPulseAccess(settings).state === 'missing'
       ? 'Pulse is not connected to Fleet yet. See Settings > Integrations'
-      : findTailnetSkip(database, settings, machineId) &&
-        'Tailscale is not set up, and Pulse can only be reached over the tailnet',
+      : isOnTailnet(database, machineId)
+        ? null
+        : findTailnetSkip(database, settings, machineId) &&
+          'Tailscale is not set up, and Pulse can only be reached over the tailnet',
   logs: () => 'There are no log servers yet',
   dokploy: () => 'Dokploy is not connected to Fleet yet',
   lockdown: (database, settings, machineId) =>

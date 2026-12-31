@@ -3,15 +3,18 @@ import { expect, expectReadableText, openPage, test } from './helpers';
 const paths = [
   '/',
   '/machines/new',
+  '/checks',
   '/discovered',
   '/domains',
   '/domains?tab=history',
   '/guides',
   '/guides/locked-out',
+  '/updates',
   '/settings/setup',
   '/settings/updates',
   '/settings/backups',
   '/settings/integrations',
+  '/settings/checks',
   '/settings/health',
 ];
 

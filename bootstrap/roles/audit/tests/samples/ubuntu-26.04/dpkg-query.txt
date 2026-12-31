@@ -1,0 +1,6 @@
+adduser	adduser	3.153ubuntu1	all	install	installed
+curl	curl	8.18.0-1ubuntu2.9	amd64	install	installed
+docker-ce	docker-ce	5:29.10.2-1~ubuntu.26.04~resolute	amd64	install	installed
+libtirpc3t64:amd64	libtirpc3t64	1.3.7-0.1	amd64	install	installed
+openssl	openssl	3.5.5-1ubuntu3.8	amd64	install	installed
+tzdata	tzdata	2026f-0ubuntu0.26.04.1	all	install	installed

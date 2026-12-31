@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.72.0 |
+| Version | 0.81.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:45 CST |
+| Last modified | 2026-12-31 09:23 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -298,11 +298,56 @@ Choices made where the spec left room, with the reason. Newest last.
 | 286 | The limits of the health status are one setting for all machines | The spec asks for configurable ones, and not for one per machine |
 | 287 | An empty list of devices from Tailscale counts as a failure | The central machine is always on it. Believing it would make every machine down |
 | 288 | A monthly refresh of the location database that failed is not tried again before the next month | The old file still works, and places rarely move |
-| 289 | Pulse is installed with `install.sh --pulse`, which is refused on a new machine. It asks for an API key of Dokploy, which is removed when the setup has succeeded | The spec deploys Pulse through Dokploy, whose admin only the owner can make. Without `--pulse` a run keeps Pulse as it is |
-| 290 | Agents get the address of `svc:pulse` once it answers, and until then the one of the machine itself. Differs from the spec, which always wants the Service | The Service needs a policy that only the owner can change. Pulse would otherwise be of no use until then |
-| 291 | The worker reaches Pulse through a socket on the address of the machine in its own network, open only to that network | A container cannot reach what Tailscale publishes on its own machine |
-| 292 | `tailnet_services` does only Pulse. Fleet and the Dokploy panel stay on the machine's own name | The spec wants the sign-in through a Service tested first. It was not tested over HTTPS |
-| 293 | The agent of Pulse runs as its own user in the group of Docker, not with the least-privilege profile | That profile gives no CPU and memory of containers. The spec says to use it only if it proves reliable |
-| 294 | Each machine has its own token in Pulse, and the older ones are deleted only after the new one has reported. After a failed role both stay | Pulse binds a token to one agent. A failed installation must not cut off an agent that works |
-| 295 | Traffic: only interfaces with a public address, each once, and nothing at home. An unknown way of counting is compared as in and out together | The strictest way warns too early and never too late |
-| 296 | Fleet reads `/api/resources` of Pulse and not `/api/state`, which the spec names | Version 6 has no machines in `/api/state` |
+| 289 | A message is never sent again when it can have arrived: no answer in 10 seconds, a connection that broke, a worker that was killed, HTTP 504 or 524 of a proxy. Other errors, also 500 and 502, are tried again, although a server can fail after it took the message. The next daily summary names a critical one | A message to somebody else's server cannot be made both certain and single. The package asks for "never twice" |
+| 290 | One address each for a webhook, ntfy and Discord, all used at once. The pause after a failure belongs to the address: 1, 2, 4, 8, 15 minutes. A message is given up after 24 hours | Three formats, and an owner can want a phone and a channel. With a pause for each message, a receiver that hangs would swallow a whole outbox in minutes |
+| 291 | No daily summary when there is nothing to say. A critical finding that is older than a day is in it again as long as it is open | The spec asks for one summary for the rest and for no repeat within a day. Silence for a critical finding that stays open would look like a repair |
+| 292 | A schedule with a time of day counts from its last change, also without a window, and after a change half of the task's minimum must have passed since its last run. Extends the rule of row 275 | Moving the summary from 08:00 to 09:00 would send a second one an hour later. Half, because a whole day would leave one out when it is moved to an earlier time |
+| 293 | A machine whose own schedule is saved with the values of the default loses its row | "Differs from the default" is then always true, and a later change of the default reaches it |
+| 294 | Which server receives each message is not shown, only that an address is set and how the last message went | The address of a webhook is a secret, and Porkbun's keys are treated the same |
+| 295 | Messages are sent every 15 minutes at the rarest. The first task with a longest time | With a daily schedule a failed message would get no second try before it is given up |
+| 296 | All sections of the system details store older versions as differences, not only software | One way for all is simpler. A version that is shorter whole is stored whole |
+| 297 | Ports from 32768 to 60999 that a program or Docker got by chance make no change. A TCP port there on which a program itself answers others does. So does a port of a container that the owner asked for (`requested_port`). What `docker-proxy` listens on is only shown as a port of its container | containerd, tailscaled and Docker get other ones at each start. A port that is open to others matters |
+| 298 | The history of a section of one machine is limited to 5 MB, and the oldest versions go first | A machine that lies could otherwise fill the disk of the central machine |
+| 299 | A change is shown with the time when Fleet saw it, and what was different only in between is shown as "Changed and changed back" | Fleet cannot know the real time. A user who existed for a day should not stay unseen |
+| 300 | The last day with security updates comes from the list in `data/os-support.json`, for Debian with its long-term support | `fleet-audit` cannot know it, and most machines do not say. A new release of a system needs a line there |
+| 301 | Fleet says an update is for security when any version between the installed one and the new one came from a security source, and lists held packages among the waiting ones | An update from `noble-updates` can carry a fix that was in `noble-security` before. A held package still has the fault |
+| 302 | A machine needs a restart also when a newer kernel of the same kind is in `/boot`, not only when `/run/reboot-required` is there | Debian does not write that file without another package |
+| 303 | On a Proxmox node with its own firewall, an opening for SSH is shown as the whole way of the packet, and as "from an ipset" when the rule uses a list of addresses | Proxmox sends accepted packets back to an `INPUT` that lets everything in, so a single rule says nothing. The addresses of a list are not in the rules |
+| 304 | The time of the automatic updates is in the timezone of the settings, not UTC, and a time that has passed today waits for tomorrow | The owner chooses a time of day, and it should not move with summer time. systemd would otherwise install in the moment the time is saved |
+| 305 | The distribution's own `docker.io`, `containerd` and `runc` are left out of automatic updates too, by the beginning of the name | Their updates are in the security sources and restart containers. The spec names Docker and containerd, not where they come from |
+| 306 | An installation runs as a service of its own on the machine, and cancelling the job does not stop it | dpkg that is cut off leaves a broken machine. An update of Tailscale cuts the connection of the job |
+| 307 | After an installation or a restart the job fails when a service or container that ran before does not run | Otherwise a machine whose site is down would look updated |
+| 308 | Automatic updates are daily only. Another rhythm is refused with a reason | The spec says daily. A weekly time would leave known holes open for a week |
+| 309 | The page Updates sorts by the warnings of the spec. Updates that automatic updates leave out, such as Docker, are late after 7 days also where automatic updates are on | The spec gives 2 days "because they should have been installed", and nothing installs these |
+| 310 | The count on the dashboard is the number of machines on which security updates wait, as a line below the numbers and not as one of them | Section 9 lists the numbers of the strip without it, and section 6 asks for a count |
+| 311 | The dashboard and the page show "Unknown" and not "None" when the package lists are older than 3 days, and "(old lists)" beside a count | The spec: never zero from old lists |
+| 312 | After a restart that failed or was cancelled, a machine with the same main role can be restarted once a full check has seen the first one, or after a day | The spec: wait until one is healthy. Without an end, a machine that is gone for good would block the others for ever |
+| 313 | A list that was read completely and is empty is expected without a review | Nothing can hide in it, and every machine without containers would otherwise show "not reviewed" for ever. Not when nobody could look |
+| 314 | One message for each run of a check with all critical findings that are new in it | One change shows in several checks: a container port is a program, a container and an open port. The owner reads it once |
+| 315 | A finding that only follows from one that was told is not told again: about a port that is known to be open to the internet, and ports that answer while the firewall is known to be off. SSH on a public port always is | The hourly check sees a part of a change first, and the full check hours later the rest |
+| 316 | A finding ends only when somebody looked again at the same address and port. Without that it stays open | A machine that hides, or a helper that was taken away, must not turn a critical finding into "as expected again" |
+| 317 | After a job of Fleet only what carries its mark is taken over, only after success, and never what was a finding before. It narrows 265 | Otherwise any job would accept what an intruder did before it. The price: after a job that failed half way, Fleet's own new rules are findings until the owner accepts them |
+| 318 | Users, keys and sudo rules that go away are forgotten at once, programs, containers and ports after 24 hours | A key that comes back is suspicious. A service that restarts is not |
+| 319 | A port that is accepted over IPv4 is not accepted over IPv6 | The two are opened separately, and one is easily forgotten |
+| 320 | The image of a container is told in the text of a finding but is no part of what is accepted | Each update has another image, and each would be a critical finding |
+| 321 | All chains of UFW that are loaded are compared, not only those of its rules | A rule put into `ufw-before-input` with `iptables` lets in as much. The price is a list of about 100 lines to accept once on a machine that was not set up by Fleet |
+| 322 | The check of Pulse applies always and not only after a review | It is a service that Fleet installs itself. Without the agent the check does not apply |
+| 323 | The firewall of a machine that Fleet only monitors is checked only after the owner asked for it on its page | Fleet did not set it up, and the finding would be there on every such machine |
+| 324 | The look from outside happens only with `NODE_ENV=production` | A development copy must not scan the owner's machines |
+| 325 | The scheduled checks of updates use the rules of the page Updates, and lists of packages older than 3 days make the check "unknown" | Two copies of the same days had already become different. Nobody knows what waits when the lists are old |
+| 326 | Fleet goes through a home gateway with its own key as the admin user on port 5822, and not with Tailscale SSH, although that allows the forwarding too (tried on 2026-12-31, Tailscale 1.106.6). No subnet router | No rule in the policy is needed after the setup, no root on the gateway, a Proxmox node can be a gateway, and the home is not opened to the tailnet |
+| 327 | A home is a location, with one gateway each. The route to an address is looked up at each use and never saved | Two homes can have the same private range. It needs no new column, and a saved gateway would be wrong after another was chosen. Two homes in one city need two locations |
+| 328 | A private address of a home is refused without a usable gateway | From the central machine it would be somebody else's |
+| 329 | Machines at home without Tailscale are asked over the network like network devices | Nothing else says whether they are on, and the rule for machines that are switched off needs that |
+| 330 | A device that has never answered is unknown, not down. A gateway that does not answer makes what is behind it unknown | Some devices answer nobody, and silence of the gateway says nothing about them |
+| 331 | At the address of a home more than 100 usual ports are asked once a day, those that were open before, and those on which a machine of the home listens. Not all, and only IPv4 | 65,535 connections look like an attack to a provider, the address can go to a stranger during the look, and a gateway that was taken over could name any address |
+| 332 | The address of a home is never saved, logged or shown to the owner either | The spec: "Do not publish it". Nobody needs it in Fleet |
+| 333 | A port that is new at the address of a home is one critical message for each look, sent at once. What the first look finds is a warning in the daily summary | The spec: an unexpected port that answers from outside is critical. At the first look nobody has said yet what is expected |
+| 344 | Pulse is installed with `install.sh --pulse`, which is refused on a new machine. It asks for an API key of Dokploy, which is removed when the setup has succeeded | The spec deploys Pulse through Dokploy, whose admin only the owner can make. Without `--pulse` a run keeps Pulse as it is |
+| 345 | Agents get the address of `svc:pulse` once it answers, and until then the one of the machine itself. Differs from the spec, which always wants the Service | The Service needs a policy that only the owner can change. Pulse would otherwise be of no use until then |
+| 346 | The worker reaches Pulse through a socket on the address of the machine in its own network, open only to that network | A container cannot reach what Tailscale publishes on its own machine |
+| 347 | `tailnet_services` does only Pulse. Fleet and the Dokploy panel stay on the machine's own name | The spec wants the sign-in through a Service tested first. It was not tested over HTTPS |
+| 348 | The agent of Pulse runs as its own user in the group of Docker, not with the least-privilege profile | That profile gives no CPU and memory of containers. The spec says to use it only if it proves reliable |
+| 349 | Each machine has its own token in Pulse, and the older ones are deleted only after the new one has reported. After a failed role both stay | Pulse binds a token to one agent. A failed installation must not cut off an agent that works |
+| 350 | Traffic: only interfaces with a public address, each once, and nothing at home. An unknown way of counting is compared as in and out together | The strictest way warns too early and never too late |
+| 351 | Fleet reads `/api/resources` of Pulse and not `/api/state`, which the spec names | Version 6 has no machines in `/api/state` |

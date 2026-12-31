@@ -25,6 +25,8 @@ import {
 import type { Database, Reader, Transaction } from '../database/connection';
 import { location, machine, machineAddress, machineRole, machineTag, provider, role, tag } from '../database/schema';
 import { recordEvent } from '../events/events';
+import { findOtherGateway } from '../home/homeGateway';
+import { startWatchingHome } from '../home/homeSnapshots';
 import { isUsable, listAccess } from '../ssh/access';
 import { findIdentifierProblem, findLocationProblem, findNumberProblem, releaseUnusedLocations } from './labelRules';
 import { readDetails } from './readMachine';
@@ -70,7 +72,7 @@ export function updateMachine(database: Database, input: MachineUpdate, actor: s
           ? null
           : findKindChangeProblem(transaction, target, mainRole?.code, details.kind)) ??
         findFieldProblem(target, before, wanted) ??
-        (details.isHomeGateway && !target.isHomeGateway ? findGatewayProblem(transaction, machineId) : null);
+        (details.isHomeGateway && !target.isHomeGateway ? findGatewayProblem(transaction, target) : null);
       if (problem) return { ok: false, problem };
       // One that was saved before this rule does not keep the other fields from being changed.
       if (!isSameDetail('additionalRoleCodes', before, details) && details.additionalRoleCodes.some(isHostRole)) {
@@ -92,6 +94,7 @@ export function updateMachine(database: Database, input: MachineUpdate, actor: s
         })
         .where(eq(machine.id, machineId))
         .run();
+      if (details.isHomeGateway && !target.isHomeGateway) startWatchingHome(transaction, machineId, actor);
       transaction.delete(machineRole).where(eq(machineRole.machineId, machineId)).run();
       roles.ids.forEach((roleId) => transaction.insert(machineRole).values({ machineId, roleId }).run());
       transaction.delete(machineTag).where(eq(machineTag.machineId, machineId)).run();
@@ -174,10 +177,14 @@ function findFieldProblem(
   return field ? `${detailLabel(field)} does not apply to this machine` : null;
 }
 
-/** Fleet reaches the gateway over the tailnet, and the rest of the home through it. There is one home, so one is enough. */
-function findGatewayProblem(database: Reader, machineId: string): string | null {
-  const other = database.select({ name: machine.name }).from(machine).where(eq(machine.isHomeGateway, true)).get();
-  if (other) return `${other.name ?? 'Another machine'} is the home gateway. Turn that off there first`;
+const describeOtherGateway = ({ name }: Pick<Machine, 'name'>) =>
+  `${name ?? 'Another machine'} is the home gateway at this location. Turn that off there first`;
+
+/** Fleet reaches the gateway over the tailnet, and the rest of the home through it. Each location is one home with one gateway. */
+function findGatewayProblem(database: Reader, target: Machine): string | null {
+  const { id: machineId } = target;
+  const other = findOtherGateway(database, target);
+  if (other) return describeOtherGateway(other);
   const isOnTailnet = database
     .select({ id: machineAddress.id })
     .from(machineAddress)
@@ -255,6 +262,9 @@ export function assignMachine(
       if ('problem' in found) return { ok: false, problem: `${found.problem}. Load the page again` };
       const outcome = applyAssignment(transaction, found.target, input);
       if ('problem' in outcome) return { ok: false, problem: outcome.problem };
+      if (found.target.isHomeGateway && found.target.locationId !== input.locationId) {
+        startWatchingHome(transaction, input.machineId, actor);
+      }
       const message = describeChanges(outcome.changes);
       recordEvent(transaction, { machineId: input.machineId, type: 'machine_changed', message, actor });
       const { newIdentifier } = input;
@@ -305,6 +315,8 @@ export function applyAssignment(
   if (newRole?.id === oldRole?.id && newLocation.id === oldLocation.id) {
     return { problem: 'Neither the role nor the location is different' };
   }
+  const otherGateway = target.isHomeGateway && findOtherGateway(transaction, { id: machineId, locationId });
+  if (otherGateway) return { problem: describeOtherGateway(otherGateway) };
   const problem =
     findLocationProblem(transaction, newLocation) ??
     (newRole &&

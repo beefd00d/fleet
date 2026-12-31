@@ -1,0 +1,235 @@
+import { useSuspenseQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import {
+  Badge,
+  Button,
+  Card,
+  Descriptions,
+  Empty,
+  Select,
+  Table,
+  Tag,
+  type BadgeProps,
+  type TableColumnsType,
+} from 'antd';
+import { useState } from 'react';
+import { allMachineUpdatesQuery } from '../../functions/machineUpdates';
+import { countSecurityUpdates, updateUrgencies, type MachineUpdatesRow, type UpdateUrgency } from '../../shared';
+import { TimedValue } from '../common/TimedValue';
+import { describeWaiting, machineTitle, notApplicableText, unknownText } from '../machines/machineText';
+import { updateFilters, type UpdateFilter } from './updatesSearch';
+
+const urgencies: Record<UpdateUrgency, { label: string; badge: BadgeProps['status'] }> = {
+  critical: { label: 'Critical', badge: 'error' },
+  warning: { label: 'Warning', badge: 'warning' },
+  unknown: { label: 'Unknown', badge: 'default' },
+  waiting: { label: 'Waiting', badge: 'processing' },
+  none: { label: 'Nothing to do', badge: 'success' },
+  offline: { label: 'Offline', badge: 'default' },
+  not_checked: { label: 'Not checked by Fleet', badge: 'default' },
+};
+
+type Compare = (first: MachineUpdatesRow, second: MachineUpdatesRow) => number;
+const byNumber =
+  (read: (row: MachineUpdatesRow) => number): Compare =>
+  (first, second) => {
+    const [one, other] = [read(first), read(second)];
+    return one === other ? 0 : one - other;
+  };
+const byUrgency = byNumber(({ urgency }) => updateUrgencies.indexOf(urgency));
+const byName: Compare = (first, second) => machineTitle(first).localeCompare(machineTitle(second));
+// The most first, and what is not known after it.
+const byWaiting = byNumber(({ waiting }) => -(countSecurityUpdates(waiting) ?? -1) * 1e6 - (waiting?.other ?? 0));
+// What waits the longest or ends the soonest first, and what has no date last.
+const byRestart = byNumber(({ restartNeededSince }) => restartNeededSince?.sortKey ?? Infinity);
+const bySupport = byNumber(({ supportEnds }) => supportEnds?.sortKey ?? Infinity);
+const byLastSuccess = byNumber(({ lastAutoSuccess }) => lastAutoSuccess?.sortKey ?? Infinity);
+
+const columns: TableColumnsType<MachineUpdatesRow> = [
+  { title: 'Urgency', key: 'urgency', width: 225, sorter: byUrgency, render: (_, row) => <Urgency row={row} /> },
+  {
+    title: 'Machine',
+    key: 'name',
+    width: 140,
+    sorter: byName,
+    render: (_, row) => (
+      <>
+        <MachineLink row={row} />
+        <div className="text-xs text-text-secondary">{row.identifier}</div>
+      </>
+    ),
+  },
+  { title: 'Waiting', key: 'waiting', width: 150, sorter: byWaiting, render: (_, row) => <Waiting row={row} /> },
+  { title: 'Restart needed', key: 'restart', width: 150, sorter: byRestart, render: (_, row) => describeRestart(row) },
+  {
+    title: 'Automatic updates',
+    key: 'automatic',
+    width: 190,
+    sorter: byLastSuccess,
+    render: (_, row) => <Automatic row={row} />,
+  },
+  {
+    title: 'Support ends',
+    key: 'support',
+    width: 130,
+    sorter: bySupport,
+    render: (_, { supportEnds }) => supportEnds?.text ?? unknownText,
+  },
+];
+
+/** The ways to sort on a phone, which has no heads of columns. */
+const phoneOrders: readonly { value: string; label: string; compare: Compare }[] = [
+  { value: 'urgency', label: 'Most urgent first', compare: byUrgency },
+  { value: 'name', label: 'By name', compare: byName },
+  { value: 'waiting', label: 'Most security updates first', compare: byWaiting },
+  { value: 'restart', label: 'Longest wait for a restart first', compare: byRestart },
+  { value: 'success', label: 'Oldest automatic success first', compare: byLastSuccess },
+  { value: 'support', label: 'First end of support first', compare: bySupport },
+];
+
+interface UpdatesPageProps {
+  show: UpdateFilter | undefined;
+  onShow: (show: UpdateFilter | undefined) => void;
+}
+
+/** The updates of all machines. A table on a computer and cards on a phone; the stylesheet shows one of them. */
+export function UpdatesPage({ show, onShow }: UpdatesPageProps) {
+  const { data } = useSuspenseQuery(allMachineUpdatesQuery());
+  const { machines: rows, supportDatesFrom } = data;
+  const found = show ? rows.filter(updateFilters[show].fits) : rows;
+  const nothing = (
+    <Empty description={rows.length === 0 ? 'No machines in use yet' : 'No machine fits this filter'}>
+      {rows.length > 0 && <Button onClick={() => onShow(undefined)}>Show all machines</Button>}
+    </Empty>
+  );
+  return (
+    <div className="flex flex-col gap-4">
+      <Select
+        className="w-full md:w-80"
+        aria-label="Show"
+        placeholder={`All machines (${rows.length})`}
+        allowClear
+        value={show}
+        onChange={(chosen?: UpdateFilter) => onShow(chosen)}
+        options={Object.entries(updateFilters).map(([value, { label, fits }]) => ({
+          value,
+          label: `${label} (${rows.filter(fits).length})`,
+        }))}
+      />
+      {supportDatesFrom && (
+        <p className="m-0 text-text-secondary">
+          The dates of support were last compared on {supportDatesFrom}, so they can be out of date. A newer version of
+          Fleet can have newer ones.
+        </p>
+      )}
+      <div className="hidden md:block">
+        <Table<MachineUpdatesRow>
+          rowKey="id"
+          size="small"
+          columns={columns}
+          dataSource={found}
+          scroll={{ x: 'max-content' }}
+          pagination={false}
+          locale={{ emptyText: nothing }}
+        />
+      </div>
+      <div className="md:hidden">{found.length === 0 ? nothing : <MachineCards rows={found} />}</div>
+    </div>
+  );
+}
+
+function MachineCards({ rows }: { rows: MachineUpdatesRow[] }) {
+  const [order, setOrder] = useState('urgency');
+  return (
+    <div className="flex flex-col gap-3">
+      <Select
+        aria-label="Sort"
+        value={order}
+        onChange={setOrder}
+        options={phoneOrders.map(({ value, label }) => ({ value, label }))}
+      />
+      <ul className="m-0 flex list-none flex-col gap-3 p-0" aria-label="Updates of machines">
+        {rows.toSorted(phoneOrders.find(({ value }) => value === order)?.compare).map((row) => (
+          <li key={row.id}>
+            <Card size="small" title={<MachineLink row={row} />} extra={row.identifier}>
+              <Urgency row={row} />
+              <Descriptions
+                className="mt-2"
+                size="small"
+                layout="vertical"
+                colon={false}
+                column={2}
+                items={[
+                  { key: 'waiting', label: 'Waiting', children: <Waiting row={row} /> },
+                  { key: 'restart', label: 'Restart needed', children: describeRestart(row) },
+                  { key: 'automatic', label: 'Automatic updates', children: <Automatic row={row} /> },
+                  { key: 'support', label: 'Support ends', children: row.supportEnds?.text ?? unknownText },
+                ]}
+              />
+            </Card>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function MachineLink({ row }: { row: MachineUpdatesRow }) {
+  return (
+    <>
+      <Link to="/machines/$machineId" params={{ machineId: row.id }} search={{ tab: 'updates' }}>
+        {machineTitle(row)}
+      </Link>{' '}
+      {row.isCentral && <Tag>Central</Tag>}
+    </>
+  );
+}
+
+/** Always in words. The color is only a help. */
+function Urgency({ row: { urgency, reasons } }: { row: MachineUpdatesRow }) {
+  const { label, badge } = urgencies[urgency];
+  return (
+    <>
+      <Badge status={badge} text={label} />
+      {reasons.length > 0 && <div className="text-xs text-text-secondary">{reasons.join('. ')}</div>}
+    </>
+  );
+}
+
+function Waiting({ row: { waiting, listsRefreshedAt, paidPlanCount } }: { row: MachineUpdatesRow }) {
+  const text = describeWaiting(waiting);
+  if (!waiting) return text;
+  return (
+    <div>
+      <TimedValue timeText={`Package lists of ${listsRefreshedAt ?? 'an unknown time'}`}>{text}</TimedValue>
+      {paidPlanCount !== null && paidPlanCount > 0 && (
+        <div className="text-xs text-text-secondary">{paidPlanCount} more need a paid plan</div>
+      )}
+    </div>
+  );
+}
+
+function describeRestart({ restartNeeded, restartNeededSince }: MachineUpdatesRow): string {
+  if (restartNeeded === null) return unknownText;
+  if (!restartNeeded) return 'No';
+  return restartNeededSince ? `Since ${restartNeededSince.text}` : 'Yes';
+}
+
+function Automatic({ row }: { row: MachineUpdatesRow }) {
+  const { automaticIsOn, lastAutoSuccess, hasAutoRunFailed, notApplied } = row;
+  const isTurnedOff = automaticIsOn === false;
+  return (
+    <div>
+      <div>
+        {lastAutoSuccess ? `Last worked ${lastAutoSuccess.text}` : isTurnedOff ? notApplicableText : 'No success known'}
+      </div>
+      {isTurnedOff && <div className="text-xs text-text-secondary">Turned off</div>}
+      {hasAutoRunFailed && <div className="text-xs text-text-secondary">The last run failed</div>}
+      {notApplied && (
+        <div className="text-xs text-text-secondary">
+          <TimedValue timeText={notApplied}>Schedule not applied yet</TimedValue>
+        </div>
+      )}
+    </div>
+  );
+}

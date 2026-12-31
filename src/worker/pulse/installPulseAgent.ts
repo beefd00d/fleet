@@ -13,6 +13,7 @@ import {
 } from '../../server/integrations/pulseSetup';
 import { findStepSkip } from '../../server/jobs/setupPlan';
 import { readMainRoleCode } from '../../server/machines/mainRole';
+import { offTailnetNote } from '../../server/machines/pulseUsage';
 import { requestTask } from '../../server/schedules/schedules';
 import { isProxmoxNode, proxmoxPanelPort, type PulseAccess } from '../../shared';
 import { runPlaybook } from '../ansible';
@@ -104,7 +105,7 @@ async function addProxmoxNode(context: JobContext, access: PulseAccess) {
   const { database, settings, log, signal, protectSecret } = context;
   const machineId = machineIdOf(context);
   const host = findTailnetHost(context);
-  if (!host) return skipped('The node is not on the tailnet, so Pulse cannot reach it');
+  if (!host) return skipped(offTailnetNote);
   const token = readProxmoxToken(settings, machineId);
   if (!token) throw new StepFailure('Fleet has no API token of this node. Run its setup again from Jobs');
   protectSecret(token.secret);
@@ -131,6 +132,7 @@ export const connectToPulse: Step = async (context) => {
   const machineId = machineIdOf(context);
   const skipNote = findStepSkip('pulse', database, settings, machineId);
   if (skipNote) return skipped(skipNote);
+  if (!findTailnetHost(context)) return skipped(offTailnetNote);
   const access = readAccess(context);
   try {
     const result = isProxmoxNode(readMainRoleCode(database, machineId))

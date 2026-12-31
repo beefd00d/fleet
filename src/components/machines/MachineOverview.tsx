@@ -21,6 +21,7 @@ import {
   type DetailField,
 } from '../../shared';
 import { Markdown } from '../common/Markdown';
+import { HomePorts, NetworkCheck } from './HomeNetwork';
 import { PublicSsh } from '../ssh/PublicSsh';
 import { ChangeHosting } from './ChangeHosting';
 import { EditableDetail } from './EditableDetail';
@@ -208,6 +209,8 @@ export function MachineOverview({ machine }: { machine: MachinePage }) {
           </Typography.Text>
         </p>
       )}
+      <NetworkCheck machine={machine} />
+      <HomePorts machine={machine} />
       <PublicSsh machine={machine} />
       {!isServer(details.kind) ? null : machine.specsSource === 'none' ? (
         <Details

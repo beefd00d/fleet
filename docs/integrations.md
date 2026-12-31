@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.30.0 |
+| Version | 0.31.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:45 CST |
+| Last modified | 2026-12-31 09:23 CST |
 
 | Service | Client |
 |---|---|
@@ -17,6 +17,7 @@
 | Tailscale, devices | `src/server/integrations/tailscaleDevices.ts`, the first `Integration` |
 | Tailscale, addresses of a name | `src/server/integrations/tailnetNames.ts`, through DNS and not the API |
 | Nameservers of a domain, and public DNS servers | `src/worker/domains/askDns.ts` |
+| Webhook, ntfy, Discord | `src/server/notifications/sendMessage.ts` |
 | Pulse, reading | `src/server/integrations/pulse.ts`. The saved access: `pulseAccess.ts` |
 | Pulse, tokens of agents and Proxmox nodes | `src/server/integrations/pulseSetup.ts` |
 | Pulse, its first setup | Not in the app. `bootstrap/roles/tailnet_services/files/fleet-pulse`, on the central machine |
@@ -24,6 +25,19 @@
 
 A new client goes into `src/server/integrations/`. For Tailscale and Dokploy, this file records what was
 proven on disposable Ubuntu 24.04 machines on 2026-12-29, by hand and then with the roles, for whoever writes the clients.
+
+## Webhook, ntfy and Discord
+
+One POST with JSON for each message, 10 seconds for the answer, no redirect. Any 2xx counts as arrived. Read on 2026-12-31: <https://docs.ntfy.sh/publish/> and
+<https://docs.discord.com/developers/resources/webhook>.
+
+| Format | What is sent | Limits |
+|---|---|---|
+| Webhook | `id`, `kind` (`finding`, `recovery`, `daily_summary`, `test`), `severity` or null, `machine` or null, `title`, `body`, `createdAt`. The `id` stays when a failed message is sent again | Fleet cuts the body at 3,500 bytes, for all |
+| ntfy | `topic`, `title`, `message`, `priority` to the address **without** the topic. Priority 5 is critical, 4 a warning, 3 the rest | Above 4,096 bytes ntfy makes a file of the message. A server that wants a login is not supported |
+| Discord | An embed and `allowed_mentions` with an empty `parse`, to `?wait=true`, because Discord otherwise answers before it has saved the message | 256 signs for a title and 4,096 for a text, after escaping |
+
+Tried on 2026-12-31: ntfy with ntfy.sh. Discord only with a stand-in, so what its app makes of the escaped text was not seen.
 
 ## DB-IP City Lite
 
@@ -201,6 +215,7 @@ Tested: client 1.106.6 on Linux, API v2.
 | Hosts of a Service | `GET /tailnet/-/services/svc:fleet/devices` |
 | Approve a host | `POST /tailnet/-/services/svc:fleet/device/{nodeId}/approved` with `{"approved":true}` |
 | Is HTTPS enabled | `GET /tailnet/-/settings`, field `httpsEnabled`. On a machine: `CertDomains` in `tailscale status --json` |
+| The public address of a home, asked on its gateway | `tailscale netcheck --format=json-line`: one line of JSON. Fleet reads only `GlobalV4`, in the form `192.0.2.7:41641`. It is empty without UDP to the relays |
 | Test of the client | The token, then a key with `ephemeral: true` and `expirySeconds: 1`, `DELETE /tailnet/-/keys/{id}`, and `GET /tailnet/-/devices` |
 
 ### The rule for Tailscale SSH
@@ -331,7 +346,7 @@ A wrong token: 401 with plain text. A missing scope: 403 `{"error":"missing_scop
 - **Traffic is a counter for each interface since the start of the machine,** `rxBytes` and `txBytes`, left out when it is 0. A Proxmox node has only rates and no counters.
 - **A machine that stopped keeps its last values.** Its source is `stale` after about 40 seconds and it is `offline` after about 165. Fleet then shows it as offline without values.
 - One stopped agent gives two alerts, `host-offline` and `docker-host-offline`.
-- After a new installation Pulse shows a machine twice for a while. `leaveOutReplaced` leaves out the offline one when an online one has the same address on the tailnet.
+- Pulse kept one entry for a machine that got another machine ID and an empty state of the agent. If it ever shows one twice, `leaveOutReplaced` leaves out the offline one when an online one has the same address on the tailnet.
 
 ### What to know
 

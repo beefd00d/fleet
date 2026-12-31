@@ -1,5 +1,7 @@
 import type { Transaction } from '../../server/database/connection';
 import type { machine } from '../../server/database/schema';
+import type { OutsideLook } from '../../server/checks/observation';
+import type { WorkerSettings } from '../../server/settings';
 import type { Audit } from '../../shared';
 
 type Machine = typeof machine.$inferSelect;
@@ -9,6 +11,9 @@ export interface AuditOfMachine {
   audit: Audit;
   /** When the machine answered. */
   seenAt: Date;
+  /** What another machine saw of its public addresses at the same time. */
+  outside: OutsideLook;
+  settings: WorkerSettings;
 }
 
 export interface FailedAudit {
@@ -16,6 +21,8 @@ export interface FailedAudit {
   /** Why there is no answer, as one sentence for the owner. */
   problem: string;
   failedAt: Date;
+  outside: OutsideLook;
+  settings: WorkerSettings;
 }
 
 /**

@@ -16,11 +16,12 @@ import { listCheckedMachines } from '../machines/checkedMachines';
 import { saveWhenPossible } from '../saveWhenPossible';
 import { findDueRun, findLongestPause, spreadOf, findNextRun } from './timing';
 
+const millisecondsPerSecond = 1000;
 const runRetentionMilliseconds = 90 * 86_400_000;
 
-type Schedule = typeof schedule.$inferSelect;
+export type Schedule = typeof schedule.$inferSelect;
 
-const isBuilt = (key: TaskKey) => taskDefinitions[key].isBuilt;
+export const isBuilt = (key: TaskKey) => taskDefinitions[key].isBuilt;
 const builtTaskKeys = [...fleetTaskKeys, ...machineTaskKeys].filter(isBuilt);
 
 /** The default rows. A row that exists stays, because the owner can have changed it. */
@@ -46,13 +47,15 @@ export interface DueTask {
 }
 
 /** One place where a task runs: in Fleet itself, or on one machine. */
-interface Target {
+export interface Target {
   taskKey: TaskKey;
   machineId: string | null;
 }
 
-const isTarget = (table: typeof schedule | typeof scheduleRun | typeof taskRequest, { taskKey, machineId }: Target) =>
-  and(eq(table.taskKey, taskKey), machineId === null ? isNull(table.machineId) : eq(table.machineId, machineId));
+export const isTarget = (
+  table: typeof schedule | typeof scheduleRun | typeof taskRequest,
+  { taskKey, machineId }: Target,
+) => and(eq(table.taskKey, taskKey), machineId === null ? isNull(table.machineId) : eq(table.machineId, machineId));
 
 /**
  * The tasks that should have started by now: those of Fleet, and then those of the machines, the one that waits the longest first. One that was missed several times is due once. The own
@@ -84,7 +87,7 @@ export function findDueTasks(database: Database, now = new Date(), noteClosed?: 
         : findLastRun(database, target.taskKey, target.machineId)?.startedAt;
       // The clock was set back. A poll must not wait until it is that late again.
       if (lastPoll && lastPoll > now) return [{ ...target, dueAt: now }];
-      const after = countFrom(row, lastStart ?? row.createdAt);
+      const after = countFrom({ ...row, taskKey: target.taskKey }, lastStart ?? null);
       // Nobody knows since when a machine without a run could have had one.
       const waitsFrom = lastStart ? row.updatedAt : now;
       const dueAt = findDueRun(row, after, now, spread);
@@ -114,9 +117,26 @@ function reportBrokenSchedule({ id, taskKey, updatedAt }: Schedule, error: unkno
   writeLog('error', 'A schedule cannot be used', { task: taskKey, error: describeError(error) });
 }
 
-/** A window on certain days counts from the last change, so that switching it on during the week catches nothing up. */
-const countFrom = ({ cronExpression, windowStart, updatedAt }: Schedule, lastStart: Date) =>
-  cronExpression && windowStart !== null && updatedAt > lastStart ? updatedAt : lastStart;
+/**
+ * The next run is the first one after this moment. A schedule with a time of day counts from its last change, so switching it on catches nothing up.
+ * After a change, half of the shortest pause of the task must have passed since the last run: a daily summary that is moved from 08:00 to 09:00
+ * comes no second time on that day, and one that is moved to 06:00 comes on the next.
+ * A machine that goes back to the default gets the change of the default, so a run that it missed since then starts at once.
+ */
+export function countFrom(
+  {
+    taskKey,
+    cronExpression,
+    updatedAt,
+    createdAt,
+  }: Pick<Schedule, 'cronExpression' | 'updatedAt' | 'createdAt'> & { taskKey: TaskKey },
+  lastStart: Date | null,
+): Date {
+  const from = lastStart ?? createdAt;
+  if (!cronExpression || updatedAt <= from) return from;
+  const halfPause = (taskDefinitions[taskKey].minimumSeconds * millisecondsPerSecond) / 2;
+  return new Date(Math.max(updatedAt.getTime(), lastStart ? lastStart.getTime() + halfPause : 0));
+}
 
 /** Null for a task that is no poll, and for a service that was never asked. */
 function findLastPoll(database: Reader, taskKey: TaskKey): Date | 'off' | null {
@@ -270,7 +290,11 @@ export function removeOldRuns(database: Database, now = Date.now()) {
 /** Sorted by when it was due, as in the index. Every run is due after the one before it has started. */
 export const findLastRun = (database: Reader, taskKey: TaskKey, machineId: string | null = null) =>
   database
-    .select({ startedAt: scheduleRun.startedAt, result: scheduleRun.result })
+    .select({
+      startedAt: scheduleRun.startedAt,
+      result: scheduleRun.result,
+      skipReason: scheduleRun.skipReason,
+    })
     .from(scheduleRun)
     .where(isTarget(scheduleRun, { taskKey, machineId }))
     .orderBy(desc(scheduleRun.dueAt))

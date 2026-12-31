@@ -69,7 +69,10 @@ export function addMonitoring(database: Database, minutesAgo = 0) {
         bytesOut: 0.7e12,
       })
       .run();
-    database.insert(updateState).values({ machineId, securityCount: 2, otherCount: 11, checkedAt: fetchedAt }).run();
+    database
+      .insert(updateState)
+      .values({ machineId, securityCount: 2, otherCount: 11, listsRefreshedAt: fetchedAt, checkedAt: fetchedAt })
+      .run();
   });
   addPollState(database, minutesAgo);
 }

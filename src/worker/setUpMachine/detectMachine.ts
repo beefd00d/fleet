@@ -9,12 +9,14 @@ const auditFile = 'roles/audit/files/fleet-audit';
 export const auditMilliseconds = 3 * 60_000;
 const endOfProgram = 'END_OF_FLEET_AUDIT';
 
+export type AuditSection = 'proxmox' | 'ssh' | 'firewall';
+
 /**
  * The shell script that runs fleet-audit, or one section of it. The program goes in through the connection, so this also
  * works before anything is installed, and always with the version that this Fleet knows. `-IB` as in its first line: nothing
  * in the folder of the user is loaded or written.
  */
-export function auditScript({ FLEET_BOOTSTRAP_DIRECTORY }: WorkerSettings, section?: 'proxmox') {
+export function auditScript({ FLEET_BOOTSTRAP_DIRECTORY }: WorkerSettings, section?: AuditSection) {
   const program = readFileSync(join(FLEET_BOOTSTRAP_DIRECTORY, auditFile), 'utf8');
   const parameters = section ? ` --section ${section}` : '';
   return `python3 -IB -${parameters} <<'${endOfProgram}'\n${program}\n${endOfProgram}\n`;

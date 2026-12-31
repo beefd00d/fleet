@@ -190,10 +190,15 @@ describe('the list of guides', () => {
 });
 
 it('opens the guide that matches each screen of a setup', () => {
-  for (const mainRoleCode of ['app', 'pve'])
-    expect(setupLinkOf({ hosting: 'home', mainRoleCode, screen: 'review' })).toBe(guideLinks.withoutSsh);
-  expect(setupLinkOf({ hosting: 'provider', mainRoleCode: 'pve', screen: 'review' })).toBe(guideLinks.connectNode);
-  const headingAt = (screen: SetupScreen) => setupLinkOf({ hosting: 'provider', mainRoleCode: 'app', screen }).heading;
+  const hasHomeGateway = false;
+  for (const mainRoleCode of ['app', 'pve']) {
+    const atHome = { hosting: 'home', mainRoleCode, screen: 'review' } as const;
+    expect(setupLinkOf({ ...atHome, hasHomeGateway })).toBe(guideLinks.withoutSsh);
+    expect(setupLinkOf({ ...atHome, hasHomeGateway: true })).toBe(guideLinks.behindGateway);
+  }
+  const rented = { hosting: 'provider', hasHomeGateway } as const;
+  expect(setupLinkOf({ ...rented, mainRoleCode: 'pve', screen: 'review' })).toBe(guideLinks.connectNode);
+  const headingAt = (screen: SetupScreen) => setupLinkOf({ ...rented, mainRoleCode: 'app', screen }).heading;
   expect(setupScreens.map(headingAt)).toEqual([
     'connect-it',
     'compare-the-fingerprint',

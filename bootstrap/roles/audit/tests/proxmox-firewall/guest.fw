@@ -1,0 +1,9 @@
+[OPTIONS]
+
+policy_in: REJECT
+enable: 1
+
+[RULES]
+
+IN ACCEPT -p tcp -dport 5432
+

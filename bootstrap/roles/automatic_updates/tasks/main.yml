@@ -2,8 +2,24 @@
 - name: Check the time of the updates
   ansible.builtin.assert:
     that: fleet_automatic_updates_time is match('^(([01][0-9]|2[0-3]):[0-5][0-9])?$')
-    fail_msg: "fleet_automatic_updates_time is {{ fleet_automatic_updates_time }}. Use a time in UTC such as 03:40, or leave it empty"
+    fail_msg: "fleet_automatic_updates_time is {{ fleet_automatic_updates_time }}. Use a time such as 03:40, or leave it empty"
     quiet: true
+
+- name: Look for the timezone of the time
+  ansible.builtin.stat:
+    path: "/usr/share/zoneinfo/{{ fleet_timezone }}"
+    follow: true # Some names, such as US/Central, are links.
+  register: automatic_updates_timezone
+  when: fleet_automatic_updates_time | length > 0
+
+- name: Stop when that timezone does not exist
+  ansible.builtin.assert:
+    that:
+      - fleet_timezone is match('^[A-Za-z0-9_+/-]+$')
+      - automatic_updates_timezone.stat.isreg | default(false)
+    fail_msg: "fleet_timezone is {{ fleet_timezone }}, which is not a timezone. Use a name such as America/Chicago."
+    quiet: true
+  when: fleet_automatic_updates_time | length > 0
 
 - name: Install the program for the updates
   ansible.builtin.apt:
@@ -42,14 +58,36 @@
         owner: root
         group: root
         mode: "0644"
-      notify: Restart the timer of the updates
 
 - name: Go back to the time of the system
   ansible.builtin.file:
     path: /etc/systemd/system/apt-daily-upgrade.timer.d/fleet.conf
     state: absent
   when: fleet_automatic_updates_time | length == 0
-  notify: Restart the timer of the updates
+
+# Asked of systemd, and not from what changed above: a run that was cut off after it wrote the file would leave the old time for ever.
+- name: Ask whether the timer has its new time
+  ansible.builtin.command: systemctl show apt-daily-upgrade.timer --property NeedDaemonReload --value
+  register: automatic_updates_timer
+  changed_when: false
+  check_mode: false
+
+# With a stamp of an earlier day, systemd takes a new time that has passed today for a missed run, and installs at once.
+- name: Count the timer from now
+  ansible.builtin.file:
+    path: /var/lib/systemd/timers/stamp-apt-daily-upgrade.timer
+    state: touch
+    owner: root
+    group: root
+    mode: "0644"
+  when: automatic_updates_timer.stdout == 'yes'
+
+- name: Give the timer its new time
+  ansible.builtin.systemd_service:
+    name: apt-daily-upgrade.timer
+    state: restarted
+    daemon_reload: true
+  when: automatic_updates_timer.stdout == 'yes'
 
 # Also when the updates are off, because the first timer refreshes the lists from which Fleet counts what waits.
 - name: Run the timers every day

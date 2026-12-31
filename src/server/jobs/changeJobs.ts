@@ -17,6 +17,7 @@ import {
   type Login,
   type SetupJobType,
   type SetupStart,
+  type UpdatesInstall,
 } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
 import { job, jobStep } from '../database/schema';
@@ -24,6 +25,7 @@ import { recordEvent } from '../events/events';
 import { keepsNames } from '../dns/machineNames';
 import type { RecordsSave } from '../dns/recordsSave';
 import { pointsOneName } from '../dns/pointedName';
+import { findRoute } from '../home/homeGateway';
 import type { PorkbunSettings } from '../integrations/porkbunAccess';
 import type { PulseSettings } from '../integrations/pulseAccess';
 import { findPulseProblem } from '../machines/pulseUsage';
@@ -53,6 +55,7 @@ import {
   findLockdownProblem,
   findTailnetAccess,
 } from '../ssh/publicSsh';
+import { findRestartProblem, findUpdatesProblem } from '../updatesOfMachines/findUpdatesProblem';
 import { jobParametersSchema, type JobParameters } from './jobParameters';
 import { cancelledNote, type Job } from './claimJob';
 import { isSaveUndone } from './runningJobs';
@@ -127,7 +130,8 @@ export function startHostKeyReading(
       if (problem) return { ok: false, problem };
       const known = findKnownWay(transaction, machineId, connection);
       if (!known) return { ok: false, problem: 'This address is no longer on the list' };
-      const { way, access } = known;
+      const { way, access, route } = known;
+      if (route.kind === 'blocked') return { ok: false, problem: route.problem };
       const { id: accessId } = saveAccess(transaction, way, {
         method: access?.method ?? 'fleet_key',
         status: access?.status ?? 'untested',
@@ -144,7 +148,7 @@ function findKnownWay(database: Reader, machineId: string, { addressId, port, us
   const host = findActiveAddress(database, machineId, addressId);
   if (!host) return undefined;
   const way = { machineId, host, port, username };
-  return { way, access: findAccess(database, way) };
+  return { way, access: findAccess(database, way), route: findRoute(database, way) };
 }
 
 type LoginJobType = SetupJobType | 'test_login';
@@ -247,6 +251,42 @@ export function startPulseInstallation(
     findAccess: (transaction) => findWayIn(transaction, machineId, settings.FLEET_ADMIN_USER),
   });
 }
+
+interface JobOptions {
+  actor: string;
+  settings: AccessSettings;
+}
+
+export const startUpdates = (database: Database, { machineId, scope }: UpdatesInstall, options: JobOptions) =>
+  startUpdatesJob(database, 'install_updates', { machineId, options, parameters: { updateScope: scope } });
+
+/** Brings the schedule of the automatic updates to the machine. */
+export const startUpdateSchedule = (database: Database, machineId: string, options: JobOptions) =>
+  startUpdatesJob(database, 'apply_update_schedule', { machineId, options });
+
+export const startRestart = (database: Database, machineId: string, options: JobOptions) =>
+  startUpdatesJob(database, 'restart_machine', { machineId, options });
+
+const startUpdatesJob = (
+  database: Database,
+  type: UpdatesJobType,
+  { machineId, options, parameters = {} }: { machineId: string; options: JobOptions; parameters?: JobParameters },
+): JobStarted =>
+  startWithFleetKey(database, type, {
+    machineId,
+    actor: options.actor,
+    parameters,
+    findProblem: (transaction) => findUpdatesJobProblem(transaction, type, machineId, options.settings),
+    findAccess: (transaction) => findWayIn(transaction, machineId, options.settings.FLEET_ADMIN_USER),
+  });
+
+const updatesJobTypes = ['install_updates', 'apply_update_schedule', 'restart_machine'] as const satisfies JobType[];
+type UpdatesJobType = (typeof updatesJobTypes)[number];
+const isUpdatesJob = (type: JobType): type is UpdatesJobType => (updatesJobTypes as readonly string[]).includes(type);
+
+const findUpdatesJobProblem = (database: Reader, type: UpdatesJobType, machineId: string, settings: AccessSettings) =>
+  findUpdatesProblem(database, machineId, settings) ??
+  (type === 'restart_machine' ? findRestartProblem(database, machineId) : null);
 
 /** After the identifier of a machine was changed. Waits for a job that runs on the machine, and does nothing without names. */
 export function queueNamesUpdate(
@@ -493,6 +533,7 @@ function findRepetitionProblem(
   if (type === 'turn_off_first_login') {
     return findFirstLoginProblem(database, { machineId, username: parameters.firstLogin ?? '' }, settings);
   }
+  if (isUpdatesJob(type)) return findUpdatesJobProblem(database, type, machineId, settings);
   const systemProblem = findSystemProblemOf(database, machineId);
   if (systemProblem) return systemProblem;
   return isSetupJob(type) && type !== setupJobTypeOf(readMainRoleCode(database, machineId))

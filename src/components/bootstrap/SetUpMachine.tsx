@@ -48,7 +48,10 @@ interface SetUpMachineProps {
 export function SetUpMachine({ machine, access, plan, onScreen }: SetUpMachineProps) {
   const isHome = machine.hosting === 'home';
   const [progress, setProgress] = useState<Progress>({ at: 'connection' });
-  const [isWithoutSsh, setIsWithoutSsh] = useState(isHome);
+  const { homeGateway } = access;
+  // The first machine at home can only join by itself. The others are reached through it once it is the home gateway.
+  const mustJoin = isHome && homeGateway === null;
+  const [isWithoutSsh, setIsWithoutSsh] = useState(mustJoin);
   const [joined, setJoined] = useState<{ addressId: string; count: number } | null>(null);
   /** For the form that is open already. It keeps what was typed. */
   const [nextAddressId, setNextAddressId] = useState<string | null>(null);
@@ -66,7 +69,9 @@ export function SetUpMachine({ machine, access, plan, onScreen }: SetUpMachinePr
   const change = useChange();
   useHeldPage(progress.at !== 'connection');
   const startLogin = useLoginStart();
-  const addresses = machine.addresses.filter((address) => address.status === 'active' && canConnectTo(address));
+  const addresses = machine.addresses.filter(
+    (address) => address.status === 'active' && canConnectTo(address, homeGateway),
+  );
   const tailnetAddresses = addresses.filter(({ scope }) => scope === 'tailnet');
   const newAddressId = addresses.find(({ id }) => id === access.newAddressId)?.id ?? null;
   const otherJob = jobs.find((job) => job.id !== ownJobId && isUnfinished(job));
@@ -154,6 +159,7 @@ export function SetUpMachine({ machine, access, plan, onScreen }: SetUpMachinePr
               nextAddressId={nextAddressId}
               onNextAddress={setNextAddressId}
               ways={access.ways}
+              homeGateway={homeGateway}
               publicKeys={publicKeys}
               isBusy={isBusy}
               onDone={readFingerprint}
@@ -161,7 +167,11 @@ export function SetUpMachine({ machine, access, plan, onScreen }: SetUpMachinePr
             />
           ) : (
             <>
-              <p className="mb-4">Fleet knows no address over which it can reach this machine.</p>
+              <p className="mb-4">
+                Fleet knows no address over which it can reach this machine.
+                {homeGateway &&
+                  ` Enter its address in your home network, such as 192.168.1.20. Fleet connects to it through your home gateway ${homeGateway.name}.`}
+              </p>
               <Space wrap>
                 <AddressForm machineId={machine.id} trigger={<Button type="primary">Add an address</Button>} />
                 <Button onClick={failure.onNoSsh}>Connect without SSH</Button>
@@ -175,7 +185,7 @@ export function SetUpMachine({ machine, access, plan, onScreen }: SetUpMachinePr
             canUseTailscale={access.canUseTailscaleSsh}
             addresses={tailnetAddresses}
             onDone={goOnWith}
-            onBack={isHome ? null : () => setIsWithoutSsh(false)}
+            onBack={mustJoin ? null : () => setIsWithoutSsh(false)}
           />
         )}
         {progress.at === 'fingerprint' && (

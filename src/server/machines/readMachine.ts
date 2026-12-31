@@ -24,6 +24,7 @@ import {
 } from '../database/schema';
 import { listNamesOfMachine } from '../dns/recordAddresses';
 import { formatMoment } from '../formatMoment';
+import { describeHomePorts, describeNetworkCheck } from '../home/homeSnapshots';
 import { networkOf } from './addressScope';
 import { getWebSettings } from '../settings';
 import { findHostingChangeProblem } from './changeHosting';
@@ -229,6 +230,10 @@ export function readMachine(database: Database, machineId: string) {
             .get()?.key ?? null)
         : null,
     addresses,
+    /** What it answers over the network. Null when Fleet does not ask it. */
+    networkCheck: describeNetworkCheck(database, machineId),
+    /** The open ports of its home. Null when it is not the home gateway, or before the first look. */
+    homePorts: target.isHomeGateway ? describeHomePorts(database, machineId) : null,
     /** The names of services that run here, and that visitors reach through another machine. */
     namesBehindOthers: names.behindOthers,
   };

@@ -179,8 +179,7 @@ export function DetailInput({ field, machine, draft, onChange, isReadOnly, input
             onChange={(isHomeGateway) => onChange({ isHomeGateway })}
           />
           <div className="mt-1 text-text-secondary">
-            The machine at home through which Fleet will reach the others there. It is only noted for now: Fleet does
-            not use it yet.
+            Fleet reaches the machines and network devices at the same location through it. Set it up with Fleet first.
           </div>
         </div>
       );

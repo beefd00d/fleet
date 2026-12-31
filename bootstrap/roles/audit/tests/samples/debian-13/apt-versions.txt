@@ -1,0 +1,41 @@
+adduser:
+  Installed: 3.152
+  Candidate: 3.152
+  Version table:
+ *** 3.152 500
+        500 mirror+file:/etc/apt/mirrors/debian.list trixie/main amd64 Packages
+        100 /var/lib/dpkg/status
+curl:
+  Installed: 8.14.1-2+deb13u7
+  Candidate: 8.14.1-2+deb13u7
+  Version table:
+     8.23.0-2~bpo13+1 100
+        100 mirror+file:/etc/apt/mirrors/debian.list trixie-backports/main amd64 Packages
+ *** 8.14.1-2+deb13u7 500
+        500 mirror+file:/etc/apt/mirrors/debian.list trixie/main amd64 Packages
+        500 mirror+file:/etc/apt/mirrors/debian-security.list trixie-security/main amd64 Packages
+        100 /var/lib/dpkg/status
+openssl:
+  Installed: 3.5.9-1~deb13u1
+  Candidate: 3.5.10-1~deb13u1
+  Version table:
+     3.5.10-1~deb13u1 500
+        500 mirror+file:/etc/apt/mirrors/debian-security.list trixie-security/main amd64 Packages
+ *** 3.5.9-1~deb13u1 500
+        500 mirror+file:/etc/apt/mirrors/debian.list trixie/main amd64 Packages
+        100 /var/lib/dpkg/status
+libtirpc3t64:
+  Installed: 1.3.6+ds-1
+  Candidate: 1.3.6+ds-1
+  Version table:
+ *** 1.3.6+ds-1 500
+        500 mirror+file:/etc/apt/mirrors/debian.list trixie/main amd64 Packages
+        100 /var/lib/dpkg/status
+tzdata:
+  Installed: 2026f-0+deb13u1
+  Candidate: 2026f-0+deb13u1
+  Version table:
+ *** 2026f-0+deb13u1 500
+        500 mirror+file:/etc/apt/mirrors/debian.list trixie/main amd64 Packages
+        500 mirror+file:/etc/apt/mirrors/debian.list trixie-updates/main amd64 Packages
+        100 /var/lib/dpkg/status

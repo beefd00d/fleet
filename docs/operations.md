@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.30.0 |
+| Version | 0.32.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:45 CST |
+| Last modified | 2026-12-31 09:23 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -139,7 +139,7 @@ Everything is in `/var/lib/fleet/app/data` on the machine (`/data` in the contai
 
 | File name starts with | Made |
 |---|---|
-| `scheduled` | Every night at 02:30, in the timezone `fleet_timezone` of `/etc/fleet/bootstrap.yml` |
+| `scheduled` | Every night at 02:30, or when Settings > Schedules says, in the timezone `fleet_timezone` of `/etc/fleet/bootstrap.yml` |
 | `manual` | With **Back up now** in Settings > Backups, or `sudo fleet backup` |
 | `before-update`, `before-go-back`, `before-restore` | By the updater, after Fleet has stopped |
 | `before-undo` | By the updater, before it undoes a change that was cut off. Has what was saved since then |
@@ -159,6 +159,15 @@ Everything is in `/var/lib/fleet/app/data` on the machine (`/data` in the contai
 - **They are on the same disk as Fleet.** They help after a mistake or a bad update, not after a lost disk. Point restic
   at `/var/lib/fleet/app/data/backups`.
 - A backup that was missed while the machine was off is made when Fleet starts.
+- Switched off in Settings > Schedules, no backup is made and no old one removed. The dashboard says so as long as it is off.
+
+## Schedules and notifications
+
+- **Settings > Schedules** has every task with its last run, its next three and **Run now**. A change works within a second. While a job works on a machine, its tasks wait. The reason of a failed run is only in the log: `sudo docker compose -p fleet logs worker`.
+- **Settings > Notifications** takes one address each for a webhook, ntfy and Discord, and saves it once a test message has arrived. A new critical finding goes there at once, and the rest once a day at 08:00.
+- **"May not have arrived"** beside a message: the receiver took the connection and gave no answer, or Fleet was killed meanwhile. Fleet does not send it again, because it could arrive twice. A critical one is named in the next daily summary.
+- **"Given up"**: Fleet tried for 24 hours at an address that did not take the message. The text below names it, and another address can have the message. What is still wrong is in the next daily summary.
+- Without `FLEET_SECRET_KEY`, or with another one, the addresses cannot be opened. Enter them again.
 
 ### Restoring
 
@@ -219,6 +228,8 @@ write new settings.
   installed again gets that button when its last setup has failed because a login did not answer or the fingerprint changed: use
   **Run again** first, and wait until it gives up, which takes up to 10 minutes. In the first screen, choose the address from the
   provider, not the old one of Tailscale. After a setup that got past "Create your user", log in as your admin user on port 5822 with Fleet's key.
+- **Machines at home:** the first one joins the tailnet with a command. Turn on **Home gateway** on its page after its setup, and Fleet reaches the others at the same location through it. The guide is
+  `guides/machines-at-home.md`. Turn off the expiry of the gateway's key in Tailscale: without the gateway, Fleet reaches nothing behind it.
 - **A Proxmox node** has its own steps, and the guide `guides/adding-a-proxmox-node.md`. From then on its panel answers only on the tailnet.
 - **Names in DNS** need the keys of Porkbun in **Settings > Integrations**. Without them that step is skipped, and **Run again**
   creates the names later.
@@ -291,6 +302,9 @@ What does not work:
 | `migrations were skipped` | The new version has a migration dated before one that is applied. A mistake in the release |
 | `rows that refer to missing rows` | The database is damaged. Restore a backup |
 | `A server function failed` | Has the reason that the browser does not show |
+| "The home gateway ... does not answer over Tailscale" | It is off, or its key in Tailscale has expired. The machine behind it can be fine, and what Fleet knows about its login stays. After that, use **Run again** |
+| "The home gateway ... shows another fingerprint" | It was installed again, or something else has its address. Fleet connects to nothing behind it until its own login works: test it on the page of the gateway |
+| "does not pass connections on" | The SSH server of the gateway has `AllowTcpForwarding no`. Fleet needs `yes`, which is the default |
 | The keys of Porkbun or the client of Tailscale "cannot be opened" | `FLEET_SECRET_KEY` is missing or has changed, or the file was damaged. Enter them again in **Settings > Integrations** |
 | "was changed outside Fleet" | Somebody changed a record of Fleet at Porkbun. Change it back or delete it there, then try again. Fleet creates a deleted one again |
 | "already exists with the value ..., and Fleet does not keep it for this machine" | Another record has the machine's name. Delete it, on the page Domains or at Porkbun, or give the machine another name |

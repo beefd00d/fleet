@@ -6,6 +6,7 @@ import {
   checkDefinitions,
   isCheckKey,
   monitoringServices,
+  networkSnapshotSchema,
   oldestAcceptable,
   taskDefinitions,
   type HealthLimits,
@@ -14,6 +15,7 @@ import {
 import type { Reader } from '../database/connection';
 import { checkResult, machine, snapshot, trafficPeriod, updateState } from '../database/schema';
 import { formatMoment } from '../formatMoment';
+import { areListsOld } from '../updatesOfMachines/updateUrgency';
 import { pollOf, readPollState } from '../integrations/integrationHealth';
 import { tailscaleSnapshotSchema } from '../integrations/tailscaleDevices';
 import { describeStatus, type SourceState } from './health';
@@ -135,6 +137,7 @@ export function readMonitoring(
         machineId: updateState.machineId,
         securityCount: updateState.securityCount,
         otherCount: updateState.otherCount,
+        listsRefreshedAt: updateState.listsRefreshedAt,
       })
       .from(updateState)
       .where(of(updateState.machineId))
@@ -153,6 +156,8 @@ export function readMonitoring(
     const rowOf = (service: MonitoringService) => snapshots.get(id)?.find(({ integration }) => integration === service);
     const pulseRow = rowOf('pulse');
     const tailscaleRow = rowOf('tailscale');
+    const networkRow = rowOf('network');
+    const network = networkSnapshotSchema.safeParse(networkRow?.payload).data ?? null;
     const usage = usageSchema.safeParse(pulseRow?.payload).data ?? null;
     const device = tailscaleSnapshotSchema.safeParse(tailscaleRow?.payload).data ?? null;
     const sources: SourceState[] = [];
@@ -160,6 +165,7 @@ export function readMonitoring(
       sources.push({ label: monitoringServices[service], isUp, readAt, age: ageOf(service, readAt) });
     if (pulseRow && usage) add('pulse', usage.isUp, pulseRow.fetchedAt);
     if (tailscaleRow && device) add('tailscale', device.isOnline, tailscaleRow.fetchedAt);
+    if (networkRow && network) add('network', network.isUp, networkRow.fetchedAt);
     const isReadNow = (service: MonitoringService) =>
       sources.some(({ label, age }) => label === monitoringServices[service] && age === 'current');
 
@@ -193,6 +199,7 @@ export function readMonitoring(
       ...(pulseRow && usage?.isUp ? [pulseRow.fetchedAt.getTime()] : []),
       ...(tailscaleRow && device?.isOnline ? [tailscaleRow.fetchedAt.getTime()] : []),
       ...(device?.lastSeenAt ? [new Date(device.lastSeenAt).getTime()] : []),
+      ...(network?.lastUpAt ? [new Date(network.lastUpAt).getTime()] : []),
     ];
     const lastSeen = seenAt.length > 0 ? Math.max(...seenAt) : null;
     const [waiting] = updates.get(id) ?? [];
@@ -216,7 +223,9 @@ export function readMonitoring(
         },
       /** In the billing period that runs now. Null while nothing counts it. */
       trafficTb,
-      updatesWaiting: waiting ? { security: waiting.securityCount, other: waiting.otherCount } : null,
+      updatesWaiting: waiting
+        ? { security: waiting.securityCount, other: waiting.otherCount, areListsOld: areListsOld(waiting, now) }
+        : null,
       lastSeen: lastSeen === null ? null : { at: formatMoment(new Date(lastSeen)), sortKey: lastSeen },
     };
   };

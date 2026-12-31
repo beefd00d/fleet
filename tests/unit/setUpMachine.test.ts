@@ -6,6 +6,7 @@ import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import {
+  expectedState,
   event,
   fleetKey,
   job,
@@ -1015,6 +1016,54 @@ describe('setting up a machine', () => {
     expect(porkbun.records).toMatchObject([{ type: 'A', name: 'atlas.example.dev', content: '192.0.2.10' }]);
   });
 
+  it('takes what is there at the end of the first setup for expected, and nothing at the end of a later one', async () => {
+    const audit = JSON.parse(readFileSync('tests/recorded/fleetAudit/machine-after-setup.json', 'utf8')) as {
+      sections: { accounts: { login_users: { value: object[] } } };
+    };
+    // The addresses of the recording answer nobody.
+    const { network } = (JSON.parse(auditWith([ownAddress, joinedAddress])) as { sections: { network: unknown } })
+      .sections;
+    const save = () =>
+      writeFileSync(
+        join(fakes, 'audit-joined.json'),
+        JSON.stringify({ ...audit, sections: { ...audit.sections, ...closedSsh, network } }),
+      );
+    save();
+    ports.wait.mockResolvedValue(undefined);
+    onTestFinished(() => void ports.wait.mockReset().mockImplementation(ports.realWait));
+    const id = await setUp(passwordLogin);
+    expect(stateOf(id)).toMatchObject({ finalize: { state: 'succeeded' } });
+    const expected = () =>
+      database
+        .select()
+        .from(expectedState)
+        .all()
+        .find(({ checkKey }) => checkKey === 'accounts_logins');
+    expect(expected()).toMatchObject({ setBy: 'setup', machineId });
+    expect(JSON.stringify(expected()?.expected)).toContain('alex');
+
+    audit.sections.accounts.login_users.value.push({
+      name: 'mallory',
+      user_id: 1001,
+      group_id: 1001,
+      home: '/home/mallory',
+      shell: '/bin/bash',
+      password: 'set',
+    });
+    save();
+    const again = runJobAgain(database, { jobId: id, login: null, tryAnyway: false }, options());
+    if (!again.ok) throw new Error(again.problem);
+    await runNext();
+    expect(read(again.jobId)?.state).toBe('succeeded');
+    expect(JSON.stringify(expected()?.expected)).not.toContain('mallory');
+  });
+
+  it('ends the first setup also when the machine cannot be read for the expected state', async () => {
+    const id = await setUp(passwordLogin);
+    expect(stateOf(id)).toMatchObject({ finalize: { state: 'succeeded' } });
+    expect(lifecycle()).toBe('active');
+  });
+
   describe('at home', () => {
     const inventoryOf = (tag: string) => readFileSync(join(fakes, `inventory-${tag}`), 'utf8');
     const writeAudit = (addresses: string[], isLockedDown = false) => {
@@ -1507,7 +1556,7 @@ describe('setting up a Proxmox node', () => {
     expect(read(id)?.state).toBe('succeeded');
     const inventory = readFileSync(join(fakes, 'inventory-proxmox_ssh,proxmox_firewall'), 'utf8');
     expect(inventory).toContain('"fleet_hosting": !unsafe "home"');
-    expect(inventory).toContain('"fleet_home_network": !unsafe ""');
+    expect(inventory).toContain('"fleet_home_network": ""');
   });
 
   it('leaves every way in open without a tailnet', async () => {
@@ -1628,6 +1677,16 @@ describe('connecting a machine to Pulse', () => {
     await runNext();
     expect(read(again.jobId)?.state).toBe('failed');
     expect(pulse.tokens.map(({ id }) => id)).toEqual(['token-1', 'token-2']);
+  });
+
+  it('refuses a machine that is not on the tailnet, such as one behind a home gateway', async () => {
+    reportWith('token-1');
+    await setUp(passwordLogin);
+    database.delete(machineAddress).where(eq(machineAddress.scope, 'tailnet')).run();
+    expect(startPulseInstallation(database, machineId, options())).toMatchObject({
+      ok: false,
+      problem: expect.stringContaining('behind a home gateway needs Tailscale') as string,
+    });
   });
 
   it('says why the agent cannot be installed', async () => {

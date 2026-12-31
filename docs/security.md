@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.45.0 |
+| Version | 0.47.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:45 CST |
+| Last modified | 2026-12-31 09:23 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -115,8 +115,8 @@ With `--build` there is no signature. Root made the images on the same machine.
 
 ## Keys of outside services
 
-The keys of Porkbun and the client of Tailscale are entered in the app and saved in `integrations/porkbun` and
-`integrations/tailscale` in the data folder. An access to Pulse that is entered goes to `integrations/pulse`. The one from the installer is a file that Fleet can only read.
+The keys of Porkbun, the client of Tailscale and the addresses for notifications are entered in the app and saved in `integrations/porkbun`,
+`integrations/tailscale` and `integrations/notifications` in the data folder. An access to Pulse that is entered goes to `integrations/pulse`. The one from the installer is a file that Fleet can only read.
 
 - **Locked with `FLEET_SECRET_KEY`** (AES-256-GCM), which is outside that folder. So neither the folder nor a copy of it is enough.
   Backups of Fleet hold only the database, which never has the keys.
@@ -127,6 +127,9 @@ The keys of Porkbun and the client of Tailscale are entered in the app and saved
 - They are never logged. An error names the problem and not the request. The form accepts only letters, digits and `_` after the start,
   because Node repeats a header with a wrong character in its error message.
 - The clients follow no redirect, which would take the keys to another address.
+- **The address of a webhook and the topic of ntfy are secrets:** whoever has one can send to it, and with the topic also read. So no error, event or page has any part of them, not even the name of the server. Where a redirect leads is not repeated either.
+- An address may start with `http://`, for a receiver inside the tailnet. Over the internet everybody on the way could read it and the messages. Discord takes only `https://`.
+- **Messages leave Fleet.** They name machines and what is wrong with them, and ntfy.sh and Discord can read that. Never put a secret into one.
 
 ## Who can change DNS
 
@@ -152,6 +155,7 @@ of the central machine. The name is public in DNS anyway. The test of the site a
 | Internet, after lockdown | Nothing for SSH | Two ways in are left, both only on the tailnet, except at home: Tailscale SSH on 22, and the normal server on `fleet_ssh_port`, unless `fleet_sshd_mode` is off |
 | Internet, roles `app` and `prx`, but never with `fleet_hosting: home` | 80/tcp, 443/tcp and 443/udp (HTTP/3) | Only these machines serve public sites. A service at home is published through a `prx` machine |
 | Home network, with `fleet_hosting: home` and `fleet_home_network` | 22 and `fleet_ssh_port`, after lockdown too | A way back in without the tailnet. Fleet accepts only a network inside a private IPv4 range, and closes public SSH at home only when it knows that network and the owner has confirmed it |
+| Fleet's `worker`, through the home gateway | Port of the login on machines at home that have no Tailscale; a ping and ports 80 and 443 of network devices there | See "The home gateway" |
 | Containers | The internet and each other as Docker allows | |
 | Fleet's `worker` | Other machines: the port of the first login, and `fleet_ssh_port`, over the public address until the machine is on the tailnet. The Tailscale API | It sets them up. It is the only container that also reaches port 22 on the tailnet: see "Containers must not use the machine's Tailscale SSH rights" |
 
@@ -247,7 +251,7 @@ Until then agents report to the machine's own name, which needs this rule instea
 - Anyone with root can remove the mark that keeps it closed (`fleet_lockdown.fact`, see "Closing public SSH" in `docs/architecture.md`). That is not a new risk, because root can also change UFW.
 - **A check is true for the moment in which it was made.** Root on the machine can open SSH again a minute later, in ways that no check reads, such as a script at the start. Fleet then notices it:
   - over IPv4 within a day: once a day it asks 22, 5822 and every TCP port that UFW's rules let everybody reach at the last check (at most 500, those of single rules first), without a login. On other ports than those two, only an SSH server's greeting counts;
-  - over IPv6 not before the next "Check it now", because the worker has no IPv6;
+  - over IPv6 within the hour, when a machine that looks from outside is chosen in Settings > Checks, and otherwise not before the next "Check it now", because the worker has no IPv6;
   - on a port that was opened after the last check, also not before the next one.
 - **Silence alone proves nothing.** Fleet calls an address closed only when the same ports had answered it earlier. When its own network breaks after that, on a machine that is closed already, silence looks the same. The log of the job says when a port last answered.
 - **What no check sees:** an SSH server that greets only some clients or only after a knock, one that is reached over UDP, and one in a container.
@@ -255,6 +259,16 @@ Until then agents report to the machine's own name, which needs this rule instea
   - The program is sent each time. The copy on the machine is never trusted, and the answer still is only as honest as the machine: whoever has root there can fake it.
   - It gives Fleet no right that it did not have: its key could log in with sudo before too. Who has the central machine has all servers, with or without this task.
   - A failed login changes nothing that is saved. The whole answer is kept in the database. `fleet-audit` leaves secrets out, but the answer names users, open ports and fingerprints of keys, so a backup of Fleet holds these too.
+
+## What the checks can and cannot tell
+
+How they work: "Checks" in `docs/architecture.md`.
+
+- **They find changes, not intruders.** Whoever has root on a machine can make its answer look right. Only the look from outside does not depend on it, and it sees only TCP ports.
+- **The machine that looks from outside is believed.** One that somebody has broken into can say "silent" for every port. It gets only addresses and ports, Fleet logs in there as it does for its own audit, and the program runs without sudo. Choose one that is not the most exposed.
+- **Everything a machine says is hostile text.** Control and direction characters are replaced, long texts are cut with a hash of the whole so that a change behind the cut still counts, and a list has at most 500 entries.
+- **A job of Fleet never ends an open finding.** The comment `fleet` on a rule of the firewall is text that anybody with root can write. A rule that gets it while a successful job of Fleet runs is taken for Fleet's own (`KNOWN_ISSUES.md` 218).
+- **Accepting is bound to what was shown**, so a second change cannot slip in behind the first.
 
 ## Published container ports
 
@@ -369,6 +383,31 @@ one of the files with the secret key has all of them.** So does whoever controls
 - `web` gets `FLEET_SECRET_KEY` too, because it locks the passwords below. It has no reason to open the SSH keys, but could.
 - The key stays on each machine after the setup, for the admin user, who has sudo without a password.
 - Every machine has the same key. Replacing it is not built.
+
+### The home gateway
+
+A machine at home without Tailscale is reached through another one there. Fleet logs in on that one with its own key, as the admin user, on port 5822, and asks its SSH server only to pass a connection on (`ssh -W`). The login behind it
+is a second SSH connection from the worker to the other machine, encrypted all the way.
+
+**Why not Tailscale SSH.** It allows this forwarding too (tried on 2026-12-31 with Tailscale 1.106.6, from `tag:fleet` as root, with an `accept` rule). But it would make every machine at home depend on a rule in the
+policy that Fleet needs otherwise only for a first login, log in to the gateway as root, and not work with a Proxmox node as gateway. A subnet router is not needed either: it would open the home to every device that the policy lets in.
+
+What somebody who took over the gateway gets from Fleet, and what not:
+
+| Can | Cannot |
+|---|---|
+| See which addresses and ports at home Fleet connects to, when, and how much goes through | Read or change what goes through |
+| Cut the connections, and say that a device is on, off or fast | Get Fleet's key. It is never sent there, and no agent is forwarded |
+| Stand in between at the **first** contact with a machine, and get the password that the owner sends, when the owner confirms a wrong fingerprint | Stand in between later: another host key is refused before the login |
+| Name any public address as that of the home, so that Fleet connects to more than 100 ports there, twice at most in a run | Choose the ports, or name an address of a rented machine in Fleet |
+| Reach the home network, as before | Reach the tailnet further than `tag:server` in your policy allows |
+
+- So the fingerprint matters more there than anywhere: compare it at the machine itself.
+- Each host key has a name of its own in the file that ssh reads, so the gateway cannot show its key for that of the machine behind it.
+- `sshd` on the gateway must allow TCP forwarding, which is its default. That is no right that the admin user would not have: it has a shell and sudo.
+- fail2ban on a machine behind the gateway sees the address of the gateway. After several refused logins it bans that one.
+
+**The address of a home** is saved, logged and shown nowhere, also not in a failure or a notification. The worker holds it in memory during a look. What answers there is on the page of the gateway.
 
 ### The first login
 

@@ -9,6 +9,7 @@ import { pulseKey } from '../integrations/pulse';
 import { describePulseAccess, unreadablePulseProblem, type PulseSettings } from '../integrations/pulseAccess';
 import { getWebSettings } from '../settings';
 import { findCountedInterfaces } from '../traffic/countedInterfaces';
+import { isOnTailnet } from './tailnet';
 import { countTraffic, toTerabytes } from './traffic';
 
 const shownPeriods = 13;
@@ -45,6 +46,10 @@ const pulseSnapshotSchema = z.object({
   ),
 });
 
+/** The home gateway takes the logins of Fleet into the home. Nothing of the home goes out through it. */
+export const offTailnetNote =
+  'This machine is not on the tailnet, and Pulse can only be reached there. A machine behind a home gateway needs Tailscale of its own for it';
+
 const findTarget = (database: Reader, machineId: string) =>
   database
     .select({ target: machine, mainRoleCode: role.code })
@@ -67,7 +72,8 @@ export function findPulseProblem(database: Reader, machineId: string, settings: 
   }
   const { state } = describePulseAccess(settings);
   if (state === 'unreadable') return unreadablePulseProblem;
-  return state === 'set' ? null : 'Pulse is not connected to Fleet yet. See Settings > Integrations';
+  if (state === 'missing') return 'Pulse is not connected to Fleet yet. See Settings > Integrations';
+  return isOnTailnet(database, machineId) ? null : offTailnetNote;
 }
 
 const formatDay = (moment: Date) =>
