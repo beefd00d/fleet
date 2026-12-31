@@ -1,8 +1,7 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Transaction } from '../../server/database/connection';
 import { jobStep } from '../../server/database/schema';
-import { interruptedNote } from '../../server/jobs/claimJob';
-import { cancelledNote } from '../../server/jobs/claimJob';
+import { cancelledNote, interruptedNote } from '../../server/jobs/claimJob';
 
 interface CutOffStep {
   jobId: string;

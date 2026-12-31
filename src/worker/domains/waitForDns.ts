@@ -7,7 +7,7 @@ import { askPublicDns, publicDnsServers } from './askPublicDns';
 
 const pauseMilliseconds = 15_000;
 const longestWaitMinutes = 20;
-export const outdatedNote = 'The name was changed again since then, so there is nothing to look for';
+export const outdatedNote = 'The records are not as this job left them, or Fleet does not manage the domain any more';
 
 /** Asks public DNS servers once whether they give the new addresses. The job comes back until they do. Changes nothing. */
 export const waitForDns: Step = async ({ database, settings, job, log, signal, startedAt }) => {

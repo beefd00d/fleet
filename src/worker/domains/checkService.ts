@@ -5,7 +5,7 @@ import { machine } from '../../server/database/schema';
 import { jobParametersSchema, saveJobParameters } from '../../server/jobs/jobParameters';
 import { StepFailure, succeeded, type Step } from '../jobContext';
 import { hasAnswered } from '../ssh';
-import { askWebPorts, compareSite, isWildcard, webPorts } from './lookAtSite';
+import { askWebPorts, compareSite, isWildcard, sameAnswerNote, webPorts } from './lookAtSite';
 
 /** Looks at the machine and asks it for the service. Changes nothing. The page shows the result before the owner saves. */
 export const checkService: Step = async ({ database, job, log, signal }) => {
@@ -74,12 +74,13 @@ async function lookAtSite(
     add('unchecked', `${address}: not asked for the service, because ${name} stands for many names`);
     return null;
   }
-  const { answer, earlier, isCompared, isFine, isOther, description } = await compareSite(
+  const { answer, earlier, isCompared, isFine, isSame, isOther, description } = await compareSite(
     name,
     { address, present },
     signal,
   );
-  const advice = isFine || !answer ? '' : '. The service may not be set up there yet';
+  const problem = isSame ? sameAnswerNote : 'The service may not be set up there yet';
+  const advice = isFine || !answer ? '' : `. ${problem}`;
   add(isFine && !isOther ? 'passed' : 'warning', `${description}${advice}`);
   if (!answer) return false;
   if (isCompared && !earlier)

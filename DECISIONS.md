@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.57.0 |
+| Version | 0.58.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 22:28 CST |
+| Last modified | 2026-12-30 22:36 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -247,5 +247,5 @@ Choices made where the spec left room, with the reason. Newest last.
 | 235 | The name of a machine that was deleted at Porkbun and that the owner keeps deleted comes back with the next setup of that machine; the page says so | The setup makes the names of its machine |
 | 236 | A job that waits for public DNS goes back to the queue with a time before which nobody takes it, and is shown as running | It takes none of the three places from setups, holds up no update and survives a restart, without a migration |
 | 237 | Fleet waits at most 20 minutes for public DNS and then tests the site anyway; that step ends as skipped, with what each server still gives | The guide promises 10 to 20 minutes, and "done" would claim that they agree |
-| 238 | A site that does not work after a move is asked again for 5 minutes, then the job fails with "the records are changed". An invalid certificate counts only when the old machine had a valid one | Many machines get a certificate only after DNS points at them. The owner decides about Point back, Fleet never does it alone |
+| 238 | A site that does not work after a move is asked again for 5 minutes, then the job fails with "the records are changed". An invalid certificate counts, except when the old machine had an invalid one too. The same error on both is "Fleet cannot tell", never a success | Many machines get a certificate only after DNS points at them. The owner decides about Point back, Fleet never does it alone |
 | 239 | Point back works while Fleet still waits for public DNS; the earlier job then ends its steps as skipped | A broken site should not have to wait 20 minutes |

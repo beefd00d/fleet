@@ -231,6 +231,57 @@ describe('moving a service', () => {
     });
   });
 
+  it('never takes an error for a working site, also when the old machine gives the same one', async () => {
+    await finish(point());
+    const missing = { ...working, status: 404 };
+    sites['203.0.113.20'] = missing;
+    sites['203.0.113.30'] = missing;
+    const same = move();
+    await finish(same);
+    expect(stepOf(same, 'test_site')).toMatchObject({
+      state: 'skipped',
+      note: expect.stringContaining('cannot tell') as string,
+    });
+  });
+
+  it.each([
+    { status: 403, state: 'failed' },
+    { status: 302, state: 'succeeded' },
+  ])('says that the answer $status is another one than before', async ({ status, state }) => {
+    await finish(point());
+    sites['203.0.113.30'] = { ...working, status };
+    const jobId = move();
+    await finish(jobId);
+    expect(stepOf(jobId, 'test_site')).toMatchObject({
+      state,
+      note: expect.stringContaining('another answer than before') as string,
+    });
+  });
+
+  it('stops looking when a record joined the name', async () => {
+    await finish(point());
+    publicDns = () => ['203.0.113.20'];
+    const jobId = move();
+    await work();
+    database.transaction((transaction) =>
+      addAddressTo(transaction, { machineId: silverId, address: '2001:db8::30', label: null, hosting: 'provider' }),
+    );
+    publicDns = (_, type) => atPorkbun(type);
+    await finish(point({ machineId: silverId }));
+    await finish(jobId);
+    expect(stepOf(jobId, 'wait_for_dns')?.note).toContain('not as this job left them');
+  });
+
+  it('does not speak of a move that was not made', async () => {
+    await finish(point());
+    porkbun.records.forEach((record) => {
+      if (record.type === 'A') record.content = '203.0.113.99';
+    });
+    const jobId = move();
+    await finish(jobId);
+    expect(read(jobId)).toMatchObject({ state: 'failed', move: null });
+  });
+
   it('does not say that an address works that Fleet cannot reach', async () => {
     vi.mocked(probePort).mockImplementation((address) => Promise.resolve(address.includes(':') ? 'no_route' : 'open'));
     const both = point();
@@ -341,9 +392,15 @@ describe('Point back', () => {
     await finish(moving);
     expect(stepOf(moving, 'wait_for_dns')).toMatchObject({
       state: 'skipped',
-      note: expect.stringContaining('changed again') as string,
+      note: expect.stringContaining('not as this job left them') as string,
     });
     expect(read(moving).move?.problem).not.toBeNull();
+
+    // Undoing that in the history makes the move again.
+    const { parameters } = database.select().from(job).where(eq(job.id, back)).get() ?? {};
+    const again = pointBack(jobParametersSchema.parse(parameters).save?.saveId ?? '');
+    await finish(again);
+    expect(read(again).move).toMatchObject({ machineName: 'copper', problem: null });
   });
 
   it('still works when the wait was cancelled', async () => {

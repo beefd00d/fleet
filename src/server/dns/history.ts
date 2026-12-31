@@ -123,15 +123,19 @@ export function findUndoProblem(database: Reader, changes: readonly SavedChange[
   return null;
 }
 
+/** The undo of an undo makes the move again. */
+const isPointingBack = (reason: string) => reason.split(undoPrefix).length % 2 === 0;
+
 /** A move is a change after which a record follows another machine. */
 export function readMove(database: Reader, saveId: string): Move | null {
   const changes = listSave(database, saveId);
-  const moved = changes.find(({ before, after }) => {
+  const moved = changes.find(({ before, after, result }) => {
+    if (result === 'failed') return false;
     const [from, to] = [before?.link?.machineId, after?.link?.machineId];
     return Boolean(from) && Boolean(to) && from !== to;
   });
   // Pointing back is no move to offer that for: it would lead to the machine that the owner just left.
-  if (!moved?.before || moved.reason?.startsWith(undoPrefix)) return null;
+  if (!moved?.before || isPointingBack(moved.reason ?? '')) return null;
   const machineId = moved.before.link?.machineId ?? '';
   return {
     name: wholeName(moved.domainName, moved.before),

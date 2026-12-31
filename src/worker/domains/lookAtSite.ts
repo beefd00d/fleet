@@ -8,9 +8,12 @@ const firstErrorStatus = 400;
 /** The site is there, and asks who you are. */
 const loginStatuses: readonly number[] = [401, 403];
 
+export const isLoginAnswer = ({ status }: SiteAnswer) => loginStatuses.includes(status);
+export const sameAnswerNote = 'Both give the same error, so Fleet cannot tell whether the service works there';
+
 /** Without HTTPS a redirect proves little: it most likely leads to HTTPS, which did not answer. */
-const isWorking = ({ protocol, status }: SiteAnswer) =>
-  status < (protocol === 'https' ? firstErrorStatus : firstRedirectStatus) || loginStatuses.includes(status);
+const isWorking = (answer: SiteAnswer) =>
+  answer.status < (answer.protocol === 'https' ? firstErrorStatus : firstRedirectStatus) || isLoginAnswer(answer);
 
 const describeAnswer = ({ protocol, status }: SiteAnswer) => `${status} over ${protocol.toUpperCase()}`;
 
@@ -35,8 +38,9 @@ export interface SiteComparison {
   earlier: SiteAnswer | null;
   /** Something else answers at `present`, or should. */
   isCompared: boolean;
-  /** The site works, or answers exactly as it does at the other address. */
   isFine: boolean;
+  /** Not fine, but the other address answers the same. So it can be normal for this site, or missing at both. */
+  isSame: boolean;
   /** It works where the name points now, and answers in another way here. */
   isOther: boolean;
   description: string;
@@ -53,15 +57,16 @@ export async function compareSite(
   const earlier = isCompared ? await askSite(name, present, signal) : null;
   if (!answer) {
     const description = `${address} gives no answer when it is asked for ${name}`;
-    return { answer, earlier, isCompared, isFine: false, isOther: false, description };
+    return { answer, earlier, isCompared, isFine: false, isSame: false, isOther: false, description };
   }
-  const isSame = earlier !== null && earlier.protocol === answer.protocol && earlier.status === answer.status;
+  const isFine = isWorking(answer);
   const comparison = earlier ? `, and ${present} with ${describeAnswer(earlier)}` : '';
   return {
     answer,
     earlier,
     isCompared,
-    isFine: isWorking(answer) || isSame,
+    isFine,
+    isSame: !isFine && earlier?.protocol === answer.protocol && earlier.status === answer.status,
     isOther: earlier !== null && isWorking(earlier) && earlier.status !== answer.status,
     description: `${address} answers for ${name} with ${describeAnswer(answer)}${comparison}`,
   };

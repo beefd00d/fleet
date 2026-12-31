@@ -1,7 +1,7 @@
 import { readPointedSave } from '../../server/dns/pointedName';
 import { jobParametersSchema } from '../../server/jobs/jobParameters';
 import { lookAgainIn, skipped, StepFailure, succeededWith, type Step } from '../jobContext';
-import { compareSite, isAskable, isReachable, isWildcard } from './lookAtSite';
+import { compareSite, isAskable, isLoginAnswer, isReachable, isWildcard, sameAnswerNote } from './lookAtSite';
 import { outdatedNote } from './waitForDns';
 
 const pauseMilliseconds = 30_000;
@@ -48,14 +48,25 @@ async function testAddress(
   if (!(await isReachable(address, signal))) {
     return { state: 'unchecked', text: `${address}: not checked, because Fleet has no way to it from its own machine` };
   }
-  const { answer, earlier, isFine, description } = await compareSite(name, { address, present: before }, signal);
+  const { answer, earlier, isFine, isSame, isOther, description } = await compareSite(
+    name,
+    { address, present: before },
+    signal,
+  );
   if (!answer) return { state: 'broken', text: description };
   const { certificateProblem, protocol } = answer;
+  // It can ask who you are now because the files of the site are missing.
+  const isLoginNew = isOther && isLoginAnswer(answer);
   // One that was wrong before too, such as on a private name, is not what the move broke.
   const isCertificateWorse = certificateProblem !== null && !earlier?.certificateProblem;
   const remarks = [
+    ...(isSame ? [sameAnswerNote] : []),
+    ...(isOther ? ['This is another answer than before the change'] : []),
     ...(certificateProblem ? [`Its certificate is not valid (${certificateProblem})`] : []),
     ...(protocol === 'http' ? ['It gives no answer over HTTPS'] : []),
   ];
-  return { state: isFine && !isCertificateWorse ? 'fine' : 'broken', text: [description, ...remarks].join('. ') };
+  const text = [description, ...remarks].join('. ');
+  if (isCertificateWorse || isLoginNew) return { state: 'broken', text };
+  if (isSame) return { state: 'unchecked', text };
+  return { state: isFine ? 'fine' : 'broken', text };
 }

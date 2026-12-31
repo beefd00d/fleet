@@ -53,7 +53,7 @@ export function JobPage({ jobId }: { jobId: string }) {
     >
       {job.move && (
         <div className="mb-4">
-          <MovingNote from={job.move.machineName}>
+          <MovingNote from={job.move.machineName} isDone>
             {job.move.problem === null ? (
               <PointBackButton move={job.move} />
             ) : (

@@ -5,6 +5,7 @@ import { dnsRecord, domain } from '../database/schema';
 import type { RecordsSave } from './applyChanges';
 import { isAddressType, isUnchanged, wholeName } from './planRecords';
 import { familyOfType } from './recordAddresses';
+import { listSiblingsOf } from './siblings';
 
 /** What a save makes of one name, for looking at it from outside afterwards. */
 export interface PointedSave {
@@ -13,7 +14,7 @@ export interface PointedSave {
   areNameserversOk: boolean | null;
   /** `address` is null for a family that has no record any more, and `before` for one that had none. */
   records: { type: 'A' | 'AAAA'; family: AddressFamily; address: string | null; before: string | null }[];
-  /** Another change came after this one, so what is in public DNS says nothing about it. */
+  /** Something else is saved for the name by now, so what is in public DNS says nothing about it. */
   isOutdated: boolean;
 }
 
@@ -59,6 +60,6 @@ export function readPointedSave(database: Reader, { changes }: RecordsSave): Poi
       const type = (after ?? saved)?.type === 'AAAA' ? ('AAAA' as const) : ('A' as const);
       return { type, family: familyOfType(type), address: after?.content ?? null, before: saved?.content ?? null };
     }),
-    isOutdated: !isAsSaved || !target.managed,
+    isOutdated: !isAsSaved || !target.managed || listSiblingsOf(database, changes).length > 0,
   };
 }
