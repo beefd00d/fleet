@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.69.0 |
+| Version | 0.70.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:24 CST |
+| Last modified | 2026-12-31 07:48 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -286,3 +286,9 @@ Choices made where the spec left room, with the reason. Newest last.
 | 274 | Full checks of a machine run on a fixed grid that is moved by its ID, not a time after the last run | Machines then never drift together, and a check that somebody asked for moves nothing |
 | 275 | A missed run of a task with a window waits for the next window. A run that was asked for starts at once | A window says when a machine may be disturbed. Who presses the button is there |
 | 276 | `specs_refresh` stays a task of Fleet itself. The specs of other machines are read with each full check, so they have no schedule of their own | The audit has the specs in it already. A second login would bring nothing new. Differs from the table of schedules in the spec |
+| 277 | A message is never sent again when it can have arrived: no answer in 10 seconds, a connection that broke, a worker that was killed. The next daily summary names a critical one | A message to somebody else's server cannot be made both certain and single. The package asks for "never twice" |
+| 278 | One address each for a webhook, ntfy and Discord, all used at once. The pause after a failure belongs to the address: 1, 2, 4, 8, 15 minutes. A message is given up after 24 hours | Three formats, and an owner can want a phone and a channel. With a pause for each message, a receiver that hangs would swallow a whole outbox in minutes |
+| 279 | No daily summary when there is nothing to say. A critical finding that is older than a day is in it again as long as it is open | The spec asks for one summary for the rest and for no repeat within a day. Silence for a critical finding that stays open would look like a repair |
+| 280 | A schedule with a time of day counts from its last change, also without a window. Extends the rule of row 275 | Moving the summary from 08:00 to 09:00 at noon would send a second one at once |
+| 281 | A machine whose own schedule is saved with the values of the default loses its row | "Differs from the default" is then always true, and a later change of the default reaches it |
+| 282 | Which server receives each message is not shown, only that an address is set and how the last message went | The address of a webhook is a secret, and Porkbun's keys are treated the same |

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.78.0 |
+| Version | 0.79.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:24 CST |
+| Last modified | 2026-12-31 07:48 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -45,7 +45,6 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 39 | `fleet_setup_ssh_keys` is described as removed after Tailscale is verified, but no role removes it | A temporary setup key would stay. Nothing uses the setting yet. To be built with the bootstrap jobs in Phase 2 | Remove the key by hand |
 | 41 | No role can open a port only after the `firewall` role ran | A tailnet-only port added to the SSH server would be public during the first run until the firewall is up. Matters only for a future setting | None needed now |
 | 43 | `install.sh --update` and `--restore`, and `sudo fleet setup`, do not exist | A restore onto a new machine is done by hand: install, then `sudo fleet restore <file>`. That whole path is untested | Follow `docs/operations.md` |
-| 44 | No warning when the backup schedule is switched off, because no screen can switch schedules yet | None now | None needed now |
 | 46 | A local user on the central machine, or a container there with host networking, can reach Fleet's port on the loopback and forge the owner's login. Same cause as 11 | Anyone with a shell on the central machine is the owner. Accepted by the owner for now (decision 50) | Run nothing untrusted on the central machine |
 | 48 | A clone from before the downgrade check has no check, so `install.sh` run from it still replaces the `fleet` host program with an older one | Only clones older than the first release | Run `install.sh` from the newest release |
 | 49 | An update does not wait for a running scheduled task | The nightly backup of that night can be missed. No partial file stays | None needed |
@@ -177,3 +176,5 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 197 | `install.sh --allow-downgrade` from a clone of 0.1.4 or older to a machine with 0.2.0 does not bring the older version, and removes `FLEET_SECRET_KEY` from `/opt/fleet/settings.env`. Fleet then cannot log in to machines or open its saved keys until the newer setup has run, which takes the key from `/etc/fleet/private/secret-key.env`. The tasks are tested on made-up files, not on a machine | Use **Go back**, or `fleet install` on the machine. If it has happened, run `install.sh` from the newer clone |
 | 198 | When neither `/opt/fleet/settings.env` nor `/etc/fleet/private/secret-key.env` has a `FLEET_SECRET_KEY`, the setup makes a new one without a warning, also when Fleet has files that the old one locked. Those then stay locked: Fleet's own SSH keys, the client of Tailscale, the keys of Porkbun and the tokens of Proxmox nodes. A key that somebody pasted onto a line of its own with a comment after it, `<key> # text`, counts as missing too when the second file is gone. Your machines stay reachable with your own SSH key | Put the old line back from your own copy: "If `FLEET_SECRET_KEY` is lost" in `docs/operations.md`. Without a copy, enter the keys of Tailscale and Porkbun again. For new SSH keys, delete `ed25519` and `rsa4096` in `/var/lib/fleet/app/data/keys/` and restart Fleet's worker. Then add the new public key to each machine with your own key. The setup of a Proxmox node makes a new token |
 | 199 | On a Proxmox node whose own firewall is on, `fleet-audit` says that `firewall.ssh_openings` is unknown: "a rule without a target", in the chain `PVEFW-smurflog` that Proxmox makes. `find_ssh_openings` stops at any rule without a target, because `iptables` shows some rules of nft without their end. Seen on 2026-12-31 on one real node, read only. For package A of Phase 3 | Fleet cannot say from the audit whether SSH of the node is open. It does not claim that it is closed | None |
+| 200 | A message that a receiver took without an answer is not sent again, also when it did not arrive. A receiver that hangs for hours loses the messages that Fleet tries meanwhile, one for each pause of up to 15 minutes | A critical one can come a day late, with the daily summary | The page Notifications marks each. Fix the receiver, then press **Run now** at "Daily summary of findings" |
+| 201 | The Discord format was only tried with a stand-in, and never with a real channel | The escaped text can look different in the app | None needed |

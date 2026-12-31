@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.43.0 |
+| Version | 0.44.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:24 CST |
+| Last modified | 2026-12-31 07:48 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -115,8 +115,8 @@ With `--build` there is no signature. Root made the images on the same machine.
 
 ## Keys of outside services
 
-The keys of Porkbun and the client of Tailscale are entered in the app and saved in `integrations/porkbun` and
-`integrations/tailscale` in the data folder.
+The keys of Porkbun, the client of Tailscale and the addresses for notifications are entered in the app and saved in `integrations/porkbun`,
+`integrations/tailscale` and `integrations/notifications` in the data folder.
 
 - **Locked with `FLEET_SECRET_KEY`** (AES-256-GCM), which is outside that folder. So neither the folder nor a copy of it is enough.
   Backups of Fleet hold only the database, which never has the keys.
@@ -127,6 +127,9 @@ The keys of Porkbun and the client of Tailscale are entered in the app and saved
 - They are never logged. An error names the problem and not the request. The form accepts only letters, digits and `_` after the start,
   because Node repeats a header with a wrong character in its error message.
 - The clients follow no redirect, which would take the keys to another address.
+- **The address of a webhook and the topic of ntfy are secrets:** whoever has one can send to it, and with the topic also read. So no error, event or page has any part of them, not even the name of the server. Where a redirect leads is not repeated either.
+- An address may start with `http://`, for a receiver inside the tailnet. Over the internet everybody on the way could read it and the messages. Discord takes only `https://`.
+- **Messages leave Fleet.** They name machines and what is wrong with them, and ntfy.sh and Discord can read that. Never put a secret into one.
 
 ## Who can change DNS
 
