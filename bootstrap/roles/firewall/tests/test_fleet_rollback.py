@@ -18,7 +18,8 @@ NAMESPACES = (["unshare", "--user", "--map-root-user", *OWN], ["sudo", "-n", "un
 
 def find_namespace():
     for command in NAMESPACES:
-        if subprocess.run([*command, "mount", "-t", "tmpfs", "test", "/mnt"], capture_output=True, check=False).returncode == 0:
+        mount = [*command, "mount", "-t", "tmpfs", "-o", "size=1m", "test", "/mnt"]
+        if subprocess.run(mount, capture_output=True, check=False).returncode == 0:
             return command
     raise RuntimeError("These tests need user namespaces, or sudo without a password, for a file system of their own")
 
