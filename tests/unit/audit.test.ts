@@ -13,7 +13,7 @@ const namesIn = ({ sections }: Audit) =>
   Object.entries(sections).flatMap(([section, checks]) => Object.keys(checks).map((check) => `${section}.${check}`));
 
 describe('readAuditCheck', () => {
-  // The first is the answer of a real machine, and the second was written by hand for checks that do not exist yet.
+  // The second has the checks that came with 1.7.0, from a machine with Docker and from a Proxmox node.
   it.each(['machine-after-setup', 'later-checks'])('understands everything in %s', (name) => {
     const audit = readRecorded(name);
     const names = namesIn(audit);

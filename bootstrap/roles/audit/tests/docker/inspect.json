@@ -42,8 +42,7 @@
     "ACME_VERSION=0.3.1"
    ],
    "Labels": {
-    "com.docker.compose.project": "pro\"j$(id)\nx",
-    "maintainer": "NGINX Docker Maintainers <docker-maint@nginx.com>"
+    "com.docker.compose.project": "pro\"j$(id)\nx"
    },
    "ExposedPorts": {
     "443/tcp": {},
@@ -120,9 +119,7 @@
     "NJS_RELEASE=1",
     "ACME_VERSION=0.3.1"
    ],
-   "Labels": {
-    "maintainer": "NGINX Docker Maintainers <docker-maint@nginx.com>"
-   },
+   "Labels": {},
    "ExposedPorts": {
     "80/tcp": {},
     "9000/tcp": {},
@@ -191,9 +188,7 @@
     "NJS_RELEASE=1",
     "ACME_VERSION=0.3.1"
    ],
-   "Labels": {
-    "maintainer": "NGINX Docker Maintainers <docker-maint@nginx.com>"
-   },
+   "Labels": {},
    "ExposedPorts": {
     "80/tcp": {}
    },

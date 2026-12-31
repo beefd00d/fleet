@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.56.0 |
+| Version | 0.57.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:24 CST |
+| Last modified | 2026-12-31 08:05 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -1083,16 +1083,20 @@ place, and `SCRIPT_VERSION` on every change.
 
 | Section | From |
 |---|---|
-| `system` | Running and configured hostname, name of the system from `/etc/os-release`, kernel and architecture, and `systemd-detect-virt` |
-| `hardware` | `lscpu`, `/proc/meminfo`, `lsblk`, and the size, used and free space of each mounted filesystem. `disk_groups`: `/proc/mdstat`, and `zpool`, `zfs`, `btrfs`, `pvs` and `lvs` when a disk has something for them |
-| `network` | `addresses` from `ip`. Scopes: `public`, `private`, `tailnet`, and `reserved` for documentation and test ranges. Loopback, link-local, Docker and temporary addresses are left out. `outgoing`: the address used towards the internet, for each family. `cloud_init`: what the provider calls the addresses that it gave the machine |
+| `system` | Running and configured hostname, name of the system from `/etc/os-release`, kernel and architecture, `systemd-detect-virt`, the timezone from `/etc/localtime`, and the last start from `/proc/stat` |
+| `hardware` | `lscpu`, `/proc/meminfo`, `lsblk`, and the size, used and free space of each mounted filesystem. `disk_groups`: `/proc/mdstat`, and `zpool`, `zfs`, `btrfs`, `pvs` and `lvs` when a disk has something for them. `maker`: `/sys/class/dmi/id`, only on a physical machine |
+| `network` | `addresses` from `ip`. Scopes: `public`, `private`, `tailnet`, and `reserved` for documentation and test ranges. Loopback, link-local, Docker and temporary addresses are left out. `outgoing`: the address used towards the internet, for each family. `cloud_init`: what the provider calls the addresses that it gave the machine. `interfaces` and `routes` from `ip`. `dns_servers` from `/etc/resolv.conf`, or from `resolvectl` when systemd-resolved is in between |
 | `ssh` | `sshd -T`, `Match` blocks, sshd's start options, units, sockets, and the keys of **every** user, also those who cannot log in. An entry with `user: null` is a trusted certificate authority |
 | `firewall` | UFW's files, the rules loaded in the kernel, the Docker rules in both, and other firewalls |
 | `exposure` | `ss`, and Docker's socket for the ports of containers and Swarm services |
+| `software` | `packages`: `dpkg-query`, and `apt-cache policy` for where each one comes from. `versions`: Docker, Tailscale and the Pulse agent, asked from the programs themselves |
+| `schedules` | `boot_services` and `timers` from systemd. `cron_jobs`: `/etc/crontab`, `/etc/cron.d`, the crontab of each user, and the scripts in `/etc/cron.hourly` to `cron.monthly` |
+| `containers` | Docker's socket: every container, also a stopped one |
+| `updates` | `apt-cache policy` with the lists that are there, the log and the stamp of unattended-upgrades, `/run/reboot-required`, the kernels in `/boot`, and `/usr/share/distro-info` |
 | `accounts` | `/etc/passwd`, `/etc/shadow` (only whether a password is set), the groups that give root or are named in a sudo rule, and every line of the sudoers files |
 | `tailscale` | `tailscale status`, and one value of `tailscale debug prefs`. `name` has `full_name`, such as `atlas.example-tailnet.ts.net`, without a dot at the end. It is `unknown` while Tailscale is off or MagicDNS is |
 | `services` | systemd, apt's settings, the clock, where the journal is. Pulse agent, vlagent and journal upload are `not installed` until their roles exist, under unit names that those roles must keep or change here |
-| `proxmox` | `pveversion`, `/etc/pve` and `pvesh`: `node`, `storage` with sizes in bytes, and `guests` with their state, processors, memory, disks, bridges and addresses |
+| `proxmox` | `pveversion`, `/etc/pve` and `pvesh`: `node`, `storage` with sizes in bytes, and `guests` with their state, processors, memory, disks, bridges and addresses. `firewall`: the files in `/etc/pve/firewall` and `host.fw` |
 | `recovery` | Checksum, owner and mode of `fleet-restore-ssh` and `fleet-rollback`, whether an undo is armed and how the last one ended, whether the machine is marked as locked down, and the time that `fleet-restore-ssh` goes back to |
 
 How to read some of them:
@@ -1114,7 +1118,19 @@ How to read some of them:
   its level and sizes.
 - `hardware.filesystems` counts each filesystem once, wherever it is mounted, and a ZFS pool as one. Network storage, memory
   and read-only images are left out. `free_bytes` is without what is kept for root, so used and free can be less than the size.
-  `read_only` is true only when it is so everywhere it is mounted.
+  `read_only` is true only when it is so everywhere it is mounted. `inodes_total` and `inodes_used` are null for ZFS, Btrfs and FAT, which have no fixed number.
+- `hardware.maker` is `not installed` on a virtual machine. What a maker left empty, such as `To Be Filled By O.E.M.`, is null.
+- `system.last_start` can differ by a second from one run to the next, because the kernel works it out from the clock.
+- `network.interfaces` and `network.routes` leave out loopback and what Docker and Proxmox make for each container and guest. The routes are those of the main table, so not Tailscale's, which has a table of its own.
+- `software.packages` has null as `source` for a package that no source offers, such as one installed from a file. The check is `partial`, with every source null, when apt does not answer.
+- **`updates.waiting` is as new as the lists.** Nothing is fetched. `updates.lists.refreshed_at` says when they were last refreshed with success. An update is `is_security` when it, or a version between it and the installed one, comes from a security
+  source. Packages in `updates.held` are listed too, and apt will not install those by itself.
+- `updates.paid_plan` counts updates that Ubuntu gives only with Ubuntu Pro. It is `not installed` on Debian.
+- `updates.restart` compares the running kernel with the newest one of the same kind in `/boot` too, because Debian does not write `/run/reboot-required` without another package. A kernel pinned on a Proxmox node counts as the wanted one.
+- `updates.automatic_run.result` is null when unattended-upgrades never ran, and for a run whose end nobody can find in the log.
+- `updates.release` has the newest release that is out, and for Ubuntu LTS the newest LTS. It is only as good as the package `distro-info-data` on the machine. The end of support is not here: Fleet has it in `data/os-support.json`.
+- `schedules.cron_jobs` is `partial` when a line is no job, and names the line only by its number. The values of variables in a crontab, and what follows a `%`, are never reported. `not installed` is a machine without cron.
+- `containers.containers` shows `port` as null for a port that the image names and nobody publishes. A stopped container has the ports that it would ask for.
 - `network.outgoing` is null for a family without a way out. The kernel is asked for a route, and nothing is sent.
 - `network.cloud_init` has an entry for each address that the provider's data names, such as `anchor-ipv4`. Only names and
   addresses are taken from the file. See "What the provider says about addresses".
@@ -1140,6 +1156,10 @@ How to read some of them:
 - `firewall.ssh_openings` lists every loaded rule, of either family, that can let TCP in to a port of SSH from an interface that is not the tailnet's: `family`, `rule`, `source`
   and `ports`. It follows the jumps from `INPUT`, so it sees `before.rules`, `before6.rules` and rules added by hand. A rule with a condition that the program does not know counts as
   an opening. Other tables of nftables are not read for this, because they cannot let in what the `filter` table refuses. It is unknown when `iptables-save` cannot show the table.
+- **On a Proxmox node whose own firewall is on, `rule` in `firewall.ssh_openings` is the whole way of a packet,** with `, then ` between the rules. That firewall sends back what it accepts, to an `INPUT` that lets everything in. `source` can be `ipset <name>`,
+  because the addresses of a list are not in the rules. `closed_interfaces` names the network cards on which SSH was refused before this rule. With `nftables: 1` in `host.fw` the check is unknown. A node with its firewall off gives `-P INPUT ACCEPT`.
+- `proxmox.firewall` is what the files say, which the kernel gets every 10 seconds. `is_on` needs the switch of the cluster, that of the node and the running service. `guests` has every guest of the node: `is_on` also needs a network card with "Firewall" ticked. A rule with the direction `group`
+  uses the group in `action`, and the rules of that group have the level `group`. Lists of addresses and aliases are named, and not resolved.
 - `docker_rules.used_by_docker` is `false` until Docker has started once. `tailnet_rules_come_first` is `false` when a container
   could use the Tailscale SSH rights of the machine, now or after the next restart: the jump to `fleet-tailnet` is not first, or that chain is empty or
   differs from the file.
@@ -1158,14 +1178,19 @@ What `value` holds. A **unit** is `running`, `starts_at_boot`, `active_state` an
 | `system.operating_system` | `name`, `id`, `version_id` |
 | `system.kernel` | `release`, `architecture` |
 | `system.virtualization` | `type`, `is_container` |
+| `system.timezone`, `system.last_start` | `name`; `started_at` |
 | `hardware.processor` | `model`, `maximum_megahertz`, `sockets`, `cores`, `threads` |
 | `hardware.memory` | `total_kilobytes`, `swap_kilobytes` |
 | `hardware.disks` | List of `name`, `model`, `serial`, `size_bytes`, `rotational`, `transport`, `mount_points`, `arrays`, `volumes`. A volume has `name`, `type_name`, `size_bytes`, `filesystem_type`, `label`, `encrypted`, `group`, `mount_points`. `volumes` is missing when `disk_groups` failed |
 | `hardware.disk_groups` | List of `id`, `kind` (`raid`, `zfs`, `btrfs` or `lvm`), `name`, `level`, `expected_members`, `working_members`, `members` (`name`, `disk`, `role`, `is_working`), `is_running`, `size_bytes`, `used_bytes`, `free_bytes`, `mount_points`, `volumes` |
-| `hardware.filesystems` | List of `type`, `mount_points`, `read_only`, `size_bytes`, `used_bytes`, `free_bytes` |
+| `hardware.filesystems` | List of `type`, `mount_points`, `read_only`, `size_bytes`, `used_bytes`, `free_bytes`, `options`, `inodes_total`, `inodes_used` |
+| `hardware.maker` | `maker`, `model`, `serial`, `bios_version` |
 | `network.addresses` | List of `interface`, `family`, `address`, `prefix_length`, `scope` |
 | `network.outgoing` | `ipv4`, `ipv6`: an address or null |
 | `network.cloud_init` | `cloud`, `addresses` (`address`, `name`) |
+| `network.interfaces` | List of `name`, `hardware_address`, `is_up`, `megabits_per_second` |
+| `network.routes` | List of `family`, `destination` (a network or `default`), `gateway`, `interface` |
+| `network.dns_servers` | List of `address`, `interface` |
 | `ssh.settings` | The options in `SSH_SETTINGS` of the program, in the small letters of `sshd -T`, such as `port` (a list of numbers) and `permitrootlogin` |
 | `ssh.match_blocks` | List of `file`, `condition`, `settings` |
 | `ssh.start` | `command`, `options` |
@@ -1176,10 +1201,21 @@ What `value` holds. A **unit** is `running`, `starts_at_boot`, `active_state` an
 | `firewall.ufw_loaded` | `ipv4`, `ipv6`, each with `active`, `policies` (`input`, `forward`, `output`), `rules` |
 | `firewall.ufw_settings` | `starts_at_boot`, `logging`, `ipv6`, `default_policies` (`incoming`, `outgoing`, `routed`) |
 | `firewall.ufw_rules` | `other_files_sha256`, and `rules` with `family`, `action`, `direction`, `protocol`, `to_address`, `to_port`, `to_application`, `from_address`, `from_port`, `from_application`, `interface_in`, `interface_out`, `log`, `comment` |
-| `firewall.ssh_openings` | List of `family`, `rule`, `source`, `ports` |
+| `firewall.ssh_openings` | List of `family`, `rule`, `source`, `ports`, and on a Proxmox node sometimes `closed_interfaces` |
 | `firewall.docker_rules` | `ipv4`, `ipv6`, each with `in_file`, `loaded`, `used_by_docker`, `tailnet_rules_come_first` |
 | `firewall.other_firewalls` | `services` (a unit with its name in `unit`), `nftables_tables`, `legacy_iptables_tables`, `rules` (`ipv4`, `ipv6`, each a list of `table`, `rule`) |
 | `exposure.container_ports` | `containers` (`container`, `image`, `protocol`, `address`, `port`, `container_port`, `scope`), `services` (`service`, `protocol`, `port`, `container_port`, `mode`) |
+| `software.packages` | List of `name`, `version`, `architecture`, `source` |
+| `software.versions` | `docker`, `tailscale`, `pulse_agent`: a version, or null when it is not installed |
+| `schedules.boot_services` | List of `unit`, `description` |
+| `schedules.timers` | List of `unit`, `starts`, `next_run_at`, `last_run_at` |
+| `schedules.cron_jobs` | List of `file`, `user`, `schedule`, `command` |
+| `containers.containers` | List of `name`, `image`, `image_id`, `state`, `restart_policy`, `ports` (`protocol`, `address`, `port`, `container_port`), `volumes` (`source`, `target`, `is_read_only`), `networks`, `environment_names`, `compose_project`, `swarm_service` |
+| `updates.waiting` | List of `name`, `installed`, `available`, `is_security` |
+| `updates.lists`, `updates.paid_plan`, `updates.release` | `refreshed_at`; `security_count`; `newer`: a name such as `Ubuntu 26.04 LTS`, or null |
+| `updates.held` | List of names |
+| `updates.restart` | `needed`, `reasons`, `since` |
+| `updates.automatic_run` | `last_run_at`, `last_success_at`, `result` (`succeeded`, `failed` or null), `problem` |
 | `accounts.login_users` | List of `name`, `user_id`, `group_id`, `home`, `shell`, `password` (`set`, `locked`, `empty` or `missing`) |
 | `accounts.admin_groups` | The members of each group, by its name |
 | `accounts.sudo_rules` | List of `file`, `text`, `without_password` |
@@ -1197,6 +1233,7 @@ What `value` holds. A **unit** is `running`, `starts_at_boot`, `active_state` an
 | `proxmox.node` | `name`, `version`, `in_cluster` |
 | `proxmox.storage` | List of `name`, `type`, `enabled`, `active`, `shared`, `content`, `size_bytes`, `used_bytes` |
 | `proxmox.guests` | List of `id`, `kind`, `name`, `state`, `is_template`, `starts_at_boot`, `cores`, `memory_bytes`, `disks` (`name`, `storage`, `size_bytes`), `networks` (`name`, `bridge`, `vlan`, `hardware_address`, `addresses`, `complete_families`). An address has `address`, `family`, `prefix_length`, `scope`, and `source` (`running` or `settings`) |
+| `proxmox.firewall` | `is_on`, `policy_in`, `policy_out`, `guests` (`id`, `is_on`, `policy_in`, `policy_out`), and `rules` with `level` (`cluster`, `node`, `group` or `guest`), `owner`, `direction`, `action`, `macro`, `enabled`, `protocol`, `source`, `destination`, `source_port`, `destination_port`, `icmp_type`, `interface`, `comment` |
 
 Part of the answer of a machine that is locked down, with example values:
 
@@ -1252,9 +1289,12 @@ Part of the answer of a machine that is locked down, with example values:
 - **LVM is asked with `--readonly --nohints`.** Otherwise `pvs` and `lvs` take locks and write under `/run`.
 - **Accounts come from the files,** because asking the system could reach a directory server. If
   `/etc/nsswitch.conf` names other sources, the result is `partial`.
-- **Command lines of programs are not reported at all.** A secret in the middle of one cannot be told from an
+- **apt is asked without its cache files** (`Dir::Cache::pkgcache` and `srcpkgcache` empty). As root it would write them again in `/var/cache/apt` each time. It takes no lock, so it also answers while an update runs. Its nameless
+  temporary files go to memory, so that a full disk does not stop it.
+- **systemd-resolved is asked only while it runs,** because the question would start it.
+- **Command lines of running programs are not reported at all.** A secret in the middle of one cannot be told from an
   ordinary word. Program, path and unit identify it well enough.
-- `hide_secrets` guesses. It runs over text that people write: sudo rules, key options and comments, UFW comments,
+- `hide_secrets` guesses. It runs over text that people write: sudo rules, cron commands, descriptions of units, comments of Proxmox's firewall, key options and comments, UFW comments,
   `Match` settings and error messages. A password that looks like an ordinary word, in a place no pattern knows, stays
   visible.
 - Lines in `authorized_keys` that are not keys are reported by number only. Someone may have pasted a private key.
@@ -1293,7 +1333,8 @@ some providers name each address there. `fleet-audit` reads that file and asks n
   the `nftables` package for this reason, because Debian 13 has no `nft` until Docker is installed. The package's own
   service must stay off: an enabled `nftables.service` counts as a second firewall.
 - The disks of a machine from inside a container: `lsblk` would show those of the host.
-- Maker, model, serial number and BIOS of the machine itself, and the health of its disks.
+- The health of the disks of a machine.
+- Timers and services of a single user (`systemctl --user`), jobs of `at`, and packages that did not come through dpkg, such as snaps.
 - What is behind a hardware RAID controller: its array looks like one disk. Two paths to the same disk look like two disks.
 - Anything that a program with root rights hides on purpose. A changed `fleet-audit` can say what it wants.
 

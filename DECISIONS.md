@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.70.0 |
+| Version | 0.71.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:43 CST |
+| Last modified | 2026-12-31 08:05 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -288,3 +288,6 @@ Choices made where the spec left room, with the reason. Newest last.
 | 276 | `specs_refresh` stays a task of Fleet itself. The specs of other machines are read with each full check, so they have no schedule of their own | The audit has the specs in it already. A second login would bring nothing new. Differs from the table of schedules in the spec |
 | 277 | How many machines tasks work on at once is a setting from 1 to 10, at first 4, and how many jobs run at once from 2 to 4, at first 3. Replaces the fixed numbers of 122 and of the foundation | The owner asked for it. `worker` has 1 GB: about 200 MB for itself, 150 MB for each job and an estimated 10 MB for each login, so 4 jobs and 10 logins fit. The logins of `proxmox_refresh` come on top. With one job at a time a long setup would hold up all others |
 | 278 | For each run of a task Fleet saves why it waited and the parts of each login, for a job when it was queued again. Nothing for polls, and no wait between the steps of a job | The times of runs, jobs and steps were there already. Polls have no rows (271), and steps follow each other at once. Asked for by the owner, not in the spec |
+| 279 | Fleet says an update is for security when any version between the installed one and the new one came from a security source, and lists held packages among the waiting ones | An update from `noble-updates` can carry a fix that was in `noble-security` before. A held package still has the fault |
+| 280 | A machine needs a restart also when a newer kernel of the same kind is in `/boot`, not only when `/run/reboot-required` is there | Debian does not write that file without another package |
+| 281 | On a Proxmox node with its own firewall, an opening for SSH is shown as the whole way of the packet, and as "from an ipset" when the rule uses a list of addresses | Proxmox sends accepted packets back to an `INPUT` that lets everything in, so a single rule says nothing. The addresses of a list are not in the rules |
