@@ -66,6 +66,10 @@ test('from an empty database to the first new machine', async ({ page, startOwnF
   await expectCardsToHoldTheirContent(page);
   await takeScreenshot(page, 'add-machine-2-location');
   await page.getByRole('combobox', { name: 'Where is it?' }).fill('New Y');
+  // The detected place is in the list too, but after what was searched for.
+  const places = page.locator('.ant-select-item-option');
+  await expect(places.first()).toHaveText('New York, NY, US (nyc)');
+  await expect(places.last()).toHaveText('Frankfurt, HE, DE (fra)');
   await pick(page, 'New York, NY, US (nyc)');
   await expect(page.getByText('Your choice is kept')).toBeVisible();
   await takeScreenshot(page, 'add-machine-2-disagreement');

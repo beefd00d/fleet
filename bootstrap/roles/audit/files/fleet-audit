@@ -26,7 +26,7 @@ import time
 import traceback
 
 SCHEMA_VERSION = 1
-SCRIPT_VERSION = "1.7.0"
+SCRIPT_VERSION = "1.7.1"
 
 COMMAND_TIMEOUT_SECONDS = 10
 # Asks every storage and guest, and loads all of Proxmox first, which takes seconds on a slow machine.
@@ -73,6 +73,11 @@ PRIVATE_NETWORKS = [
     ipaddress.ip_network(network) for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
 ]
 DOCKER_INTERFACE = re.compile(r"^(docker\d+|docker_gwbridge|br-[0-9a-f]{12}|veth.*)$")
+# The bridge with a name of its own in Fleet's compose.yaml. It stays while Docker is stopped and cannot be asked.
+FLEET_BRIDGE = "br-fleet-worker"
+BRIDGE_NAME_OPTION = "com.docker.network.bridge.name"
+# Proxmox names the cable of a container veth101i0.
+DOCKER_CABLE = re.compile(r"^veth(?!\d+i\d+$)")
 DOCKER_SOCKET = "/run/docker.sock"
 # Asking the kernel for the route to these sends nothing. They stand for any address on the internet.
 OUTSIDE_ADDRESSES = {"ipv4": "1.1.1.1", "ipv6": "2606:4700:4700::1111"}
@@ -1059,6 +1064,32 @@ def read_filesystems():
 # --- Network
 
 
+def list_bridge_ports(bridge):
+    try:
+        return os.listdir(f"/sys/class/net/{bridge}/brif")
+    except OSError:
+        return []
+
+
+@functools.cache
+def read_named_docker_bridges():
+    """Bridges of Docker whose name somebody chose, so that the name does not say whose they are."""
+    try:
+        status, networks = ask_docker("/networks")
+        if status != http.HTTPStatus.OK:
+            raise Unknown(COMMAND_FAILED, f"Docker answered {status}")
+        names = {(network.get("Options") or {}).get(BRIDGE_NAME_OPTION) for network in networks if network["Driver"] == "bridge"}
+    except (Unknown, http.client.HTTPException, AttributeError, KeyError, TypeError, ValueError):
+        names = set()
+    # Docker can also be told to use a bridge that was there before, such as vmbr0 with the network card of the machine in it.
+    own = {name for name in names if name and all(DOCKER_CABLE.match(port) for port in list_bridge_ports(name))}
+    return frozenset(own | {FLEET_BRIDGE})
+
+
+def is_docker_interface(name):
+    return bool(DOCKER_INTERFACE.match(name)) or name in read_named_docker_bridges()
+
+
 def classify_address(text, interface=None):
     address = ipaddress.ip_address(text.split("%")[0])
     if address.version == 6 and address.ipv4_mapped:
@@ -1075,7 +1106,7 @@ def classify_address(text, interface=None):
     if address in TAILNET_IPV4:
         return "tailnet" if interface == TAILNET_INTERFACE else "private"
     if any(address in network for network in PRIVATE_NETWORKS):
-        return "docker" if interface and DOCKER_INTERFACE.match(interface) else "private"
+        return "docker" if interface and is_docker_interface(interface) else "private"
     return "public" if address.is_global else "reserved"
 
 
@@ -1172,7 +1203,7 @@ GUEST_INTERFACE = re.compile(r"^(tap\d+i\d+|fwbr\d+i\d+|fwln\d+[io]\d+|fwpr\d+p\
 
 
 def is_own_interface(name):
-    return name != "lo" and not DOCKER_INTERFACE.match(name) and not GUEST_INTERFACE.match(name)
+    return name != "lo" and not is_docker_interface(name) and not GUEST_INTERFACE.match(name)
 
 
 def read_link_speed(interface):
@@ -2369,7 +2400,11 @@ def is_known_rule(table, rule):
         return comment == "fleet" or rule == "-A DOCKER-USER -j RETURN"
     if target and KNOWN_TARGET.match(target):
         return True
-    return comment is None and table in KNOWN_RULES and bool(KNOWN_RULES[table].match(rule))
+    if comment is not None or table not in KNOWN_RULES:
+        return False
+    # Docker writes the same rules for a bridge with a chosen name.
+    named = read_named_docker_bridges()
+    return bool(KNOWN_RULES[table].match(" ".join("docker0" if word in named else word for word in rule.split(" "))))
 
 
 def select_foreign_rules(rules_by_table):

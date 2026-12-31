@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.34.0 |
+| Version | 0.35.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:53 CST |
+| Last modified | 2026-12-31 10:35 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -363,6 +363,8 @@ is needed only because nothing can be compared. The run writes the missing file 
 1. Write `releases/X.Y.Z.md` with the headings `## What changed` and `## To do by hand`, and one line
    `Machine setup: changed` or `Machine setup: unchanged`. It is `changed` when anything in `bootstrap/` must run again on
    existing machines. The owner reads this text in Fleet, so write it in plain language.
+   Lines can be wrapped as everywhere: the workflow makes one line of each paragraph, because GitHub shows every line break
+   in the notes of a release. `node scripts/release.mjs notes X.Y.Z <file>` writes the same text.
 2. Set the version in `package.json` and in `bootstrap/VERSION`. A test compares them.
 3. `node scripts/release.mjs check vX.Y.Z`, merge to `master`, then push the tag `vX.Y.Z`.
 
