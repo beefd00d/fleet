@@ -328,42 +328,45 @@ const connectPulse: Step = async (context) => {
   const access = openAccess(context);
   const pulse = openPulse(settings);
   if ('problem' in pulse) throw new StepFailure(pulse.problem);
-  const made = await withTemporaryKey(context, async (client) => {
-    const now = await planPulse(client, context, target);
-    requirePossible(now);
-    if (now.pulse.action === 'none') return null;
-    if (now.user !== 'none') throw new StepFailure(`The user "${pulseUsername}" is gone again. Look again`);
-    requireApproval(context, { key: now.key, pulse: now.pulse });
-    const webPort = await readWebPort(client);
-    if (now.key === 'replace') await deletePulseKeys(client);
-    return { webPort, plan: now.pulse };
-  });
-  if (!made) return succeededWith('Pulse reads this system already');
-  let isConnected = false;
+  const reached = { isKeyMade: false, isConnected: false };
   try {
-    const { key } = await withTemporaryKey(context, (client) =>
-      askFor(client, 'api_key.create', newKeySchema, [{ name: pulseKeyName, username: pulseUsername }]),
-    );
-    protectKey(context, key);
+    const made = await withTemporaryKey(context, async (client) => {
+      const now = await planPulse(client, context, target);
+      requirePossible(now);
+      if (now.pulse.action === 'none') return null;
+      if (now.user !== 'none') throw new StepFailure(`The user "${pulseUsername}" is gone again. Look again`);
+      requireApproval(context, { key: now.key, pulse: now.pulse });
+      const webPort = await readWebPort(client);
+      if (now.key === 'replace') await deletePulseKeys(client);
+      // Before the answer, which can be lost.
+      reached.isKeyMade = true;
+      const newKey = { name: pulseKeyName, username: pulseUsername };
+      const { key } = await askFor(client, 'api_key.create', newKeySchema, [newKey]);
+      protectKey(context, key);
+      return { key, webPort, plan: now.pulse };
+    });
+    if (!made) return succeededWith('Pulse reads this system already');
     log(`Created the API key "${pulseKeyName}"`);
     const { fingerprint = '' } = readTrueNasJob(database, job.id);
+    const { key: apiKey, webPort, plan } = made;
+    const { name } = plan;
     const connection = await findPlaceForPulse(context, pulse, {
-      name: made.plan.name,
+      name,
       username: pulseUsername,
-      apiKey: key,
+      apiKey,
       fingerprint,
-      webPort: made.webPort,
+      webPort,
     });
     const asking = { access: pulse, signal };
-    const id = await saveTrueNasConnection(asking, connection, made.plan.action === 'update' ? made.plan.id : null);
-    isConnected = true;
+    const id = await saveTrueNasConnection(asking, connection, plan.action === 'update' ? plan.id : null);
+    reached.isConnected = true;
     if (!(await doesTrueNasConnectionWork(asking, id))) {
       throw new StepFailure('Pulse saved the connection, but cannot log in with it');
     }
     return succeededWith(`Pulse logs in at ${connection.host}:${connection.port}, and Fleet did not keep the key`);
   } catch (error) {
     // Pulse has the key and could log in with it, so it is not one that nobody has.
-    if (isConnected && signal.aborted) throw error;
+    if (!reached.isKeyMade || (reached.isConnected && signal.aborted)) throw error;
     const left = await takeKeyBack(context, access);
     if (error instanceof StepFailure || error instanceof PulseError) {
       throw new StepFailure(`${error.message}. ${left}`);
