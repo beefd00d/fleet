@@ -628,6 +628,8 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
   `blocked_by` in `status` and the journal name the holder.
 - **A process that no signal ends,** because it waits inside the kernel, loses the lock too: the undo puts a new lock file in its place. It never runs another
   command, so its lock protects nothing any more.
+- **A process of root that opened the lock through another path,** such as a container with the machine's `/run` mounted, is not found and not ended.
+  On a machine that was closed before, the undo then waits until it ends. On another one only SSH is opened, in memory. See issue 167 in `KNOWN_ISSUES.md`.
 - **A holder that goes on after all** and confirms or extends before it is ended: the next look of the timer takes the opening away again.
 - **`arm`, `extend`, `confirm`, `keep` and `prepare`** wait 20 seconds for the lock, then fail, name the holder and have done nothing. `run`, `open` and
   `fleet-restore-ssh` get past it as the timer does.
