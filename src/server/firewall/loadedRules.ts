@@ -1,5 +1,5 @@
 import type { AddressFamily, UfwRule } from '../../shared';
-import { isEverywhere, isLettingIn } from './rules';
+import { everywhereOf, isEverywhere, isLettingIn } from './rules';
 
 const fieldOfOption: Readonly<Record<string, keyof LoadedParts>> = {
   '-A': 'chain',
@@ -17,6 +17,9 @@ const fieldOfOption: Readonly<Record<string, keyof LoadedParts>> = {
 /** They only say how the ports are read. */
 const plainModules = ['tcp', 'udp', 'multiport'];
 
+/** iptables puts a backslash before a quote in a text. A text that was cut has no end. */
+const quotedOrPlain = /"(?:\\[\s\S]|[^"\\])*(?:"|$)|\S+/g;
+
 interface LoadedParts {
   chain?: string;
   source?: string;
@@ -31,7 +34,8 @@ interface LoadedParts {
 
 /** What iptables prints for a rule. `isPlain` when nothing else is in it. */
 function readParts(line: string): LoadedParts & { isPlain: boolean } {
-  const words = line.split(' ');
+  // A comment can have anything in it, so what is in quotes is one word.
+  const words = line.match(quotedOrPlain) ?? [];
   const parts: LoadedParts = {};
   let isPlain = words.length % 2 === 0;
   for (let index = 0; index < words.length; index += 1) {
@@ -94,4 +98,27 @@ export function isLogging(line: string): boolean {
 export function isLettingInByRule(line: string): boolean {
   const { chain = '', target } = readParts(line);
   return target === 'ACCEPT' && /^ufw6?-user-input$/.test(chain);
+}
+
+/** The rules that this loaded line can be made of, when nothing else is in it. */
+export function readRulesOfLoaded(family: AddressFamily, line: string, comment: string): UfwRule[] {
+  const { isPlain, chain, protocol = 'any', target, ...parts } = readParts(line);
+  const action = target === 'ACCEPT' ? 'allow' : target === 'DROP' ? 'deny' : null;
+  if (!isPlain || !action || chain !== `${prefixOf[family]}-user-input`) return [];
+  return [...new Set([protocol, 'any'])].map((ofRule) => ({
+    family,
+    action,
+    direction: 'in',
+    protocol: ofRule,
+    to_address: withoutLength(parts.destination ?? everywhereOf[family]),
+    to_port: parts.port ?? 'any',
+    to_application: null,
+    from_address: withoutLength(parts.source ?? everywhereOf[family]),
+    from_port: parts.sendingPort ?? 'any',
+    from_application: null,
+    interface_in: parts.interfaceIn ?? null,
+    interface_out: parts.interfaceOut ?? null,
+    log: null,
+    comment,
+  }));
 }

@@ -11,6 +11,7 @@ import {
 import { describeRule } from '../checks/judges/firewall';
 import type { Reader } from '../database/connection';
 import { findNetworkForRoles } from '../machines/homeNetwork';
+import { readLockdownState } from '../ssh/lockdownState';
 import { compareWaysIn, isKnownSource, overlapsTailnet, readNetwork, type MachineOfRules } from './compareWaysIn';
 import { everywhereOf, fitsPort, isLettingIn, markOfRule, ownerComment } from './rules';
 
@@ -95,7 +96,8 @@ export function findRuleProblem(
     return answer && 'value' in answer ? answer.value : null;
   };
   const machine: MachineOfRules = {
-    isLocked: read('recovery.lockdown')?.locked_down ?? false,
+    // Not knowing it must not open SSH.
+    isLocked: read('recovery.lockdown')?.locked_down ?? readLockdownState(database, id)?.isLockedDown ?? true,
     homeNetwork: hosting === 'home' ? findNetworkForRoles(database, id).network : null,
     // The installer can give the central machine another port.
     sshPorts: [...new Set([defaultSshPort, fleetSshPort, ...(isCentral ? (read('ssh.settings')?.port ?? []) : [])])],

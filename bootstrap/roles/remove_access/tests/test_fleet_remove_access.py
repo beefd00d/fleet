@@ -161,8 +161,11 @@ class Keys(Folder):
         real = self.folder / "real"
         self.path.rename(real)
         self.path.symlink_to(real)
-        target = self.open(STRANGE_KEY)
-        saved = target.plan()[2]
+        # The file of another user is not touched, whoever made the link.
+        self.assert_refused("belongs to somebody else", self.open(STRANGE_KEY).plan)
+        target = self.open(STRANGE_KEY, user=OWN_NAME)
+        changes, _, saved = target.plan()
+        self.assertIn(str(real), changes[0])
         target.change(saved)
         self.assertNotIn(f'"192.0.2.1" {STRANGE_KEY}', real.read_text())
         target.undo(saved)

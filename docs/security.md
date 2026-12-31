@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.54.0 |
+| Version | 0.55.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 13:43 CST |
+| Last modified | 2026-12-31 14:12 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -300,7 +300,7 @@ How they work: "Checks" in `docs/architecture.md`.
 - **They find changes, not intruders.** Whoever has root on a machine can make its answer look right. Only the look from outside does not depend on it, and it sees only TCP ports.
 - **The machine that looks from outside is believed.** One that somebody has broken into can say "silent" for every port. It gets only addresses and ports, Fleet logs in there as it does for its own audit, and the program runs without sudo. Choose one that is not the most exposed.
 - **Everything a machine says is hostile text.** Control and direction characters are replaced, long texts are cut with a hash of the whole so that a change behind the cut still counts, and a list has at most 500 entries.
-- **A job of Fleet never ends an open finding.** The comment `fleet` on a rule of the firewall is text that anybody with root can write. So a rule counts as Fleet's work only when a job that succeeded says that it made it, or the role `firewall` lists it.
+- **A job of Fleet never ends an open finding.** The comment `fleet` on a rule of the firewall is text that anybody with root can write. So a rule counts as Fleet's work only when a job that succeeded says that it made it, or the role `firewall` lists it. When the machine does not say whether public SSH is closed, Fleet takes it for closed, both here and before it changes a rule.
 - **Accepting is bound to what was shown**, so a second change cannot slip in behind the first.
 
 ## Published container ports

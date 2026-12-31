@@ -554,10 +554,20 @@ describe('the tab Firewall', () => {
     expect(expectsIt()).toBe(false);
   });
 
-  it.each([false, true])('does not take away the rule that keeps SSH closed (central machine: %s)', (isCentral) => {
+  it.each([
+    { isCentral: false, isKnown: true },
+    { isCentral: true, isKnown: true },
+    { isCentral: true, isKnown: false },
+  ])('does not take away the rule that keeps SSH closed (%o)', ({ isCentral, isKnown }) => {
     const shield = { action: 'deny', to_port: '5822', comment: '' } as const;
     const range = { to_port: '5000:6000', comment: '' };
-    valueOf<{ locked_down: boolean }>(audit, 'recovery.lockdown').locked_down = true;
+    if (isKnown) valueOf<{ locked_down: boolean }>(audit, 'recovery.lockdown').locked_down = true;
+    else
+      Object.assign(audit.sections.recovery?.lockdown ?? {}, {
+        status: 'unknown',
+        value: undefined,
+        reason: 'no answer',
+      });
     const { rules } = valueOf<{ rules: object[] }>(audit, 'firewall.ufw_rules');
     rules.unshift(ruleOnMachine(shield));
     rules.push(ruleOnMachine(range));

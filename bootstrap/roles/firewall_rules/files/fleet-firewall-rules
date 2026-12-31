@@ -359,7 +359,11 @@ def is_fleets(rule):
 
 
 def is_way_from_tailnet(rule):
-    return rule["interface_in"] == TAILNET_INTERFACE and rule["action"] not in REFUSING
+    """The one that lets everything in from the tailnet. What one for a single port decides is judged by the result."""
+    return (
+        rule["interface_in"] == TAILNET_INTERFACE and rule["action"] not in REFUSING and rule["direction"] == "in"
+        and rule["protocol"] == "any" and rule["to_port"] == "any"
+    )
 
 
 def list_after(existing, removed, added):
@@ -376,24 +380,31 @@ def plan(request, existing, has_ipv6, lets_in_by_default=False):
     return removed, added
 
 
-def is_in_list(rule, wanted):
-    """`wanted` is one entry of `firewall_rules` in the role firewall."""
-    return (
-        rule["action"] == "allow" and rule["direction"] == "in"
-        and rule["interface_in"] == wanted.get("interface")
-        and rule["protocol"] == wanted.get("proto", "any")
-        and rule["to_port"] == wanted.get("port", "any")
-        and rule["from_address"] == wanted.get("from", ANYWHERE[rule["family"]])
+def read_wanted(wanted, family):
+    """One entry of `firewall_rules` in the role firewall, as a rule. Ansible gives a port as a number or as text."""
+    return {
+        "family": family, "action": "allow", "direction": "in", "protocol": wanted.get("proto", "any"),
+        "to_address": ANYWHERE[family], "to_port": str(wanted.get("port", "any")), "to_application": None,
+        "from_address": wanted.get("from", ANYWHERE[family]), "from_port": "any", "from_application": None,
+        "interface_in": wanted.get("interface"), "interface_out": None, "log": None, "comment": FLEET_COMMENT,
+    }
+
+
+def judge_own(request, existing, has_ipv6):
+    """
+    The role firewall takes away what has the comment of Fleet and is not in its list, and then adds what is missing. It also
+    sets the default to deny, so only the rules decide.
+    """
+    listed = [
+        read_wanted(wanted, family) for wanted in request["rules"] for family in (["ipv4", "ipv6"] if has_ipv6 else ["ipv4"])
+        if "from" not in wanted or ipaddress.ip_network(wanted["from"], strict=False).version == int(family[-1])
+    ]
+    places = [identify(rule) for rule in listed]
+    after = [rule for rule in existing if not is_fleets(rule) or (rule["action"] == "allow" and identify(rule) in places)]
+    present = [identify(rule) for rule in after]
+    refuse_result(
+        existing, [*after, *(rule for rule in listed if identify(rule) not in present)], request, lets_in_by_default=False,
     )
-
-
-def judge_own(request, existing):
-    """
-    The role firewall takes away what has the comment of Fleet and is not in its list. It also sets the default to deny, so
-    only the rules decide.
-    """
-    after = [rule for rule in existing if not is_fleets(rule) or any(is_in_list(rule, wanted) for wanted in request["rules"])]
-    refuse_result(existing, after, request, lets_in_by_default=False)
 
 
 def compare(request, existing, has_ipv6):
@@ -508,7 +519,7 @@ def main():
         has_ipv6, lets_in_by_default = read_settings()
         existing = read_rules()
         if sys.argv[1] == "judge":
-            judge_own(request, existing)
+            judge_own(request, existing, has_ipv6)
         else:
             removed, added = plan(request, existing, has_ipv6, lets_in_by_default)
             answer["changes"] = describe_changes(removed, added)

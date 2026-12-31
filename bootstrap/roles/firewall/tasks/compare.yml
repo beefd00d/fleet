@@ -82,15 +82,15 @@
          | reject('match', "^ufw (deny|reject|limit) .* comment 'fleet'$")
          | map('regex_replace', "^ufw (allow|deny|reject|limit) (.*?)( comment '.*')?$", '\2') | list }}
 
-# Fleet makes no rule that refuses, so somebody else gave it this comment. It can be all that keeps another rule from opening SSH.
-- name: Look whether SSH would open without a rule that goes away
+# A rule that goes away can uncover one behind it, which somebody else made.
+- name: Look what counts for SSH without the rules that go away
   ansible.builtin.script:
     cmd: "{{ role_path }}/../firewall_rules/files/fleet-firewall-rules judge {{ firewall_judged | to_json | b64encode }}"
     executable: /usr/bin/python3 -I
   register: firewall_judgement
   changed_when: false
   check_mode: false
-  when: firewall_stale | select('match', '(deny|reject) ') | list | length > 0
+  when: firewall_stale | length > 0
   vars:
     firewall_judged:
       ssh_ports: "{{ [22, fleet_ssh_port | int] | unique }}"
@@ -98,7 +98,7 @@
       rules: "{{ firewall_rules }}"
       home_network: "{{ fleet_home_network if fleet_hosting == 'home' else '' }}"
 
-- name: Stop when it would
+- name: Stop when that opens SSH to the internet or closes it to the tailnet
   ansible.builtin.fail:
     msg: "{{ firewall_refusal }}. Nothing was changed"
   when: firewall_judgement is not skipped and firewall_refusal is not none

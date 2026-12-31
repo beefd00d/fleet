@@ -175,19 +175,35 @@ class Results(unittest.TestCase):
         ])
         own = {**request(), "rules": [{"interface": "tailscale0", "direction": "in"}, {"port": "80", "proto": "tcp"}]}
         with self.assertRaises(rules.Refusal):
-            rules.judge_own(own, [TAILNET, WEB, shield, wide])
-        rules.judge_own(own, [TAILNET, WEB, shield])
-        rules.judge_own(own, [TAILNET, WEB, {**shield, "comment": "mine"}, wide])
+            rules.judge_own(own, [TAILNET, WEB, shield, wide], True)
+        rules.judge_own(own, [TAILNET, WEB, shield], True)
+        rules.judge_own(own, [TAILNET, WEB, {**shield, "comment": "mine"}, wide], True)
         # What the role takes away in the same run lets nobody in.
-        rules.judge_own(own, [TAILNET, WEB, shield, {**wide, "comment": rules.FLEET_COMMENT}])
+        rules.judge_own(own, [TAILNET, WEB, shield, {**wide, "comment": rules.FLEET_COMMENT}], True)
 
-    def test_knows_the_rules_that_the_role_firewall_keeps(self):
-        [home] = read_case(["ipv4 allow tcp 22 0.0.0.0/0 any 192.168.1.0/24 in"])
-        wanted = {"from": "192.168.1.0/24", "port": "22", "proto": "tcp"}
-        self.assertTrue(rules.is_in_list(home, wanted))
-        self.assertFalse(rules.is_in_list({**home, "from_address": "0.0.0.0/0"}, wanted))
-        self.assertFalse(rules.is_in_list({**home, "action": "deny"}, wanted))
-        self.assertTrue(rules.is_in_list(TAILNET, {"interface": "tailscale0", "direction": "in"}))
+    def test_a_lockdown_does_not_uncover_a_refusal_of_the_tailnet(self):
+        public, refusal, tailnet = read_case([
+            f"ipv4 allow tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in comment={FLEET_COMMENT}", "ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in",
+            f"ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0 comment={FLEET_COMMENT}",
+        ])
+        own = {**request(), "rules": [{"interface": "tailscale0", "direction": "in"}]}
+        with self.assertRaises(rules.Refusal):
+            rules.judge_own(own, [public, refusal, tailnet], True)
+        rules.judge_own(own, [tailnet, public, refusal], True)
+
+    def test_knows_the_rules_for_the_home_network_that_the_role_firewall_makes(self):
+        network = "192.168.1.0/24"
+        public, home, other = read_case([
+            f"ipv4 allow tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in comment={FLEET_COMMENT}",
+            f"ipv4 allow tcp 5822 0.0.0.0/0 any {network} in comment={FLEET_COMMENT}",
+            f"ipv4 deny tcp 23 0.0.0.0/0 any 0.0.0.0/0 in comment={FLEET_COMMENT}",
+        ])
+        # With the pinned Ansible the port of Fleet is a number.
+        own = {**request(home_network=network), "rules": [{"interface": "tailscale0"}, {"from": network, "port": 5822, "proto": "tcp"}]}
+        rules.judge_own(own, [TAILNET, home, other], True)
+        rules.judge_own(own, [TAILNET, public], True)
+        with self.assertRaises(rules.Refusal):
+            rules.judge_own({**own, "rules": own["rules"][:1]}, [TAILNET, home], True)
 
     def test_many_rules_take_no_long_time(self):
         many = [f"ipv4 deny any any 0.0.0.0/0 any 198.18.{number // 256}.{number % 256} in" for number in range(5000)]

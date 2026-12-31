@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.86.0 |
+| Version | 0.87.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 13:57 CST |
+| Last modified | 2026-12-31 14:12 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1286,7 +1286,7 @@ them all the same.
 - **Only a job that succeeded counts,** because that is after the undo was confirmed. A check that runs while the undo is armed finds the rule and calls it a finding. The check after the job takes it back, because the finding is not older than the job.
 - **What was a finding before the job began is never its work.**
 - **A comment proves nothing.** Everybody with root can write `fleet`. So the rules are compared with `listFleetRules` (`src/server/firewall/fleetRules.ts`), which has the list of the role a second time. A test compares it with `vars/main.yml` of the role.
-- **What is loaded follows the rules.** A loaded line is expected when it is made of a rule that was just adopted (`isMadeOf`), and is not expected any more when its rule was removed (`mayBelongTo`). Findings about other rules do not matter for that. After a job with the role `firewall` the lines for UFW's logging are expected too, and lines of rules that let something in may be gone. Every other loaded line stays a finding: one in `ufw-before-input` can open SSH and is in no list of rules. The order is compared only among the rules that are expected.
+- **What is loaded follows the rules.** A loaded line is expected when it is made of a rule that was just adopted (`isMadeOf`), and is not expected any more when its rule was removed (`mayBelongTo`). Findings about other rules do not matter for that. After a job with the role `firewall` the lines for UFW's logging are expected too, and lines of rules that let something in, or of a rule that the role took away, may be gone. Every other loaded line stays a finding: one in `ufw-before-input` can open SSH and is in no list of rules. The order is compared only among the rules that are expected. A job makes a new order expected only when the rules that were there before it still stand in the expected order, those of Fleet too, and no finding about the order was open.
 
 A new job that changes a machine needs a place in `listOwnChanges`, or its work alerts.
 

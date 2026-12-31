@@ -456,13 +456,72 @@ describe('a machine that Fleet has set up', () => {
     const { rules } = valueOf<{ ipv4: { rules: string[] } }>('firewall.ufw_loaded').ipv4;
     const opening = '-A ufw-before-input -p tcp -m tcp --dport 22 -j ACCEPT';
     const logging = '-A ufw-before-logging-input -m conntrack --ctstate NEW -j LOG --log-prefix "[UFW AUDIT] "';
+    const disguised = '-A ufw-user-input -p tcp -m tcp --dport 22 -m comment --comment "x -j LOG y" -j ACCEPT';
     const refusal = '-A ufw-not-local -j DROP';
     rules.splice(rules.indexOf(refusal), 1);
-    rules.push(opening, logging);
+    rules.push(opening, logging, disguised);
     finishJob(type, parameters);
     check();
     const found = read('firewall_rules').differences.map(({ actual, expected }) => actual ?? `gone: ${expected}`);
-    expect(found.sort()).toEqual([`Loaded over IPv4: ${opening}`, `gone: Loaded over IPv4: ${refusal}`]);
+    expect(found.sort()).toEqual([
+      `Loaded over IPv4: ${opening}`,
+      `Loaded over IPv4: ${disguised}`,
+      `gone: Loaded over IPv4: ${refusal}`,
+    ]);
+  });
+
+  it.each([
+    ['before the job', true],
+    ['while the job ran', false],
+  ])('credits no job with an order of the rules that somebody made %s', (_when, isSeenBefore) => {
+    const answer = valueOf<{ rules: object[] }>('firewall.ufw_rules');
+    const refusal = { ...rule('any'), action: 'deny', protocol: 'any', from_address: '203.0.113.7' };
+    const setRules = (rules: object[]) => set('firewall.ufw_rules', { ...answer, rules });
+    setRules([refusal, ...answer.rules]);
+    check();
+    acceptAll();
+    check();
+    expect(read('firewall_rules').state).toBe('ok');
+    setRules([...answer.rules, refusal]);
+    if (isSeenBefore) {
+      check();
+      expect(read('firewall_rules').differences).toHaveLength(1);
+    }
+    finishJob('fix_check', { change: { type: 'role', tag: 'firewall' } });
+    check();
+    expect(read('firewall_rules').differences.map(({ id }) => id)).toEqual(['order']);
+    check();
+    expect(read('firewall_rules').differences.map(({ id }) => id)).toEqual(['order']);
+  });
+
+  it('expects an accepted refusal with the comment of Fleet no more after the role took it away', () => {
+    const answer = valueOf<{ rules: object[] }>('firewall.ufw_rules');
+    const loaded = valueOf<{ ipv4: { rules: string[] } }>('firewall.ufw_loaded').ipv4;
+    const before = [...loaded.rules];
+    set('firewall.ufw_rules', { ...answer, rules: [...answer.rules, { ...rule('8700', 'fleet'), action: 'deny' }] });
+    loaded.rules.push('-A ufw-user-input -p tcp -m tcp --dport 8700 -j DROP');
+    check();
+    acceptAll();
+    set('firewall.ufw_rules', answer);
+    loaded.rules = before;
+    finishJob('fix_check', { change: { type: 'role', tag: 'firewall' } });
+    check();
+    expect(read('firewall_rules').differences).toEqual([]);
+  });
+
+  it('takes the machine for locked while it does not say so', () => {
+    set('recovery.lockdown', { ...valueOf<object>('recovery.lockdown'), locked_down: true });
+    const answer = valueOf<{ rules: { to_port: string }[] }>('firewall.ufw_rules');
+    set('firewall.ufw_rules', { ...answer, rules: answer.rules.filter(({ to_port }) => to_port !== '22') });
+    check();
+    acceptAll();
+    addRule(rule('22', 'fleet'));
+    setAnswer('recovery.lockdown', { status: 'unknown', reason: 'no answer' });
+    finishJob('fix_check', { change: { type: 'role', tag: 'firewall' } });
+    check();
+    expect(read('firewall_rules').differences).toEqual(
+      expect.arrayContaining([expect.objectContaining({ actual: expect.stringContaining('port 22 ') })]),
+    );
   });
 
   it('expects the rules for public SSH no more after a lockdown, nor what was loaded for them', () => {

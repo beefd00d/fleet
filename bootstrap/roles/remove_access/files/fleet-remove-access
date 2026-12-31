@@ -501,6 +501,13 @@ class Key:
             return False
         return (own.st_dev, own.st_ino) == (status.st_dev, status.st_ino)
 
+    def read_owner(self):
+        """Without a user the file is for all of them, and belongs to root."""
+        try:
+            return pwd.getpwnam(self.user).pw_uid if self.user else 0
+        except KeyError:
+            return None
+
     def plan(self):
         gone = [f"This key is not in {show(self.path)} any more"]
         try:
@@ -513,6 +520,10 @@ class Key:
         taken, rest = split_keys(text, self.fingerprints)
         if not taken:
             return [], gone, None
+        if real_path != os.path.normpath(self.path) and status.st_uid != self.read_owner():
+            # A user can make such a link after the preview.
+            raise Refusal(f"{show(self.path)} leads to {show(real_path)}, which belongs to somebody else. Look at that link yourself")
+        shown_path = show(self.path) if real_path == self.path else f"{show(real_path)}, where {show(self.path)} leads"
         comments = [KEY_LINE.fullmatch(line.strip())["comment"] or "" for line in taken]
         if self.is_of_admin(status):
             if self.fingerprints & self.protected:
@@ -523,7 +534,7 @@ class Key:
                     f"it. If Dokploy does not manage this machine, remove the line from {show(self.path)} yourself"
                 )
         changes = [
-            f"Takes the key {read_fingerprint(line)}{f' ({show(comment)})' if comment else ''} out of {show(self.path)}"
+            f"Takes the key {read_fingerprint(line)}{f' ({show(comment)})' if comment else ''} out of {shown_path}"
             for line, comment in zip(taken, comments)
         ]
         notes = [f"A copy stays in {KEPT_FOLDER}. Who is logged in with the key now stays logged in"]

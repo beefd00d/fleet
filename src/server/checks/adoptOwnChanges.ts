@@ -3,9 +3,9 @@ import { readAuditCheck, ufwRuleSchema, type CheckKey, type JobType, type UfwRul
 import type { Transaction } from '../database/connection';
 import { job, type checkResult } from '../database/schema';
 import { readFleetRules } from '../firewall/fleetRules';
-import { isLettingInByRule, isLogging, isMadeOf, mayBelongTo } from '../firewall/loadedRules';
+import { isLettingInByRule, isLogging, isMadeOf, mayBelongTo, readRulesOfLoaded } from '../firewall/loadedRules';
 import { jobParametersSchema } from '../jobs/jobParameters';
-import { toExpected, type ExpectedItem } from './compare';
+import { readActual, toExpected, type ExpectedItem } from './compare';
 import { isRuleOfUfw, itemOfRule, orderId, orderOfRules, readLoadedText } from './judges/firewall';
 import type { ItemOrigin, Observation, ObservedItem, Subject } from './observation';
 
@@ -76,9 +76,10 @@ function readRules({ audit }: Subject): UfwRule[] {
   return 'value' in answer ? answer.value.rules.flatMap((rule) => ufwRuleSchema.safeParse(rule).data ?? []) : [];
 }
 
+/** Without an answer the list with fewer rules counts, so that nothing opens unseen. */
 function isLocked({ audit }: Subject): boolean {
   const answer = 'problem' in audit ? null : readAuditCheck(audit, 'recovery.lockdown');
-  return answer !== null && 'value' in answer && answer.value.locked_down;
+  return answer === null || !('value' in answer) || answer.value.locked_down;
 }
 
 const isSame = (item: { id: string; value: string }) => (other: { id: string; value: string }) =>
@@ -135,7 +136,17 @@ export function adoptOwnChanges(
     ...own.map(toExpected),
   ];
   if (key !== 'firewall_rules' || problem !== null) return adopted;
-  return adoptLoaded(adopted, { changes, own, items, before: expected, rules: readRules(subject), wasOpen });
+  return adoptLoaded(adopted, {
+    changes,
+    own,
+    items,
+    before: expected,
+    // Fleet's rules that were there already are not the work of this job.
+    wasThere: readActual(previous).items,
+    rules: readRules(subject),
+    takenAway: expected.filter(isTakenAway),
+    wasOpen,
+  });
 }
 
 /** What is loaded, and the order, follow the rules. */
@@ -146,14 +157,18 @@ function adoptLoaded(
     own,
     items,
     before,
+    wasThere,
     rules,
+    takenAway,
     wasOpen,
   }: {
     changes: readonly OwnChange[];
     own: readonly ObservedItem[];
     items: readonly ObservedItem[];
     before: readonly ExpectedItem[];
+    wasThere: readonly { id: string; value: string }[];
     rules: readonly UfwRule[];
+    takenAway: readonly ExpectedItem[];
     wasOpen: (item: { id: string }, change: OwnChange) => boolean;
   },
 ): ExpectedItem[] {
@@ -178,6 +193,7 @@ function adoptLoaded(
     if (!loaded || isThere(entry)) return false;
     return (
       removed.some((rule) => mayBelongTo(rule, loaded.family, loaded.line)) ||
+      readRulesOfLoaded(loaded.family, loaded.line, 'fleet').some((rule) => takenAway.some(isSame(itemOfRule(rule)))) ||
       (hasWholeFirewall && (isLogging(loaded.line) || isLettingInByRule(loaded.line)))
     );
   };
@@ -187,11 +203,13 @@ function adoptLoaded(
     ...loaded.map(toExpected),
   ];
   // Adding and taking away rules changes the order as a whole, but not that of the rules which were there and stay.
-  const isOld = (item: { id: string; value: string }) => before.some(isSame(item)) && !own.some(isSame(item));
+  const isOld = (item: { id: string; value: string }) =>
+    before.some(isSame(item)) && (wasThere.some(isSame(item)) || !own.some(isSame(item)));
   const old = items.filter((item) => isRuleOfUfw(item) && isOld(item));
   const sequence = before.filter((entry) => isRuleOfUfw(entry) && old.some(isSame(entry)));
   const hasSameOrder = old.every((item, place) => sequence[place]?.id === item.id);
-  return hasSameOrder ? takeOrder(withLoaded, items) : withLoaded;
+  const isOrderOpen = changes.every((change) => wasOpen({ id: orderId }, change));
+  return hasSameOrder && !isOrderOpen ? takeOrder(withLoaded, items) : withLoaded;
 }
 
 /** Makes the order in which the rules are now the expected one. */
