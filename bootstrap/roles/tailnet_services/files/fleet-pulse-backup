@@ -107,7 +107,11 @@ class Problem(Exception):
 
 
 class Skipped(Problem):
-    """No backup was made, and Pulse was not touched for it."""
+    """There is a reason to make no backup now, which is no fault."""
+
+
+class Undone(Problem):
+    """The restore began, and Pulse has its data from before again."""
 
 
 class NotInOrder(Problem):
@@ -328,6 +332,12 @@ def start_pulse():
             run("docker", "start", CONTAINER)
         except Problem as error:
             raise NotInOrder(f"Pulse is stopped and could not be started again: {explain(error)}") from error
+
+
+def let_others_go_first():
+    """Packing uses a processor and the disk for a while, and Pulse would answer late."""
+    os.nice(10)
+    run("ionice", "--class", "idle", "--pid", str(os.getpid()), check=False)
 
 
 def require_working_pulse(pulse):
@@ -567,7 +577,6 @@ def raise_with(message, error):
 
 
 def back_up(reason):
-    """Raises Skipped when nothing was done to Pulse."""
     pulse = inspect_pulse()
     require_working_pulse(pulse)
     state = read_json(STATE_FILE)
@@ -596,6 +605,7 @@ def back_up(reason):
                 os.unlink(JOURNAL_FILE)
         is_healthy = becomes_healthy(START_SECONDS)
         seconds = round(time.monotonic() - stopped_at)
+        let_others_go_first()
         check_databases(copied)
         name = write_archive(copied, reason, pulse["image"], state)
     finally:
@@ -610,10 +620,15 @@ def run_backup(reason):
         name, seconds = back_up(reason)
         if reason == "scheduled":
             remove_old_backups()
+    except Skipped as error:
+        # No error, because `fleet backup` has made the one of Fleet, and whoever calls it goes on with that.
+        message = f"No backup of Pulse was made. {explain(error)}."
+        log(f"Warning: {message}")
+        finish_report("backup", "skipped", message)
+        return
     except (Exception, KeyboardInterrupt) as error:
-        is_skipped = isinstance(error, Skipped)
-        message = f"{'No backup of Pulse was made' if is_skipped else 'The backup of Pulse failed'}. {explain(error)}."
-        finish_report("backup", "skipped" if is_skipped else "failed", message)
+        message = f"The backup of Pulse failed. {explain(error)}."
+        finish_report("backup", "failed", message)
         raise_with(message, error)
     message = f"Saved {BACKUP_FOLDER}/{name}. Pulse did not answer for {seconds} seconds."
     log(message)
@@ -705,7 +720,7 @@ def restore(given):
         with uninterruptible():
             undo_restore(journal)
         if has_touched_pulse:
-            raise Problem(f"{explain(error)}. The restore was undone, and Pulse has its data from before") from error
+            raise Undone(f"{explain(error)}. The restore was undone, and Pulse has its data from before") from error
         raise
     return saved
 
@@ -752,7 +767,9 @@ def run_restore(given):
         saved = restore(given)
     except (Exception, KeyboardInterrupt) as error:
         message = f"The restore of Pulse failed. {explain(error)}."
-        finish_report("restore", "failed", message)
+        # A wrong name or a damaged file is no fault of this machine that `fleet status` has to name.
+        if isinstance(error, (Undone, NotInOrder)):
+            finish_report("restore", "failed", message)
         raise_with(message, error)
     message = f"Pulse has the data from {os.path.basename(given)}. The data from before is in {saved}."
     log(message)

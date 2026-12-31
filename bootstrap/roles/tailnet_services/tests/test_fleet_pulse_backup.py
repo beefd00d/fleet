@@ -106,6 +106,9 @@ class PulseBackupTest(unittest.TestCase):
         self.pulse.KEPT_FREE_BYTES = self.pulse.KEPT_FREE_BY_RESTORE_BYTES = 0
         self.machine = FakeMachine(self.pulse, self.folder)
         self.pulse.run, self.pulse.ask = self.machine.run, self.machine.ask
+        patched = mock.patch.object(os, "nice")
+        patched.start()
+        self.addCleanup(patched.stop)
         self.write("private/pulse.json", json.dumps(STATE))
         self.write("private/agent-token", "agent-1\n")
         self.write("agent/token", "agent-1\n")
@@ -143,6 +146,16 @@ class PulseBackupTest(unittest.TestCase):
     def back_up(self, reason="manual"):
         self.pulse.run_backup(reason)
         return self.pulse.list_backups()[0]["name"]
+
+    def skip(self, reason):
+        """No error, a reason for the owner, no file, and Pulse was not touched."""
+        self.machine.commands = []
+        self.pulse.run_backup("scheduled")
+        self.assertEqual(self.report()["last"]["result"], "skipped")
+        self.assertRegex(self.report()["last"]["message"], reason)
+        self.assertIn("Warning: No backup of Pulse was made", self.output.getvalue())
+        self.assertNotIn("docker stop", self.machine.commands)
+        self.assertEqual(self.names(), [])
 
     def snapshot(self):
         return {str(path.relative_to(self.data)): (path.stat().st_mode, path.read_bytes() if path.is_file() else None)
@@ -198,29 +211,19 @@ class BackupTest(PulseBackupTest):
 
     def test_does_not_touch_a_pulse_that_is_stopped_missing_or_failing(self):
         for state, reason in (("exited", "is stopped"), ("restarting", "does not work"), ("", "no Pulse")):
-            self.machine.state, self.machine.commands = state, []
-            with self.assertRaisesRegex(self.pulse.Problem, reason):
-                self.pulse.run_backup("scheduled")
-            self.assertEqual(self.machine.commands, ["docker inspect"])
-            self.assertEqual(self.report()["last"]["result"], "skipped")
+            self.machine.state = state
+            self.skip(reason)
         self.machine.state, self.machine.is_healthy = "running", False
-        with self.assertRaisesRegex(self.pulse.Problem, "does not work"):
-            self.pulse.run_backup("scheduled")
-        self.assertNotIn("docker stop", self.machine.commands)
+        self.skip("does not work")
 
     def test_is_skipped_before_pulse_is_stopped_when_there_is_no_room(self):
         self.pulse.KEPT_FREE_BYTES = 10 ** 18
-        with self.assertRaisesRegex(self.pulse.Problem, "too full"):
-            self.pulse.run_backup("scheduled")
-        self.assertNotIn("docker stop", self.machine.commands)
-        self.assertEqual(self.names(), [])
+        self.skip("too full")
 
     def test_is_skipped_when_the_data_is_too_large(self):
         with open(self.data / "large", "wb") as file:
             file.truncate(self.pulse.LARGEST_DATA_BYTES + 1)
-        with self.assertRaisesRegex(self.pulse.Problem, "a backup may have 2000 MB"):
-            self.pulse.run_backup("scheduled")
-        self.assertNotIn("docker stop", self.machine.commands)
+        self.skip("a backup may have 2000 MB")
 
     def test_starts_pulse_when_the_disk_becomes_full(self):
         for function in ("copy_data", "write_archive"):
@@ -324,6 +327,7 @@ class RestoreTest(PulseBackupTest):
         self.assertNotIn("docker stop", self.machine.commands)
         self.assertEqual(sorted(os.listdir(self.folder / "volume")), ["_data"])
         self.assertFalse(os.path.exists(self.pulse.JOURNAL_FILE))
+        self.assertEqual(self.pulse.describe_status()["problems"], [])
 
     def test_refuses_a_truncated_or_changed_file_before_anything_is_replaced(self):
         (self.data / "random").write_bytes(os.urandom(200_000))
@@ -411,6 +415,7 @@ class RestoreTest(PulseBackupTest):
             self.assertEqual(json.loads((self.folder / "private/pulse.json").read_text()), json.loads(state))
             self.assertEqual(self.machine.state, "running")
             self.assertFalse(os.path.exists(self.pulse.JOURNAL_FILE))
+            self.assertIn("undone", self.pulse.describe_status()["problems"][0])
 
     def make_archive(self):
         return self.pulse.write_archive(str(self.data), "manual", IMAGE, STATE)
@@ -549,8 +554,7 @@ class StatusTest(PulseBackupTest):
         name = self.back_up()
         self.assertEqual(self.pulse.describe_status(), {"lines": [f"Pulse backup: {name}"], "problems": []})
         self.machine.state = "exited"
-        with self.assertRaises(self.pulse.Problem):
-            self.pulse.run_backup("scheduled")
+        self.pulse.run_backup("scheduled")
         self.assertEqual(self.pulse.describe_status()["problems"], ["No backup of Pulse was made. Pulse is stopped."])
 
     def test_says_when_none_was_made_for_long(self):
