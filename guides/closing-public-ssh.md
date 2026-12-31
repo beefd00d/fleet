@@ -1,8 +1,8 @@
 ---
 title: Closing public SSH and turning off the first login
-version: 1.6.0
+version: 1.7.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 17:33 CST
+modified: 2026-12-31 00:57 CST
 tested:
 tested_versions:
 ---
@@ -34,7 +34,7 @@ The setup of a new machine does this at its end. You need it only when public SS
 3. **You:** press **Close public SSH**.
 4. **Fleet:** logs in twice over Tailscale, starts a timer on the machine that undoes everything, closes ports 22 and 5822 to everything but Tailscale and your home network, and logs in once more. Only then does it stop the timer.
 
-To look again later, press **Check it now** on the same page, and then **Close public SSH**. That closes it when it is open. Otherwise it changes nothing, except at home when your home network is another one now: then SSH stays open from the new one.
+To look again later, press **Check it now** on the same page, and then **Close public SSH**. When the page says that SSH is open or that Fleet does not know, there is only the second button. That closes SSH when it is open. Otherwise it changes nothing, except at home when your home network is another one now: then SSH stays open from the new one.
 
 ## The central machine
 
@@ -48,7 +48,7 @@ Fleet cannot do this for its own machine. Your workstation does it.
    ```sh On your computer
    ./bootstrap/install.sh --lockdown atlas
    ```
-   It asks nothing, takes about 2 minutes and restarts the machine once. Fleet is away meanwhile.
+   It asks nothing, takes a few minutes and restarts the machine once. Fleet is away meanwhile.
 4. **Fleet:** shows the result on the page of the central machine a few minutes later.
 
 ## How you get in afterwards
@@ -63,7 +63,7 @@ Fleet cannot do this for its own machine. Your workstation does it.
 ## If it fails
 
 - **Fleet cannot log in over Tailscale:** nothing was changed. Your Tailscale policy must let the central machine reach port 5822 of this one.
-- **It failed after the change:** wait 5 minutes, or 15 when the machine did not come back after its restart. It opens SSH again by itself. Then press **Run again** on the page of the job. For the central machine, run the same command again.
+- **It failed after the change:** the machine opens SSH again by itself. When everything was closed and only the login failed, that is within 5 minutes. When it was cut off while it closed SSH, because the job, the installer or the connection stopped, or when the machine did not come back after its restart, it is within 15 minutes. Then press **Run again** on the page of the job. For the central machine, run the same command again.
 - **The Tailscale key expires soon:** in Tailscale's [list of machines](https://login.tailscale.com/admin/machines), turn off the key expiry in the menu of the machine.
 - **Another rule of the firewall lets the internet in:** Fleet does not remove rules that are not its own. The message names it. Remove it, and try again.
 - **A rule or an SSH server only shows after the next restart:** Fleet also reads what the machine would load then. The message says so, and names the file or the unit. Remove the rule, or turn that server off, and try again.

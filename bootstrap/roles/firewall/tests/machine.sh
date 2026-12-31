@@ -63,7 +63,8 @@ files=(/etc/ssh/sshd_config)
 [ -e "${files[0]}" ] || exit 1
 if grep -q '^Include .*conf$' "${files[0]}"; then for file in /etc/ssh/sshd_config.d/*.conf; do [ ! -e "$file" ] || files+=("$file"); done; fi
 ! grep -q broken "${files[@]}" || exit 255
-[ "$1" = -t ] || cat "${files[@]}"
+# The line that reads the folder is at the top, and the first value of a setting counts.
+[ "$1" = -t ] || cat "${files[@]:1}" "${files[0]}"
 [ "$1" = -t ] || grep -q ^Port "${files[@]}" || echo Port 22
 [ "$1" = -t ] || printf 'PermitRootLogin without-password\nPasswordAuthentication yes\nKbdInteractiveAuthentication yes\nUsePAM no\n'
 FAKE
@@ -156,7 +157,8 @@ chmod 755 /usr/local/sbin/*
 
 mkdir -p /etc/ssh/sshd_config.d /etc/ufw /etc/default /etc/systemd/system/ssh.socket.d /etc/ansible/facts.d /var/lib/fleet
 echo 'Include /etc/ssh/sshd_config.d/*.conf' > /etc/ssh/sshd_config
-printf 'Port 22\nPort 5822\n' > /etc/ssh/sshd_config.d/00-fleet.conf
+fleet_file() { printf 'Port %s\n' "$@"; printf '%s no\n' PermitRootLogin PasswordAuthentication KbdInteractiveAuthentication; echo 'PubkeyAuthentication yes'; }
+fleet_file 22 5822 > /etc/ssh/sshd_config.d/00-fleet.conf
 echo 'ListenStream=22' > /etc/systemd/system/ssh.socket.d/listen.conf
 echo ENABLED=yes > /etc/ufw/ufw.conf
 for port in 22 5822; do echo "-A ufw-user-input -p tcp -m tcp --dport $port -j ACCEPT"; done > /etc/ufw/user.rules
@@ -180,7 +182,7 @@ own=/var/lib/fleet/rollback/lockdown-run
 arm() { "$undo" arm 15 && "$undo" keep "$own" && "$undo" keep "$kept"; }
 
 close_ssh() {
-  echo 'Port 5822' > /etc/ssh/sshd_config.d/00-fleet.conf
+  fleet_file 5822 > /etc/ssh/sshd_config.d/00-fleet.conf
   echo 'new' > /etc/ssh/sshd_config.d/10-added.conf
   echo 'tailnet only' > /etc/ufw/user.rules
   rm /etc/systemd/system/ssh.socket.d/listen.conf

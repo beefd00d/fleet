@@ -3,16 +3,19 @@
   ansible.builtin.command: ufw show added
   register: firewall_added
   changed_when: false
+  check_mode: false
 
 - name: Read the state of UFW
   ansible.builtin.command: ufw status verbose
   register: firewall_status
   changed_when: false
+  check_mode: false
 
 - name: Read whether UFW starts at boot # noqa: command-instead-of-module
   ansible.builtin.command: systemctl is-enabled ufw.service
   register: firewall_boot
   changed_when: false
+  check_mode: false
   failed_when: false
 
 # "ufw status" looks only at the loaded rules. After a reload that failed or was cut off they can be there while this
@@ -21,6 +24,7 @@
   ansible.builtin.command: grep -qix 'ENABLED=yes' /etc/ufw/ufw.conf
   register: firewall_enabled
   changed_when: false
+  check_mode: false
   failed_when: firewall_enabled.rc not in [0, 1]
 
 # Whoever has armed it. Arming then stops at the undo of somebody else, which would take the firewall back after this run.
@@ -28,6 +32,7 @@
   ansible.builtin.command: fleet-rollback status
   register: firewall_undo
   changed_when: false
+  check_mode: false
 
 - name: Read the settings files
   ansible.builtin.include_tasks:
@@ -40,6 +45,7 @@
   loop: [iptables, ip6tables]
   register: firewall_docker_live
   changed_when: false
+  check_mode: false
   failed_when: false
 
 - name: Read the rules for the tailnet in use
@@ -47,6 +53,7 @@
   loop: [iptables, ip6tables]
   register: firewall_tailnet_live
   changed_when: false
+  check_mode: false
   failed_when: false
 
 - name: Read what every forwarded packet passes first
@@ -57,6 +64,7 @@
   loop: [iptables, ip6tables]
   register: firewall_guard
   changed_when: false
+  check_mode: false
   failed_when: false
 
 # A rule the owner added by hand is never claimed or replaced, even when Fleet wants the same one.

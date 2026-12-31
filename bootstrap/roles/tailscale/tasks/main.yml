@@ -46,6 +46,20 @@
     group: root
     mode: "0644"
 
+- name: Look for Tailscale
+  ansible.builtin.stat:
+    path: /usr/bin/tailscale
+  register: tailscale_program
+
+- name: Say what cannot be previewed yet
+  ansible.builtin.debug:
+    msg: "No preview: the rest of this role installs Tailscale and joins your tailnet"
+  when: ansible_check_mode and not tailscale_program.stat.exists
+
+- name: End the preview of this role
+  ansible.builtin.meta: end_role
+  when: ansible_check_mode and not tailscale_program.stat.exists
+
 # The pin above decides the version. Asking for it by name would fail where a newer one is installed already.
 - name: Install Tailscale # noqa: package-latest
   ansible.builtin.apt:
@@ -64,6 +78,8 @@
   ansible.builtin.command: tailscale status --json
   register: tailscale_status
   changed_when: false
+  check_mode: false
+  ignore_errors: "{{ ansible_check_mode }}" # In a preview the service can still be stopped.
   failed_when: tailscale_status.rc not in [0, 1]
   until: tailscale_status.stdout is search('BackendState') and (tailscale_status.stdout | from_json).BackendState not in ['NoState', 'Starting']
   retries: 15
@@ -71,13 +87,20 @@
 
 - name: Join the tailnet
   ansible.builtin.include_tasks: join.yml
-  when: (tailscale_status.stdout | from_json).BackendState != 'Running'
+  when: not ansible_check_mode and not tailscale_has_joined
+
+- name: Say what a preview leaves out
+  ansible.builtin.debug:
+    msg: "This machine has not joined your tailnet, or tailscaled is stopped. The setup corrects that, and then records the addresses."
+  when: ansible_check_mode and not tailscale_has_joined
 
 - name: Read the tailnet addresses
   ansible.builtin.command: tailscale ip {{ item }}
   loop: ["-4", "-6"]
   register: tailscale_addresses
   changed_when: false
+  check_mode: false
+  when: not ansible_check_mode or tailscale_has_joined
 
 - name: Create the folder for local facts
   ansible.builtin.file:
@@ -95,3 +118,4 @@
     owner: root
     group: root
     mode: "0644"
+  when: not ansible_check_mode or tailscale_has_joined

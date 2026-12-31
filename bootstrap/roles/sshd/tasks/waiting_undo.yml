@@ -46,8 +46,9 @@
 - name: Stop while an earlier change waits to be confirmed or undone
   ansible.builtin.fail:
     msg: >-
-      An earlier change waits to be confirmed or undone, so SSH was not changed. Wait 15 minutes without starting a setup,
-      or undo that change now: sudo fleet-rollback run. Then start the setup again
+      An earlier change waits to be confirmed or undone, so SSH and the firewall were not changed. The undo tool was
+      brought up to date. Wait 15 minutes without starting a setup, or undo that change now: sudo fleet-rollback run. Then
+      start the setup again
   when:
     - not ansible_check_mode # In a preview the tool can still be the old one.
     - (sshd_undo.stdout | from_json).armed

@@ -775,8 +775,16 @@ describe('closing public SSH', () => {
     expect(publicSsh()).toMatchObject({
       state: 'open',
       openPorts: [5822],
-      finding: expect.stringContaining('fleet-restore-ssh') as string,
+      finding: expect.stringMatching(
+        /undone its last change by itself.*fleet-restore-ssh.*"Close public SSH" closes it again/,
+      ) as string,
     });
+    expect(publicSsh()?.finding).not.toContain('Check it now');
+    // Then the page has no button.
+    const withoutAdmin = readPublicSsh(database, machineId, { ...settings, FLEET_ADMIN_USER: undefined });
+    expect(withoutAdmin?.problem).toBeTruthy();
+    expect(withoutAdmin?.finding).toContain('undone its last change by itself');
+    expect(withoutAdmin?.finding).not.toContain('Close public SSH');
   });
 
   it('does not say that a machine was locked down when its first check never ended', async () => {
