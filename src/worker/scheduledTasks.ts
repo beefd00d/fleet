@@ -1,4 +1,5 @@
 import { removeOldBackups } from '../server/backups/backups';
+import { requestPulseBackup } from '../server/backups/pulseBackups';
 import type { Database } from '../server/database/connection';
 import { backUpDatabase } from '../server/database/migrate';
 import { refreshReverseNames } from '../server/detection/refreshReverseNames';
@@ -42,10 +43,11 @@ import { noteWait, startLook, takeWaits } from './waits';
 export const mayLookUpNames = (mode: WorkerSettings['NODE_ENV']) => mode === 'production';
 
 const fleetTasks: Record<FleetTaskKey, FleetTask> = {
-  fleet_backup: async (database, { FLEET_DATA_DIRECTORY }) => {
+  fleet_backup: async (database, { FLEET_DATA_DIRECTORY, FLEET_HOST_DIRECTORY }) => {
     await backUpDatabase(database.$client, backupDirectoryIn(FLEET_DATA_DIRECTORY), 'scheduled');
     removeOldBackups(FLEET_DATA_DIRECTORY);
     removeOldRuns(database);
+    requestPulseBackup(FLEET_HOST_DIRECTORY, 'scheduled');
   },
   fleet_release_check: async (database, { FLEET_RELEASES_ADDRESS }) => {
     if (!FLEET_RELEASES_ADDRESS) {

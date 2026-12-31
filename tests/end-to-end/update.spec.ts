@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { openDatabase } from '../../src/server/database/connection';
 import { writeSavedSetting } from '../../src/server/savedSettings';
@@ -205,6 +205,46 @@ test('makes a backup and shows it', async ({ page }) => {
     await expect(page.getByRole('button', { name: 'Backups and restore' })).toBeVisible();
     await page.getByRole('button', { name: 'Back up now' }).click();
     await expect(page.getByText(/^manual-.*\.sqlite$/)).toBeVisible();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    await expect(page.getByText('Backups of Pulse')).toBeHidden();
+  } finally {
+    await worker.stop();
+    await fleet.stop();
+    remove();
+  }
+});
+
+test('asks the machine for a backup of Pulse and shows how it ended', async ({ page }) => {
+  const { fleet, worker, writeStatus, requestFile, remove } = await prepareFleet();
+  const pulseRequestFile = join(dirname(requestFile), 'pulse-backup');
+  const at = new Date().toISOString();
+  const problem = 'No backup of Pulse was made. Pulse is stopped.';
+  const backup = {
+    name: 'pulse-scheduled-2026-12-31T08-30-00.000Z.tar.gz',
+    reason: 'scheduled',
+    createdAt: '2026-12-31T08:30:00.000Z',
+    sizeBytes: 12_300_000,
+  };
+  const report = {
+    runningSince: null,
+    last: { action: 'backup', result: 'skipped', message: problem, at },
+    backups: [],
+  };
+  try {
+    writeStatus('pulse-backups.json', report);
+    await openPage(page, `${fleet.address}/settings/backups`);
+    await expect(page.getByText(problem)).toBeVisible();
+    await page.getByRole('button', { name: 'Back up now' }).click();
+    await expect(page.getByText('A backup of Pulse is being made')).toBeVisible();
+    expect(readFileSync(pulseRequestFile, 'utf8')).toBe('manual');
+
+    writeStatus('pulse-backups.json', { ...report, last: { ...report.last, result: 'succeeded' }, backups: [backup] });
+    rmSync(pulseRequestFile);
+    await expect(page.getByText(backup.name)).toBeVisible();
+    await expect(page.getByText('12.3 MB')).toBeVisible();
+    await expect(page.getByText('A backup of Pulse is being made')).toBeHidden();
+    await expect(page.getByText(problem)).toBeHidden();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(0);
   } finally {
