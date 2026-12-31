@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.74.0 |
+| Version | 0.75.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:17 CST |
+| Last modified | 2026-12-31 08:31 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -306,7 +306,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 294 | Which server receives each message is not shown, only that an address is set and how the last message went | The address of a webhook is a secret, and Porkbun's keys are treated the same |
 | 295 | Messages are sent every 15 minutes at the rarest. The first task with a longest time | With a daily schedule a failed message would get no second try before it is given up |
 | 296 | All sections of the system details store older versions as differences, not only software | One way for all is simpler. A version that is shorter whole is stored whole |
-| 297 | Ports from 32768 to 60999 that a program or Docker got by chance make no change. A TCP port there on which a program itself answers others does. What `docker-proxy` listens on is only shown as a port of its container | containerd, tailscaled and Docker get other ones at each start. A port that is open to others matters, but the audit does not say whether Docker or the owner chose that of a container |
+| 297 | Ports from 32768 to 60999 that a program or Docker got by chance make no change. A TCP port there on which a program itself answers others does. So does a port of a container that the owner asked for (`requested_port`). What `docker-proxy` listens on is only shown as a port of its container | containerd, tailscaled and Docker get other ones at each start. A port that is open to others matters |
 | 298 | The history of a section of one machine is limited to 5 MB, and the oldest versions go first | A machine that lies could otherwise fill the disk of the central machine |
 | 299 | A change is shown with the time when Fleet saw it, and what was different only in between is shown as "Changed and changed back" | Fleet cannot know the real time. A user who existed for a day should not stay unseen |
 | 300 | The last day with security updates comes from a list in `src/shared/supportEnd.ts`, for Debian with its long-term support | `fleet-audit` cannot know it, and most machines do not say. A new release of a system needs a line there |

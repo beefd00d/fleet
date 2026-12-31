@@ -375,6 +375,61 @@ describe('what changes all the time', () => {
     expect(readSystemSection(database, { machineId, section: 'open_ports' }, timeZone)?.notes).toEqual([]);
   });
 
+  describe('a port of a container from 32768 to 60999', () => {
+    const withPort = (
+      port: number,
+      requested: number | null | undefined,
+      answer: { status: string; value?: unknown; problems?: string[]; reason?: string } = { status: 'known' },
+    ) =>
+      changed((audit) => {
+        const [web] = valueOf<Record<string, unknown>[]>(audit, 'containers.containers');
+        const published = { protocol: 'tcp', address: '0.0.0.0', port, container_port: 80 };
+        const container = {
+          ...web,
+          name: 'web',
+          state: 'running',
+          restart_policy: 'always',
+          swarm_service: null,
+          ports: [{ ...published, ...(requested !== undefined && { requested_port: requested }) }],
+        };
+        setAnswer(audit, 'containers.containers', { value: [container], ...answer });
+        const listed = { ...published, container: 'web', image: 'example', scope: 'any' };
+        setAnswer(audit, 'exposure.container_ports', {
+          status: 'known',
+          value: { containers: [listed], services: [] },
+        });
+      });
+
+    it('makes a version when the owner moved it', () => {
+      save(withPort(40_000, 40_000), start);
+      save(withPort(41_000, 41_000), daysLater(1));
+      expect(portChanges()).toEqual(['added 0.0.0.0:41000 → 80/tcp', 'removed 0.0.0.0:40000 → 80/tcp']);
+      expect(allChanges().find(({ section }) => section === 'containers')?.changes).toEqual([
+        { label: 'Ports', before: '0.0.0.0:40000 → 80/tcp', after: '0.0.0.0:41000 → 80/tcp' },
+      ]);
+    });
+
+    it.each([null, undefined])('makes none when Docker moved it, and requested_port is %s', (requested) => {
+      save(withPort(40_000, requested), start);
+      const before = countVersions();
+      save(withPort(41_000, requested), daysLater(1));
+      expect(countVersions()).toBe(before);
+      expect(listOf('open_ports', 'containerPorts')[0]?.facts).toContainEqual({ label: 'Port now', text: '41000' });
+    });
+
+    it.each([
+      { status: 'unknown', reason: 'timed out' },
+      { status: 'partial', value: [], problems: ['web did not answer'] },
+    ])('makes none while the containers are $status, so that nobody knows who chose it', (answer) => {
+      save(withPort(40_000, 40_000), start);
+      const before = versionsOf('open_ports').length;
+      save(withPort(40_000, 40_000, answer), daysLater(1));
+      save(withPort(40_000, 40_000), daysLater(2));
+      expect(versionsOf('open_ports')).toHaveLength(before);
+      expect(listOf('open_ports', 'containerPorts').map(({ name }) => name)).toEqual(['0.0.0.0:40000 → 80/tcp']);
+    });
+  });
+
   it('makes no version of the open ports while Docker restarts', () => {
     type Docker = 'running' | 'starting' | 'stopped';
     const withPorts = (docker: Docker, port: number) =>

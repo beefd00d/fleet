@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.82.0 |
+| Version | 0.83.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:17 CST |
+| Last modified | 2026-12-31 08:31 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -183,8 +183,8 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 204 | The Discord format was only tried with a stand-in, and never with a real channel | The escaped text can look different in the app | None needed |
 | 205 | A row of `snapshot` whose JSON is invalid breaks the dashboard. Fleet writes no such row, so it needs a damaged database | The dashboard shows an error instead of the machines | Restore a backup: "Restoring" in `docs/operations.md` |
 | 206 | The section Open ports of the system details does not say whether a port answers from outside, as the spec asks | The page says so | The checks from outside will know it |
-| 207 | The parts of the system details that need `fleet-audit` 1.7.0 were tried with real answers of four idle virtual machines, two each: no new version. No physical machine was among them, and none was watched for days | A real answer could still make a version at a check, for a reason that nobody has seen | Look at What changed on a real machine after a few days |
-| 208 | A published port of a container that the owner moves from one number between 32768 and 60999 to another is no change in the system details, because Fleet does not use `requested_port` yet, which `fleet-audit` gives since 1.7.0 for the ports in `containers.containers` | What changed does not show it. The tab shows the present number | `describePort` in `src/server/systemDetails/describeSections.ts` can use it |
+| 207 | The parts of the system details that need `fleet-audit` 1.7.0 were tried with real answers of five idle virtual machines, two or three each: no new version. No physical machine was among them, and none was watched for days | A real answer could still make a version at a check, for a reason that nobody has seen | Look at What changed on a real machine after a few days |
 | 209 | A `fleet-audit` that does not give the containers yet cannot tell Fleet that one is down. A check in the moment between the start of Docker and that of its containers then shows their ports as gone, and the next one as new | Two false changes, seldom | Goes away with the newer program |
 | 210 | In the system details, what a first incomplete list left out is shown as new once the list is complete. Of a list with more than 10,000 items, those after that are shown as gone when others come before them. A cron job with another schedule is shown as one that is gone and one that is new. In a list that is incomplete at every check, a field that really became empty keeps its old text | Changes that are none, two lines for one, or an old text. The page says that some of the list could not be read | None |
 | 211 | When the clock of the central machine was far ahead once, the versions of the system details that were saved then keep their date, and later ones are put right after them | What changed shows them only on that later day | Set the clock right. It ends when that day has come |
+| 212 | A published port of a container from 32768 to 60999 that the owner chose is shown once as gone and as new, at the first check with `fleet-audit` 1.7.0 or newer after one with an older program, which does not say who chose the number | One false change for each such port | None. It happens once |
