@@ -427,10 +427,16 @@ export const setUpTrueNasJob: JobDefinition & { steps: Record<JobStepKey<'set_up
     truenas_pulse: connectPulse,
     truenas_temporary_key: deleteTemporaryKey,
   },
-  end: (transaction, { id: jobId }) =>
+  end: (transaction, { id: jobId }) => {
     explainCutOff(transaction, {
       jobId,
       key: 'truenas_tailscale',
       text: 'TrueNAS can still go on installing the app "Tailscale". Look at "Apps" in TrueNAS before you start again\n',
-    }),
+    });
+    explainCutOff(transaction, {
+      jobId,
+      key: 'truenas_pulse',
+      text: `If TrueNAS has the API key "${pulseKeyName}" and Pulse does not read this system, nobody has a copy of that key. A new setup replaces it, or delete it in TrueNAS\n`,
+    });
+  },
 };

@@ -5,7 +5,7 @@ import { cancelledNote, interruptedNote } from '../../server/jobs/claimJob';
 
 interface CutOffStep {
   jobId: string;
-  key: 'lockdown' | 'turn_off_first_login' | 'fix_check' | 'change_firewall' | 'truenas_tailscale';
+  key: 'lockdown' | 'turn_off_first_login' | 'fix_check' | 'change_firewall' | 'truenas_tailscale' | 'truenas_pulse';
   text: string;
 }
 

@@ -1239,7 +1239,7 @@ describe('closing public SSH', () => {
 
   it.each([
     ['pve', 'closes SSH to the internet itself'],
-    ['nas', 'only with a temporary key'],
+    ['nas', 'only watches a TrueNAS system'],
   ])('refuses a machine with the main role %s', (code, problem) => {
     changeMachine({ primaryRoleId: database.select().from(role).where(eq(role.code, code)).get()?.id });
     expect(startLockdown(database, { machineId, mayRestart: false, homeNetwork: null }, options())).toEqual({

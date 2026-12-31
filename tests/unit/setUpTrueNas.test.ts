@@ -508,6 +508,17 @@ describe('a setup that is cut off', () => {
     expectNoSecret();
   });
 
+  it('says that a key for Pulse can be left when the worker was stopped there', async () => {
+    const { jobId: previewJobId } = await readPlan();
+    const jobId = jobIdOf(approve(previewJobId, true));
+    const stopping = new AbortController();
+    during('api_key.create', () => stopping.abort());
+    await work(stopping.signal);
+    expect(show(jobId).log).toContain('nobody has a copy of that key');
+    expect(keyNames()).toEqual(['fleet-setup']);
+    expectNoSecret();
+  });
+
   it('never runs again without a new look and the key', async () => {
     pulse.canLogIn = () => false;
     const { id } = await setUp();

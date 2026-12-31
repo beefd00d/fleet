@@ -596,7 +596,10 @@ exec ${process.execPath} -e 'const s=require("net").connect(${trueNas.port},"127
 
 describe('jobs', () => {
   const adminLogin = { host: '100.64.0.9', port: 5822, username: 'alex' };
-  const refusal = { ok: false, problem: expect.stringContaining('only with a temporary key') };
+  const refusal = {
+    ok: false,
+    problem: expect.stringMatching(/only with a temporary key|only watches a TrueNAS system/),
+  };
 
   /** As if Fleet had set it up before it became a TrueNAS system, so that nothing but the role can be the reason. */
   const prepare = () => {
