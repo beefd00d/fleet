@@ -2,8 +2,24 @@
 - name: Check the time of the updates
   ansible.builtin.assert:
     that: fleet_automatic_updates_time is match('^(([01][0-9]|2[0-3]):[0-5][0-9])?$')
-    fail_msg: "fleet_automatic_updates_time is {{ fleet_automatic_updates_time }}. Use a time in UTC such as 03:40, or leave it empty"
+    fail_msg: "fleet_automatic_updates_time is {{ fleet_automatic_updates_time }}. Use a time such as 03:40, or leave it empty"
     quiet: true
+
+- name: Look for the timezone of the time
+  ansible.builtin.stat:
+    path: "/usr/share/zoneinfo/{{ fleet_timezone }}"
+    follow: true # Some names, such as US/Central, are links.
+  register: automatic_updates_timezone
+  when: fleet_automatic_updates_time | length > 0
+
+- name: Stop when that timezone does not exist
+  ansible.builtin.assert:
+    that:
+      - fleet_timezone is match('^[A-Za-z0-9_+/-]+$')
+      - automatic_updates_timezone.stat.isreg | default(false)
+    fail_msg: "fleet_timezone is {{ fleet_timezone }}, which is not a timezone. Use a name such as America/Chicago."
+    quiet: true
+  when: fleet_automatic_updates_time | length > 0
 
 - name: Install the program for the updates
   ansible.builtin.apt:
