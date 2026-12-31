@@ -4,6 +4,16 @@
     name: base
     tasks_from: check-ports
 
+- name: Look for the undo tool
+  ansible.builtin.stat:
+    path: /usr/local/sbin/fleet-rollback
+  register: sshd_undo_tool
+
+# An undo puts back the settings of SSH too, so it would take the changes of this role away again after the run.
+- name: Stop while an undo waits
+  ansible.builtin.include_tasks: waiting_undo.yml
+  when: sshd_undo_tool.stat.exists and not sshd_undo_is_armed | bool
+
 - name: See whether SSH runs or starts at boot # noqa: command-instead-of-module
   ansible.builtin.command: systemctl show --property=UnitFileState,ActiveState ssh.socket ssh.service
   register: sshd_boot
