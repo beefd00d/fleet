@@ -430,6 +430,59 @@ describe('two changes of one name', () => {
     expect(nameOf('photos.example.com').warnings.join()).not.toContain('Tailscale');
   });
 
+  it.each(['a creation', 'a move'])('are not undone when a record was taken over into the entry: %s', async (kind) => {
+    let saveId = await point({ addresses: ipv4Only });
+    if (kind === 'a move') saveId = await point({ seen: seen(), machineId: silverId, addresses: ipv4Only });
+    const record = { id: '7', type: 'AAAA', name: 'photos.example.com', content: '2001:db8::30', ttl: '600' };
+    porkbun.records.push({ ...record, prio: '0' });
+    await read();
+    const found = page().names.flatMap(({ records }) => records.filter(({ owner }) => owner === 'external'));
+    takeOverRecords(
+      database,
+      found.map(({ id }) => id),
+      actor,
+    );
+    expect(nameOf('photos.example.com').records).toHaveLength(2);
+    expect(undo(saveId)).toMatchObject({ ok: false, problem: expect.stringContaining('Another record') as string });
+  });
+
+  it('can be undone after a renamed record got its name back', async () => {
+    await point();
+    await changeOutside('A', { name: 'photos2.example.com' }, 'restore');
+    const saveId = await runSave();
+    expect(undo(saveId)).toMatchObject({ ok: true });
+    await runSave();
+    expect(present()).toEqual(['A photos2.example.com 192.0.2.20', 'AAAA photos.example.com 2001:db8::20']);
+  });
+
+  it.each(['moved', 'made again'])('are not undone for a kept rename after the name was %s', async (kind) => {
+    await point();
+    await changeOutside('AAAA', { name: 'photos2.example.com' }, 'keep');
+    const renamed = () => page().history.find(({ reason }) => reason.endsWith('and kept'));
+    expect(renamed()?.undoProblem).toBeNull();
+    if (kind === 'made again') {
+      deleteRecords(database, { records: seen(), isEmailConfirmed: false }, actor);
+      await runSave();
+    }
+    const shown = kind === 'made again' ? [] : seen();
+    await point({ seen: shown, machineId: silverId, addresses: ipv4Only });
+    expect(undo(renamed()?.saveId ?? '')).toMatchObject({ ok: false });
+  });
+
+  it('can be undone for an added record after the other one followed a new address', async () => {
+    await point({ addresses: ipv4Only });
+    const added = await point({ seen: seen() });
+    database
+      .update(machineAddress)
+      .set({ address: '192.0.2.40' })
+      .where(eq(machineAddress.address, '192.0.2.20'))
+      .run();
+    const records = listOutdatedRecords(database).map(({ recordId, newAddress }) => ({ recordId, newAddress }));
+    updateAddresses(database, { records }, actor);
+    await runSave();
+    expect(undo(added)).toMatchObject({ ok: true });
+  });
+
   it('leave a record alone that was renamed at Porkbun, and kept', async () => {
     await point();
     await changeOutside('AAAA', { name: 'photos2.example.com' }, 'keep');

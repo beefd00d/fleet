@@ -10,9 +10,12 @@ interface Change {
   after: SavedRecord | null;
 }
 
-/** The A and AAAA records that are in one entry with a record of these changes, and are not in the changes themselves. */
+/**
+ * The A and AAAA records that are in one entry with a record of these changes, and are not in the changes themselves. A record
+ * that changes its name leaves one entry and joins another, so both names count.
+ */
 export function listSiblings(database: Reader, changes: readonly Change[]): ManagedRecord[] {
-  const records = changes.flatMap(({ before, after }) => before ?? after ?? []);
+  const records = changes.flatMap(({ before, after }) => [before ?? [], after ?? []].flat());
   const groupIds = records.flatMap(({ link }) => link?.groupId ?? []);
   const ownIds = changes.map(({ recordId }) => recordId);
   return database

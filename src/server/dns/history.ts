@@ -46,20 +46,13 @@ export const listSiblingsOfSave = (database: Reader, changes: readonly SavedChan
   );
 };
 
-/** Whether a record was made or changed after this save. */
-const isChangedSince = (database: Reader, { id }: { id: string }, made: readonly SavedChange[]) => {
-  const madeAt = Math.max(...made.map(({ changedAt }) => changedAt.getTime()));
+/** Whether Fleet changed a record after this moment. */
+const isChangedSince = (database: Reader, { id }: { id: string }, madeAt: Date) => {
   return Boolean(
     database
       .select({ id: dnsChange.id })
       .from(dnsChange)
-      .where(
-        and(
-          eq(dnsChange.dnsRecordId, id),
-          eq(dnsChange.result, 'succeeded'),
-          gt(dnsChange.changedAt, new Date(madeAt)),
-        ),
-      )
+      .where(and(eq(dnsChange.dnsRecordId, id), eq(dnsChange.result, 'succeeded'), gt(dnsChange.changedAt, madeAt)))
       .limit(1)
       .get(),
   );
@@ -89,13 +82,17 @@ export function findUndoProblem(database: Reader, changes: readonly SavedChange[
   }
   const siblings = listSiblingsOfSave(database, made);
   if (siblings.some(({ outside }) => outside !== null)) return outsideProblem;
-  const later = siblings.filter((row) => isChangedSince(database, row, made));
+  const madeAt = new Date(Math.max(...made.map(({ changedAt }) => changedAt.getTime())));
+  // One that was found at the provider and taken over has no change in the history.
+  const added = new Set(siblings.filter(({ createdAt }) => createdAt > madeAt));
+  const later = siblings.filter((row) => added.has(row) || isChangedSince(database, row, madeAt));
   for (const { before, after } of made) {
     const link = (before ?? after)?.link;
     // Putting this one back would then send visitors to two machines, or leave a record that was added to it.
     const isSplit = later.some(
-      ({ groupId, machineId, reach }) =>
-        groupId === link?.groupId && (!before || machineId !== link.machineId || reach !== link.reach),
+      (row) =>
+        row.groupId === link?.groupId &&
+        (before ? row.machineId !== link.machineId || row.reach !== link.reach : added.has(row)),
     );
     if (isSplit) return 'Another record of this name was added or changed since then';
     if (before && !hasAddressStill(database, before))
@@ -103,16 +100,18 @@ export function findUndoProblem(database: Reader, changes: readonly SavedChange[
   }
   const ownIds = made.flatMap(({ dnsRecordId }) => dnsRecordId ?? []);
   for (const { dnsRecordId, domainId, domainName, before, after } of made) {
-    if (after === null) {
-      if (!before) continue;
-      const others = listOthers(database, domainId, ownIds);
-      const conflict = findConflict(domainName, before, others);
-      if (conflict) return conflict;
+    const others = before ? listOthers(database, domainId, ownIds) : [];
+    // A record that comes back, or gets its earlier name back, can find something else there.
+    if (before && isAddressType(before.type) && before.name !== after?.name) {
       const isTaken = others.some(
         ({ type, name, groupId }) =>
           isAddressType(type) && name === before.name && (groupId === null || groupId !== before.link?.groupId),
       );
-      if (isAddressType(before.type) && isTaken) return 'The name has another entry by now';
+      if (isTaken) return 'The name has another entry by now';
+    }
+    if (after === null) {
+      const conflict = before && findConflict(domainName, before, others);
+      if (conflict) return conflict;
       continue;
     }
     const row = dnsRecordId ? database.select().from(dnsRecord).where(eq(dnsRecord.id, dnsRecordId)).get() : undefined;
