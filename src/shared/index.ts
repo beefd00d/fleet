@@ -9,6 +9,7 @@ export * from './machines';
 export * from './machineRules';
 export * from './setup';
 export * from './updates';
+export * from './machineUpdates';
 export * from './values';
 export * from './locations';
 export * from './naming';

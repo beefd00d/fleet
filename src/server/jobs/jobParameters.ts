@@ -1,6 +1,13 @@
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { checkRequestSchema, failureReasonSchema, fingerprintSchema, idSchema, serviceCheckSchema } from '../../shared';
+import {
+  checkRequestSchema,
+  failureReasonSchema,
+  fingerprintSchema,
+  idSchema,
+  serviceCheckSchema,
+  updateScopeSchema,
+} from '../../shared';
 import type { Transaction } from '../database/connection';
 import { job } from '../database/schema';
 import { recordsSaveSchema } from '../dns/recordsSave';
@@ -21,6 +28,8 @@ export const jobParametersSchema = z.object({
   homeNetwork: z.cidrv4().nullish(),
   /** The user to turn off. */
   firstLogin: z.string().optional(),
+  /** Which updates to install. */
+  updateScope: updateScopeSchema.optional(),
   /** The records in DNS to change. */
   save: recordsSaveSchema.optional(),
   /** The service to look for before its name points at a machine, and what was found. */

@@ -167,8 +167,9 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     title: 'Automatic security updates',
     first: every(day),
     ...dailyMinimum,
-    isBuilt: false,
+    isBuilt: true,
     isKeptByMachine: true,
+    offWarning: 'Security updates then wait until somebody installs them',
   },
   restart_window: {
     title: 'Restart window',
