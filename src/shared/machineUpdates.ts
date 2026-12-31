@@ -99,3 +99,49 @@ export interface MachineUpdates {
   /** What the owner runs on a machine that Fleet only shows. */
   commands: { title: string; text: string }[];
 }
+
+/** The counts of the last look. */
+export interface WaitingUpdates {
+  /** Null when the machine could not tell, which is not zero. */
+  security: number | null;
+  other: number | null;
+  /** The package lists are too old, or nobody knows how old, so nobody can say what waits. */
+  areListsOld: boolean;
+}
+
+/** Updates that old lists show wait all the same. Only their zero proves nothing. */
+export const countSecurityUpdates = (waiting: WaitingUpdates | null): number | null =>
+  waiting?.security || (waiting && !waiting.areListsOld ? waiting.security : null);
+
+/** What needs the owner first. */
+export const updateUrgencies = ['critical', 'warning', 'unknown', 'waiting', 'none', 'not_checked'] as const;
+export type UpdateUrgency = (typeof updateUrgencies)[number];
+
+interface SortableMoment {
+  text: string;
+  sortKey: number;
+}
+
+/** One machine on the page Updates. Moments are ready to show. */
+export interface MachineUpdatesRow {
+  id: string;
+  name: string | null;
+  identifier: string | null;
+  isCentral: boolean;
+  urgency: UpdateUrgency;
+  /** Only what the spec warns about, the worst first. */
+  reasons: string[];
+  /** Null when no audit has looked for updates yet. */
+  waiting: WaitingUpdates | null;
+  listsRefreshedAt: string | null;
+  restartNeeded: boolean | null;
+  restartNeededSince: SortableMoment | null;
+  lastAutoSuccess: SortableMoment | null;
+  hasAutoRunFailed: boolean;
+  supportState: SystemSupport['state'];
+  supportEnds: SortableMoment | null;
+  /** Null for a machine whose automatic updates Fleet does not set. */
+  automaticIsOn: boolean | null;
+  /** Why the machine does not follow its schedule yet, or null. */
+  notApplied: string | null;
+}

@@ -5,9 +5,22 @@ import { startRestart, startUpdates, startUpdateSchedule } from '../server/jobs/
 import { getWebSettings } from '../server/settings';
 import { actorOf } from '../server/signIn/actorOf';
 import { saveAutomaticUpdates as save } from '../server/updatesOfMachines/automaticUpdates';
+import { listMachineUpdates } from '../server/updatesOfMachines/listMachineUpdates';
 import { readMachineUpdates } from '../server/updatesOfMachines/readMachineUpdates';
-import { installUpdatesSchema, machineIdSchema, saveAutomaticUpdatesSchema } from '../shared';
+import { installUpdatesSchema, machineIdSchema, noInputSchema, saveAutomaticUpdatesSchema } from '../shared';
 import { machinesKey } from './machines';
+import { refreshMilliseconds } from './monitoring';
+
+export const fetchAllMachineUpdates = createServerFn({ method: 'GET' })
+  .validator(noInputSchema)
+  .handler(() => listMachineUpdates(getDatabase(), getWebSettings()));
+
+export const allMachineUpdatesQuery = () =>
+  queryOptions({
+    queryKey: [...machinesKey, 'updates'],
+    queryFn: () => fetchAllMachineUpdates(),
+    refetchInterval: refreshMilliseconds,
+  });
 
 export const fetchMachineUpdates = createServerFn({ method: 'GET' })
   .validator(machineIdSchema)

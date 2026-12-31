@@ -1,0 +1,69 @@
+import { asc, eq, sql } from 'drizzle-orm';
+import { isProxmoxNode, isServer, updateUrgencies, type MachineUpdatesRow } from '../../shared';
+import type { Database } from '../database/connection';
+import { machine, role, updateState } from '../database/schema';
+import { formatMoment } from '../formatMoment';
+import { listCheckedMachines } from '../machines/checkedMachines';
+import type { AccessSettings } from '../ssh/access';
+import { findUnappliedReason, readWantedUpdates } from './automaticUpdates';
+import { findUpdatesProblem } from './findUpdatesProblem';
+import { formatDay } from './formatDay';
+import { judgeSupport } from './systemSupport';
+import { areListsOld, judgeUrgency } from './updateUrgency';
+
+const toMoment = (moment: Date | null | undefined) =>
+  moment ? { text: formatMoment(moment), sortKey: moment.getTime() } : null;
+
+/** What the page Updates shows: every machine whose page has the tab Updates, the most urgent first. */
+export function listMachineUpdates(
+  database: Database,
+  settings: AccessSettings & { FLEET_TIMEZONE: string },
+  now = new Date(),
+): MachineUpdatesRow[] {
+  const checked = new Set(listCheckedMachines(database).map(({ id }) => id));
+  return database
+    .select({ target: machine, roleCode: role.code, state: updateState })
+    .from(machine)
+    .leftJoin(role, eq(machine.primaryRoleId, role.id))
+    .leftJoin(updateState, eq(updateState.machineId, machine.id))
+    .where(eq(machine.lifecycle, 'active'))
+    .orderBy(sql`${machine.name} is null`, asc(machine.name), asc(machine.createdAt))
+    .all()
+    .filter(({ target }) => isServer(target.kind))
+    .map(({ target: { id, name, identifier, isCentral, manageLevel }, roleCode, state }): MachineUpdatesRow => {
+      const canChange = findUpdatesProblem(database, id, settings) === null;
+      const { isOn } = readWantedUpdates(database, id);
+      // The installer turns them on for the central machine, whatever its level.
+      const isAutomatic = isOn && (isCentral || manageLevel === 'manage') && !isProxmoxNode(roleCode);
+      return {
+        id,
+        name,
+        identifier,
+        isCentral,
+        ...(state
+          ? judgeUrgency(state, isAutomatic, now)
+          : { urgency: checked.has(id) ? 'unknown' : 'not_checked', reasons: [] }),
+        waiting: state && {
+          security: state.securityCount,
+          other: state.otherCount,
+          areListsOld: areListsOld(state, now),
+        },
+        listsRefreshedAt: toMoment(state?.listsRefreshedAt)?.text ?? null,
+        restartNeeded: state?.restartNeeded ?? null,
+        restartNeededSince: toMoment(state?.restartNeededSince),
+        lastAutoSuccess: toMoment(state?.lastAutoSuccessAt),
+        hasAutoRunFailed: state?.lastAutoResult === 'failed',
+        supportState: judgeSupport(state?.supportEnds ?? null, now),
+        supportEnds: state?.supportEnds
+          ? { text: formatDay(state.supportEnds), sortKey: Date.parse(state.supportEnds) }
+          : null,
+        automaticIsOn: canChange ? isOn : null,
+        notApplied: canChange ? findUnappliedReason(database, id, settings.FLEET_TIMEZONE) : null,
+      };
+    })
+    .toSorted(
+      (first, second) =>
+        updateUrgencies.indexOf(first.urgency) - updateUrgencies.indexOf(second.urgency) ||
+        (second.waiting?.security ?? 0) - (first.waiting?.security ?? 0),
+    );
+}

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.68.0 |
+| Version | 0.69.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:27 CST |
+| Last modified | 2026-12-31 08:39 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -178,12 +178,13 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 
 | Address | Route | Made of | Server functions |
 |---|---|---|---|
-| `/` | `index.tsx` | `machines/SummaryStrip`, `machines/MachineTable` with `MachineCards` and `MachineFilters`, `updates/UpdateNotice` | `machines.ts`, `setup.ts`, `updates.ts` |
+| `/` | `index.tsx` | `machines/SummaryStrip`, `machines/MachineTable` with `MachineCards` and `MachineFilters`, `updates/UpdateNotice`, `machineUpdates/UpdatesCount` | `machines.ts`, `setup.ts`, `updates.ts` |
 | `/machines/new` | `machines.new.tsx` | `machines/AddMachine`: machine (`NewMachineForm`), location, name. What the first step asks follows from the place and the kind. Saves nothing before the last step | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
 | `/machines/<id>` | `machines.$machineId.tsx` | `machines/MachinePage`: order card while it waits for an address, then the tabs. See "The page of a machine" | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
 | `/machines/<id>/setup` | `machines.$machineId_.setup.tsx` | `bootstrap/SetUpMachine`: connection, fingerprint, login, review. See "Before a setup starts" | `jobs.ts`, `machines.ts` |
 | `/jobs/<id>` | `jobs.$jobId.tsx` | `jobs/JobPage`: steps, output, cancel, run again | `jobs.ts` |
 | `/domains` | `domains/index.tsx` | `domains/DomainsPage`: all domains on one page. A choice of domains, what is about all of them, then the tabs Names (`NameList`), Other records (`OtherRecords`), History (`DnsHistory`) and Domains (`DomainRows`, with **Managed**). See "Domains and their records" | `domains.ts` |
+| `/updates` | `updates.tsx` | `machineUpdates/UpdatesPage`: the updates of all servers in use, the most urgent first. `?show=` is the filter. See "The updates of a machine" | `machineUpdates.ts` |
 | `/discovered` | `discovered.tsx` | `discovered/DiscoveredPage`: what an outside service knows and Fleet does not, what the owner linked, and what is ignored | `monitoring.ts` |
 | `/settings/health` | `settings/health.tsx` | `machines/HealthLimitsForm` | `monitoring.ts` |
 | `/domains/point` | `domains/point.tsx` | `domains/PointName`: a new name, or with `?record=` the entry of a record, then `PointReview` with what Fleet found there | `domains.ts` |
@@ -1048,6 +1049,10 @@ Of a job, `queued_at` was added for the wait. **Run again** uses the row of the 
 The tab **Updates** (`src/components/machineUpdates/`) shows `update_state`, which `readers/updates.ts` fills from each audit. The rules are in `src/server/updatesOfMachines/`.
 
 - **Never "zero" without proof.** A count is null when the machine could not list its updates. With package lists older than 3 days, or of unknown age, the page says that it cannot say what waits.
+- **The page Updates** (`/updates`, `listMachineUpdates`) reads `update_state` of all machines in one query, and no audit. `judgeUrgency` has the days of the table "Warnings" in section 6 of the spec, and is the only place on this page that
+  judges. A package that automatic updates leave out, such as Docker, counts as late after 7 days and not after 2, because nothing should have installed it. A machine without fresh lists is `unknown`, and comes before those where updates only wait.
+  It installs nothing: a row leads to the tab of its machine. 101 machines with 60 packages each take about 250 ms for the whole page from the production build. `updatesPage.spec.ts` fails above 500 ms.
+- **`countSecurityUpdates`** decides for the page and for the line on the dashboard (`UpdatesCount`) whether a count can be trusted: null for a zero from old lists.
 - **`findUpdatesProblem`** says why Fleet changes nothing: the central machine and a Proxmox node only get commands to copy. Each job asks it again when it starts.
 - **`data/os-support.json`** has the end of support of each system, with sources. `checkedOn` is when somebody compared all dates. After 183 days the page says that they can be out of date. Compare them for each release.
   For Debian the end is that of LTS, whose updates come from the same source.

@@ -8,6 +8,7 @@ const paths = [
   '/domains?tab=history',
   '/guides',
   '/guides/locked-out',
+  '/updates',
   '/settings/setup',
   '/settings/updates',
   '/settings/backups',

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.75.0 |
+| Version | 0.76.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:27 CST |
+| Last modified | 2026-12-31 08:39 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -318,3 +318,6 @@ Choices made where the spec left room, with the reason. Newest last.
 | 306 | An installation runs as a service of its own on the machine, and cancelling the job does not stop it | dpkg that is cut off leaves a broken machine. An update of Tailscale cuts the connection of the job |
 | 307 | After an installation or a restart the job fails when a service or container that ran before does not run | Otherwise a machine whose site is down would look updated |
 | 308 | Automatic updates are daily only. Another rhythm is refused with a reason | The spec says daily. A weekly time would leave known holes open for a week |
+| 309 | The page Updates sorts by the warnings of the spec. Updates that automatic updates leave out, such as Docker, are late after 7 days also where automatic updates are on | The spec gives 2 days "because they should have been installed", and nothing installs these |
+| 310 | The count on the dashboard is the number of machines on which security updates wait, as a line below the numbers and not as one of them | Section 9 lists the numbers of the strip without it, and section 6 asks for a count |
+| 311 | The dashboard and the page show "Unknown" and not "None" when the package lists are older than 3 days, and "(old lists)" beside a count | The spec: never zero from old lists |

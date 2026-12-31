@@ -1,4 +1,4 @@
-import { isRented, isServer } from '../../shared';
+import { isRented, isServer, type WaitingUpdates } from '../../shared';
 import type { MachineSummary } from '../../server/machines/listMachines';
 
 export const unknownText = 'Unknown';
@@ -59,9 +59,15 @@ export function trafficText({
 
 export function updatesText({ kind, updatesWaiting }: Pick<MachineSummary, 'kind' | 'updatesWaiting'>): string {
   if (!isServer(kind)) return notApplicableText;
-  const { security = null, other = null } = updatesWaiting ?? {};
+  return describeWaiting(updatesWaiting);
+}
+
+/** Zero from old lists would look like a machine that has everything. */
+export function describeWaiting(waiting: WaitingUpdates | null): string {
+  const { security = null, other = null, areListsOld = false } = waiting ?? {};
   if (security === null && other === null) return unknownText;
   const parts = [...(security ? [`${security} security`] : []), ...(other ? [`${other} other`] : [])];
+  if (areListsOld) return parts.length === 0 ? unknownText : `${parts.join(', ')} (old lists)`;
   return parts.join(', ') || 'None';
 }
 
