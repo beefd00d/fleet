@@ -409,7 +409,7 @@ when working on it:
 | Set up, read the log, check the result | `POST server.setup` `{serverId}`, `GET server.setupLog?serverId=`, `GET server.validate?serverId=` |
 | Deploy an image | `project.create`, `application.create` (with `environmentId` and `serverId`), `application.saveDockerProvider`, `domain.create`, `application.deploy` |
 | Status | `GET application.one?applicationId=`, field `applicationStatus` |
-| Run a Compose file | `project.create` `{name,description}` gives `project` and `environment`. `compose.create` `{name,composeType:"docker-compose",environmentId,appName}`, then `compose.update` `{composeId,sourceType:"raw",composeFile,composePath}` (without it the source is GitHub) and `compose.deploy` `{composeId}`, which answers before it is done |
+| Run a Compose file | `project.create` `{name,description}` gives `project` and `environment`. `compose.create` `{name,composeType:"docker-compose",environmentId,appName}`, then `compose.update` `{composeId,sourceType:"raw",composeFile,composePath}` (without it the source is GitHub) and `compose.deploy` `{composeId}`, which answers before it begins. `compose.one?composeId=` has `deployments[]` with `deploymentId` and `status` (`running`, `done`, `error`) |
 | Compose files that exist | `project.all`, in `environments[].compose[]` with `composeId`, `name` and `composeStatus` |
 
 - **`server.setup` answers `true` even when it failed.** With sudo taken away, the script stopped at its first

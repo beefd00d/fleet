@@ -6,7 +6,7 @@ import { machine, role, snapshot, trafficPeriod } from '../database/schema';
 import { formatMoment } from '../formatMoment';
 import { readPollState } from '../integrations/integrationHealth';
 import { pulseKey } from '../integrations/pulse';
-import { describePulseAccess, type PulseSettings } from '../integrations/pulseAccess';
+import { describePulseAccess, unreadablePulseProblem, type PulseSettings } from '../integrations/pulseAccess';
 import { getWebSettings } from '../settings';
 import { findCountedInterfaces } from '../traffic/countedInterfaces';
 import { countTraffic, toTerabytes } from './traffic';
@@ -65,9 +65,9 @@ export function findPulseProblem(database: Reader, machineId: string, settings: 
   if (target.lifecycle !== 'active' || target.manageLevel !== 'manage') {
     return 'Set the machine up first. The setup also connects it to Pulse';
   }
-  return describePulseAccess(settings).state === 'set'
-    ? null
-    : 'Pulse is not connected to Fleet yet. See Settings > Integrations';
+  const { state } = describePulseAccess(settings);
+  if (state === 'unreadable') return unreadablePulseProblem;
+  return state === 'set' ? null : 'Pulse is not connected to Fleet yet. See Settings > Integrations';
 }
 
 const formatDay = (moment: Date) =>

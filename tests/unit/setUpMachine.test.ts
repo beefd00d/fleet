@@ -1619,12 +1619,22 @@ describe('connecting a machine to Pulse', () => {
     expect(pulse.tokens.map(({ id: tokenId }) => tokenId)).toEqual(['token-2']);
   });
 
-  it('leaves no token behind when the agent cannot be installed', async () => {
+  it('takes no token away that the agent can have, when it does not work the second time', async () => {
+    reportWith('token-1');
+    await setUp(passwordLogin);
+    writeFileSync(join(fakes, 'fail-pulse_agent'), '');
+    const again = startPulseInstallation(database, machineId, options());
+    if (!again.ok) throw new Error(again.problem);
+    await runNext();
+    expect(read(again.jobId)?.state).toBe('failed');
+    expect(pulse.tokens.map(({ id }) => id)).toEqual(['token-1', 'token-2']);
+  });
+
+  it('says why the agent cannot be installed', async () => {
     writeFileSync(join(fakes, 'fail-pulse_agent'), '');
     const id = await setUp(passwordLogin);
     expect(stateOf(id).pulse).toMatchObject({ state: 'failed' });
     expect(stateOf(id).pulse?.note).toContain('No space left');
-    expect(pulse.tokens).toEqual([]);
   });
 
   it('says that Pulse cannot be reached', async () => {

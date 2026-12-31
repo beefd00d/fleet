@@ -47,6 +47,8 @@
     cmd: /usr/local/sbin/fleet-pulse deploy
     stdin: "{{ {'compose': lookup('ansible.builtin.template', 'pulse-compose.yaml.j2'), 'dokploy_key': fleet_dokploy_api_key} | to_json }}"
   register: tailnet_services_deployed
+  # Ansible writes the input of a command to the journal, and the key is in it.
+  no_log: true
   changed_when: (tailnet_services_deployed.stdout | from_json).changed
   failed_when: false # The next task says what is wrong.
   when: not ansible_check_mode
@@ -62,6 +64,10 @@
   ansible.builtin.debug:
     msg: "{{ item }}"
   loop: "{{ (tailnet_services_deployed.stdout | default('{\"notes\": []}', true) | from_json).notes }}"
+
+- name: Leave the rest as it is while Pulse is stopped
+  ansible.builtin.meta: end_role
+  when: not ansible_check_mode and not (tailnet_services_deployed.stdout | from_json).running
 
 - name: Let Fleet's worker reach Pulse
   ansible.builtin.template:

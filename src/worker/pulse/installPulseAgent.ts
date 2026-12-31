@@ -52,32 +52,43 @@ async function installAgent(context: JobContext, access: PulseAccess) {
   const wayIn = openWayIn(context);
   const { id, token } = await createAgentToken(asking, machineId);
   protectSecret(token);
+  // Through the connection, never in arguments, which every user of the machine can see.
+  const script = `umask 077\nmkdir -p /run/fleet\ncat > ${tokenFile} <<'${endOfToken}'\n${token}\n${endOfToken}\n`;
   try {
-    // Through the connection, never in arguments, which every user of the machine can see.
-    const script = `umask 077\nmkdir -p /run/fleet\ncat > ${tokenFile} <<'${endOfToken}'\n${token}\n${endOfToken}\n`;
     const { code, problems } = await runAsRoot(context, wayIn, { script });
     if (code !== 0) throw new StepFailure(`The token could not be put on the machine: ${problems}`);
-    const variables = {
-      ...readVariables(context, wayIn.access),
-      fleet_pulse_url: access.agentAddress,
-      fleet_pulse_token_file: tokenFile,
-    };
-    const { skipNote } = await runPlaybook(context, { ...wayIn, tags: ['pulse_agent'], variables });
-    if (skipNote) throw new StepFailure(skipNote);
-    await waitForReport(context, access, id);
   } catch (error) {
-    // The token of before stays, in case the agent still has it. Cancelling the job must not leave a new one behind.
+    // Cancelling the job must not leave it behind.
     await removeAgentToken({ access, signal: new AbortController().signal }, id).catch(() =>
       log('The new token could not be removed from Pulse. Remove it there, under Settings > API Tokens'),
     );
     throw error;
   }
+  const variables = {
+    ...readVariables(context, wayIn.access),
+    fleet_pulse_url: access.agentAddress,
+    fleet_pulse_token_file: tokenFile,
+  };
+  // From here on the agent can have the new token or still the old one, so a failure leaves both. The next success removes the others.
+  const { skipNote } = await runPlaybook(context, { ...wayIn, tags: ['pulse_agent'], variables });
+  if (skipNote) throw new StepFailure(skipNote);
+  await waitForReport(context, access, id);
   await removeOldAgentTokens(asking, machineId, id);
+}
+
+/** Not yet, also when Pulse did not answer this time. */
+async function hasReported(asking: Parameters<typeof hasAgentReported>[0], tokenId: string) {
+  try {
+    return await hasAgentReported(asking, tokenId);
+  } catch (error) {
+    if (error instanceof PulseError && !error.wasRefused) return false;
+    throw error;
+  }
 }
 
 async function waitForReport({ log, signal }: JobContext, access: PulseAccess, tokenId: string) {
   for (let look = 0; look < mostLooks; look += 1) {
-    if (await hasAgentReported({ access, signal }, tokenId)) {
+    if (await hasReported({ access, signal }, tokenId)) {
       log('Pulse has the first report of the agent');
       return;
     }

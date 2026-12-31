@@ -94,6 +94,9 @@ const shownText = z.string().transform(cutTo(longestText));
 /** One strange value of one machine must not hide all others, so it counts as unknown. */
 const orNull = <Schema extends z.ZodType>(schema: Schema) => schema.nullish().catch(null);
 const amount = orNull(z.number().nonnegative());
+/** A longer one is no uptime, and the start of the machine would not be a date. */
+const longestUptimeSeconds = 100 * 366 * 86_400;
+const uptimeAmount = orNull(z.number().nonnegative().max(longestUptimeSeconds));
 const counter = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const moment = orNull(z.iso.datetime({ offset: true }).transform((text) => new Date(text).toISOString()));
 
@@ -110,7 +113,7 @@ const resourceSchema = z.object({
   name: shownText,
   status: z.string(),
   lastSeen: moment,
-  uptime: amount,
+  uptime: uptimeAmount,
   identity: orNull(z.object({ ipAddresses: orNull(z.array(z.string())) })),
   metrics: orNull(
     z.object({
@@ -127,7 +130,7 @@ const resourceSchema = z.object({
       osName: orNull(shownText),
       osVersion: orNull(shownText),
       cpuCount: orNull(z.number().int().positive()),
-      uptimeSeconds: amount,
+      uptimeSeconds: uptimeAmount,
       networkInterfaces: orNull(z.array(networkSchema)),
       defaultGateways: orNull(z.array(z.object({ interface: z.string() }))),
     }),

@@ -1,4 +1,4 @@
-import { and, eq, gt, lte } from 'drizzle-orm';
+import { and, eq, gt, lte, notInArray, sql } from 'drizzle-orm';
 import type { Transaction } from '../database/connection';
 import { machine, trafficCounter, trafficPeriod } from '../database/schema';
 import type { PulseSnapshot } from '../integrations/pulse';
@@ -47,10 +47,15 @@ function openPeriod(
     transaction
       .insert(trafficPeriod)
       .values({ machineId, periodStart: start, ...values })
-      // One with the same start that has ended already: only its end was another one.
+      // One with the same start that has ended already goes on, together with what was counted since.
       .onConflictDoUpdate({
         target: [trafficPeriod.machineId, trafficPeriod.periodStart],
-        set: { periodEnd: end, complete: false },
+        set: {
+          periodEnd: end,
+          bytesIn: sql`${trafficPeriod.bytesIn} + ${values.bytesIn}`,
+          bytesOut: sql`${trafficPeriod.bytesOut} + ${values.bytesOut}`,
+          complete: false,
+        },
       })
       .returning()
       .get()
@@ -68,15 +73,21 @@ export function addTraffic(
   transaction: Transaction,
   { machineId, snapshot, isSameSource }: { machineId: string; snapshot: PulseSnapshot; isSameSource: boolean },
 ) {
+  if (!isSameSource) transaction.delete(trafficCounter).where(eq(trafficCounter.machineId, machineId)).run();
   const target = transaction.select().from(machine).where(eq(machine.id, machineId)).get();
   if (!target || !snapshot.reportedAt) return;
   const reportedAt = new Date(snapshot.reportedAt);
   const startedAt = snapshot.startedAt ? new Date(snapshot.startedAt) : null;
   const interfaces = findCountedInterfaces(snapshot, target.hosting);
+  const counters = transaction.select().from(trafficCounter).where(eq(trafficCounter.machineId, machineId)).all();
+  // A counter that is not in every report would hide a restart or the end of a period, so one that comes back starts again.
+  const names = interfaces.map(({ name }) => name);
+  transaction
+    .delete(trafficCounter)
+    .where(and(eq(trafficCounter.machineId, machineId), notInArray(trafficCounter.interface, names)))
+    .run();
   if (interfaces.length === 0) return;
 
-  if (!isSameSource) transaction.delete(trafficCounter).where(eq(trafficCounter.machineId, machineId)).run();
-  const counters = transaction.select().from(trafficCounter).where(eq(trafficCounter.machineId, machineId)).all();
   const readTimes = counters.map(({ readAt }) => readAt.getTime());
   const lastRead = readTimes.length > 0 ? new Date(Math.max(...readTimes)) : null;
   // Pulse repeats the last report of a machine that is silent.

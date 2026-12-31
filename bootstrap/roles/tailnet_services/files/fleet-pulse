@@ -4,7 +4,7 @@
   fleet-pulse deploy   Settings as JSON on stdin: compose, dokploy_key
   fleet-pulse access   Settings as JSON on stdin: address, agent_address
 
-Both change only what is different and print one JSON object: changed, notes and maybe problem. Secrets come in through
+Both change only what is different and print one JSON object: changed, running, notes and maybe problem. Secrets come in through
 stdin and stay in files that only root can read. Nothing of them is ever printed.
 """
 import base64
@@ -33,6 +33,8 @@ HANDOVER_FILE = "/var/lib/fleet/app/status/pulse.json"
 FLEET_USER = 1000
 
 START_SECONDS = 600
+# For a container that is just starting again.
+RESTART_SECONDS = 30
 ANSWER_SECONDS = 60
 SCOPES = {
     "read": ("fleet-read", ["monitoring:read"]),
@@ -146,13 +148,39 @@ def is_running(image):
     return result.returncode == 0 and result.stdout.strip() == "true " + image
 
 
-def wait_for_pulse(image):
-    deadline = time.monotonic() + START_SECONDS
-    while time.monotonic() < deadline:
-        if is_running(image) and request(PULSE + "/api/health", {})[0] == 200:
-            return
+DEPLOYMENT_PROBLEM = "The reason is in the panel of Dokploy, under Fleet > Pulse > Deployments"
+
+
+def wait_until(is_done, seconds):
+    deadline = time.monotonic() + seconds
+    while not is_done():
+        if time.monotonic() > deadline:
+            return False
         time.sleep(3)
-    raise Problem("Pulse did not start in 10 minutes. The reason is in the panel of Dokploy, under Fleet > Pulse > Deployments")
+    return True
+
+
+def list_deployments(key, compose_id):
+    return ask_dokploy(key, "compose.one?composeId=" + compose_id)["deployments"]
+
+
+def run_deployment(key, compose_id):
+    """Dokploy answers before it begins, and the old container goes on until then."""
+    before = {one["deploymentId"] for one in list_deployments(key, compose_id)}
+    ask_dokploy(key, "compose.deploy", {"composeId": compose_id})
+
+    def has_ended():
+        new = [one["status"] for one in list_deployments(key, compose_id) if one["deploymentId"] not in before]
+        if "error" in new or "cancelled" in new:
+            raise Problem("Dokploy could not deploy Pulse. " + DEPLOYMENT_PROBLEM)
+        return "done" in new
+
+    if not wait_until(has_ended, START_SECONDS):
+        raise Problem("Dokploy did not deploy Pulse in 10 minutes. " + DEPLOYMENT_PROBLEM)
+
+
+def answers(image):
+    return is_running(image) and request(PULSE + "/api/health", {})[0] == 200
 
 
 def deploy(settings):
@@ -161,10 +189,11 @@ def deploy(settings):
     wanted = hashlib.sha256(compose.encode()).hexdigest()
     state = read_state()
     if state.get("compose") == wanted:
-        if is_running(image):
+        if wait_until(lambda: answers(image), RESTART_SECONDS):
             return False, []
         if not key:
-            raise Problem("Pulse is stopped. Start it in the panel of Dokploy, or run install.sh with --pulse")
+            return False, ["Pulse is stopped, so nothing of it was changed. Start it in the panel of Dokploy, or run "
+                           "install.sh with --pulse"]
     elif not key:
         if state.get("compose"):
             return False, ["This version of Fleet has another version of Pulse or other settings for it. Nothing was "
@@ -173,8 +202,9 @@ def deploy(settings):
     compose_id = find_compose(key)
     ask_dokploy(key, "compose.update", {
         "composeId": compose_id, "sourceType": "raw", "composeFile": compose, "composePath": "docker-compose.yml"})
-    ask_dokploy(key, "compose.deploy", {"composeId": compose_id})
-    wait_for_pulse(image)
+    run_deployment(key, compose_id)
+    if not wait_until(lambda: answers(image), START_SECONDS):
+        raise Problem("Pulse did not start in 10 minutes. " + DEPLOYMENT_PROBLEM)
     save_state({**state, "compose": wanted})
     return True, []
 
@@ -257,9 +287,9 @@ def main():
     os.umask(0o077)
     try:
         changed, notes = {"deploy": deploy, "access": access}[sys.argv[1]](json.load(sys.stdin))
-        result = {"changed": changed, "notes": notes}
+        result = {"changed": changed, "running": request(PULSE + "/api/health", {})[0] == 200, "notes": notes}
     except Problem as problem:
-        result = {"changed": False, "notes": [], "problem": str(problem)}
+        result = {"changed": False, "running": False, "notes": [], "problem": str(problem)}
     print(json.dumps(result))
     return 1 if "problem" in result else 0
 

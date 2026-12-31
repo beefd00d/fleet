@@ -68,6 +68,14 @@ const usageOfAtlas = () => readPulseUsage(database, atlasId, settings);
 const problem = () => readIntegrationHealth(database, 'pulse').problem;
 
 describe('reading Pulse', () => {
+  it('reads all others when one machine gives an impossible uptime', async () => {
+    pulse.items = [later(atlasItem, 0, { uptimeSeconds: 9.2e18 }), harborItem];
+    await poll();
+    expect(problem()).toBeNull();
+    expect(findMachine('harbor')?.name).toBe('harbor');
+    expect(usageOfAtlas()?.usage).toMatchObject({ isUp: true });
+  });
+
   it('shows only addresses that belong to one machine', async () => {
     const bridge = { name: 'br-1a2b', addresses: ['172.20.0.1/16'], rxBytes: 0, txBytes: 0 };
     const networkInterfaces = [...atlasItem.agent.networkInterfaces, bridge] as PulseItem['agent']['networkInterfaces'];

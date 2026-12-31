@@ -185,3 +185,4 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 205 | When `svc:pulse` works later, or Pulse moves, machines that have the agent keep the old address | They go offline in Pulse once the old address is gone | **Install the Pulse agent again** on each |
 | 206 | What a machine sent and received between the last reading and a restart is not counted, at most 30 seconds in normal use | Traffic is a little too low | None. The provider's meter counts |
 | 207 | Pulse gives no counters for a Proxmox node, so Fleet has no traffic for one | Its allowance is never compared | Look at the provider's meter |
+| 208 | The data of Pulse, its history and settings, is in no backup. Section 12 of the spec wants it off the machine | They are lost with the disk. Fleet's own data is not affected | Copy the volume `fleet-pulse-data` with restic |

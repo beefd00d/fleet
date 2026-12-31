@@ -16,7 +16,7 @@ Run the same command again to reconnect to a run, to continue after a failure, o
   --machine-only               Leave out Dokploy's panel and Fleet. Later runs remember it
   --central                    Add Dokploy's panel and Fleet to a machine that was set up with --machine-only
   --pulse                      Also install Pulse, which watches all machines. For a central machine that is set up. Asks
-                               for an API key of the Dokploy panel, which is used once and not saved
+                               for an API key of the Dokploy panel, which is removed when the setup has succeeded
   --build                      Build Fleet's images on the VPS instead of downloading a release
   --allow-downgrade            Go on when this clone has an older version of Fleet than the machine. Without it, the
                                run stops before it changes anything. Read "Downgrading" in docs/operations.md first
@@ -1147,6 +1147,10 @@ ask_dokploy_key() {
 use_pulse() {
   [ "$pulse" = true ] || return 0
   [ "$(saved_answer fleet_tailnet_services)" != "[pulse]" ] || return 0
+  # A list over several lines would lose only its first one.
+  if [ -n "$(read_remote "grep -E '^fleet_tailnet_services:[[:space:]]*(#.*)?$' $ANSWERS_FILE 2> /dev/null || true")" ]; then
+    die "fleet_tailnet_services in $ANSWERS_FILE on the machine is a list over several lines. Write it as [pulse] and run this again"
+  fi
   remote_root "
     set -e
     umask 077

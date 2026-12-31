@@ -30,6 +30,7 @@ class FakeServices:
     def __init__(self):
         self.projects, self.calls, self.running = [], [], ""
         self.password, self.tokens, self.count = None, [], 0
+        self.deployments, self.deployment_ends = [], "done"
 
     def request(self, url, headers, body=None, method=None):
         path = url.split("/api/", 1)[1]
@@ -48,12 +49,16 @@ class FakeServices:
         if path == "compose.update":
             self.compose = body["composeFile"]
         if path == "compose.deploy":
-            self.running = next(line.split("image: ")[1] for line in self.compose.splitlines() if "image: " in line)
+            self.deployments.append({"deploymentId": f"d{len(self.deployments)}", "status": self.deployment_ends})
+            if self.deployment_ends == "done":
+                self.running = next(line.split("image: ")[1] for line in self.compose.splitlines() if "image: " in line)
+        if path == "compose.one?composeId=c1":
+            return 200, {"deployments": list(self.deployments)}
         return 200, self.projects
 
     def pulse(self, path, headers, body, method):
         if path == "health":
-            return 200, {}
+            return 200 if self.running else 0, {}
         if path == "security/quick-setup":
             if headers["X-Setup-Token"] != BOOTSTRAP_TOKEN or self.password:
                 return 401, None
@@ -91,7 +96,8 @@ class FleetPulse(unittest.TestCase):
         self.program.request = self.services.request
         for patch in (mock.patch.object(self.program.subprocess, "run", self.services.run),
                       mock.patch.object(self.program.os, "fchown"),
-                      mock.patch.object(self.program, "START_SECONDS", 0.1)):
+                      mock.patch.object(self.program, "START_SECONDS", 0),
+                      mock.patch.object(self.program, "RESTART_SECONDS", 0)):
             patch.start()
             self.addCleanup(patch.stop)
         # The tests do not run as root, so the owner is the one who runs them.
@@ -108,7 +114,7 @@ class FleetPulse(unittest.TestCase):
         self.services.calls.clear()
         self.assertEqual(self.deploy(), (False, []))
         self.assertEqual(self.deploy("right-key"), (False, []))
-        self.assertEqual(self.services.calls, [])
+        self.assertEqual(set(self.services.calls), {"health"})
 
     def test_uses_the_service_that_is_there(self):
         self.deploy("right-key")
@@ -127,8 +133,20 @@ class FleetPulse(unittest.TestCase):
         self.assertFalse(changed)
         self.assertRegex(notes[0], "Nothing was changed. Run install.sh with --pulse")
         self.services.running = ""
-        with self.assertRaisesRegex(self.program.Problem, "Pulse is stopped"):
-            self.deploy()
+        changed, notes = self.deploy()
+        self.assertFalse(changed)
+        self.assertRegex(notes[0], "Pulse is stopped")
+
+    def test_does_not_take_the_old_container_for_the_new_one(self):
+        self.deploy("right-key")
+        self.services.deployment_ends = "error"
+        changed = COMPOSE + "    mem_limit: 1g\n"
+        for _ in range(2):
+            with self.assertRaisesRegex(self.program.Problem, "could not deploy Pulse"):
+                self.deploy("right-key", changed)
+        self.services.deployment_ends = "running"
+        with self.assertRaisesRegex(self.program.Problem, "did not deploy Pulse in 10 minutes"):
+            self.deploy("right-key", changed)
 
     def test_leaves_no_token_that_may_do_everything(self):
         self.assertEqual(self.program.access(ADDRESSES), (True, []))

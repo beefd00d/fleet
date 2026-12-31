@@ -84,7 +84,7 @@ function CurrentUsage({ usage }: { usage: NonNullable<PulseUsage['usage']> }) {
 
 /** Installs the agent, or says what has to be done first. Nothing for a Proxmox node whose setup did it. */
 function ConnectToPulse({ machineId, data }: { machineId: string; data: PulseUsage }) {
-  const { usage, installProblem, isCentral, isProxmoxNode } = data;
+  const { usage, installProblem, isCentral, isProxmoxNode, pulse } = data;
   const change = useChange();
   const navigate = useNavigate();
   const [isStarting, setIsStarting] = useState(false);
@@ -107,7 +107,7 @@ function ConnectToPulse({ machineId, data }: { machineId: string; data: PulseUsa
   if (installProblem) {
     return usage ? null : (
       <p className="m-0">
-        {installProblem}. <Link to="/settings/integrations">Open Integrations</Link>
+        {installProblem}. {pulse.state !== 'set' && <Link to="/settings/integrations">Open Integrations</Link>}
       </p>
     );
   }

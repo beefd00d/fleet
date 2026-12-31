@@ -13,4 +13,5 @@ pulse_agent_folder: /etc/pulse-agent
 # On the central machine the role tailnet_services leaves both. A value in the settings comes first.
 pulse_agent_saved: "{{ (ansible_facts['ansible_local'] | default({})).fleet_pulse | default({}, true) }}"
 pulse_agent_url: "{{ fleet_pulse_url | default(pulse_agent_saved.url | default(''), true) }}"
+pulse_agent_may_stay: "{{ pulse_agent_answer.status != 200 and pulse_agent_has_token and fleet_pulse_url | length == 0 }}"
 pulse_agent_token_source: "{{ fleet_pulse_token_file | default(pulse_agent_saved.token_file | default(''), true) }}"

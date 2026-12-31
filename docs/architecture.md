@@ -1074,15 +1074,15 @@ A stand-in is there to be replaced: keep its file, its key and its signature. To
 | The access | `readPulseAccess`: what was entered in Settings, locked with Fleet's secret key, or else `status/pulse.json` from the installer |
 | The poll | All items of type `agent`, linked with `planLinks` and saved with `saveItems`. A machine that Fleet does not know goes to Discovered, never into the inventory |
 | Specs | Threads and RAM are taken only when nothing was detected (`specs_source` is `none`) |
-| Joining Pulse | `connectToPulse`. For a server: a token of its own, the role `pulse_agent`, a wait of up to 2 minutes for the first report, then the older tokens of the machine are deleted. When a part fails, the new token is deleted. For a Proxmox node: its read-only token and the fingerprint of its certificate go to Pulse |
+| Joining Pulse | `connectToPulse`. For a server: a token of its own, the role `pulse_agent`, a wait of up to 2 minutes for the first report, then the older tokens of the machine are deleted. Before the role has started, a failure deletes the new token. After that the agent can have either, so both stay until an installation succeeds. For a Proxmox node: its read-only token and the fingerprint of its certificate go to Pulse |
 | The page | `readPulseUsage` for the tab Usage. **Open Pulse** leads to the address for the machines, because the one for Fleet exists only inside the central machine |
 
 **How traffic is counted** (`src/server/traffic/`):
 
 - Pulse gives counters since the start of a machine. Each poll adds the difference to the period (`addTraffic`). `traffic_counter` has the last counters.
 - **A counter that is lower than before started again,** so all of it is new. What was sent between the last poll and the restart is lost. When that gap is more than 5 minutes, the period is marked as incomplete.
-- **A period** runs from the reset day to the next one at midnight in `TZ` (`findPeriod`). Day 31 is the last day of a shorter month. Without a reset day it is the calendar month. After a change of the day the bytes stay and the period is incomplete.
-- **Which interfaces count** (`findCountedInterfaces`): each one with a public address, once, however many addresses it has. Without any, the one of the default route, for a provider that translates addresses. Never a virtual one, and never a VLAN beside its own card, whose bytes are in the card's.
+- **A period** runs from the reset day to the next one at midnight in `TZ` (`findPeriod`). Day 31 is the last day of a shorter month. Without a reset day it is the calendar month. After a change of the day the bytes stay and the period is incomplete. Two rows that become one are added up.
+- **Which interfaces count** (`findCountedInterfaces`): each one with a public address, once, however many addresses it has. Without any, the one of the default route, for a provider that translates addresses. One that was away starts again and makes the period incomplete. Never a virtual one, and never a VLAN beside its own card, whose bytes are in the card's.
 - Nothing is counted at home. A Proxmox node has no counters in Pulse, and its page says so.
 - **When the way of counting is not confirmed,** in and out together are compared with the allowance, because that is the strictest way, and the page says "Counting method not confirmed".
 

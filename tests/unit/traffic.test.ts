@@ -76,15 +76,17 @@ describe('counting the traffic', () => {
   });
 
   const booted = '2027-01-01T00:00:00Z';
+  const reportCards = (at: string, networks: PulseSnapshot['networks'], isSameSource = true, startedAt = booted) => {
+    const snapshot = { ...unknownToPulse, isUp: true, networks, reportedAt: new Date(at).toISOString(), startedAt };
+    database.transaction((transaction) => addTraffic(transaction, { machineId, snapshot, isSameSource }));
+  };
   const report = (
     at: string,
     [receivedBytes, sentBytes]: [number, number],
     { startedAt = booted, isSameSource = true, name = 'eth0' } = {},
   ) => {
-    const reportedAt = new Date(at).toISOString();
-    const networks = [card(name, ['203.0.113.7', '203.0.113.8'], receivedBytes, sentBytes)];
-    const snapshot = { ...unknownToPulse, isUp: true, networks, reportedAt, startedAt };
-    database.transaction((transaction) => addTraffic(transaction, { machineId, snapshot, isSameSource }));
+    const cards = [card(name, ['203.0.113.7', '203.0.113.8'], receivedBytes, sentBytes)];
+    reportCards(at, cards, isSameSource, startedAt);
   };
   const periods = () =>
     database
@@ -173,6 +175,35 @@ describe('counting the traffic', () => {
     report('2027-01-10T12:00:00Z', [1000, 1000]);
     report('2027-01-10T12:00:30Z', [90_000, 90_000], { isSameSource: false });
     expect(periods()).toEqual([[0, 0, false]]);
+  });
+
+  it('forgets the counters of another machine even when the first report has no card that counts', () => {
+    report('2027-01-10T12:00:00Z', [1000, 1000]);
+    reportCards('2027-01-10T12:00:30Z', [], false);
+    report('2027-01-10T12:01:00Z', [9_000_000, 9_000_000]);
+    expect(periods()).toEqual([[0, 0, false]]);
+  });
+
+  it('does not put what a card did while it was away into the period in which it comes back', () => {
+    reachFebruary();
+    const first = card('eth0', ['203.0.113.7'], 2010, 2020);
+    reportCards('2027-02-19T23:59:30Z', [first, card('eth1', ['203.0.113.9'], 1000, 1000)]);
+    reportCards('2027-02-28T12:00:00Z', [first]);
+    reportCards('2027-03-02T12:00:00Z', [first]);
+    reportCards('2027-03-02T12:00:30Z', [first, card('eth1', ['203.0.113.9'], 900_000, 900_000)]);
+    expect(periods().at(-1)).toEqual([0, 0, false]);
+  });
+
+  it('puts two periods together when a later reset day makes them one', () => {
+    database.update(machine).set({ trafficResetDay: 28 }).where(eq(machine.id, machineId)).run();
+    report('2027-03-01T12:00:00Z', [0, 0]);
+    report('2027-03-27T12:00:00Z', [1000, 1000]);
+    report(new Date(+day('2027-03-28') + 60_000).toISOString(), [1000, 1000]);
+    report('2027-03-29T12:00:00Z', [5000, 5000]);
+    expect(periods().map(([bytesIn]) => bytesIn)).toEqual([1000, 4000]);
+    database.update(machine).set({ trafficResetDay: 31 }).where(eq(machine.id, machineId)).run();
+    report('2027-03-29T12:00:30Z', [5000, 5000]);
+    expect(periods()).toEqual([[5000, 5000, false]]);
   });
 
   it('counts a card that got another name at a restart from zero', () => {

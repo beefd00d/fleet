@@ -384,17 +384,17 @@ lets through to the machine can do it. The panel also answers on port 3000 over 
 ./bootstrap/install.sh --pulse root@<address of the central machine>
 ```
 
-It asks for the key and does not save it. Delete the key in Dokploy afterwards. After that Fleet reads Pulse by itself. Other machines get the agent in their setup, or with **Install the Pulse agent** on their tab Usage.
+It asks for the key, and removes it from the machine when the setup has succeeded. Delete the key in Dokploy afterwards. After that Fleet reads Pulse by itself. Other machines get the agent in their setup, or with **Install the Pulse agent** on their tab Usage.
 
 **Sign in to Pulse** as `admin`. The password: `sudo jq -r .admin_password /etc/fleet/private/pulse.json`. When you change it in Pulse, change it in that file too, or the next run of `install.sh` stops and says so.
 
-**It is not in Fleet's backups.** The history and settings of Pulse are in the Docker volume `fleet-pulse-data`.
+**It is in no backup.** The history and settings of Pulse are in the Docker volume `fleet-pulse-data`.
 
 | Seen | What to do |
 |---|---|
 | "Pulse cannot be reached" in Fleet | `sudo docker ps --filter name=fleet-pulse`, and `systemctl status fleet-pulse-worker.socket`. Fleet shows the last data until then |
 | "Pulse does not accept ..." in Fleet | A token was deleted in Pulse. Run `install.sh` again, which makes it again |
-| "Pulse is stopped" from `install.sh` | Start it in the panel of Dokploy, or run `install.sh` with `--pulse` |
+| "Pulse is stopped" in the output of `install.sh`. The rest of the setup went on | Start it in the panel of Dokploy, or run `install.sh` with `--pulse` |
 | "Pulse has an admin already" | `/etc/fleet/private/pulse.json` is lost or has no password. Without the password the way out is to delete the service in Dokploy and the volume `fleet-pulse-data`, which deletes the history, and to run `--pulse` again. Then install the agents again |
 | "This machine cannot reach Pulse" in a job | The Tailscale policy: "What the Tailscale policy needs" in `docs/security.md` |
 

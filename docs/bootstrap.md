@@ -385,7 +385,7 @@ purpose: machines in use are for Phase 6.
   `<(command)` works. The key goes over ssh's input to a 0600 file and is deleted after a successful run. After a
   failure it stays, so that the next run can continue.
 - `--dokploy-key-file` is the same for the API key of Dokploy, which `--pulse` needs. Without it the installer asks, before it changes anything. Both keys go
-  over ssh's input as two lines, and `start.sh` writes them into the same file, which only root can read.
+  over ssh's input as two lines, and `start.sh` writes them into the same file, which only root can read. After a failure it stays there for the next run.
 - `--sudo-password-file` takes a **file** too, refuses one that other users can read, and works with `<(command)`. The
   password must be on one line. It is never written to the machine. See `docs/security.md`.
 - `--ssh-identity` together with `--admin-key-file` keeps the installer and ssh away from `~/.ssh` completely.
@@ -833,7 +833,9 @@ panel. Any other name in that list stops the role. A new machine refuses `--puls
 | `/var/lib/fleet/app/status/pulse.json` | The two addresses, and the tokens for reading and for adding machines | root and Fleet's containers, which cannot change it |
 | `/etc/ansible/facts.d/fleet_pulse.fact` | Where the agent of this machine reports to, and where its token is. No secret | Everybody |
 
-- **A run without the key keeps Pulse as it is** and changes nothing. When a newer Fleet brings another version of Pulse, it says so and goes on. `--pulse` installs it.
+- **A run without the key keeps Pulse as it is** and changes nothing. When a newer Fleet brings another version of Pulse, or Pulse is stopped, it says so and goes on. `--pulse` repairs both.
+- **The task that gets the key has `no_log`,** because Ansible writes the input of a command to the journal.
+- `fleet-pulse` waits for the end of its own deployment in Dokploy. The old container goes on until then and would look like success.
 - **A token that somebody deleted in Pulse is made again** by the next run.
 - The rule of UFW has the comment `fleet pulse`. The role `firewall` removes only rules whose comment is exactly `fleet`.
 - `fleet-pulse` never prints a secret, and gets the key through its input.
@@ -848,7 +850,7 @@ machine and record `tests/recorded/pulse.json` again. An older agent goes on wor
 Installs the agent of Pulse on any machine but a Proxmox node, which Pulse reads through its API.
 
 - `fleet_pulse_url` and `fleet_pulse_token_file` say where it reports to and where its token is. Fleet gives both. The central machine has them from `tailnet_services`. Without an address the role is skipped.
-- **It first asks Pulse from the machine,** and stops before it installs anything when the tailnet does not let it through.
+- **It first asks Pulse from the machine,** and stops before it installs anything when the tailnet does not let it through. On the central machine, where the agent is there already, it leaves it as it is and goes on.
 - One program with a checksum, in `/usr/local/bin/pulse-agent`, as the user `pulse-agent` in `pulse-agent.service`. `fleet-audit` knows that name.
 - The token is copied to `/etc/pulse-agent/token`, readable by root and the agent. Fleet puts the source into `/run`, so it is gone after a restart, and a run without it keeps the copy.
 - With Docker on the machine, the agent is in the group `docker`. When Docker is installed later, run the role again.
