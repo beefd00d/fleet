@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.43.0 |
+| Version | 0.44.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:15 CST |
+| Last modified | 2026-12-31 09:32 CST |
 
 ## Standing rules for everyone working on this
 
@@ -72,7 +72,7 @@ Open points:
 | Releases | `v0.1.0`, `v0.1.1` and `v0.1.2` published on 2026-12-30 by `release.yml` from `master`, each with two signed images and a signed `fleet-release.json`. A tester installed 0.1.0 from the public release on Ubuntu 24.04 and Debian 13 droplets, updated with the button to 0.1.1 and 0.1.2, went back and forth, and tried 15 bad releases: none was accepted. Open: the undo after a cut while containers are replaced |
 - **Live machine (owner's request, 2026-12-29):** one extra droplet, outside the limit for test droplets, runs the latest merged state of the app for the owner to look at over the tailnet. The lead redeploys it after every merge into the phase branch, with a script outside the repository that builds the images on the workstation and loads them over SSH. It is not installed from a release.
 
-## Phase 2 and 2b: Bootstrap from the app, Domains and DNS (closed on 2026-12-31; goes out as 0.2.0)
+## Phase 2 and 2b: Bootstrap from the app, Domains and DNS (closed and released as 0.2.0 on 2026-12-31)
 
 | Part | State |
 |---|---|
@@ -99,17 +99,22 @@ Open points:
 | Part | State |
 |---|---|
 | Foundation | Merged: schedules for each machine, the audit on a schedule, one migration, shared types, the outbox, and stand-ins for the tasks, jobs, tabs and roles of the other packages. Reviewed by a second agent. Shown on one Ubuntu 24.04 guest with the real worker. "Monitoring: the foundation" in `docs/architecture.md` has the packages and where each adds its work |
-| Checks | Done on the branch `p3-checks`: the engine, the expected state, the look from outside, the hourly check, the page Checks. Reviewed by a second agent. Shown on two Ubuntu 24.04 guests with the installed Fleet: a new user, a new key, a container port, SSH on another port and UFW off were each found by the next check, told once and ended by **This is expected**. Not shown: IPv6 from another machine, a real public address, and a Proxmox node |
-| Schedules and notifications (package D) | On its branch: Settings > Schedules, the tab of a machine, Settings > Notifications, the sender and the daily summary. Shown with the built processes on the workstation, with ntfy.sh, and with local stand-ins for a webhook and Discord. The summary was tried with made-up findings |
-| Diagnostics | Done on the branch `p3-diagnostics`: Settings > Diagnostics with the two limits and the times of tasks, jobs and steps. Not shown with a real machine |
-| Package I: Tailscale, matching, Discovered, health status, dashboard | On the branch `p3-matching-health`. Never tried with a real list of devices: the owner's client needs the scope "Devices, Core: Read" |
+| Checks | Merged: the engine, the expected state, the look from outside, the hourly check, the page Checks. Reviewed by a second agent. Shown on two Ubuntu 24.04 guests with the installed Fleet: a new user, a new key, a container port, SSH on another port and UFW off were each found by the next check, told once and ended by **This is expected**. Not shown: IPv6 from another machine, a real public address, and a Proxmox node |
+| Schedules and notifications (package D) | Merged: Settings > Schedules, the tab of a machine, Settings > Notifications, the sender and the daily summary. Shown with the built processes on the workstation, with ntfy.sh, and with local stand-ins for a webhook and Discord. The summary was tried with made-up findings |
+| Diagnostics | Merged: Settings > Diagnostics with the two limits and the times of tasks, jobs and steps. Not shown with a real machine |
+| Package I: Tailscale, matching, Discovered, health status, dashboard | Merged. Never tried with a real list of devices: the owner's client needs the scope "Devices, Core: Read" |
+| Tab System and the sections of the audit behind it | Merged: `fleet-audit` reads software, schedules, containers, updates, routes and the firewall of a Proxmox node, and the tab shows each section with its changes and a search. What was tried is in `KNOWN_ISSUES.md` 207 |
+| Updates of a machine and the page Updates | Merged: installing security updates, restarting a machine and its schedule are jobs, and the page lists all machines by urgency |
+| Home gateway | Merged: Fleet reaches machines at home through their gateway, asks network devices, and lists the open ports of a home. The limits are in `KNOWN_ISSUES.md` 225 to 227 |
+| Fix it and the page Firewall | Being built |
+| Pulse and traffic | Being built |
+| TrueNAS, updates on several machines, the acceptance test of the phase | Not begun. They come after the two above, in this order |
 
 ## Next
 
-1. Release 0.2.0. The notes, the version and `node scripts/release.mjs check v0.2.0` are ready. Before the tag: the update from
-   0.1.4 to 0.2.0 on a test machine, with the button and with `install.sh`, and going back. After it: the published release from the
-   internet.
-2. The other packages of Phase 3, Monitoring. Its scope and "Done when" list are in section 13 of `FLEET_SPEC.md`.
+1. The rest of Phase 3, Monitoring, in the order of the table above. Its scope and "Done when" list are in section 13 of `FLEET_SPEC.md`.
+2. Look at the published 0.2.0 from the internet: a fresh installation, and the update from 0.1.4. Before the tag, the update passed on
+   virtual machines, with the button and with `install.sh`, and so did going back.
 
 Phase 2 and 2b are closed with these parts not tested: two managed domains with real data, a real provider's console, a real home router, and
 the Tailscale login of another person. They are in `KNOWN_ISSUES.md`.

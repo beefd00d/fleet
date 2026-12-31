@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.32.0 |
+| Version | 0.33.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:23 CST |
+| Last modified | 2026-12-31 09:42 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -79,6 +79,9 @@ a clone with an older version it stops before it changes anything: see "Downgrad
 **Go back** on the same page returns to the version from before, for 7 days after an update. The database goes back too,
 so what was changed in Fleet since the update is lost. A backup of that is made first, as `before-go-back-<time>.sqlite`.
 There is one step back only, and none after `--build`.
+
+Wait 3 minutes, then load the page again, and change nothing before that. The page of 0.1.4 can look finished after about 10 seconds,
+while the updater still watches for 2 minutes and undoes the change when 0.1.4 fails.
 
 ## Downgrading
 
