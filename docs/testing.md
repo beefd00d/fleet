@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.76.0 |
+| Version | 0.78.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:30 CST |
+| Last modified | 2026-12-31 08:51 CST |
 
 ## The web app
 
@@ -119,6 +119,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/sendNotifications.test.ts` | The three formats, hostile text, pauses, two addresses, redirects, a killed and a stopped worker, the daily summary, and that no address is in the database, the log or the page. `tests/receiver.ts` is a real server on this computer that answers, refuses or hangs. One test waits 10 seconds for it |
 | `tests/end-to-end/schedules.spec.ts`, `notifications.spec.ts` | Both pages of Settings and the tab of a machine. The worker does not run there |
 | `tests/unit/readMachine.test.ts` | The audit without a job, with a stand-in for `ssh`: what is saved, that a failed login changes nothing, a job that starts meanwhile, the central machine |
+| `tests/unit/listMachineUpdates.test.ts`, `tests/end-to-end/updatesPage.spec.ts` | The page Updates: how urgent each state is, which machines are listed, filter, sorting, the count on the dashboard, and that 100 machines take under 500 ms |
 | `tests/unit/machineUpdates.test.ts`, `tests/end-to-end/machineUpdates.spec.ts` | The updates of machines: what the page says about an audit, support dates, the schedule, who is refused, and the jobs with a stand-in for `ssh`. The script that installs is not run by any test: try a change of it on a real machine |
 | `tests/unit/checks.test.ts` | The checks on the recorded audit, changed for each case: what is a finding, how loud, how often it is told, accepting, jobs, answers in part or none. Each case about a finding that must not end was once a fault |
 | `tests/unit/lookFromOutside.test.ts` | The look from outside with a stand-in for `ssh`: which ports, IPv6, the central machine, a machine that lies or fails, and `quick_check` |

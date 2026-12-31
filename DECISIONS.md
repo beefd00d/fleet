@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.76.0 |
+| Version | 0.79.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:30 CST |
+| Last modified | 2026-12-31 08:51 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -306,7 +306,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 294 | Which server receives each message is not shown, only that an address is set and how the last message went | The address of a webhook is a secret, and Porkbun's keys are treated the same |
 | 295 | Messages are sent every 15 minutes at the rarest. The first task with a longest time | With a daily schedule a failed message would get no second try before it is given up |
 | 296 | All sections of the system details store older versions as differences, not only software | One way for all is simpler. A version that is shorter whole is stored whole |
-| 297 | Ports from 32768 to 60999 that a program or Docker got by chance make no change. A TCP port there on which a program itself answers others does. What `docker-proxy` listens on is only shown as a port of its container | containerd, tailscaled and Docker get other ones at each start. A port that is open to others matters, but the audit does not say whether Docker or the owner chose that of a container |
+| 297 | Ports from 32768 to 60999 that a program or Docker got by chance make no change. A TCP port there on which a program itself answers others does. So does a port of a container that the owner asked for (`requested_port`). What `docker-proxy` listens on is only shown as a port of its container | containerd, tailscaled and Docker get other ones at each start. A port that is open to others matters |
 | 298 | The history of a section of one machine is limited to 5 MB, and the oldest versions go first | A machine that lies could otherwise fill the disk of the central machine |
 | 299 | A change is shown with the time when Fleet saw it, and what was different only in between is shown as "Changed and changed back" | Fleet cannot know the real time. A user who existed for a day should not stay unseen |
 | 300 | The last day with security updates comes from the list in `data/os-support.json`, for Debian with its long-term support | `fleet-audit` cannot know it, and most machines do not say. A new release of a system needs a line there |
@@ -318,15 +318,20 @@ Choices made where the spec left room, with the reason. Newest last.
 | 306 | An installation runs as a service of its own on the machine, and cancelling the job does not stop it | dpkg that is cut off leaves a broken machine. An update of Tailscale cuts the connection of the job |
 | 307 | After an installation or a restart the job fails when a service or container that ran before does not run | Otherwise a machine whose site is down would look updated |
 | 308 | Automatic updates are daily only. Another rhythm is refused with a reason | The spec says daily. A weekly time would leave known holes open for a week |
-| 309 | A list that was read completely and is empty is expected without a review | Nothing can hide in it, and every machine without containers would otherwise show "not reviewed" for ever. Not when nobody could look |
-| 310 | One message for each run of a check with all critical findings that are new in it | One change shows in several checks: a container port is a program, a container and an open port. The owner reads it once |
-| 311 | A finding that only follows from one that was told is not told again: about a port that is known to be open to the internet, and ports that answer while the firewall is known to be off. SSH on a public port always is | The hourly check sees a part of a change first, and the full check hours later the rest |
-| 312 | A finding ends only when somebody looked again at the same address and port. Without that it stays open | A machine that hides, or a helper that was taken away, must not turn a critical finding into "as expected again" |
-| 313 | After a job of Fleet only what carries its mark is taken over, only after success, and never what was a finding before. It narrows 265 | Otherwise any job would accept what an intruder did before it. The price: after a job that failed half way, Fleet's own new rules are findings until the owner accepts them |
-| 314 | Users, keys and sudo rules that go away are forgotten at once, programs, containers and ports after 24 hours | A key that comes back is suspicious. A service that restarts is not |
-| 315 | A port that is accepted over IPv4 is not accepted over IPv6 | The two are opened separately, and one is easily forgotten |
-| 316 | The image of a container is told in the text of a finding but is no part of what is accepted | Each update has another image, and each would be a critical finding |
-| 317 | All chains of UFW that are loaded are compared, not only those of its rules | A rule put into `ufw-before-input` with `iptables` lets in as much. The price is a list of about 100 lines to accept once on a machine that was not set up by Fleet |
-| 318 | The check of Pulse applies always and not only after a review | It is a service that Fleet installs itself. Without the agent the check does not apply |
-| 319 | The firewall of a machine that Fleet only monitors is checked only after the owner asked for it on its page | Fleet did not set it up, and the finding would be there on every such machine |
-| 320 | The look from outside happens only with `NODE_ENV=production` | A development copy must not scan the owner's machines |
+| 309 | The page Updates sorts by the warnings of the spec. Updates that automatic updates leave out, such as Docker, are late after 7 days also where automatic updates are on | The spec gives 2 days "because they should have been installed", and nothing installs these |
+| 310 | The count on the dashboard is the number of machines on which security updates wait, as a line below the numbers and not as one of them | Section 9 lists the numbers of the strip without it, and section 6 asks for a count |
+| 311 | The dashboard and the page show "Unknown" and not "None" when the package lists are older than 3 days, and "(old lists)" beside a count | The spec: never zero from old lists |
+| 312 | After a restart that failed or was cancelled, a machine with the same main role can be restarted once a full check has seen the first one, or after a day | The spec: wait until one is healthy. Without an end, a machine that is gone for good would block the others for ever |
+| 313 | A list that was read completely and is empty is expected without a review | Nothing can hide in it, and every machine without containers would otherwise show "not reviewed" for ever. Not when nobody could look |
+| 314 | One message for each run of a check with all critical findings that are new in it | One change shows in several checks: a container port is a program, a container and an open port. The owner reads it once |
+| 315 | A finding that only follows from one that was told is not told again: about a port that is known to be open to the internet, and ports that answer while the firewall is known to be off. SSH on a public port always is | The hourly check sees a part of a change first, and the full check hours later the rest |
+| 316 | A finding ends only when somebody looked again at the same address and port. Without that it stays open | A machine that hides, or a helper that was taken away, must not turn a critical finding into "as expected again" |
+| 317 | After a job of Fleet only what carries its mark is taken over, only after success, and never what was a finding before. It narrows 265 | Otherwise any job would accept what an intruder did before it. The price: after a job that failed half way, Fleet's own new rules are findings until the owner accepts them |
+| 318 | Users, keys and sudo rules that go away are forgotten at once, programs, containers and ports after 24 hours | A key that comes back is suspicious. A service that restarts is not |
+| 319 | A port that is accepted over IPv4 is not accepted over IPv6 | The two are opened separately, and one is easily forgotten |
+| 320 | The image of a container is told in the text of a finding but is no part of what is accepted | Each update has another image, and each would be a critical finding |
+| 321 | All chains of UFW that are loaded are compared, not only those of its rules | A rule put into `ufw-before-input` with `iptables` lets in as much. The price is a list of about 100 lines to accept once on a machine that was not set up by Fleet |
+| 322 | The check of Pulse applies always and not only after a review | It is a service that Fleet installs itself. Without the agent the check does not apply |
+| 323 | The firewall of a machine that Fleet only monitors is checked only after the owner asked for it on its page | Fleet did not set it up, and the finding would be there on every such machine |
+| 324 | The look from outside happens only with `NODE_ENV=production` | A development copy must not scan the owner's machines |
+| 325 | The scheduled checks of updates use the rules of the page Updates, and lists of packages older than 3 days make the check "unknown" | Two copies of the same days had already become different. Nobody knows what waits when the lists are old |

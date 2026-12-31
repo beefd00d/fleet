@@ -19,6 +19,7 @@ import {
   describeValues,
   findTargetProblem,
   findTimingProblem,
+  isExactTime,
   type ScheduleValues,
 } from './changeSchedules';
 import { countFrom, findLastRun, isBuilt, isTarget, readSchedule, type Schedule } from './schedules';
@@ -56,7 +57,7 @@ export function listMachineSchedules(database: Reader, machineId: string, now = 
   const machines = listCheckedMachines(database).filter(({ id }) => id === machineId);
   if (machines.length === 0) return [];
   return machineTaskKeys
-    .filter(isBuilt)
+    .filter((taskKey) => findTargetProblem(database, { taskKey, machineId }) === null)
     .map((taskKey) => describeSchedule(database, { taskKey, machineId }, { machines, now }));
 }
 
@@ -76,6 +77,7 @@ function describeSchedule(
   const usual = machineId === null ? first : readSchedule(database, taskKey);
   const { enabled, intervalSeconds, cronExpression, windowStart, windowEnd } = values;
   const isForAll = isMachineTask(taskKey) && machineId === null;
+  const isOwnTime = machineId !== null && isExactTime(taskKey, values) && ownRowOf(database, target) !== undefined;
   const ownMachines = isForAll ? listOwnMachines(database, taskKey, machines) : [];
   return {
     ...target,
@@ -84,7 +86,7 @@ function describeSchedule(
     timing: { intervalSeconds, cronExpression, windowStart, windowEnd },
     description: describeValues(values),
     /** What Reset to default brings back. Null when the schedule is that already. */
-    usual: areSameValues(values, usual) ? null : describeValues(usual),
+    usual: areSameValues(values, usual) && !isOwnTime ? null : describeValues(usual),
     offWarning: offWarning ?? null,
     minimumSeconds,
     maximumSeconds: maximum?.seconds ?? null,
@@ -248,7 +250,9 @@ export function listOffTasks(database: Reader): OffTask[] {
       .flatMap(({ machineId }): OffTask[] => {
         if (machineId === null) return [{ taskKey, title, warning, machine: null }];
         const machine = machines.get(machineId);
-        return machine ? [{ taskKey, title, warning, machine: { id: machine.id, name: machine.name } }] : [];
+        return machine && findTargetProblem(database, { taskKey, machineId }) === null
+          ? [{ taskKey, title, warning, machine: { id: machine.id, name: machine.name } }]
+          : [];
       });
   });
 }

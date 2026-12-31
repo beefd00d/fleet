@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   automaticUpdatesSchema,
   dailyExpression,
+  isProxmoxNode,
   toCronExpression,
   type AutomaticUpdates,
   type AutomaticUpdatesChange,
@@ -10,7 +11,7 @@ import {
   type ScheduleTarget,
 } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
-import { schedule, snapshot } from '../database/schema';
+import { machine, schedule, snapshot } from '../database/schema';
 import { startUpdateSchedule } from '../jobs/changeJobs';
 import { listCheckedMachines } from '../machines/checkedMachines';
 import { saveSchedule } from '../schedules/changeSchedules';
@@ -131,7 +132,9 @@ export function findUnappliedReason(database: Reader, machineId: string, timezon
   const { settings, problem } = readApplied(database, machineId);
   // Its rules can be older too, such as which packages are left out.
   if (!settings) return problem ?? 'It was set up by an older version of Fleet, and has the rules of that one';
-  return isSame(wanted, timezone, settings) ? null : (problem ?? 'Fleet has not changed it on the machine yet');
+  // A try that failed can have changed a part of it.
+  if (problem) return problem;
+  return isSame(wanted, timezone, settings) ? null : 'Fleet has not changed it on the machine yet';
 }
 
 /** For the pages of schedules: what the machine says, or on how many machines the default is missing. */
@@ -190,4 +193,21 @@ export function saveAutomaticUpdates(
   const saved = saveSchedule(database, { taskKey, machineId, timing, enabled: isOn }, options.actor);
   if (saved.ok) applyKeptSchedule(database, { machineId }, options);
   return saved;
+}
+
+/** Since when the machine should install security updates by itself. Null when it should not. */
+export function readAutomaticSince(
+  database: Reader,
+  {
+    id,
+    isCentral,
+    manageLevel,
+    createdAt,
+  }: Pick<typeof machine.$inferSelect, 'id' | 'isCentral' | 'manageLevel' | 'createdAt'>,
+  roleCode: string | null,
+): Date | null {
+  // The installer turns them on for the central machine, whatever its level and its schedule.
+  const isAutomatic =
+    isCentral || (readWantedUpdates(database, id).isOn && manageLevel === 'manage' && !isProxmoxNode(roleCode));
+  return isAutomatic ? (readAppliedAt(database, id) ?? createdAt) : null;
 }

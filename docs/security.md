@@ -225,7 +225,7 @@ How they work: "Checks" in `docs/architecture.md`.
 - **They find changes, not intruders.** Whoever has root on a machine can make its answer look right. Only the look from outside does not depend on it, and it sees only TCP ports.
 - **The machine that looks from outside is believed.** One that somebody has broken into can say "silent" for every port. It gets only addresses and ports, Fleet logs in there as it does for its own audit, and the program runs without sudo. Choose one that is not the most exposed.
 - **Everything a machine says is hostile text.** Control and direction characters are replaced, long texts are cut with a hash of the whole so that a change behind the cut still counts, and a list has at most 500 entries.
-- **A job of Fleet never ends an open finding.** The comment `fleet` on a rule of the firewall is text that anybody with root can write. A rule that gets it while a successful job of Fleet runs is taken for Fleet's own (`KNOWN_ISSUES.md` 217).
+- **A job of Fleet never ends an open finding.** The comment `fleet` on a rule of the firewall is text that anybody with root can write. A rule that gets it while a successful job of Fleet runs is taken for Fleet's own (`KNOWN_ISSUES.md` 218).
 - **Accepting is bound to what was shown**, so a second change cannot slip in behind the first.
 
 ## Published container ports

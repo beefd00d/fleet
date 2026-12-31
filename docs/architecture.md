@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.69.0 |
+| Version | 0.71.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:30 CST |
+| Last modified | 2026-12-31 08:51 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -178,12 +178,13 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 
 | Address | Route | Made of | Server functions |
 |---|---|---|---|
-| `/` | `index.tsx` | `machines/SummaryStrip`, `machines/MachineTable` with `MachineCards` and `MachineFilters`, `updates/UpdateNotice` | `machines.ts`, `setup.ts`, `updates.ts` |
+| `/` | `index.tsx` | `machines/SummaryStrip`, `machines/MachineTable` with `MachineCards` and `MachineFilters`, `updates/UpdateNotice`, `machineUpdates/UpdatesCount` | `machines.ts`, `setup.ts`, `updates.ts` |
 | `/machines/new` | `machines.new.tsx` | `machines/AddMachine`: machine (`NewMachineForm`), location, name. What the first step asks follows from the place and the kind. Saves nothing before the last step | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
 | `/machines/<id>` | `machines.$machineId.tsx` | `machines/MachinePage`: order card while it waits for an address, then the tabs. See "The page of a machine" | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
 | `/machines/<id>/setup` | `machines.$machineId_.setup.tsx` | `bootstrap/SetUpMachine`: connection, fingerprint, login, review. See "Before a setup starts" | `jobs.ts`, `machines.ts` |
 | `/jobs/<id>` | `jobs.$jobId.tsx` | `jobs/JobPage`: steps, output, cancel, run again | `jobs.ts` |
 | `/domains` | `domains/index.tsx` | `domains/DomainsPage`: all domains on one page. A choice of domains, what is about all of them, then the tabs Names (`NameList`), Other records (`OtherRecords`), History (`DnsHistory`) and Domains (`DomainRows`, with **Managed**). See "Domains and their records" | `domains.ts` |
+| `/updates` | `updates.tsx` | `machineUpdates/UpdatesPage`: the updates of all servers in use, the most urgent first. `?show=` is the filter. See "The updates of a machine" | `machineUpdates.ts` |
 | `/discovered` | `discovered.tsx` | `discovered/DiscoveredPage`: what an outside service knows and Fleet does not, what the owner linked, and what is ignored | `monitoring.ts` |
 | `/settings/health` | `settings/health.tsx` | `machines/HealthLimitsForm` | `monitoring.ts` |
 | `/domains/point` | `domains/point.tsx` | `domains/PointName`: a new name, or with `?record=` the entry of a record, then `PointReview` with what Fleet found there | `domains.ts` |
@@ -1050,16 +1051,21 @@ Of a job, `queued_at` was added for the wait. **Run again** uses the row of the 
 The tab **Updates** (`src/components/machineUpdates/`) shows `update_state`, which `readers/updates.ts` fills from each audit. The rules are in `src/server/updatesOfMachines/`.
 
 - **Never "zero" without proof.** A count is null when the machine could not list its updates. With package lists older than 3 days, or of unknown age, the page says that it cannot say what waits.
+- **The page Updates** (`/updates`, `listMachineUpdates`) reads `update_state` of all machines in one query, and no audit. `judgeUrgency` has the days of the table "Warnings" in section 6 of the spec, and is the only place on this page that
+  judges. A package that automatic updates leave out, such as Docker, or that is held counts as late after 7 days and not after 2, because nothing should have installed it. Waiting times end at the last look, so a machine that does not answer becomes `unknown` and not
+  critical. `unknown` is also one without a known end of support or need for a restart. It comes before those where updates only wait. A machine that may be switched off, and is, is `offline` without reasons.
+  It installs nothing: a row leads to the tab of its machine. 101 machines with 60 packages each take about 300 ms for the whole page from the production build. `updatesPage.spec.ts` fails above 500 ms.
+- **`countSecurityUpdates`** decides for the page and for the line on the dashboard (`UpdatesCount`) whether a count can be trusted: null for a zero from old lists.
 - **`findUpdatesProblem`** says why Fleet changes nothing: the central machine and a Proxmox node only get commands to copy. Each job asks it again when it starts.
 - **`data/os-support.json`** has the end of support of each system, with sources. `checkedOn` is when somebody compared all dates. After 183 days the page says that they can be out of date. Compare them for each release.
   For Debian the end is that of LTS, whose updates come from the same source.
 - **The schedule** `automatic_updates` is kept by the machine. `readWantedUpdates` turns the row into what the role gets: an interval means the time of the system, `M H * * *` that time, and a window or a time of the
-  default row is spread over the machines. Any other expression, such as weekly, is refused (`isDaily`). `applyKeptSchedule` starts the job after a change on the tab or on the pages of schedules; a new default goes to each machine without a schedule of its own. `readVariables` passes it, so a repeated setup changes nothing.
+  default row is spread over the machines. Any other expression, such as weekly, is refused (`isDaily`). A machine that asks for exactly the time of the default keeps a row of its own (`isExactTime`), because the default is spread. `findTargetProblem` refuses the task on a machine whose updates Fleet may not change, and its tab Schedules does not show it. `applyKeptSchedule` starts the job after a change on the tab or on the pages of schedules; a new default goes to each machine without a schedule of its own. `readVariables` passes it, so a repeated setup changes nothing.
   `runRoles` saves what was written, and the page compares that with what is wanted. A machine without such a note was set up by an older version, whose role left out other packages, so the page offers to bring the schedule to it.
 - **`install_updates`** starts `fleet-updates.service` on the machine with `systemd-run` and reads its output every 3 seconds. dpkg goes on when the connection breaks, when the worker stops and when the job is cancelled. Script, output and result are in `/run/fleet-updates`,
   in memory, so a full disk does not lose them. It waits up to 10 minutes for the locks of apt, and refuses when less than 500 MB are free (150 MB on a separate `/boot`). `security` runs `unattended-upgrade`, so it leaves out the
   same packages as the timer. The folder is removed only after a job has read the result: the next job first shows and saves what an unread one did. A shutdown waits for the script (`trap`), up to 15 minutes. `all` runs `apt-get upgrade --with-new-pkgs`, which removes nothing. Neither changes the release or restarts the machine.
-- **`restart_machine`** runs only when the owner asks. It is refused while packages are being installed, and while another machine with the same main role restarts. It waits for a new boot ID.
+- **`restart_machine`** runs only when the owner asks. It is refused while packages are being installed, while another machine with the same main role restarts or has public SSH closed, and for up to a day after a restart of one that failed or was cancelled, until a full check has seen that machine again (`findRestartProblem`). It waits for a new boot ID.
 - Both compare the enabled services and the containers that run with those before (`runningServices.ts`), and fail with the names of what is missing. Docker is asked at its socket: `docker ps` refuses a daemon that is older than itself, which
   is the normal state after `docker.io` of Ubuntu was updated.
 
@@ -1146,6 +1152,8 @@ The rules that are loaded are adopted when all rules in the files are expected. 
 
 **From outside.** The worker has no IPv6 and cannot see its own machine from outside. Both are asked of the machine that the owner chose in Settings > Checks (`askOtherMachine`): a fixed Python program goes over SSH as the admin user, without sudo, with the targets as JSON. Its answer is checked with Zod, and only
 targets that were asked count. A target that it left out is a problem, never "closed". Tried are 22, 5822, 80, 443, 3000, 8006, the ports that the audit names and those that answered before, at most 300. It happens only with `NODE_ENV=production`.
+
+**The checks of updates have no days of their own.** `judges/updates.ts` and the page Updates both call `findUpdateProblems` (`src/server/updatesOfMachines/updateUrgency.ts`), and take since when a machine updates itself from `readAutomaticSince`. A test compares the two. Old lists of packages make the check `unknown`.
 
 To add a check: a key in `checkDefinitions` (`src/shared/checks.ts`), a judge in `judges/index.ts`, and a case in `tests/unit/checks.test.ts`. Give items IDs that stay the same (`makeId`, and `portId` for everything about a port), and pass every text of the machine through `showText`.
 

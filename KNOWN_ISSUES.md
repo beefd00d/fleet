@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.85.0 |
+| Version | 0.86.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:47 CST |
+| Last modified | 2026-12-31 08:51 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -183,20 +183,20 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 204 | The Discord format was only tried with a stand-in, and never with a real channel | The escaped text can look different in the app | None needed |
 | 205 | A row of `snapshot` whose JSON is invalid breaks the dashboard. Fleet writes no such row, so it needs a damaged database | The dashboard shows an error instead of the machines | Restore a backup: "Restoring" in `docs/operations.md` |
 | 206 | The section Open ports of the system details does not say whether a port answers from outside, as the spec asks | The page says so | The checks from outside will know it |
-| 207 | The parts of the system details that need `fleet-audit` 1.7.0 were tried with real answers of four idle virtual machines, two each: no new version. No physical machine was among them, and none was watched for days | A real answer could still make a version at a check, for a reason that nobody has seen | Look at What changed on a real machine after a few days |
-| 208 | A published port of a container that the owner moves from one number between 32768 and 60999 to another is no change in the system details, because Fleet does not use `requested_port` yet, which `fleet-audit` gives since 1.7.0 for the ports in `containers.containers` | What changed does not show it. The tab shows the present number | `describePort` in `src/server/systemDetails/describeSections.ts` can use it |
+| 207 | The parts of the system details that need `fleet-audit` 1.7.0 were tried with real answers of five idle virtual machines, two or three each: no new version. No physical machine was among them, and none was watched for days | A real answer could still make a version at a check, for a reason that nobody has seen | Look at What changed on a real machine after a few days |
 | 209 | A `fleet-audit` that does not give the containers yet cannot tell Fleet that one is down. A check in the moment between the start of Docker and that of its containers then shows their ports as gone, and the next one as new | Two false changes, seldom | Goes away with the newer program |
 | 210 | In the system details, what a first incomplete list left out is shown as new once the list is complete. Of a list with more than 10,000 items, those after that are shown as gone when others come before them. A cron job with another schedule is shown as one that is gone and one that is new. In a list that is incomplete at every check, a field that really became empty keeps its old text | Changes that are none, two lines for one, or an old text. The page says that some of the list could not be read | None |
 | 211 | When the clock of the central machine was far ahead once, the versions of the system details that were saved then keep their date, and later ones are put right after them | What changed shows them only on that later day | Set the clock right. It ends when that day has come |
 | 212 | After an update of `docker.io` of Ubuntu the old daemon runs until the machine or Docker restarts, and `docker` on the command line refuses to talk to it: "client version is too new". Seen on Ubuntu 24.04 | Containers run on. The machine says that it needs a restart | Restart the machine |
 | 213 | A container without a restart policy does not come back after a restart, and one that ends by itself during an installation counts too. The job then fails although the machine is fine | The job names the containers | Start them, or give them a restart policy |
 | 214 | The role clears the distribution's list of sources, so with Ubuntu Pro its extra updates (ESM) are not installed automatically | They are counted on the page as updates of a paid plan | Install them on the machine |
-| 215 | When a job that restarts a machine is cancelled or its worker stops after the restart was sent, the machine restarts all the same. **Run again** then restarts it a second time, and another machine with the same main role can be restarted while the first is still away | Two restarts, or two machines away at once | Wait until the machine answers before you run the job again |
+| 215 | When a job that restarts a machine is cancelled or its worker stops after the restart was sent, the machine restarts all the same. **Run again** then restarts it a second time | Two restarts | Wait until the machine answers before you run the job again |
 | 216 | When an installation outlives its job, the next job compares the services with those that ran at its own start, not at the start of the first one. A service that the first one stopped is then not named | The output of the first one is shown | Look at the services after a job that was cut off |
-| 217 | A rule of the firewall with the comment `fleet` that somebody with root adds while a job of Fleet runs that succeeds is taken for the work of that job | The rules that the job wrote are not recorded anywhere. Package C, which knows them, could compare |
-| 218 | When `install.sh` runs again on the central machine and changes rules of the firewall, Fleet shows its own rules as findings | No job of Fleet did it. The owner accepts them |
-| 219 | Only TCP ports are tried from outside, and at most 300 on each address | UDP gives no answer that can be told from silence. The audit still lists programs that listen on UDP |
-| 220 | A program, container or port that was accepted, went away and comes back within 24 hours is not told again | See `DECISIONS.md` 314 |
-| 221 | After an update of UFW changes its own chains, each changed rule is a critical finding, in one message | Accept them all at once on the page of the machine |
-| 222 | Right after its first setup each machine has a critical finding: Fleet's key still lets root in | It is true: no step takes that key away (see 39), and the spec wants it gone. Accept it, or remove the key by hand |
-| 223 | The look from outside was tried over IPv4 only, between two guests on one bridge with stand-in addresses. IPv6 and a real public address were tried only with a stand-in for `ssh` | The workstation and the test guests have no public IPv6 |
+| 217 | A published port of a container from 32768 to 60999 that the owner chose is shown once as gone and as new, at the first check with `fleet-audit` 1.7.0 or newer after one with an older program, which does not say who chose the number | One false change for each such port | None. It happens once |
+| 218 | A rule of the firewall with the comment `fleet` that somebody with root adds while a job of Fleet runs that succeeds is taken for the work of that job | The rules that the job wrote are not recorded anywhere. Package C, which knows them, could compare |
+| 219 | When `install.sh` runs again on the central machine and changes rules of the firewall, Fleet shows its own rules as findings | No job of Fleet did it. The owner accepts them |
+| 220 | Only TCP ports are tried from outside, and at most 300 on each address | UDP gives no answer that can be told from silence. The audit still lists programs that listen on UDP |
+| 221 | A program, container or port that was accepted, went away and comes back within 24 hours is not told again | See `DECISIONS.md` 318 |
+| 222 | After an update of UFW changes its own chains, each changed rule is a critical finding, in one message | Accept them all at once on the page of the machine |
+| 223 | Right after its first setup each machine has a critical finding: Fleet's key still lets root in | It is true: no step takes that key away (see 39), and the spec wants it gone. Accept it, or remove the key by hand |
+| 224 | The look from outside was tried over IPv4 only, between two guests on one bridge with stand-in addresses. IPv6 and a real public address were tried only with a stand-in for `ssh` | The workstation and the test guests have no public IPv6 |

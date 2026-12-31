@@ -14,10 +14,12 @@ import {
   machine,
   machineAddress,
   notification,
+  updateState,
 } from '../../src/server/database/schema';
 import { readMonitoring } from '../../src/server/machines/monitoring';
 import { parseWorkerSettings } from '../../src/server/settings';
 import { parseAudit, type CheckKey, type JobType } from '../../src/shared';
+import { listMachineUpdates } from '../../src/server/updatesOfMachines/listMachineUpdates';
 import { createDatabase, prepareMachines } from '../testDatabase';
 
 vi.mock('../../src/server/formatMoment', () => ({ formatMoment: (moment: Date) => moment.toISOString() }));
@@ -533,6 +535,105 @@ describe('a machine that Fleet has set up', () => {
     expect(readMachineChecks(database, machineId, now).checks.map(({ key }) => key)).not.toContain(
       'services_pulse_agent',
     );
+  });
+
+  describe('its updates', () => {
+    // Before the hooks have run there is no `now` yet.
+    const days = (count: number) => new Date(Date.parse('2026-12-30T12:00:00Z') - count * 24 * hour);
+    const waitingFor = (name: string, count: number, isSecurity = true) => ({
+      name,
+      isSecurity,
+      installed: '1',
+      available: '2',
+      firstSeenAt: days(count).toISOString(),
+    });
+    /** As the reader of the updates saves it before the checks run. */
+    const saveUpdates = (values: Partial<typeof updateState.$inferInsert>) => {
+      database
+        .update(machine)
+        .set({ createdAt: days(100) })
+        .run();
+      const row = {
+        machineId,
+        securityCount: 0,
+        otherCount: 0,
+        packages: [],
+        restartNeeded: false,
+        listsRefreshedAt: now,
+        lastAutoSuccessAt: now,
+        checkedAt: now,
+        ...values,
+      };
+      database.insert(updateState).values(row).onConflictDoUpdate({ target: updateState.machineId, set: row }).run();
+      set('updates.waiting', []);
+      set('updates.restart', { needed: false, reasons: [], since: null });
+      set('services.automatic_updates', {
+        turned_on: true,
+        units: { 'apt-daily-upgrade.timer': { running: true, starts_at_boot: true, active_state: 'active' } },
+      });
+      check();
+    };
+    const stateOf = (key: CheckKey) => {
+      const { state, severity, differences } = read(key);
+      return differences.length > 0 ? `${state} ${severity} ${differences[0]?.actual}` : state;
+    };
+
+    it.each<[string, Partial<typeof updateState.$inferInsert>, CheckKey, string]>([
+      [
+        'warns when they should have been installed',
+        { packages: [waitingFor('curl', 3)] },
+        'updates_security',
+        'changed warning Security updates wait for over 2 days',
+      ],
+      ['does not count Docker as late', { packages: [waitingFor('docker-ce', 3)] }, 'updates_security', 'ok'],
+      [
+        'does not count a held package as late',
+        { packages: [waitingFor('curl', 3)], heldPackages: ['curl'] },
+        'updates_security',
+        'ok',
+      ],
+      [
+        'says that the lists are old',
+        { listsRefreshedAt: new Date('2026-12-20T00:00:00Z') },
+        'updates_security',
+        'unknown',
+      ],
+      [
+        'warns when no run is known',
+        { lastAutoSuccessAt: null },
+        'updates_automatic',
+        'changed warning Automatic updates have not worked for 3 days',
+      ],
+      [
+        'warns about a restart that waits',
+        { restartNeeded: true, restartNeededSince: new Date('2026-12-20T00:00:00Z') },
+        'updates_restart',
+        'changed warning Restart needed for over 7 days',
+      ],
+    ])('%s, with no message of its own', (_, values, key, expected) => {
+      saveUpdates(values);
+      expect(stateOf(key)).toBe(expected);
+      expect(messages()).toHaveLength(0);
+    });
+
+    it('sends a message only for what is critical', () => {
+      saveUpdates({ packages: [waitingFor('curl', 31)] });
+      expect(stateOf('updates_security')).toContain('changed critical');
+      expect(messages()).toHaveLength(1);
+      saveUpdates({ packages: [waitingFor('curl', 32)] });
+      expect(messages()).toHaveLength(1);
+    });
+
+    it('says the same as the page Updates', () => {
+      saveUpdates({ packages: [waitingFor('curl', 3)], lastAutoSuccessAt: null, supportEnds: '2026-01-31' });
+      const webSettings = { ...settings, FLEET_TIMEZONE: 'UTC' };
+      const [row] = listMachineUpdates(database, webSettings, now).machines;
+      const found = readMachineChecks(database, machineId, now)
+        .checks.filter(({ key }) => key.startsWith('updates_'))
+        .flatMap(({ differences }) => differences.map(({ actual }) => actual));
+      expect(new Set(found)).toEqual(new Set(row?.reasons));
+      expect(found).toHaveLength(3);
+    });
   });
 
   it('believes no program that only has the name of the one of Docker', () => {

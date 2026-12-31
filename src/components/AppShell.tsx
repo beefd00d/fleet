@@ -1,4 +1,5 @@
 import {
+  CloudDownloadOutlined,
   DashboardOutlined,
   GlobalOutlined,
   MenuOutlined,
@@ -20,6 +21,7 @@ const navigation = [
   { path: '/machines/new', name: 'Add a machine', icon: <PlusCircleOutlined /> },
   { path: '/checks', name: 'Checks', icon: <SafetyCertificateOutlined /> },
   { path: '/domains', name: 'Domains', icon: <GlobalOutlined /> },
+  { path: '/updates', name: 'Updates', icon: <CloudDownloadOutlined /> },
   { path: '/discovered', name: 'Discovered', icon: <RadarChartOutlined /> },
   { path: '/guides', name: 'Guides', icon: <ReadOutlined /> },
   {

@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.41.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:30 CST |
+| Last modified | 2026-12-31 08:51 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -384,7 +384,7 @@ The database does not check these.
   as the time before does a missing item count as gone, because then Fleet was as blind before. Without this, a user that was removed would never be noticed on a machine whose list is always incomplete.
 - **A restart of Docker makes no version.** Left out or made equal: `veth` and similar interfaces, the hardware address and state of Docker's bridges, containers of Swarm (stored under the name of the service),
   ports from 32768 to 60999 that a program or Docker chose, the sockets of `docker-proxy`, and the order of every list from Docker. A TCP port in that range on which a program itself answers
-  others stays exact. While a container is down that Docker should start by itself, its ports count as unread.
+  others stays exact, and so does one of a container that the owner asked for: `requested_port` in `containers.containers`. When the containers cannot be read, their ports count as unread too. While a container is down that Docker should start by itself, its ports count as unread.
 - **An answer that is older than the saved one is ignored.** One of the same moment replaces it.
 - **Limits, because the machine decides what it sends:** 1,100 characters for a text, 10,000 items for a list, 5 MB of older versions for a section. The oldest go first.
 - **Kept for a year** after they were replaced, by `removeOldVersions` in the reader `systemDetails.ts`.

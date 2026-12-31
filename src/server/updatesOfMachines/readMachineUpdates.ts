@@ -8,16 +8,12 @@ import { readMainRoleCode } from '../machines/mainRole';
 import type { AccessSettings } from '../ssh/access';
 import { findUnappliedReason, readAppliedAt, readWantedUpdates } from './automaticUpdates';
 import { findUpdatesProblem } from './findUpdatesProblem';
+import { formatDay } from './formatDay';
 import { findSystem, isListOutdated, judgeSupport, supportList } from './systemSupport';
-
-/** From this age of the package lists on, their count says nothing. */
-const oldestListsMilliseconds = 3 * 86_400_000;
+import { areListsOld } from './updateUrgency';
 
 type State = typeof updateState.$inferSelect;
 
-/** A plain date is the same day in every timezone. */
-const formatDay = (date: string) =>
-  new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(date));
 const formatOptional = (moment: Date | null) => moment && formatMoment(moment);
 
 const describeFound = (state: State, now: Date): NonNullable<MachineUpdates['found']> => ({
@@ -31,8 +27,7 @@ const describeFound = (state: State, now: Date): NonNullable<MachineUpdates['fou
     )
     .map(({ firstSeenAt, ...entry }) => ({ ...entry, waitsSince: formatMoment(new Date(firstSeenAt)) })),
   listsRefreshedAt: formatOptional(state.listsRefreshedAt),
-  // Against now and not against the look: a machine that does not answer any more gets no fresher lists.
-  areListsOld: !state.listsRefreshedAt || now.getTime() - state.listsRefreshedAt.getTime() > oldestListsMilliseconds,
+  areListsOld: areListsOld(state, now),
   restartNeeded: state.restartNeeded,
   restartNeededSince: formatOptional(state.restartNeededSince),
   restartReasons: state.restartReasons,

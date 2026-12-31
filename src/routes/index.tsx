@@ -5,6 +5,7 @@ import { machineSearchSchema } from '../components/machines/machineFilters';
 import { MachineTable } from '../components/machines/MachineTable';
 import { OldDataNotice } from '../components/machines/OldDataNotice';
 import { SummaryStrip } from '../components/machines/SummaryStrip';
+import { UpdatesCount } from '../components/machineUpdates/UpdatesCount';
 import { OffNotice } from '../components/schedules/OffNotice';
 import { UpdateNotice } from '../components/updates/UpdateNotice';
 import { machinesQuery } from '../functions/machines';
@@ -46,6 +47,7 @@ function Dashboard() {
       )}
       <OldDataNotice />
       <SummaryStrip machines={machines} />
+      <UpdatesCount machines={machines} />
       <MachineTable
         machines={machines}
         search={search}

@@ -8,10 +8,10 @@ import { checkResult, dnsRecord, domain, fleetKey, updateState, type machine } f
 import { findWantedAddress, readAddresses } from '../dns/recordAddresses';
 import { wholeName } from '../dns/planRecords';
 import { readMainRoleCode } from '../machines/mainRole';
-import { readSchedule } from '../schedules/schedules';
 import type { WorkerSettings } from '../settings';
 import { fingerprintOf } from '../ssh/fingerprint';
 import { listPublicAddresses } from '../ssh/lockdownState';
+import { readAutomaticSince } from '../updatesOfMachines/automaticUpdates';
 import type { OutsideLook, Subject } from './observation';
 
 export type CheckSettings = Pick<
@@ -39,6 +39,7 @@ export function readSubject(
   found: { machine: typeof machine.$inferSelect; audit: Audit | { problem: string }; outside: OutsideLook; now: Date },
 ): Subject {
   const { id } = found.machine;
+  const roleCode = readMainRoleCode(database, id);
   const addresses = readAddresses(database);
   const checked = new Set(
     database
@@ -50,7 +51,7 @@ export function readSubject(
   );
   return {
     ...found,
-    roleCode: readMainRoleCode(database, id),
+    roleCode,
     adminUser: settings.FLEET_ADMIN_USER,
     fleetFingerprints: new Set(
       database
@@ -61,7 +62,7 @@ export function readSubject(
     ),
     adminFingerprints: new Set(settings.FLEET_ADMIN_SSH_KEYS.map(fingerprintOf)),
     restoreProgramHash: hashRestoreProgram(settings),
-    automaticUpdatesWanted: readSchedule(database, 'automatic_updates', id).enabled,
+    automaticUpdatesSince: readAutomaticSince(database, found.machine, roleCode),
     updates: database.select().from(updateState).where(eq(updateState.machineId, id)).get(),
     records: database
       .select({ record: dnsRecord, domainName: domain.name })

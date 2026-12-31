@@ -14,6 +14,7 @@ import {
 import type { Reader } from '../database/connection';
 import { checkResult, machine, snapshot, trafficPeriod, updateState } from '../database/schema';
 import { formatMoment } from '../formatMoment';
+import { areListsOld } from '../updatesOfMachines/updateUrgency';
 import { pollOf, readPollState } from '../integrations/integrationHealth';
 import { tailscaleSnapshotSchema } from '../integrations/tailscaleDevices';
 import { describeStatus, type SourceState } from './health';
@@ -135,6 +136,7 @@ export function readMonitoring(
         machineId: updateState.machineId,
         securityCount: updateState.securityCount,
         otherCount: updateState.otherCount,
+        listsRefreshedAt: updateState.listsRefreshedAt,
       })
       .from(updateState)
       .where(of(updateState.machineId))
@@ -216,7 +218,9 @@ export function readMonitoring(
         },
       /** In the billing period that runs now. Null while nothing counts it. */
       trafficTb,
-      updatesWaiting: waiting ? { security: waiting.securityCount, other: waiting.otherCount } : null,
+      updatesWaiting: waiting
+        ? { security: waiting.securityCount, other: waiting.otherCount, areListsOld: areListsOld(waiting, now) }
+        : null,
       lastSeen: lastSeen === null ? null : { at: formatMoment(new Date(lastSeen)), sortKey: lastSeen },
     };
   };

@@ -72,7 +72,8 @@ export interface Subject {
   adminFingerprints: ReadonlySet<string>;
   /** Of `fleet-restore-ssh` in this version, or null when it is not known. */
   restoreProgramHash: string | null;
-  automaticUpdatesWanted: boolean;
+  /** Null when the machine should not install security updates by itself. */
+  automaticUpdatesSince: Date | null;
   updates: typeof updateState.$inferSelect | undefined;
   /** Those that Fleet made for this machine. */
   records: { record: typeof dnsRecord.$inferSelect; name: string; address: string | null }[];
