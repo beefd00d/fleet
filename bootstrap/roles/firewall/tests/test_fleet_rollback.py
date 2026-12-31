@@ -243,7 +243,7 @@ class Undo(unittest.TestCase):
 
     def test_lock_is_for_root_alone(self):
         output = self.run_machine("arm\nstat -c '%n %a %u' /run/fleet-rollback.lock\necho \"in the folder for all: [$(ls /run/lock)]\"")
-        self.assertIn("/run/fleet-rollback.lock 600 0\n", output)
+        self.assertIn("/run/fleet-rollback.lock 400 0\n", output)
         self.assertIn("in the folder for all: []", output)
 
     def test_timer_alone_opens_nothing(self):
@@ -326,6 +326,37 @@ class Undo(unittest.TestCase):
                         "SSH is open. The other settings", "after: 5822", "same", '"armed":false', '"result":"incomplete"', '"ssh":"open"', missing=["Restored."],
                     )
 
+    def test_older_state_that_lacks_one_thing_is_not_used(self):
+        whole = (
+            "Include /etc/ssh/sshd_config.d/*.conf", "PasswordAuthentication no", "KbdInteractiveAuthentication no", "UsePAM yes",
+            "PermitRootLogin no", "AllowUsers alice", "Subsystem sftp internal-sftp",
+        )
+        write = "printf '%s\\n' {} > {}/etc/ssh/sshd_config\n"
+        start = write.format(" ".join(f"'{line}'" for line in whole), "") + self.BEFORE
+        for lacks in (None, "Include", "UsePAM", "PermitRootLogin", "AllowUsers", "Subsystem", "Port"):
+            with self.subTest(lacks=lacks):
+                lines = " ".join(f"'{line}'" for line in whole if not line.startswith(str(lacks)))
+                change = "echo 'Port 2222' > $kept/files/etc/ssh/sshd_config.d/00-fleet.conf\n" if lacks == "Port" else ""
+                self.expect(
+                    start + write.format(lines, "$kept/files") + change + "fleet-restore-ssh\nshow_ssh after\ngrep -c . /etc/ssh/sshd_config",
+                    *(("SSH would be weaker", "after: 5822") if lacks else ("Restored.", "after: 22 5822")), "7", missing=["Restored."] if lacks else [],
+                )
+
+    def test_older_state_is_judged_also_when_nothing_of_ssh_runs(self):
+        self.expect(
+            self.MAIN_SETTINGS + self.BEFORE + "sed -i 's/^files=/[ -d \\/run\\/sshd ] || exit 255\\n&/' /usr/local/sbin/sshd\n"
+            "mkdir -p $kept/files/etc/ansible/facts.d\ncp /etc/ansible/facts.d/fleet_lockdown.fact $kept/files/etc/ansible/facts.d/\n"
+            "echo 'PasswordAuthentication yes' > $kept/files/etc/ssh/sshd_config.d/20-keys.conf\nrm -rf /run/sshd\n$undo run $kept\ncat /etc/ssh/sshd_config.d/20-keys.conf",
+            "SSH would be weaker", "PasswordAuthentication no", missing=["Restored."],
+        )
+
+    def test_refused_state_leaves_the_firewall_on(self):
+        self.expect(
+            self.MAIN_SETTINGS + self.BEFORE + "echo ENABLED=no > $kept/files/etc/ufw/ufw.conf\ntruncate -s 90 $kept/files/etc/ssh/sshd_config\n"
+            ": > /run/fake/log\nfleet-restore-ssh\ngrep -c force-stop /run/fake/log\ncat /etc/ufw/ufw.conf",
+            "SSH is open", "0", "ENABLED=yes",
+        )
+
     def test_older_state_does_not_turn_passwords_on(self):
         self.expect(
             self.MAIN_SETTINGS + self.BEFORE + "echo 'PasswordAuthentication yes' > $kept/files/etc/ssh/sshd_config.d/20-keys.conf\nfleet-restore-ssh\n"
@@ -405,7 +436,7 @@ class Undo(unittest.TestCase):
                     f"arm\nclose_ssh\nstick {command}\nshow_ssh closed\npass_time 1000\nwithin 25 ask\nshow_ssh undone\nshow_armed\nshow_stuck\n"
                     "show_last_run\ncat /run/fake/iptables/*"
                 )
-                for line in ("closed: none", "so SSH was opened without waiting", "in time, code 0", "undone: 22 5822", '"armed":false', "stuck: ended", '"restored"'):
+                for line in ("closed: none", "so this does not wait for it. SSH is open now", "in time, code 0", "undone: 22 5822", '"armed":false', "stuck: ended", '"restored"'):
                     self.assertIn(line, output)
                 self.assertNotIn("--comment fleet-undo", output)
 
@@ -601,7 +632,7 @@ class Undo(unittest.TestCase):
         self.expect(
             "arm\nclose_ssh\nstick extend 2\npass_time 1000\nkill() { [ \"$1\" = -0 ]; }\nexport -f kill\n"
             "within 30 ask\nshow_ssh undone\nshow_armed\n$undo status\nunset -f kill\nshow_stuck",
-            "so SSH was opened without waiting", "in time, code 0", "undone: 22 5822", '"armed":false', "stuck: there",
+            "so this does not wait for it. SSH is open now", "in time, code 0", "undone: 22 5822", '"armed":false', "stuck: there",
         )
 
     def test_stuck_undo_is_replaced_by_the_next_one(self):
@@ -641,7 +672,7 @@ class Undo(unittest.TestCase):
                 self.expect(
                     "arm\nclose_ssh\n" + ("$undo confirm lockdown\n" if command != "ask" else "") + self.hold_in_container() +
                     f"pass_time 1000\nwithin 25 {command}\nshow_ssh undone\nshow_armed\nkill -0 $other 2>/dev/null || echo other ended",
-                    "held", "a program that has the lock of fleet-rollback does not end, so SSH was opened without waiting", "(process ", "in a container or another namespace)",
+                    "held", "a program that has the lock of fleet-rollback does not end, so this does not wait for it. SSH is open now", "(process ", "in a container or another namespace)",
                     "Restored.", "in time, code 0", "undone: 22 5822", '"armed":false', "other ended",
                 )
 
@@ -716,6 +747,38 @@ class Undo(unittest.TestCase):
                     + "ask\nunset -f kill\nwait $late\necho late $?\nshow_ssh after\nshow_armed\nls /etc/ansible/facts.d\necho end",
                     "Restored.", f"late {code}", "after: 22 5822", '"armed":false', "end", missing=["Confirmed", "fleet_lockdown"],
                 )
+
+    # The opening beside the holder takes a while, and the holder gets through meanwhile.
+    SLOW_OPENING = (
+        "for name in iptables ip6tables; do mv /usr/local/sbin/$name /usr/local/sbin/$name-real\n"
+        "printf '#!/bin/bash\\n[[ $* != *-I* ]] || sleep 2\\nexec /usr/local/sbin/%s-real \"$@\"\\n' $name > /usr/local/sbin/$name\nchmod 755 /usr/local/sbin/$name; done\n"
+        "sed -i 's|${0##\\*/}|$(basename \"$0\" -real)|g' /usr/local/sbin/*-real\n"
+    )
+
+    def test_run_that_gets_through_while_the_undo_waits_counts(self):
+        slow_sync = "cat > /usr/local/sbin/sync <<'X'\n#!/bin/bash\n[ ! -e /run/slow ] || {{ {}; }}\nexec /usr/bin/sync \"$@\"\nX\ntouch /run/slow\n"
+        confirm = slow_sync.format(
+            "if [ -L /etc/systemd/system/timers.target.wants/fleet-rollback.timer ]; then touch /run/first; sleep 2; else rm /run/slow; sleep 1000; fi"
+        ) + "sed -i 's/^readonly SYNC_SECONDS=.*/readonly SYNC_SECONDS=5/' /usr/local/sbin/fleet-rollback\n"
+        extend = slow_sync.format("touch /run/first; rm /run/slow; sleep 8")
+        for prepare, command, clock, said, after in (
+            (confirm, "confirm", "", "Confirmed.", '"armed":false'),
+            (extend, "extend 30", "sed -i 's/^write_deadline() {/&\\n  touch \\/run\\/first; sleep 1/' /usr/local/sbin/fleet-rollback\n", "within 30 minutes", '"armed":true'),
+        ):
+            with self.subTest(command=command):
+                self.expect(
+                    f"arm\nclose_ssh\n{self.SLOW_OPENING}{prepare}{clock}pass_time {885 if clock else 0}\n$undo {command} &\nearlier=$!\n"
+                    f"until [ -e /run/first ]; do sleep 0.05; done\n{'' if clock else 'pass_time 1000'}\nask\nwait $earlier\necho earlier $?\nshow_ssh after\nshow_armed",
+                    said, "earlier 0", "after: none", after, missing=["Restored."],
+                )
+
+    def test_undo_that_is_replaced_does_not_say_that_there_is_no_state(self):
+        self.expect(
+            "sed 's/^restore() {/&\\ntouch \\/run\\/standing; while [ ! -e \\/run\\/go ]; do sleep 0.1; done/' /usr/local/sbin/fleet-rollback > /usr/local/sbin/slow\nchmod 755 /usr/local/sbin/slow\n"
+            "arm\nclose_ssh\nslow run &\nlate=$!\nuntil [ -e /run/standing ]; do sleep 0.1; done\npass_time 1000\nkill() { [ \"$1\" = -0 ]; }\nexport -f kill\nask\nunset -f kill\n"
+            "touch /run/go\nwait $late\necho late $?\nshow_ssh after\nshow_armed",
+            "Restored.", "late 1", "after: 22 5822", '"armed":false',
+        )
 
     def test_nothing_needs_room_in_memory(self):
         # Only the folders of the fakes keep some.

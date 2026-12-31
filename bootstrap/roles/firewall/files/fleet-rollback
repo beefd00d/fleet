@@ -44,6 +44,9 @@ readonly LONGEST_UNDO_SECONDS=120
 readonly KILL_WAIT_SECONDS=2
 # For the look at the processes of root.
 readonly SEARCH_SECONDS=3
+# Of the lock file, which only root can open in both cases.
+readonly MODE_UNFINISHED=600
+readonly MODE_FINISHED=400
 # For one call of another program, so that one that hangs does not keep the rest from being done.
 readonly STEP_SECONDS=30
 readonly SYNC_SECONDS=20
@@ -107,10 +110,10 @@ failures=0
 in_the_way=""
 has_opened_beside=false
 goes_without_lock=false
-# The state that was to be put back when this undo began to wait for the lock, and whether it has taken the lock from a run
-# that was not finished.
+# Whether the run that had the lock before this one was through.
+is_last_run_finished=false
+# The state that was to be put back when this undo began to wait for the lock.
 state_before_wait=""
-has_taken_over=false
 # What set_aside has moved, or would have if it had been there.
 replaced=()
 
@@ -146,7 +149,8 @@ attempt() {
 
 limited() { timeout -k "$KILL_WAIT_SECONDS" "$STEP_SECONDS" "$@"; }
 systemctl() { limited systemctl "$@"; }
-sshd() { limited /usr/sbin/sshd "$@"; }
+# Without the folder, which is missing while nothing of SSH runs, sshd says nothing and every answer is no.
+sshd() { mkdir -p /run/sshd && limited /usr/sbin/sshd "$@"; }
 ufw() { limited ufw "$@"; }
 ss() { limited ss "$@"; }
 ufw-init() { limited ufw-init "$@"; }
@@ -180,17 +184,24 @@ take_lock() {
   end=$(($(running_seconds) + $1))
   while true; do
     # Only root can open it, so only root can hold it.
-    { (umask 077 && : >> "$LOCK") && chmod 600 "$LOCK" && exec 9< "$LOCK"; } 2>/dev/null || return 2
+    { (umask 077 && : >> "$LOCK") && exec 9< "$LOCK"; } 2>/dev/null || return 2
     left=$((end - $(running_seconds)))
     flock -w "$((left > 0 ? left : 0))" 9 || return 1
     # Somebody can have put a new file there meanwhile.
     ! has_lock || break
   done
+  if is_finished 9; then is_last_run_finished=true; else is_last_run_finished=false; fi
+  chmod "$MODE_UNFINISHED" /proc/self/fd/9
   note_holder
 }
 
 # Not by the name, which can be that of a newer file by now. Without room in /run the lock counts all the same.
 note_holder() { { echo "$command $$ $(running_seconds)" > /proc/self/fd/9; } 2>/dev/null || true; }
+
+# A run that is through says so with the mode of the file, which needs no room. After the last step that can fail or be
+# too late, and before it tells anybody that it is done.
+note_finished() { chmod "$MODE_FINISHED" /proc/self/fd/9 2>/dev/null; }
+is_finished() { [ "$(stat -L -c %a "/proc/self/fd/$1" 2>/dev/null)" = "$MODE_FINISHED" ]; }
 
 has_lock() { [ "$goes_without_lock" = true ] || [ /proc/self/fd/9 -ef "$LOCK" ]; }
 
@@ -203,6 +214,9 @@ require_lock() {
   [[ $command =~ ^(run|due|open)$ ]] && exit 1
   exit "$EXIT_NOT_ARMED"
 }
+
+# In this order: an undo that takes over puts its file there first and then looks for the mark, so one of the two sees the other.
+finish() { note_finished; require_lock; }
 
 # As /proc writes it, with the numbers of the device and the file. Not the name: a container can have the file under another
 # name, and a file of its own under this one.
@@ -288,13 +302,15 @@ end_holders() {
 # replace_lock <lock_id>: puts a new file, locked by this run, in the place of that one. Whoever has the old one has nothing then.
 replace_lock() {
   local new=$LOCK.new.$$ is_done=false
+  exec 7< "$LOCK"
   # Two at once would both go on. When a program keeps this file too, has_lock still finds the one that came last.
   exec 8> "$LOCK.replace" && flock -w "$URGENT_LOCK_WAIT_SECONDS" 8
   if [ "$(lock_id)" = "$1" ]; then
     (umask 077 && : > "$new") && exec 9< "$new" && flock -n 9 && note_holder && mv -fT "$new" "$LOCK" && is_done=true
     rm -f "$new"
   fi
-  exec 8>&-
+  if is_finished 7; then is_last_run_finished=true; else is_last_run_finished=false; fi
+  exec 7<&- 8>&-
   [ "$is_done" = true ] && has_lock
 }
 
@@ -304,30 +320,27 @@ take_lock_for_undo() {
   local id left round holders
   state_before_wait=${1:-}
   take_lock "$URGENT_LOCK_WAIT_SECONDS" && return
-  # Before anything else, also before a message or a look at other processes: every user can make those slow.
+  # Before a look at other processes, which every user can make slow.
   # When SSH was closed before, too, the undo does not open it, and gets its turn below.
   if [ -z "$state_before_wait" ] || ! is_locked_down_in "$state_before_wait"; then open_beside; fi
   # More than once only when another undo has replaced the lock first.
   for round in 1 2 3; do
     id=$(lock_id)
     left=$(seconds_for_undo)
-    if [ "$left" -gt 0 ]; then
-      ! take_lock "$left" || return 0
-      [ "$(lock_id)" = "$id" ] || continue
-    fi
-    has_taken_over=true
+    ! take_lock "$((left > 0 ? left : 0))" || return 0
+    [ "$(lock_id)" = "$id" ] || continue
     mapfile -t holders < <(find_holders)
+    # It can have ended meanwhile.
+    ! take_lock 0 || return 0
     warn "not waiting any longer for $(describe_holder "${holders[*]}"). Ending it if it can be found, and going on with a new lock"
     [ ! -s "$BLOCKED" ] || describe_holder "${holders[*]}" > "$BLOCKED"
     [ ${#holders[@]} -eq 0 ] || end_holders "${holders[@]}"
     replace_lock "$id" && return
-    has_taken_over=false
     # Another undo has the new one.
     ! take_lock 0 || return 0
   done
   warn "cannot make a new $LOCK after $round tries. Going on without a lock"
   goes_without_lock=true
-  has_taken_over=true
 }
 
 # --- Saved states
@@ -606,7 +619,11 @@ is_undo_due() {
 
 # Asked again after the wait for the lock, because whoever had it can have confirmed or extended meanwhile.
 due() {
-  if is_undo_due || { [ "$has_taken_over" = true ] && [ -n "$(find_state)" ]; }; then run; return; fi
+  # It was due before the wait, and a run that was not through changes nothing about that.
+  if is_undo_due || { [ -n "$state_before_wait" ] && [ "$is_last_run_finished" = false ] && [ -n "$(find_state)" ]; }; then
+    run
+    return
+  fi
   take_back_opening
   # The mark is still there when the opening could not be taken back.
   is_armed || [ -e "$BLOCKED" ] || stop_timer
@@ -634,11 +651,11 @@ forget_armed_state() {
   stop_timer
   # Until the removal is on disk, a power failure can arm the undo again. Then it needs everything that it has now.
   if ! sync_disk; then
-    require_lock
+    finish
     warn "the disk is slow or does not answer. If the machine loses its power in the next minutes, it can still undo the changes"
     return
   fi
-  require_lock
+  finish
   rm -f "$DEADLINE" "$OWNER"
   remove_saved_state
 }
@@ -699,7 +716,7 @@ arm() {
     forget_armed_state
     fail "the disk is slow or does not answer, so nothing is armed. Change nothing"
   fi
-  require_lock
+  finish
   echo "Armed. Changes are undone within $minutes minutes unless confirmed."
 }
 
@@ -748,11 +765,7 @@ confirm() {
 
 # --- Whether SSH works, which nothing here may claim without a look
 
-is_ssh_valid() {
-  # Missing while nothing of SSH runs, and then every answer is no.
-  mkdir -p /run/sshd
-  sshd -t 2>/dev/null
-}
+is_ssh_valid() { sshd -t 2>/dev/null; }
 
 # With ssh.socket it is systemd that listens, also when the server cannot start for a connection.
 does_ssh_answer() {
@@ -859,8 +872,8 @@ open_beside() {
   echo "$holder" > "$BLOCKED"
   get_past_iptables_lock
   add_opening
-  warn "$holder does not end, so SSH was opened without waiting for it"
   attempt start_ssh
+  warn "$holder does not end, so this does not wait for it. SSH is $(describe_ssh open) now"
 }
 
 # After a holder of the lock that was not stuck after all, and has confirmed or extended.
@@ -1383,6 +1396,10 @@ is_older_ssh_whole() {
   for setting in passwordauthentication kbdinteractiveauthentication permitemptypasswords; do
     [ "$(setting_of "$before" "$setting") $(setting_of "$after" "$setting")" != "no yes" ] || return 1
   done
+  # Who may log in at all.
+  for setting in allowusers allowgroups denyusers denygroups; do
+    [ -z "$(setting_of "$before" "$setting")" ] || [ -n "$(setting_of "$after" "$setting")" ] || return 1
+  done
   # Another value of these can be meant, and then a file says so.
   for setting in permitrootlogin usepam subsystem; do
     [ -n "$(setting_of "$before" "$setting")" ] && [ "$(setting_of "$before" "$setting")" != "$(setting_of "$after" "$setting")" ] || continue
@@ -1414,24 +1431,25 @@ restore() {
   local from=$1 path unit enabled live=""
   ! is_older_state "$from" || live=$(sshd -T 2>/dev/null)
   require_lock
+  while read -r path; do
+    ! is_ssh_path "$path" || attempt restore_path "$from" "$path"
+  done < <(list_paths "$from")
+  # Asked before the running server is stopped, and before anything else that refuse_state would not put back.
+  is_ssh_valid || refuse_state "$from"
+  if is_older_state "$from" && ! is_older_ssh_whole "$live"; then
+    refuse_state "$from" "would be weaker than now or lose settings"
+  fi
   # A firewall removes what it added only while its own settings are still in place. UFW stays on when it was on before.
   if is_proxmox; then
     attempt systemctl stop "$firewall_unit"
   elif ! is_ufw_on_in "$from"; then
     attempt unload_ufw
   fi
-  while read -r path; do
-    ! is_ssh_path "$path" || attempt restore_path "$from" "$path"
-  done < <(list_paths "$from")
   while read -r unit enabled _; do
     attempt restore_enablement "$unit" "$enabled"
   done < "$from/units"
   attempt systemctl daemon-reload
-  # Asked before the running server is stopped.
-  if is_older_state "$from" && is_ssh_valid && ! is_older_ssh_whole "$live"; then
-    refuse_state "$from" "would be weaker than now or lose settings"
-  fi
-  if ! { is_ssh_valid && restore_ssh "$from"; }; then refuse_state "$from"; fi
+  restore_ssh "$from" || refuse_state "$from"
   require_lock
   forget_replaced
   # An older state does not name the mark when it had none.
@@ -1494,8 +1512,8 @@ find_state() {
     readlink "$BEGUN"
   elif is_armed; then
     echo "$SAVED"
-  elif [ "$has_taken_over" = true ] && [ -d "$state_before_wait" ]; then
-    # A confirmation that was ended halfway has turned the timer off already, but has told nobody that it is done.
+  elif [ "$is_last_run_finished" = false ] && [ -d "$state_before_wait" ]; then
+    # A confirmation that was ended halfway has turned the timer off already, but has told nobody that it is through.
     echo "$state_before_wait"
   fi
 }
@@ -1596,7 +1614,8 @@ case $command in
           2) fail "cannot use $LOCK, so this has done nothing" ;;
         esac ;;
     esac
-    "$command" "$@"
+    "$command" "$@" || exit
+    note_finished
     ;;
   status) status ;;
   *) usage >&2; exit 2 ;;
