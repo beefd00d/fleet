@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.36.0 |
+| Version | 0.37.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:48 CST |
+| Last modified | 2026-12-31 07:52 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -57,6 +57,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `notification_target_webhook`, `_ntfy`, `_discord` | How the last message to each address went, and until when Fleet waits before the next. Never the address |
 | `notification_deliveries` | For messages in the outbox: which address has it already, or may have it. Only the worker writes it |
 | `tailscale_check` | What the last test of the client of Tailscale found, with an HMAC of its ID and secret. A result for another client is ignored |
+| `work_limits` | On how many machines tasks work at once, and how many jobs run at once. Without it, or when it is damaged, 4 and 3 |
 
 ### Machines (`machines.ts`)
 
@@ -463,6 +464,7 @@ would fail the jobs of the first.
 |---|---|
 | `job.parameters` | `accessId`, the row of `ssh_access` that the job uses (absent for the jobs about names and domains, which log in nowhere), for a setup or a login test the `fingerprint` that the owner confirmed and `hasLoggedIn` once a login worked, for a reading that found another host key `changedHostKey`, and `failureReason` of the last failure. For closing public SSH `mayRestart`, and at home the `homeNetwork` that the owner confirmed. For `change_records` and `point_name` the `save`: the changes, with what the owner saw. For `check_service` the `check`, and afterwards the `checkResult`. For a job that looks again later `notBefore`, in milliseconds since 1970: it is `queued` until then, and its step `pending` with a `started_at`. The time 0 means at once, before all others. While it waits for DNS `silentLooks`: how often each nameserver did not answer, one look after the other. For a DNS change that the worker went on with after a stop `timesContinued`. Never a secret |
 | `job.status` | `cancelled` while a step is still `running` means that the worker has not let go yet. The machine stays taken |
+| `job.queued_at` | When it was last put into the queue: at first, by **Run again**, or because the worker goes on with it after a stop. Not when it only looks again later. The wait before a start is counted from it. Null for a job of an older version, whose wait is not shown |
 | `job_step.output` | Lines, only ever added to. Running a step again adds a line that says so. Secrets are hidden before it is saved |
 | `job_step.error` | The sentence for the owner, also for a `skipped` step, one that looks again later, and a `succeeded` one that found something worth saying |
 
@@ -511,6 +513,9 @@ the code.
 | `due_at`, `started_at`, `finished_at` | When it should have started, when it did, and when it ended. The next time is counted from `started_at` |
 | `result` | `running`, `succeeded` or `failed`. A run that was cut off becomes `failed` at the next start of the worker. `skipped` when it could not do its work and that is no failure, such as a job that worked on the machine |
 | `skip_reason` | Why it was skipped, for the owner. The reason of a failure is only in the log of `worker` |
+| `timings` | What it waited for, the parts of each login, and whether it was cut off: `RunTimings` in `src/shared/diagnostics.ts`. Null when there is nothing to tell, and for runs of older versions. Only numbers, reasons from a fixed list and IDs of machines. Removed with its row |
+
+`schedule_run_started_at_index` and `job_step_times_index` are for Settings > Diagnostics. The second has every column that is counted, because `output` comes before the times in a row and can be long.
 
 ## Checks and notifications
 

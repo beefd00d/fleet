@@ -20,6 +20,7 @@ import { Route as JobsJobIdRouteImport } from './routes/jobs.$jobId'
 import { Route as MachinesMachineIdRouteImport } from './routes/machines.$machineId'
 import { Route as MachinesNewRouteImport } from './routes/machines.new'
 import { Route as SettingsBackupsRouteImport } from './routes/settings/backups'
+import { Route as SettingsDiagnosticsRouteImport } from './routes/settings/diagnostics'
 import { Route as SettingsIntegrationsRouteImport } from './routes/settings/integrations'
 import { Route as SettingsNotificationsRouteImport } from './routes/settings/notifications'
 import { Route as SettingsSchedulesRouteImport } from './routes/settings/schedules'
@@ -82,6 +83,11 @@ const SettingsBackupsRoute = SettingsBackupsRouteImport.update({
   path: '/settings/backups',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsDiagnosticsRoute = SettingsDiagnosticsRouteImport.update({
+  id: '/settings/diagnostics',
+  path: '/settings/diagnostics',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsIntegrationsRoute = SettingsIntegrationsRouteImport.update({
   id: '/settings/integrations',
   path: '/settings/integrations',
@@ -123,6 +129,7 @@ export interface FileRoutesByFullPath {
   '/machines/$machineId': typeof MachinesMachineIdRoute
   '/machines/new': typeof MachinesNewRoute
   '/settings/backups': typeof SettingsBackupsRoute
+  '/settings/diagnostics': typeof SettingsDiagnosticsRoute
   '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/notifications': typeof SettingsNotificationsRoute
   '/settings/schedules': typeof SettingsSchedulesRoute
@@ -142,6 +149,7 @@ export interface FileRoutesByTo {
   '/machines/$machineId': typeof MachinesMachineIdRoute
   '/machines/new': typeof MachinesNewRoute
   '/settings/backups': typeof SettingsBackupsRoute
+  '/settings/diagnostics': typeof SettingsDiagnosticsRoute
   '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/notifications': typeof SettingsNotificationsRoute
   '/settings/schedules': typeof SettingsSchedulesRoute
@@ -162,6 +170,7 @@ export interface FileRoutesById {
   '/machines/$machineId': typeof MachinesMachineIdRoute
   '/machines/new': typeof MachinesNewRoute
   '/settings/backups': typeof SettingsBackupsRoute
+  '/settings/diagnostics': typeof SettingsDiagnosticsRoute
   '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/notifications': typeof SettingsNotificationsRoute
   '/settings/schedules': typeof SettingsSchedulesRoute
@@ -183,6 +192,7 @@ export interface FileRouteTypes {
     | '/machines/$machineId'
     | '/machines/new'
     | '/settings/backups'
+    | '/settings/diagnostics'
     | '/settings/integrations'
     | '/settings/notifications'
     | '/settings/schedules'
@@ -202,6 +212,7 @@ export interface FileRouteTypes {
     | '/machines/$machineId'
     | '/machines/new'
     | '/settings/backups'
+    | '/settings/diagnostics'
     | '/settings/integrations'
     | '/settings/notifications'
     | '/settings/schedules'
@@ -221,6 +232,7 @@ export interface FileRouteTypes {
     | '/machines/$machineId'
     | '/machines/new'
     | '/settings/backups'
+    | '/settings/diagnostics'
     | '/settings/integrations'
     | '/settings/notifications'
     | '/settings/schedules'
@@ -241,6 +253,7 @@ export interface RootRouteChildren {
   MachinesMachineIdRoute: typeof MachinesMachineIdRoute
   MachinesNewRoute: typeof MachinesNewRoute
   SettingsBackupsRoute: typeof SettingsBackupsRoute
+  SettingsDiagnosticsRoute: typeof SettingsDiagnosticsRoute
   SettingsIntegrationsRoute: typeof SettingsIntegrationsRoute
   SettingsNotificationsRoute: typeof SettingsNotificationsRoute
   SettingsSchedulesRoute: typeof SettingsSchedulesRoute
@@ -330,6 +343,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsBackupsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings/diagnostics': {
+      id: '/settings/diagnostics'
+      path: '/settings/diagnostics'
+      fullPath: '/settings/diagnostics'
+      preLoaderRoute: typeof SettingsDiagnosticsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings/integrations': {
       id: '/settings/integrations'
       path: '/settings/integrations'
@@ -385,6 +405,7 @@ const rootRouteChildren: RootRouteChildren = {
   MachinesMachineIdRoute: MachinesMachineIdRoute,
   MachinesNewRoute: MachinesNewRoute,
   SettingsBackupsRoute: SettingsBackupsRoute,
+  SettingsDiagnosticsRoute: SettingsDiagnosticsRoute,
   SettingsIntegrationsRoute: SettingsIntegrationsRoute,
   SettingsNotificationsRoute: SettingsNotificationsRoute,
   SettingsSchedulesRoute: SettingsSchedulesRoute,

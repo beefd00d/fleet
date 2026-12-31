@@ -427,7 +427,11 @@ function startAgain(
     )
     .run();
   const { failureReason: _, ...kept } = parameters;
-  transaction.update(job).set({ status: 'queued', finishedAt: null, parameters: kept }).where(eq(job.id, jobId)).run();
+  transaction
+    .update(job)
+    .set({ status: 'queued', queuedAt: new Date(), finishedAt: null, parameters: kept })
+    .where(eq(job.id, jobId))
+    .run();
 }
 
 /** Safe at any time, because each change is compared with what is in DNS right before it is made. */

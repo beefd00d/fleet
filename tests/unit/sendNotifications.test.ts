@@ -94,7 +94,7 @@ const addFinding = (values: Partial<Parameters<typeof notify>[1]> = {}) => {
   });
 };
 
-const send = () => sendNotifications(database, settings, signal);
+const send = () => sendNotifications(database, settings, signal, []);
 const rows = () => database.select().from(notification).all();
 /** Moves only the clock, so that the sockets still work. */
 const passTime = (milliseconds: number) => vi.useFakeTimers({ now: Date.now() + milliseconds, toFake: ['Date'] });
@@ -140,7 +140,7 @@ describe('the addresses', () => {
     expect(states()).toEqual(['set', 'missing', 'set']);
     const otherKey = { ...settings, FLEET_SECRET_KEY: 'b'.repeat(64) };
     expect(states(otherKey)).toEqual(['unreadable', 'unreadable', 'unreadable']);
-    await expect(sendNotifications(database, otherKey, signal)).rejects.toThrow('cannot be opened');
+    await expect(sendNotifications(database, otherKey, signal, [])).rejects.toThrow('cannot be opened');
     removeTarget(database, settings, 'webhook', actor);
     expect(states()).toEqual(['missing', 'missing', 'set']);
     removeTarget(database, settings, 'discord', actor);
@@ -371,7 +371,7 @@ describe('a message that can have arrived', () => {
       stopping.abort();
       setTimeout(() => answerWith(200)(response), 300);
     };
-    await sendNotifications(database, settings, stopping.signal);
+    await sendNotifications(database, settings, stopping.signal, []);
     expect(rows().map(({ sentAt }) => Boolean(sentAt))).toEqual([true, false]);
     expect(receiver.received).toHaveLength(1);
   });
@@ -460,7 +460,7 @@ describe('the daily summary', () => {
       })
       .run();
   const summarize = async () => {
-    const outcome = await sendDailySummary(database, settings, signal);
+    const outcome = await sendDailySummary(database, settings, signal, []);
     await send();
     return { outcome, contents: receiver.received.map(({ content }) => content) };
   };
@@ -507,7 +507,7 @@ describe('the daily summary', () => {
 
   it('is not sent when there is nothing to say, or nowhere to send it', async () => {
     addResult({ checkKey: 'hostname', severity: 'warning' });
-    expect(await sendDailySummary(database, settings, signal)).toEqual({
+    expect(await sendDailySummary(database, settings, signal, [])).toEqual({
       skipped: 'No address for notifications is set',
     });
     await useTargets('webhook');

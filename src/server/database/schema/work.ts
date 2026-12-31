@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import type { RunTimings } from '../../../shared/diagnostics';
 import type { JsonValue } from '../../../shared/documents';
 import {
   checkSeverities,
@@ -23,6 +24,8 @@ export const job = sqliteTable(
     parameters: json<{ [key: string]: JsonValue }>()
       .notNull()
       .$defaultFn(() => ({})),
+    /** When it was last put into the queue, also to run again. Null for a job of an older version, of which nobody knows. */
+    queuedAt: timestamp().$defaultFn(() => new Date()),
     startedAt: timestamp(),
     finishedAt: timestamp(),
   },
@@ -56,6 +59,8 @@ export const jobStep = sqliteTable(
     allowedValues('job_step_status_allowed', table.status, jobStepStatuses),
     uniqueIndex('job_step_order_unique').on(table.jobId, table.order),
     uniqueIndex('job_step_key_unique').on(table.jobId, table.key),
+    // Has all that the diagnostics count, so that they do not read past the output, which comes before the times in a row.
+    index('job_step_times_index').on(table.jobId, table.key, table.status, table.startedAt, table.finishedAt),
   ],
 );
 
@@ -120,11 +125,14 @@ export const scheduleRun = sqliteTable(
     finishedAt: timestamp(),
     result: text({ enum: scheduleRunResults }),
     skipReason: text(),
+    /** What the other columns do not say about its time. Never a text of a machine. */
+    timings: json<RunTimings>(),
   },
   (table) => [
     allowedValues('schedule_run_result_allowed', table.result, scheduleRunResults),
     index('schedule_run_task_index').on(table.taskKey, table.machineId, table.dueAt),
     index('schedule_run_due_at_index').on(table.dueAt),
+    index('schedule_run_started_at_index').on(table.startedAt),
   ],
 );
 

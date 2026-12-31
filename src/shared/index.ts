@@ -24,3 +24,4 @@ export * from './checks';
 export * from './monitoring';
 export * from './notifications';
 export * from './schedules';
+export * from './diagnostics';
