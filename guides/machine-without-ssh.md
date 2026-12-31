@@ -1,8 +1,8 @@
 ---
 title: A machine whose SSH does not work
-version: 1.4.0
+version: 1.5.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-30 15:23 CST
+modified: 2026-12-31 08:33 CST
 tested: 2026-12-30
 tested_versions: Ubuntu 24.04, Debian 13 and Proxmox VE 9
 tested_limits: The machines were virtual ones on a private network, and a key took the place of the sign-in link of Tailscale. IPv6 was not tested.
@@ -12,7 +12,7 @@ tested_limits: The machines were virtual ones on a private network, and a key to
 
 If a rented machine is on your tailnet already, you need no console: press **Set up**, then **Use another address**, and enter its Tailscale address. For one at home, press **Set up** and go on with step 5.
 
-Use this when Fleet cannot reach SSH on the public address, and for every machine at home, which Fleet cannot reach from outside. For a Proxmox node read [below](#a-proxmox-node).
+Use this when Fleet cannot reach SSH on the public address, and for the first machine at home, which Fleet cannot reach from outside. The others there need none of this: [Machines at home](machines-at-home.md#the-others). For a Proxmox node read [below](#a-proxmox-node).
 
 ## Before you start
 
