@@ -37,13 +37,15 @@ const firstChancePort = 32_768;
 const lastChancePort = 60_999;
 /** One end of the cable to a container or guest. Each start makes a new one, often with another name. */
 const cableInterface = /^(veth|tap|fwbr|fwpr|fwln|vnet)/;
-const dockerInterface = /^(docker\d+|docker_gwbridge|br-[0-9a-f]{12})$/;
+/** `br-fleet-worker` is the bridge of Fleet's own worker, with the name that `compose.yaml` gives it. */
+const dockerInterface = /^(docker\d+|docker_gwbridge|br-[0-9a-f]{12}|br-fleet-worker)$/;
 /** Docker names a volume so when nobody gave it a name. */
 const namelessVolume = /^[0-9a-f]{64}$/;
 const namelessVolumeText = 'a volume without a name';
 const familyNames = { ipv4: 'IPv4', ipv6: 'IPv6' } as const;
 const families = ['ipv4', 'ipv6'] as const;
 
+export const isDockerInterface = (name: string) => dockerInterface.test(name);
 const isChancePort = (port: number) => port >= firstChancePort && port <= lastChancePort;
 const byText = (first: unknown, second: unknown) => (JSON.stringify(first) < JSON.stringify(second) ? -1 : 1);
 
@@ -124,7 +126,7 @@ export function describeSections(
         interfaces
           .filter(({ name }) => !cableInterface.test(name))
           .map(({ name, hardware_address: hardwareAddress, is_up: isUp, megabits_per_second: speed }) =>
-            dockerInterface.test(name)
+            isDockerInterface(name)
               ? { name, hardwareAddress: null, isUp: null, megabitsPerSecond: null }
               : { name, hardwareAddress, isUp, megabitsPerSecond: speed },
           ),

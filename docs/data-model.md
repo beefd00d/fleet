@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.45.0 |
+| Version | 0.46.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 10:06 CST |
+| Last modified | 2026-12-31 10:35 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -367,6 +367,9 @@ The database does not check these.
 
 - **What could not be read keeps its old value.** Null is only written when the machine says that it does not know. An older
   `fleet-audit` without the section `hardware` still gives addresses: the button in Fleet does not update it.
+- **Private addresses of Docker's bridges are not saved,** also not of `br-fleet-worker`, which `fleet-audit` before 1.7.1 reports as
+  private. One that was saved is deleted at the next detection, unless a DNS record uses it.
+  A public address on such a bridge is saved, because the internet can reach the machine there.
 - **A change becomes one event** (`machine_detected`, by `fleet`), not the first detection. RAM and disk space keep their old value
   while they differ by 2% or less, because a new kernel keeps a few megabytes more or less. Addresses and the tailnet name are in it too.
 - The kernel, cores, sockets, swap and everything under "Disks" are only in `system_details`. See "System details".

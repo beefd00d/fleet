@@ -5,6 +5,7 @@ The samples were recorded on fresh machines after setup, with the addresses repl
 
 import base64
 import contextlib
+import http.client
 import importlib.machinery
 import importlib.util
 import io
@@ -1254,6 +1255,65 @@ class ContainerDetails(unittest.TestCase):
         for state, reason in ((None, "not installed"), ({"running": False}, "not running")):
             with mock.patch.object(audit, "read_units", return_value={"docker.service": state}):
                 self.assertEqual(audit.run_check(audit.read_all_containers), {"status": "unknown", "reason": reason})
+
+
+class NamedDockerBridges(unittest.TestCase):
+    """Docker gives a bridge another name than br- and 12 digits when somebody asks for it, as Fleet does for its worker."""
+
+    NETWORKS = [
+        {"Name": "bridge", "Id": "a" * 64, "Driver": "bridge", "Options": {audit.BRIDGE_NAME_OPTION: "docker0"}},
+        {"Name": "shop", "Id": "b" * 64, "Driver": "bridge", "Options": {audit.BRIDGE_NAME_OPTION: "shop0"}},
+        {"Name": "lan", "Id": "c" * 64, "Driver": "bridge", "Options": {audit.BRIDGE_NAME_OPTION: "vmbr0"}},
+        {"Name": "guests", "Id": "f" * 64, "Driver": "bridge", "Options": {audit.BRIDGE_NAME_OPTION: "vmbr1"}},
+        {"Name": "plain", "Id": "d" * 64, "Driver": "bridge", "Options": None},
+        {"Name": "cable", "Id": "e" * 64, "Driver": "macvlan", "Options": {audit.BRIDGE_NAME_OPTION: "eth0"}},
+    ]
+    PORTS = {"vmbr0": ["eno1", "veth12ab"], "vmbr1": ["veth101i0"], "shop0": ["veth34cd"]}
+
+    def setUp(self):
+        audit.read_named_docker_bridges.cache_clear()
+        self.addCleanup(audit.read_named_docker_bridges.cache_clear)
+        self.answer = (200, self.NETWORKS)
+        for name, replacement in (("ask_docker", self.ask), ("list_bridge_ports", lambda bridge: self.PORTS.get(bridge, []))):
+            patch = mock.patch.object(audit, name, replacement)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def ask(self, path):
+        self.assertEqual(path, "/networks")
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+    def test_the_name_is_the_one_in_the_file_of_fleet(self):
+        compose = (TESTS.parents[1] / "fleet_app/files/compose.yaml").read_text()
+        self.assertIn(f"{audit.BRIDGE_NAME_OPTION}: {audit.FLEET_BRIDGE}\n", compose)
+
+    def test_only_bridges_of_docker_are_left_out(self):
+        for name, is_own in (("br-fleet-worker", False), ("shop0", False), ("vmbr0", True), ("vmbr1", True), ("br0", True), ("br-lan", True), ("eth0", True)):
+            with self.subTest(name=name):
+                self.assertEqual(audit.is_own_interface(name), is_own)
+                self.assertEqual(audit.classify_address("172.20.0.1", name), "private" if is_own else "docker")
+
+    def test_docker_that_does_not_answer(self):
+        for answer in (audit.Unknown("not running"), http.client.IncompleteRead(b""), (500, {"message": "x"}), (200, None), (200, [{}])):
+            audit.read_named_docker_bridges.cache_clear()
+            self.answer = answer
+            with self.subTest(answer=answer):
+                self.assertEqual(audit.read_named_docker_bridges(), {"br-fleet-worker"})
+
+    def test_rules_of_docker_for_these_bridges(self):
+        def list_foreign(bridge):
+            rules = {
+                "nat": [f"-A POSTROUTING -s 172.20.0.0/16 ! -o {bridge} -j MASQUERADE"],
+                "filter": [f"-A FORWARD -i {bridge} ! -o {bridge} -j ACCEPT"],
+            }
+            return [entry["rule"] for entry in audit.select_foreign_rules(rules)]
+
+        self.assertEqual((list_foreign("br-fleet-worker"), list_foreign("shop0")), ([], []))
+        self.assertEqual((len(list_foreign("vmbr0")), len(list_foreign("br-lan"))), (2, 2))
+        other = "-A POSTROUTING -s 172.20.0.0/16 -o br-fleet-worker -j SNAT --to-source 192.0.2.10"
+        self.assertEqual(audit.select_foreign_rules({"nat": [other]}), [{"table": "nat", "rule": other}])
 
 
 class CronJobs(unittest.TestCase):
