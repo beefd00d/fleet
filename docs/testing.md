@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.80.0 |
+| Version | 0.81.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:39 CST |
+| Last modified | 2026-12-31 09:54 CST |
 
 ## The web app
 
@@ -102,6 +102,10 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/planRecords.test.ts` | Which records in DNS are made, changed and left alone |
 | `tests/unit/proxmox.test.ts` | Guests and storage of a node: new, gone, replaced, removed. Its job and the look every 5 minutes are in `setUpMachine.test.ts` |
 | `tests/unit/setupPlan.test.ts` | What the owner reads before a setup. That the job skips the same steps is in `setUpMachine.test.ts` |
+| `tests/unit/readPulse.test.ts` | The poll of Pulse from start to end with `fakePulse.ts`, which plays its API with the recorded answers in `tests/recorded/pulse.json`: linking, Discovered, traffic, wrong tokens, Pulse stopped |
+| `tests/unit/pulseSetup.test.ts` | The tokens of agents, and Proxmox nodes in Pulse |
+| `tests/unit/traffic.test.ts` | Periods with every reset day, counters that start again, and which interfaces count |
+| `tests/end-to-end/usage.spec.ts` | The tab Usage with new and with old data, and the access to Pulse in Settings |
 | `tests/unit/tailscaleAccess.test.ts` | Entering, testing and removing the client of Tailscale. `tests/fakeTailscale.ts` plays its API with recorded answers |
 | `tests/unit/tailnet.test.ts` | The key for joining by hand, finding a machine by its name, Fleet's own address |
 | `tests/unit/ansible.test.ts`, `secrets.test.ts` | The inventory, the lines made from Ansible's events, locked files, what `hideSecrets` finds |

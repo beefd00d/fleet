@@ -62,3 +62,30 @@ export const tailscaleCheckSchema = z.object({
   notes: z.array(z.string()),
 });
 export type TailscaleCheck = z.infer<typeof tailscaleCheckSchema>;
+
+const pulseAddressSchema = z
+  .url({ protocol: /^https?$/, error: 'Enter an address such as https://pulse.example.ts.net' })
+  .max(longestKey)
+  .refine((address) => {
+    const { pathname, search, hash, username } = new URL(address);
+    return pathname === '/' && !search && !hash && !username;
+  }, 'Enter only the start of the address, without what comes after the name and the port')
+  .transform((address) => new URL(address).origin);
+const pulseTokenSchema = z
+  .string()
+  .trim()
+  .max(longestKey)
+  .regex(/^[A-Za-z0-9_-]{32,}$/, 'Has at least 32 letters, digits, - and _');
+
+/** How Fleet reads Pulse and connects machines to it. */
+export const pulseAccessSchema = z.strictObject({
+  /** Where Fleet itself reaches Pulse. */
+  address: pulseAddressSchema,
+  /** Where the agents on the machines reach it. */
+  agentAddress: pulseAddressSchema,
+  /** May only look. */
+  readToken: pulseTokenSchema,
+  /** Makes the tokens of agents and adds Proxmox nodes. Never used for reading. */
+  setupToken: pulseTokenSchema,
+});
+export type PulseAccess = z.infer<typeof pulseAccessSchema>;

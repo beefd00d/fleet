@@ -124,7 +124,7 @@ describe('a change of a schedule', () => {
     ['daily_summary', cron('@daily'), 'five fields'],
     ['daily_summary', cron('0 8 30 2 *'), 'five fields'],
     ['full_check', cron('0 3 * * *', [180, 180]), 'another time than it starts'],
-    ['pulse_read', every(60), 'does not have this task'],
+    ['restart_window', every(60), 'does not have this task'],
   ] as const)('is refused for %s: %j', (taskKey, timing, problem) => {
     expect(save(taskKey, timing)).toMatchObject({ ok: false, problem: expect.stringContaining(problem) as string });
   });

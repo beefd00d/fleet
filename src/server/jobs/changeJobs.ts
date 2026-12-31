@@ -27,6 +27,8 @@ import type { RecordsSave } from '../dns/recordsSave';
 import { pointsOneName } from '../dns/pointedName';
 import { findRoute } from '../home/homeGateway';
 import type { PorkbunSettings } from '../integrations/porkbunAccess';
+import type { PulseSettings } from '../integrations/pulseAccess';
+import { findPulseProblem } from '../machines/pulseUsage';
 import { readMainRoleCode } from '../machines/mainRole';
 import { eraseQueuedLogin, queueLogin } from '../secrets/queuedLogins';
 import {
@@ -235,6 +237,21 @@ export function turnOffFirstLogin(
   });
 }
 
+/** For a machine that is set up already. The setup of a machine does the same in one of its steps. */
+export function startPulseInstallation(
+  database: Database,
+  machineId: string,
+  { actor, settings }: { actor: string; settings: AccessSettings & PulseSettings },
+): JobStarted {
+  return startWithFleetKey(database, 'install_pulse_agent', {
+    machineId,
+    actor,
+    parameters: {},
+    findProblem: (transaction) => findPulseProblem(transaction, machineId, settings),
+    findAccess: (transaction) => findWayIn(transaction, machineId, settings.FLEET_ADMIN_USER),
+  });
+}
+
 interface JobOptions {
   actor: string;
   settings: AccessSettings;
@@ -413,7 +430,7 @@ function isAboutTailscaleSsh(database: Reader, { parameters }: Job): boolean {
 export function runJobAgain(
   database: Database,
   { jobId, login, tryAnyway }: JobRepetition,
-  { actor, settings }: { actor: string; settings: AccessSettings },
+  { actor, settings }: { actor: string; settings: AccessSettings & PulseSettings },
 ): JobStarted {
   return withLogin(database, settings, login, (transaction) => {
     const target = transaction.select().from(job).where(eq(job.id, jobId)).get();
@@ -498,7 +515,11 @@ function runDomainJobAgain(
 function findRepetitionProblem(
   database: Reader,
   type: JobType,
-  { machineId, parameters, settings }: { machineId: string; parameters: JobParameters; settings: AccessSettings },
+  {
+    machineId,
+    parameters,
+    settings,
+  }: { machineId: string; parameters: JobParameters; settings: AccessSettings & PulseSettings },
 ): string | null {
   if (type === 'read_host_key') return findSetupProblem(database, machineId, settings);
   if (type === 'update_names') return null;
@@ -508,6 +529,7 @@ function findRepetitionProblem(
       findHomeNetworkProblem(database, machineId, parameters.homeNetwork ?? null)
     );
   }
+  if (type === 'install_pulse_agent') return findPulseProblem(database, machineId, settings);
   if (type === 'turn_off_first_login') {
     return findFirstLoginProblem(database, { machineId, username: parameters.firstLogin ?? '' }, settings);
   }

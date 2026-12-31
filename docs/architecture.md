@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.73.0 |
+| Version | 0.74.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:49 CST |
+| Last modified | 2026-12-31 09:54 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -28,6 +28,7 @@ browser -> Tailscale Serve -> web -> middleware: signed in? same site? -> loader
 worker  -> claims a queued job in SQLite -> runs its steps -> writes output and result back
 browser -> asks every second for new output while the job runs
 worker  -> a schedule is due -> runs the task in scheduledTasks.ts -> writes a schedule_run
+worker  -> asks Pulse every 30 seconds -> snapshot, traffic_period, discovered_item. web never asks Pulse
 worker  -> full_check is due for a machine -> fleet-audit over SSH -> readers -> their tables, all in one transaction
 ```
 
@@ -194,7 +195,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/settings/backups` | `settings/backups.tsx` | `backups/BackupPage`: the list, and **Back up now** | `backups.ts` |
 | `/settings/schedules` | `settings/schedules.tsx` | `schedules/SchedulesPage`: a card for each task (`ScheduleList`), changed in `ScheduleForm`. The tab Schedules of a machine shows the same cards. `schedules/OffNotice` is also on the dashboard | `schedules.ts` |
 | `/settings/notifications` | `settings/notifications.tsx` | `notifications/NotificationsPage`: a `TargetCard` for each address, and the last 20 messages | `notifications.ts` |
-| `/settings/integrations` | `settings/integrations.tsx` | `integrations/PorkbunForm` and `integrations/TailscaleForm`, which `/settings/setup` shows too | `integrations.ts` |
+| `/settings/integrations` | `settings/integrations.tsx` | `integrations/PorkbunForm` and `integrations/TailscaleForm`, which `/settings/setup` shows too, and `integrations/PulseForm` | `integrations.ts`, `pulse.ts` |
 | `/checks` | `checks.tsx` | `checks/ChecksPage`: what is open on every machine, the worst first, with **This is expected** and **Check now**. The tab Checks of a machine is `checks/MachineCheckList`, which also shows what is right. See "Checks" | `checks.ts` |
 | `/settings/checks` | `settings/checks.tsx` | `checks/OutsideMachine`: the machine that looks from outside | `checks.ts` |
 | `/settings/diagnostics` | `settings/diagnostics.tsx` | `diagnostics/DiagnosticsPage`: the two limits, and how long tasks, jobs and steps took and waited. The filters are in the address of the page | `diagnostics.ts` |
@@ -518,6 +519,7 @@ for each type, and `pnpm typecheck` fails when a key has none.
 | `test_login` | `test_login` | `testLogin` in `src/worker/testLogin.ts` |
 | `set_up_machine`, the normal setup | `preflight`, `dns`, `base`, `users`, `tailscale`, `verify_tailnet`, `firewall`, `docker`, `pulse`, `logs`, `dokploy`, `facts`, `lockdown`, `finalize` | The object `work` in `src/worker/setUpMachine/index.ts` |
 | `set_up_proxmox_node` | `preflight`, `proxmox_repositories`, `proxmox_clock`, `proxmox_users`, `tailscale`, `verify_tailnet`, `proxmox_ssh`, `proxmox_firewall`, `proxmox_api`, `dns`, `pulse`, `logs`, `facts`, `finalize` | The object `work` in `src/worker/setUpProxmoxNode/index.ts` |
+| `install_pulse_agent` | `pulse` | `connectToPulse` in `src/worker/pulse/installPulseAgent.ts`, the same as in both setups |
 | `lock_down_machine` | `lockdown` | `lockDownMachine` in `src/worker/lockdown/closePublicSsh.ts`. In a setup the step of this name is `lockDownNewMachine`, in the same file |
 | `turn_off_first_login` | `turn_off_first_login` | `turnOffFirstLogin` in `src/worker/lockdown/turnOffFirstLogin.ts` |
 | `update_names` | `dns` | `publishNames` in `src/worker/setUpMachine/index.ts` |
@@ -526,7 +528,7 @@ for each type, and `pnpm typecheck` fails when a key has none.
 | `change_records` | `change_records` | `changeRecords` in the same file |
 | `point_name` | `change_records`, `wait_for_dns`, `test_site` | `changeRecords`, and `waitForDns.ts` and `testSite.ts` in the same folder |
 
-`fix_check`, `change_firewall`, `install_updates`, `apply_update_schedule`, `install_pulse_agent`, `restart_machine` and `update_machines` are stand-ins: their one step fails with "Fleet cannot do this step yet", and nothing starts them. See "Where each package plugs in".
+`fix_check`, `change_firewall`, `install_updates`, `apply_update_schedule`, `restart_machine` and `update_machines` are stand-ins: their one step fails with "Fleet cannot do this step yet", and nothing starts them. See "Where each package plugs in".
 
 The last four belong to no machine (`isDomainJob`), so any number of them can be in the queue. `oneAtATime` makes those that ask Porkbun wait for each other.
 
@@ -599,7 +601,8 @@ copy in `/app/bootstrap`.
 | `facts` | Installs `fleet-audit` and detects the machine again, now with its full name on the tailnet |
 | `finalize` | Makes the machine active |
 | `lockdown` | Closes public SSH and restarts once. See "Closing public SSH". Skipped at home and without the tailnet |
-| `pulse`, `logs`, `dokploy` | Always skipped with a note. Not built yet |
+| `pulse` | Installs the agent, or adds the Proxmox node to Pulse. Skipped until Pulse is connected to Fleet and Tailscale is set up. See "Pulse and traffic" |
+| `logs`, `dokploy` | Always skipped with a note. Not built yet |
 
 **A Proxmox node has its own job,** `set_up_proxmox_node`, with the playbook `proxmox.yml`. `setupJobTypeOf` chooses it by the main role of the
 machine, and the pages start and show both in the same way. `defineSetup` in `setUpMachine/index.ts` has what they share.
@@ -1117,7 +1120,7 @@ A stand-in is there to be replaced: keep its file, its key and its signature. To
 | B, checks (built) | See "Checks". C puts its button into `checks/CheckItem` and D, I read `listFindings` of `src/server/checks/readChecks.ts` | `checkDefinitions`, `CheckDifference`, `appliesFrom`; task `quick_check`; tab `checks`; tables `expected_state`, `check_result`; `notify` |
 | C, fixes and firewall | `src/worker/fixes/`, `readMachine/readers/firewall.ts`, `src/server/firewall/`, roles `firewall_rules` and `remove_access` | `fixActions` (for `set_hostname` and `start_time_sync` give those tasks of `base` a tag of their own: the whole role updates all packages and may restart); jobs `fix_check`, `change_firewall`; settings `fleet_firewall_owner_rules`, `fleet_access_to_remove`; tab `firewall`; table `firewall_state` |
 | D, schedules and notifications | Built: see "The pages of schedules" and "Notifications" below | |
-| E, Pulse and traffic | `tasks/readPulse.ts`, `src/worker/pulse/`, `src/server/integrations/`, roles `pulse_agent` and `tailnet_services` | `Integration`, `UsageSnapshot`; task `pulse_read`; job `install_pulse_agent`; setting `fleet_tailnet_services`; tab `usage`; tables `traffic_period`, `traffic_counter`, `snapshot`, `integration_state` |
+| E, Pulse and traffic | Built. See "Pulse and traffic" | |
 | G, system details | Built. The sections are saved by `saveDetection`; the reader only removes old versions. See "System details" in `docs/data-model.md` | A new part of a section: its form in `items.ts`, its value in `describeSections.ts`, its text in `parts.ts`. Page, changes and search follow by themselves |
 | H2, updates of several machines | `tasks/restartInWindow.ts`, `src/worker/updates/updateMachines.ts` | Job `update_machines`; task `restart_window`. For one machine see "The updates of a machine" |
 | I, Tailscale, matching, dashboard | Done. See "Finding the machine of a device" and "The dashboard" | `planLinks`, `saveItems`, `readMonitoring`, `readIntegrationHealth` |
@@ -1132,6 +1135,29 @@ A stand-in is there to be replaced: keep its file, its key and its signature. To
 - **A job of these** gets its details from `parameters`, checked with Zod, as `lock_down_machine` does. `src/shared/jobs.ts` has all seven titles and steps. Split a step there when one is not enough.
 - **Shared files** that several packages touch in one line each: `schedules.ts` and `jobs.ts` in `src/shared/`, `MachinePage.tsx`, `events.ts`. Keep those changes small.
 - **Another column or table:** no package makes a migration. Ask the lead, who makes one more at the end.
+
+## Pulse and traffic
+
+**`web` never asks Pulse.** The poll `pulse_read` in the worker (`src/worker/tasks/readPulse.ts`) writes everything that the pages show, so they work when Pulse is stopped. They then call the data old, with its time.
+
+| Part | Where |
+|---|---|
+| The access | `readPulseAccess`: what was entered in Settings, locked with Fleet's secret key, or else `status/pulse.json` from the installer |
+| The poll | All items of type `agent`, linked with `planLinks` and saved with `saveItems`. A machine that Fleet does not know goes to Discovered, never into the inventory |
+| Specs | Threads and RAM are taken only when nothing was detected (`specs_source` is `none`) |
+| Joining Pulse | `connectToPulse`. For a server: a token of its own, the role `pulse_agent`, a wait of up to 2 minutes for the first report, then the older tokens of the machine are deleted. Before the role has started, a failure deletes the new token. After that the agent can have either, so both stay until an installation succeeds. For a Proxmox node: its read-only token and the fingerprint of its certificate go to Pulse |
+| Who cannot join | A machine without an address on the tailnet, such as one that is reached only through a home gateway: refused by the button and skipped in a setup, with the reason. With Tailscale of its own a machine at home joins like any other. Its traffic is not counted |
+| Checks | `services_pulse_agent` finds the agent by itself. The job needs no row in `changesOfJobs`: its user cannot log in and gets the group of Docker only from its unit, so `/etc/group` does not change, and it listens only on `127.0.0.1` |
+| The page | `readPulseUsage` for the tab Usage. **Open Pulse** leads to the address for the machines, because the one for Fleet exists only inside the central machine |
+
+**How traffic is counted** (`src/server/traffic/`):
+
+- Pulse gives counters since the start of a machine. Each poll adds the difference to the period (`addTraffic`). `traffic_counter` has the last counters.
+- **A counter that is lower than before started again,** so all of it is new. What was sent between the last poll and the restart is lost. When that gap is more than 5 minutes, the period is marked as incomplete.
+- **A period** runs from the reset day to the next one at midnight in `TZ` (`findPeriod`). Day 31 is the last day of a shorter month. Without a reset day it is the calendar month. After a change of the day the bytes stay and the period is incomplete. Two rows that become one are added up.
+- **Which interfaces count** (`findCountedInterfaces`): each one with a public address, once, however many addresses it has. Without any, the one of the default route, for a provider that translates addresses. One that was away starts again and makes the period incomplete. Never a virtual one, and never a VLAN beside its own card, whose bytes are in the card's.
+- Nothing is counted at home. A Proxmox node has no counters in Pulse, and its page says so.
+- **When the way of counting is not confirmed,** in and out together are compared with the allowance, because that is the strictest way, and the page says "Counting method not confirmed".
 
 ### The pages of schedules
 

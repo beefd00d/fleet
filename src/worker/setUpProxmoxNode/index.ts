@@ -6,6 +6,7 @@ import { defaultSshPort, fleetSshPort, proxmoxPanelPort, type JobStepKey } from 
 import { runPlaybook } from '../ansible';
 import { skipped, StepFailure, succeeded, type JobContext, type Step } from '../jobContext';
 import { isNotBuilt } from '../notBuilt';
+import { connectToPulse } from '../pulse/installPulseAgent';
 import { defineSetup, finishSetup, publishNames } from '../setUpMachine';
 import { detectMachine } from '../setUpMachine/detectMachine';
 import { logInFirst, openWayIn, proveAdminLogin } from '../setUpMachine/login';
@@ -111,7 +112,7 @@ const work: Record<JobStepKey<'set_up_proxmox_node'>, Step> = {
   proxmox_firewall: overTailnet(closeToInternet),
   proxmox_api: createApiToken,
   dns: publishNames,
-  pulse: isNotBuilt,
+  pulse: connectToPulse,
   logs: isNotBuilt,
   facts: async (context) => {
     const result = await runsRole('audit')(context);

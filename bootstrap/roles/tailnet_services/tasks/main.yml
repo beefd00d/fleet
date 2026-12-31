@@ -1,7 +1,13 @@
 ---
 # Never without a word, so that nobody believes that it was done.
-- name: Stop when services on the tailnet are asked for
+- name: Stop for services that this version does not know
   ansible.builtin.assert:
-    that: fleet_tailnet_services | length == 0
-    fail_msg: "This version of the setup cannot do this yet. Leave fleet_tailnet_services empty"
+    that: fleet_tailnet_services | difference(tailnet_services_known) | length == 0
+    fail_msg: >-
+      This version of the setup cannot do {{ fleet_tailnet_services | difference(tailnet_services_known) | join(', ') }}.
+      fleet_tailnet_services can only have {{ tailnet_services_known | join(', ') }}
     quiet: true
+
+- name: Set up Pulse
+  ansible.builtin.include_tasks: pulse.yml
+  when: "'pulse' in fleet_tailnet_services"

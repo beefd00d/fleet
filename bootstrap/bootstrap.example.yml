@@ -73,19 +73,21 @@ fleet_access_to_remove: {}
 
 # Addresses of the VictoriaLogs servers.
 fleet_log_servers: []
+# Where the Pulse agent reports to, such as https://pulse.example.ts.net. The central machine needs none.
 fleet_pulse_url: ""
-# File on the machine that holds the Pulse token.
+# File on the machine that holds the token of its agent.
 fleet_pulse_token_file: ""
 # Dokploy's public SSH key, so that it can log in on fleet_ssh_port.
 fleet_dokploy_public_key: ""
 
 # --- Central machine only
 
-# Apps that get a name of their own on the tailnet, such as Pulse. Not available yet.
+# Apps that get a name of their own on the tailnet. Only pulse is possible. install.sh --pulse writes it here.
 fleet_tailnet_services: []
-# Ports of Fleet and of the Dokploy panel on the machine's own tailnet name. The same ports are taken as for fleet_ssh_port.
+# Ports of Fleet, the Dokploy panel and Pulse on the machine's own tailnet name. The same ports are taken as for fleet_ssh_port.
 fleet_app_serve_port: 8443
 fleet_dokploy_panel_serve_port: 8444
+fleet_pulse_serve_port: 8445
 # Tailscale login that may use Fleet. Empty allows the account that signs the machine in.
 fleet_owner_login: ""
 # Optional: the OAuth client with which Fleet adds new machines to the tailnet. It can also be entered in Fleet, under

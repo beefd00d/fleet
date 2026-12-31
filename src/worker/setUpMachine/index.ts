@@ -12,6 +12,7 @@ import { skipped, StepFailure, succeeded, type Step } from '../jobContext';
 import type { JobDefinition } from '../jobDefinitions';
 import { explainCutOffLockdown, lockDownNewMachine } from '../lockdown/closePublicSsh';
 import { isNotBuilt } from '../notBuilt';
+import { connectToPulse } from '../pulse/installPulseAgent';
 import { checkMachine } from './checkMachine';
 import { detectMachine } from './detectMachine';
 import { keepHostKeys, logInFirst } from './login';
@@ -86,7 +87,7 @@ const work: Record<SetupStepKey, Step> = {
   verify_tailnet: verifyTailnet,
   firewall: runsRoles('firewall'),
   docker: runsRoles('docker'),
-  pulse: isNotBuilt,
+  pulse: connectToPulse,
   logs: isNotBuilt,
   dokploy: isNotBuilt,
   facts: async (context) => {

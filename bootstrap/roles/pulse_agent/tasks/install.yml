@@ -1,0 +1,132 @@
+---
+# Without the installer of Pulse, which takes whatever version is the newest and sets up updates of its own.
+- name: Check the settings
+  ansible.builtin.assert:
+    that:
+      - pulse_agent_url is match('^https?://[A-Za-z0-9.:-]+$')
+      - ansible_facts['architecture'] in pulse_agent_architectures
+    fail_msg: "fleet_pulse_url must be an address such as https://pulse.example.ts.net, and the machine x86_64 or aarch64"
+    quiet: true
+
+- name: Look for Docker and the token
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /usr/bin/docker
+    - "{{ pulse_agent_folder }}/token"
+    - "{{ pulse_agent_token_source | default('/nonexistent', true) }}"
+  register: pulse_agent_found
+
+- name: Keep what was found
+  ansible.builtin.set_fact:
+    pulse_agent_has_docker: "{{ pulse_agent_found.results[0].stat.exists }}"
+    pulse_agent_has_token: "{{ pulse_agent_found.results[1].stat.exists }}"
+    pulse_agent_has_new_token: "{{ pulse_agent_found.results[2].stat.exists }}"
+
+- name: Stop without a token
+  ansible.builtin.assert:
+    that: pulse_agent_has_token or pulse_agent_has_new_token
+    fail_msg: "fleet_pulse_token_file must be a file on the machine with the token of the agent"
+    quiet: true
+
+# Before anything is installed, with the reason that is the likeliest.
+- name: Ask Pulse from this machine
+  ansible.builtin.uri:
+    url: "{{ pulse_agent_url }}/api/health"
+    timeout: 60
+  register: pulse_agent_answer
+  until: pulse_agent_answer.status == 200
+  retries: 3
+  delay: 5
+  failed_when: false
+  check_mode: false
+
+# Without this, a stopped Pulse would also end the setup of the central machine, where the agent is there already.
+- name: Say that the agent is left as it is
+  ansible.builtin.debug:
+    msg: "Pulse does not answer at {{ pulse_agent_url }}, so its agent on this machine was left as it is"
+  when: pulse_agent_may_stay
+
+- name: Leave it as it is
+  ansible.builtin.meta: end_role
+  when: pulse_agent_may_stay
+
+- name: Stop when Pulse cannot be reached
+  ansible.builtin.assert:
+    that: pulse_agent_answer.status == 200
+    fail_msg: >-
+      This machine cannot reach Pulse at {{ pulse_agent_url }}. The Tailscale policy must let tag:server reach it: see "Pulse" in
+      docs/security.md. Nothing was installed
+    quiet: true
+
+- name: Create the user of the agent
+  ansible.builtin.user:
+    name: pulse-agent
+    system: true
+    create_home: false
+    home: /var/lib/pulse-agent
+    shell: /usr/sbin/nologin
+
+- name: Install the agent's program
+  ansible.builtin.get_url:
+    url: "{{ pulse_agent_download_address }}"
+    dest: "{{ pulse_agent_program }}"
+    checksum: "{{ pulse_agent_checksums[ansible_facts['architecture']] }}"
+    owner: root
+    group: root
+    mode: "0755"
+  register: pulse_agent_download
+  until: pulse_agent_download is succeeded
+  retries: 3
+  delay: 10
+  notify: Restart the Pulse agent
+
+- name: Create the folder of the token
+  ansible.builtin.file:
+    path: "{{ pulse_agent_folder }}"
+    state: directory
+    owner: root
+    group: pulse-agent
+    mode: "0750"
+
+- name: Give the agent its token
+  ansible.builtin.copy:
+    src: "{{ pulse_agent_token_source }}"
+    dest: "{{ pulse_agent_folder }}/token"
+    remote_src: true
+    owner: root
+    group: pulse-agent
+    mode: "0640"
+  when: pulse_agent_has_new_token
+  diff: false
+  no_log: true
+  notify: Restart the Pulse agent
+
+- name: Write the unit of the agent
+  ansible.builtin.template:
+    src: pulse-agent.service.j2
+    dest: /etc/systemd/system/pulse-agent.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart the Pulse agent
+
+- name: Turn the agent on
+  ansible.builtin.systemd_service:
+    name: pulse-agent.service
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: not ansible_check_mode
+
+- name: Restart it with what is new
+  ansible.builtin.meta: flush_handlers
+
+- name: Check that the agent stays up
+  ansible.builtin.uri:
+    url: http://127.0.0.1:9191/healthz
+  register: pulse_agent_health
+  until: pulse_agent_health.status == 200
+  retries: 12
+  delay: 5
+  when: not ansible_check_mode

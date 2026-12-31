@@ -19,11 +19,13 @@ import {
 import { previewMachineNames } from '../../src/server/dns/machineNames';
 import { savePorkbunKeys } from '../../src/server/integrations/porkbunAccess';
 import { readProxmoxToken } from '../../src/server/integrations/proxmoxAccess';
+import { savePulseAccess } from '../../src/server/integrations/pulseAccess';
 import {
   queueNamesUpdate,
   runJobAgain,
   startHostKeyReading,
   startLoginTest,
+  startPulseInstallation,
   startSetup,
 } from '../../src/server/jobs/changeJobs';
 import { claimJob } from '../../src/server/jobs/claimJob';
@@ -40,6 +42,7 @@ import { readProxmoxNodes } from '../../src/worker/readProxmoxNodes';
 import { runJob } from '../../src/worker/runJob';
 import type { PortAnswer } from '../../src/worker/ssh';
 import { exampleKeys, startFakePorkbun } from '../fakePorkbun';
+import { atlasItem, startFakePulse, type FakePulse } from '../fakePulse';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
 /** What answers on the tailnet address, by port. Every other port of it is silent. */
@@ -93,6 +96,8 @@ case "$command" in
       *END_OF_FLEET_AUDIT*) echo 'Welcome to this machine'; audit=before
         if [ -e "$here/joined" ]; then audit=joined; fi
         cat "$here/audit.json" 2> /dev/null || cat "$here/audit-$audit.json"; exit ;;
+      *END_OF_TOKEN*) echo "$input" > "$here/pulse-token" ;;
+      *pveproxy-ssl.pem*) echo 'sudo=works'; echo "sha256 Fingerprint=$(printf 'AB:%.0s' $(seq 31))CD"; exit ;;
       *END_OF_PROGRAM*) echo "$input" > "$here/token-program"; cat "$here/token.json"; exit ;;
       *pveversion*) echo 'sudo=works'; cat "$here/node"; exit ;;
       */var/lib/tailscale*) echo "$input" | sed "1d; s#/var/lib/#$here/machine/#; s#/etc/#$here/machine/#g" | /bin/sh; exit ;;
@@ -1623,5 +1628,107 @@ describe('setting up a Proxmox node', () => {
     expect(stateOf(id).preflight).toMatchObject({ state: 'failed' });
     expect(stateOf(id).preflight?.note).toContain(problem);
     expect(existsSync(join(fakes, 'tags'))).toBe(false);
+  });
+});
+
+describe('connecting a machine to Pulse', () => {
+  let pulse: FakePulse;
+  /** The fake makes `token-1` first, then `token-2`. */
+  const reportWith = (tokenId: string) => {
+    pulse.items = [{ ...atlasItem, agent: { ...atlasItem.agent, tokenId } }];
+  };
+
+  beforeEach(async () => {
+    pulse = await startFakePulse();
+    onTestFinished(() => pulse.stop());
+    savePulseAccess(database, settings, pulse.access, actor);
+  });
+
+  it('installs the agent with a token of its own, and replaces that token when it is installed again', async () => {
+    reportWith('token-1');
+    const id = await setUp(passwordLogin);
+    expect(stateOf(id).pulse).toMatchObject({ state: 'succeeded' });
+    expect(tagsRun()).toContain('pulse_agent');
+    const inventory = readFileSync(join(fakes, 'inventory-pulse_agent'), 'utf8');
+    expect(inventory).toContain(pulse.access.agentAddress);
+    const token = '1'.repeat(64);
+    expect(readFileSync(join(fakes, 'pulse-token'), 'utf8')).toContain(token);
+    const stored = JSON.stringify([database.select().from(jobStep).all(), readJobLog(database, id, null)]);
+    for (const text of [stored, inventory, readFileSync(join(fakes, 'ssh.log'), 'utf8')]) {
+      expect(text).not.toContain(token);
+      expect(text).not.toContain(pulse.access.setupToken);
+    }
+    expect(pulse.tokens).toMatchObject([{ id: 'token-1', name: `fleet-agent-${machineId}` }]);
+
+    reportWith('token-2');
+    const again = startPulseInstallation(database, machineId, options());
+    if (!again.ok) throw new Error(again.problem);
+    await runNext();
+    expect(read(again.jobId)).toMatchObject({ state: 'succeeded', type: 'install_pulse_agent' });
+    expect(pulse.tokens.map(({ id: tokenId }) => tokenId)).toEqual(['token-2']);
+  });
+
+  it('takes no token away that the agent can have, when it does not work the second time', async () => {
+    reportWith('token-1');
+    await setUp(passwordLogin);
+    writeFileSync(join(fakes, 'fail-pulse_agent'), '');
+    const again = startPulseInstallation(database, machineId, options());
+    if (!again.ok) throw new Error(again.problem);
+    await runNext();
+    expect(read(again.jobId)?.state).toBe('failed');
+    expect(pulse.tokens.map(({ id }) => id)).toEqual(['token-1', 'token-2']);
+  });
+
+  it('refuses a machine that is not on the tailnet, such as one behind a home gateway', async () => {
+    reportWith('token-1');
+    await setUp(passwordLogin);
+    database.delete(machineAddress).where(eq(machineAddress.scope, 'tailnet')).run();
+    expect(startPulseInstallation(database, machineId, options())).toMatchObject({
+      ok: false,
+      problem: expect.stringContaining('behind a home gateway needs Tailscale') as string,
+    });
+  });
+
+  it('says why the agent cannot be installed', async () => {
+    writeFileSync(join(fakes, 'fail-pulse_agent'), '');
+    const id = await setUp(passwordLogin);
+    expect(stateOf(id).pulse).toMatchObject({ state: 'failed' });
+    expect(stateOf(id).pulse?.note).toContain('No space left');
+  });
+
+  it('says that Pulse cannot be reached', async () => {
+    pulse.isWorking = false;
+    const id = await setUp(passwordLogin);
+    expect(stateOf(id).pulse).toMatchObject({ state: 'failed' });
+    expect(stateOf(id).pulse?.note).toContain('Pulse');
+  });
+
+  it('gives a Proxmox node to Pulse with its certificate, and installs nothing there', async () => {
+    isStillOpen = false;
+    const { id: primaryRoleId } = database.select().from(role).where(eq(role.code, 'pve')).get() ?? {};
+    database.update(machine).set({ primaryRoleId }).run();
+    writeFileSync(join(fakes, 'node'), 'version=pve-manager/9.3.1/4cbab754\nsettings=mounted\n');
+    writeFileSync(
+      join(fakes, 'token.json'),
+      JSON.stringify({
+        token_id: 'fleet@pve!fleet',
+        secret: '7d6c1a52-6a0f-4a0e-9d0b-0f2f3c4d5e6f',
+        changes: [],
+        privileges: ['Sys.Audit'],
+        nodes: ['atlas'],
+      }),
+    );
+    const id = await setUp(passwordLogin);
+    expect(stateOf(id).pulse).toMatchObject({ state: 'succeeded' });
+    expect(tagsRun()).not.toContain('pulse_agent');
+    expect(pulse.nodes).toMatchObject([
+      {
+        name: 'atlas',
+        host: 'https://100.64.0.9:8006',
+        tokenName: 'fleet@pve!fleet',
+        fingerprint: `${'ab'.repeat(31)}cd`,
+        verifySSL: true,
+      },
+    ]);
   });
 });

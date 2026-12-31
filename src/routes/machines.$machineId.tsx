@@ -9,6 +9,7 @@ import { machineAccessQuery, machineJobsQuery } from '../functions/jobs';
 import { locationsQuery } from '../functions/locationsQuery';
 import { machineUpdatesQuery } from '../functions/machineUpdates';
 import { machineEventsQuery, machineQuery } from '../functions/machines';
+import { pulseUsageQuery } from '../functions/pulse';
 import { publicSshQuery } from '../functions/publicSsh';
 import { systemChangesQuery, systemOverviewQuery } from '../functions/system';
 import { machineSchedulesQuery } from '../functions/schedules';
@@ -26,6 +27,7 @@ export const Route = createFileRoute('/machines/$machineId')({
       queryClient.query({ ...machineAccessQuery(machineId), staleTime: 'static' }),
       queryClient.query({ ...machineUpdatesQuery(machineId), staleTime: 'static' }),
       queryClient.query({ ...publicSshQuery(machineId), staleTime: 'static' }),
+      queryClient.query({ ...pulseUsageQuery(machineId), staleTime: 'static' }),
       queryClient.query({ ...rolesQuery(), staleTime: 'static' }),
       queryClient.query({ ...suggestionsQuery(), staleTime: 'static' }),
       queryClient.query({ ...locationsQuery(), staleTime: 'static' }),

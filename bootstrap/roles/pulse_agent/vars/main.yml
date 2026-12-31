@@ -1,0 +1,17 @@
+---
+# The same version as the server in the role tailnet_services.
+pulse_agent_version: 6.11.1
+pulse_agent_checksums:
+  x86_64: sha256:45d8664d533374d230305713eb0da0f0954f0e19a2681731a73f303de7e5b5c2
+  aarch64: sha256:f7198310109e6b8cc1b78f6b93f82346e6bf647f46e0f46e2f25fea634116b33
+pulse_agent_architectures: { x86_64: amd64, aarch64: arm64 }
+pulse_agent_download_address: >-
+  https://github.com/rcourtman/Pulse/releases/download/v{{ pulse_agent_version }}/pulse-agent-linux-{{
+  pulse_agent_architectures[ansible_facts['architecture']] }}
+pulse_agent_program: /usr/local/bin/pulse-agent
+pulse_agent_folder: /etc/pulse-agent
+# On the central machine the role tailnet_services leaves both. A value in the settings comes first.
+pulse_agent_saved: "{{ (ansible_facts['ansible_local'] | default({})).fleet_pulse | default({}, true) }}"
+pulse_agent_url: "{{ fleet_pulse_url | default(pulse_agent_saved.url | default(''), true) }}"
+pulse_agent_may_stay: "{{ pulse_agent_answer.status != 200 and pulse_agent_has_token and fleet_pulse_url | length == 0 }}"
+pulse_agent_token_source: "{{ fleet_pulse_token_file | default(pulse_agent_saved.token_file | default(''), true) }}"

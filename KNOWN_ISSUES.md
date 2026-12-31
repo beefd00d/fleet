@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.89.0 |
+| Version | 0.90.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:49 CST |
+| Last modified | 2026-12-31 09:54 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -202,6 +202,13 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 224 | The look from outside was tried over IPv4 only, between two guests on one bridge with stand-in addresses. IPv6 and a real public address were tried only with a stand-in for `ssh` | The workstation and the test guests have no public IPv6 |
 | 225 | The look at the open ports of a home asks more than 100 ports over IPv4. A forwarded port with another number and everything over IPv6 is not found. When the internet provider shares one address among customers, the ports can be those of somebody else | An empty list is no proof. The page says so | Look at the forwarded ports and UPnP in the router |
 | 226 | A Proxmox node that Fleet reaches only through the home gateway: its API on port 8006 does not go through the gateway | Pulse will not reach it | Let the node join the tailnet, which its setup does |
+| 238 | Adding a Proxmox node to Pulse is written after the source of Pulse and tested only with a made-up node, which was never read. No real node was connected | It can fail in the step `pulse` of the setup of a node, or its values can be missing | Add the node in Pulse by hand, with the account `fleet@pve` |
+| 239 | The rules for the Tailscale policy and the Service `svc:pulse` were never tried, because the tests may not change the policy | Agents may not reach Pulse. The role stops before it installs anything and says why | Change the rule in Tailscale and run the job again |
+| 240 | When `svc:pulse` works later, or Pulse moves, machines that have the agent keep the old address | They go offline in Pulse once the old address is gone | **Install the Pulse agent again** on each |
+| 241 | What a machine sent and received between the last reading and a restart is not counted, at most 30 seconds in normal use | Traffic is a little too low | None. The provider's meter counts |
+| 242 | Pulse gives no counters for a Proxmox node, so Fleet has no traffic for one | Its allowance is never compared | Look at the provider's meter |
+| 243 | The data of Pulse, its history and settings, is in no backup. Section 12 of the spec wants it off the machine | They are lost with the disk. Fleet's own data is not affected | Copy the volume `fleet-pulse-data` with restic |
+| 244 | `install.sh --pulse` adds a rule with the comment `fleet pulse` to the firewall of the central machine. As in 219, the next check shows it as a critical finding | No job of Fleet did it | Accept it once on the page of the central machine |
 | 248 | After **Go back** to 0.1.4, Settings > Updates shows "Installed 0.1.4" after about 10 seconds, with no progress until it is loaded again. Fleet still watches 0.1.4 for 2 minutes, and puts back 0.2.0 and its data if it fails. What was changed in 0.1.4 meanwhile is then lost. The page is the one of the published 0.1.4, so it cannot be repaired | Wait 3 minutes, load the page again, and change nothing before that |
 | 249 | After a downgrade that was undone, with `install.sh --allow-downgrade` from an older clone, the last line says to run the same command again. That fails again. The right hint is higher up: `sudo fleet install X.Y.Z --allow-downgrade --backup <file>` | Use the command with `--backup`, or run `install.sh` from the newer clone to repair the setup |
 | 250 | On one of two machines, the first save of the Porkbun keys showed "Fleet stopped answering. Look whether this was done before you try again", although the keys were saved. The cause is not known | Load the page again and look at the card of Porkbun. Enter the keys again only when they are missing |

@@ -18,6 +18,7 @@ import { DiskList } from './DiskList';
 import { GuestList } from './GuestList';
 import { MachineCosts, MachineOverview } from './MachineOverview';
 import { isMachineTab, type MachineTab } from './machineTabs';
+import { MachineUsage } from './MachineUsage';
 import { MachineSources } from './MachineSources';
 import { machineTitle } from './machineText';
 import { OrderCard } from './OrderCard';
@@ -59,7 +60,7 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
       children: <SystemTab key={machine.id} machineId={machine.id} />,
       isHidden: !server,
     },
-    { key: 'usage', label: 'Usage', children: null, isHidden: true },
+    { key: 'usage', label: 'Usage', children: <MachineUsage machineId={machine.id} />, isHidden: !server },
     { key: 'costs', label: server ? 'Costs and traffic' : 'Costs', children: <MachineCosts machine={machine} /> },
     {
       key: 'addresses',
