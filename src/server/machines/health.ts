@@ -25,5 +25,5 @@ export function describeStatus(lifecycle: MachineLifecycle, warnings: string[] =
   if (lifecycle !== 'active') return { status: lifecycle, reasons: [lifecycleReasons[lifecycle]] };
   return warnings.length > 0
     ? { status: 'warning', reasons: warnings }
-    : { status: 'unknown', reasons: ['No monitoring is connected yet'] };
+    : { status: 'unknown', reasons: ['Not monitored yet'] };
 }

@@ -53,7 +53,7 @@ test('warns on the machine where SSH answers from outside again', async ({ page,
   await expect(warned).toContainText('machine-07');
   await expect(warned).toContainText('Warning');
   // Not a fault: nothing watches the machines yet, and the row says so.
-  await expect(rows.filter({ hasText: 'No monitoring is connected yet' }).first()).toContainText('Unknown');
+  await expect(rows.filter({ hasText: 'Not monitored yet' }).first()).toContainText('Unknown');
   const summary = page.getByRole('list', { name: 'Summary' }).getByRole('listitem');
   await expect(summary.filter({ hasText: 'Warning' })).toContainText('1');
   await expect(summary.filter({ hasText: 'Unknown' })).toContainText('Not monitored yet');

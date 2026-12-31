@@ -33,7 +33,7 @@ test('edits a text where it is shown', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({ installer: true, prepare: addManyMachines });
   await openPage(page, address);
   await openMachine(page, 'machine-01');
-  await expect(page.getByText('No monitoring is connected yet')).toBeVisible();
+  await expect(page.getByText('Not monitored yet')).toBeVisible();
   await expect(page.getByText('ssh alex@machine-01')).toBeVisible();
   await expectNoSidewaysScrolling(page);
   await expectCardsToHoldTheirContent(page);

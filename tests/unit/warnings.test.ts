@@ -9,7 +9,7 @@ import { createDatabase, prepareMachines } from '../testDatabase';
 
 const closed: NewLockdownState = { isLockedDown: true, since: '2026-12-30T08:10:00Z', hasCheckFinished: true };
 const isOpen = { status: 'warning', reasons: ['SSH is open to the internet'] };
-const isUnknown = { status: 'unknown', reasons: ['No monitoring is connected yet'] };
+const isUnknown = { status: 'unknown', reasons: ['Not monitored yet'] };
 
 let database: Database;
 let machines: ReturnType<typeof prepareMachines>;

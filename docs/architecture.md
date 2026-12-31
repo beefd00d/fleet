@@ -817,7 +817,7 @@ makes the card tall. Columns in `hiddenAtFirst` are off until the owner turns th
 identifier, purpose and `alsoSearched` (`machineFilters.ts`). The guests of a Proxmox node are no machines, and are only on the page of the node.
 
 **The status with its reasons** comes from `describeStatus` in `src/server/machines/health.ts`, for `listMachines` and `readMachine`. A machine that is not `active` shows its lifecycle. An active one is
-`unknown`, with "No monitoring is connected yet", because section 8 of the spec calls a machine without a linked integration that. It is `warning` when `listWarnings` in `warnings.ts` finds one of these:
+`unknown`, with "Not monitored yet", because section 8 of the spec calls a machine without a linked integration that. It is `warning` when `listWarnings` in `warnings.ts` finds one of these:
 
 - **SSH is open to the internet:** Fleet has closed it, or a job tried to, and a port of SSH has answered from outside since. A machine where nobody
   has closed SSH yet has no warning. The central machine never has one, because Fleet cannot look at it from outside.
