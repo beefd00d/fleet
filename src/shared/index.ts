@@ -22,5 +22,6 @@ export * from './connection';
 export * from './audit';
 export * from './checks';
 export * from './monitoring';
+export * from './home';
 export * from './schedules';
 export * from './diagnostics';

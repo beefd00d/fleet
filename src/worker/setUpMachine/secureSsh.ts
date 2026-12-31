@@ -11,7 +11,8 @@ import {
 import { fleetSshPort, type SshAccessStatus } from '../../shared';
 import { succeeded, type JobContext, type Step } from '../jobContext';
 import { saveFinding } from '../saveFinding';
-import { probePort, waitForPort } from '../ssh';
+import { probeAccess } from '../home/probeAccess';
+import { waitForPort } from '../ssh';
 import { openWayIn, proveAdminLogin } from './login';
 import { runRoles } from './runRoles';
 
@@ -37,8 +38,8 @@ async function continueEarlierTry(context: JobContext) {
     (access) => access.id !== admin.id && access.host === admin.host && isUsable(access),
   );
   // In this order, so that a server that starts in between is not taken for one without the admin user's port.
-  const firstAnswer = firstWay && (await probePort(firstWay.host, firstWay.port, context.signal));
-  const answer = await probePort(admin.host, admin.port, context.signal);
+  const firstAnswer = firstWay && (await probeAccess(context, firstWay));
+  const answer = await probeAccess(context, admin);
   if (firstAnswer === 'open' && answer === 'refused') {
     await saveFinding(context, (transaction) => setAccessStatus(transaction, admin.id, 'untested'));
     return;
@@ -51,7 +52,7 @@ async function continueEarlierTry(context: JobContext) {
 export const secureSsh: Step = async (context) => {
   await continueEarlierTry(context);
   const wayIn = await runRoles(context, 'user');
-  const { id, host, port, hostKey } = wayIn.access;
+  const { id, hostKey } = wayIn.access;
   const adminWay = describeAdminWay(context, wayIn.access);
   // Before root is closed, because Fleet can be stopped at any moment after that, and this is then the only way in.
   await saveFinding(context, (transaction) => {
@@ -65,8 +66,8 @@ export const secureSsh: Step = async (context) => {
     // The role stops with root still open when the admin user is refused. The owner then has to send a login again.
     const wasRefused = readAccess(context.database, id)?.status === 'refused';
     const isRootOpen = async () =>
-      (await probePort(host, port, context.signal)) === 'open' &&
-      (await probePort(host, adminWay.port, context.signal)) === 'refused';
+      (await probeAccess(context, wayIn.access)) === 'open' &&
+      (await probeAccess(context, { ...wayIn.access, port: adminWay.port })) === 'refused';
     if (wasRefused && !context.signal.aborted && (await isRootOpen())) {
       await saveFinding(context, (transaction) => {
         const admin = findAccess(transaction, adminWay);

@@ -1,6 +1,7 @@
 import { jobParametersSchema } from '../server/jobs/jobParameters';
-import { readAccess, saveReadHostKey } from '../server/ssh/access';
+import { readAccess, saveReadHostKey, type Access } from '../server/ssh/access';
 import { fingerprintOf } from '../server/ssh/fingerprint';
+import { readKeyThroughGateway } from './home/readKeyThroughGateway';
 import { StepFailure, succeeded, type JobContext, type Step } from './jobContext';
 import { runCommand } from './runCommand';
 import { commandEnvironment, waitForPort } from './ssh';
@@ -18,15 +19,11 @@ export function readJobAccess({ database, job }: JobContext) {
   return access;
 }
 
-/** Asks the SSH server for its key without a login, and saves it for the owner to confirm. */
-export const readHostKey: Step = async (context) => {
-  const { database, job, log, signal } = context;
-  const access = readJobAccess(context);
-  const { host, port } = access;
-  await waitForPort(context, access);
+/** The keys that the SSH server has, asked directly. */
+async function scanHostKeys(context: JobContext, { host, port }: Access): Promise<string | undefined> {
   const { output } = await runCommand('ssh-keyscan', ['-T', String(scanSeconds), '-p', String(port), host], {
     environment: commandEnvironment(context),
-    signal,
+    signal: context.signal,
     timeoutMilliseconds: scanMilliseconds,
   });
   // Each line is the address, the type and the key.
@@ -34,7 +31,16 @@ export const readHostKey: Step = async (context) => {
     .split('\n')
     .map((line) => /^[^#\s]\S* (\S+ [A-Za-z0-9+/=]+)$/.exec(line)?.[1])
     .filter((key) => key !== undefined);
-  const hostKey = keyTypes.map((type) => found.find((key) => key.startsWith(`${type} `))).find(Boolean);
+  return keyTypes.map((type) => found.find((key) => key.startsWith(`${type} `))).find(Boolean);
+}
+
+/** Asks the SSH server for its key without a login, and saves it for the owner to confirm. */
+export const readHostKey: Step = async (context) => {
+  const { database, job, log } = context;
+  const access = readJobAccess(context);
+  const { host, port, route } = access;
+  await waitForPort(context, access);
+  const hostKey = await (route.kind === 'gateway' ? readKeyThroughGateway : scanHostKeys)(context, access);
   if (!hostKey) throw new StepFailure(`Port ${port} of ${host} answers, but not like an SSH server`);
   log(`The fingerprint is ${fingerprintOf(hostKey)}`);
   const before = database.transaction((transaction) =>

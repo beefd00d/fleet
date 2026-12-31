@@ -58,9 +58,14 @@ const sudoPasswordRule = {
     value ? passwordRule.validator(rule, value) : Promise.resolve(),
 };
 
-/** Fleet is outside the networks of the other scopes, and its containers reach only the IPv4 address of the tailnet. */
-export const canConnectTo = ({ scope, family }: Pick<AddressRow, 'scope' | 'family'>) =>
-  scope === 'public' || (scope === 'tailnet' && family === 'ipv4');
+/**
+ * Fleet's containers reach only the IPv4 address of the tailnet. It is outside the home network, and gets in there only through a home
+ * gateway.
+ */
+export const canConnectTo = (
+  { scope, family }: Pick<AddressRow, 'scope' | 'family'>,
+  homeGateway: MachineAccess['homeGateway'],
+) => scope === 'public' || (family === 'ipv4' && (scope === 'tailnet' || (scope === 'lan' && homeGateway !== null)));
 
 interface ConnectionFormProps {
   machineId: string;
@@ -73,6 +78,7 @@ interface ConnectionFormProps {
   nextAddressId: string | null;
   onNextAddress: (addressId: string | null) => void;
   ways: MachineAccess['ways'];
+  homeGateway: MachineAccess['homeGateway'];
   publicKeys: PublicKeys;
   isBusy: boolean;
   onDone: (answers: ConnectionAnswers) => Promise<void>;
@@ -83,7 +89,7 @@ interface ConnectionFormProps {
 /** Asks how Fleet gets in the first time. Sends nothing by itself. */
 export function ConnectionForm(props: ConnectionFormProps) {
   const { machineId, addresses, canUseTailscale, chosenAddressId, ways, publicKeys, isBusy, onDone, onNoSsh } = props;
-  const { nextAddressId, onNextAddress } = props;
+  const { nextAddressId, onNextAddress, homeGateway } = props;
   const [form] = Form.useForm<FormValues>();
   const { message } = App.useApp();
   const chosenWay = Form.useWatch('way', form);
@@ -91,8 +97,8 @@ export function ConnectionForm(props: ConnectionFormProps) {
   const scopeOf = (host: string) => addresses.find(({ address }) => address === host)?.scope;
   const lastWay = ways.find(({ host }) => scopeOf(host));
   const chosen = findAddress(chosenAddressId ?? undefined);
-  // A corrected public address keeps the port and user of the last try. On the tailnet both are others.
-  const keepsLastWay = !chosen || (chosen.scope === 'public' && lastWay && scopeOf(lastWay.host) === 'public');
+  // A corrected address of the same kind keeps the port and user of the last try. On the tailnet both are others.
+  const keepsLastWay = !chosen || (chosen.scope !== 'tailnet' && lastWay && scopeOf(lastWay.host) === chosen.scope);
   const known = keepsLastWay ? lastWay : undefined;
   const first =
     chosen ??
@@ -183,14 +189,17 @@ export function ConnectionForm(props: ConnectionFormProps) {
           machineId={machineId}
           trigger={<Button>Use another address</Button>}
           onAdded={({ addressId, address, ...added }) => {
-            if (canConnectTo(added)) onNextAddress(addressId);
+            if (canConnectTo(added, homeGateway)) onNextAddress(addressId);
             else {
               message.warning(
-                `${address} is on the list of the machine now, but Fleet cannot reach it. Use a public address or the IPv4 address of Tailscale`,
+                `${address} is on the list of the machine now, but Fleet cannot reach it. Use ${homeGateway ? 'an IPv4 address of the home network' : 'a public address'} or the IPv4 address of Tailscale`,
               );
             }
           }}
         />
+        {homeGateway && chosenAddress?.scope === 'lan' && (
+          <p className="mt-2 mb-0">Fleet connects to this address through your home gateway {homeGateway.name}.</p>
+        )}
       </div>
       <ProFormDigit
         name="port"

@@ -24,6 +24,7 @@ import { recordEvent } from '../events/events';
 import { keepsNames } from '../dns/machineNames';
 import type { RecordsSave } from '../dns/recordsSave';
 import { pointsOneName } from '../dns/pointedName';
+import { findRoute } from '../home/homeGateway';
 import type { PorkbunSettings } from '../integrations/porkbunAccess';
 import { readMainRoleCode } from '../machines/mainRole';
 import { eraseQueuedLogin, queueLogin } from '../secrets/queuedLogins';
@@ -125,7 +126,8 @@ export function startHostKeyReading(
       if (problem) return { ok: false, problem };
       const known = findKnownWay(transaction, machineId, connection);
       if (!known) return { ok: false, problem: 'This address is no longer on the list' };
-      const { way, access } = known;
+      const { way, access, route } = known;
+      if (route.kind === 'blocked') return { ok: false, problem: route.problem };
       const { id: accessId } = saveAccess(transaction, way, {
         method: access?.method ?? 'fleet_key',
         status: access?.status ?? 'untested',
@@ -142,7 +144,7 @@ function findKnownWay(database: Reader, machineId: string, { addressId, port, us
   const host = findActiveAddress(database, machineId, addressId);
   if (!host) return undefined;
   const way = { machineId, host, port, username };
-  return { way, access: findAccess(database, way) };
+  return { way, access: findAccess(database, way), route: findRoute(database, way) };
 }
 
 type LoginJobType = SetupJobType | 'test_login';

@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { machine } from '../../server/database/schema';
 import { listAccess, type Access } from '../../server/ssh/access';
+import { directRoute } from '../../server/home/homeGateway';
 import { listPublicAddresses, type LockdownState, type SshEvidence } from '../../server/ssh/lockdownState';
 import { describeAudit } from '../../server/detection/describeAudit';
 import { describeAddress } from '../../server/machines/addressScope';
@@ -10,7 +11,7 @@ import { defaultSshPort, fleetSshPort } from '../../shared';
 import { StepFailure, type JobContext } from '../jobContext';
 import { runAudit } from '../setUpMachine/detectMachine';
 import { readFromMachine, type WayIn } from '../setUpMachine/login';
-import { probePort } from '../ssh';
+import { probeAccess } from '../home/probeAccess';
 
 const withoutSudo = 9;
 /** A machine without the undo tool has nothing armed. Without sudo it gives no answer, because that says nothing about the undo. `status` of `fleet-rollback` in `bootstrap/` prints the same form. */
@@ -117,7 +118,14 @@ function listOtherWays({ database }: JobContext, access: Access, saved: Access[]
   return listPublicAddresses(database, target)
     .flatMap(({ address: host }) => [fleetSshPort, defaultSshPort].map((port) => ({ host, port })))
     .filter((way) => !leftOut.has(nameOf(way)))
-    .map((way): Access => ({ ...access, ...way, id: randomUUID(), method: 'fleet_key', status: 'untested' }));
+    .map((way): Access => ({
+      ...access,
+      ...way,
+      id: randomUUID(),
+      method: 'fleet_key',
+      status: 'untested',
+      route: directRoute,
+    }));
 }
 
 /**
@@ -135,7 +143,7 @@ export async function askFromAnywhere<Answer>(
   const probed = await Promise.all(
     [...saved, ...others].map(async (access) => ({
       access,
-      isOpen: (await probePort(access.host, access.port, context.signal)) === 'open',
+      isOpen: (await probeAccess(context, access)) === 'open',
     })),
   );
   for (const { access } of probed.filter(({ isOpen }) => isOpen)) {

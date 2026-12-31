@@ -22,6 +22,8 @@ import {
   type RunTimings,
   type TaskKey,
 } from '../shared';
+import { checkHomePorts } from './home/checkHomePorts';
+import { readNetwork } from './home/readNetwork';
 import { lookAtLockedMachines } from './lockdown/lookFromOutside';
 import { readMachine } from './readMachine/readMachine';
 import { readProxmoxNodes } from './readProxmoxNodes';
@@ -71,6 +73,8 @@ const fleetTasks: Record<FleetTaskKey, FleetTask> = {
   notifications_send: sendNotifications,
   pulse_read: readPulse,
   tailscale_read: readTailscale,
+  network_read: readNetwork,
+  home_ports_check: checkHomePorts,
 };
 
 const machineTasks: Record<MachineTaskKey, MachineTask> = {

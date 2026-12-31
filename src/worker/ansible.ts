@@ -3,9 +3,11 @@ import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import { markUnreachable, recordRefusedLogin, setAccessStatus, type Access } from '../server/ssh/access';
 import type { JsonValue } from '../shared';
+import { findGatewayFault } from './home/gatewayConnection';
 import { StepFailure, type JobContext } from './jobContext';
 import { runCommand } from './runCommand';
 import { saveFinding } from './saveFinding';
+import { shellQuote } from './shellQuote';
 import { commandEnvironment, sshOptions, type SshFiles } from './ssh';
 
 /** How a role begins the line that says why it does nothing. */
@@ -56,6 +58,8 @@ export interface PlaybookRun {
  */
 export async function runPlaybook(context: JobContext, run: PlaybookRun): Promise<{ skipNote: string | null }> {
   const { settings, directory, signal, log } = context;
+  const { route } = run.access;
+  if (route.kind === 'blocked') throw new StepFailure(route.problem, 'gateway_unavailable');
   const bootstrapDirectory = resolve(settings.FLEET_BOOTSTRAP_DIRECTORY);
   const home = join(directory, 'ansible');
   mkdirSync(home, { recursive: true, mode: privateFolderMode });
@@ -96,6 +100,11 @@ export async function runPlaybook(context: JobContext, run: PlaybookRun): Promis
     return { skipNote: report.skipNote };
   }
   if (report.isUnreachable) {
+    const gatewayProblem =
+      route.kind === 'gateway'
+        ? await findGatewayFault(route.gateway, run.files, { environment: commandEnvironment(context), signal })
+        : null;
+    if (gatewayProblem) throw new StepFailure(gatewayProblem, 'gateway_unavailable');
     const isRefused = /Permission denied/i.test(report.failure ?? '');
     await saveFinding(context, (transaction) => {
       if (isRefused) {
@@ -134,7 +143,7 @@ export function describeInventory({ access, files, variables, sudoPassword }: Pl
     ansible_port: access.port,
     ansible_user: access.username,
     ansible_ssh_private_key_file: files.keyFiles.ed25519,
-    ansible_ssh_common_args: ['-F', '/dev/null', ...sshOptions(access, files)].join(' '),
+    ansible_ssh_common_args: ['-F', '/dev/null', ...sshOptions(access, files)].map(shellQuote).join(' '),
     ...(sudoPassword !== null && { ansible_become_password: sudoPassword }),
   };
   return `${toYaml({ all: { hosts: { [name]: host } } })}\n`;

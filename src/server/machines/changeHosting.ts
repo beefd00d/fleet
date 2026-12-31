@@ -109,7 +109,12 @@ export function changeHosting(database: Database, input: HostingChange, actor: s
         (newIdentifier && !isMoving ? 'The identifier changes only together with the location' : null);
       if (problem) return { ok: false, problem };
       const assignment = isMoving
-        ? applyAssignment(transaction, target, { primaryRoleId: target.primaryRoleId, locationId, newIdentifier })
+        ? applyAssignment(
+            transaction,
+            // It is no gateway any more after this.
+            { ...target, isHomeGateway: false },
+            { primaryRoleId: target.primaryRoleId, locationId, newIdentifier },
+          )
         : { changes: [] };
       if ('problem' in assignment) return { ok: false, problem: assignment.problem };
 

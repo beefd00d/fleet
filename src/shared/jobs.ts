@@ -186,6 +186,8 @@ export const failureReasons = [
   'not_on_tailnet',
   /** The login works, but Fleet cannot set up this system. */
   'machine_not_supported',
+  /** The machine that passes the connections of Fleet on to the others at the same home. */
+  'gateway_unavailable',
 ] as const;
 export const failureReasonSchema = z.enum(failureReasons);
 export type FailureReason = z.infer<typeof failureReasonSchema>;
@@ -379,6 +381,8 @@ export interface MachineAccess {
   canUseTailscaleSsh: boolean;
   /** Added by the owner after the last try, which did not end with a working login. The setup starts with it. */
   newAddressId: string | null;
+  /** The machine at the same home through which Fleet can reach a home address of this one. */
+  homeGateway: { name: string } | null;
   ways: {
     host: string;
     port: number;
