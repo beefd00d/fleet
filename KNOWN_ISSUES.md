@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.65.0 |
+| Version | 0.66.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 02:31 CST |
+| Last modified | 2026-12-31 02:48 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -162,3 +162,6 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 182 | The warning that SSH is open again can be lost in two cases: a setup is run again on a machine that was never closed to the end and then fails, or the lockdown mark is set by hand on the machine | Look at the page of the machine and close public SSH again |
 | 183 | The headline of the SSH state names ports also when they come from an earlier look; the sentence below it says so. And a step's log stores a flood of empty lines without counting them towards its limit of 1 MB | |
 | 184 | Browser tests: a test that restarts Fleet on its port (`update.spec.ts`) can fail with `EADDRINUSE` when another browser test run is going on the same computer | Run that test alone |
+| 185 | Settings > Updates, while going back to the earlier version: the page says "Changing to Fleet" with the number of the newer version, because the restored database still holds the earlier request. The end state is right. In 0.1.4 | Wait for the end |
+| 186 | A lockdown that fails halfway on a full disk is not undone at once, as `docs/bootstrap.md` says, but by the timer, up to 15 minutes later; the run ends without a summary. The first `--lockdown` after such an undo prints the output of the old run and ends with exit 1; the second works. And during a good `fleet-restore-ssh` the journal can say "fleet-rollback run does not end, so this does not wait for it" although it ended. In 0.1.4 | Wait 15 minutes; run the command again |
+| 187 | Notes of 0.1.4 and the README, read by a tester: the notes do not say how long an undo or a setup takes, that after the damaged-copy case one logs in with `ssh -p 22`, or that `git pull` needs a clone on a branch; their last limit is out of date, since 0.1.4 was tested from the internet after it was published; "Machine setup: changed" means nothing to a reader. The README's "Version 0.1.0" reads like Fleet's version, and it names neither `--lockdown` nor `--machine-only` | |
