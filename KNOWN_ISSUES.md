@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.61.0 |
+| Version | 0.62.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 00:48 CST |
+| Last modified | 2026-12-31 01:01 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -151,5 +151,9 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 171 | `fleet-restore-ssh` cut off by a hard reset in its first second leaves nothing armed and SSH as it was | Run it again after the restart |
 | 172 | Fixed on the development branch and in 0.1.4, not yet in a release: the role `sshd` ran before `firewall` and did not look whether an undo waits, so the undo could take its changes away again afterwards. Now it stops first | In a release: run the setup again after the undo has run |
 | 173 | A preview of a setup (`ansible-playbook machine.yml --check`) stops in the `tailscale` role at "Read whether this machine has joined already" on a machine that has joined, because the task does not run in a preview. In 0.1.3 and on the development branch | Preview with `--skip-tags tailscale` |
-| 174 | Porkbun's nameservers answer from many places, and Fleet sees only the nearest one. A public DNS server that asks another place can still get the old answer for a moment and keep it, for a new name up to 30 minutes | Wait. The step ends as skipped after 20 minutes and says which server still differs |
-| 175 | An extra address record that was deleted on the page Domains cannot be put back with **Undo** while the name has another entry | The history shows its value. Add it at Porkbun |
+| 174 | Undo, with a copy that 0.1.3 saved and a damaged file in its `sshd_config.d`: `fleet-restore-ssh` says "Restored" and the status says `usable`, although SSH then answers on port 22 only and root can log in with a key. Passwords stay off. Seen from the internet on Debian 13, 4 of 4. In 0.1.4 too. Being fixed | Run the setup again afterwards |
+| 175 | A machine that was added without SSH (by the join command): after a closing that failed and was undone, the job does not see that SSH answers again and sends the owner to the console. Seen once on Ubuntu 24.04. Being fixed | Try to log in; the machine has put SSH back |
+| 176 | The `web` container was killed once at its memory limit of 512 MB, 73 minutes after its start, while running jobs were followed. Docker started it again at once. Cause not known. Being looked into | None needed; the page loads again |
+| 177 | Final test from the internet (2026-12-31, on the development branch before the last merges): not tried were the console fallback and the central machine closing itself on Debian 13 and Ubuntu 26.04, a stand-in for a home machine on both Ubuntu versions, cancelling or killing a whole setup, the update and restore buttons, a real provider console and a real home router | |
+| 178 | Porkbun's nameservers answer from many places, and Fleet sees only the nearest one. A public DNS server that asks another place can still get the old answer for a moment and keep it, for a new name up to 30 minutes | Wait. The step ends as skipped after 20 minutes and says which server still differs |
+| 179 | An extra address record that was deleted on the page Domains cannot be put back with **Undo** while the name has another entry | The history shows its value. Add it at Porkbun |
