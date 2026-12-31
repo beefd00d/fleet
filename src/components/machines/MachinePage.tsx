@@ -18,7 +18,7 @@ import { DiskList } from './DiskList';
 import { GuestList } from './GuestList';
 import { MachineCosts, MachineOverview } from './MachineOverview';
 import { isMachineTab, type MachineTab } from './machineTabs';
-import { MachineUsage } from './MachineUsage';
+import { MachineUsage, PulseWarning } from './MachineUsage';
 import { MachineSources } from './MachineSources';
 import { machineTitle } from './machineText';
 import { OrderCard } from './OrderCard';
@@ -104,6 +104,7 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
     >
       {machine.lifecycle === 'awaiting_ip' && <OrderCard machine={machine} />}
       {machine.roleNote && <Alert className="mb-4" type="warning" showIcon title={machine.roleNote} />}
+      <PulseWarning machineId={machine.id} />
       <Card size="small">
         <Tabs
           onMouseDown={keepTabsInPlace}

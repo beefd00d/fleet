@@ -15,11 +15,13 @@ import {
   machineAddress,
   role,
   sshAccess,
+  snapshot,
 } from '../../src/server/database/schema';
 import { previewMachineNames } from '../../src/server/dns/machineNames';
 import { savePorkbunKeys } from '../../src/server/integrations/porkbunAccess';
 import { readProxmoxToken } from '../../src/server/integrations/proxmoxAccess';
 import { savePulseAccess } from '../../src/server/integrations/pulseAccess';
+import { readPulseUsage } from '../../src/server/machines/pulseUsage';
 import {
   queueNamesUpdate,
   runJobAgain,
@@ -36,7 +38,7 @@ import { parseWorkerSettings, type WorkerSettings } from '../../src/server/setti
 import { readMachineAccess, saveAccess, setAccessStatus } from '../../src/server/ssh/access';
 import { fingerprintOf } from '../../src/server/ssh/fingerprint';
 import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
-import { fleetSshPort, type Login, type SshAccessStatus } from '../../src/shared';
+import { jobStepKeys, fleetSshPort, type Login, type SshAccessStatus } from '../../src/shared';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
 import { readProxmoxNodes } from '../../src/worker/readProxmoxNodes';
 import { runJob } from '../../src/worker/runJob';
@@ -1692,14 +1694,72 @@ describe('connecting a machine to Pulse', () => {
   it('says why the agent cannot be installed', async () => {
     writeFileSync(join(fakes, 'fail-pulse_agent'), '');
     const id = await setUp(passwordLogin);
-    expect(stateOf(id).pulse).toMatchObject({ state: 'failed' });
+    expect(stateOf(id).pulse).toMatchObject({ state: 'skipped' });
     expect(stateOf(id).pulse?.note).toContain('No space left');
+  });
+
+  it('closes public SSH and ends the setup without Pulse, and warns until it is connected', async () => {
+    pulse.isWorking = false;
+    const id = await setUp(passwordLogin);
+    expect(read(id)?.state).toBe('succeeded');
+    expect(stateOf(id)).toMatchObject({ lockdown: { state: 'succeeded' }, finalize: { state: 'succeeded' } });
+    expect(database.select().from(machine).get()).toMatchObject({ lifecycle: 'active', manageLevel: 'manage' });
+    const problem = () => readPulseUsage(database, machineId, settings)?.connectionProblem;
+    expect(problem()).toContain('Pulse');
+
+    const failing = startPulseInstallation(database, machineId, options());
+    if (!failing.ok) throw new Error(failing.problem);
+    await runNext();
+    expect(read(failing.jobId)?.state).toBe('failed');
+    expect(problem()).toContain('Pulse');
+
+    pulse.isWorking = true;
+    reportWith(`token-${pulse.tokens.length + 1}`);
+    const again = startPulseInstallation(database, machineId, options());
+    if (!again.ok) throw new Error(again.problem);
+    await runNext();
+    expect(read(again.jobId)?.state).toBe('succeeded');
+    expect(problem()).toBeNull();
+  });
+
+  it('ends the warning when the machine reports after the setup, and not for an older report', async () => {
+    pulse.isWorking = false;
+    await setUp(passwordLogin);
+    const saveReport = (reportedAt: Date) => {
+      const payload = {
+        isUp: true,
+        cpuPercent: null,
+        memoryUsedBytes: null,
+        memoryTotalBytes: null,
+        diskUsedBytes: null,
+        diskTotalBytes: null,
+        threads: null,
+        startedAt: null,
+        gatewayInterface: null,
+        networks: [],
+        alerts: [],
+        reportedAt: reportedAt.toISOString(),
+      };
+      database.delete(snapshot).where(eq(snapshot.integration, 'pulse')).run();
+      database.insert(snapshot).values({ machineId, integration: 'pulse', payload, fetchedAt: new Date() }).run();
+    };
+    const problem = () => readPulseUsage(database, machineId, settings)?.connectionProblem;
+    saveReport(new Date(Date.now() - 3_600_000));
+    expect(problem()).toContain('Pulse');
+    saveReport(new Date(Date.now() + 60_000));
+    expect(problem()).toBeNull();
+  });
+
+  it('asks Pulse only after every way in is closed', () => {
+    const { set_up_machine: server, set_up_proxmox_node: node } = jobStepKeys;
+    expect(server.indexOf('pulse')).toBeGreaterThan(server.indexOf('lockdown'));
+    expect(node.indexOf('pulse')).toBeGreaterThan(node.indexOf('proxmox_firewall'));
   });
 
   it('says that Pulse cannot be reached', async () => {
     pulse.isWorking = false;
     const id = await setUp(passwordLogin);
-    expect(stateOf(id).pulse).toMatchObject({ state: 'failed' });
+    expect(stateOf(id).pulse).toMatchObject({ state: 'skipped' });
     expect(stateOf(id).pulse?.note).toContain('Pulse');
   });
 

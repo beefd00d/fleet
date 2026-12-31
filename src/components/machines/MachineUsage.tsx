@@ -82,9 +82,19 @@ function CurrentUsage({ usage }: { usage: NonNullable<PulseUsage['usage']> }) {
   );
 }
 
-/** Installs the agent, or says what has to be done first. Nothing for a Proxmox node whose setup did it. */
-function ConnectToPulse({ machineId, data }: { machineId: string; data: PulseUsage }) {
-  const { usage, installProblem, isCentral, isProxmoxNode, pulse } = data;
+const installTexts = {
+  server: { first: 'Install the Pulse agent', again: 'Install the Pulse agent again' },
+  proxmoxNode: { first: 'Add to Pulse', again: 'Add to Pulse again' },
+};
+
+interface InstallButtonProps {
+  machineId: string;
+  isProxmoxNode: boolean;
+  isAgain: boolean;
+}
+
+function InstallButton({ machineId, isProxmoxNode, isAgain }: InstallButtonProps) {
+  const text = isProxmoxNode ? installTexts.proxmoxNode : installTexts.server;
   const change = useChange();
   const navigate = useNavigate();
   const [isStarting, setIsStarting] = useState(false);
@@ -94,6 +104,43 @@ function ConnectToPulse({ machineId, data }: { machineId: string; data: PulseUsa
     setIsStarting(false);
     if (result) await navigate({ to: '/jobs/$jobId', params: { jobId: result.jobId } });
   };
+  return (
+    <Button type={isAgain ? 'default' : 'primary'} loading={isStarting} onClick={() => void start()}>
+      {isAgain ? text.again : text.first}
+    </Button>
+  );
+}
+
+/** Above the tabs, for a machine whose setup ended without Pulse. */
+export function PulseWarning({ machineId }: { machineId: string }) {
+  const { data } = useSuspenseQuery(pulseUsageQuery(machineId));
+  if (!data?.connectionProblem) return null;
+  const { connectionProblem, installProblem, isProxmoxNode } = data;
+  return (
+    <Alert
+      className="mb-4"
+      type="warning"
+      showIcon
+      title="The setup could not connect this machine to Pulse"
+      description={
+        <>
+          <p className="mt-0 mb-2 break-words">{connectionProblem}</p>
+          {installProblem ? (
+            <p className="m-0">{installProblem}.</p>
+          ) : (
+            <InstallButton machineId={machineId} isProxmoxNode={isProxmoxNode} isAgain />
+          )}
+        </>
+      }
+    />
+  );
+}
+
+/** Installs the agent, or says what has to be done first. Nothing for a Proxmox node whose setup did it. */
+function ConnectToPulse({ machineId, data }: { machineId: string; data: PulseUsage }) {
+  const { usage, installProblem, connectionProblem, isCentral, isProxmoxNode, pulse } = data;
+  // The warning above the tabs has the button then.
+  if (connectionProblem) return null;
   if (isCentral) {
     return usage ? null : (
       <div>
@@ -113,10 +160,7 @@ function ConnectToPulse({ machineId, data }: { machineId: string; data: PulseUsa
   }
   return (
     <div>
-      <Button type={usage ? 'default' : 'primary'} loading={isStarting} onClick={() => void start()}>
-        {isProxmoxNode ? 'Add to Pulse' : 'Install the Pulse agent'}
-        {usage ? ' again' : ''}
-      </Button>
+      <InstallButton machineId={machineId} isProxmoxNode={isProxmoxNode} isAgain={Boolean(usage)} />
       <p className="mt-2 mb-0 text-text-secondary">
         {isProxmoxNode
           ? 'Pulse reads the node and its guests through the account that can only look. Nothing is installed on the node.'

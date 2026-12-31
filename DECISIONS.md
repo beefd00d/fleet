@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.83.0 |
+| Version | 0.84.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:57 CST |
+| Last modified | 2026-12-31 10:06 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -353,3 +353,4 @@ Choices made where the spec left room, with the reason. Newest last.
 | 351 | Fleet reads `/api/resources` of Pulse and not `/api/state`, which the spec names | Version 6 has no machines in `/api/state` |
 | 354 | The open ports of a home are the check `exposure_home_ports` of its gateway, a rule with exceptions and not a list to review once. This replaces the messages of decision 333, and keeps its severities | A list that nobody has reviewed alerts nothing, so a port opened before the review would never be told. As a rule each port is accepted by itself, and a new one is critical from the second look on |
 | 355 | What was found and accepted at a home belongs to its location. The next gateway there gets it, also when it is another machine. It is forgotten when the location has had no gateway for more than 24 hours, and a gateway that moves to another location starts anew there. While the central machine is the gateway the 24 hours run on, because it cannot look at its own home | Switching the gateway off and on, or replacing it, must not turn a critical port into one of a first look. The same port at another home is another device behind another router |
+| 364 | In both setups the step `pulse` comes after every step that closes a way in, and its failure is a warning on the page of the machine, not the end of the setup. Only the other steps stop one. The step list of the spec has `pulse_agent` before `lockdown` | Monitoring must never keep public SSH open. The order alone would still leave a machine as failed, and going on alone would let a slow Pulse or a cancelled job delay the lockdown |

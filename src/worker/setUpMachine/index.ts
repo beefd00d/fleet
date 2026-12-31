@@ -87,7 +87,6 @@ const work: Record<SetupStepKey, Step> = {
   verify_tailnet: verifyTailnet,
   firewall: runsRoles('firewall'),
   docker: runsRoles('docker'),
-  pulse: connectToPulse,
   logs: isNotBuilt,
   dokploy: isNotBuilt,
   facts: async (context) => {
@@ -95,6 +94,7 @@ const work: Record<SetupStepKey, Step> = {
     return succeeded;
   },
   lockdown: lockDownNewMachine,
+  pulse: connectToPulse,
   finalize: finishSetup,
 };
 
@@ -114,6 +114,7 @@ export const defineSetup = <Key extends JobStepKey<SetupJobType>>(
   steps: Object.fromEntries(
     Object.entries<Step>(steps).map(([key, step]) => [key, withSkipRule(key as Key, step)]),
   ) as Record<Key, Step>,
+  optionalStep: 'pulse' satisfies JobStepKey<SetupJobType>,
   // A machine that is set up already stays active while the job runs again.
   begin: ({ database, job }) => {
     database
