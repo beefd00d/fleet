@@ -52,7 +52,7 @@ export async function lookFromOutside(
   const others = addresses.filter((address) => !isFromHere(address));
   if (others.length > 0) await askChosenMachine(reading, target, toAsk(others), look);
 
-  if (before?.isLockedDown) saveSshAnswers(database, target.id, before, describeSsh(look.answers));
+  if (before?.isLockedDown) saveSshAnswers(database, target.id, before, describeSsh(look.answers, before.openPorts));
   return look;
 }
 
@@ -108,16 +108,11 @@ async function tryFromHere(asked: AskedPort[], signal: AbortSignal): Promise<Por
   return found;
 }
 
-const describeSsh = (answers: OutsideAnswer[]) => {
-  const list = (kind: OutsideAnswer['answer']) =>
-    answers
-      .filter(({ port, answer }) => sshPorts.includes(port) && answer === kind)
-      .map(({ address, port }) => ({ host: address, port }));
-  return {
-    answered: [...list('open'), ...list('refused')],
-    refused: list('refused'),
-    openPorts: answers
-      .filter(({ port, answer, isSsh }) => answer === 'open' && (isSsh || sshPorts.includes(port)))
-      .map(({ port }) => port),
-  };
-};
+const describeSsh = (answers: OutsideAnswer[], openBefore: readonly number[]) => ({
+  looked: answers.filter(({ port }) => sshPorts.includes(port) || openBefore.includes(port)).map(toPortSeen),
+  openPorts: answers
+    .filter(({ port, answer, isSsh }) => answer === 'open' && (isSsh || sshPorts.includes(port)))
+    .map(({ port }) => port),
+});
+
+export const toPortSeen = ({ address, port, answer }: OutsideAnswer) => ({ host: address, port, answer });

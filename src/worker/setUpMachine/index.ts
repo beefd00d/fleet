@@ -8,7 +8,7 @@ import { recordEvent } from '../../server/events/events';
 import { findStepSkip } from '../../server/jobs/setupPlan';
 import type { JobStepKey, SetupJobType } from '../../shared';
 import { readNewMachine } from '../checks/readNewMachine';
-import { skipped, StepFailure, succeeded, type Step } from '../jobContext';
+import { skipped, StepFailure, succeeded, succeededWith, type Step } from '../jobContext';
 import type { JobDefinition } from '../jobDefinitions';
 import { removeSetupKey } from '../fixes/removeSetupKey';
 import { explainCutOffLockdown, lockDownNewMachine } from '../lockdown/closePublicSsh';
@@ -41,14 +41,15 @@ export const publishNames: Step = async ({ database, settings, job, log, signal 
 
 export const finishSetup: Step = async (context) => {
   const { database, settings, job, log } = context;
-  await removeSetupKey(context);
+  const keyProblem = await removeSetupKey(context);
+  const result = keyProblem === null ? succeeded : succeededWith(keyProblem);
   const target = database
     .select()
     .from(machine)
     .where(and(eq(machine.id, job.machineId ?? ''), eq(machine.lifecycle, 'bootstrapping')))
     .get();
   // It was set up before. What somebody changed since then must not become the expected state without the owner.
-  if (!target) return succeeded;
+  if (!target) return result;
   const found = await readNewMachine(context, target);
   database.transaction(
     (transaction) => {
@@ -68,7 +69,7 @@ export const finishSetup: Step = async (context) => {
     { behavior: 'immediate' },
   );
   if (found) log('Saved the users, keys, rules and ports as the expected state');
-  return succeeded;
+  return result;
 };
 
 type SetupStepKey = JobStepKey<'set_up_machine'>;

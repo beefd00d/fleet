@@ -82,15 +82,50 @@
          | reject('match', "^ufw (deny|reject|limit) .* comment 'fleet'$")
          | map('regex_replace', "^ufw (allow|deny|reject|limit) (.*?)( comment '.*')?$", '\2') | list }}
 
-# The tasks that change them name no rule in a preview.
-- name: Say which rules change
+# A rule that goes away can uncover one behind it, which somebody else made.
+- name: Look what counts for SSH without the rules that go away
+  ansible.builtin.script:
+    cmd: "{{ role_path }}/../firewall_rules/files/fleet-firewall-rules judge {{ firewall_judged | to_json | b64encode }}"
+    executable: /usr/bin/python3 -I
+  register: firewall_judgement
+  changed_when: false
+  check_mode: false
+  when: firewall_stale | length > 0
+  vars:
+    firewall_judged:
+      ssh_ports: "{{ [22, fleet_ssh_port | int] | unique }}"
+      is_locked: "{{ fleet_is_locked_down | bool }}"
+      rules: "{{ firewall_rules }}"
+      home_network: "{{ fleet_home_network if fleet_hosting == 'home' else '' }}"
+
+- name: Stop when that opens SSH to the internet or closes it to the tailnet
+  ansible.builtin.fail:
+    msg: "{{ firewall_refusal }}. Nothing was changed"
+  when: firewall_judgement is not skipped and firewall_refusal is not none
+  vars:
+    firewall_refusal: "{{ (firewall_judgement.stdout_lines | select('match', '^{') | first | from_json).refusal }}"
+
+# The tasks that change them say only their own names in a preview.
+- name: Say what changes
   ansible.builtin.debug:
     msg:
       changes: >-
-        {{ (firewall_missing | map(attribute='shown') | map('regex_replace', '^', 'Adds the rule: allow ') | list)
+        {{ (['Turns UFW on. What comes in and no rule lets in is dropped from then on, and what goes out is let through'] if firewall_is_off else [])
+           + (['Drops what comes in and no rule lets in, and lets out what goes out. UFW says now: ' ~ firewall_policies]
+              if firewall_policies and firewall_policies is not search(firewall_right_policies) else [])
+           + (['Lets UFW start with the machine'] if firewall_boot.stdout != 'enabled' or firewall_enabled.rc != 0 else [])
+           + (firewall_missing | map(attribute='shown') | map('regex_replace', '^', 'Adds the rule: allow ') | list)
            + (firewall_stale | map('regex_replace', '^', 'Removes the rule: ') | list) }}
-      notes: []
-  when: ansible_check_mode and firewall_missing | length + firewall_stale | length > 0
+      notes: >-
+        {{ ['UFW was off, so none of its rules counted. After this, these that are there already do: ' ~ firewall_staying | join('. ')]
+           if firewall_is_off and firewall_staying | length > 0 else [] }}
+  vars:
+    firewall_is_off: "{{ 'Status: active' not in firewall_status.stdout_lines }}"
+    firewall_policies: "{{ firewall_status.stdout_lines | select('match', 'Default: ') | first | default('') }}"
+    firewall_staying: >-
+      {{ firewall_added.stdout_lines | select('match', 'ufw ') | map('regex_replace', "^ufw (.*?)( comment 'fleet')?$", '\1')
+         | reject('in', firewall_stale) | list }}
+  when: ansible_check_mode
 
 - name: Decide whether anything must change
   ansible.builtin.set_fact:
@@ -99,7 +134,7 @@
          or firewall_stale | length > 0
          or 'Status: active' not in firewall_status.stdout_lines
          or 'Logging: on (low)' not in firewall_status.stdout_lines
-         or firewall_status.stdout is not search('Default: deny \(incoming\), allow \(outgoing\)')
+         or firewall_status.stdout is not search(firewall_right_policies)
          or firewall_boot.stdout != 'enabled'
          or firewall_enabled.rc != 0
          or firewall_guard.results | selectattr('rc', 'eq', 0) | list | length > 0

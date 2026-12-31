@@ -1013,7 +1013,12 @@ describe('setting up a machine', () => {
       expect(inventory).toContain('"ansible_user": "alex"');
       expect(existsSync(join(fakes, 'key-armed'))).toBe(false);
       const output = database.select().from(jobStep).where(eq(jobStep.key, 'finalize')).get()?.output;
-      expect(output?.includes("Fleet's key for the setup may still be there")).toBe(fails);
+      const problem = "Fleet's key for the setup may still be there";
+      expect(output?.includes(problem)).toBe(fails);
+      // The page of the job shows the note of a step that succeeded as a warning.
+      expect(stateOf(id)).toMatchObject({
+        finalize: { state: 'succeeded', note: fails ? expect.stringContaining(problem) : null },
+      });
     },
   );
 

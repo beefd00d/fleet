@@ -312,6 +312,54 @@ describe('what puts a finding right', () => {
     expect(lastChange()).toMatchObject({ access: { kind: 'key', user: 'root', fingerprints: [fingerprint] } });
   });
 
+  it('locks neither the admin user, nor takes out the key that Fleet or the owner logs in with', () => {
+    database.delete(expectedState).where(eq(expectedState.checkKey, 'accounts_logins')).run();
+    const fingerprint = database.select().from(fleetKey).all()[0]?.fingerprint ?? '';
+    const file = valueOf<{ user: string; path: string; keys: object[] }[]>(audit, 'ssh.authorized_keys').find(
+      ({ user }) => user === 'alex',
+    );
+    file?.keys.push({ type: 'ssh-ed25519', fingerprint, comment: 'fleet', options: ['from="192.0.2.4"'] });
+    check();
+    expect(fix('ssh_keys', '192.0.2.4')).toMatchObject({
+      ok: true,
+      start: { kind: 'by_hand', commands: [`sudo nano ${file?.path}`] },
+    });
+    database
+      .insert(expectedState)
+      .values({ machineId, checkKey: 'accounts_logins', expected: { items: [] }, setBy: 'owner' })
+      .run();
+    check();
+    expect(fix('accounts_logins', 'alex')).toMatchObject({ ok: true, start: { kind: 'by_hand' } });
+    expect(database.select().from(job).all()).toEqual([]);
+  });
+
+  it.each([
+    ['ssh_listening', '22'],
+    ['recovery_restore_ssh', ''],
+  ] as [CheckKey, string][])('says that %s needs a lockdown on a machine that is not closed', (key, text) => {
+    valueOf<{ locked_down: boolean }>(audit, 'recovery.lockdown').locked_down = false;
+    check();
+    if (key === 'ssh_listening') {
+      add('ssh.listening', {
+        protocol: 'tcp',
+        address: '0.0.0.0',
+        interface: null,
+        port: 22,
+        scope: 'any',
+        processes: [],
+      });
+      check();
+    }
+    expect(fix(key, text)).toMatchObject({
+      start: { kind: 'by_hand', reason: expect.stringContaining('Press "Close public SSH"'), commands: [] },
+    });
+    const mark = findMark(key, text);
+    database.update(machine).set({ isCentral: true }).run();
+    expect(startFix(database, { machineId, checkKey: key, mark }, options())).toMatchObject({
+      start: { kind: 'by_hand', commands: ['./bootstrap/install.sh --lockdown atlas'] },
+    });
+  });
+
   it('gives commands instead for the central machine, and refuses a finding that is gone', () => {
     addUser();
     check();
@@ -504,6 +552,37 @@ describe('the tab Firewall', () => {
     expect(log()).toContain('role firewall_rules');
     expect(log().some((command) => command.includes('confirm firewall_rules'))).toBe(true);
     expect(expectsIt()).toBe(false);
+  });
+
+  it.each([
+    { isCentral: false, isKnown: true },
+    { isCentral: true, isKnown: true },
+    { isCentral: true, isKnown: false },
+  ])('does not take away the rule that keeps SSH closed (%o)', ({ isCentral, isKnown }) => {
+    const shield = { action: 'deny', to_port: '5822', comment: '' } as const;
+    const range = { to_port: '5000:6000', comment: '' };
+    if (isKnown) valueOf<{ locked_down: boolean }>(audit, 'recovery.lockdown').locked_down = true;
+    else
+      Object.assign(audit.sections.recovery?.lockdown ?? {}, {
+        status: 'unknown',
+        value: undefined,
+        reason: 'no answer',
+      });
+    const { rules } = valueOf<{ rules: object[] }>(audit, 'firewall.ufw_rules');
+    rules.unshift(ruleOnMachine(shield));
+    rules.push(ruleOnMachine(range));
+    check();
+    saveRules(ruleOnMachine(shield), ruleOnMachine(range));
+    database.update(machine).set({ isCentral }).run();
+    const remove = page().rules[0]?.mark ?? '';
+    expect(startFirewallChange(database, { machineId, add: null, remove }, options())).toMatchObject({
+      ok: false,
+      problem: expect.stringContaining('port 5822'),
+    });
+    expect(fix('firewall_rules', 'deny in tcp')).toMatchObject({
+      start: { kind: 'by_hand', reason: expect.stringContaining('5000:6000') },
+    });
+    expect(database.select().from(job).all()).toEqual([]);
   });
 
   it('refuses a rule that is gone, a machine that Fleet only watches, and text that is no rule', () => {

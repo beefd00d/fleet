@@ -13,11 +13,18 @@ import { writeSshFiles } from '../ssh';
 export const undoMinutes = 5;
 
 const undoNote = `If Fleet cannot log in again after the change, the machine undoes it by itself after at most ${undoMinutes} minutes`;
+/** `fleet-rollback` puts whole files back. The undo of users and keys puts back only its own lines. */
+const lostEditsNote =
+  'That undo puts all settings of UFW and SSH back as they were before this change. If it runs, what somebody else changes in them meanwhile is lost';
 const roleNotes: Record<FixTag, string[]> = {
   hostname: [],
   time_sync: [],
-  sshd: ['Open connections stay', 'The machine undoes the change by itself when Fleet cannot log in again after it'],
-  firewall: [undoNote],
+  sshd: [
+    'Open connections stay',
+    'The machine undoes the change by itself when Fleet cannot log in again after it',
+    lostEditsNote,
+  ],
+  firewall: [undoNote, lostEditsNote],
   tailscale: ['A newer version of Tailscale that is waiting is installed too, and breaks connections for some seconds'],
   docker: ['When Docker has to restart, its containers restart too'],
   audit: [],
@@ -49,6 +56,11 @@ export function describeRun(change: MachineChange): { tag: string; variables: Va
   };
 }
 
+function listNotes(change: MachineChange): string[] {
+  if (change.type === 'role') return roleNotes[change.tag];
+  return change.type === 'firewall_rules' ? [undoNote, lostEditsNote] : [undoNote];
+}
+
 /** Asks the machine what the change would do. Changes nothing. */
 export async function lookAtChange(context: JobContext, wayIn: WayIn, change: MachineChange): Promise<ChangePreview> {
   const { tag, variables } = describeRun(change);
@@ -58,10 +70,7 @@ export async function lookAtChange(context: JobContext, wayIn: WayIn, change: Ma
     variables: { ...readVariables(context, wayIn.access), ...variables },
     isPreview: true,
   });
-  const notes = [
-    ...found,
-    ...(changes.length === 0 ? [] : change.type === 'role' ? roleNotes[change.tag] : [undoNote]),
-  ];
+  const notes = [...found, ...(changes.length === 0 ? [] : listNotes(change))];
   const hash = createHash('sha256')
     .update(JSON.stringify([changes, notes]))
     .digest('hex');

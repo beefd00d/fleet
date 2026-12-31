@@ -17,6 +17,7 @@ const statusSchema = z.object({
   seconds_left: z.number().nullable(),
   last_undone: z.string().nullable(),
   last_problem: z.string().nullish(),
+  undo_problem: z.string().nullish(),
 });
 const confirmedSchema = z.object({ notes: z.array(z.string()) });
 
@@ -37,7 +38,7 @@ export async function readAccessUndo(context: JobContext, wayIn: WayIn) {
     isArmed: status.armed,
     secondsLeft: status.seconds_left,
     lastUndoAt: status.last_undone,
-    undoProblem: status.last_problem ?? null,
+    undoProblem: (status.armed ? status.undo_problem : status.last_problem) ?? null,
   };
 }
 
@@ -53,7 +54,9 @@ export async function waitForEarlierAccessUndo(context: JobContext, wayIn: WayIn
   const settled = await waitUntilSettled(context, wayIn, readAccessUndo);
   if (!settled || settled.isArmed) {
     throw new StepFailure(
-      'An earlier change to who gets in is still waiting for its undo. "sudo journalctl -u fleet-access-undo" on the machine shows why',
+      settled?.undoProblem
+        ? `An earlier change to who gets in is still waiting for its undo, which does not work yet and is tried again by itself: ${settled.undoProblem}`
+        : 'An earlier change to who gets in is still waiting for its undo. "sudo journalctl -u fleet-access-undo" on the machine shows why',
     );
   }
 }

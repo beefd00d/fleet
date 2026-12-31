@@ -19,6 +19,7 @@ import {
   publicSshClosed,
   readLastAnswers,
   saveAnswers,
+  judgeSilence,
   saveLockdownState,
   saveUnfinishedCheck,
   type Found,
@@ -313,7 +314,7 @@ async function followUndo(
       lockdown,
       evidence && findOpenings(evidence, readTarget(context).hosting),
       answers,
-      judgeSilence(context, answers),
+      judgeSilence(context.database, machineId, answers),
     );
     await saveFinding(context, (transaction) => {
       if (seen) saveLockdownState(transaction, machineId, { ...seen, failure });
@@ -500,21 +501,7 @@ async function expectSilence(context: JobContext, ports: FamilyPort[], before: A
       );
     }
   }
-  return judgeSilence(context, asked);
-}
-
-/** The addresses of which every port was asked and stayed silent. Only an earlier answer of each port makes that a proof. */
-function judgeSilence({ database, job }: JobContext, asked: AskedPort[]): Silence {
-  const readLastAnswer = readLastAnswers(database, job.machineId ?? '');
-  const ofHost = (host: string) => asked.filter((port) => port.host === host);
-  const silent = [...new Set(asked.map(({ host }) => host))].filter((host) =>
-    ofHost(host).every(({ answer }) => answer === 'silent'),
-  );
-  const isProven = (host: string) => ofHost(host).every((port) => readLastAnswer(port) !== null);
-  return {
-    closedAddresses: silent.filter(isProven),
-    unprovenAddresses: silent.filter((host) => !isProven(host)),
-  };
+  return judgeSilence(database, job.machineId ?? '', asked);
 }
 
 function saveClosed(context: JobContext, lockdown: LockdownMark & Found & Silence, before: LockdownMark) {

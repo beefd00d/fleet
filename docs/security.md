@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.54.0 |
+| Version | 0.55.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 14:26 CST |
+| Last modified | 2026-12-31 14:27 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -285,9 +285,10 @@ How they work: "Fixes" in `docs/architecture.md`.
 
 - **Only the owner starts one, after the preview.** No task and no check does. The job makes only what was shown: when the machine answers something else by then, it stops.
 - **Whatever can close the way in is undone by the machine unless Fleet gets in again** over a new connection through the tailnet. The undo is armed on the machine before the change and survives a restart and the end of the worker.
-- **Refused on the machine itself, and not only in the app:** a rule that would refuse the tailnet, one that would open SSH to the internet after the lockdown, removing a rule of Fleet, locking `root` or the admin user, and taking out a key with which Fleet or the owner log in.
+- **Refused on the machine itself, and not only in the app:** every change of rules after which the tailnet would lose SSH, or after which the internet would reach SSH on a machine that was closed, also when a rule only goes away, removing a rule of Fleet, locking `root` or the admin user, and taking out a key with which Fleet or the owner log in.
 - **Nothing is deleted.** A locked user keeps its files, a stopped container its data, and a key that was taken out is kept in `/var/lib/fleet/removed-access`, readable by root only. The folder never holds a password.
 - **Locking a user is not cleaning up after an intruder.** Lines in `/etc/sudoers`, files that belong to it and services that run as it stay, and the preview says so. Somebody who had root may have left other ways in: such a machine has to be set up anew.
+- **An undo of rules or of SSH puts the whole files back.** What somebody changes in them by hand while it is armed is lost when it runs. The preview says so.
 - **An open connection stays open** when its key is taken out.
 - **The commands for the central machine pass the same refusals,** because nothing undoes them there.
 - **Names, comments and paths from a machine never reach a shell or a template.** They go to the programs as JSON in base64, and into the inventory marked as unsafe. A command that the owner is shown has them only when they consist of plain letters (`isPlainText`), and else a placeholder.
@@ -300,7 +301,7 @@ How they work: "Checks" in `docs/architecture.md`.
 - **They find changes, not intruders.** Whoever has root on a machine can make its answer look right. Only the look from outside does not depend on it, and it sees only TCP ports.
 - **The machine that looks from outside is believed.** One that somebody has broken into can say "silent" for every port. It gets only addresses and ports, Fleet logs in there as it does for its own audit, and the program runs without sudo. Choose one that is not the most exposed.
 - **Everything a machine says is hostile text.** Control and direction characters are replaced, long texts are cut with a hash of the whole so that a change behind the cut still counts, and a list has at most 500 entries.
-- **A job of Fleet never ends an open finding.** The comment `fleet` on a rule of the firewall is text that anybody with root can write. A rule that gets it while a successful job of Fleet runs is taken for Fleet's own (`KNOWN_ISSUES.md` 218).
+- **A job of Fleet never ends an open finding.** The comment `fleet` on a rule of the firewall is text that anybody with root can write. So a rule counts as Fleet's work only when a job that succeeded says that it made it, or the role `firewall` lists it. When the machine does not say whether public SSH is closed, Fleet takes it for closed, both here and before it changes a rule.
 - **Accepting is bound to what was shown**, so a second change cannot slip in behind the first.
 
 ## Published container ports

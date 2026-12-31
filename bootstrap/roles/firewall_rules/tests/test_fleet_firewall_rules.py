@@ -2,6 +2,7 @@
 
 import importlib.machinery
 import importlib.util
+import json
 import pathlib
 import sys
 import unittest
@@ -72,6 +73,8 @@ class Plan(unittest.TestCase):
         ):
             with self.subTest(wanted):
                 self.assert_refused("your tailnet too", [wanted], is_locked=False)
+        self.assert_refused("name the address to refuse", [rule("deny")])
+        self.assert_refused("100.64.0.9 has addresses of your tailnet", [rule("deny", source="100.64.0.9")])
         self.assertTrue(self.plan([rule("deny", source="203.0.113.7")])[1])
 
     def test_refuses_what_is_no_rule(self):
@@ -124,6 +127,88 @@ class Plan(unittest.TestCase):
         removed, _ = rules.plan(request(remove=[other]), [other, sixth], has_ipv6=True)
         self.assertEqual(len(removed), 2)
         self.assertEqual(len(rules.unique(rules.compose_command(entry, ["delete"]) for entry in removed)), 1)
+
+
+def read_case(lines):
+    """Each line is the family and what UFW writes after "### tuple ###"."""
+    parts = [line.partition(" ") for line in lines]
+    return [rule for family, _, text in parts for rule in rules.parse_rules(f"### tuple ### {text}", family)]
+
+
+class Results(unittest.TestCase):
+    """What all rules do together. The web app has the same table for its own judgement."""
+
+    REASONS = {"internet": "open to the internet again", "tailnet": "closed to your tailnet", "home": "closed to your home network"}
+
+    def judge(self, case):
+        machine = {"is_locked": case.get("is_locked", True), "home_network": case.get("home_network", "")}
+        rules.refuse_result(
+            read_case(case["before"]), read_case(case["after"]), request(**machine), case.get("lets_in_by_default", False),
+        )
+
+    def test_judges_what_is_there_after_the_change(self):
+        for case in json.loads((pathlib.Path(__file__).parent / "results.json").read_text()):
+            with self.subTest(case["name"]):
+                if case["refused"] is None:
+                    self.judge(case)
+                    continue
+                with self.assertRaises(rules.Refusal) as caught:
+                    self.judge(case)
+                self.assertIn(self.REASONS[case["refused"]], str(caught.exception))
+
+    def test_a_removal_that_uncovers_ssh_is_refused_and_names_the_rule(self):
+        for family, everywhere in rules.ANYWHERE.items():
+            shield, wide = read_case([
+                f"{family} deny tcp 5822 {everywhere} any {everywhere} in", f"{family} allow tcp 5000:6000 {everywhere} any {everywhere} in",
+            ])
+            with self.subTest(family), self.assertRaises(rules.Refusal) as caught:
+                rules.plan(request(remove=[shield]), [TAILNET, WEB, shield, wide], has_ipv6=True)
+            self.assertIn("5000:6000", str(caught.exception))
+            self.assertEqual(rules.plan(request(remove=[wide]), [TAILNET, WEB, shield, wide], has_ipv6=True), ([wide], []))
+            edit = rule("deny", port="5822", source="203.0.113.7" if family == "ipv4" else "2001:db8::7")
+            with self.assertRaises(rules.Refusal):
+                rules.plan(request([edit], [shield]), [TAILNET, WEB, shield, wide], has_ipv6=True)
+
+    def test_the_role_firewall_uncovers_nothing_either(self):
+        shield, wide = read_case([
+            f"ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in comment={FLEET_COMMENT}", "ipv4 allow tcp 5000:6000 0.0.0.0/0 any 0.0.0.0/0 in",
+        ])
+        own = {**request(), "rules": [{"interface": "tailscale0", "direction": "in"}, {"port": "80", "proto": "tcp"}]}
+        with self.assertRaises(rules.Refusal):
+            rules.judge_own(own, [TAILNET, WEB, shield, wide], True)
+        rules.judge_own(own, [TAILNET, WEB, shield], True)
+        rules.judge_own(own, [TAILNET, WEB, {**shield, "comment": "mine"}, wide], True)
+        # What the role takes away in the same run lets nobody in.
+        rules.judge_own(own, [TAILNET, WEB, shield, {**wide, "comment": rules.FLEET_COMMENT}], True)
+
+    def test_a_lockdown_does_not_uncover_a_refusal_of_the_tailnet(self):
+        public, refusal, tailnet = read_case([
+            f"ipv4 allow tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in comment={FLEET_COMMENT}", "ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in",
+            f"ipv4 allow any any 0.0.0.0/0 any 0.0.0.0/0 in_tailscale0 comment={FLEET_COMMENT}",
+        ])
+        own = {**request(), "rules": [{"interface": "tailscale0", "direction": "in"}]}
+        with self.assertRaises(rules.Refusal):
+            rules.judge_own(own, [public, refusal, tailnet], True)
+        rules.judge_own(own, [tailnet, public, refusal], True)
+
+    def test_knows_the_rules_for_the_home_network_that_the_role_firewall_makes(self):
+        network = "192.168.1.0/24"
+        public, home, other = read_case([
+            f"ipv4 allow tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in comment={FLEET_COMMENT}",
+            f"ipv4 allow tcp 5822 0.0.0.0/0 any {network} in comment={FLEET_COMMENT}",
+            f"ipv4 deny tcp 23 0.0.0.0/0 any 0.0.0.0/0 in comment={FLEET_COMMENT}",
+        ])
+        # With the pinned Ansible the port of Fleet is a number.
+        own = {**request(home_network=network), "rules": [{"interface": "tailscale0"}, {"from": network, "port": 5822, "proto": "tcp"}]}
+        rules.judge_own(own, [TAILNET, home, other], True)
+        rules.judge_own(own, [TAILNET, public], True)
+        with self.assertRaises(rules.Refusal):
+            rules.judge_own({**own, "rules": own["rules"][:1]}, [TAILNET, home], True)
+
+    def test_many_rules_take_no_long_time(self):
+        many = [f"ipv4 deny any any 0.0.0.0/0 any 198.18.{number // 256}.{number % 256} in" for number in range(5000)]
+        before = read_case([*many, "ipv4 deny tcp 5822 0.0.0.0/0 any 0.0.0.0/0 in"])
+        rules.refuse_result(before, before[:-1], request())
 
 
 class Commands(unittest.TestCase):

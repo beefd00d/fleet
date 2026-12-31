@@ -2,16 +2,20 @@ import { eq } from 'drizzle-orm';
 import type { Database } from '../../server/database/connection';
 import { machine } from '../../server/database/schema';
 import {
+  areSilentNow,
   describeRefusals,
   listPublicAddresses,
   readLockdownState,
   saveAnswers,
   saveLockdownState,
+  type PortSeenFromOutside,
   type PublicPort,
   type PublicTcpPort,
 } from '../../server/ssh/lockdownState';
 import { defaultSshPort, fleetSshPort } from '../../shared';
-import { hasAnswered, probePort, probeSshBanner } from '../ssh';
+import { probePort, probeSshBanner } from '../ssh';
+
+const sshPorts: readonly number[] = [defaultSshPort, fleetSshPort];
 
 /** Of the ports that are open for another service, those on which an SSH server answers. */
 export async function findSshBehind(
@@ -39,19 +43,18 @@ export async function lookAtLockedMachines(database: Database, signal: AbortSign
       if (!before?.isLockedDown) return;
       const addresses = listPublicAddresses(database, target);
       const openPorts = new Set((await findSshBehind(addresses, before.publicPorts, signal)).map(({ port }) => port));
-      const answered: PublicPort[] = [];
-      const refused: PublicPort[] = [];
+      const looked: PortSeenFromOutside[] = [];
       await Promise.all(
         addresses.flatMap(({ address: host }) =>
-          [defaultSshPort, fleetSshPort].map(async (port) => {
+          [...new Set([...sshPorts, ...before.openPorts])].map(async (port) => {
             const answer = await probePort(host, port, signal);
-            if (answer === 'open') openPorts.add(port);
-            if (answer === 'refused') refused.push({ host, port });
-            if (hasAnswered(answer)) answered.push({ host, port });
+            // Another one that is open can be another service by now.
+            if (answer === 'open' && sshPorts.includes(port)) openPorts.add(port);
+            looked.push({ host, port, answer });
           }),
         ),
       );
-      saveSshAnswers(database, target.id, before, { answered, refused, openPorts: [...openPorts] });
+      saveSshAnswers(database, target.id, before, { looked, openPorts: [...openPorts] });
     }),
   );
 }
@@ -61,17 +64,25 @@ export function saveSshAnswers(
   database: Database,
   machineId: string,
   { seenAt, ...state }: NonNullable<ReturnType<typeof readLockdownState>>,
-  { answered, refused, openPorts }: { answered: PublicPort[]; refused: PublicPort[]; openPorts: number[] },
+  { looked, openPorts }: { looked: PortSeenFromOutside[]; openPorts: number[] },
 ) {
+  const listPortsWith = (...answers: string[]): PublicPort[] =>
+    looked.filter(({ answer }) => answers.includes(answer)).map(({ host, port }) => ({ host, port }));
+  const answered = listPortsWith('open', 'refused');
+  const refused = listPortsWith('refused');
   saveAnswers(database, machineId, { answered, lost: [] });
   // A job can have begun meanwhile, and what it finds is newer.
-  if (
-    openPorts.length + refused.length === 0 ||
-    readLockdownState(database, machineId)?.seenAt.getTime() !== seenAt.getTime()
-  )
+  if (readLockdownState(database, machineId)?.seenAt.getTime() !== seenAt.getTime()) return;
+  if (openPorts.length + refused.length === 0) {
+    // With the date of the last answer of the machine, because this look says nothing about the rest.
+    if (areSilentNow(database, machineId, state, looked))
+      saveLockdownState(database, machineId, { ...state, silentAt: new Date().toISOString() }, seenAt);
     return;
+  }
   saveLockdownState(database, machineId, {
     ...state,
+    // A refusal says nothing about the ports that were open.
+    silentAt: openPorts.length > 0 ? null : state.silentAt,
     openPorts: [...new Set([...state.openPorts, ...openPorts])].sort((first, second) => first - second),
     failure: refused.length > 0 ? describeRefusals(refused) : state.failure,
   });

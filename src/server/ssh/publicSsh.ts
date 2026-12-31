@@ -7,6 +7,7 @@ import {
   isProxmoxNode,
   isServer,
   isTrueNas,
+  listPorts,
   type PublicSsh,
 } from '../../shared';
 import type { Database, Reader } from '../database/connection';
@@ -146,6 +147,7 @@ function describeCentralLockdown({ isLockedDown, since, configuredPorts, ...evid
     closedAddresses: [],
     unprovenAddresses: [],
     openPorts: [],
+    silentAt: null,
     unexpectedPorts: [],
     openings: [],
     portsAfterRestart: [],
@@ -186,6 +188,16 @@ function describeState(
   if (!lockdown.isLockedDown) return { state: 'open', openPorts: [defaultSshPort, fleetSshPort], finding: null };
   const { openPorts, closedAddresses, unprovenAddresses, hasCheckFinished, failure } = lockdown;
   const problem = explainOpenings(lockdown);
+  if (openPorts.length > 0 && lockdown.silentAt !== null) {
+    return {
+      state: 'unknown',
+      openPorts: [],
+      finding:
+        `SSH was open to the internet on ${listPorts(openPorts)}. The last look from outside, at ${formatMoment(new Date(lockdown.silentAt))}, got no ` +
+        'answer there. Fleet could not check the machine itself at that time, and silence can have other reasons, so it does not know whether SSH is closed.' +
+        (problem ? ` At the last check of the machine itself: ${problem}` : ''),
+    };
+  }
   if (openPorts.length > 0) {
     // Without its button the page says why Fleet cannot close SSH.
     const openedAgain = canClose ? `${openedAgainReasons} ${closeAgainAdvice}` : openedAgainReasons;

@@ -1,18 +1,18 @@
 import { createHash } from 'node:crypto';
-import { and, eq, gt, isNotNull } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import {
   checkDefinitions,
   homePortsCheckKey,
   isCheckKey,
   type CheckDifference,
   type CheckKey,
-  type JobType,
   type JsonValue,
 } from '../../shared';
 import type { Transaction } from '../database/connection';
-import { checkResult, expectedState, job } from '../database/schema';
+import { checkResult, expectedState } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { notify } from '../notifications/notify';
+import { adoptOwnChanges, judgeOrderOfExpected } from './adoptOwnChanges';
 import {
   compare,
   listNews,
@@ -25,10 +25,8 @@ import {
   type ExpectedItem,
   type OpenFinding,
 } from './compare';
-import { jobParametersSchema } from '../jobs/jobParameters';
 import { judges } from './judges';
-import { isDerivedFromRules } from './judges/firewall';
-import { showText, type ItemOrigin, type Observation, type Subject } from './observation';
+import { showText, type Subject } from './observation';
 
 type ResultRow = typeof checkResult.$inferSelect;
 type ExpectedRow = typeof expectedState.$inferSelect;
@@ -41,40 +39,6 @@ export const quickCheckKeys = checkKeys.filter((key) => 'isQuick' in checkDefini
 
 const mostLines = 10;
 const longestLine = 300;
-
-interface OwnChange {
-  keys: readonly CheckKey[];
-  origins: readonly ItemOrigin[];
-  /** When it is known which ones the job made. Others of the same origin are then not its work. */
-  values?: ReadonlySet<string>;
-}
-const setupChange: OwnChange = {
-  keys: ['firewall_rules', 'ssh_keys', 'accounts_logins', 'accounts_sudo'],
-  origins: ['fleet'],
-};
-/**
- * What a job may bring into the expected state. Only things that show by themselves that Fleet made them, because somebody else can change
- * the machine while a job runs.
- */
-const changesOfJobs: Readonly<Partial<Record<JobType, OwnChange>>> = {
-  set_up_machine: setupChange,
-  set_up_proxmox_node: setupChange,
-  lock_down_machine: { keys: ['firewall_rules'], origins: ['fleet'] },
-};
-
-const addsRule = 'Adds the rule ';
-
-function findOwnChange({ type, parameters }: Pick<typeof job.$inferSelect, 'type' | 'parameters'>): OwnChange | null {
-  const { change, preview } = jobParametersSchema.safeParse(parameters).data ?? {};
-  if (!change) return changesOfJobs[type as JobType] ?? null;
-  if (change.type === 'role')
-    return change.tag === 'firewall' ? { keys: ['firewall_rules'], origins: ['fleet'] } : null;
-  if (change.type !== 'firewall_rules') return null;
-  // The machine writes a rule in the preview as the check does.
-  const added = (preview?.changes ?? []).filter((text) => text.startsWith(addsRule));
-  const values = new Set(added.map((text) => text.slice(addsRule.length)));
-  return { keys: ['firewall_rules'], origins: ['fleet owner'], values };
-}
 
 /** Fleet did not set up the firewall of a machine that it only monitors, so it is checked only when the owner has said so. */
 export const isFirewallSkipped = (
@@ -122,19 +86,22 @@ export function saveResults(
   for (const key of keys) {
     const previous = results.get(key);
     const expectedRow = expectations.get(key);
-    const observation = isWithoutFirewall && isFirewallCheck(key) ? null : judges[key](subject);
-    if (!observation) {
+    const found = isWithoutFirewall && isFirewallCheck(key) ? null : judges[key](subject);
+    if (!found) {
       if (previous) transaction.delete(checkResult).where(eq(checkResult.id, previous.id)).run();
       continue;
     }
     const isReviewedNow =
-      isSetUp &&
-      checkDefinitions[key].appliesFrom === 'reviewed' &&
-      observation.problem === null &&
-      !observation.isBlind;
+      isSetUp && checkDefinitions[key].appliesFrom === 'reviewed' && found.problem === null && !found.isBlind;
     const expected = isReviewedNow
-      ? observation.items.map(toExpected)
-      : adoptOwnChanges(transaction, { key, machineId, previous, observation, expected: readExpected(expectedRow) });
+      ? found.items.map(toExpected)
+      : adoptOwnChanges(transaction, subject, {
+          key,
+          previous,
+          observation: found,
+          expected: readExpected(expectedRow),
+        });
+    const observation = key === 'firewall_rules' ? judgeOrderOfExpected(found, expected) : found;
     const before = previous?.differences ?? [];
     const comparison = compare(key, observation, { expected, open: before, now: subject.now });
     saveExpected(transaction, { key, machineId, row: expectedRow, items: comparison.expected, isReviewedNow });
@@ -145,81 +112,6 @@ export function saveResults(
     recordChange(transaction, { machineId, key, news, gone });
   }
   tellOwner(transaction, subject, listNews(opened, openBefore));
-}
-
-/** A thing that a job of Fleet made or took away since the last check is expected. */
-function adoptOwnChanges(
-  transaction: Transaction,
-  {
-    key,
-    machineId,
-    previous,
-    observation,
-    expected,
-  }: {
-    key: CheckKey;
-    machineId: string;
-    previous: ResultRow | undefined;
-    observation: Observation;
-    expected: ExpectedItem[] | null;
-  },
-): ExpectedItem[] | null {
-  if (!expected || !previous) return expected;
-  const changes = transaction
-    .select({ type: job.type, parameters: job.parameters })
-    .from(job)
-    .where(
-      and(
-        eq(job.machineId, machineId),
-        // One that failed can have changed nothing, and then nothing here is its work.
-        eq(job.status, 'succeeded'),
-        isNotNull(job.startedAt),
-        gt(job.finishedAt, previous.checkedAt),
-      ),
-    )
-    .all()
-    .flatMap((row) => findOwnChange(row) ?? [])
-    .filter((change) => change.keys.includes(key));
-  if (changes.length === 0) return expected;
-  const { items, problem } = observation;
-  // What was a finding before the job is not its work. Only the owner ends it, or the thing itself.
-  const wasOpen = ({ id }: { id: string }) => (previous.differences ?? []).some((entry) => entry.id === id);
-  const isThere = ({ id }: { id: string }) => items.some((item) => item.id === id);
-  const isOwn = ({ id, value, origin }: { id: string; value: string; origin?: ItemOrigin | undefined }) =>
-    origin !== undefined &&
-    changes.some(({ origins, values }) => origins.includes(origin) && (!values || values.has(value))) &&
-    !wasOpen({ id });
-  const own = items.filter(isOwn);
-  const adopted = [
-    ...expected.filter(
-      (entry) => !own.some(({ id }) => id === entry.id) && !(problem === null && isOwn(entry) && !isThere(entry)),
-    ),
-    ...own.map(toExpected),
-  ];
-  if (key !== 'firewall_rules' || problem !== null) return adopted;
-  // What is loaded follows the rules. It is the work of the job only when no other rule differs.
-  const rules = items.filter((item) => !isDerivedFromRules(item));
-  const expectedRules = adopted.filter((entry) => !isDerivedFromRules(entry));
-  const isAllExpected =
-    rules.length === expectedRules.length &&
-    rules.every(({ id, value }) => expectedRules.some((entry) => entry.id === id && entry.value === value));
-  if (!isAllExpected) return adopted;
-  return [
-    ...expectedRules,
-    ...adopted.filter(
-      (entry) =>
-        isDerivedFromRules(entry) &&
-        (wasOpen(entry) || items.some(({ id, value }) => id === entry.id && value === entry.value)),
-    ),
-    ...items
-      .filter(
-        (item) =>
-          isDerivedFromRules(item) &&
-          !wasOpen(item) &&
-          !adopted.some(({ id, value }) => id === item.id && value === item.value),
-      )
-      .map(toExpected),
-  ];
 }
 
 function saveExpected(
