@@ -43,18 +43,33 @@ const highestPriority = 65_535;
 
 export function OtherRecordForm(props: OtherRecordFormProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [isClosed, setIsClosed] = useState(true);
+  const open = () => {
+    setIsClosed(false);
+    setIsOpen(true);
+  };
   return (
     <>
-      <Button size={props.record ? 'small' : 'middle'} onClick={() => setIsOpen(true)}>
+      <Button size={props.record ? 'small' : 'middle'} onClick={open}>
         {props.record ? 'Edit' : 'Add a record'}
       </Button>
-      {/* Made anew each time, so that nothing of an earlier opening is left in it, such as another domain. */}
-      {isOpen && <RecordDialog {...props} onClose={() => setIsOpen(false)} />}
+      {/* Made anew each time, so that nothing of an earlier opening is left in it, such as another domain.
+          It stays until it has closed, because it then gives the focus back to the button. */}
+      {!isClosed && (
+        <RecordDialog {...props} isOpen={isOpen} onClose={() => setIsOpen(false)} onClosed={() => setIsClosed(true)} />
+      )}
     </>
   );
 }
 
-function RecordDialog({ domain, record, onClose }: OtherRecordFormProps & { onClose: () => void }) {
+interface RecordDialogProps extends OtherRecordFormProps {
+  isOpen: boolean;
+  onClose: () => void;
+  /** After it has disappeared. */
+  onClosed: () => void;
+}
+
+function RecordDialog({ domain, record, isOpen, onClose, onClosed }: RecordDialogProps) {
   const { data: list } = useSuspenseQuery(domainsQuery());
   const domains = list.domains.filter(({ managed }) => managed);
   const [form] = Form.useForm<Values>();
@@ -94,11 +109,12 @@ function RecordDialog({ domain, record, onClose }: OtherRecordFormProps & { onCl
   return (
     <Modal
       title={record ? `Edit the ${record.type} record of ${record.name}` : 'Add a record'}
-      open
+      open={isOpen}
       okText="Save"
       confirmLoading={isSaving}
       onOk={form.submit}
       onCancel={onClose}
+      afterClose={onClosed}
     >
       <Form
         form={form}

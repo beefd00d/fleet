@@ -23,7 +23,7 @@ interface DomainsPageProps {
   onChoose: (names: string[]) => void;
 }
 
-const lastReadingNote = 'The records are those of the last reading.';
+const lastReadingNote = 'The records that are shown are those of the last reading.';
 const listNames = (domains: readonly DomainRow[]) => domains.map(({ name }) => name).join(', ');
 
 /** The records of all domains, as they were at the last reading. */
@@ -40,9 +40,11 @@ export function DomainsPage({ tab, onTab, chosenNames, onChoose }: DomainsPagePr
   const noDomains =
     list.domains.length > 0
       ? 'Fleet knows none of these domains'
-      : list.askedAt
-        ? 'The key of Porkbun sees no domain'
-        : 'Fleet has not asked Porkbun yet';
+      : list.askedAt === null
+        ? 'Fleet has not asked Porkbun yet'
+        : list.problem === null
+          ? 'The key of Porkbun sees no domain'
+          : 'Fleet has no domains yet';
   const nothingManaged = (
     <>
       Fleet manages none of these domains. Turn on <strong>Managed</strong> on the tab{' '}
@@ -167,7 +169,7 @@ function DomainProblems({ domains }: { domains: readonly DomainRow[] }) {
             showIcon
             title={`${listNames(affected)}: ${problem}`}
             description={
-              affected.some(({ readAt }) => readAt !== null) ? lastReadingNote : 'Its records were never read.'
+              affected.some(({ readAt }) => readAt !== null) ? lastReadingNote : 'Fleet has never read the records.'
             }
           />
         );

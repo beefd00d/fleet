@@ -293,6 +293,16 @@ describe('moving a service', () => {
     expect(stepOf(back.jobId, 'test_site')).toMatchObject({ state: 'failed' });
   });
 
+  it('does not count a redirect over HTTP as broken after an undo', async () => {
+    await finish(point());
+    await finish(move());
+    const back = undoSave(database, { saveId: photos()?.lastMove?.saveId ?? '', isEmailConfirmed: false }, actor);
+    if (!back.ok) throw new Error(back.problem);
+    sites['203.0.113.20'] = { ...working, protocol: 'http', status: 302 };
+    await finish(back.jobId);
+    expect(read(back.jobId).state).toBe('succeeded');
+  });
+
   it('fails when only one address of the new machine has the site', async () => {
     const missing = { ...working, status: 404 };
     sites = { '203.0.113.20': missing, '2001:db8::20': missing, '203.0.113.30': working, '2001:db8::30': missing };

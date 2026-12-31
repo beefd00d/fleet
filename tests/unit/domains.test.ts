@@ -198,6 +198,9 @@ describe('reading the domains', () => {
     expect(database.select({ name: dnsRecord.name }).from(dnsRecord).all()).toEqual([{ name: 'photos' }]);
     expect(page().names).toEqual([]);
     expect(changes()).toBe(0);
+    setDomainManaged(database, { domainId: findDomain('example.com').id, managed: true }, actor);
+    // Not as an empty domain that was read.
+    expect(page().readAt).toBeNull();
   });
 });
 

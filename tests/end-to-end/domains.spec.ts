@@ -292,6 +292,7 @@ test('shows several domains at once in pages, and only the chosen ones', async (
   await expect(dialog.getByTitle('example.com', { exact: true })).toBeVisible();
   await expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue('');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(button(page, 'Add a record')).toBeFocused();
   await page.getByRole('button', { name: 'clear' }).first().click();
 
   await openTab(page, 'Names');
@@ -301,7 +302,6 @@ test('shows several domains at once in pages, and only the chosen ones', async (
   await page.getByRole('link', { name: 'Back to Domains' }).click();
   await expect(entry(page, 'photos.example.com')).toHaveCount(1);
   await expect(entry(page, 'wiki.example.dev')).toHaveCount(1);
-  await expectToFit(page);
   await expectToFit(page);
 });
 

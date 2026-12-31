@@ -8,6 +8,8 @@ const pauseMilliseconds = 30_000;
 /** A machine often gets the certificate for a name only after DNS points at it. */
 const longestWaitMinutes = 5;
 
+const firstErrorStatus = 400;
+
 /** `same` is an error that the earlier address gives too. */
 type Finding = { state: 'fine' | 'broken' | 'same' | 'unchecked'; text: string };
 
@@ -59,7 +61,7 @@ async function testAddress(
     signal,
   );
   if (!answer) return { state: 'broken', text: description };
-  const { certificateProblem, protocol } = answer;
+  const { certificateProblem, protocol, status } = answer;
   // It can refuse now because the files of the site are missing, or because this machine has the right service at last.
   const isLoginNew = isLoginAnswer(answer) && !(earlier && isLoginAnswer(earlier));
   const hasLostHttps = protocol === 'http' && earlier?.protocol === 'https';
@@ -76,6 +78,6 @@ async function testAddress(
   // Pointing back can lead to a site that never had more than this.
   if (isCertificateWorse || (!isUndo && (hasLostHttps || (isLoginNew && isOther)))) return { state: 'broken', text };
   if (isSame) return { state: 'same', text };
-  if (isLoginNew || (hasLostHttps && isFine)) return { state: 'unchecked', text };
+  if (isLoginNew || (hasLostHttps && status < firstErrorStatus)) return { state: 'unchecked', text };
   return { state: isFine ? 'fine' : 'broken', text };
 }
