@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.53.0 |
+| Version | 0.54.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 18:27 CST |
+| Last modified | 2026-12-30 20:00 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -146,3 +146,5 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 165 | Lockdown: an ordinary user who holds UFW's own lock (`/run/ufw.lock`) keeps the lockdown job hanging in `ufw` until the undo runs after about 15 minutes. SSH stays open, and the undo itself is not held up. The job does not name the holder | End that user's process |
 | 166 | An undo that an older version of the tool armed is confirmed by no role. It runs at its time, or at the next look of the timer when a setup with the new tool was cut off, and a setup that has to change the firewall stops until then | Start the setup again afterwards |
 | 167 | Lockdown, undo, on the development branch: the undo finds a stuck holder of its lock only by the name of the file. A root process that opened the lock through another path, such as a container with the machine's `/run` mounted, is not found: on a machine that was locked before, the undo then never runs and its message says that SSH is open, which is false (seen twice from the internet on Ubuntu 26.04). Root processes that take the lock again and again also keep it from restoring. An ordinary user cannot do either. Being fixed | End the holder, or restart the machine |
+| 168 | Jobs: "Run again" on an unfinished job from before an update never runs a step that the update added, and the job can still end as succeeded | Start a new job instead of running the old one again |
+| 169 | Dashboard: no warning about a machine reaches it, also not when SSH answers from outside again on a machine that was closed; only the page of the machine says so | Open the page of the machine |
