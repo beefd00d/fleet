@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.45.0 |
+| Version | 0.46.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:39 CST |
+| Last modified | 2026-12-31 10:22 CST |
 
 ## Standing rules for everyone working on this
 
@@ -106,7 +106,7 @@ Open points:
 | Tab System and the sections of the audit behind it | Merged: `fleet-audit` reads software, schedules, containers, updates, routes and the firewall of a Proxmox node, and the tab shows each section with its changes and a search. What was tried is in `KNOWN_ISSUES.md` 207 |
 | Updates of a machine and the page Updates | Merged: installing security updates, restarting a machine and its schedule are jobs, and the page lists all machines by urgency |
 | Home gateway | Merged: Fleet reaches machines at home through their gateway, asks network devices, and makes the open ports of a home findings of the checks. The limits are in `KNOWN_ISSUES.md` 225, 226 and 252 |
-| Fix it and the page Firewall | Being built |
+| Fix it and the page Firewall | Built, waiting for its merge and for the test by another agent. Shown on guests of Ubuntu 24.04, 26.04 and Debian 13 with the real worker code: the five changes of the spec, a cut tailnet, a restart and a killed worker. Not tried: a machine at home and a real public address |
 | Pulse and traffic | Being built |
 | TrueNAS, updates on several machines, the acceptance test of the phase | Not begun. They come after the two above, in this order |
 

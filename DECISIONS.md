@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.84.0 |
+| Version | 0.85.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 10:06 CST |
+| Last modified | 2026-12-31 10:22 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -343,6 +343,14 @@ Choices made where the spec left room, with the reason. Newest last.
 | 331 | At the address of a home more than 100 usual ports are asked once a day, those that were open before, and those on which a machine of the home listens. Not all, and only IPv4 | 65,535 connections look like an attack to a provider, the address can go to a stranger during the look, and a gateway that was taken over could name any address |
 | 332 | The address of a home is never saved, logged or shown to the owner either | The spec: "Do not publish it". Nobody needs it in Fleet |
 | 333 | A port that is new at the address of a home is one critical message for each look, sent at once. What the first look finds is a warning in the daily summary | The spec: an unexpected port that answers from outside is critical. At the first look nobody has said yet what is expected |
+| 334 | The setup itself takes Fleet's key away from the user of the first login, as its last work, after two new logins as the admin user, and with the undo. A failure is only logged | The way in is proven at that moment. Leaving it to **Fix it** would start each machine with a critical finding, and failing the setup would call a working machine broken |
+| 335 | `remove_access` has an undo of its own, `fleet-remove-access`, and `fleet-rollback` stays as it is | That one is the way back into every machine. Users and keys in it would be more that can go wrong there |
+| 336 | A fix is made only when the machine gives the same answer again as in the preview, compared by a hash of all of it | Between the look and the press somebody can change the machine, and the owner agreed to something else |
+| 337 | A machine that is reached only through the home gateway gets no fix and no change of its firewall. One at home with its own Tailscale login does | The proof has to come over the way in that must stay |
+| 338 | A rule that refuses goes in front of all others. One that covers any address of the tailnet is refused, not only one for port 5822 | The first rule that fits decides, so a later one would do nothing. The tailnet is the only way in |
+| 339 | Editing a rule removes the old one and adds the new one in one change with one undo | UFW cannot edit, and two jobs would leave a machine without the rule in between |
+| 340 | In the inventory a text is marked as unsafe only when it has a `{` | Ansible reads a marked `"8443"` as a number and `"0123"` as another one, also in a sudo password of digits. Without a brace there is nothing for a template |
+| 341 | The role `tailscale` turns Tailscale SSH on for a machine that had joined with it off | The check expects it, and the fix has to be the step of the setup |
 | 344 | Pulse is installed with `install.sh --pulse`, which is refused on a new machine. It asks for an API key of Dokploy, which is removed when the setup has succeeded | The spec deploys Pulse through Dokploy, whose admin only the owner can make. Without `--pulse` a run keeps Pulse as it is |
 | 345 | Agents get the address of `svc:pulse` once it answers, and until then the one of the machine itself. Differs from the spec, which always wants the Service | The Service needs a policy that only the owner can change. Pulse would otherwise be of no use until then |
 | 346 | The worker reaches Pulse through a socket on the address of the machine in its own network, open only to that network | A container cannot reach what Tailscale publishes on its own machine |

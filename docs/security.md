@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.48.0 |
+| Version | 0.49.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:54 CST |
+| Last modified | 2026-12-31 10:22 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -260,6 +260,19 @@ Until then agents report to the machine's own name, which needs this rule instea
   - It gives Fleet no right that it did not have: its key could log in with sudo before too. Who has the central machine has all servers, with or without this task.
   - A failed login changes nothing that is saved. The whole answer is kept in the database. `fleet-audit` leaves secrets out, but the answer names users, open ports and fingerprints of keys, so a backup of Fleet holds these too.
 
+## Changes that Fleet makes to a firewall, users and keys
+
+How they work: "Fixes" in `docs/architecture.md`.
+
+- **Only the owner starts one, after the preview.** No task and no check does. The job makes only what was shown: when the machine answers something else by then, it stops.
+- **Whatever can close the way in is undone by the machine unless Fleet gets in again** over a new connection through the tailnet. The undo is armed on the machine before the change and survives a restart and the end of the worker.
+- **Refused on the machine itself, and not only in the app:** a rule that would refuse the tailnet, one that would open SSH to the internet after the lockdown, removing a rule of Fleet, locking `root` or the admin user, and taking out a key with which Fleet or the owner log in.
+- **Nothing is deleted.** A locked user keeps its files, a stopped container its data, and a key that was taken out is kept in `/var/lib/fleet/removed-access`, readable by root only. The folder never holds a password.
+- **Locking a user is not cleaning up after an intruder.** Lines in `/etc/sudoers`, files that belong to it and services that run as it stay, and the preview says so. Somebody who had root may have left other ways in: such a machine has to be set up anew.
+- **An open connection stays open** when its key is taken out.
+- **Names, comments and paths from a machine never reach a shell or a template.** They go to the programs as JSON in base64, and into the inventory marked as unsafe. A command that the owner is shown has them only when they consist of plain letters (`isPlainText`), and else a placeholder.
+- **Only over the tailnet.** A machine that Fleet reaches through the home gateway is refused, because the change could not prove the way in that has to stay.
+
 ## What the checks can and cannot tell
 
 How they work: "Checks" in `docs/architecture.md`.
@@ -382,6 +395,7 @@ one of the files with the secret key has all of them.** So does whoever controls
   secret key.
 - `web` gets `FLEET_SECRET_KEY` too, because it locks the passwords below. It has no reason to open the SSH keys, but could.
 - The key stays on each machine after the setup, for the admin user, who has sudo without a password.
+- **The setup takes it away from root, or from whoever the first login was,** as its last work (`removeSetupKey`), once two new logins as the admin user have worked, and with the same undo as every change of who gets in. Other keys in that file stay. A failure is only logged: the check "Fleet's key still lets root in" then reports it, with **Fix it**. Not on a Proxmox node, whose cluster also uses the file of root.
 - Every machine has the same key. Replacing it is not built.
 
 ### The home gateway

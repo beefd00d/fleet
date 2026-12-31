@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.91.0 |
+| Version | 0.92.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 10:06 CST |
+| Last modified | 2026-12-31 10:22 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -42,7 +42,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 34 | Two installers for one machine at the same time collide while copying | One or both fail. The machine ends locked or as before, never in between | One at a time |
 | 35 | When Tailscale is only stopped, an ordinary run shows an empty sign-in link and waits up to 15 minutes | Slow, unclear failure | `sudo tailscale up` on the machine |
 | 36 | On a fresh central machine the tailnet certificate can take about two minutes, so 8443 and 8444 give a TLS error at first | Short wait after the install | Try again |
-| 39 | `fleet_setup_ssh_keys` is described as removed after Tailscale is verified, but no role removes it | A temporary setup key would stay. Nothing uses the setting yet. To be built with the bootstrap jobs in Phase 2 | Remove the key by hand |
+| 39 | Fixed: the setup takes Fleet's key away from the user of the first login at its end. When that fails, the check reports the key, with **Fix it** | A Proxmox node keeps it, see 228 | None needed |
 | 41 | No role can open a port only after the `firewall` role ran | A tailnet-only port added to the SSH server would be public during the first run until the firewall is up. Matters only for a future setting | None needed now |
 | 43 | `install.sh --update` and `--restore`, and `sudo fleet setup`, do not exist | A restore onto a new machine is done by hand: install, then `sudo fleet restore <file>`. That whole path is untested | Follow `docs/operations.md` |
 | 46 | A local user on the central machine, or a container there with host networking, can reach Fleet's port on the loopback and forge the owner's login. Same cause as 11 | Anyone with a shell on the central machine is the owner. Accepted by the owner for now (decision 50) | Run nothing untrusted on the central machine |
@@ -74,7 +74,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 82 | Job engine, not proven on a machine: DNS records created by the setup job (Porkbun refused the key from the test machine's address), a setup that runs through in one go, the merged code as a whole (UTC clock, Disks tab, `fleet-audit` 1.3.0 through the job), reverse names on a new machine, Debian 13 and Ubuntu 26.04 through the job, and a setup when Fleet knows only a public address | None yet |
 | 83 | Job engine: the commits after the reviewed ones had no isolated review (the Tailscale entry's last fixes, accepting a machine that is on the tailnet already, the Tailscale role's removal of a foreign repository file) | None needed in normal use |
 | 86 | Whoever takes over the `web` container can add devices with `tag:server` to the tailnet until the Tailscale client is revoked. Accepted, see `docs/security.md` | Revoke the client in Tailscale |
-| 87 | Installer: everything after the droplet test was only checked statically (the second merge of `phase-1`, and the removal of `build.yml` at the end of a run). A timezone name that is a link, such as `US/Central`, was fixed by reading only. The entries 39 and 41 are not built | None needed in normal use |
+| 87 | Installer: everything after the droplet test was only checked statically (the second merge of `phase-1`, and the removal of `build.yml` at the end of a run). A timezone name that is a link, such as `US/Central`, was fixed by reading only. The entry 41 is not built | None needed in normal use |
 | 88 | Inline editing: tested only in Chromium with a simulated phone. Not tested: a half-entered date, typing while the same field is saved. | None needed |
 | 90 | Full disk, small faults: a full `/tmp` in the container is also reported as a full central disk. If replacing the key file fails after the database has saved, the two differ. Suspected: when the disk fills between two writes of a login test, a working login can stay marked as refused | Free space and test the login again |
 | 91 | Full disk: after a start of the machine with a full disk, Dokploy stays down even when there is space again, and `install.sh` stops with "the Docker Swarm ... is gone". Fleet itself passed on a machine: a job while the disk fills, a killed worker, a restart at 0 bytes | `sudo systemctl restart docker` brings Dokploy back with its data |
@@ -198,10 +198,16 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 220 | Only TCP ports are tried from outside, and at most 300 on each address | UDP gives no answer that can be told from silence. The audit still lists programs that listen on UDP |
 | 221 | A program, container or port that was accepted, went away and comes back within 24 hours is not told again | See `DECISIONS.md` 318 |
 | 222 | After an update of UFW changes its own chains, each changed rule is a critical finding, in one message | Accept them all at once on the page of the machine |
-| 223 | Right after its first setup each machine has a critical finding: Fleet's key still lets root in | It is true: no step takes that key away (see 39), and the spec wants it gone. Accept it, or remove the key by hand |
+| 223 | Fixed: right after its first setup each machine had a critical finding, because Fleet's key still let root in. See 39 | A machine that was set up before has it until **Fix it** | Press **Fix it** |
 | 224 | The look from outside was tried over IPv4 only, between two guests on one bridge with stand-in addresses. IPv6 and a real public address were tried only with a stand-in for `ssh` | The workstation and the test guests have no public IPv6 |
 | 225 | The look at the open ports of a home asks more than 100 ports over IPv4. A forwarded port with another number and everything over IPv6 is not found. When the internet provider shares one address among customers, the ports can be those of somebody else | An empty list is no proof. The page says so | Look at the forwarded ports and UPnP in the router |
 | 226 | A Proxmox node that Fleet reaches only through the home gateway: its API on port 8006 does not go through the gateway | Pulse will not reach it | Let the node join the tailnet, which its setup does |
+| 228 | A Proxmox node keeps Fleet's key in the file of root after its setup, and Fleet changes nothing there | The finding stays open. The cluster shares that file, so the role is not for it | Take the line that ends with `fleet` out of `/root/.ssh/authorized_keys` by hand, or accept it |
+| 229 | Fix it and rule changes are refused for a machine that Fleet reaches only through the home gateway | They have to prove a new login over the tailnet | Set the machine up with Tailscale, or change it on the machine |
+| 230 | Fix it for sudo rules, lines in a file of keys that are no keys, `AuthorizedKeysCommand` and `TrustedUserCAKeys` only shows commands | A wrong guess there can take away root | Run the commands that are shown |
+| 231 | Locking a user leaves lines about it in `/etc/sudoers` and services that run as it | Nothing is deleted. The preview and the log of the job name them | Remove them by hand |
+| 232 | "docker compose up" starts a container again that Fix it has stopped. The preview says so when Compose made it | Fleet does not change files of others | Take the port out of the file of Compose |
+| 233 | Fix it was tried on guests with a tailnet, not on a machine at home, over a real public address or with a real Dokploy: its containers were stand-ins with the same names | None known | None needed |
 | 238 | Adding a Proxmox node to Pulse is written after the source of Pulse and tested only with a made-up node, which was never read. No real node was connected | It can fail in the step `pulse` of the setup of a node, or its values can be missing | Add the node in Pulse by hand, with the account `fleet@pve` |
 | 239 | The rules for the Tailscale policy and the Service `svc:pulse` were never tried, because the tests may not change the policy | Agents may not reach Pulse. The role stops before it installs anything and says why | Change the rule in Tailscale and run the job again |
 | 240 | When `svc:pulse` works later, or Pulse moves, machines that have the agent keep the old address | They go offline in Pulse once the old address is gone | **Install the Pulse agent again** on each |

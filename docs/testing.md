@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.81.0 |
+| Version | 0.82.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 09:54 CST |
+| Last modified | 2026-12-31 10:22 CST |
 
 ## The web app
 
@@ -126,6 +126,8 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/readMachine.test.ts` | The audit without a job, with a stand-in for `ssh`: what is saved, that a failed login changes nothing, a job that starts meanwhile, the central machine |
 | `tests/unit/listMachineUpdates.test.ts`, `tests/end-to-end/updatesPage.spec.ts` | The page Updates: how urgent each state is, which machines are listed, filter, sorting, the count on the dashboard, and that 100 machines take under 500 ms |
 | `tests/unit/machineUpdates.test.ts`, `tests/end-to-end/machineUpdates.spec.ts` | The updates of machines: what the page says about an audit, support dates, the schedule, who is refused, and the jobs with a stand-in for `ssh`. The script that installs is not run by any test: try a change of it on a real machine |
+| `tests/unit/fixes.test.ts` | What each finding is turned into, who is refused, the commands for the central machine, and the jobs with stand-ins for `ssh` and Ansible: the hash of the preview, the undo, a login that fails, a cut-off. It blocks `node:net`, so it can never ask a real port |
+| `tests/end-to-end/firewall.spec.ts` | The tab Firewall and **Fix it** on a computer and a phone: rules, ports, the form, the preview, refusals, the central machine |
 | `tests/unit/checks.test.ts` | The checks on the recorded audit, changed for each case: what is a finding, how loud, how often it is told, accepting, jobs, answers in part or none. Each case about a finding that must not end was once a fault |
 | `tests/unit/lookFromOutside.test.ts` | The look from outside with a stand-in for `ssh`: which ports, IPv6, the central machine, a machine that lies or fails, and `quick_check` |
 | `tests/end-to-end/checks.spec.ts` | The page Checks, the tab of a machine, accepting, and Settings > Checks, on a computer and a phone. The findings are made up by `addSampleChecks` |
@@ -235,6 +237,8 @@ What else runs without a server, all of it also in `.github/workflows/ci.yml`:
 | `python3 -m unittest discover bootstrap/roles/audit/tests` | The program `fleet-audit` |
 | `python3 -m unittest discover bootstrap/roles/proxmox_firewall/tests` | The firewall rules of a Proxmox node, for made-up nodes. Ansible works out the real variables, so `ansible-playbook` must be in the `PATH`. Whether Proxmox accepts the rules shows only on a node |
 | `python3 -m unittest discover bootstrap/roles/firewall/tests` | The undo tool, in a namespace with its own `/etc` and `/var/lib` of a fixed size, and stand-ins for systemd, UFW, the clocks and Proxmox: a full disk, a damaged state, the deadline, the tries, a run that is stuck, programs and locks that hang, SSH settings that do not start, and which role may confirm. It shows nothing about the real firewall. Needs `unshare` for a normal user, or root |
+| `python3 -m unittest discover bootstrap/roles/firewall_rules/tests` | Which rules are refused, what UFW makes of one rule, and its commands. Runs no `ufw` |
+| `python3 -m unittest discover bootstrap/roles/remove_access/tests` | Taking out a key, also through links, what is refused, the undo and its two clocks. Runs no `usermod` or `docker` |
 | `python3 -m unittest discover bootstrap/roles/fleet_app/tests` | The `fleet` program, and three parts of the installer: the check for an older clone, the ports, the options for one run, and how the role keeps Fleet's secret key. `test_secret_key.py` runs the real tasks, so `ansible-playbook` must be in the `PATH` with the collections in `ANSIBLE_COLLECTIONS_PATH`, and it needs `unshare` for a normal user, or `sudo` without a password. Only with `sudo` can it see that a file has the wrong owner. The others need Python and bash, and two tests of the `fleet` program ask a running Docker which containers there are |
 | `scripts/test-bootstrap.sh debian:13` | The roles `base`, `user`, `sshd` and `audit` in a container, and that a repeated run changes nothing. See "Releases, updates and backups" |
 
@@ -540,6 +544,21 @@ Add a second bridge with NAT and a container behind it, **with "Firewall" ticked
 - **Another file wins over Fleet's SSH settings:** `PasswordAuthentication yes` in `00-a.conf`, a `Match User root` block at the end of
   `sshd_config`, and no `Include` line. Each time `proxmox_ssh` must undo its change and name the line, or the missing `Include`.
 - UFW on the other machine limits new SSH connections, so ask all its ports in one login.
+
+### Fix it and the rules of the owner
+
+On a machine that is set up and locked down, for each system. Look at `fleet-remove-access status` and `fleet-rollback status` between the steps.
+
+| Do | Expect |
+|---|---|
+| `ufw disable`. An SSH server on another public port. `useradd` with sudo. A key in the file of the admin user. `docker run -p` | Found by the next check. **Fix it** shows the exact change, and the check after it is clean |
+| Add a rule, and `tailscale down` as soon as it is there | The rule is gone within 5 minutes, and the job says that the machine has undone the change |
+| The same with a restart instead | The undo runs after the start. When Fleet gets in before that, the change is confirmed |
+| Kill the worker before and after the confirmation, then **Run again** | It waits for the undo, or finds that it was right already |
+| Refuse port 5822, or open 22, in the form | Refused in the preview, nothing changed |
+| Lock the admin user, take out Fleet's own key there, stop a container of Swarm, of Dokploy or one with `--rm` | Refused |
+| A comment such as `x"; touch /tmp/owned $(touch /tmp/owned) {{ 7*7 }}` on a rule or key | Shown as it is, and `/tmp/owned` does not exist |
+| Each role twice | `changed=0` the second time |
 
 ### Tailscale, firewall, Docker and the undo
 
