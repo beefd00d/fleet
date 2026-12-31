@@ -20,6 +20,7 @@
   ansible.builtin.command: ip -o route show default
   register: firewall_default_route
   changed_when: false
+  check_mode: false
 
 # Fleet treats br-* as Docker's own networks. A public bridge with such a name would open every container port.
 - name: Stop when the public interface is named like a Docker network
@@ -32,6 +33,7 @@
   ansible.builtin.command:
     argv: [python3, -I, -c, "import ipaddress, sys; ipaddress.ip_network(sys.argv[1])", "{{ fleet_home_network }}"]
   changed_when: false
+  check_mode: false
   when: firewall_allows_home_ssh
 
 - name: Install UFW
@@ -44,6 +46,21 @@
 
 - name: Install the undo tool
   ansible.builtin.include_tasks: undo-tool.yml
+
+- name: Look for what the comparison needs
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: [/usr/sbin/ufw, /usr/local/sbin/fleet-rollback]
+  register: firewall_programs
+
+- name: Say what cannot be previewed yet
+  ansible.builtin.debug:
+    msg: "No preview: the rest of this role needs UFW and the undo tool, which this machine does not have yet"
+  when: ansible_check_mode and not firewall_programs.results | map(attribute='stat.exists') is all
+
+- name: End the preview of this role
+  ansible.builtin.meta: end_role
+  when: ansible_check_mode and not firewall_programs.results | map(attribute='stat.exists') is all
 
 - name: Compare the firewall with what it should be
   ansible.builtin.include_tasks: compare.yml

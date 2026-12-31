@@ -1,6 +1,14 @@
-import { DashboardOutlined, PlusCircleOutlined, SettingOutlined } from '@ant-design/icons';
+import {
+  DashboardOutlined,
+  GlobalOutlined,
+  MenuOutlined,
+  PlusCircleOutlined,
+  ReadOutlined,
+  SettingOutlined,
+} from '@ant-design/icons';
 import { ProLayout } from '@ant-design/pro-components';
 import { Link, useRouterState } from '@tanstack/react-router';
+import { Button } from 'antd';
 import { useState, type ReactNode } from 'react';
 
 /** The menu. A page is added here together with its route, never before it exists. */
@@ -8,6 +16,8 @@ const navigation = [
   // ProLayout gives every other entry its path as key.
   { path: '/', key: '/', name: 'Dashboard', icon: <DashboardOutlined /> },
   { path: '/machines/new', name: 'Add a machine', icon: <PlusCircleOutlined /> },
+  { path: '/domains', name: 'Domains', icon: <GlobalOutlined /> },
+  { path: '/guides', name: 'Guides', icon: <ReadOutlined /> },
   {
     path: '/settings',
     name: 'Settings',
@@ -16,6 +26,7 @@ const navigation = [
       { path: '/settings/setup', name: 'Setup' },
       { path: '/settings/updates', name: 'Updates' },
       { path: '/settings/backups', name: 'Backups' },
+      { path: '/settings/integrations', name: 'Integrations' },
     ],
   },
 ];
@@ -48,7 +59,21 @@ export function AppShell({ children }: { children: ReactNode }) {
       onOpenChange={setOpenKeys}
       location={{ pathname }}
       route={{ path: '/', routes: [...navigation] }}
-      menuItemRender={(item, content) => <Link to={item.path}>{content}</Link>}
+      menuItemRender={({ path, isMobile, onClick }, content) => (
+        // On a phone the menu covers the page.
+        <Link to={path} onClick={isMobile ? onClick : undefined}>
+          {content}
+        </Link>
+      )}
+      // ProLayout adds a button like this one only when its script finds a phone. This one is there from the start.
+      headerContentRender={({ onCollapse }) => (
+        <div className="flex h-full items-center gap-2 md:hidden">
+          <Button type="text" icon={<MenuOutlined />} aria-label="Open the menu" onClick={() => onCollapse?.(false)} />
+          <Link to="/" className="text-base font-semibold text-text">
+            Fleet
+          </Link>
+        </div>
+      )}
       headerTitleRender={(_logo, title) => <Link to="/">{title}</Link>}
       pageTitleRender={false}
     >

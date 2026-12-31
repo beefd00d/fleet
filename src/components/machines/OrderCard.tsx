@@ -1,14 +1,15 @@
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { Button, Card, Descriptions, Popconfirm, Space, Typography } from 'antd';
+import { Button, Card, Descriptions, Popconfirm, Space } from 'antd';
 import { rolesQuery } from '../../functions/catalog';
 import { cancelMachineOrder } from '../../functions/machines';
 import type { MachinePage } from '../../server/machines/readMachine';
+import { CopyableText } from '../common/CopyableText';
 import { useChange } from '../common/useChange';
 import { RoleHintList } from '../roles/RoleHints';
 import { AddressForm } from './AddressList';
 
-const recommendedSystem = 'Debian 13 or Ubuntu 26.04 LTS';
+const possibleSystems = 'Debian 13, Ubuntu 24.04 LTS or Ubuntu 26.04 LTS';
 
 /** What to look for and what to type on the provider's order form. Always the name, never the identifier. */
 export function OrderCard({ machine }: { machine: MachinePage }) {
@@ -17,11 +18,6 @@ export function OrderCard({ machine }: { machine: MachinePage }) {
   const change = useChange();
   const role = roles.find(({ id }) => id === machine.primaryRoleId);
   const name = machine.name ?? '';
-  const copyable = (text: string) => (
-    <Typography.Text copyable className="break-all">
-      {text}
-    </Typography.Text>
-  );
   const cancel = async () => {
     const result = await change(
       () => cancelMachineOrder({ data: { machineId: machine.id } }),
@@ -45,19 +41,25 @@ export function OrderCard({ machine }: { machine: MachinePage }) {
         bordered
         className="mb-4"
         items={[
-          ...(machine.hostname ? [{ key: 'hostname', label: 'Hostname', children: copyable(machine.hostname) }] : []),
+          ...(machine.hostname
+            ? [{ key: 'hostname', label: 'Hostname', children: <CopyableText text={machine.hostname} /> }]
+            : []),
           {
             key: 'short',
             label: machine.hostname ? 'Hostname, if dots are refused' : 'Hostname',
-            children: copyable(name),
+            children: <CopyableText text={name} />,
           },
-          { key: 'label', label: 'Label', children: copyable(name) },
+          { key: 'label', label: 'Label', children: <CopyableText text={name} /> },
           {
             key: 'key',
             label: 'SSH key',
-            children: machine.publicKey ? copyable(machine.publicKey) : 'Use your own. Fleet has no key yet',
+            children: machine.publicKey ? (
+              <CopyableText text={machine.publicKey} />
+            ) : (
+              'Use your own. Fleet has no key yet'
+            ),
           },
-          { key: 'system', label: 'System', children: recommendedSystem },
+          { key: 'system', label: 'System', children: possibleSystems },
         ]}
       />
       <Space wrap>

@@ -1,0 +1,71 @@
+import { and, eq, exists, inArray, ne, or, sql } from 'drizzle-orm';
+import type { Reader } from '../database/connection';
+import { dnsChange, job, jobStep } from '../database/schema';
+
+/** Also a job that was cancelled while one of its steps still runs, until the worker has stopped that step. */
+export const isHeldByWorker = (database: Reader) =>
+  or(
+    eq(job.status, 'running'),
+    exists(
+      database
+        .select({ id: jobStep.id })
+        .from(jobStep)
+        .where(and(eq(jobStep.jobId, job.id), eq(jobStep.status, 'running'))),
+    ),
+  );
+
+export const isJobRunning = (database: Reader) =>
+  Boolean(database.select({ id: job.id }).from(job).where(isHeldByWorker(database)).limit(1).get());
+
+/** Whether a job still has to change records for this save. One that only waits for public DNS or tests the site has not. */
+export const isSaveUnfinished = (database: Reader, saveId: string) => hasUnfinishedChange(database, 'saveId', saveId);
+
+/** Whether a job still has to put back what this save changed. */
+export const isBeingUndone = (database: Reader, saveId: string) => hasUnfinishedChange(database, 'undoes', saveId);
+
+/** For a job joined with its step `change_records`: it still has to change records, or does so now. */
+export const hasChangeAhead = or(
+  eq(jobStep.status, 'running'),
+  and(eq(jobStep.status, 'pending'), inArray(job.status, ['queued', 'running'])),
+);
+
+const hasUnfinishedChange = (database: Reader, field: 'saveId' | 'undoes', saveId: string) =>
+  Boolean(
+    database
+      .select({ id: job.id })
+      .from(job)
+      .innerJoin(jobStep, and(eq(jobStep.jobId, job.id), eq(jobStep.key, 'change_records')))
+      .where(and(sql`json_extract(${job.parameters}, ${`$.save.${field}`}) = ${saveId}`, hasChangeAhead))
+      .limit(1)
+      .get(),
+  );
+
+/** Whether the owner undid this save. An undo that ended before its first change does not count. */
+export const isSaveUndone = (database: Reader, saveId: string) =>
+  Boolean(
+    database
+      .select({ id: job.id })
+      .from(job)
+      .where(
+        and(
+          sql`json_extract(${job.parameters}, '$.save.undoes') = ${saveId}`,
+          or(
+            inArray(job.status, ['queued', 'succeeded']),
+            isHeldByWorker(database),
+            exists(
+              database
+                .select({ id: dnsChange.id })
+                .from(dnsChange)
+                .where(
+                  and(
+                    sql`${dnsChange.saveId} = json_extract(${job.parameters}, '$.save.saveId')`,
+                    ne(dnsChange.result, 'failed'),
+                  ),
+                ),
+            ),
+          ),
+        ),
+      )
+      .limit(1)
+      .get(),
+  );

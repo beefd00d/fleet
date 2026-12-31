@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.13.0 |
+| Version | 0.42.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 17:46 CST |
+| Last modified | 2026-12-31 06:41 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -38,7 +38,7 @@ each time with the owner's own login in the header:
 | The central machine itself through Serve. It has a tag | 401 |
 | A tagged server through Serve | No connection, because the Tailscale policy does not let it |
 | A container on another network, also `dokploy-network`: to the app's address or name, every gateway, the public and tailnet addresses, Serve, or with `NET_ADMIN` and a route of its own | No connection |
-| A container on `fleet-private`, or inside the network of Fleet's own container | 401 |
+| A container on `fleet-private`, or inside the network of the container `web` | 401 |
 | The internet, on the public IPv4 and IPv6 addresses | No connection |
 | Any local user of the machine, to `127.0.0.1:8700` or the container's address | **200. Forged login accepted** |
 | A container with `--network host` | **200. Forged login accepted** |
@@ -74,7 +74,7 @@ hole of a container on the same network**, which connects from its own address. 
 **It does not stop a program on the machine itself**, or a container with `--network host`. Both also seem to come from the
 gateway. The list above still applies to them.
 
-- **Without a sign-in** Fleet answers `GET` and `HEAD` of `/healthz`, which says only whether it works, the files in
+- **Without a sign-in** Fleet answers `GET` and `HEAD` of `/healthz`, which says only whether it works (and, like every page, the random id of the build, which tells nothing about the version), the files in
   `dist/client`, which are the same for every installation, and `//path`, which redirects to `/path`. A test goes
   through every route and server function and fails when another one answers.
 - **Requests from other sites are refused** for every change and every server function, from `Sec-Fetch-Site` or `Origin`.
@@ -91,7 +91,7 @@ gateway. The list above still applies to them.
 Fleet will have root on every machine, so a bad update would reach all of them. The rule: **someone who took over the app
 can at most install a real, newer release, or go back to the one from before.**
 
-- The app has no Docker socket, no SSH access to its own machine and no root. It can write one file for the machine, in a
+- The app has no Docker socket, no key for its own machine and no root there. It can write one file for the machine, in a
   folder that holds nothing else.
 - **The updater reads at most 33 bytes of it and accepts only `X.Y.Z`.** It removes the file before it does anything. It
   does not follow a link, wait for a pipe or repeat in its log what it found. The app owns that folder, so everything in it
@@ -105,13 +105,43 @@ can at most install a real, newer release, or go back to the one from before.**
   `--allow-downgrade`, and its signature is checked in the same way.
 - **Backups are made and restored inside a container,** as the app's own user. The app owns that folder too, and root
   would follow a link that it put there.
-- `status` and what `fleet-audit` found are read-only in the containers.
+- `status` and what `fleet-audit` found are read-only in the containers. Both containers can read them.
 - The updater itself is changed only by `install.sh`, from a workstation.
 
 What this does not cover: someone who can push a version tag to the repository can publish a release. Protect `master` and
 the tags `v*`. The signing certificate and the log it is in are public, which shows the repository's name.
 
 With `--build` there is no signature. Root made the images on the same machine.
+
+## Keys of outside services
+
+The keys of Porkbun and the client of Tailscale are entered in the app and saved in `integrations/porkbun` and
+`integrations/tailscale` in the data folder.
+
+- **Locked with `FLEET_SECRET_KEY`** (AES-256-GCM), which is outside that folder. So neither the folder nor a copy of it is enough.
+  Backups of Fleet hold only the database, which never has the keys.
+- Someone who took over the app has both and can read them. Limit the key at Porkbun to DNS, to the domains of
+  Fleet and to the address of the machine. The page shows that address.
+- **They go to the server once and never come back.** The page knows only: not set, set, or cannot be opened.
+  Of the Tailscale client it also gets the ID, which is no secret. The database has an HMAC of the ID, made with the secret, to know which client was tested.
+- They are never logged. An error names the problem and not the request. The form accepts only letters, digits and `_` after the start,
+  because Node repeats a header with a wrong character in its error message.
+- The clients follow no redirect, which would take the keys to another address.
+
+## Who can change DNS
+
+- **Only `worker` changes or reads records for the page Domains.** `web` queues a job. It opens the keys only for their test, the preview of names, and to know whether they are there.
+- **A domain that is not managed is never touched.** `applyChanges` looks at `domain.managed` at the start and again before each change, so a job in the queue stops too when Managed is turned off.
+- **A record that Fleet did not make is never changed** before the owner chose **Manage in Fleet**. NS and SOA records can never be taken over.
+- **Nothing is overwritten that the owner has not seen.** Right before each change the record is compared with what the page showed.
+- **MX records and TXT records for email need a second confirmation**, which the server asks for too (`isEmailConfirmed`), also for deleting and undoing.
+- **The check of a service sends only the name**, to an address of a machine in Fleet, or to where the name points now when that is a public or a Tailscale address. It follows no redirect,
+  and reads only the status. It accepts a wrong certificate, because it reports that, and nothing secret is sent.
+- **A name for Tailscale only is no protection.** Fleet does not yet block a request for it on the public address of the machine, and the form says so.
+- The key at Porkbun is the limit that holds even when Fleet has a fault or was taken over: give it only the domains that Fleet should manage.
+
+**What others learn from a change.** After a name was pointed at a machine, the worker asks Cloudflare, Google and Quad9 for that name, without encryption. They learn the name and the public address
+of the central machine. The name is public in DNS anyway. The test of the site asks only the new address and the one before, and only when they are public or on the tailnet.
 
 ## Who can reach what
 
@@ -120,12 +150,33 @@ With `--build` there is no signature. Root made the images on the same machine.
 | Tailnet (`tailscale0`) | Every port, including container ports. The rule is `ufw allow in on tailscale0` | The Tailscale policy decides who gets this far |
 | Internet, before lockdown | 22 and `fleet_ssh_port` | A mistake during setup must not cut off the first connection |
 | Internet, after lockdown | Nothing for SSH | Two ways in are left, both only on the tailnet, except at home: Tailscale SSH on 22, and the normal server on `fleet_ssh_port`, unless `fleet_sshd_mode` is off |
-| Internet, roles `app` and `prx` | 80/tcp, 443/tcp and 443/udp (HTTP/3) | Only these machines serve public sites |
-| Home network, with `fleet_hosting: home` | 22 and `fleet_ssh_port` | A way back in without the tailnet |
+| Internet, roles `app` and `prx`, but never with `fleet_hosting: home` | 80/tcp, 443/tcp and 443/udp (HTTP/3) | Only these machines serve public sites. A service at home is published through a `prx` machine |
+| Home network, with `fleet_hosting: home` and `fleet_home_network` | 22 and `fleet_ssh_port`, after lockdown too | A way back in without the tailnet. Fleet accepts only a network inside a private IPv4 range, and closes public SSH at home only when it knows that network and the owner has confirmed it |
 | Containers | The internet and each other as Docker allows | |
+| Fleet's `worker` | Other machines: the port of the first login, and `fleet_ssh_port`, over the public address until the machine is on the tailnet. The Tailscale API | It sets them up. It is the only container that also reaches port 22 on the tailnet: see "Containers must not use the machine's Tailscale SSH rights" |
 
 Rules match the **interface** a packet arrives on, never a private or `100.x` source address. Some providers put a
 second, private IPv4 address on the public interface, and other customers may share that network.
+
+## Proxmox nodes
+
+| From | Can reach | Why |
+|---|---|---|
+| Tailnet | Every port, also the panel on 8006 | As everywhere |
+| Internet, and neighbours at the provider | Ping, and what a rule of the owner allows. No rule under Datacenter > Firewall opens SSH, the panel, SPICE, the consoles, moving guests or rpcbind. One on top of the node's own list can, until the role runs again | A service that is started later must not be public by itself. Proxmox would let the neighbours in |
+| Home network, with `fleet_hosting: home` and `fleet_home_network` | 22 and `fleet_ssh_port`. The network of the node also the panel, through Proxmox's own rules | A way back in without the tailnet |
+| Guests on an internal bridge, which nobody else is on | Every port of the node. Not SSH and the panel on a bridge with public addresses | It can be their DNS, DHCP or proxy. `proxmox_firewall_internal_interfaces` narrows it |
+| Guests on the public bridge | As the internet | Nothing on the bridge tells them apart |
+| Other networks of the node, such as a private one at the provider | Nothing, unless the name of the node leads to an address there: then the panel and SSH, through Proxmox's own rules | Other customers can be in it |
+| Through the node, to and from guests | As before | Fleet changes no guest, NAT or forwarding |
+
+- **Root can log in with a key,** on 22 and 5822, unlike on other machines. Nodes of a cluster need it. From the internet neither port answers.
+- **The panel still takes the password of root,** over the tailnet only. Turn on two-factor sign-in there.
+- **Fleet logs in to every node each 5 minutes,** as the admin user with sudo, to read its guests. This is in the log of SSH on the node. Nothing is changed there.
+- **What a guest says about itself is not trusted.** Only its agent is asked, for its addresses. A wrong answer costs only the addresses of that guest.
+- **Without Tailscale nothing is closed,** and passwords stay on: they may be the only way in.
+- **Nodes of a cluster share the keys of root.** Setting up one of them lets you and Fleet into all of them with a key.
+- **The token for monitoring can only read,** and is locked like Porkbun's keys. It never reaches a page, the database or a log.
 
 ## Lockdown
 
@@ -140,14 +191,26 @@ second, private IPv4 address on the public interface, and other customers may sh
 - **It stops when the Tailscale key expires within 90 days.** After lockdown an expired key cuts off both ways in. A
   machine with a tag has no expiry. For others, turn it off in the Tailscale admin console.
 - **The machine also tests itself, over IPv4 and IPv6,** before it waits for the login. The workstation often has no IPv6,
-  and a rule written into `before6.rules` by hand is not in UFW's own list. This test does not come in through the public
-  interface, so the machine also reads its rules, those that are loaded and those that UFW loads at the next start: one that lets SSH in from outside the tailnet makes the lockdown fail. So does
+  and a rule written into `before6.rules` by hand is not in UFW's own list. This test does not come in through the public interface, so
+  the machine also reads its rules, those that are loaded and those that UFW loads at the next start: one that lets SSH in from outside the tailnet makes the lockdown fail. So does
   another SSH server that starts with the machine, also when it does not run now.
-- **From outside, only the workstation looks,** at the address with which the machine was set up. That is mostly its IPv4
-  address. Nothing looks at IPv6 from outside: there only the two checks on the machine itself count.
-- Anyone with root can remove the mark that keeps it closed. That is not a new risk, because root can also change UFW.
-- **A check is true for the moment in which it was made.** Root on the machine can open SSH again a minute later, in ways that no check reads, such as a script at the start. Nothing on this line notices that before the next lockdown.
+- **"Closed" needs two witnesses.** The machine has to report that SSH listens only on the expected ports and that no rule lets it in, and every one of those ports has to be silent from outside, at each
+  public address that the machine says it has. When Fleet cannot reach IPv6, the page says that nobody looked at it from outside. A failed check never leaves "closed" on the page.
+- **The worker has no IPv6 route,** and does not get one: the exception in the firewall for its container is IPv4 only on purpose, Docker would need IPv6 with address translation, and the central machine
+  itself may have no IPv6.
+- **Fleet proves it the same way as the installer.** Its worker logs in to `fleet_ssh_port` over the tailnet, twice before the
+  change and once after it, and also asks the public ports. The confirmation is a command that only follows after all of that,
+  so a worker that dies confirms nothing.
+- **Fleet does not close its own machine.** A job would be cut off by the restart, and a login from the machine to itself
+  proves nothing about others. The owner's workstation does it.
+- Anyone with root can remove the mark that keeps it closed (`fleet_lockdown.fact`, see "Closing public SSH" in `docs/architecture.md`). That is not a new risk, because root can also change UFW.
+- **A check is true for the moment in which it was made.** Root on the machine can open SSH again a minute later, in ways that no check reads, such as a script at the start. Fleet then notices it:
+  - over IPv4 within a day: once a day it asks 22, 5822 and every TCP port that UFW's rules let everybody reach at the last check (at most 500, those of single rules first), without a login. On other ports than those two, only an SSH server's greeting counts;
+  - over IPv6 not before the next "Check it now", because the worker has no IPv6;
+  - on a port that was opened after the last check, also not before the next one.
+- **Silence alone proves nothing.** Fleet calls an address closed only when the same ports had answered it earlier. When its own network breaks after that, on a machine that is closed already, silence looks the same. The log of the job says when a port last answered.
 - **What no check sees:** an SSH server that greets only some clients or only after a knock, one that is reached over UDP, and one in a container.
+- **No schedule logs in to a locked machine to repeat the check.** `specs_refresh` only asks its public ports once a day, from outside. `fleet-audit.timer` runs every hour, but only on the central machine, for itself: other machines get the program and no timer. A repeated check would find such a change over IPv6 within a day, but Fleet would then log in with sudo everywhere every day, without anybody asking.
 
 ## Published container ports
 
@@ -175,7 +238,7 @@ are in `DOCKER-USER`, which Docker checks before its own and never empties. They
   because every container port would be open.
 - **Docker networks with a custom interface name** are still closed to the internet, but their containers cannot use
   another container's published port through the host's address.
-- **`ufw disable` also opens a locked down machine.** `fleet_ssh_port` answers from the internet at once. Nothing warns.
+- **`ufw disable` also opens a locked down machine.** `fleet_ssh_port` answers from the internet at once. No notice appears, but the page of the machine says so after the next daily look from outside.
 - `ufw disable` leaves the IPv4 Docker rules in place until the next restart. Container ports on IPv6 and Swarm's 2377
   are public at once, and after the restart every published port is, and containers reach Tailscale SSH.
 - **A reload must not open the machine.** `ufw reload` removes every rule and loads them again, and for 0.6 to 1.1
@@ -200,6 +263,22 @@ of `install.sh` and, until it has been checked, of one shell on the machine.
 - Not in a file on either side, the log or the journal. sudo logs the command it runs, never its input.
 - Whoever controls the first login's account on the machine can take it, as with any password typed into sudo there.
 
+## Passwords and keys in the setup of a machine
+
+What the screens at `/machines/<id>/setup` do. How a login is kept while it is queued is under "The first login".
+
+- **A password is sent twice,** after the owner has seen the fingerprint: with `startLoginTest`, and with `startSetup` after the
+  review. Fleet erases it after each. Both are a `POST`, so it is in no address. In between it is only in the
+  memory of the page, not in the browser's storage or the query cache.
+- No answer of a server function has a password. The form comes back empty.
+- **An input that is refused does not reach the log.** Zod names the field and never repeats the value. Keep it so: do not
+  turn on `reportInput`.
+- `everyEntrance` does not see any of this. `setUpMachine.spec.ts` searches the answers, the log of `web` and every file of the data
+  folder for the password.
+- **A join key is shown once.** `createJoinKey` answers a `POST`, and the page keeps it outside the query cache.
+- The commands to copy hold only values whose schema allows no character that a shell reads (name, user, port, address), and
+  keys that Fleet and Tailscale made.
+
 ## Containers must not use the machine's Tailscale SSH rights
 
 Tailscale SSH on port 22 trusts the machine's tag, not the program that connects. On the central machine, which the
@@ -217,9 +296,102 @@ and IPv6.
 - **Test it with a connection from a container,** after a restart of `tailscaled`. That the rule is there proves nothing.
 - **No other rule depends on that order.** `ts-forward` and `ts-input` accept only what comes in on `tailscale0`, which Fleet allows
   anyway, what leaves through it, and Tailscale's own UDP port. Traffic from the internet still reaches Fleet's rules.
-
 - **This does not stop a local user of the central machine**, or a container with `--network host`. Only the admin
   user should have an account there.
 - `fleet_ssh_port` on servers is not blocked for containers. It needs a key.
-- **A worker of Fleet that runs Ansible from a container will need an exception**: give its network a fixed bridge
-  name and add a rule for it before the drop rule.
+- **Fleet's worker is the one exception,** for the first login to a machine that joined the tailnet with one command. The rule
+  before the drop rule lets through only what comes from the bridge `br-fleet-worker` and leaves through `tailscale0` to a
+  tailnet IPv4 address on TCP port 22. It matches the bridge and not a source address, which a container could forge.
+- **What this widens:** whoever controls the worker can be root on every server with `tag:server`, also one that Fleet has never set
+  up. Before, it was root only on machines that have Fleet's key. The owner accepted that a takeover of the central
+  machine is a takeover of all servers.
+- **The worker is alone on its network `fleet-worker`.** `web` is not on it, because `web` answers requests. Any container that joins
+  this network gets the same rights, so nothing else may. Only somebody with the Docker socket can do that, and they are root anyway.
+- The exception is only on the central machine: `fleet_firewall_allows_worker_ssh`, which only `central.yml` sets.
+
+## Fleet's SSH keys
+
+With its key, Fleet can become root on every machine that it set up. **Whoever has the data folder and
+one of the files with the secret key has all of them.** So does whoever controls the worker.
+
+| What | Where |
+|---|---|
+| Private keys, ed25519 and RSA 4096 | `/data/keys/`, mode 0600 in a folder with 0700, locked with AES-256-GCM. The worker makes them at its first start |
+| `FLEET_SECRET_KEY`, which opens them | `/opt/fleet/settings.env` and `/etc/fleet/private/secret-key.env`, only for root. The role makes it once and keeps both the same. The updater copies it from the first into `/opt/fleet/.env`. All three are outside the data folder |
+| Unlocked, during a job | In a folder for that job in the worker's `/tmp`, which is in memory. Deleted at the end |
+
+- **Neither place is enough alone.** Copies of the database have no private key, and the data folder does not have the
+  secret key.
+- `web` gets `FLEET_SECRET_KEY` too, because it locks the passwords below. It has no reason to open the SSH keys, but could.
+- The key stays on each machine after the setup, for the admin user, who has sudo without a password.
+- Every machine has the same key. Replacing it is not built.
+
+### The first login
+
+- **The owner confirms the fingerprint first.** Fleet reads it without a login, and stops before any login when it is not the
+  one it is compared with (`findKnownFingerprint` in `src/server/ssh/access.ts`):
+  - A key with which a login to the machine has worked counts for **every** address and port of the machine, because they all lead to one
+    SSH server. Another key at a new address is an alarm too, which says where the known one is from. The login counts also when
+    the check of the machine after it fails. At an address without a proven key of its own, the last login that worked decides.
+  - A key that was only read counts for **that address and port** alone. It never raises an alarm for another address: a mistyped address can be
+    a stranger's server, and a false alarm there would teach the owner to click through a real one.
+  - Without either, it is a first contact, and the page says that no login has worked with it yet.
+  - The alarm stays, and both keys are kept, until a login with the new one has worked. The owner can send one after the alarm, for a
+    test or a setup. When it fails, reading again raises the alarm again. A known key with which no login ever worked is replaced
+    as soon as the owner sends a login.
+- **The confirmed fingerprint belongs to the job.** The job keeps that
+  fingerprint and accepts no other one, also when it is read again later, for every address of the machine, and stops before it sends anything when another one answers.
+  So Fleet may try its login at a public address where it never logged in, such as to see whether a machine has undone a lockdown (`askFromAnywhere`). A port that only
+  answers proves nothing but that: Fleet then calls SSH open, and never says that the machine went back. After one refusal it tries no such address again, and a port with another key only once.
+- **A password is never in the database, a log or the arguments of a program.** `web` locks it into a file in
+  `/data/queued-logins`. The worker hands it to `sshpass` through a pipe, adds Fleet's key to the machine and then erases it.
+  A sudo password stays until the job ends. When none was entered for a user other than root, the password of the login
+  is tried for sudo, and it stays that long too, but only when sudo asks for one. Both are gone after a cancel, and a new start of the worker removes what was left.
+- One attempt with one method, never several keys. See "Setting up a machine" in `docs/architecture.md`.
+
+**The user of the first login stays after a setup,** when it is not root and not the admin user, such as `ubuntu`. It has Fleet's
+key, the key of the provider and often sudo. Turning off an account without being asked could lock the owner out, so the page of
+the machine shows the command and a button.
+
+- The button locks the password, lets the account expire and takes away its shell. The normal SSH server and sudo refuse it
+  because of the expiry. Tailscale SSH does not look at that, only the missing shell stops it. The files stay.
+- Then it ends what the user runs: its sessions, its own services and everything else in the process list. **The expiry is
+  what keeps all of that from coming back:** cron, `at` and the user's own systemd ask PAM first and are refused, also when a
+  SFTP session through Tailscale SSH makes systemd try. So files that somebody puts in `~/.config/systemd` that way do not run.
+- This is the last step, after Fleet's second login, because the timer cannot bring programs back. That the user's services ran
+  without a login ("lingering") is remembered in `/var/lib/fleet/login-undo/<user>.had-lingering`, so that a repeated job still
+  shows the whole command that turns the user on again.
+- **Left alone: programs in containers, and services of the machine that have programs of this user,** such as a
+  unit with `User=<user>` or a pool of PHP. The first user of an image often has the
+  same number, 1000, so ending every process with that number would stop unrelated apps. A service was set up by somebody with
+  root, and would start its programs again. `cron`, `atd`, `ssh` and `tailscaled` do not count, because they run what the user asked for. The job names those services. A program that the user put into a process namespace
+  of its own, outside of its session, is not found either.
+- A connection that forwards ports through Tailscale SSH and is open already stays open, because it belongs to `tailscaled`. One
+  through the normal SSH server is ended.
+- **SFTP and port forwarding through Tailscale SSH stay possible** for people whom the Tailscale policy lets log in as this user.
+  Only deleting the user ends that.
+- Fleet proves its own login before and after. In between, a timer on the machine turns the user on again.
+- **Never root or the admin user,** also not under another name with the same number. SSH refuses root after the setup, and
+  its password is a last way in at the console of the provider.
+
+### The Tailscale client
+
+The owner enters it in Settings > Integrations, and it is kept like the keys of Porkbun: see "Keys of outside services". The
+installer can bring one too, as `FLEET_TAILSCALE_CLIENT_ID` and `_SECRET` in `settings.env`. **What was entered in Fleet comes first,**
+also when it cannot be opened. It needs the scope `auth_keys` with `tag:server`. `devices:core:read` is optional. Whoever has it can add machines with that tag to the tailnet. Fleet makes a key for each machine that works once
+and for 15 minutes.
+
+**The test makes a real key:** ephemeral, for one use and one second, and deletes it at once.
+
+`web` uses the client for the command with which the owner joins a machine by hand. That key works once, for an hour, and is in one
+answer to the signed-in owner. Fleet does not save or log it. **An accepted
+risk:** whoever takes over `web` can open the client and add devices with `tag:server` from anywhere, until the client is
+revoked at Tailscale. The form is in `web`, so it needs the client anyway, and a job that hands the key back would have to store it.
+
+**A machine is found on the tailnet by its name,** through the resolver of the central machine, so the client needs no right to list
+devices. A name proves nothing: the owner still confirms the fingerprint, and Fleet never takes over an address that it knows
+from another machine.
+
+**A tailnet name goes to another resolver only when Tailscale's gives no answer,** such as while Tailscale is stopped. The resolver of
+the machine then sees the name. It cannot send Fleet to a wrong machine: Fleet takes only Tailscale addresses from the answer, and
+logs in only where the host key is the one that the owner confirmed.

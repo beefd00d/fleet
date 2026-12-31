@@ -4,9 +4,9 @@ import { copyDamagedDatabase, restoreBackup } from '../server/backups/backups';
 import { openDatabase } from '../server/database/connection';
 import { backUpDatabase } from '../server/database/migrate';
 import { isDiskFull } from '../server/disk';
+import { isJobRunning } from '../server/jobs/runningJobs';
 import { describeError } from '../server/log';
 import { backupDirectoryIn, databaseFileIn, parseWorkerSettings } from '../server/settings';
-import { isJobRunning } from '../server/updates/updates';
 import { diskFullProblem } from '../shared';
 
 // For the `fleet` command on the machine, which runs this in a container of its own:

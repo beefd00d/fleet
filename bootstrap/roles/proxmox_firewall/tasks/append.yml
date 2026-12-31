@@ -1,0 +1,10 @@
+---
+- name: Add a rule
+  ansible.builtin.command: "{{ proxmox_firewall_create }}"
+  changed_when: true
+  vars:
+    proxmox_firewall_list: cluster
+
+- name: Move it to the end
+  ansible.builtin.command: pvesh set {{ proxmox_firewall_lists.cluster }}/0 --moveto {{ proxmox_firewall_end }}
+  changed_when: true

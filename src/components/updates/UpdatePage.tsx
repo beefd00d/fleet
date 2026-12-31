@@ -12,6 +12,8 @@ import {
 } from '../../shared';
 import { Markdown } from '../common/Markdown';
 import { useChange } from '../common/useChange';
+import { GuideLink } from '../guides/GuideLink';
+import { guideLinks } from '../guides/guideLinks';
 import { useUpdateProgress } from './useUpdateProgress';
 
 const setupCommand = 'git pull && ./bootstrap/install.sh root@<ip>';
@@ -181,6 +183,7 @@ function GoBack({ previous: { version, until }, isBlocked, onChoose }: GoBackPro
         </Button>
       </Popconfirm>
       <Typography.Text type="secondary">Possible until {until}</Typography.Text>
+      <GuideLink to={guideLinks.goingBack}>Read this before you go back</GuideLink>
     </div>
   );
 }
@@ -206,7 +209,8 @@ function SetupStep() {
     <Typography.Paragraph className="mt-2 mb-0">
       The update leaves the machine&apos;s own setup alone. For that, run this afterwards in your clone of Fleet, on the
       workstation that set the machine up: <code>{setupCommand}</code>. On another workstation of your tailnet, with
-      your user on the machine: <code>{setupCommandElsewhere}</code>
+      your user on the machine: <code>{setupCommandElsewhere}</code>{' '}
+      <GuideLink to={guideLinks.machineSetup}>How this works</GuideLink>
     </Typography.Paragraph>
   );
 }

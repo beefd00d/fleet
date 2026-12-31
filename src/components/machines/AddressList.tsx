@@ -1,25 +1,45 @@
 import { ModalForm, ProFormText } from '@ant-design/pro-components';
 import { useQueryClient } from '@tanstack/react-query';
-import { App, Button, Empty, Popconfirm, Tag, Typography } from 'antd';
+import { App, Button, Empty, Popconfirm, Tag } from 'antd';
 import type { ReactElement } from 'react';
 import { addMachineAddress, chooseMainAddress, removeMachineAddress, saveAddressLabel } from '../../functions/machines';
 import { suggestLocationForAddress } from '../../functions/locations';
 import type { AddressRow, MachinePage } from '../../server/machines/readMachine';
-import { addressFamilyLabels, addressScopeLabels, addressSchema } from '../../shared';
+import { addressFamilyLabels, addressScopeLabels, addressSchema, addressScopes, type AddedAddress } from '../../shared';
+import { CopyableAddress } from '../common/CopyableAddress';
+import { TimedValue } from '../common/TimedValue';
 import { useChange } from '../common/useChange';
+import { OutdatedRecords } from '../domains/OutdatedRecords';
+import { useConfirmSameAddress } from './useConfirmSameAddress';
 
-/** All addresses of a machine. A list instead of a table, so that it also fits on a phone. */
+/** All addresses of a machine, by how they are reached. Lists instead of a table, so that they also fit on a phone. */
 export function AddressList({ machine }: { machine: MachinePage }) {
   return (
     <>
+      <div className="mb-4 empty:hidden">
+        <OutdatedRecords isShown={(record) => record.machineId === machine.id} />
+      </div>
       {machine.addresses.length === 0 ? (
         <Empty description="No addresses yet" />
       ) : (
-        <ul className="m-0 mb-4 flex list-none flex-col gap-2 p-0" aria-label="Addresses">
-          {machine.addresses.map((address) => (
-            <AddressItem key={address.id} address={address} />
-          ))}
-        </ul>
+        addressScopes
+          .map((scope) => ({ scope, addresses: machine.addresses.filter((address) => address.scope === scope) }))
+          .filter(({ addresses }) => addresses.length > 0)
+          .map(({ scope, addresses }) => (
+            <section key={scope} aria-label={`${addressScopeLabels[scope]} addresses`} className="mb-4">
+              <h3 className="mt-0 mb-2 text-base font-semibold">{addressScopeLabels[scope]}</h3>
+              <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                {addresses.map((address) => (
+                  <AddressItem key={address.id} address={address} />
+                ))}
+              </ul>
+            </section>
+          ))
+      )}
+      {machine.namesBehindOthers.length > 0 && (
+        <p className="wrap-anywhere">
+          Services here that visitors reach through another machine: {machine.namesBehindOthers.join(', ')}
+        </p>
       )}
       {machine.lifecycle !== 'awaiting_ip' && (
         <AddressForm machineId={machine.id} trigger={<Button>Add an address</Button>} />
@@ -34,15 +54,15 @@ function AddressItem({ address }: { address: AddressRow }) {
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3">
       <div>
-        <Typography.Text copyable className="font-mono break-all">
-          {address.address}
-        </Typography.Text>
+        <CopyableAddress address={address.address} />
         <div className="mt-1 flex flex-wrap gap-1">
-          <Tag>{kind}</Tag>
+          <Tag>{addressFamilyLabels[address.family]}</Tag>
           {address.isPrimary && <Tag color="blue">Primary</Tag>}
           {address.status === 'missing' && <Tag color="warning">No longer on the machine</Tag>}
-          {address.label && <Tag>{address.label}</Tag>}
-          <span className="text-text-secondary">{address.source === 'entered' ? 'Entered by you' : 'Detected'}</span>
+          {address.label && <Tag color="green">{address.label}</Tag>}
+        </div>
+        <div className="mt-1 text-text-secondary">
+          <AddressNotes address={address} />
         </div>
       </div>
       <div className="flex flex-wrap gap-1">
@@ -68,7 +88,11 @@ function AddressItem({ address }: { address: AddressRow }) {
         {!address.isPrimary && address.status === 'active' && (
           <Popconfirm
             title={`Make ${address.address} the primary ${kind} address?`}
-            description="The one that is primary now stays on the list."
+            description={
+              address.scope === 'lan' && address.family === 'ipv4'
+                ? 'The one that is primary now stays on the list. Fleet takes the home network of the machine from its primary address. SSH stays open from there when you close public SSH.'
+                : 'The one that is primary now stays on the list.'
+            }
             okText="Make primary"
             onConfirm={() => void change(() => chooseMainAddress({ data: { addressId: address.id } }), 'Saved')}
           >
@@ -90,17 +114,53 @@ function AddressItem({ address }: { address: AddressRow }) {
   );
 }
 
+function AddressNotes({ address }: { address: AddressRow }) {
+  const { label, place, networkInterface, range, reverseNames, reverseLookedUpAt, source, status, lastSeenAt, names } =
+    address;
+  return (
+    <>
+      {/* The owner's label takes the place of what Fleet concludes. */}
+      {label ? (
+        networkInterface && <div>On {networkInterface}</div>
+      ) : (
+        <>
+          {place.text && <div>{place.text}</div>}
+          {place.reason && <div>Why: {place.reason}</div>}
+        </>
+      )}
+      {range && <div>In the range {range}</div>}
+      {address.scope === 'public' && (
+        <div className="wrap-anywhere">
+          Reverse DNS:{' '}
+          {reverseNames === null ? (
+            'unknown'
+          ) : (
+            <TimedValue timeText={`Last looked up ${reverseLookedUpAt ?? ''}`}>
+              {reverseNames.join(', ') || 'none'}
+            </TimedValue>
+          )}
+        </div>
+      )}
+      {names.length > 0 && <div className="wrap-anywhere">Names in DNS: {names.join(', ')}</div>}
+      {source === 'entered' && <div>Entered by you</div>}
+      {status === 'missing' && lastSeenAt && <div>Last seen on the machine {lastSeenAt}</div>}
+    </>
+  );
+}
+
 interface AddressFormProps {
   machineId: string;
   trigger: ReactElement;
   /** Set for an order, whose place was chosen before it had an address. */
   expectedPlace?: { id: string; city: string };
+  onAdded?: (added: AddedAddress & { address: string }) => void;
 }
 
-export function AddressForm({ machineId, trigger, expectedPlace }: AddressFormProps) {
+export function AddressForm({ machineId, trigger, expectedPlace, onAdded }: AddressFormProps) {
   const change = useChange();
   const queryClient = useQueryClient();
   const { modal } = App.useApp();
+  const confirmSameAddress = useConfirmSameAddress();
 
   /** The place that was chosen stays, whatever the lookup says. The owner only learns that they differ. */
   const compareLocation = async (address: string) => {
@@ -129,8 +189,12 @@ export function AddressForm({ machineId, trigger, expectedPlace }: AddressFormPr
       submitter={{ searchConfig: { submitText: 'Add', resetText: 'Cancel' } }}
       onFinish={async ({ address, label }) => {
         const data = { machineId, address: address.trim(), label: label ?? null };
+        if (!(await confirmSameAddress(data.address, machineId))) return false;
         const result = await change(() => addMachineAddress({ data }), 'Address added');
-        if (result) await compareLocation(data.address);
+        if (result) {
+          onAdded?.({ ...result, address: data.address });
+          await compareLocation(data.address);
+        }
         return Boolean(result);
       }}
     >

@@ -242,11 +242,11 @@ describe('settleUpdate', () => {
       .set({ createdAt: new Date(Date.now() - 3 * 86_400_000) })
       .run();
     report({});
-    await runDueTasks(database, settings, new AbortController().signal);
+    await runDueTasks(database, settings, { signal: new AbortController().signal, besideLoop: new Map() });
     expect(database.select().from(scheduleRun).all()).toEqual([]);
     report({ result: 'succeeded' });
-    await runDueTasks(database, settings, new AbortController().signal);
-    expect(database.select().from(scheduleRun).all()).toHaveLength(2);
+    await runDueTasks(database, settings, { signal: new AbortController().signal, besideLoop: new Map() });
+    expect(database.select().from(scheduleRun).all()).toHaveLength(5);
   });
 
   it('accepts the newer report of going back, which brings an old request with it', async () => {

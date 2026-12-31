@@ -1,11 +1,28 @@
-import { and, asc, eq } from 'drizzle-orm';
-import type { ChangeResult } from '../../shared';
+import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { findSetupExclusion, type AddedAddress, type ChangeResult, type HostingKind } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
-import { machine, machineAddress } from '../database/schema';
+import { dnsRecord, domain, machine, machineAddress } from '../database/schema';
 import { recordEvent } from '../events/events';
-import { describeAddress } from './addressScope';
+import { describeAddress, scopeAt } from './addressScope';
+import { readMainRoleCode } from './mainRole';
 
 type Address = typeof machineAddress.$inferSelect;
+
+/** The machine that has a public address now. No two can have the same one. */
+export const findPublicOwner = (database: Reader, address: string) =>
+  database
+    .select({
+      machineId: machine.id,
+      name: machine.name,
+      addressId: machineAddress.id,
+      lastSeenAt: machineAddress.lastSeenAt,
+    })
+    .from(machineAddress)
+    .innerJoin(machine, eq(machineAddress.machineId, machine.id))
+    .where(
+      and(eq(machineAddress.address, address), eq(machineAddress.scope, 'public'), eq(machineAddress.status, 'active')),
+    )
+    .get();
 
 /** Why an address cannot be added to any machine. */
 export function findAddressProblem(
@@ -18,16 +35,27 @@ export function findAddressProblem(
   if (scope !== 'public') {
     return mustBePublic ? `${address} is a private address. Enter the public one that the provider shows` : null;
   }
-  const other = database
-    .select({ name: machine.name })
+  const other = findPublicOwner(database, address);
+  return other ? `${address} already belongs to ${other.name ?? 'a machine without a name'}` : null;
+}
+
+/** The other machines that have a private address now. That is allowed, because other networks use the same ranges. */
+export const listPrivateOwners = (database: Reader, text: string, machineId: string | null): string[] =>
+  database
+    .select({ name: sql<string | null>`coalesce(${machine.name}, ${machine.providerLabel})` })
     .from(machineAddress)
     .innerJoin(machine, eq(machineAddress.machineId, machine.id))
     .where(
-      and(eq(machineAddress.address, address), eq(machineAddress.scope, 'public'), eq(machineAddress.status, 'active')),
+      and(
+        eq(machineAddress.address, describeAddress(text).address),
+        inArray(machineAddress.scope, ['private', 'lan']),
+        eq(machineAddress.status, 'active'),
+        machineId === null ? undefined : ne(machine.id, machineId),
+      ),
     )
-    .get();
-  return other ? `${address} already belongs to ${other.name ?? 'a machine without a name'}` : null;
-}
+    .orderBy(asc(machine.name))
+    .all()
+    .map(({ name }) => name ?? 'a machine without a name');
 
 interface NewAddress {
   machineId: string;
@@ -35,23 +63,44 @@ interface NewAddress {
   label: string | null;
 }
 
+interface NewAddressAt extends NewAddress {
+  hosting: HostingKind;
+}
+
 /** The first address of its family and scope is the primary one. Check it with `findAddressProblem` first. */
-export function addAddressTo(transaction: Transaction, { machineId, address: text, label }: NewAddress) {
-  const { address, family, scope } = describeAddress(text);
-  if (scope === null) throw new Error('An address without a scope was not refused');
-  transaction
+export function addAddressTo(
+  transaction: Transaction,
+  { machineId, address: text, label, hosting }: NewAddressAt,
+): AddedAddress {
+  const { address, family, scope: writtenScope } = describeAddress(text);
+  if (writtenScope === null) throw new Error('An address without a scope was not refused');
+  const scope = scopeAt(writtenScope, hosting);
+  const primary = findPrimary(transaction, { machineId, family, scope });
+  const isReplaced = primary?.status === 'missing';
+  if (isReplaced) {
+    transaction.update(machineAddress).set({ isPrimary: false }).where(eq(machineAddress.id, primary.id)).run();
+  }
+  // One that was no longer on the machine is on the list already. It starts again as if it was never seen there.
+  const entered = {
+    scope,
+    isPrimary: !primary || isReplaced,
+    source: 'entered',
+    status: 'active',
+    firstSeenAt: new Date(),
+    lastSeenAt: null,
+    interface: null,
+    prefix: null,
+    evidence: null,
+  } as const;
+  return transaction
     .insert(machineAddress)
-    .values({
-      machineId,
-      address,
-      family,
-      scope,
-      label,
-      isPrimary: !findPrimary(transaction, { machineId, family, scope }),
-      source: 'entered',
-      firstSeenAt: new Date(),
+    .values({ machineId, address, family, label, ...entered })
+    .onConflictDoUpdate({
+      target: [machineAddress.machineId, machineAddress.address],
+      set: { ...entered, ...(label !== null && { label }) },
     })
-    .run();
+    .returning({ addressId: machineAddress.id, scope: machineAddress.scope, family: machineAddress.family })
+    .get();
 }
 
 const findPrimary = (database: Reader, { machineId, family, scope }: Pick<Address, 'machineId' | 'family' | 'scope'>) =>
@@ -88,9 +137,9 @@ export function addAddress(
   database: Database,
   input: NewAddress,
   { actor, detectedLocation }: { actor: string; detectedLocation: string | null },
-): ChangeResult {
+): ChangeResult<AddedAddress> {
   return database.transaction(
-    (transaction) => {
+    (transaction): ChangeResult<AddedAddress> => {
       const target = transaction.select().from(machine).where(eq(machine.id, input.machineId)).get();
       if (!target) return { ok: false, problem: 'This machine no longer exists' };
       const isWaiting = target.lifecycle === 'awaiting_ip';
@@ -98,17 +147,24 @@ export function addAddress(
       const isKnown = transaction
         .select({ id: machineAddress.id })
         .from(machineAddress)
-        .where(and(eq(machineAddress.machineId, target.id), eq(machineAddress.address, address)))
+        .where(
+          and(
+            eq(machineAddress.machineId, target.id),
+            eq(machineAddress.address, address),
+            eq(machineAddress.status, 'active'),
+          ),
+        )
         .get();
       if (isKnown) return { ok: false, problem: `${address} is already on the list` };
       const problem = findAddressProblem(transaction, address, { mustBePublic: isWaiting });
       if (problem) return { ok: false, problem };
 
-      addAddressTo(transaction, { ...input, address });
+      const added = addAddressTo(transaction, { ...input, address, hosting: target.hosting });
       if (isWaiting) {
+        const hasNothingToSetUp = findSetupExclusion(target.kind, readMainRoleCode(transaction, target.id)) !== null;
         transaction
           .update(machine)
-          .set({ lifecycle: 'draft', detectedLocation })
+          .set({ lifecycle: hasNothingToSetUp ? 'active' : 'draft', detectedLocation })
           .where(eq(machine.id, target.id))
           .run();
       }
@@ -118,7 +174,7 @@ export function addAddress(
         message: `Added the address ${address}`,
         actor,
       });
-      return { ok: true };
+      return { ok: true, ...added };
     },
     { behavior: 'immediate' },
   );
@@ -173,6 +229,17 @@ export const removeAddress = (database: Database, addressId: string, actor: stri
   changeAddress(database, addressId, actor, (transaction, address) => {
     if (address.source !== 'entered') {
       return { problem: `${address.address} was found on the machine, so it cannot be removed here` };
+    }
+    const usedBy = transaction
+      .select({ name: dnsRecord.name, domainName: domain.name })
+      .from(dnsRecord)
+      .innerJoin(domain, eq(dnsRecord.domainId, domain.id))
+      .where(eq(dnsRecord.machineAddressId, addressId))
+      .all()
+      .map(({ name, domainName }) => [name, domainName].filter(Boolean).join('.'));
+    if (usedBy.length > 0) {
+      const names = [...new Set(usedBy)].join(', ');
+      return { problem: `${address.address} is used by ${names} in DNS. Point that at another address first` };
     }
     transaction.delete(machineAddress).where(eq(machineAddress.id, addressId)).run();
     const message = `Removed the address ${address.address}`;

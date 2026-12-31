@@ -1,11 +1,13 @@
 import { Link } from '@tanstack/react-router';
-import { Alert, Button, Form, Input, Select } from 'antd';
+import { Alert, Button, Form, Input } from 'antd';
 import { useState } from 'react';
 import { registerThisMachine } from '../../functions/setup';
 import type { Setup } from '../../server/setup/readSetup';
-import { addressFamilyLabels, addressScopeLabels, machineKindLabels, type CentralMachine } from '../../shared';
+import { addressFamilyLabels, addressScopeLabels, type CentralMachine } from '../../shared';
+import { CopyableAddress } from '../common/CopyableAddress';
 import { useChange } from '../common/useChange';
 import { LocationSelect } from '../locations/LocationSelect';
+import { KindSelect } from '../machines/KindSelect';
 import { IdentifierField } from '../naming/IdentifierField';
 import { useIdentifier, useNameProblem } from '../naming/useIdentifier';
 
@@ -84,12 +86,7 @@ function RegistrationForm({ installer, managementRoleId }: RegistrationFormProps
         />
       </Form.Item>
       <Form.Item label="What is it?" htmlFor="central-kind">
-        <Select
-          id="central-kind"
-          value={kind}
-          onChange={setKind}
-          options={kinds.map((value) => ({ value, label: machineKindLabels[value] }))}
-        />
+        <KindSelect id="central-kind" kinds={kinds} value={kind} onChange={setKind} />
       </Form.Item>
       <Form.Item label="Where is it?" htmlFor="central-location">
         <LocationSelect id="central-location" value={location} onChange={setLocation} />
@@ -104,12 +101,12 @@ function RegistrationForm({ installer, managementRoleId }: RegistrationFormProps
       <Form.Item label="Addresses">
         {installer.addresses.length > 0 ? (
           <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Addresses">
-            {installer.addresses.map(({ address, family, scope, networkInterface }) => (
+            {installer.addresses.map(({ address, family, scope, place }) => (
               <li key={address} className="flex flex-wrap items-baseline gap-x-2">
-                <span className="font-mono break-all">{address}</span>
+                <CopyableAddress address={address} />
                 <span className="text-text-secondary">
                   {addressScopeLabels[scope]} {addressFamilyLabels[family]}
-                  {scope === 'private' && `, on ${networkInterface}`}
+                  {scope === 'private' && place && `: ${place}`}
                 </span>
               </li>
             ))}

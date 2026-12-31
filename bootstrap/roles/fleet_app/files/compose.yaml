@@ -5,8 +5,6 @@ name: fleet
 
 x-both: &both
   restart: unless-stopped
-  networks:
-    - private
   # Tailscale's resolver first, so that the names of other machines work inside the container. In many tailnets it answers
   # only those, and Docker then asks the next one. The resolver of the machine is unknown until the role has run again.
   dns:
@@ -24,16 +22,35 @@ x-both: &both
     # The only way to ask the machine for something. The updater accepts a version number and nothing else.
     - /var/lib/fleet/app/request:/host/request
     - /var/lib/fleet/app/status:/host/status:ro
+    # The folder, because each run of fleet-audit replaces the file in it.
+    - /var/lib/fleet/audit:/host/audit:ro
+  # Only this group can read what fleet-audit finds. Without a number: nobody, so Fleet runs without its answers.
+  group_add:
+    - ${FLEET_AUDIT_GROUP:-65534}
 
 x-environment: &environment
   TZ: ${FLEET_TIMEZONE:?}
   FLEET_HOST_DIRECTORY: /host
   FLEET_RELEASES_ADDRESS: ${FLEET_RELEASES_ADDRESS:?}
+  FLEET_TIMEZONE: ${FLEET_TIMEZONE:?}
+  # Where the first-run setup starts, and what a new machine gets too.
+  FLEET_ADMIN_USER: ${FLEET_ADMIN_USER:-}
+  FLEET_BASE_DOMAIN: ${FLEET_BASE_DOMAIN:-}
+  # Without these two, Fleet runs but cannot set up machines.
+  FLEET_ADMIN_SSH_KEYS: ${FLEET_ADMIN_SSH_KEYS:-}
+  FLEET_SECRET_KEY: ${FLEET_SECRET_KEY:-}
+  # Without this client, new machines do not join the tailnet by themselves. The worker uses it in a setup, and the web
+  # process for the command that joins a machine by hand.
+  FLEET_TAILSCALE_CLIENT_ID: ${FLEET_TAILSCALE_CLIENT_ID:-}
+  FLEET_TAILSCALE_CLIENT_SECRET: ${FLEET_TAILSCALE_CLIENT_SECRET:-}
+  FLEET_AUDIT_DIRECTORY: /host/audit
 
 services:
   web:
     <<: *both
     image: ${FLEET_WEB_IMAGE:?}
+    networks:
+      - private
     # Localhost only: Fleet trusts the identity headers that Tailscale Serve adds, so nothing may go around Serve.
     ports:
       - "127.0.0.1:8700:8080"
@@ -42,32 +59,27 @@ services:
       FLEET_OWNER_LOGINS: ${FLEET_OWNER_LOGINS:?}
       # Requests to a published port come from the router of the network. Any other address is another container.
       FLEET_TRUSTED_PROXIES: gateway
-      FLEET_TIMEZONE: ${FLEET_TIMEZONE:?}
-      # Where the first-run setup starts.
-      FLEET_ADMIN_USER: ${FLEET_ADMIN_USER:-}
-      FLEET_BASE_DOMAIN: ${FLEET_BASE_DOMAIN:-}
       FLEET_CENTRAL_NAME: ${FLEET_CENTRAL_NAME:-}
       FLEET_CENTRAL_LOCATION: ${FLEET_CENTRAL_LOCATION:-}
-      FLEET_AUDIT_DIRECTORY: /host/audit
-    volumes:
-      - /var/lib/fleet/app/data:/data
-      - /var/lib/fleet/app/request:/host/request
-      - /var/lib/fleet/app/status:/host/status:ro
-      # The folder, because each run of fleet-audit replaces the file in it.
-      - /var/lib/fleet/audit:/host/audit:ro
-    # Only this group can read what fleet-audit finds. Without a number: nobody, so the setup just starts empty.
-    group_add:
-      - ${FLEET_AUDIT_GROUP:-65534}
     mem_limit: 512m
 
   worker:
     <<: *both
     image: ${FLEET_WORKER_IMAGE:?}
-    environment:
-      <<: *environment
+    networks:
+      - worker
+    environment: *environment
+    # ssh leaves processes behind that only a real init cleans up.
+    init: true
     mem_limit: 1g
 
 networks:
   # No other container may join. Fleet refuses requests from inside, but nothing else needs to be there.
   private:
     name: fleet-private
+  # Whatever is on this network can become root on every server through Tailscale SSH: the firewall role lets this
+  # bridge through by its name. So the worker is alone here, without web.
+  worker:
+    name: fleet-worker
+    driver_opts:
+      com.docker.network.bridge.name: br-fleet-worker

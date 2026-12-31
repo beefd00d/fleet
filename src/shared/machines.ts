@@ -7,7 +7,7 @@ import {
   machineNameSchema,
   roleCodeSchema,
 } from './formats';
-import { machineKindSchema, trafficCountingMethodSchema } from './values';
+import { machineKindSchema, trafficCountingMethodSchema, type AddressFamily, type AddressScope } from './values';
 
 /** What a change answers. A problem is a sentence for the owner. A thrown error reaches only the log. */
 export type ChangeResult<Value = unknown> = ({ ok: true } & Value) | { ok: false; problem: string };
@@ -15,12 +15,18 @@ export type ChangeResult<Value = unknown> = ({ ok: true } & Value) | { ok: false
 /** The role of the one machine that Fleet runs on. No other machine may have it. */
 export const centralRoleCode = 'mgt';
 
-/** Kinds that the owner can add before Fleet has connected to the machine. The others come with their own guides. */
-export const kindsToAdd = ['vps', 'dedicated', 'proxmox_node'] as const;
-export const kindToAddSchema = z.enum(kindsToAdd);
+const proxmoxRoleCode = 'pve';
+const trueNasRoleCode = 'nas';
 
-/** A machine inside another one keeps its kind, because its parent and hosting depend on it. */
-export const kindsWithParent: readonly string[] = ['vm', 'lxc'];
+/**
+ * Kind is hardware, role is software: the main role alone says that a machine is a Proxmox node or a TrueNAS system. Ask
+ * these functions, and never the kind.
+ */
+export const isProxmoxNode = (mainRoleCode: string | null | undefined) => mainRoleCode === proxmoxRoleCode;
+export const isTrueNas = (mainRoleCode: string | null | undefined) => mainRoleCode === trueNasRoleCode;
+
+/** A role that is the whole system of a machine. It is never an additional role. */
+export const isHostRole = (roleCode: string | null | undefined) => isProxmoxNode(roleCode) || isTrueNas(roleCode);
 
 const longestLine = 200;
 const longestText = 20_000;
@@ -28,56 +34,72 @@ const longestTag = 40;
 const mostTags = 20;
 const largestPriceCents = 100_000_000;
 const longestTermMonths = 120;
+const lastDayOfMonth = 31;
 
 const optionalText = (length: number) =>
   z
     .string()
     .trim()
-    .max(length)
+    .max(length, `Use at most ${length} characters`)
     .nullable()
     .transform((text) => text || null);
 
+const wholeNumber = (smallest: number, largest: number, message: string) =>
+  z.number(message).int(message).min(smallest, message).max(largest, message).nullable();
+const positiveNumberText = 'Enter a number above 0';
+const positiveNumber = z.number(positiveNumberText).positive(positiveNumberText).nullable();
+
 /** The fields that the owner enters. Detected ones are not here, because they are read-only. */
-export const machineDetailsSchema = z
-  .strictObject({
-    kind: machineKindSchema,
-    purpose: optionalText(longestLine),
-    additionalRoleCodes: z.array(roleCodeSchema),
-    tags: z.array(z.string().trim().min(1).max(longestTag)).max(mostTags),
-    alwaysOn: z.boolean(),
-    acceptsNewServices: z.boolean(),
-    placementNotes: optionalText(longestText),
-    notes: optionalText(longestText),
-    providerName: optionalText(longestLine),
-    productName: optionalText(longestLine),
-    providerLabel: optionalText(longestLine),
-    // Shown as a link, so it must never be another kind of address, such as `javascript:`.
-    consoleUrl: z.url({ protocol: /^https?$/, error: 'Use an address that starts with https://' }).nullable(),
-    priceCents: z.number().int().min(0).max(largestPriceCents).nullable(),
-    termMonths: z.number().int().min(1).max(longestTermMonths).nullable(),
-    renewalDate: calendarDateSchema.nullable(),
-    networkGbps: z.number().positive().nullable(),
-    trafficUnmetered: z.boolean(),
-    trafficAllowanceTb: z.number().positive().nullable(),
-    trafficResetDay: z.number().int().min(1).max(31).nullable(),
-    trafficCounting: trafficCountingMethodSchema,
-  })
+export const machineDetailFields = z.strictObject({
+  kind: machineKindSchema,
+  purpose: optionalText(longestLine),
+  additionalRoleCodes: z.array(roleCodeSchema),
+  tags: z
+    .array(z.string().trim().min(1).max(longestTag, `A tag has at most ${longestTag} characters`))
+    .max(mostTags, `Use at most ${mostTags} tags`),
+  alwaysOn: z.boolean(),
+  isHomeGateway: z.boolean(),
+  acceptsNewServices: z.boolean(),
+  placementNotes: optionalText(longestText),
+  notes: optionalText(longestText),
+  providerName: optionalText(longestLine),
+  productName: optionalText(longestLine),
+  providerLabel: optionalText(longestLine),
+  // Shown as a link, so it must never be another kind of address, such as `javascript:`.
+  consoleUrl: z.url({ protocol: /^https?$/, error: 'Use an address that starts with https://' }).nullable(),
+  priceCents: wholeNumber(0, largestPriceCents, 'Enter a price from $0 to $1,000,000'),
+  termMonths: wholeNumber(1, longestTermMonths, `Enter whole months, from 1 to ${longestTermMonths}`),
+  renewalDate: calendarDateSchema.nullable(),
+  networkGbps: positiveNumber,
+  trafficUnmetered: z.boolean(),
+  trafficAllowanceTb: positiveNumber,
+  trafficResetDay: wholeNumber(1, lastDayOfMonth, `Enter a day from 1 to ${lastDayOfMonth}`),
+  trafficCounting: trafficCountingMethodSchema,
+});
+
+export const machineDetailsSchema = machineDetailFields
   .refine(({ trafficUnmetered, trafficAllowanceTb }) => !trafficUnmetered || trafficAllowanceTb === null, {
     path: ['trafficAllowanceTb'],
     message: 'Unmetered traffic has no allowance',
+  })
+  .refine(({ isHomeGateway, alwaysOn }) => !isHomeGateway || alwaysOn, {
+    path: ['isHomeGateway'],
+    message: 'The home gateway must be a machine that is always on',
   });
 export type MachineDetails = z.infer<typeof machineDetailsSchema>;
 
 /** Says which version of the machine the owner saw, so that a confirmed change is the one that happens. */
 const seenVersion = { machineId: idSchema, seenUpdatedAt: z.number().int() };
 
-export const updateMachineSchema = z.strictObject({ ...seenVersion, details: machineDetailsSchema });
+/** Only the fields that change. The page saves one at a time. */
+export const updateMachineSchema = z.strictObject({ ...seenVersion, changes: machineDetailFields.partial() });
 
 export type MachineUpdate = z.infer<typeof updateMachineSchema>;
 
 export const assignMachineSchema = z.strictObject({
   ...seenVersion,
-  primaryRoleId: idSchema,
+  // Null only for a network device, which has no role.
+  primaryRoleId: idSchema.nullable(),
   locationId: idSchema,
   // Null keeps the identifier that the machine has.
   newIdentifier: machineIdentifierSchema.nullable(),
@@ -89,24 +111,19 @@ export const addressSchema = z.union([z.ipv4(), z.ipv6()], { error: 'Enter an IP
 const longestAddressLabel = 60;
 const addressLabelSchema = optionalText(longestAddressLabel);
 
-export const addMachineSchema = z.strictObject({
-  // Null when the machine is not ordered yet.
-  address: addressSchema.nullable(),
-  kind: kindToAddSchema,
-  primaryRoleId: idSchema,
-  locationId: idSchema,
-  name: machineNameSchema,
-  identifier: machineIdentifierSchema,
-});
-export type NewMachine = z.infer<typeof addMachineSchema>;
-
 export const machineIdSchema = z.strictObject({ machineId: idSchema });
 export const addAddressSchema = z.strictObject({
   machineId: idSchema,
   address: addressSchema,
   label: addressLabelSchema,
 });
-export const checkAddressSchema = z.strictObject({ address: addressSchema });
+/** For a screen that goes on with an address that it has just added. */
+export interface AddedAddress {
+  addressId: string;
+  scope: AddressScope;
+  family: AddressFamily;
+}
+
 export const labelAddressSchema = z.strictObject({ addressId: idSchema, label: addressLabelSchema });
 export const addressIdSchema = z.strictObject({ addressId: idSchema });
 

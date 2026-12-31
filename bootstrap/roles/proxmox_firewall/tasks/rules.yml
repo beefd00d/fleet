@@ -1,0 +1,37 @@
+---
+- name: Read where the SSH server listens
+  ansible.builtin.command: sshd -T
+  register: proxmox_firewall_sshd
+  changed_when: false
+  check_mode: false
+
+- name: Read the firewall
+  ansible.builtin.include_tasks: read.yml
+
+- name: Leave a firewall that somebody else has set up as it is
+  ansible.builtin.debug:
+    msg: >-
+      Skipped: Proxmox's firewall on this node already has settings that are not Fleet's. In the panel, set Input Policy to
+      DROP under Datacenter > Firewall > Options, and close TCP ports {{ proxmox_firewall_tcp_ports }} to the internet, under
+      Firewall of the node. Allow tailscale0 first.
+  when: not (proxmox_firewall_is_new or proxmox_firewall_has_own_rules)
+
+- name: Leave a node with the other version of the firewall as it is
+  ansible.builtin.debug:
+    msg: >-
+      Skipped: this node uses the nftables version of Proxmox's firewall, for which Fleet's rules were not tested. Turn it off
+      under Firewall > Options of the node, and run this again.
+  when: proxmox_firewall_uses_nftables
+
+- name: Leave guests online whose own firewall is only waiting for the switch
+  ansible.builtin.debug:
+    msg: >-
+      Skipped: turning on Proxmox's firewall would also turn on the one of guest {{ proxmox_firewall_waking_guests | join(', ') }},
+      and could take it offline. Check its rules or turn its firewall off, under Firewall > Options of the guest, and run this again.
+  when: proxmox_firewall_waking_guests | length > 0
+
+# A file of its own and no block. The condition of a block is asked again for each task in it, also while the rules are read a
+# second time, and fails then. The undo is one of these tasks.
+- name: Set up the rules
+  ansible.builtin.include_tasks: apply.yml
+  when: proxmox_firewall_may_change

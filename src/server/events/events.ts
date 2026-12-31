@@ -9,10 +9,19 @@ export type EventType =
   | 'address_added'
   | 'address_changed'
   | 'address_removed'
+  | 'dns_changed'
   | 'fleet_update'
+  | 'integration_changed'
+  | 'job_cancelled'
+  | 'job_started'
+  | 'login_refused'
+  | 'login_turned_off'
   | 'machine_added'
   | 'machine_changed'
+  | 'machine_detected'
+  | 'machine_set_up'
   | 'order_cancelled'
+  | 'public_ssh_closed'
   | 'reserved_names_changed';
 
 interface NewEvent {

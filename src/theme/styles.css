@@ -36,6 +36,46 @@
 }
 
 @layer components {
+  .ant-dropdown-menu-item-danger:not(:hover) {
+    color: var(--ant-red-9);
+  }
+  /* antd takes a lighter color for the text of a tag, which cannot be read well. */
+  .ant-tag.ant-tag-blue,
+  .ant-tag.ant-tag-processing {
+    color: var(--ant-blue-9);
+  }
+  .ant-tag.ant-tag-cyan {
+    color: var(--ant-cyan-9);
+  }
+  .ant-tag.ant-tag-geekblue {
+    color: var(--ant-geekblue-9);
+  }
+  .ant-tag.ant-tag-gold,
+  .ant-tag.ant-tag-warning {
+    color: var(--ant-gold-9);
+  }
+  .ant-tag.ant-tag-green,
+  .ant-tag.ant-tag-success {
+    color: var(--ant-green-9);
+  }
+  .ant-tag.ant-tag-lime {
+    color: var(--ant-lime-9);
+  }
+  .ant-tag.ant-tag-magenta {
+    color: var(--ant-magenta-9);
+  }
+  .ant-tag.ant-tag-orange {
+    color: var(--ant-orange-9);
+  }
+  .ant-tag.ant-tag-purple {
+    color: var(--ant-purple-9);
+  }
+  .ant-tag.ant-tag-volcano {
+    color: var(--ant-volcano-9);
+  }
+  .ant-tag.ant-tag-error {
+    color: var(--ant-red-9);
+  }
   /* Tailwind removes the look of ordinary HTML, which text from Markdown needs. */
   .markdown {
     overflow-wrap: anywhere;
@@ -67,6 +107,35 @@
     }
     & a {
       color: var(--ant-color-link);
+    }
+  }
+  .machine-details .ant-descriptions-view > table {
+    display: block;
+    & > tbody {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      column-gap: 16px;
+      @media (width >= 576px) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      @media (width >= 992px) {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+    & :is(tr, td) {
+      display: block;
+    }
+    /* Kept in the table, so that no other field moves when one is hidden. See `Details`. One that is edited stays. */
+    & tr:has(> .empty-rental-detail):not(:has(form)) {
+      display: none;
+    }
+  }
+  /* While a value is edited its label goes above it, because beside a long one there is no room for the input. */
+  .ant-descriptions-item-container:has(> .ant-descriptions-item-content form) {
+    flex-direction: column;
+    gap: 4px;
+    & > .ant-descriptions-item-content {
+      width: 100%;
     }
   }
   /* The next rules give the page the server sends the look that scripts give it a moment later. */
@@ -104,6 +173,16 @@
        with a menu button once its script runs. Until then it would push the page to the side. */
     .ant-pro-layout > .ant-layout > div:has(+ .ant-pro-sider),
     .ant-pro-layout > .ant-layout > .ant-pro-sider {
+      display: none;
+    }
+    /* `AppShell` has a menu button and a title for phones. These two change when the script runs. */
+    .ant-pro-global-header > .ant-pro-global-header-collapsed-button,
+    .ant-pro-global-header > .ant-pro-global-header-logo {
+      display: none;
+    }
+    /* The same for the shadow at the end of a row of tabs. The tab that is cut off already says that there are more. */
+    .ant-tabs-top > .ant-tabs-nav .ant-tabs-nav-wrap::before,
+    .ant-tabs-top > .ant-tabs-nav .ant-tabs-nav-wrap::after {
       display: none;
     }
     /* Density and columns belong to the table. A phone shows cards. */

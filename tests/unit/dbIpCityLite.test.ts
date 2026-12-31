@@ -3,7 +3,7 @@ import { createServer, type RequestListener } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { beforeEach, describe, expect, it, onTestFinished } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   downloadLocationDatabase,
   locationDatabaseFileIn,
@@ -31,29 +31,44 @@ beforeEach(() => {
 });
 
 describe('the lookup of an address', () => {
-  it('reads recorded answers', async () => {
+  it('reads recorded answers', () => {
     writeFileSync(databaseFile, content);
-    expect(await lookUpAddress(databaseFile, address)).toEqual({ country: 'US', region: 'New York', city: 'New York' });
-    expect(await lookUpAddress(databaseFile, '192.0.2.11')).toMatchObject({ city: 'Toronto' });
-    expect(await lookUpAddress(databaseFile, '192.0.2.12')).toEqual({ country: 'HM', region: null, city: null });
+    expect(lookUpAddress(databaseFile, address)).toEqual({ country: 'US', region: 'New York', city: 'New York' });
+    expect(lookUpAddress(databaseFile, '192.0.2.11')).toMatchObject({ city: 'Toronto' });
+    expect(lookUpAddress(databaseFile, '192.0.2.12')).toEqual({ country: 'HM', region: null, city: null });
   });
 
-  it('finds nothing for an address that is not in it or in no country', async () => {
+  it('finds nothing for an address that is not in it or in no country', () => {
     writeFileSync(databaseFile, content);
     for (const unknown of ['198.51.100.1', '2001:db8::1', '192.0.2.13']) {
-      expect(await lookUpAddress(databaseFile, unknown)).toBeNull();
+      expect(lookUpAddress(databaseFile, unknown)).toBeNull();
     }
   });
 
   it('fails for an answer in another form, a damaged file, another database and a missing file', async () => {
     writeFileSync(databaseFile, content);
-    await expect(lookUpAddress(databaseFile, '192.0.2.14')).rejects.toThrow(/iso_code/);
+    expect(() => lookUpAddress(databaseFile, '192.0.2.14')).toThrow(/iso_code/);
+    writeFileSync(databaseFile, content.subarray(0, content.lastIndexOf('MaxMind.com') + 'MaxMind.com'.length));
+    expect(() => lookUpAddress(databaseFile, address)).toThrow('is damaged');
     writeFileSync(databaseFile, 'not a database');
-    await expect(lookUpAddress(databaseFile, address)).rejects.toThrow();
+    expect(() => lookUpAddress(databaseFile, address)).toThrow();
     writeFileSync(databaseFile, buildLocationDatabase([], 'DBIP-ASN-Lite'));
-    await expect(lookUpAddress(databaseFile, address)).rejects.toThrow(/DBIP-ASN-Lite/);
-    await expect(lookUpAddress(join(directory, 'missing'), address)).rejects.toThrow(/ENOENT/);
+    expect(() => lookUpAddress(databaseFile, address)).toThrow(/DBIP-ASN-Lite/);
+    expect(() => lookUpAddress(join(directory, 'missing'), address)).toThrow(/ENOENT/);
   });
+});
+
+it('reads only a small part of the file', () => {
+  const metadataStart = content.lastIndexOf('MaxMind.com') - 3;
+  const unused = Buffer.alloc(20_000_000);
+  writeFileSync(
+    databaseFile,
+    Buffer.concat([content.subarray(0, metadataStart), unused, content.subarray(metadataStart)]),
+  );
+  const allocations = vi.spyOn(Buffer, 'alloc');
+  onTestFinished(() => allocations.mockRestore());
+  expect(lookUpAddress(databaseFile, address)).toMatchObject({ city: 'New York' });
+  expect(allocations.mock.calls.reduce((sum, [size]) => sum + size, 0)).toBeLessThan(200_000);
 });
 
 describe('the download of the database', () => {
@@ -87,7 +102,7 @@ describe('the download of the database', () => {
     const source = await serve((_, response) => response.end(gzipSync(content)));
     await downloadLocationDatabase({ address: source.address, databaseFile, signal, now });
     expect(source.requests).toEqual(['/city-2027-01.mmdb.gz']);
-    expect(await lookUpAddress(databaseFile, address)).toMatchObject({ city: 'New York' });
+    expect(lookUpAddress(databaseFile, address)).toMatchObject({ city: 'New York' });
     expect(existsSync(`${databaseFile}.new`)).toBe(false);
   });
 
@@ -140,7 +155,7 @@ describe('the download of the database', () => {
       writeFileSync(databaseFile, '');
       const source = await serve((_, response) => response.end(gzipSync(content)));
       await fetchMissingLocationDatabase(settingsFor(source.address), signal);
-      expect(await lookUpAddress(databaseFile, address)).toMatchObject({ city: 'New York' });
+      expect(lookUpAddress(databaseFile, address)).toMatchObject({ city: 'New York' });
     });
 
     it('does not happen without an address', async () => {

@@ -1,0 +1,288 @@
+import { and, eq } from 'drizzle-orm';
+import {
+  addressFamilyLabels,
+  defaultSshPort,
+  findSetupExclusion,
+  fleetSshPort,
+  isProxmoxNode,
+  isServer,
+  isTrueNas,
+  type PublicSsh,
+} from '../../shared';
+import type { Database, Reader } from '../database/connection';
+import { machine, machineAddress, role } from '../database/schema';
+import { formatMoment } from '../formatMoment';
+import { isJobRunning } from '../jobs/runningJobs';
+import { findHomeNetwork, unknownHomeNetworkProblem } from '../machines/homeNetwork';
+import { readMainRoleCode } from '../machines/mainRole';
+import { readCentralDetection } from '../setup/centralFacts';
+import { findWayIn, listAccess, rootUser, type Access } from './access';
+import {
+  explainOpenings,
+  findOpenings,
+  listPublicAddresses,
+  readLockdownState,
+  type DetectedLockdown,
+  type LockdownState,
+} from './lockdownState';
+
+interface Settings {
+  FLEET_ADMIN_USER?: string | undefined;
+}
+
+/**
+ * The login over the tailnet that stays when public SSH is closed: as the admin user, on Fleet's port, with its key. Whatever
+ * became of it the last time, because closing SSH proves it anew.
+ */
+export function findTailnetAccess(
+  database: Reader,
+  machineId: string,
+  adminUser: string | undefined,
+): Access | undefined {
+  // A machine that joined again has a new address, and the login on the old one is still in the list.
+  const currentHosts = database
+    .select({ host: machineAddress.address })
+    .from(machineAddress)
+    .where(
+      and(
+        eq(machineAddress.machineId, machineId),
+        eq(machineAddress.scope, 'tailnet'),
+        eq(machineAddress.status, 'active'),
+      ),
+    )
+    .all()
+    .map(({ host }) => host);
+  const ways = listAccess(database, machineId).filter(
+    ({ host, port, username, method }) =>
+      username === adminUser && port === fleetSshPort && method === 'fleet_key' && currentHosts.includes(host),
+  );
+  return ways.find(({ status }) => status === 'working') ?? ways[0];
+}
+
+/** Why Fleet cannot close public SSH on a machine, or null. */
+export function findLockdownProblem(database: Reader, machineId: string, settings: Settings): string | null {
+  const found = database
+    .select({ target: machine, mainRoleCode: role.code })
+    .from(machine)
+    .leftJoin(role, eq(machine.primaryRoleId, role.id))
+    .where(eq(machine.id, machineId))
+    .get();
+  if (!found) return 'This machine no longer exists';
+  const { target, mainRoleCode } = found;
+  if (target.isCentral) {
+    return 'Fleet runs on this machine, and would cut itself off in the middle. Your workstation closes it instead';
+  }
+  // UFW would cut off the guests.
+  if (isProxmoxNode(mainRoleCode))
+    return 'The setup of a Proxmox node closes SSH to the internet itself. Run it again from Jobs';
+  if (isTrueNas(mainRoleCode)) return 'Fleet only watches a TrueNAS system, and does not manage SSH on it';
+  if (!isServer(target.kind)) return 'Fleet does not manage SSH on this kind of machine';
+  if (target.lifecycle !== 'active') return 'Set the machine up first';
+  if (!findTailnetAccess(database, machineId, settings.FLEET_ADMIN_USER)) {
+    return (
+      'Fleet has never logged in to this machine over Tailscale, so public SSH is the only way in. Run its setup again ' +
+      'from Jobs once Tailscale is connected to Fleet'
+    );
+  }
+  if (target.hosting === 'home' && !findHomeNetwork(database, machineId)) return unknownHomeNetworkProblem;
+  return null;
+}
+
+/** Why SSH cannot be closed with only this home network left open, or null. Null is for a machine that is not at home. */
+export function findHomeNetworkProblem(database: Reader, machineId: string, seenNetwork: string | null): string | null {
+  const network = findHomeNetwork(database, machineId)?.network ?? null;
+  if (network === seenNetwork) return null;
+  return (
+    `The home network of this machine is ${network ?? 'unknown'} now, and not the one that you confirmed` +
+    `${seenNetwork ? ` (${seenNetwork})` : ''}. Close public SSH again from the page of the machine`
+  );
+}
+
+/** The users that setups started with. Root is not among them: the setup closes it, and its password is a way in at the console. */
+export const listFirstLogins = (database: Reader, machineId: string, adminUser: string | undefined): string[] => [
+  ...new Set(
+    listAccess(database, machineId)
+      .map(({ username }) => username)
+      .filter((username) => username !== rootUser && username !== adminUser),
+  ),
+];
+
+/** Why a user cannot be turned off, or null. The worker proves its own login once more before it changes anything. */
+export function findFirstLoginProblem(
+  database: Reader,
+  { machineId, username }: { machineId: string; username: string },
+  { FLEET_ADMIN_USER: adminUser }: Settings,
+): string | null {
+  const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
+  if (!target) return 'This machine no longer exists';
+  if (target.isCentral)
+    return 'Fleet runs on this machine and does not change it. Use the command that install.sh showed';
+  const mainRoleCode = readMainRoleCode(database, machineId);
+  if (isProxmoxNode(mainRoleCode)) return 'Fleet does not turn off users of a Proxmox node';
+  const exclusion = findSetupExclusion(target.kind, mainRoleCode);
+  if (exclusion) return exclusion;
+  if (target.lifecycle !== 'active') return 'Set the machine up first';
+  if (!adminUser || username === adminUser || username === rootUser) {
+    return `${username} is not turned off, because you and Fleet need it to get in`;
+  }
+  if (!listFirstLogins(database, machineId, adminUser).includes(username)) {
+    return `${username} is turned off already, or no setup has used it`;
+  }
+  const wayIn = findWayIn(database, machineId, adminUser);
+  if (wayIn?.username !== adminUser || wayIn.port !== fleetSshPort || wayIn.status !== 'working') {
+    return `Fleet cannot log in as ${adminUser} at the moment, so ${username} could be the only way in`;
+  }
+  return null;
+}
+
+/**
+ * What this machine says about itself now. The installer can give its SSH server another port, and a lockdown leaves only
+ * that one in the settings.
+ */
+function describeCentralLockdown({ isLockedDown, since, configuredPorts, ...evidence }: DetectedLockdown) {
+  const state: LockdownState = {
+    isLockedDown,
+    since,
+    closedAddresses: [],
+    unprovenAddresses: [],
+    openPorts: [],
+    unexpectedPorts: [],
+    openings: [],
+    portsAfterRestart: [],
+    isRestartChecked: false,
+    publicPorts: [],
+    failure: null,
+    hasCheckFinished: true,
+  };
+  if (!isLockedDown) return state;
+  const found = findOpenings(evidence, 'provider', configuredPorts.length === 1 ? configuredPorts : undefined);
+  return found && { ...state, ...found };
+}
+
+const describeAddresses = (addresses: ReturnType<typeof listPublicAddresses>) =>
+  addresses.map(({ address, family }) => `${addressFamilyLabels[family]} (${address})`).join(' and ');
+
+const openedAgainReasons =
+  'The machine may have undone its last change by itself, because nobody confirmed it in time. Otherwise somebody opened SSH on ' +
+  'the machine, such as with fleet-restore-ssh or "ufw disable", or a rule that Fleet did not find lets the internet in.';
+const closeAgainAdvice = '"Close public SSH" closes it again, or says what is in the way.';
+
+type DescribedState = Pick<PublicSsh, 'state' | 'openPorts' | 'finding'>;
+
+function describeState(
+  database: Reader,
+  target: typeof machine.$inferSelect,
+  lockdown: LockdownState | null,
+  canClose: boolean,
+): DescribedState {
+  const { isCentral, hosting } = target;
+  if (!lockdown) {
+    const finding = isCentral
+      ? 'The last look at this machine did not say on which ports SSH listens and which rules of the firewall let it in. If the ' +
+        'machine was set up by an older version, run install.sh again.'
+      : null;
+    return { state: 'unknown', openPorts: [], finding };
+  }
+  if (!lockdown.isLockedDown) return { state: 'open', openPorts: [defaultSshPort, fleetSshPort], finding: null };
+  const { openPorts, closedAddresses, unprovenAddresses, hasCheckFinished, failure } = lockdown;
+  const problem = explainOpenings(lockdown);
+  if (openPorts.length > 0) {
+    // Without its button the page says why Fleet cannot close SSH.
+    const openedAgain = canClose ? `${openedAgainReasons} ${closeAgainAdvice}` : openedAgainReasons;
+    return {
+      state: 'open',
+      openPorts,
+      // After a check that did not end, Fleet knows whether the machine was ever locked down only when the machine has said so.
+      finding:
+        failure && !lockdown.since
+          ? `SSH was open at the last look that got an answer. ${problem ?? `The last check did not get to its end. ${failure}`}`
+          : `The machine was locked down, but SSH answers from outside. ${problem ?? openedAgain}`,
+    };
+  }
+  if (problem)
+    return { state: 'unknown', openPorts, finding: `The machine is locked down, but that is not enough. ${problem}` };
+  if (failure) {
+    const finding = `The last check did not show that SSH is closed. ${failure}`;
+    return { state: 'unknown', openPorts, finding };
+  }
+  const reasons: string[] = [];
+  if (!hasCheckFinished) {
+    reasons.push(
+      'No check of Fleet has got to its end since the last change or problem. If a job failed, it says why.',
+    );
+  }
+  const addresses = listPublicAddresses(database, target);
+  const isSeen = ({ address }: { address: string }) => closedAddresses.includes(address);
+  const unproven = addresses.filter(({ address }) => unprovenAddresses.includes(address));
+  const unseen = addresses.filter((one) => !isSeen(one) && !unproven.includes(one));
+  if (isCentral) {
+    reasons.push('Fleet cannot look from outside at the machine that it runs on.');
+  } else if (unseen.length + unproven.length > 0) {
+    const seen = addresses.filter(isSeen);
+    const families = [...new Set([...unseen, ...unproven].map(({ family }) => addressFamilyLabels[family]))].join(
+      ' and ',
+    );
+    if (seen.length > 0) reasons.push(`From outside, Fleet has seen it closed over ${describeAddresses(seen)}.`);
+    if (unseen.length > 0) reasons.push(`Nobody has looked from outside over ${describeAddresses(unseen)}.`);
+    if (unproven.length > 0) {
+      reasons.push(
+        `Fleet's connections to ${describeAddresses(unproven)} get no answer, but there is no earlier answer from every port ` +
+          "of SSH there either. So the silence does not show that SSH is closed: the network of Fleet's machine can be the " +
+          'reason, or SSH was closed there before Fleet first looked.',
+      );
+    }
+    reasons.push(`To be sure, try it from another computer that has ${families}.`);
+  } else if (addresses.length === 0) {
+    reasons.push(
+      hosting === 'home'
+        ? 'Fleet has not looked from outside: at home the public IPv4 address is that of the router, and it knows no other one.'
+        : 'Fleet knows no public address of this machine, so it has not looked from outside.',
+    );
+  }
+  const state = reasons.length === 0 ? 'closed' : 'closed_unseen';
+  reasons.push(
+    lockdown.isRestartChecked
+      ? 'When the machine was last checked, SSH listened on no other port, none was set up for the next restart, and no rule ' +
+          'of the firewall, loaded or saved, let a stranger in.'
+      : 'When the machine was last checked, SSH listened on no other port, and no loaded rule of the firewall let a stranger ' +
+          'in. What a restart would load was not checked.',
+  );
+  return { state, openPorts, finding: reasons.join(' ') };
+}
+
+export function readPublicSsh(
+  database: Database,
+  machineId: string,
+  settings: Settings & { FLEET_AUDIT_DIRECTORY?: string | undefined },
+): PublicSsh | null {
+  const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
+  // The setup of a node closes SSH with Proxmox's own firewall, and has its own way back.
+  if (!target) return null;
+  const mainRoleCode = readMainRoleCode(database, machineId);
+  if (isProxmoxNode(mainRoleCode) || findSetupExclusion(target.kind, mainRoleCode)) return null;
+  const { isCentral, name } = target;
+  const isActive = target.lifecycle === 'active';
+  const adminUser = settings.FLEET_ADMIN_USER;
+  // The saved answer about this machine can be a day old, and the file an hour.
+  const central = isCentral ? readCentralDetection(settings.FLEET_AUDIT_DIRECTORY) : null;
+  const seenByCentral = central?.detection.lockdown ? describeCentralLockdown(central.detection.lockdown) : null;
+  const readNow = seenByCentral && central ? { ...seenByCentral, seenAt: central.seenAt } : null;
+  const lockdown = central?.detection.lockdown ? readNow : readLockdownState(database, machineId);
+  if (!isActive && !lockdown) return null;
+  const lockdownProblem = findLockdownProblem(database, machineId, settings);
+  const described = describeState(database, target, lockdown, lockdownProblem === null);
+  return {
+    ...described,
+    closedSince:
+      described.state.startsWith('closed') && lockdown?.since ? formatMoment(new Date(lockdown.since)) : null,
+    checkedAt: lockdown ? formatMoment(lockdown.seenAt) : null,
+    problem:
+      isCentral && isJobRunning(database)
+        ? 'A job is running, and the restart would cut it off. Wait until it has ended'
+        : lockdownProblem,
+    command: isCentral && name ? `./bootstrap/install.sh --lockdown ${name}` : null,
+    adminUser: adminUser ?? null,
+    homeNetwork: findHomeNetwork(database, machineId),
+    firstLogins: isActive && !isCentral ? listFirstLogins(database, machineId, adminUser) : [],
+  };
+}

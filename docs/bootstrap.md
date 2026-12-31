@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.36.0 |
+| Version | 0.55.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 22:02 CST |
+| Last modified | 2026-12-31 06:41 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -50,7 +50,8 @@ Settings that the installer, Fleet or more than one role use start with `fleet_`
 [`bootstrap/group_vars/all.yml`](../bootstrap/group_vars/all.yml), so a role can read them without `default()`.
 
 - **What belongs to one role stays in that role**, also when its name starts with `fleet_`: `fleet_tailscale_version` and
-  `fleet_tailscale_sign_in_minutes`, `fleet_docker_versions`, and `fleet_firewall_leave_undo_armed`, which only the lockdown role sets.
+  `fleet_tailscale_sign_in_minutes`, `fleet_docker_versions`, `fleet_firewall_leave_undo_armed`, which only the lockdown role sets,
+  `fleet_firewall_allows_worker_ssh`, which only `central.yml` sets, and `fleet_sshd_keeps_first_user`, which only Fleet sets.
 - **Settings for one machine** come from `/etc/fleet/bootstrap.yml` on the machine, or from inventory variables. They
   win over `group_vars/all.yml` and over a role's `defaults/`, but not over a role's `vars/`.
 - **In an inventory, set them on the host,** as `hosts.example.yml` does. In a group they lose to `group_vars/all.yml`
@@ -89,14 +90,14 @@ sshd listens on every address, IPv4 and IPv6, and **UFW alone decides who reache
 | Check of `sshd -T` and of the listening ports | `configure.yml` and `listening.yml` of the `sshd` role | Exactly `sshd_ports`, nothing more |
 | `fail2ban` | `sshd/templates/fail2ban.local.j2` | 22 and `fleet_ssh_port`, also after lockdown |
 | UFW, from the internet | `firewall_rules_public_ssh` in [`firewall/vars/main.yml`](../bootstrap/roles/firewall/vars/main.yml) | 22 and `fleet_ssh_port`. After lockdown none |
-| UFW, from the home network | `firewall_rules_home_ssh` there, with `fleet_hosting: home` and `fleet_home_network` | 22 and `fleet_ssh_port`, also after lockdown. Nothing listens on 22 then |
+| UFW, from the home network | `firewall_rules_home_ssh` there, with `fleet_hosting: home` and `fleet_home_network` | 22 and `fleet_ssh_port`, also after lockdown. Nothing listens on 22 then. A run without `fleet_home_network` removes the rules of an earlier one. Fleet passes what it has detected; without Fleet it is set by hand in `/etc/fleet/bootstrap.yml` |
 | UFW, from the tailnet | `firewall_rules_tailnet` there | Every port. See below |
 | Guard during a reload | `firewall/templates/before.init.j2` | Lets in 22 and `fleet_ssh_port` before lockdown, none after it |
 | Check of the connection of the run | `firewall/tasks/check-connection.yml` | 22 and `fleet_ssh_port`, or any port over the tailnet |
 | Proof on the machine | `firewall/files/probe-ssh-locally <open or closed> <port>...`, called by `confirm-local.yml` and by lockdown's `apply.yml` | 22 and `fleet_ssh_port`. One call has one expectation for all its ports |
 | Is lockdown done already | `lockdown_is_done` in lockdown's `apply.yml` | `sshd -T` must show `fleet_ssh_port` and no other, and the server must start at boot, or with `fleet_sshd_mode: off` neither start nor run |
 | Rules of the owner that stop lockdown | `lockdown_foreign_ssh_rules` in `lockdown/vars/main.yml` | Any that lets the internet reach 22 or `fleet_ssh_port` |
-| Containers to other machines | Chain `fleet-tailnet` in `firewall/templates/docker-rules.j2` | Only 22 through `tailscale0` is blocked |
+| Containers to other machines | The chain `fleet-tailnet` in `firewall/templates/docker-rules.j2` | Only 22 through `tailscale0` is blocked, and not for the worker of Fleet on the central machine |
 | **The installer** | `fleet_ssh_port` and `fleet_ssh_ports` in `install.sh` | `fleet_ssh_port`. See "Another SSH port" |
 | `fleet-audit` | | Reports whatever ports it finds. It knows no expected ones |
 
@@ -197,9 +198,6 @@ machine before anything is copied to it:
 - `sed` reads both files, so `install.sh` relies on one key per line. `tests/test_install_version.py` in the role covers this.
 
 ### Options for one run
-
-**While a setup runs, the same command only follows it.** `warn_about_unused_options` then names every option that has no effect: those
-that a next run takes, such as `--tailscale-auth-key`, and the answers that are saved already with another value.
 
 `--build` and `--allow-downgrade` set `fleet_build` and `fleet_allow_downgrade` for one run, and must win over a value in
 `/etc/fleet/bootstrap.yml`. `start.sh` therefore writes each to a file of its own in `host_vars/localhost/`, next to the link
@@ -408,9 +406,11 @@ dependency of `community.general` is only for inventory plugins, and would be fe
 
 `hosts.example.yml` shows the inventory. Read-only commands in the roles have `check_mode: false`, and steps that
 need the user or `fail2ban` ignore errors in check mode only. Without that, `--check --diff` stopped halfway, on
-new and finished machines alike. Keep it that way: the preview is step 3 of guide G22.
+new and finished machines alike. Keep it that way: the preview is a step of `guides/without-fleet.md`.
 
-`dokploy_panel`, `dokploy_remote` and `fleet_app` cannot be previewed before Docker is installed. They say so and end.
+These cannot be previewed before a program is installed. They say "No preview" and end: `tailscale` before Tailscale, `firewall` before UFW and
+the undo tool, `docker`, `dokploy_panel`, `dokploy_remote` and `fleet_app` before Docker. On a machine that has not joined the tailnet, or whose
+`tailscaled` is stopped, `tailscale` previews everything but the joining and the record of the addresses.
 Only in a preview, the panel's firewall check reports a missing firewall and continues.
 
 ## Role: base
@@ -453,7 +453,8 @@ Which ports, and who can reach them: "The SSH ports".
   fails, the play stops with root still open.
 - **It stops before its first change while an undo waits,** because that undo would put the old settings of SSH back after the run. Two undos do not stop it: that of the lockdown
   role, which includes this one, and that of the role `firewall` when it comes later in the same run, because it then finishes its own change and confirms it. With `--tags sshd` alone or `--skip-tags firewall`
-  nobody would confirm it, so then it stops the role too: run the whole setup, or undo that change first.
+  nobody would confirm it, so then it stops the role too: run the whole setup, or undo that change first. **Fleet's jobs run each role by its tag,** so a new job within minutes after one that was cut off in the
+  step `firewall` stops at the step `users`. "Run again" on the old job begins at the firewall, and goes on.
 - **It starts the wait of that undo of `firewall` again,** so that it hardly ever runs between the two roles and takes the settings of SSH back unnoticed. That still happens when `tailscale`, which comes between them, needs longer than
   `fleet_rollback_minutes`. When the undo has begun already, arming fails with "an undo has begun" and the run stops.
 - **Where an undo tool is installed, the role first brings it up to date,** with `undo-tool.yml` of the role `firewall`, and only then asks it. It leaves the ports in `/etc/default/fleet-rollback` as they are, because SSH does not listen on a new `fleet_ssh_port` yet. Where 0.1.3 left
@@ -481,7 +482,7 @@ Which ports, and who can reach them: "The SSH ports".
 - `Port` lines in other files of `/etc/ssh` are left alone: they belong to the ssh client, or to a second SSH server that would
   move to port 22 without its line. When such a file is included, the check of the ports stops the role and names the port.
 - **An SSH server that is installed but stopped is started and enabled,** with Fleet's settings from its first moment, such
-  as on a machine that is reached only through Tailscale SSH. The role makes `/run/sshd` before it checks the settings,
+  as on a machine that Fleet reaches only through Tailscale SSH. The role makes `/run/sshd` before it checks the settings,
   because only the running service makes that folder and `sshd -T` fails without it.
 - When a check fails, the last line is the message of `sshd` itself or names the setting, also for a check in a loop.
 - Ubuntu makes the ports of `ssh.socket` from `sshd_config` only when systemd reloads, so a restart of
@@ -532,7 +533,7 @@ collections". The rules are listed in [`vars/main.yml`](../bootstrap/roles/firew
 
 ### Order inside the role
 
-1. Skip Proxmox nodes (`/etc/pve` exists).
+1. Stop on a Proxmox node. See "Proxmox nodes".
 2. Stop, before changing anything, if another firewall is active: see
    [`find-other-firewalls`](../bootstrap/roles/firewall/files/find-other-firewalls). Rules of UFW, Docker, Tailscale
    and fail2ban are known. Anything else in a built-in chain, or another nftables
@@ -543,9 +544,8 @@ collections". The rules are listed in [`vars/main.yml`](../bootstrap/roles/firew
 5. Arm the undo, apply, prove a new connection works, confirm.
 
 If step 5 fails, nothing confirms, so the machine undoes the change by itself. An undo that is still armed counts as
-"must change", so running the role again finishes the job instead of letting the timer undo it later. One that a person, an older
-version or the lockdown role has armed counts too, and arming then stops the role: otherwise the setup would say that it worked, and the undo
-would take the firewall back afterwards. Only inside the lockdown role it does not count.
+"must change", so running the role again finishes the job instead of letting the timer undo it later. One that a person, an older version or another role has armed counts too, and arming then stops the role: otherwise the setup would say that
+it worked, and the undo would take the firewall back afterwards. `proxmox_ssh` and `proxmox_firewall` do the same. Only the lockdown role, which arms it itself and refuses to begin while one waits, calls this role with its own undo armed.
 
 ### What "confirm" means
 
@@ -562,6 +562,20 @@ In that local proof, "open" is tried 5 times, because a busy SSH server drops ne
 (`MaxStartups`). One try failed a correct setup while a test kept the server busy, as bots can. "Closed" means silence
 only: a refused connection usually has already passed the firewall. So an owner's rule `ufw reject 22/tcp` makes the proof
 fail, although it is safe. Use `ufw deny` instead.
+
+### The exception for Fleet's worker
+
+Containers cannot reach port 22 on the tailnet. On the central machine `fleet_firewall_allows_worker_ssh` puts one rule before
+that, for the bridge `br-fleet-worker` and IPv4 only. `docs/security.md` says what it opens.
+
+- **The name of the bridge is in two places:** `firewall_worker_bridge` in `roles/firewall/vars/main.yml` and
+  `roles/fleet_app/files/compose.yaml`. A test of `fleet_app` compares them.
+- `central.yml` sets it for the whole play, because `lockdown` applies the role `firewall` too, and would take the rule away.
+  `run.sh` therefore uses `central.yml` for a lockdown of the central machine.
+- **A central machine cannot be turned back.** `install.sh --machine-only` on it takes the rule away, until the next run
+  without that option.
+- **An update with the button does not change the firewall.** After one from a version without the exception, run `install.sh` again.
+  Until then only the login through Tailscale SSH fails, and Fleet says why.
 
 ### Called by the lockdown role
 
@@ -591,10 +605,7 @@ the lockdown role refuses to run while there is one.
 ## The undo tool
 
 [`/usr/local/sbin/fleet-rollback`](../bootstrap/roles/firewall/files/fleet-rollback), installed by the firewall role
-and shared with lockdown.
-
-The file is the same as on the development line, so it also has parts for Proxmox nodes. Nothing uses them here: the firewall role
-skips such a node, and lockdown stops on it.
+and shared with lockdown, and with the roles `proxmox_ssh` and `proxmox_firewall`.
 
 | Command | Effect | Exit code |
 |---|---|---|
@@ -609,8 +620,9 @@ skips such a node, and lockdown stops on it.
 
 - Arming again while armed keeps the first saved state and starts the wait again **with the new time**.
 - **A role confirms only what it has armed itself.** It gives its name to `arm` and `confirm`, and the undo remembers it. While the change of
-  another role waits, `arm` and `confirm` with a name fail and change nothing. Otherwise one role could confirm what another had left half done, and the next undo would go back to that half. The firewall role stops at such an undo also
-  when it has nothing to change itself. `extend`, and `confirm` without a name, are for a person and for the installer, and count for any.
+  another role waits, `arm` and `confirm` with a name fail and change nothing. Before, `proxmox_ssh` confirmed a firewall change that
+  `proxmox_firewall` had left half done, and the next undo then went back to that half. A role stops at the undo of somebody else also when it has nothing
+  to change itself. The one exception is `proxmox_ssh` at that of `proxmox_firewall`, which comes later in the same run and finishes its own change. `extend`, and `confirm` without a name, are for a person and for the installer, and count for any.
 - `last_run` stays after an undo, so Fleet can tell that one happened.
 
 **The time**
@@ -649,12 +661,12 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
 - **A holder that goes on after all** and confirms or extends before the lock is replaced: the next look of the timer takes the opening away again.
 - **`arm`, `extend`, `confirm`, `keep` and `prepare`** wait 20 seconds for the lock, then fail, name the holder and have done nothing. `run`, `open` and
   `fleet-restore-ssh` get past it as the timer does.
-- **Every call of systemctl, ufw, iptables and sshd has a time limit** of 30 seconds, and `sync` one of 20. Copying files has none: SSH is open before that, and the next run of the timer ends one that hangs. The tool never waits for a `sync` of everything, which also waits
-  for a server that the change has just cut off. It syncs the file systems of `/var/lib/fleet` and `/etc`.
+- **Every call of systemctl, ufw, iptables, sshd and pvesh has a time limit** of 30 seconds, and `sync` one of 20. Copying files, also below `/etc/pve`, has none: SSH is open before that, and the next run of the timer ends one that hangs. The tool never waits for a `sync` of everything, which also waits
+  for a server that the change has just cut off. It syncs the file systems of `/var/lib/fleet`, `/etc` and, on a Proxmox node, `/var/lib/pve-cluster`.
 - **When such a `sync` does not end in time,** nothing is armed for the first time and nothing is confirmed, because a power failure could lose what is not on the disk.
   An undo opens SSH and is tried again. When only the removal of the saved state cannot be synced, the state stays: a power failure can then bring the undo back, and it has
   all that it needs.
-- **Another program that keeps `/run/xtables.lock`:** only the older variant of iptables has that lock. After 10 seconds the undo uses another lock file and changes the
+- **Another program that keeps `/run/xtables.lock`:** only the older variant of iptables has that lock, which Proxmox uses. After 10 seconds the undo uses another lock file and changes the
   rules anyway. **`/run/ufw.lock`:** the undo does not need the `ufw` command, except when it cannot use the saved state. SSH is then open in memory, and `ufw allow` is tried again
   until the lock is free.
 - **The worst case** is about 15 seconds after the deadline: 5 for the lock of a stuck run and 10 for that of iptables.
@@ -688,12 +700,15 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
   (`iptables -F`), it loads those of UFW again. A rule counts for a new connection from the internet: rules for single sources, for limits, for other network cards than that of the default route, for addresses that the machine
   does not have, and for damaged packets keep nobody out. A condition that the tool does not know counts against the way in, so a rule with one can be named although it does no harm. With `IPV6=no` in UFW only IPv4 is
   looked at. Not judged: tables of nftables that iptables does not show, the tables `raw` and `nat`, and a program behind `-j NFQUEUE`.
-- **A saved state from before 0.1.4** has no `paths`. What it lacks can be damage, so it only adds and replaces files and never removes one, except the mark of the lockdown. The first run of the firewall or
+- **A saved state that a release of Fleet up to 0.1.3 has made** has no `paths`. What it lacks can be damage, so it only adds and replaces files and never removes one, except the mark of the lockdown. The first run of the firewall or
   the lockdown role adds a manifest (`prepare`), which protects what is there but does not make true that the rest did not exist. That is the same task that brings this version of the tool, so no
   machine has the new tool and an unprotected state, unless its disk was too full for `prepare`.
+- **Fleet's own `00-fleet.conf` must be whole in such a state,** also when it has a manifest, because `prepare` of 0.1.4 made one for a damaged state too. Every version up to 0.1.3 wrote the same settings in it, the
+  last one at the end, so the file is whole when it has them all: a port, no root login, no passwords, keys. Cut off or empty it is still valid for sshd, and then SSH listens on 22 alone and root can log in where another file allows
+  that, as in images of DigitalOcean. The file may be missing only when the live machine has none either. Otherwise the state counts as damaged: the live files stay and SSH is opened.
 - **Such a state cannot show that its `sshd_config` was cut off,** and a short one is valid: sshd then uses its defaults, such as port 22 alone and passwords. So its settings of SSH are used only when all of this is true: a
   main file that differs from the live one ends with a line break and has the `Include` line for `sshd_config.d` when that folder has files, sshd uses one of the ports that the undo opens, no kind of password login goes on that was off,
-  no `AllowUsers`, `AllowGroups`, `DenyUsers` or `DenyGroups` is gone, and `PermitRootLogin`, `UsePAM` and `Subsystem` differ from the live ones only when a file says so. Else the live files stay, SSH is opened, and `last_run` says `incomplete` and `damaged`. So it does not turn passwords on again where that was intended. Other settings, such as `Match` and `ListenAddress`, are not compared: a file that was cut exactly at a line break and lost only those is used.
+  no `AllowUsers`, `AllowGroups`, `DenyUsers` or `DenyGroups` is gone, root does not get in further than with the live settings, and `PermitRootLogin`, `UsePAM` and `Subsystem` differ from the live ones only when a file says so. Else the live files stay, SSH is opened, and `last_run` says `incomplete` and `damaged`. So it does not turn passwords on again where that was intended. Other settings, such as `Match` and `ListenAddress`, are not compared: a file that was cut exactly at a line break and lost only those is used.
 - **An undo that an older version has armed** has no deadline that this tool can read, so it counts as due: it runs at the next look of the timer, early and never late. Until systemd has loaded the new units, its old timer goes on, so nobody knows how long it still waits. No role takes it over or confirms it. Every setup stops at it, in the role `sshd`,
   and has to be started again once it has run. **Do not just repeat `install.sh`:** `start.sh` reloads systemd, and on a machine on which no lockdown was ever started the old timer stays, whose whole wait every reload begins again. Wait
   without starting a setup, or run `sudo fleet-rollback run`, which is the new tool once a setup has stopped at "Stop while an earlier change waits". After `--lockdown`, or a setup that failed earlier, it can still be the old one: do not use it then.
@@ -704,6 +719,9 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
 - `confirm` and `run` write everything to disk before and after they delete the saved state. Without it, a power cut
   right after a lockdown was confirmed brought the undo back, and public SSH opened again 5 minutes later.
 - On a machine marked as locked down, UFW is saved as on even if it was off, so that an undo never opens it.
+- On a Proxmox node it restores Proxmox's firewall instead of UFW: `/etc/pve/firewall/cluster.fw` and the node's `host.fw`. `/etc/pve` refuses
+  every change of an owner or a mode, so these are written with `cat`. When they cannot be restored, the firewall stays off until the next
+  try, because with the new files it would keep the way in closed.
 - It does not restore Tailscale. It brings back the way in that existed before.
 - Undoing the first run of the firewall role turns UFW off and removes Fleet's Docker rules, those for the tailnet too.
 - **Undoing the run that brought `fleet-tailnet`** to an older machine brings the older files back. The loaded rules for the tailnet stay
@@ -719,16 +737,71 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
 | `deadline` | When the undo is due, on both clocks, and which start of the machine that was |
 | `owner` | The role that has armed it. Empty for a person |
 | `begun` | A link to the state that is being restored. While it exists, the undo is armed and tried again |
-| `saved/files/<original path>` | Copies of `/etc/ufw`, `/etc/default/ufw`, `/etc/ssh/sshd_config`, `/etc/ssh/sshd_config.d`, and `/etc/systemd/system/ssh.service.d`, `ssh.socket.d` and `ssh.socket`. Also the lockdown mark, `/etc/ansible/facts.d/fleet_lockdown.fact`. One that did not exist is missing here, and is removed again on undo when `paths` names it |
-| `saved/units` | One line each for `ssh.socket`, `ssh.service` and `ufw.service`: name, `is-enabled`, `is-active` |
+| `saved/files/<original path>` | Copies of `/etc/ufw`, `/etc/default/ufw`, `/etc/ssh/sshd_config`, `/etc/ssh/sshd_config.d`, and `/etc/systemd/system/ssh.service.d`, `ssh.socket.d` and `ssh.socket`. Also the lockdown mark, `/etc/ansible/facts.d/fleet_lockdown.fact`. On a Proxmox node its two firewall files and `pve-firewall.service.d` instead of UFW's. One that did not exist is missing here, and is removed again on undo when `paths` names it |
+| `saved/units` | One line each for `ssh.socket`, `ssh.service` and `ufw.service`, or `pve-firewall.service` on a Proxmox node: name, `is-enabled`, `is-active` |
 | `last-run.json` | Result of the last undo: `result` is `restored` or `incomplete`, and `saved_state` and `ssh` say what was done. `ssh` is `as before`, `open`, `open until the next restart` or `not open` |
 
 `confirm` deletes `saved/`. The lockdown role keeps a copy of it for `fleet-restore-ssh`, which is
 `fleet-rollback run <that folder>`.
 
+### What `status` prints
+
+`sudo fleet-rollback status` prints one line of JSON and ends with 0. It takes no lock, so it also answers while another run is at work or stuck. While a lockdown waits for its confirmation:
+
+```
+{"armed":true,"armed_by":"lockdown","saved_at":"2026-12-30T08:05:12Z","seconds_left":284,"last_run":null,"blocked_by":null}
+```
+
+| Field | Means |
+|---|---|
+| `armed` | An undo waits, or has begun and is not finished |
+| `armed_by` | The name that was given to `arm`: `firewall`, `lockdown`, `proxmox_ssh` or `proxmox_firewall`. Null when nothing is armed, when a person armed it without a name, and when an older version did |
+| `saved_at` | When the state that an undo goes back to was saved. UTC, whole seconds, always in this form with a `Z` at the end. Arming again and `extend` do not change it. `unknown` when the state has no readable time. Null when nothing is armed |
+| `seconds_left` | Whole seconds until the deadline. The undo begins up to 20 seconds before it. 0 when the time is over or the deadline cannot be read. Null when nothing is armed |
+| `last_run` | The content of `last-run.json`, below. Null when no undo has ever run here. It stays after a later `arm` or `confirm`, so compare `finished_at` with the one from before to see whether an undo ran meanwhile |
+| `blocked_by` | A text that says what is in the way of the undo, such as `fleet-rollback due (process 1234, for 40 seconds)` or `an opening that could not be removed`. Null when nothing is. From `/run/fleet-rollback.blocked`, so it is gone after a restart |
+
+The app reads it in `src/worker/lockdown/undoState.ts`. It ignores fields that it does not know, so a new one is safe there.
+
+**`/var/lib/fleet/rollback/last-run.json`** has only the last run: each one writes over it, and there is no history. It is one line, filled up with spaces to 300 bytes, so that it can be written on a full disk:
+
+```
+{"finished_at":"2026-12-29T21:14:40Z","saved_at":"2026-12-29T21:09:31Z","result":"restored","failures":0,"saved_state":"usable","ssh":"as before"}
+```
+
+| Field | Means |
+|---|---|
+| `finished_at` | When this run ended. UTC, in the form of `saved_at` |
+| `saved_at` | When the state that it went back to was saved, or `unknown` |
+| `result` | `restored`, or `incomplete` when a step failed or SSH was opened instead |
+| `failures` | How many steps failed |
+| `saved_state` | `usable`, or `damaged` when it was not used: it is damaged or missing, or SSH does not work with its settings |
+| `ssh` | `as before`, `open`, `open until the next restart` or `not open` |
+
+Releases up to 0.1.3 wrote neither `saved_state` nor `ssh`. Who writes the file:
+
+| Run | Writes it |
+|---|---|
+| The timer, and `run`, with or without a folder | Yes. Each try of an undo that did not succeed writes it again |
+| `fleet-restore-ssh` | Yes. It is `run /var/lib/fleet/before-lockdown`, and `open` when that folder does not exist. When the state in the folder is damaged, `run` opens SSH itself, or uses that of an armed undo |
+| `open` | Yes, with `incomplete`, and `damaged` for the state that it did not use |
+| `run` that finds no saved state (exit code 3) | No |
+| `arm`, `extend` | Only when they undo the change themselves: the armed state is damaged, or the wait cannot be started again |
+| `confirm`, `keep`, `prepare` | No |
+
+### The program, its tests and who installs it
+
+- **It is one bash script** without a version number of its own. A version in this file, such as "up to 0.1.3", always means a release of Fleet: the one whose `install.sh`, roles or worker last set up the machine.
+- **Tests:** `bootstrap/roles/firewall/tests/test_fleet_rollback.py` runs the real program on the small machine that `machine.sh` beside it makes, with stand-ins for systemd, UFW and the rest. A new case is a method there. How to run them:
+  "Checking bootstrap/ without a server" in `docs/testing.md`.
+- **`firewall/tasks/undo-tool.yml` installs it,** with `/etc/default/fleet-rollback` (`MINUTES` and `SSH_PORTS`), and on a machine with the mark of the lockdown also `fleet-restore-ssh`. Then it runs `prepare`. Three roles include that file: `firewall`,
+  `lockdown` and `proxmox_way_in`.
+- **On a Proxmox node it comes from `proxmox_way_in`,** which `proxmox_ssh` and `proxmox_firewall` have as a dependency. The role `firewall` itself stops on a node. So a node whose setup never got to `proxmox_ssh` has no undo tool.
+- **A node uses the undo but has no lockdown.** Nothing calls `confirm lockdown` there, so it has no mark, no `/var/lib/fleet/before-lockdown` and no `fleet-restore-ssh`.
+
 ## Role: docker
 
-Files: [`bootstrap/roles/docker/`](../bootstrap/roles/docker/). Skips Proxmox nodes. Existing settings in
+Files: [`bootstrap/roles/docker/`](../bootstrap/roles/docker/). Stops on a Proxmox node. Existing settings in
 `/etc/docker/daemon.json` are kept, except the ones Fleet sets.
 
 - **`firewall-backend: iptables` must stay.** `DOCKER-USER` exists only with that backend. Docker also has an
@@ -801,8 +874,9 @@ installation and an update with the button use the same code and the same checks
 | `fleet-updater.path`, `.service` | Start the updater when the app asks for a version, and at boot | The role |
 | `fleet-reserve.service` | Frees the reserve before Docker starts, when the disk is full | The role |
 | `/etc/fleet/updater.json` | Repository, addresses, name of the images, and the version of the setup | The role |
+| `/etc/fleet/private/secret-key.env` | A second copy of `FLEET_SECRET_KEY`, and nothing else | The role |
 | `/opt/fleet/bin/cosign` | Checks signatures. Pinned with a checksum | The role |
-| `/opt/fleet/settings.env` | Owner login, timezone, address of the list of releases, and what the first-run setup starts with | The role |
+| `/opt/fleet/settings.env` | Owner login, timezone, address of the list of releases, what the first-run setup starts with, and the secrets below | The role |
 | `/opt/fleet/compose.yaml`, `.env`, `releases/` | What runs now, from the signed release | The updater |
 | `/var/lib/fleet/updater/state.json` | Installed version, the one from before, and a change that is not finished | The updater |
 | `/var/lib/fleet/updater/reserve` | 256 MB that are kept for a full disk | The updater |
@@ -815,18 +889,17 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
 | `request` | `/host/request` | `version`, the only request that the machine accepts. Owned by user 1000 |
 | `status` | `/host/status`, read-only | `installed.json` and `update.json`, for the page |
 
-- Fleet listens on `127.0.0.1:8700` only, and its network `fleet-private` must never get another member. See
-  `docs/security.md` for why.
+- Fleet listens on `127.0.0.1:8700` only. Its networks `fleet-private` (`web`) and `fleet-worker` (`worker`) must never get
+  another member. See `docs/security.md` for why.
 - **Its DNS is `100.100.100.100` first, then the resolver that the machine uses itself** (`FLEET_MACHINE_RESOLVER` in
   `settings.env`). On a machine with `systemd-resolved`, Tailscale's resolver answers public names only when the tailnet has a
   global nameserver, and without one it says SERVFAIL. Without `systemd-resolved` it passes them on to the machine's old
   resolver. On DigitalOcean, Hetzner, AWS, Google Cloud and Azure it hides this by asking the provider's resolver, so tests
-  there cannot find the fault. The order counts: Docker asks one after the other and goes on only after no answer, SERVFAIL or
-  REFUSED. "No such name" from Tailscale is final, so nobody else answers for a tailnet name while Tailscale runs.
+  there cannot find the fault. The order counts: Docker asks one after the other and goes on only after no answer, SERVFAIL or REFUSED. "No such name" from Tailscale is final, so nobody else answers for a tailnet name while Tailscale runs.
 - The update button does not write `settings.env`. Until the role has run again, `compose.yaml` names `100.100.100.100` twice, which
   is the same as before.
-- The role checks from inside the container that a tailnet name and a public name resolve, so MagicDNS must be on. A machine whose
-  only resolvers are on itself, such as `127.0.0.1`, or have IPv6 addresses, needs a global nameserver in the tailnet.
+- The role checks from inside the container that a tailnet name and a public name resolve, so MagicDNS must be on. A machine that has
+  no resolver with an IPv4 address outside itself, such as only `127.0.0.1`, needs a global nameserver in the tailnet.
 - **The role installs an older version only with `fleet_allow_downgrade`.** `bootstrap/VERSION` names the release that belongs to
   this clone, and `fleet_version` overrides it. An older clone stops the role at its first tasks: see "An older clone".
   A `fleet_version` older than what runs does not stop it. The role then keeps what runs and only uses changed settings: it adds
@@ -836,10 +909,21 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
   `fleet_version` there would undo every update made with the button.
 - **The owner's login** is `fleet_owner_login`, else what an earlier run saved, else the Tailscale user of the machine. A
   tagged machine has no user, so the role then stops and asks for the setting. It looks at the tags, because Tailscale gives the
-  name of such a machine as its login (seen with 1.106.6), and up to 0.1.3 the role took that for the owner. `install.sh --owner-login` also counts on a
+  name of such a machine as its login (seen with 1.106.6), and in the releases of Fleet up to 0.1.3 the role took that for the owner. `install.sh --owner-login` also counts on a
   machine that has its answers: it replaces an empty `fleet_owner_login` and says so. When another one is saved, the run stops
   before it changes anything and names both, and with `--lockdown` the option is refused. A setup that already runs goes on without it, with a warning.
   The other options for answers are used on a new machine only.
+- **While a setup runs, the same command only follows it.** `warn_about_unused_options` then names every option that has no effect: those
+  that a next run takes, such as `--tailscale-auth-key`, and the answers that are saved already with another value.
+- **`FLEET_SECRET_KEY` is made once** and read back on every later run, by `tasks/secret_key.yml`. It locks Fleet's SSH keys, and with another
+  one they cannot be opened any more. It is in `settings.env` and in `/etc/fleet/private/secret-key.env`, because the template of 0.1.4 and older writes
+  `settings.env` without it. The role takes it from either file and writes both. When they differ, or one is damaged, it stops before it
+  writes a setting, and the owner chooses. A line that it cannot read, such as one with a space before it, counts as damaged and never as missing. Only when neither has a key it makes one.
+  The second file is in `/etc/fleet`, because the older role leaves it alone there, and outside the data folder, which has what the key opens.
+  Its folder is closed, because Ansible makes a new file readable for everybody for a moment before it sets the mode.
+  The app, the updater, `fleet backup` and `fleet restore` never read it.
+- `fleet_admin_ssh_keys`, `fleet_tailscale_client_id` and `fleet_tailscale_client_secret` are passed on, for setting up
+  other machines. The Tailscale client is optional: one that is entered in Fleet comes first. Tasks that handle these are `no_log`.
 - `fleet_repository` comes from the `origin` of the clone that runs `install.sh`. A value in `/etc/fleet/bootstrap.yml`
   wins.
 - **For tests only:** `fleet_releases_address`, `fleet_release_list_address`, `fleet_image_name` and
@@ -894,7 +978,7 @@ The role passes on what it knows about the central machine, for the first item o
 | `FLEET_CENTRAL_NAME`, `FLEET_CENTRAL_LOCATION` | `fleet_name`, `fleet_location` |
 | `FLEET_BASE_DOMAIN`, `FLEET_ADMIN_USER` | `fleet_base_domain`, `fleet_admin_user` |
 | `FLEET_TIMEZONE` | `fleet_timezone` |
-| `FLEET_AUDIT_DIRECTORY` | `/var/lib/fleet/audit`, mounted read-only. The addresses come from there |
+| `FLEET_AUDIT_DIRECTORY` | `/var/lib/fleet/audit`, mounted read-only. The specs and addresses come from there. `worker` has it too |
 
 The role creates the group `fleet-audit` and that folder when the `audit` role has not done it yet, and gives the container
 the number of the group. The first result of `fleet-audit` appears a few minutes later.
@@ -952,7 +1036,10 @@ the standard library. It prints facts as JSON and judges nothing: what is expect
 Fleet's job. It must run as root, because half of the answers would silently be missing otherwise.
 
 Exit code 0 means that the audit ran, whatever it found. 2 is a wrong option or a user other than root, and anything
-else a failure of the script itself. `--section <name>` runs one area, for the hourly SSH and firewall check.
+else a failure of the script itself. `--section <name>` runs one area. The app uses it for `proxmox`, every 5 minutes on each node.
+
+**Only the central machine has a timer for it,** which runs the whole audit every hour and saves the result there: see "On the central machine". On another machine it runs only when Fleet
+logs in for a job or for the look at a Proxmox node, or when a role or a person starts it. There is no hourly check of SSH and the firewall.
 
 ### JSON layout
 
@@ -967,7 +1054,7 @@ Every result has a `status`:
 |---|---|---|
 | `known` | `value` | The whole answer. It says nothing about whether the answer is good |
 | `partial` | `value`, `problems` | Part of it could not be read. Never treat what is missing as absent |
-| `unknown` | `reason`, sometimes `detail` | `not installed`, `not running`, `timed out`, `command failed`, `unreadable` or `unexpected output` |
+| `unknown` | `reason`, sometimes `detail` | `not installed`, `not running`, `timed out`, `command failed`, `unreadable`, `unexpected output`, `not visible in a container` or `MagicDNS is off` |
 
 New sections and checks can be added freely. Raise `SCHEMA_VERSION` when an existing value changes its meaning or
 place, and `SCRIPT_VERSION` on every change.
@@ -976,29 +1063,56 @@ place, and `SCRIPT_VERSION` on every change.
 
 | Section | From |
 |---|---|
-| `system` | Running and configured hostname |
-| `network` | `ip`. Scopes: `public`, `private`, `tailnet`, and `reserved` for documentation and test ranges. Loopback, link-local, Docker and temporary addresses are left out |
+| `system` | Running and configured hostname, name of the system from `/etc/os-release`, kernel and architecture, and `systemd-detect-virt` |
+| `hardware` | `lscpu`, `/proc/meminfo`, `lsblk`, and the size, used and free space of each mounted filesystem. `disk_groups`: `/proc/mdstat`, and `zpool`, `zfs`, `btrfs`, `pvs` and `lvs` when a disk has something for them |
+| `network` | `addresses` from `ip`. Scopes: `public`, `private`, `tailnet`, and `reserved` for documentation and test ranges. Loopback, link-local, Docker and temporary addresses are left out. `outgoing`: the address used towards the internet, for each family. `cloud_init`: what the provider calls the addresses that it gave the machine |
 | `ssh` | `sshd -T`, `Match` blocks, sshd's start options, units, sockets, and the keys of **every** user, also those who cannot log in. An entry with `user: null` is a trusted certificate authority |
 | `firewall` | UFW's files, the rules loaded in the kernel, the Docker rules in both, and other firewalls |
 | `exposure` | `ss`, and Docker's socket for the ports of containers and Swarm services |
 | `accounts` | `/etc/passwd`, `/etc/shadow` (only whether a password is set), the groups that give root or are named in a sudo rule, and every line of the sudoers files |
-| `tailscale` | `tailscale status`, and one value of `tailscale debug prefs` |
+| `tailscale` | `tailscale status`, and one value of `tailscale debug prefs`. `name` has `full_name`, such as `atlas.example-tailnet.ts.net`, without a dot at the end. It is `unknown` while Tailscale is off or MagicDNS is |
 | `services` | systemd, apt's settings, the clock, where the journal is. Pulse agent, vlagent and journal upload are `not installed` until their roles exist, under unit names that those roles must keep or change here |
+| `proxmox` | `pveversion`, `/etc/pve` and `pvesh`: `node`, `storage` with sizes in bytes, and `guests` with their state, processors, memory, disks, bridges and addresses |
 | `recovery` | Checksum, owner and mode of `fleet-restore-ssh` and `fleet-rollback`, whether an undo is armed and how the last one ended, whether the machine is marked as locked down, and the time that `fleet-restore-ssh` goes back to |
 
 How to read some of them:
 
+- `hardware.processor.threads` counts the processors that are switched on. In a container it is the container's share, while
+  `sockets` and `cores` are those of the host. `maximum_megahertz` is null on most virtual machines.
+- `hardware.disks` has everything that `lsblk` calls a disk, so also the tiny one on which a provider hands over its settings.
+  `rotational` says nothing on a virtual machine. `arrays` has names such as `md0 (raid1)`, `tank (zfs)` and
+  `<label or UUID> (btrfs)`. What is inside the disk of a Proxmox guest is left out.
+- `hardware.disks[].volumes` has the partitions, or the disk itself when it has none and holds something. An empty list is an empty disk.
+  `group` is the `id` of an entry in `disk_groups`, such as `zfs:rpool`. `mount_points` is then empty, because the group has them.
+  `encrypted` is LUKS, and `filesystem_type` is what is inside it once it is opened.
+- `hardware.disk_groups` has RAID arrays, ZFS pools, LVM volume groups, and Btrfs filesystems over several disks. `expected_members` counts
+  those that hold data. `working_members` leaves out one that is gone, failed or
+  still being filled. RAID and Btrfs do not name one that is gone, so there are fewer `members`. ZFS says what it `was`, and that name can belong
+  to another disk now. `is_running` is false for an array that did not start and a pool that is not imported, and null when nobody knows. `disk` is null for a member that is itself a
+  group. A group can be on top of another: a volume of `raid:md0` can have the group `lvm:data`.
+- When a program for a group is missing or fails, the check is `partial`. The group is still there, from what `lsblk` says, with null for
+  its level and sizes.
+- `hardware.filesystems` counts each filesystem once, wherever it is mounted, and a ZFS pool as one. Network storage, memory
+  and read-only images are left out. `free_bytes` is without what is kept for root, so used and free can be less than the size.
+  `read_only` is true only when it is so everywhere it is mounted.
+- `network.outgoing` is null for a family without a way out. The kernel is asked for a route, and nothing is sent.
+- `network.cloud_init` has an entry for each address that the provider's data names, such as `anchor-ipv4`. Only names and
+  addresses are taken from the file. See "What the provider says about addresses".
+- `tailscale.name` can differ from the hostname: Tailscale adds `-1` when the name is taken.
 - `scope: any` with address `*` is IPv4 and IPv6 together. `0.0.0.0` and `::` are one family each.
+- `proxmox` is there only on a Proxmox node. For a container that runs, the addresses are those in use, read with
+  `nsenter` from its network. For a VM that runs with the option for the guest agent, its agent is asked, which is the only question to a guest. Without an answer within 10 seconds, or 60 for all of them,
+  and for all others, they are those in its settings, and `complete_families` leaves out each family for which the guest uses DHCP, or all when it has no address there.
 - `lan` from the spec is reported as `private`. Only Fleet knows whether a machine is at home.
 - `100.64.0.0/10` counts as `tailnet` only on `tailscale0`, because providers use that range too.
 - `ufw_loaded` is what the kernel does now, with all of UFW's chains; `ufw_settings` and `ufw_rules` are what UFW would
   load. Compare both.
 - `other_files_sha256` covers the UFW files that hold rules without a comment, such as `before.rules`.
-- `ssh.listening` has the sockets of every program named `sshd`, `dropbear` or `tinysshd`, and those that systemd holds for a socket unit that starts one of them. What is not
-  recognized is in the entry further down. Such ports are under `exposure` like those of any program.
+- `ssh.listening` has the sockets of every program named `sshd`, `dropbear` or `tinysshd`, and those that systemd holds for a socket unit that starts one of them. **Not recognized:** an SSH server with
+  another name, and one in a container. Their ports are under `exposure` like those of any program.
 - **`firewall.ssh_openings` also has what the next start would load:** rules in UFW's `before*.rules`, `after*.rules` and `user*.rules`, the default in `/etc/default/ufw`, and a UFW that does
   not start with the machine. The audit puts UFW's own chains and these files together as `ufw-init` does, and names the file with each rule that is not loaded yet. It loads nothing. It does not read what `before.init` and
-  `after.init` would do.
+  `after.init` would do. On a Proxmox node there is nothing to compare: its firewall reads its files every 10 seconds.
 - **`ssh.listening` knows an SSH server by its program, by the unit that systemd starts, or by its greeting.** Every other TCP port that the firewall lets others reach is asked for up to 7 seconds, all at once, so a proxy
   such as `sslh` or `systemd-socket-proxyd` on port 443 counts too. Not seen: a server that greets only some clients or only after a knock, one that answers over UDP, a port of a container that Docker forwards past `INPUT`, and a socket that is bound to one network card (`BindToDevice=`), which only the look from outside finds.
 - `ssh.at_next_start` has the units that systemd starts with the machine and that run an SSH server, with their ports: services and sockets, found by the program they start, also through a shell, and not by name. Not seen: a script below `/etc/init.d` without a unit of its own, and a program that starts the server itself. The ports of `sshd` come
@@ -1014,6 +1128,92 @@ How to read some of them:
 - `unit` for a listening program is `container <name>` or `login session` where the real unit has a number that
   changes. The `user` of a program in a container is a number, because the names inside are different.
 
+### The fields of each check
+
+What `value` holds. A **unit** is `running`, `starts_at_boot`, `active_state` and `enabled_state`, as systemd says them. Null means that the machine does not say.
+
+| Check | Fields |
+|---|---|
+| `system.hostname` | `running`, `configured` |
+| `system.operating_system` | `name`, `id`, `version_id` |
+| `system.kernel` | `release`, `architecture` |
+| `system.virtualization` | `type`, `is_container` |
+| `hardware.processor` | `model`, `maximum_megahertz`, `sockets`, `cores`, `threads` |
+| `hardware.memory` | `total_kilobytes`, `swap_kilobytes` |
+| `hardware.disks` | List of `name`, `model`, `serial`, `size_bytes`, `rotational`, `transport`, `mount_points`, `arrays`, `volumes`. A volume has `name`, `type_name`, `size_bytes`, `filesystem_type`, `label`, `encrypted`, `group`, `mount_points`. `volumes` is missing when `disk_groups` failed |
+| `hardware.disk_groups` | List of `id`, `kind` (`raid`, `zfs`, `btrfs` or `lvm`), `name`, `level`, `expected_members`, `working_members`, `members` (`name`, `disk`, `role`, `is_working`), `is_running`, `size_bytes`, `used_bytes`, `free_bytes`, `mount_points`, `volumes` |
+| `hardware.filesystems` | List of `type`, `mount_points`, `read_only`, `size_bytes`, `used_bytes`, `free_bytes` |
+| `network.addresses` | List of `interface`, `family`, `address`, `prefix_length`, `scope` |
+| `network.outgoing` | `ipv4`, `ipv6`: an address or null |
+| `network.cloud_init` | `cloud`, `addresses` (`address`, `name`) |
+| `ssh.settings` | The options in `SSH_SETTINGS` of the program, in the small letters of `sshd -T`, such as `port` (a list of numbers) and `permitrootlogin` |
+| `ssh.match_blocks` | List of `file`, `condition`, `settings` |
+| `ssh.start` | `command`, `options` |
+| `ssh.units` | `service`, `socket`: a unit or null |
+| `ssh.listening`, `exposure.listening` | List of `protocol`, `address`, `interface`, `port`, `scope`, `processes` (`program`, `executable`, `user`, `unit`) |
+| `ssh.at_next_start` | List of `unit` (its name), `ports` |
+| `ssh.authorized_keys` | List of `user`, `path`, `keys` (`type`, `fingerprint`, `comment`, `options`), `invalid_lines` |
+| `firewall.ufw_loaded` | `ipv4`, `ipv6`, each with `active`, `policies` (`input`, `forward`, `output`), `rules` |
+| `firewall.ufw_settings` | `starts_at_boot`, `logging`, `ipv6`, `default_policies` (`incoming`, `outgoing`, `routed`) |
+| `firewall.ufw_rules` | `other_files_sha256`, and `rules` with `family`, `action`, `direction`, `protocol`, `to_address`, `to_port`, `to_application`, `from_address`, `from_port`, `from_application`, `interface_in`, `interface_out`, `log`, `comment` |
+| `firewall.ssh_openings` | List of `family`, `rule`, `source`, `ports` |
+| `firewall.docker_rules` | `ipv4`, `ipv6`, each with `in_file`, `loaded`, `used_by_docker`, `tailnet_rules_come_first` |
+| `firewall.other_firewalls` | `services` (a unit with its name in `unit`), `nftables_tables`, `legacy_iptables_tables`, `rules` (`ipv4`, `ipv6`, each a list of `table`, `rule`) |
+| `exposure.container_ports` | `containers` (`container`, `image`, `protocol`, `address`, `port`, `container_port`, `scope`), `services` (`service`, `protocol`, `port`, `container_port`, `mode`) |
+| `accounts.login_users` | List of `name`, `user_id`, `group_id`, `home`, `shell`, `password` (`set`, `locked`, `empty` or `missing`) |
+| `accounts.admin_groups` | The members of each group, by its name |
+| `accounts.sudo_rules` | List of `file`, `text`, `without_password` |
+| `tailscale.service` | A unit |
+| `tailscale.connection` | `connected`, `state`, `tags`, `key_expires_at`, `addresses` (`ipv4`, `ipv6`) |
+| `tailscale.name`, `tailscale.ssh` | `full_name`; `on` |
+| `services.fail2ban`, `docker`, `pulse_agent`, `vlagent`, `journal_upload` | A unit |
+| `services.automatic_updates` | `turned_on`, `units` (a unit or null, by its name) |
+| `services.time_sync` | The name of the program's unit in `unit`, and the fields of a unit |
+| `services.clock` | `synchronized`: whether the system says that its clock is synchronized |
+| `services.journal_storage` | `persistent` |
+| `recovery.fleet_restore_ssh`, `fleet_rollback` | `present`, and when it is true `sha256`, `owner`, `mode` |
+| `recovery.undo` | `armed` and `last_run`, as in "What `status` prints". `saved_at` is the time in `rollback/saved/complete`, also when nothing is armed, or null without that file. Not `armed_by`, `seconds_left` or `blocked_by` |
+| `recovery.lockdown` | `locked_down` and `confirmed_at` from the mark, false and null without one. `restore_goes_back_to`: when the state for `fleet-restore-ssh` was saved, or null |
+| `proxmox.node` | `name`, `version`, `in_cluster` |
+| `proxmox.storage` | List of `name`, `type`, `enabled`, `active`, `shared`, `content`, `size_bytes`, `used_bytes` |
+| `proxmox.guests` | List of `id`, `kind`, `name`, `state`, `is_template`, `starts_at_boot`, `cores`, `memory_bytes`, `disks` (`name`, `storage`, `size_bytes`), `networks` (`name`, `bridge`, `vlan`, `hardware_address`, `addresses`, `complete_families`). An address has `address`, `family`, `prefix_length`, `scope`, and `source` (`running` or `settings`) |
+
+Part of the answer of a machine that is locked down, with example values:
+
+```json
+{
+  "services": {
+    "docker": {
+      "status": "known",
+      "value": { "running": true, "starts_at_boot": true, "active_state": "active", "enabled_state": "enabled" }
+    },
+    "time_sync": {
+      "status": "known",
+      "value": {
+        "unit": "chrony.service",
+        "running": true,
+        "starts_at_boot": true,
+        "active_state": "active",
+        "enabled_state": "enabled"
+      }
+    },
+    "clock": { "status": "known", "value": { "synchronized": true } },
+    "pulse_agent": { "status": "unknown", "reason": "not installed" }
+  },
+  "recovery": {
+    "undo": { "status": "known", "value": { "armed": false, "saved_at": null, "last_run": null } },
+    "lockdown": {
+      "status": "known",
+      "value": {
+        "locked_down": true,
+        "confirmed_at": "2026-12-30T08:10:26Z",
+        "restore_goes_back_to": "2026-12-30T08:05:12Z"
+      }
+    }
+  }
+}
+```
+
 ### Why it is made this way
 
 - **It never runs `ufw`.** Even `ufw status` opens UFW's lock file for writing and waits for it. The rules come from the
@@ -1026,6 +1226,10 @@ How to read some of them:
 - **Docker is asked only while it runs.** Connecting to its socket would start a stopped Docker.
 - **`sshd -T` leaves out `Match` blocks and the options in `SSHD_OPTS`,** so either could turn passwords on unseen.
   They are listed separately.
+- **Mounts are those of the first process.** `fleet-audit.service` protects the machine with mounts of its own, and
+  `lsblk` would list `/home` and `/root` as places where the disk is mounted.
+- **ZFS and Btrfs are asked only when the kernel has them loaded.** `zpool` can load the module by itself, which would be a change.
+- **LVM is asked with `--readonly --nohints`.** Otherwise `pvs` and `lvs` take locks and write under `/run`.
 - **Accounts come from the files,** because asking the system could reach a directory server. If
   `/etc/nsswitch.conf` names other sources, the result is `partial`.
 - **Command lines of programs are not reported at all.** A secret in the middle of one cannot be told from an
@@ -1040,6 +1244,24 @@ How to read some of them:
 - `sshd -T` sorts its own listening addresses with a UDP `connect` to `0.0.0.0` and `::`. It shows in `strace`, but
   sends nothing.
 
+### What the provider says about addresses
+
+An address alone does not tell what it is for. cloud-init keeps the data that the provider gave the machine at its start, and
+some providers name each address there. `fleet-audit` reads that file and asks no metadata service.
+
+| Format | Where in the file | Checked |
+|---|---|---|
+| OpenStack's `network_data.json` | `ds.network_json.networks`, each with `id` and `ip_address` | On DigitalOcean on 2026-12-30, with Debian 13, Ubuntu 24.04 and 26.04. The names are `public-ipv4`, `public-ipv6`, `anchor-ipv4` and `private-ipv4` |
+| DigitalOcean's own | `ds.meta_data.interfaces` | No. Made after the provider's documentation. The machines above did not have it |
+
+- It reads `/run/cloud-init/instance-data-sensitive.json`, which only root can read. The file for everybody,
+  `instance-data.json`, has `redacted for non-root user` in place of the names on Ubuntu. The first version read that one and
+  found nothing there.
+- **The file also holds passwords and the owner's start script.** Never report anything else from it.
+- `v1.cloud_name` is how cloud-init got the data, and not always the provider: on DigitalOcean it is `configdrive`.
+- No other provider was checked. OpenStack itself calls its networks `network0`, which says nothing, so Fleet then uses only
+  what the network looks like.
+
 ### What it cannot see
 
 - Whether a port answers from outside. Provider firewalls and routers are invisible from inside.
@@ -1050,6 +1272,9 @@ How to read some of them:
 - Foreign nftables tables where the `nft` program is missing. The check is then `partial`. The `base` role installs
   the `nftables` package for this reason, because Debian 13 has no `nft` until Docker is installed. The package's own
   service must stay off: an enabled `nftables.service` counts as a second firewall.
+- The disks of a machine from inside a container: `lsblk` would show those of the host.
+- Maker, model, serial number and BIOS of the machine itself, and the health of its disks.
+- What is behind a hardware RAID controller: its array looks like one disk. Two paths to the same disk look like two disks.
 - Anything that a program with root rights hides on purpose. A changed `fleet-audit` can say what it wants.
 
 ### On the central machine
@@ -1068,11 +1293,119 @@ hour, and [`fleet-audit.service`](../bootstrap/roles/audit/templates/fleet-audit
 - The service can write only to that folder (`ProtectSystem=strict`).
 - systemd refuses more than 5 starts in 10 seconds. That matters only in tests.
 
+## Proxmox nodes
+
+[`bootstrap/proxmox.yml`](../bootstrap/proxmox.yml) sets up a node with Proxmox VE 9. **Never use `machine.yml` or `central.yml` for one.**
+They would upgrade and restart it, and install UFW and Docker. Both stop there before any change, and so does each of the roles
+`base`, `sshd`, `firewall`, `docker`, `dokploy_panel`, `dokploy_remote`, `fleet_app` and `lockdown` when it runs alone: they
+start with `not_proxmox`. The other way round, `proxmox_node` stops `proxmox.yml` on any other machine and on another major version.
+
+Nothing in it upgrades Proxmox, restarts the node, changes its hostname or `/etc/hosts`, or touches a guest.
+`fleet_name` is only the name on the tailnet. The roles take the name of the node from `/etc/pve/local`.
+
+| Order | Role | Does |
+|---|---|---|
+| 1 | `proxmox_repositories` | Turns off the enterprise repositories and turns on `pve-no-subscription`, through Proxmox's own API, and refreshes the lists. The old files are in `/var/lib/fleet/apt-before-fleet`. Does nothing on a node with a subscription |
+| 2 | `proxmox_clock` | Timezone UTC, the same `base_machine_timezone` as everywhere. Time sync stays with chrony, which Proxmox brings. Never systemd-timesyncd, which would replace it |
+| 3 | `proxmox_users` | Installs sudo, runs `user`, adds the same keys for root, and opens `fleet_ssh_port` beside port 22 |
+| 4 | `tailscale` | With Tailscale SSH off, because it would take port 22 of the tailnet address away from the server that Proxmox uses |
+| | `proxmox_dns`, also with the tag `tailscale` | Turns off Tailscale's DNS settings on a node that was on the tailnet already. For a new one `fleet_tailscale_accept_dns` does. Containers get a copy of the node's at each start. One behind the node's address translation reached the address that Tailscale puts there, but one with a public address has no way to it |
+| 5 | `audit` | `fleet-audit` with the section `proxmox` |
+| 6 | `proxmox_ssh` | Only by name, and only over the tailnet. No passwords over SSH |
+| 7 | `proxmox_firewall` | Only by name, and only over the tailnet. Closes every port that no rule allows |
+
+From a workstation it takes two runs, because the last two refuse a connection that does not come over the tailnet:
+
+```
+ansible-playbook -i <inventory with the public address> bootstrap/proxmox.yml
+ansible-playbook -i <inventory with the tailnet address> bootstrap/proxmox.yml --tags proxmox_ssh
+ansible-playbook -i <inventory with the tailnet address> bootstrap/proxmox.yml --tags proxmox_firewall
+```
+
+The key of the run must be in `fleet_admin_ssh_keys` or `fleet_setup_ssh_keys`, because `proxmox_ssh` logs in as the admin user with it.
+
+### SSH on a node
+
+- **Port 22 and root with a key stay.** Nodes of a cluster log in to each other that way (`PVE::SSHInfo`). `/etc/ssh/sshd_config`
+  and the files in `/etc/pve` are not changed. Fleet's settings are in `00-fleet-port.conf` and `00-fleet.conf` in `/etc/ssh/sshd_config.d/`. The command that the app shows
+  for a machine without SSH puts both ports into the second one, so until `proxmox_ssh` replaces it the ports are named twice. SSH logs an error for that and opens each once.
+- **5822 is for Fleet after the setup,** as on every machine. Until `proxmox_ssh` has run, it accepts
+  whatever 22 accepts.
+- **When another file wins,** `proxmox_ssh` undoes its change and names a missing `Include` line, or else lists each line that sets the same option, in the order in which sshd reads the
+  files (`find-other-settings.yml`). `sshd -T` shows only the result, not where it comes from.
+- **No `Match LocalPort` in these files.** With one, a plain `sshd -T` fails, and `fleet-audit` and the roles use it.
+- `/root/.ssh/authorized_keys` is a link into `/etc/pve`. Ansible's module would put a file in its place, so lines are only added.
+
+### The firewall of a node
+
+It is Proxmox's own, with rules that have the comment `fleet`. **Everything is closed that no rule allows** (`policy_in: DROP`), over IPv4 and IPv6.
+The rules are worked out in [`vars/main.yml`](../bootstrap/roles/proxmox_firewall/vars/main.yml). Proxmox reads them in this order:
+
+| Order | Rules | Where |
+|---|---|---|
+| 1 | Loopback, answers to connections of the node, and IPv6 neighbour discovery with router advertisements | Built in |
+| 2 | Accept `tailscale0`. Then, not at home, drop TCP 22, 111, 3128, 5822, 5900 to 5999, 8006 and 60000 to 60050, and UDP 111, on each interface with a default route or a public address | Fleet, on top of the list of the node |
+| 3 | The owner's rules of the node, then those of the datacenter | The owner |
+| 4 | Accept ping, answers of a DHCP server, MLD queries, SSH from `fleet_home_network` at home, everything from internal bridges, and `proxmox_firewall_open_ports` | Fleet, at the end of the list of the datacenter |
+| 5 | Accept the panel, consoles, SPICE, SSH on 22 and moving guests from the ipset `management`, which has the network of the node's own address | Built in |
+| 6 | Drop, without the messages about packet sizes and unreachable hosts | Built in, from `policy_in` |
+
+- **The drops in 2 are not left over from before.** On a rented node, the network in 5 is the provider's, so the neighbours would get in. The ports of
+  5 that are not in 2 would be open to them, so compare the two after an update of Proxmox (`enable_host_firewall` in `PVE/Firewall.pm`).
+- **Why 4 is at the end of the datacenter's list and not on the node:** the rules of the node come first. There, "accept `vmbr1`" would win over a rule
+  of the owner that closes something to guests.
+- **Tailscale's UDP port has no rule,** as on other machines. `tailscaled` opens it itself in its chain `ts-input`, which comes before Proxmox's.
+- **Internal bridges** are found: those without a default route that only guests are on, and the VLANs of the node on them (`vmbr1.10`). Guests there keep the
+  DNS, DHCP or proxy of the node. `proxmox_firewall_internal_interfaces` replaces what was found.
+- **Everything else is closed and named in the output:** a second network card, a VPN, an Open vSwitch bridge, whose ports the system does not show, and a bridge with a
+  network card or the end of a VPN in it, also with a private address or connected through another bridge. At a provider such a private network can have other customers in it. The exception is 5: when the
+  node's own name leads to an address there, that network reaches the panel and SSH.
+- **The place of Fleet's rules is checked too.** Proxmox's panel puts a new rule on top. On the node that is above 2, where a wide one would open the panel
+  and SSH until the role runs again and moves its rules up. Under Datacenter it is below 2. So the guide sends the owner there.
+  When anything in one list is missing or moved, all of Fleet's rules of that list are made again, and then the old ones go. A run that was cut off is repaired by this too.
+- **A bridge or VLAN that is made later is closed** until the role runs again or the owner adds a rule. Its guests still reach the internet, but get no DHCP or DNS from the node.
+- **Guests bridged to the public interface** reach the node only as the internet does.
+- **Forwarded traffic is not affected.** The default is for packets to the node itself. What passes through to a guest has other chains, and only a
+  guest with its own firewall is filtered there.
+- **A name with a hyphen cannot be in a rule,** such as Docker's `br-0a1b2c3d4e5f`. Proxmox leaves such a rule in the file out without a word. The role names these bridges in its output.
+- **`proxmox_firewall_open_ports`** is for runs from a workstation, with the setting in the inventory. Fleet does not pass it, so a setup from the app
+  takes these rules away again. There, add the rule under Datacenter > Firewall in the panel. Fleet never removes it.
+- **The decision to change is an include, not a block:** a block asks its condition again for every task in it, which failed while the rules were read a second time, and the
+  undo is one of those tasks. The timer then restored the node.
+- **Rules without the comment `fleet` are the owner's and stay.** What they allow stays open, except for the ports in 2, which exist only when the node is not at home. A `policy_in` that the owner has
+  set becomes `DROP`, and the output says so.
+- **A node with the rules of an earlier version** (`policy_in: ACCEPT`): the undo is armed, the new rules are added, then the old ones are
+  removed, and the default changes last, after a look whether the undo still waits. So nothing that stays allowed is closed in between, and no closed port opens.
+- **At home,** SSH stays open from `fleet_home_network`, as with UFW. The drops in 2 are left out, so 5 lets the network of the node open the panel. The node must be behind a router: with a public IPv4 address of its own, that network is the provider's. Without a
+  known home network the role is skipped with a note.
+- **Turning it on broke guests behind address translation** whose network card has the box "Firewall" ticked. Packets pass connection
+  tracking twice then. The addition `pve-firewall.service.d/fleet.conf` has the fix from Proxmox's manual, a tracking zone
+  of its own for `fwbr+`. `nf_conntrack_allow_invalid` is on for guests whose answers take another way.
+- **Skipped with a note, before any change:** on a node of a cluster, because the switch and the default are the same for all nodes, and could cut the owner off from one that Fleet does
+  not know; when somebody else has set up the firewall; when the node uses Proxmox's nftables version, which was not tested; and when
+  the firewall of a guest is switched on already, because it would start to work with the switch and could cut the guest off.
+- **Making a cluster afterwards** over the public address does not work, because 22 and 8006 are closed there. A node that joins this one gets the datacenter's part:
+  the default and the rules in 4, also "accept `vmbr1`", which can be a network with others in it there. It does not get the rule for `tailscale0`. The drops in 2 stay on the first node, so the others do
+  not reach its SSH, panel and port for moving guests over a public interface. From
+  then on the role skips both nodes, so the owner has to look after these rules.
+
+### How the last two roles undo themselves
+
+Both use "The undo tool". On a node it also saves `/etc/pve/firewall/cluster.fw`, `/etc/pve/local/host.fw`, the folder with the addition, and
+the `bridge-nf-call` settings that `pve-firewall` changes. It stops `pve-firewall` before it puts the files back, and waits for
+`pve-cluster` at boot, because `/etc/pve` is empty before that.
+
+Before that, `proxmox_way_in` stops both when Tailscale does not start at boot or its key expires within 90 days, as lockdown does.
+
+Each role proves the way in, arms, changes, opens a **new** connection over the tailnet, and confirms. When that login fails, the role undoes the change
+at once. When the run is cut off, the timer does. They refuse to run on the node itself (`ansible_connection: local`), where nobody can prove a login from outside.
+
 ## Role: lockdown
 
 Closes public SSH. Files: [`bootstrap/roles/lockdown/`](../bootstrap/roles/lockdown/). Run it with
 `install.sh --lockdown <name>`, or `--lockdown root@<ip>`. The role never confirms its own work: that takes a login
-from outside.
+from outside. Fleet runs the same role and does the steps of the workstation itself: "Closing public SSH" in
+`docs/architecture.md`.
 
 | Step | Where | Detail |
 |---|---|---|
@@ -1114,6 +1447,9 @@ These facts come from running `fleet-audit` itself, so there is one place that r
 
 ### How the machine remembers it
 
+The file below is **the mark**. "Marked as locked down" in this file always means that it is there. What Fleet has saved about the machine, and what its page says, are two other things: see "Closing public SSH" in
+`docs/architecture.md`. A Proxmox node never has the mark: its setup closes SSH with other roles, which confirm under their own names.
+
 `fleet-rollback confirm lockdown` writes `/etc/ansible/facts.d/fleet_lockdown.fact`. The roles read
 `fleet_is_locked_down` from `group_vars/all.yml`, which is true when either that fact or `fleet_locked_down` is. So a
 normal run keeps public SSH closed, and a `fleet_locked_down: false` in a settings file cannot open it again. Only
@@ -1123,13 +1459,14 @@ normal run keeps public SSH closed, and a `fleet_locked_down: false` in a settin
   confirmed but not marked. If the tool is stopped halfway, the undo is still armed and removes the mark.
 - The mark is no proof. At the end of a normal run `install.sh` asks `fleet-audit` which rules let SSH in from the internet, names them, and says that it did not try it from outside. Only `--lockdown` does that.
 - The mark is part of the saved state. Every undo, and `fleet-restore-ssh`, puts it back as it was. When the saved state is damaged, they remove it.
-- It is not written before the login from outside. A normal run in that time would see the mark and take the machine for closed for good.
+- It is not written before the login from outside. A normal run in that time would see the mark, find the undo armed,
+  and confirm the lockdown by itself.
 
 ### fleet-restore-ssh
 
 Restores the firewall and SSH settings from **before the first lockdown**, kept in `/var/lib/fleet/before-lockdown/`.
 It needs no free space, works without the tailnet, and is tried again by the timer when it could not finish. When the copy is missing or damaged, it opens SSH on those of 22 and
-`fleet_ssh_port` on which it listens, removes the mark, changes nothing else, and says so. On a closed machine the firewall role keeps the program itself current.
+`fleet_ssh_port` on which it listens, removes the mark, changes nothing else, and says so.
 A later lockdown run replaces the copy only if the machine was open at that time. Otherwise the copy would hold a closed
 state. UFW rules that were added after the lockdown are lost, and a normal run adds Fleet's again.
 

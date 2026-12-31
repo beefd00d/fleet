@@ -27,9 +27,14 @@ it('adds each schedule once, and keeps what the owner changed', async () => {
   database.update(schedule).set({ enabled: false }).where(eq(schedule.taskKey, 'fleet_backup')).run();
   addMissingSchedules(database);
   const rows = database.select().from(schedule).all();
-  expect(rows).toHaveLength(2);
+  expect(rows).toHaveLength(5);
   expect(rows.find(({ taskKey }) => taskKey === 'fleet_backup')?.enabled).toBe(false);
-  expect(dueKeys(database, new Date(Date.now() + 48 * hours))).toEqual(['fleet_release_check']);
+  expect(dueKeys(database, new Date(Date.now() + 48 * hours)).sort()).toEqual([
+    'domains_read',
+    'fleet_release_check',
+    'proxmox_refresh',
+    'specs_refresh',
+  ]);
 });
 
 it('starts a task that was missed for days once', async () => {
@@ -40,7 +45,13 @@ it('starts a task that was missed for days once', async () => {
     .set({ createdAt: new Date(Date.now() - 240 * hours) })
     .run();
   const due = findDueTasks(database);
-  expect(due.map(({ taskKey }) => taskKey).sort()).toEqual(['fleet_backup', 'fleet_release_check']);
+  expect(due.map(({ taskKey }) => taskKey).sort()).toEqual([
+    'domains_read',
+    'fleet_backup',
+    'fleet_release_check',
+    'proxmox_refresh',
+    'specs_refresh',
+  ]);
   let runs = 0;
   for (const task of due) {
     await runScheduledTask(
@@ -53,9 +64,15 @@ it('starts a task that was missed for days once', async () => {
       signal,
     );
   }
-  expect(runs).toBe(2);
+  expect(runs).toBe(5);
   expect(findDueTasks(database)).toEqual([]);
-  expect(dueKeys(database, new Date(Date.now() + 25 * hours)).sort()).toEqual(['fleet_backup', 'fleet_release_check']);
+  expect(dueKeys(database, new Date(Date.now() + 25 * hours)).sort()).toEqual([
+    'domains_read',
+    'fleet_backup',
+    'fleet_release_check',
+    'proxmox_refresh',
+    'specs_refresh',
+  ]);
 });
 
 it('saves a failure and does not repeat it at once', async () => {
@@ -95,7 +112,12 @@ it('backs up once after the machine was off for longer than runs are kept', asyn
   if (!due) throw new Error('Nothing is due');
   await runScheduledTask(database, due, () => Promise.resolve(), signal);
   removeOldRuns(database);
-  expect(dueKeys(database, new Date())).toEqual(['fleet_release_check']);
+  expect(dueKeys(database, new Date()).sort()).toEqual([
+    'domains_read',
+    'fleet_release_check',
+    'proxmox_refresh',
+    'specs_refresh',
+  ]);
 });
 
 it('does not repeat a task that is due less often than runs are kept', async () => {

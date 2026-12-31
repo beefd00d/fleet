@@ -2,17 +2,21 @@ import { queryOptions } from '@tanstack/react-query';
 import { createServerFn } from '@tanstack/react-start';
 import { getDatabase } from '../server/database';
 import { listEvents } from '../server/events/events';
+import { queueNamesUpdate } from '../server/jobs/changeJobs';
 import {
   addAddress,
   findAddressProblem,
+  listPrivateOwners,
   labelAddress,
   makeAddressPrimary,
   removeAddress,
 } from '../server/machines/addresses';
 import { addMachine, cancelOrder } from '../server/machines/addMachine';
+import { changeHosting } from '../server/machines/changeHosting';
 import { assignMachine, updateMachine } from '../server/machines/changeMachine';
 import { listMachines } from '../server/machines/listMachines';
 import { readMachine } from '../server/machines/readMachine';
+import { getWebSettings } from '../server/settings';
 import { actorOf } from '../server/signIn/actorOf';
 import {
   addAddressSchema,
@@ -20,8 +24,11 @@ import {
   addressIdSchema,
   checkAddressSchema,
   assignMachineSchema,
+  changeHostingSchema,
   labelAddressSchema,
   machineIdSchema,
+  findSameAddressSchema,
+  needsPublicAddress,
   noInputSchema,
   updateMachineSchema,
 } from '../shared';
@@ -70,14 +77,22 @@ export const addNewMachine = createServerFn({ method: 'POST' })
   .handler(async ({ data, context }) =>
     addMachine(getDatabase(), data, {
       actor: actorOf(context),
-      detectedLocation: data.address && (await lookUpAddress(data.address)),
+      detectedLocation:
+        'address' in data && data.address && data.hosting !== 'home' ? await lookUpAddress(data.address) : null,
     }),
   );
 
 /** `problem` says why a new machine cannot have this address, or is null. */
 export const checkNewAddress = createServerFn({ method: 'GET' })
   .validator(checkAddressSchema)
-  .handler(({ data }) => ({ problem: findAddressProblem(getDatabase(), data.address, { mustBePublic: true }) }));
+  .handler(({ data: { address, ...machine } }) => ({
+    problem: findAddressProblem(getDatabase(), address, { mustBePublic: needsPublicAddress(machine) }),
+  }));
+
+/** The names of the other machines with the same private address. */
+export const fetchSameAddress = createServerFn({ method: 'GET' })
+  .validator(findSameAddressSchema)
+  .handler(({ data }) => listPrivateOwners(getDatabase(), data.address, data.machineId));
 
 export const cancelMachineOrder = createServerFn({ method: 'POST' })
   .validator(machineIdSchema)
@@ -89,7 +104,16 @@ export const saveMachine = createServerFn({ method: 'POST' })
 
 export const saveAssignment = createServerFn({ method: 'POST' })
   .validator(assignMachineSchema)
-  .handler(({ data, context }) => assignMachine(getDatabase(), data, actorOf(context)));
+  .handler(({ data, context }) => {
+    const actor = actorOf(context);
+    return assignMachine(getDatabase(), data, actor, (transaction) =>
+      queueNamesUpdate(transaction, data.machineId, { actor, settings: getWebSettings() }),
+    );
+  });
+
+export const saveHosting = createServerFn({ method: 'POST' })
+  .validator(changeHostingSchema)
+  .handler(({ data, context }) => changeHosting(getDatabase(), data, actorOf(context)));
 
 export const addMachineAddress = createServerFn({ method: 'POST' })
   .validator(addAddressSchema)

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.13.0 |
+| Version | 0.37.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 00:40 CST |
+| Last modified | 2026-12-31 08:37 CST |
 
 ## Standing rules for everyone working on this
 
@@ -60,7 +60,7 @@ Open points:
 - Web app, when machines exist in it: a button that turns off a first login user that is neither root nor the admin user (`DECISIONS.md` 51).
 - The installer's notice about such a user is written but not yet run on a droplet.
 
-## Phase 1: Core inventory (in progress, started by the owner's decision before Phase 0 closed)
+## Phase 1: Core inventory (done; released as 0.1.0 to 0.1.4)
 
 | Part | State |
 |---|---|
@@ -68,8 +68,38 @@ Open points:
 | Naming, identifiers, reserved labels, locations with IP lookup, seed data | Merged, and the screens use it. 631 unit and 86 browser tests pass. Not done: the monthly refresh of the lookup file (needs the scheduler from the releases work), a warning for names that exist in DNS or on the tailnet |
 | First-run setup, dashboard, detail page, role picker, add a machine | Merged. 527 unit and 78 browser tests pass at computer and phone size, light and dark. Not built yet: retiring or deleting a machine (a draft added by mistake cannot be removed), tree view, edit table, CSV |
 | Releases, images, the update button, backups, `fleet_app` role | Merged into `phase-1`, with the fixes of a code review and of a second agent who tried to break sign-in, updates and backups on droplets (no way past sign-in found; fresh install on a plain image twice, second run `changed=0`). 761 unit and 98 browser tests pass. Open: known issues 42 to 64. Not done: the first real release, the flag for a downgrade (decision 100) |
+| Full disk, downgrade flag, installer faults | Merged. Each was shown on a real machine by a tester: Fleet runs and recovers with 0 bytes free, an older version stops without `--allow-downgrade`, and the seven open installer entries are fixed |
+| Releases | `v0.1.0`, `v0.1.1` and `v0.1.2` published on 2026-12-30 by `release.yml` from `master`, each with two signed images and a signed `fleet-release.json`. A tester installed 0.1.0 from the public release on Ubuntu 24.04 and Debian 13 droplets, updated with the button to 0.1.1 and 0.1.2, went back and forth, and tried 15 bad releases: none was accepted. Open: the undo after a cut while containers are replaced |
 - **Live machine (owner's request, 2026-12-29):** one extra droplet, outside the limit for test droplets, runs the latest merged state of the app for the owner to look at over the tailnet. The lead redeploys it after every merge into the phase branch, with a script outside the repository that builds the images on the workstation and loads them over SSH. It is not installed from a release.
+
+## Phase 2 and 2b: Bootstrap from the app, Domains and DNS (closed on 2026-12-31; goes out as 0.2.0)
+
+| Part | State |
+|---|---|
+| Names in DNS, detection, addresses and disks | Merged. Reverse names and a Disks tab with arrays and pools. The disk detection for RAID, ZFS, LVM and Btrfs has only seen samples |
+| Job engine | Merged: Ansible in the worker, sealed keys, three jobs at once, host key reading, login test, setup. The Tailscale client is entered in Settings > Integrations |
+| Wizard to add and set up a machine | Merged and proven on VMs of Ubuntu 24.04, Ubuntu 26.04 and Debian 13: three setups at once, every kind of login, the failure messages, cancel, a killed worker, a cut-off after root was closed, a full disk. Not seen from the internet and not on IPv6 |
+| Full disk with jobs, inline editing of details | Merged |
+| Lockdown from the app, first-login user | Merged. Shown on droplets from the page: closed on IPv4 and IPv6, and the undo came back by itself after a tailnet cut, a killed worker and a forced restart |
+| Proxmox nodes | Setup from the app is merged: repositories, UTC, user and keys, Tailscale, passwords off, Proxmox's firewall, read-only API account, names, facts. Shown on a droplet with Proxmox VE 9: fresh node, second run, undo after a killed worker, a node set up by hand. Guests have a table of their own and a tab on the node's page, read every 5 minutes; shown on a node inside a VM. The owner set up a real Proxmox server from the live app on 2026-12-30, over its tailnet address with Fleet's key. Default deny for what comes in to a node is merged and shown on nested nodes; the owner's server still has the older rules The first real node was set up from the app by the owner, and has the default-deny firewall since 2026-12-30: no port answers on its public IPv4, ping does. |
+| Kind is hardware, role is software; reserved names | Merged (owner, 2026-12-30). "What is it?" offers VPS, Dedicated server, SFTP storage and Network device; Proxmox node and TrueNAS are roles. A name on the list of reserved names can be given to the machine that has it, after a confirmation |
+| Containers and Tailscale SSH | A tester found that containers on the central machine reach port 22 on the tailnet whenever Tailscale starts. Fixed, merged and released as 0.1.2 |
+| Tailscale SSH for the first login (one join command) | Merged. One command on the machine, then the normal wizard; shown on Ubuntu 24.04 and Debian 13 guests in 4 to 5 minutes. The owner adds one SSH rule to the Tailscale policy; Fleet shows it |
+| Machines at home, network devices, SFTP storage | Merged: each asks only for what it needs; setup and lockdown keep SSH open from the confirmed home network (shown on VMs); "rented or at home" can be corrected on a machine nothing was done with. Nothing connects through the home gateway yet |
+| Guides | Merged: a Guides page with search, a guide per way of adding or recovering a machine, each checked against the code, and links from the screens. Two testers followed them on machines and the faults of both rounds are fixed. Six guides carry the tested mark with its limits; closing public SSH, locked out and the first-run setup do not |
+| DNS preview on the review screen | Merged: the review of a setup and of a new identifier shows each record as new, staying, changing, removed or in the way, from the same plan the job uses. Tested against the test double of Porkbun only |
+| The updater after a cut | Fixed, merged and released as 0.1.3: 42 of 42 cuts recovered, where 11 of 16 stayed down before |
+| Break-it test of the lockdown | Done on droplets: the lockdown held; five faults of the undo and of the "closed" state were found, all in the releases up to 0.1.3. Fixed, merged and released as 0.1.4. A final test of the development branch from the internet found no lockout; a test of the published 0.1.4 from the internet (fresh install, upgrade from 0.1.3 by the notes, cut tailnet, full disk) found none either. One small fault of a damaged older copy is in 0.1.4, stated in its notes, and fixed in 0.2.0 |
+| Domains and DNS (Phase 2b) | Merged: one Domains page for all domains with a choice of domains, names, other records, history and undo; pointing a name at a machine with a check before saving, a wait for the domain's nameservers and then public DNS, a test of the site and Point back. A different agent tested it against the real provider: no data loss and no wrong change; four rounds, and the faults of each are fixed. The fourth checked the last two fixes (public DNS asked only after two right looks; an address update that is out of date). Not tested with real data: two managed domains. CI runs on the trunk through a draft pull request and is green; `master` with 0.1.4 is merged into the trunk. A reader who had only `AGENTS.md` and `docs/` planned a change, and the eleven gaps that showed are closed |
+
+- **Test machines:** VMs on the owner's Proxmox server by `~/fleet-build/scripts/pve.sh` where the test allows it (owner, 2026-12-30). Droplets only for what needs a public address or IPv6.
 
 ## Next
 
-Finish Phase 1: merge naming and the releases work, publish the first release, then the documentation test for Phase 1.
+1. Release 0.2.0. The notes, the version and `node scripts/release.mjs check v0.2.0` are ready. The update from
+   0.1.4 to 0.2.0 passed on virtual machines, with the button and with `install.sh`, and so did going back. After the tag: the published
+   release, looked at from the internet.
+2. Phase 3, Monitoring. Its scope and "Done when" list are in section 13 of `FLEET_SPEC.md`.
+
+Phase 2 and 2b are closed with these parts not tested: two managed domains with real data, a real provider's console, a real home router, and
+the Tailscale login of another person. They are in `KNOWN_ISSUES.md`.

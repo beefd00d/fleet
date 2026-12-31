@@ -17,10 +17,13 @@ const lifecycleReasons: Record<Exclude<MachineLifecycle, 'active'>, string> = {
 };
 
 /**
- * Nothing reports the state of a machine yet, so an active one is always `unknown`. The other states come with the
- * monitoring. A machine that is not active shows its lifecycle, because calling it healthy would be a guess.
+ * Nothing monitors the machines yet, so an active one is `unknown`, unless Fleet itself has seen something that needs the
+ * owner. The other states come with the monitoring. A machine that is not active shows its lifecycle, because calling it
+ * healthy would be a guess.
  */
-export const describeStatus = (lifecycle: MachineLifecycle): MachineStatus =>
-  lifecycle === 'active'
-    ? { status: 'unknown', reasons: ['No monitoring is connected yet'] }
-    : { status: lifecycle, reasons: [lifecycleReasons[lifecycle]] };
+export function describeStatus(lifecycle: MachineLifecycle, warnings: string[] = []): MachineStatus {
+  if (lifecycle !== 'active') return { status: lifecycle, reasons: [lifecycleReasons[lifecycle]] };
+  return warnings.length > 0
+    ? { status: 'warning', reasons: warnings }
+    : { status: 'unknown', reasons: ['Not monitored yet'] };
+}

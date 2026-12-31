@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.18.0 |
+| Version | 0.29.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 17:46 CST |
+| Last modified | 2026-12-31 08:37 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -57,7 +57,7 @@ Fleet looks for a new release once a day. **Settings > Updates** shows what chan
 3. stops Fleet, makes a backup, starts the new version and watches it for 2 minutes.
 4. puts back the old version **and the backup** when that fails, and says why on the page.
 
-Fleet is away for a few seconds. The page connects again by itself.
+Fleet is away for less than a minute. The page connects again by itself.
 
 A release marked **Also changes this machine's setup** needs one more step, in your clone of Fleet. Which command
 depends on the workstation:
@@ -80,6 +80,9 @@ a clone with an older version it stops before it changes anything: see "Downgrad
 so what was changed in Fleet since the update is lost. A backup of that is made first, as `before-go-back-<time>.sqlite`.
 There is one step back only, and none after `--build`.
 
+Wait 3 minutes, then load the page again, and change nothing before that. The page of 0.1.4 can look finished after about 10 seconds,
+while the updater still watches for 2 minutes and undoes the change when 0.1.4 fails.
+
 ## Downgrading
 
 **Use Go back if you can.** It knows the right backup. This is for when it is not offered, or when the machine's setup must
@@ -94,6 +97,11 @@ go on:
 git checkout vX.Y.Z && ./bootstrap/install.sh --allow-downgrade root@<ip>
 ```
 
+**Never do this from 0.2.0 or newer to 0.1.4 or older.** The older Fleet refuses the newer database, so the newer one is put back, and nothing is
+gained. The older setup has also written `/opt/fleet/settings.env` without `FLEET_SECRET_KEY`, so Fleet cannot log in to machines or open its saved
+keys. `install.sh` from the newer clone repairs that: it takes the key from `/etc/fleet/private/secret-key.env`. To get the older version, use only the
+`fleet install` command below, which leaves the settings alone.
+
 1. The roles, the settings and the `fleet` program of the older version replace the newer ones. Packages and Docker are not
    downgraded, and what only the newer setup added stays.
 2. Fleet stops, a `before-go-back` backup is made, and the older release starts **with the present data**. It is watched for 2
@@ -107,6 +115,9 @@ from the day of the update. On the machine:
 
 ```
 sudo ls /var/lib/fleet/app/data/backups
+```
+
+```
 sudo fleet install X.Y.Z --allow-downgrade --backup <file>
 ```
 
@@ -156,6 +167,9 @@ Everything is in `/var/lib/fleet/app/data` on the machine (`/data` in the contai
 
 ```
 sudo ls /var/lib/fleet/app/data/backups
+```
+
+```
 sudo fleet restore scheduled-2026-12-29T08-30-00.000Z.sqlite
 ```
 
@@ -171,8 +185,55 @@ and leaves the original as it is. It takes no link, nothing that is not a databa
 changes would be lost. The app owns that folder, so `fleet` writes through the opened folder and
 follows no link in it. When the restore fails, it removes the copy again, unless an undo is still open that needs it.
 
-**On a new machine:** install Fleet there first, then do the same. This has not been tested as a whole. The spec's
+**A setup that ran while the backup was made** shows "Setup failed" after the restore, because no worker works on it any more. The
+machine itself is as it was before the restore. `guides/updating-fleet.md` says what to do.
+
+**On a new machine:** install Fleet there first, then do the same, and enter the client of Tailscale and the keys of Porkbun
+again, because backups do not have them. The spec's
 `install.sh --restore` does not exist yet.
+
+## Setting up other machines
+
+Give a machine an address, open its page and press **Set up**.
+
+**For joining the tailnet, enter an OAuth client in Settings > Integrations.** Create it in the Tailscale admin console with the
+scope "Auth Keys: Write" and the tag `tag:server`. "Devices, Core: Read" is optional and needed later for monitoring. **Test**
+says what is missing. Without a client the step is skipped, and **Run again** joins the machine later.
+
+Fleet also needs these settings on the central machine:
+
+| Setting in `/etc/fleet/bootstrap.yml` | For |
+|---|---|
+| `fleet_admin_user`, `fleet_admin_ssh_keys` | Your user on every machine. The installer has asked for them |
+| `fleet_tailscale_client_id`, `fleet_tailscale_client_secret` | Optional. The same client, for who prefers a file. One that was entered in Fleet is used instead |
+
+Run `install.sh` again after a change. **A Fleet from before this feature also needs that once,** because the button does not
+write new settings.
+
+- **A machine without working SSH** joins with one command from its console. For that, your Tailscale policy needs an SSH rule
+  once: Settings > Setup shows it, and "The rule for Tailscale SSH" in `docs/integrations.md` explains it.
+- **Two ports must be reachable** from the central machine until the machine is on the tailnet: the one of the first login, and
+  5822, where SSH listens after the step "Create your user". Open both in a firewall of the provider. If that step
+  fails because of it, open 5822 and use **Run again**.
+- **A machine that asks for a new password at the first login** cannot be set up with that password. Log in once yourself,
+  choose another, and enter that one.
+- **The console password** of your user is on the new machine until its next restart: `sudo cat /run/fleet/console-password`.
+- **When Fleet's logins are all refused,** press **Set up** on its page and start from the beginning. An active machine that was
+  installed again gets that button when its last setup has failed because a login did not answer or the fingerprint changed: use
+  **Run again** first, and wait until it gives up, which takes up to 10 minutes. In the first screen, choose the address from the
+  provider, not the old one of Tailscale. After a setup that got past "Create your user", log in as your admin user on port 5822 with Fleet's key.
+- **A Proxmox node** has its own steps, and the guide `guides/adding-a-proxmox-node.md`. From then on its panel answers only on the tailnet.
+- **Names in DNS** need the keys of Porkbun in **Settings > Integrations**. Without them that step is skipped, and **Run again**
+  creates the names later.
+- **After a failure** use **Run again** on the page of the job. It goes on where it stopped.
+
+**If `FLEET_SECRET_KEY` is lost,** such as after moving only `/var/lib/fleet/app/data` to a new machine, Fleet cannot open its
+SSH keys, and the first step fails with "Fleet's own SSH key cannot be opened". Put the old line back into
+`/opt/fleet/settings.env` in place of the one there, with nothing before it, delete `/etc/fleet/private/secret-key.env`, which has the new one, and run `install.sh` again. The role
+keeps the key in both files and stops when they differ. Keep a copy of that line and of
+`/var/lib/fleet/app/data/keys/` outside the machine: without them a new installation makes new keys, and the machines set up
+before know only the old one. The nightly
+backups have neither the keys nor this line.
 
 ## A full disk
 
@@ -183,6 +244,7 @@ Fleet can be read with no byte free, also after a restart of the machine. Nothin
 | Pages | Work, with a notice at the top. The notice first appears below 3 GB of free space |
 | Saving, Back up now | "The disk of the central machine is full, so nothing was saved" |
 | Jobs and scheduled tasks | None starts while a backup would not fit. The worker continues by itself when there is space |
+| A job that runs | Goes on. A step that must save something fails with "The disk of the central machine is full", and **Run again** continues there. A step that only has its end or a login left to save waits for space. The page shows either only when there is space |
 | Update, Go back, `fleet restore`, `fleet backup` | Refused before Fleet is stopped, with the space that they need |
 | A change during which the disk becomes full | Undone. The page may get the result only when there is space |
 
@@ -193,6 +255,8 @@ find what is large: `sudo du -xh --max-depth=2 / | sort -h | tail`. Often it is 
 
 What does not work:
 
+- **Dokploy after a restart of the machine on a full disk.** It stays stopped when there is space again, until
+  `sudo systemctl restart docker`: see "Dokploy lost its Swarm". Fleet itself comes back.
 - **Many restarts of the machine on a full disk.** Each can use up 64 of the 256 MB that are kept for it. After about four,
   Docker does not start until there is space.
 - **A program that writes without a pause** takes the space that Fleet needs to start its containers. If that happens in the
@@ -225,12 +289,17 @@ What does not work:
 | "this clone has Fleet ..., which is older than" | `git pull` in the clone. To install the older version on purpose: "Downgrading" |
 | "cannot tell which version of Fleet is on the machine", "its version is not known", or a `from_json` error of the role | `/etc/fleet/updater.json` or `/var/lib/fleet/updater/state.json` is missing or damaged, so an old clone cannot be told from a new one. See "The updater's files are damaged" |
 | "A job is running" from `install.sh` or `fleet restore` | Wait for the job. Stopping Fleet would cut it off. If the job hangs: `docker compose --project-directory /opt/fleet stop worker`, then try again |
+| "FLEET_SECRET_KEY is not the same in", or "is damaged", from `install.sh` | Fleet's settings were not changed. Put the right line, from your own copy, in `/opt/fleet/settings.env`. Only then delete `/etc/fleet/private/secret-key.env`, and run `install.sh` again. Without a copy of your own, first copy both files somewhere safe, and look for the line in `/opt/fleet/.env`, which is what Fleet runs with. Delete no file that may have the last key |
 | `Settings are missing or wrong` in the log | Names the setting, never its value. See `.env.example` |
 | `migrations were skipped` | The new version has a migration dated before one that is applied. A mistake in the release |
 | `rows that refer to missing rows` | The database is damaged. Restore a backup |
 | `A server function failed` | Has the reason that the browser does not show |
+| The keys of Porkbun or the client of Tailscale "cannot be opened" | `FLEET_SECRET_KEY` is missing or has changed, or the file was damaged. Enter them again in **Settings > Integrations** |
+| "was changed outside Fleet" | Somebody changed a record of Fleet at Porkbun. Change it back or delete it there, then try again. Fleet creates a deleted one again |
+| "already exists with the value ..., and Fleet does not keep it for this machine" | Another record has the machine's name. Delete it, on the page Domains or at Porkbun, or give the machine another name |
 | `Refused a request`, `untrusted_proxy` | The request did not come through Tailscale Serve, or `FLEET_TRUSTED_PROXIES` is wrong |
 | `The location database cannot be used` | "Detected from IP" does not work, and locations are chosen by hand. Look for `could not be downloaded` in the log of `worker` |
+| `Fleet's SSH keys could not be made` | Has the reason. Without `FLEET_SECRET_KEY` run `install.sh` again |
 | Nothing after the start of `worker` | It waits for `web` to create or migrate the database |
 
 ### Repairing Fleet with an older updater
@@ -245,12 +314,13 @@ back already or will be put back.
 Or on the machine, with the version that `sudo fleet status` shows, and not while it says that a change is running:
 
 ```
-sudo docker ps --all --quiet --filter label=com.docker.compose.project=fleet | xargs sudo docker rm --force
-sudo systemctl restart fleet-updater
-sudo fleet install <version>
+sudo sh -c '
+  docker ps --all --quiet --filter label=com.docker.compose.project=fleet | xargs --no-run-if-empty docker rm --force
+  systemctl restart fleet-updater &&
+  fleet install <version>'
 ```
 
-- The first line removes every container of Fleet. They hold no data. The other two undo what is still open and make them again.
+- `docker rm` removes every container of Fleet. They hold no data. The other two undo what is still open and make them again.
 - The last line alone can fail with "container is marked for removal and cannot be started" or "RWLayer of
   container ... is unexpectedly nil": Docker kept a container that nothing can start. With the older updater, a
   restart of the machine does not repair it.
@@ -263,8 +333,7 @@ Without `state.json` the updater takes the machine for one without Fleet: it ins
 So first find out which version ran, and make the backup by hand:
 
 ```
-sudo cat /var/lib/fleet/app/status/installed.json /etc/fleet/updater.json
-sudo fleet backup
+sudo cat /var/lib/fleet/app/status/installed.json /etc/fleet/updater.json; sudo fleet backup
 ```
 
 `version` in the first file is what ran. `setupVersion` in the second is the version of the last setup. Take a clone with the
@@ -311,29 +380,66 @@ lets through to the machine can do it. The panel also answers on port 3000 over 
 
 ## Closing public SSH
 
-From the workstation that set the machine up, on the tailnet:
+**A machine that Fleet set up** is closed at the end of its setup, except at home and without Tailscale. For one that is still
+open, press **Close public SSH** on its page. The screen before it says what is closed and how you get back in. Tick
+**Restart the machine once** if nothing important runs there: only that shows that Tailscale comes back by itself.
+
+**The central machine,** and one that was set up without Fleet, is closed from the workstation that set it up, on the tailnet.
+Close another machine from Fleet first, to see that it works with your Tailscale policy. Then wait until no job runs, because
+the restart would cut it off, and run the command that the page of the central machine shows:
 
 ```
 ./bootstrap/install.sh --lockdown atlas
 ```
 
-It asks nothing, takes about 2 minutes and restarts the machine once. For a machine in use, set
-`fleet_lockdown_reboot: false` in `/etc/fleet/bootstrap.yml` on it first. Afterwards:
+If the central machine is at home, first set `fleet_hosting: home` and `fleet_home_network`, such as `192.0.2.0/24`, in
+`/etc/fleet/bootstrap.yml` on it. Fleet does not fill them in there, and without them SSH from your home network is closed too.
+
+The command asks nothing, takes a few minutes and restarts the machine once. For a machine in use, set
+`fleet_lockdown_reboot: false` in `/etc/fleet/bootstrap.yml` on it first. The page shows the result a few minutes
+after the restart, when `fleet-audit` has run again. Without a restart that can take an hour.
+
+Afterwards:
 
 | Way in | Command |
 |---|---|
 | Tailscale SSH | `ssh alex@atlas` |
 | Normal SSH server, with your key | `ssh -p 5822 alex@atlas` |
+| At home, from the home network, with your key | `ssh -p 5822 alex@192.0.2.10`, with the address of the machine there |
+
+A machine at home that was closed by an older version of Fleet can lack the rule for the home network. Press **Check it now**
+on its page once: Fleet shows the network and adds the rule. Do the same after the home network has changed.
 
 5822 here and below is the default of `fleet_ssh_port`. The Serve ports above can be changed too: see "Another SSH port" and
 "Publishing on the tailnet" in `docs/bootstrap.md`.
 
+## Turning off the first login
+
+If a setup started with a user such as `ubuntu`, that user can still log in. First log in as your own user once. Then press
+**Turn off ubuntu** on the page of the machine, or run this on it:
+
+```
+sudo usermod --lock --expiredate 1 --shell /usr/sbin/nologin ubuntu
+```
+
+```
+sudo loginctl disable-linger ubuntu; sudo loginctl terminate-user ubuntu
+```
+
+The second command ends its sessions and its own services, which otherwise go on. The button does more: it also ends what the user
+left running outside of them, and its output names the services of the machine that have programs of this user and stay.
+
+To turn it on again: `sudo usermod --unlock --expiredate '' --shell /bin/bash ubuntu`. If its own services ran without a login
+before, then also `sudo loginctl enable-linger ubuntu`. The output of the job says so when that was the case. SFTP and port forwarding through
+Tailscale SSH stay possible for people whom your Tailscale policy lets log in as that user. To end that, delete the user.
+
 ## Locked out
 
+The owner's version is the guide `guides/locked-out.md`. Change both together.
+
 **During a lockdown:** wait. The machine opens public SSH again by itself within 5 minutes after the change, or after its
-restart. When it does not come back on the tailnet after the restart, or the installer was cut off while it made the
-change, it is at the latest 15 minutes after that. Then log in as before, with `ssh -p 5822 alex@<ip>`. This works with a
-full disk too, and a few seconds later when another program on the machine hangs.
+restart. When it does not come back on the tailnet after the restart, or the job or the installer was cut off while it made the
+change, it is at the latest 15 minutes after that. Then log in as before, with `ssh -p 5822 alex@<ip>`. This works with a full disk too, and a few seconds later when another program on the machine hangs. The job page says when the machine went back. **Run again** waits for that by itself.
 
 **Later, when Tailscale does not work:** open the provider's console, log in as your user with the console password, and
 run:
@@ -342,11 +448,23 @@ run:
 sudo fleet-restore-ssh
 ```
 
-It needs no network and no free disk space. SSH answers on the public address again, on 22 and 5822, with your key. The
-firewall is as it was before the first lockdown, so UFW rules added since then are gone. When it says that the saved
-settings are damaged, SSH is open and everything else is as it was. When it says "remove it" and shows a rule, SSH is
-open until the next restart only: remove that rule, and the machine finishes by itself. Repair Tailscale, run `install.sh` again for that
-machine, because newer rules of Fleet are gone too, and then run `--lockdown` again.
+It needs no network and no free disk space. SSH answers on the public address again, on 22 and 5822, with your key. The firewall is as it was
+before the first lockdown, so UFW rules added since then are gone. When it says that the saved settings are damaged, SSH is open and everything else is as it was. When it says "remove it" and shows a rule, SSH is open until the next restart only: remove that rule, and the machine finishes by itself. Repair Tailscale, run `install.sh` again for that machine, because newer rules of Fleet
+are gone too, and then run `--lockdown` again.
+Fleet notices it by itself within a day, over IPv4. **Close public SSH** on the page of the machine closes it again.
+
+**A Proxmox node** has no `fleet-restore-ssh`. In the provider's console, log in as root with its password and run this. It opens the panel and SSH
+to the internet again, and passwords over SSH:
+
+```
+pvesh set /cluster/firewall/options --enable 0
+rm /etc/ssh/sshd_config.d/00-fleet.conf && systemctl reload ssh
+```
+
+Repair Tailscale, then press **Run again** on the job.
+
+When the node has left your tailnet, such as after its key expired, **Run again** fails after 10 minutes, because Fleet still looks for it there. Then
+press **Set up** on the page of the machine and log in on the public address. Fleet joins it again and closes everything again.
 
 Without a console password, start the machine in the provider's rescue system and set one for your user. **Set it
 before you need it:** `sudo passwd <user>`. The installer shows one only once.
@@ -385,6 +503,10 @@ The role does not update an installed Dokploy. It only says that the version dif
 update yet. Use the panel's own update button, after a backup of its database.
 
 ## Dokploy lost its Swarm
+
+**First look whether it is only stopped.** When the machine started with a full disk, Docker could not start the Swarm and does not
+try again by itself. `sudo docker info` then shows `Swarm: error` with "no space left on device". Free some space and run
+`sudo systemctl restart docker`. Dokploy comes back with its data, and nothing below is needed.
 
 The role stops with this message when the volume `dokploy-postgres` exists but the Swarm secrets do not. The secrets
 cannot be recovered from the machine: one is the database password, the other encrypts sign-in data.

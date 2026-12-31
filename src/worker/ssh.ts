@@ -1,0 +1,412 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { connect } from 'node:net';
+import { join } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
+import { eq } from 'drizzle-orm';
+import { job as jobTable } from '../server/database/schema';
+import {
+  isTailscaleSsh,
+  markUnreachable,
+  readAccess,
+  recordRefusedLogin,
+  rootUser,
+  setAccessStatus,
+  type Access,
+} from '../server/ssh/access';
+import { jobParametersSchema, saveJobParameters } from '../server/jobs/jobParameters';
+import { fingerprintOf } from '../server/ssh/fingerprint';
+import { openFleetKeys } from '../server/ssh/fleetKeys';
+import { centralTag, fleetSshPort, serverTag, type FleetKeyType } from '../shared';
+import { StepFailure, type JobContext } from './jobContext';
+import { runCommand, type CommandResult } from './runCommand';
+import { saveFinding } from './saveFinding';
+
+const portWaitMilliseconds = 30_000;
+const portAnswerMilliseconds = 10_000;
+const longestPortWaitMilliseconds = 10 * 60_000;
+/** A machine that has joined the tailnet is no longer being installed. It may only be starting again. */
+const longestTailscaleWaitMilliseconds = 2 * 60_000;
+const connectSeconds = 15;
+const commandMilliseconds = 60_000;
+const privateFolderMode = 0o700;
+const privateFileMode = 0o600;
+const sshFailed = 255;
+const sshpassWrongPassword = 5;
+const refusedConnection = 'refused the connection';
+const tailscaleRefusal = /tailnet policy does not permit/i;
+/** Tailscale then waits until somebody approves the login in a browser. */
+const tailscaleCheck = /requires an additional check/i;
+const expiredPassword = /password change required|password has expired/i;
+
+/** Waits until something accepts connections, without trying to log in. A new server may still be starting. */
+export async function waitForPort({ database, log, signal }: JobContext, access: Access) {
+  const { id, host, port } = access;
+  const isTailscale = isTailscaleSsh(database, access);
+  const until = Date.now() + (isTailscale ? longestTailscaleWaitMilliseconds : longestPortWaitMilliseconds);
+  let problem = await tryPort(host, port, signal);
+  while (problem) {
+    if (isTailscale) await stopWithoutTailscaleSsh(host, problem, signal);
+    if (Date.now() + portWaitMilliseconds > until) {
+      markUnreachable(database, id);
+      if (isTailscale) {
+        throw new StepFailure(
+          `${host} does not answer over Tailscale. Check that the machine is on, and that "tailscale status" on it shows ` +
+            `it as connected. The Tailscale policy must also let ${centralTag} reach ${serverTag}`,
+          'not_on_tailnet',
+        );
+      }
+      const advice =
+        problem === refusedConnection
+          ? 'Its SSH server is not running, or uses another port'
+          : 'Check the address, that the machine is on, and that no firewall of the provider blocks the port';
+      const reason = problem === refusedConnection ? 'connection_refused' : 'no_answer';
+      throw new StepFailure(`Port ${port} of ${host} ${problem}. ${advice}`, reason);
+    }
+    log(
+      `Port ${port} of ${host} ${problem}. Fleet tries again in 30 seconds, for up to ${isTailscale ? 2 : 10} minutes`,
+    );
+    await wait(portWaitMilliseconds, undefined, { signal });
+    problem = await tryPort(host, port, signal);
+  }
+}
+
+/** Throws when waiting cannot help. A port that nothing listens on is refused at once, and a firewall says nothing. */
+async function stopWithoutTailscaleSsh(host: string, problem: string, signal: AbortSignal) {
+  if (problem === refusedConnection) throw tailscaleSshIsOff(host);
+  const otherProblem = await tryPort(host, fleetSshPort, signal);
+  if (otherProblem !== null && otherProblem !== refusedConnection) return;
+  throw new StepFailure(
+    `${host} is on the tailnet, but does not answer on port 22. Either the firewall of the central machine keeps Fleet away: ` +
+      'run install.sh for the central machine again, which opens it for Fleet only. Or your Tailscale policy does not let ' +
+      `${centralTag} reach port 22 of ${serverTag}`,
+    'tailscale_ssh_blocked',
+  );
+}
+
+const tailscaleSshIsOff = (host: string) =>
+  new StepFailure(
+    `Tailscale SSH is off on ${host}. Run "sudo tailscale set --ssh" on the machine, and try again`,
+    'tailscale_ssh_off',
+  );
+
+/** Null when it answers. */
+async function tryPort(host: string, port: number, signal: AbortSignal): Promise<string | null> {
+  const answer = await probePort(host, port, signal);
+  if (answer === 'open') return null;
+  return answer === 'refused' ? refusedConnection : 'does not answer';
+}
+
+/** `no_route` when this machine cannot even try, such as an IPv6 address without IPv6 here. Only a timeout is silence. */
+export type PortAnswer = 'open' | 'refused' | 'silent' | 'no_route';
+
+/** A refusal shows as well that the connections of Fleet get there. */
+export const hasAnswered = (answer: PortAnswer) => answer === 'open' || answer === 'refused';
+
+/** Asks a port once, without a login. */
+export function probePort(host: string, port: number, signal: AbortSignal): Promise<PortAnswer> {
+  signal.throwIfAborted();
+  return new Promise((resolve) => {
+    const socket = connect({ host, port, timeout: portAnswerMilliseconds });
+    const finish = (answer: PortAnswer) => {
+      socket.destroy();
+      resolve(answer);
+    };
+    socket.once('connect', () => finish('open'));
+    socket.once('timeout', () => finish('silent'));
+    socket.once('error', ({ code }: NodeJS.ErrnoException) => {
+      if (code === 'ECONNREFUSED') finish('refused');
+      else finish(code === 'ETIMEDOUT' ? 'silent' : 'no_route');
+    });
+  });
+}
+
+/** What every SSH server says first, without being asked. */
+const sshBanner = 'SSH-';
+
+/** Whether an SSH server answers on a port where another program may be the one that is meant to. */
+export function probeSshBanner(host: string, port: number, signal: AbortSignal): Promise<boolean> {
+  signal.throwIfAborted();
+  return new Promise((resolve) => {
+    const socket = connect({ host, port, timeout: portAnswerMilliseconds });
+    let received = '';
+    const finish = (isSsh: boolean) => {
+      socket.destroy();
+      resolve(isSsh);
+    };
+    socket.on('data', (part) => {
+      received += part.toString('latin1');
+      if (received.length >= sshBanner.length) finish(received.startsWith(sshBanner));
+    });
+    socket.once('timeout', () => finish(false));
+    socket.once('error', () => finish(false));
+    socket.once('close', () => finish(false));
+  });
+}
+
+/** Everything that ssh and Ansible need to log in, as files that go away with the job. */
+export interface SshFiles {
+  keyFiles: Record<FleetKeyType, string>;
+  knownHostsFile: string;
+  controlDirectory: string;
+}
+
+export function writeSshFiles(context: JobContext, access: Access): SshFiles {
+  if (!access.hostKey) throw new StepFailure('The fingerprint of this machine is not known. Read it first');
+  const confirmed = jobParametersSchema.parse(context.job.parameters).fingerprint;
+  if (fingerprintOf(access.hostKey) !== confirmed) {
+    throw new StepFailure(
+      'You confirmed another fingerprint after this job was started. Start with "Set up" on the page of the machine',
+    );
+  }
+  return writeKnownSshFiles(context, access);
+}
+
+/** For a login that has worked before. The host key in its row is the one that the owner confirmed then. */
+export function writeKnownSshFiles(
+  { directory, settings, protectSecret }: Pick<JobContext, 'directory' | 'settings' | 'protectSecret'>,
+  access: Access,
+): SshFiles {
+  let keys: Record<FleetKeyType, string>;
+  try {
+    keys = openFleetKeys(settings);
+  } catch {
+    throw new StepFailure("Fleet's own SSH key cannot be opened. FLEET_SECRET_KEY is missing or has changed");
+  }
+  // Line by line, as output is.
+  Object.values(keys).forEach((key) =>
+    key
+      .split('\n')
+      .filter((line) => line && !line.startsWith('-----'))
+      .forEach(protectSecret),
+  );
+  const save = (name: string, content: string) => {
+    const file = join(directory, name);
+    writeFileSync(file, content, { mode: privateFileMode });
+    return file;
+  };
+  const controlDirectory = join(directory, 'connections');
+  mkdirSync(controlDirectory, { recursive: true, mode: privateFolderMode });
+  return {
+    keyFiles: { ed25519: save('ed25519', keys.ed25519), rsa4096: save('rsa4096', keys.rsa4096) },
+    knownHostsFile: save('known-hosts', `${hostKeyName(access)} ${access.hostKey}\n`),
+    controlDirectory,
+  };
+}
+
+/** One name for all addresses and ports of a machine, because its host key is the same on each of them. */
+const hostKeyName = ({ machineId }: Access) => `fleet-${machineId}`;
+
+/** Never the owner's settings, never another key, and only the host key that the owner confirmed. */
+export const sshOptions = (access: Access, { knownHostsFile }: SshFiles): string[] =>
+  [
+    ['IdentitiesOnly', 'yes'],
+    ['IdentityAgent', 'none'],
+    ['UserKnownHostsFile', knownHostsFile],
+    ['GlobalKnownHostsFile', '/dev/null'],
+    ['HostKeyAlias', hostKeyName(access)],
+    ['StrictHostKeyChecking', 'yes'],
+    ['UpdateHostKeys', 'no'],
+    ['ConnectTimeout', String(connectSeconds)],
+    ['ServerAliveInterval', '15'],
+  ].flatMap(([name = '', value = '']) => ['-o', `${name}=${value}`]);
+
+const keyOptions = (keyFile: string) => [
+  '-i',
+  keyFile,
+  '-o',
+  'BatchMode=yes',
+  '-o',
+  'PreferredAuthentications=publickey',
+];
+const passwordOptions = [
+  '-o',
+  'PubkeyAuthentication=no',
+  '-o',
+  'PreferredAuthentications=password',
+  '-o',
+  'NumberOfPasswordPrompts=1',
+];
+
+/** Tailscale knows who connects, so nothing is offered and the login succeeds or fails at once. */
+const tailscaleOptions = [
+  '-o',
+  'BatchMode=yes',
+  '-o',
+  'PubkeyAuthentication=no',
+  '-o',
+  'PreferredAuthentications=none',
+];
+
+export type LoginWith = { keyType: FleetKeyType } | { password: string } | 'tailscale_ssh';
+
+function optionsFor(loginWith: LoginWith, { keyFiles }: SshFiles): string[] {
+  if (loginWith === 'tailscale_ssh') return tailscaleOptions;
+  return 'password' in loginWith ? passwordOptions : keyOptions(keyFiles[loginWith.keyType]);
+}
+
+interface MachineCommand {
+  command: string;
+  input?: string;
+  loginWith: LoginWith;
+  timeoutMilliseconds?: number;
+}
+
+/** Runs one fixed command on the machine over a new connection. Values go in through `input`, never into the command. */
+export async function runOnMachine(
+  context: JobContext,
+  access: Access,
+  files: SshFiles,
+  command: MachineCommand,
+): Promise<CommandResult> {
+  // Without this, an SSH server that answers there after Tailscale SSH was turned off would be asked for Fleet's key.
+  const loginWith = isTailscaleSsh(context.database, access) ? 'tailscale_ssh' : command.loginWith;
+  const isWithPassword = loginWith !== 'tailscale_ssh' && 'password' in loginWith;
+  const result = await runSsh(context, access, files, { ...command, loginWith });
+  if (result.hasTimedOut && !tailscaleCheck.test(result.problems)) {
+    throw new StepFailure(`${access.host} did not answer in time`, 'no_answer');
+  }
+  const mustChangePassword = expiredPassword.test(result.problems);
+  if (
+    result.hasTimedOut ||
+    mustChangePassword ||
+    result.code === sshFailed ||
+    (isWithPassword && result.code === sshpassWrongPassword)
+  ) {
+    const isRefused = result.code === sshpassWrongPassword || /Permission denied/i.test(result.problems);
+    throw await explainLoginFailure(context, access, { problems: result.problems, loginWith, isRefused });
+  }
+  if (result.code === 0) await rememberLogin(context);
+  return result;
+}
+
+/**
+ * Right after the login, because what follows can fail and the fingerprint is proven all the same. Only once for a job:
+ * saving waits when the disk is full, and nothing may wait while a machine is about to undo a change.
+ */
+async function rememberLogin(context: JobContext) {
+  const { database, job } = context;
+  const row = database.select({ parameters: jobTable.parameters }).from(jobTable).where(eq(jobTable.id, job.id)).get();
+  if (jobParametersSchema.safeParse(row?.parameters).data?.hasLoggedIn) return;
+  await saveFinding(context, (transaction) => saveJobParameters(transaction, job.id, { hasLoggedIn: true }));
+}
+
+/** The same without a look at the result. A failure changes nothing that Fleet knows about the login. */
+export function runSsh(
+  { directory, signal }: Pick<JobContext, 'directory' | 'signal'>,
+  access: Access,
+  files: SshFiles,
+  { command, input, loginWith, timeoutMilliseconds = commandMilliseconds }: MachineCommand,
+): Promise<CommandResult> {
+  const isWithPassword = loginWith !== 'tailscale_ssh' && 'password' in loginWith;
+  const parameters = [
+    '-F',
+    '/dev/null',
+    '-T',
+    ...sshOptions(access, files),
+    ...optionsFor(loginWith, files),
+    '-p',
+    String(access.port),
+    '-l',
+    access.username,
+    '--',
+    access.host,
+    command,
+  ];
+  return runCommand(
+    isWithPassword ? 'sshpass' : 'ssh',
+    isWithPassword ? ['-d', '3', 'ssh', ...parameters] : parameters,
+    {
+      environment: commandEnvironment({ directory }),
+      signal,
+      timeoutMilliseconds,
+      ...(input !== undefined && { input }),
+      ...(isWithPassword && { secret: `${loginWith.password}\n` }),
+    },
+  );
+}
+
+/** What a program that Fleet starts may see. The worker's own environment has secrets. */
+export const commandEnvironment = ({ directory }: Pick<JobContext, 'directory'>): Record<string, string> => ({
+  PATH: process.env.PATH ?? '',
+  HOME: directory,
+  // Ansible leaves folders behind when it is stopped.
+  TMPDIR: directory,
+  LC_ALL: 'C.UTF-8',
+});
+
+/** Finds out why a login failed, remembers it, and counts a refused one. */
+async function explainLoginFailure(
+  context: JobContext,
+  access: Access,
+  { problems, loginWith, isRefused }: { problems: string; loginWith: LoginWith; isRefused: boolean },
+): Promise<StepFailure> {
+  const { host, port, username } = access;
+  context.log(problems);
+  const save = (status: Access['status'], { isCounted = false } = {}) =>
+    saveFinding(context, (transaction) => {
+      // The step before may have found a better way in and removed this one.
+      if (readAccess(transaction, access.id)) setAccessStatus(transaction, access.id, status);
+      if (isCounted) recordRefusedLogin(transaction, access);
+    });
+  if (/HOST IDENTIFICATION HAS CHANGED|Host key verification failed|host key is known/i.test(problems)) {
+    await save('host_key_changed');
+    return new StepFailure(
+      `The fingerprint of ${host} is not the one that you confirmed, so Fleet stopped before the login. If the ` +
+        'machine was installed again, read its fingerprint again. If not, somebody may be between Fleet and the machine',
+      'host_key_changed',
+    );
+  }
+  if (tailscaleRefusal.test(problems) || tailscaleCheck.test(problems)) {
+    await save('refused');
+    if (username !== rootUser) {
+      return new StepFailure(
+        `Port ${port} of ${host} belongs to Tailscale SSH, which Fleet uses only as root. Choose Tailscale SSH as the way to log ` +
+          `in, or the port of the SSH server of the machine for ${username}`,
+      );
+    }
+    const fault = tailscaleCheck.test(problems)
+      ? `wants somebody to approve each login of Fleet to ${host} in a browser`
+      : `does not let Fleet log in to ${host} as root`;
+    return new StepFailure(
+      `Your Tailscale policy ${fault}. It needs the SSH rule from ${centralTag} to ${serverTag} with the user root and ` +
+        `the action accept. The central machine needs the tag ${centralTag}, and this machine ${serverTag}`,
+      'tailscale_ssh_refused',
+    );
+  }
+  if (loginWith === 'tailscale_ssh' && isRefused) {
+    await save('refused');
+    return tailscaleSshIsOff(host);
+  }
+  if (expiredPassword.test(problems)) {
+    await save('refused');
+    return new StepFailure(
+      `${host} wants a new password for ${username} at the first login. Log in once yourself, choose one, and enter it here`,
+      'password_expired',
+    );
+  }
+  if (typeof loginWith === 'object' && 'password' in loginWith && isRefused) {
+    await save('refused', { isCounted: true });
+    if (/Permission denied \((?!.*password)/.test(problems)) {
+      return new StepFailure(
+        `${host} does not accept passwords for ${username}. Add Fleet's public key to the machine and log in with that`,
+        'password_not_accepted',
+      );
+    }
+    return new StepFailure(
+      `${host} refused the password for ${username}. Check the user name and the password`,
+      'password_refused',
+    );
+  }
+  if (isRefused || /Too many authentication failures/i.test(problems)) {
+    await save('refused', { isCounted: true });
+    return new StepFailure(
+      `${host} refused Fleet's key for ${username}. Check the user name, and that Fleet's public key is on the machine`,
+      'key_refused',
+    );
+  }
+  await saveFinding(context, (transaction) => markUnreachable(transaction, access.id));
+  return new StepFailure(
+    `Fleet could not connect to port ${port} of ${host}: ${problems.split('\n').at(-1) ?? ''}`,
+    'no_answer',
+  );
+}

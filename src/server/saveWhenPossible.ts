@@ -9,13 +9,13 @@ const defaultRetryMilliseconds = 10_000;
  * before that.
  */
 export async function saveWhenPossible<Result>(
-  save: () => Result,
+  save: () => Result | Promise<Result>,
   signal: AbortSignal,
   retryMilliseconds = defaultRetryMilliseconds,
 ): Promise<Result | undefined> {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return save();
+      return await save();
     } catch (error) {
       if (!isDiskFull(error)) throw error;
     }

@@ -1,0 +1,45 @@
+import type { Transaction } from '../server/database/connection';
+import type { Job } from '../server/jobs/claimJob';
+import type { JobStepKey, JobType } from '../shared';
+import type { JobContext, Step } from './jobContext';
+import { checkService } from './domains/checkService';
+import { changeRecords, readAllDomains } from './domains/records';
+import { testSite } from './domains/testSite';
+import { waitForDns } from './domains/waitForDns';
+import { explainCutOffLockdown, lockDownMachine } from './lockdown/closePublicSsh';
+import { explainCutOffTurnOff, turnOffFirstLogin } from './lockdown/turnOffFirstLogin';
+import { readHostKey } from './readHostKey';
+import { publishNames, setUpMachine } from './setUpMachine';
+import { setUpProxmoxNode } from './setUpProxmoxNode';
+import { testLogin } from './testLogin';
+
+export interface JobDefinition {
+  steps: Readonly<Partial<Record<string, Step>>>;
+  /** Before the first step, each time the job starts. */
+  begin?: (context: Omit<JobContext, 'log' | 'startedAt' | 'isLookingAgain'>) => void;
+  /** In the same change that saves how the job ended, also when the worker had stopped in the middle of it. */
+  end?: (transaction: Transaction, job: Job) => void;
+}
+
+type CompleteDefinition<Type extends JobType> = JobDefinition & { steps: Readonly<Record<JobStepKey<Type>, Step>> };
+
+/** Every type of job, with all the steps that `jobStepKeys` in `src/shared/jobs.ts` lists for it. */
+export const jobDefinitions: { readonly [Type in JobType]: CompleteDefinition<Type> } = {
+  read_host_key: { steps: { read_host_key: readHostKey } },
+  test_login: { steps: { test_login: testLogin } },
+  set_up_machine: setUpMachine,
+  set_up_proxmox_node: setUpProxmoxNode,
+  lock_down_machine: {
+    steps: { lockdown: lockDownMachine },
+    end: (transaction, { id }) => explainCutOffLockdown(transaction, id),
+  },
+  turn_off_first_login: {
+    steps: { turn_off_first_login: turnOffFirstLogin },
+    end: (transaction, { id }) => explainCutOffTurnOff(transaction, id),
+  },
+  update_names: { steps: { dns: publishNames } },
+  read_domains: { steps: { read_domains: readAllDomains } },
+  check_service: { steps: { check_service: checkService } },
+  change_records: { steps: { change_records: changeRecords } },
+  point_name: { steps: { change_records: changeRecords, wait_for_dns: waitForDns, test_site: testSite } },
+};

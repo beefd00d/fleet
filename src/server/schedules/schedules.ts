@@ -8,12 +8,21 @@ import { saveWhenPossible } from '../saveWhenPossible';
 const millisecondsPerSecond = 1000;
 const runRetentionMilliseconds = 90 * 86_400_000;
 
-export type TaskKey = 'fleet_backup' | 'fleet_release_check';
+/** How often Fleet asks each Proxmox node for its guests and its storage. */
+export const guestReadSeconds = 5 * 60;
+
+/** How often Fleet reads the records of the domains that it manages. */
+const domainReadSeconds = 15 * 60;
+
+export type TaskKey = 'fleet_backup' | 'fleet_release_check' | 'specs_refresh' | 'proxmox_refresh' | 'domains_read';
 
 /** Only the first values. After that the table counts, so a change to a schedule works at once. */
 const firstSchedules: Record<TaskKey, { cronExpression: string } | { intervalSeconds: number }> = {
   fleet_backup: { cronExpression: '30 2 * * *' },
   fleet_release_check: { intervalSeconds: 86_400 },
+  specs_refresh: { intervalSeconds: 86_400 },
+  proxmox_refresh: { intervalSeconds: guestReadSeconds },
+  domains_read: { intervalSeconds: domainReadSeconds },
 };
 const taskKeys = Object.keys(firstSchedules) as TaskKey[];
 

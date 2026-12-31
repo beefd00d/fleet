@@ -72,6 +72,10 @@ fleet_app_serve_port: 8443
 fleet_dokploy_panel_serve_port: 8444
 # Tailscale login that may use Fleet. Empty allows the account that signs the machine in.
 fleet_owner_login: ""
+# Optional: the OAuth client with which Fleet adds new machines to the tailnet. It can also be entered in Fleet, under
+# Settings > Integrations, and that one is used first. It needs the scope "Auth Keys: Write" and the tag tag:server.
+fleet_tailscale_client_id: ""
+fleet_tailscale_client_secret: ""
 # GitHub repository that Fleet's releases come from. install.sh sets it to the one it was cloned from.
 fleet_repository: "example/fleet"
 # Release to install, such as 1.2.3. Empty installs the one that belongs to this version of bootstrap/. An installed

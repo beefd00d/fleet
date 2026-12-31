@@ -1,0 +1,148 @@
+{
+  "schema_version": 1,
+  "script_version": "1.3.0",
+  "generated_at": "2026-12-30T12:00:00Z",
+  "duration_milliseconds": 300,
+  "sections": {
+    "system": {
+      "hostname": {
+        "status": "known",
+        "value": {
+          "running": "atlas",
+          "configured": "atlas"
+        }
+      },
+      "operating_system": {
+        "status": "known",
+        "value": {
+          "name": "Ubuntu 24.04.5 LTS",
+          "id": "ubuntu",
+          "version_id": "13"
+        }
+      },
+      "kernel": {
+        "status": "known",
+        "value": {
+          "release": "6.12.0-example",
+          "architecture": "x86_64"
+        }
+      },
+      "virtualization": {
+        "status": "known",
+        "value": {
+          "type": "kvm",
+          "is_container": false
+        }
+      }
+    },
+    "hardware": {
+      "processor": {
+        "status": "known",
+        "value": {
+          "model": "Example Processor",
+          "maximum_megahertz": null,
+          "sockets": 1,
+          "cores": 1,
+          "threads": 2
+        }
+      },
+      "memory": {
+        "status": "known",
+        "value": {
+          "total_kilobytes": 4094304,
+          "swap_kilobytes": 0
+        }
+      },
+      "disks": {
+        "status": "known",
+        "value": [
+          {
+            "name": "sda",
+            "model": "QEMU HARDDISK",
+            "serial": "drive-scsi0",
+            "size_bytes": 85899345920,
+            "rotational": false,
+            "transport": null,
+            "mount_points": ["/", "/boot", "/boot/efi"],
+            "arrays": [],
+            "volumes": [
+              {
+                "name": "sda1",
+                "type_name": "Linux filesystem",
+                "size_bytes": 83751862272,
+                "filesystem_type": "ext4",
+                "label": "cloudimg-rootfs",
+                "encrypted": false,
+                "group": null,
+                "mount_points": ["/"]
+              },
+              {
+                "name": "sda14",
+                "type_name": "BIOS boot",
+                "size_bytes": 4194304,
+                "filesystem_type": null,
+                "label": null,
+                "encrypted": false,
+                "group": null,
+                "mount_points": []
+              },
+              {
+                "name": "sda15",
+                "type_name": "EFI System",
+                "size_bytes": 111149056,
+                "filesystem_type": "vfat",
+                "label": "UEFI",
+                "encrypted": false,
+                "group": null,
+                "mount_points": ["/boot/efi"]
+              },
+              {
+                "name": "sda16",
+                "type_name": "Linux extended boot",
+                "size_bytes": 957349888,
+                "filesystem_type": "ext4",
+                "label": "BOOT",
+                "encrypted": false,
+                "group": null,
+                "mount_points": ["/boot"]
+              }
+            ]
+          }
+        ]
+      },
+      "disk_groups": {
+        "status": "known",
+        "value": []
+      },
+      "filesystems": {
+        "status": "known",
+        "value": [
+          {
+            "type": "ext4",
+            "mount_points": ["/"],
+            "read_only": false,
+            "size_bytes": 80530636800,
+            "used_bytes": 22548578304,
+            "free_bytes": 57982058496
+          },
+          {
+            "type": "ext4",
+            "mount_points": ["/boot"],
+            "read_only": false,
+            "size_bytes": 922746880,
+            "used_bytes": 122683392,
+            "free_bytes": 735051776
+          },
+          {
+            "type": "vfat",
+            "mount_points": ["/boot/efi"],
+            "read_only": false,
+            "size_bytes": 110100480,
+            "used_bytes": 6291456,
+            "free_bytes": 103809024
+          }
+        ]
+      }
+    }
+  }
+}

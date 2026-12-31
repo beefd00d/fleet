@@ -64,6 +64,20 @@
     docker_existing_settings: >-
       {{ (docker_settings_text.content | b64decode | from_json) if docker_settings_file.stat.exists else {} }}
 
+- name: Look for Docker
+  ansible.builtin.stat:
+    path: /usr/bin/docker
+  register: docker_program
+
+- name: Say what cannot be previewed yet
+  ansible.builtin.debug:
+    msg: "No preview: the rest of this role installs Docker"
+  when: ansible_check_mode and not docker_program.stat.exists
+
+- name: End the preview of this role
+  ansible.builtin.meta: end_role
+  when: ansible_check_mode and not docker_program.stat.exists
+
 # The pin above decides the version. Asking for it by name would fail where a newer one is installed already.
 - name: Install Docker # noqa: package-latest
   ansible.builtin.apt:

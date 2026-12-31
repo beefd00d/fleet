@@ -1,0 +1,85 @@
+---
+- name: Find the interfaces that lead to the internet
+  ansible.builtin.script: list-public-interfaces
+  args:
+    executable: python3
+  register: proxmox_firewall_interfaces
+  changed_when: false
+  check_mode: false
+
+# Default routes of every table, because one for a part of the traffic leads to the internet too.
+- name: Read the interfaces and the default routes
+  ansible.builtin.command: ip -json {{ item }}
+  loop: [-details address show, -4 route show default table all, -6 route show default table all]
+  register: proxmox_firewall_network
+  changed_when: false
+  check_mode: false
+
+- name: Check the interfaces and the settings
+  ansible.builtin.assert:
+    that:
+      - proxmox_firewall_ways_out | length > 0
+      - proxmox_firewall_ways_out | reject('match', proxmox_firewall_interface_name) | list | length == 0
+      - proxmox_firewall_internal | reject('match', proxmox_firewall_interface_name) | list | length == 0
+      - proxmox_firewall_ways_out | intersect(proxmox_firewall_internal) | length == 0
+      - proxmox_firewall_setting_problems | length == 0
+    fail_msg: >-
+      {{ proxmox_firewall_setting_problems | join('. ')
+         or 'The interfaces with a default route (' ~ proxmox_firewall_ways_out | join(', ') ~ ') or in
+         proxmox_firewall_internal_interfaces (' ~ proxmox_firewall_internal | join(', ') ~ ") cannot be used: Proxmox's
+         firewall needs names of letters, digits and _, and none can be in both" }}. Nothing was changed
+    quiet: true
+
+- name: Name the other interfaces that are closed
+  ansible.builtin.debug:
+    msg: >-
+      Closed too: {{ proxmox_firewall_closed_interfaces | join(', ') }}. Whoever is on these networks cannot reach services of
+      the node any more, except where Proxmox lets the network of the node's own address in. To open one, add a rule for the
+      interface under Datacenter > Firewall. A name with a hyphen cannot be in a rule.
+  when: proxmox_firewall_closed_interfaces | length > 0
+
+- name: Name what the owner's own rules mean now
+  ansible.builtin.debug:
+    msg: >-
+      {{ proxmox_firewall_owner_rules | length }} rules in Proxmox's firewall are not Fleet's and stay. What they allow stays
+      open{{ '' if proxmox_firewall_is_home else ', except the ports that Fleet closes to the internet: ' ~ proxmox_firewall_tcp_ports }}.
+  when: proxmox_firewall_owner_rules | length > 0
+
+- name: Name the change of the default
+  ansible.builtin.debug:
+    msg: >-
+      Input Policy under Datacenter > Firewall was {{ proxmox_firewall_cluster_options.policy_in }}. It becomes
+      {{ proxmox_firewall_policy }}: from now on, every port that no rule allows is closed.
+  when:
+    - "'policy_in' in proxmox_firewall_cluster_options"
+    - not proxmox_firewall_has_policy
+
+- name: Compare the addition to the firewall service
+  ansible.builtin.copy:
+    src: pve-firewall-fleet.conf
+    dest: /etc/systemd/system/pve-firewall.service.d/fleet.conf
+    owner: root
+    group: root
+    mode: "0644"
+  check_mode: true
+  diff: false
+  register: proxmox_firewall_addition
+
+# As in the firewall role: arming stops at the undo of somebody else.
+- name: Read the state of the undo tool
+  ansible.builtin.command: fleet-rollback status
+  register: proxmox_firewall_undo
+  changed_when: false
+  check_mode: false
+  failed_when: false # In a preview of a new node it is not installed yet.
+
+- name: Change the firewall
+  ansible.builtin.include_tasks: change.yml
+  when: >-
+    not proxmox_firewall_is_on
+    or not proxmox_firewall_has_policy
+    or proxmox_firewall_addition is changed
+    or proxmox_firewall_missing_first | length > 0
+    or proxmox_firewall_missing_last | length > 0
+    or proxmox_firewall_stale | length > 0
+    or (proxmox_firewall_undo.stdout | default('{}', true) | from_json).armed | default(false)

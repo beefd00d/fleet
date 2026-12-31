@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test as base, type Page } from '@playwright/test';
@@ -28,6 +28,17 @@ export async function takeScreenshot(page: Page, name: string) {
  */
 export const openPage = (page: Page, address: string) => page.goto(address, { waitUntil: 'networkidle' });
 
+/**
+ * Picks an entry of an open list. A list takes no clicks while it opens. Playwright then scrolls the page to try again, and
+ * the list jumps to the other side of its field between the press and the release of the button.
+ */
+export async function pick(page: Page, entry: string) {
+  const list = page.locator('.ant-select-dropdown').filter({ has: page.getByTitle(entry, { exact: true }) });
+  await expect(list).toBeVisible();
+  await expect(list).not.toHaveClass(/ant-slide/);
+  await list.getByTitle(entry, { exact: true }).click();
+}
+
 export async function expectNoSidewaysScrolling(page: Page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
@@ -43,11 +54,86 @@ export async function expectCardsToHoldTheirContent(page: Page) {
   expect(tooWide).toEqual([]);
 }
 
+/** From WCAG 2, level AA, for text of an ordinary size. */
+const lowestContrast = 4.5;
+
+/** Every visible text can be read: its color differs enough from what is behind it. */
+export async function expectReadableText(page: Page) {
+  // Colors change with an animation when a tab opens.
+  await page.waitForTimeout(500);
+  const faint = await page.evaluate((lowest) => {
+    const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    if (!canvas) throw new Error('This browser cannot draw');
+    /** The browser itself puts one color over the other, so every way to write one works. */
+    const paint = (colors: string[]) => {
+      canvas.clearRect(0, 0, 1, 1);
+      for (const color of colors) {
+        canvas.fillStyle = color;
+        canvas.fillRect(0, 0, 1, 1);
+      }
+      return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    };
+    const luminance = (color: number[]) => {
+      const [red = 0, green = 0, blue = 0] = color.map((part) =>
+        part <= 10 ? part / 255 / 12.92 : ((part / 255 + 0.055) / 1.055) ** 2.4,
+      );
+      return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    };
+    const found = new Set<string>();
+    const texts: { element: Element | null; text: string | undefined; color?: string }[] = [
+      ...document.querySelectorAll<HTMLInputElement>('input:placeholder-shown, textarea:placeholder-shown'),
+    ].map((element) => ({
+      element,
+      text: element.placeholder,
+      color: getComputedStyle(element, '::placeholder').color,
+    }));
+    const nodes = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (nodes.nextNode()) {
+      texts.push({ element: nodes.currentNode.parentElement, text: nodes.currentNode.textContent?.trim() });
+    }
+    for (const { element, text, color } of texts) {
+      if (!text || !element?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      if (element.closest('.sr-only, script, style, :disabled, [aria-disabled="true"]')) continue;
+      const behind: string[] = [];
+      for (let one: Element | null = element; one; one = one.parentElement) {
+        behind.unshift(getComputedStyle(one).backgroundColor);
+      }
+      const background = ['white', ...behind];
+      const [light = 0, dark = 0] = [
+        paint(background),
+        paint([...background, color ?? getComputedStyle(element).color]),
+      ]
+        .map(luminance)
+        .toSorted((first, second) => second - first);
+      const contrast = (light + 0.05) / (dark + 0.05);
+      if (contrast < lowest) found.add(`${contrast.toFixed(1)} ${text.slice(0, 40)}`);
+    }
+    return [...found];
+  }, lowestContrast);
+  expect(faint).toEqual([]);
+}
+
 interface Fixtures {
   /** Fails the test when the browser complains, such as about a page that differs from what the server sent. */
   noProblems: undefined;
   /** Starts a Fleet of its own for this test, with only the first roles and locations. */
-  startOwnFleet: (options?: { prepare?: (database: Database) => void; installer?: boolean }) => Promise<RunningFleet>;
+  startOwnFleet: (options?: {
+    prepare?: (database: Database) => void;
+    installer?: boolean;
+    environment?: Record<string, string>;
+  }) => Promise<RunningFleet>;
+}
+
+/** A database with the first roles and locations, as Fleet makes it at its first start. */
+export async function prepareDatabase(dataDirectory: string, prepare?: (database: Database) => void) {
+  const database = openDatabase(databaseFileIn(dataDirectory));
+  await migrateDatabase(database, {
+    migrationsDirectory: 'drizzle',
+    backupDirectory: backupDirectoryIn(dataDirectory),
+  });
+  seedDatabase(database, 'data');
+  prepare?.(database);
+  database.$client.close();
 }
 
 export const test = base.extend<Fixtures>({
@@ -64,31 +150,25 @@ export const test = base.extend<Fixtures>({
     },
     { auto: true },
   ],
-  // Playwright reads the names of the fixtures from here, so an empty pattern is the way to ask for none.
-  // oxlint-disable-next-line no-empty-pattern
-  startOwnFleet: async ({}, provide) => {
+  startOwnFleet: async ({ page }, provide) => {
     const directory = mkdtempSync(join(tmpdir(), 'fleet-browser-'));
     const running: RunningFleet[] = [];
-    await provide(async ({ prepare, installer } = {}) => {
+    await provide(async ({ prepare, installer, environment } = {}) => {
       const dataDirectory = join(directory, 'data');
-      const database = openDatabase(databaseFileIn(dataDirectory));
-      await migrateDatabase(database, {
-        migrationsDirectory: 'drizzle',
-        backupDirectory: backupDirectoryIn(dataDirectory),
-      });
-      seedDatabase(database, 'data');
+      await prepareDatabase(dataDirectory, prepare);
       writeExampleLookups(dataDirectory);
-      prepare?.(database);
-      database.$client.close();
       const fleet = await startFleet({
         NODE_ENV: 'test',
         FLEET_DEVELOPMENT_LOGIN: ownerLogin,
         FLEET_DATA_DIRECTORY: dataDirectory,
         ...(installer && installerSettings(directory)),
+        ...environment,
       });
       running.push(fleet);
       return fleet;
     });
+    // An open page would still ask, and complain that nobody answers.
+    await page.goto('about:blank');
     await Promise.all(running.map((fleet) => fleet.stop()));
     rmSync(directory, { recursive: true });
   },
@@ -100,24 +180,18 @@ export { expect } from '@playwright/test';
 function installerSettings(directory: string): Record<string, string> {
   const auditDirectory = join(directory, 'audit');
   mkdirSync(auditDirectory);
-  const detected = { family: 'ipv4', interface: 'eth0', prefix_length: 24 };
-  const addresses = [
-    { ...detected, address: '192.0.2.10', scope: 'public' },
-    { ...detected, address: '100.64.0.10', scope: 'tailnet', interface: 'tailscale0', prefix_length: 32 },
-  ];
+  const audit = JSON.parse(readFileSync('tests/recorded/fleetAudit/ubuntu-24.04.json', 'utf8')) as object;
   writeFileSync(
     join(auditDirectory, 'latest.json'),
-    JSON.stringify({
-      schema_version: 1,
-      generated_at: new Date().toISOString(),
-      sections: { network: { addresses: { status: 'known', value: addresses } } },
-    }),
+    JSON.stringify({ ...audit, generated_at: new Date().toISOString() }),
   );
   return {
     FLEET_CENTRAL_NAME: 'atlas',
     FLEET_CENTRAL_LOCATION: 'nyc',
     FLEET_BASE_DOMAIN: 'example.dev',
     FLEET_ADMIN_USER: 'alex',
+    FLEET_ADMIN_SSH_KEYS: '["ssh-ed25519 AAAAexample alex"]',
+    FLEET_SECRET_KEY: 'a1'.repeat(32),
     FLEET_AUDIT_DIRECTORY: auditDirectory,
   };
 }

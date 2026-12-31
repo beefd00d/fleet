@@ -1,6 +1,15 @@
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/sqlite-core';
-import type { MachineDetails } from '../../shared';
+import { and, asc, desc, eq, isNull } from 'drizzle-orm';
+import {
+  describeAddressPlace,
+  diskSectionSchema,
+  filesystemSectionSchema,
+  findSetupExclusion,
+  isProxmoxNode,
+  isServer,
+  type MachineDetails,
+} from '../../shared';
+import { readKernel } from '../detection/readKernel';
+import { readSection } from '../detection/readSection';
 import type { Database, Reader } from '../database/connection';
 import {
   fleetKey,
@@ -13,9 +22,17 @@ import {
   role,
   tag,
 } from '../database/schema';
+import { listNamesOfMachine } from '../dns/recordAddresses';
 import { formatMoment } from '../formatMoment';
+import { networkOf } from './addressScope';
 import { getWebSettings } from '../settings';
+import { findHostingChangeProblem } from './changeHosting';
+import { listPossibleKinds } from './changeMachine';
+import { describeStorage } from './describeStorage';
 import { describeStatus } from './health';
+import { listWarnings } from './warnings';
+import { readMainRoleCode } from './mainRole';
+import { listGuests, readProxmoxFacts } from './proxmoxFacts';
 
 /** The fields that the owner edits, as the form shows them. */
 export function readDetails(database: Reader, machineId: string): MachineDetails | undefined {
@@ -47,6 +64,7 @@ export function readDetails(database: Reader, machineId: string): MachineDetails
       .all()
       .map(({ name }) => name),
     alwaysOn: values.alwaysOn,
+    isHomeGateway: values.isHomeGateway,
     acceptsNewServices: values.acceptsNewServices,
     placementNotes: values.placementNotes,
     notes: values.notes,
@@ -65,14 +83,26 @@ export function readDetails(database: Reader, machineId: string): MachineDetails
   };
 }
 
+/** What to look at when the main role and the system disagree. Fleet changes neither by itself. */
+function findRoleNote({ isNode, hasProxmox, wasRead }: { isNode: boolean; hasProxmox: boolean; wasRead: boolean }) {
+  if (hasProxmox && !isNode) {
+    return 'Proxmox runs on this machine, but its main role is another one. Give it the main role Proxmox node to see its virtual machines and containers';
+  }
+  if (isNode && wasRead && !hasProxmox) {
+    return 'The main role of this machine is Proxmox node, but Fleet has not found Proxmox on it';
+  }
+  return null;
+}
+
 /** Everything the page of one machine shows. */
 export function readMachine(database: Database, machineId: string) {
-  const parent = alias(machine, 'parent');
   const row = database
     .select({
+      target: machine,
       id: machine.id,
       name: machine.name,
       identifier: machine.identifier,
+      kind: machine.kind,
       lifecycle: machine.lifecycle,
       isCentral: machine.isCentral,
       hosting: machine.hosting,
@@ -80,6 +110,8 @@ export function readMachine(database: Database, machineId: string) {
       detectedLocation: machine.detectedLocation,
       os: machine.os,
       arch: machine.arch,
+      virtualization: machine.virtualization,
+      disks: machine.disks,
       threads: machine.threads,
       cpuModel: machine.cpuModel,
       cpuGhz: machine.cpuGhz,
@@ -92,28 +124,98 @@ export function readMachine(database: Database, machineId: string) {
       locationId: machine.locationId,
       city: location.city,
       country: location.country,
-      parentId: machine.parentId,
-      parentName: parent.name,
     })
     .from(machine)
     .leftJoin(location, eq(machine.locationId, location.id))
-    .leftJoin(parent, eq(machine.parentId, parent.id))
     .where(eq(machine.id, machineId))
     .get();
   const details = readDetails(database, machineId);
   if (!row || !details) return null;
 
-  const { updatedAt, specsDetectedAt, ...values } = row;
+  const { target, updatedAt, specsDetectedAt, disks, ...values } = row;
+  const filesystemSection = readSection(database, machineId, 'filesystems', filesystemSectionSchema);
+  const proxmox = readProxmoxFacts(database, machineId);
+  const mainRoleCode = readMainRoleCode(database, machineId);
+  const isNode = isProxmoxNode(mainRoleCode);
   const { FLEET_BASE_DOMAIN: baseDomain, FLEET_ADMIN_USER: adminUser } = getWebSettings();
+  const addressRows = database
+    .select({
+      id: machineAddress.id,
+      address: machineAddress.address,
+      family: machineAddress.family,
+      scope: machineAddress.scope,
+      label: machineAddress.label,
+      isPrimary: machineAddress.isPrimary,
+      source: machineAddress.source,
+      status: machineAddress.status,
+      networkInterface: machineAddress.interface,
+      prefix: machineAddress.prefix,
+      evidence: machineAddress.evidence,
+      reverseNames: machineAddress.reverseNames,
+      reverseLookedUpAt: machineAddress.reverseLookedUpAt,
+      lastSeenAt: machineAddress.lastSeenAt,
+    })
+    .from(machineAddress)
+    .where(eq(machineAddress.machineId, machineId))
+    .orderBy(
+      asc(machineAddress.family),
+      desc(machineAddress.isPrimary),
+      // 'active' comes before 'missing'.
+      asc(machineAddress.status),
+      asc(machineAddress.address),
+    )
+    .all();
+  const names = listNamesOfMachine(
+    database,
+    machineId,
+    addressRows.map(({ address }) => address),
+  );
+  const addresses = addressRows.map(
+    ({ networkInterface, prefix, evidence, reverseLookedUpAt, lastSeenAt, ...address }) => ({
+      ...address,
+      names: names.byAddress.get(address.address) ?? [],
+      networkInterface,
+      place: describeAddressPlace({ scope: address.scope, networkInterface, evidence }),
+      // An IPv6 address often comes with a whole range, of which only the addresses in use are on the list.
+      range:
+        address.scope === 'public' && address.family === 'ipv6' && prefix !== null
+          ? networkOf(address.address, prefix)
+          : null,
+      reverseLookedUpAt: reverseLookedUpAt && formatMoment(reverseLookedUpAt),
+      lastSeenAt: lastSeenAt && formatMoment(lastSeenAt),
+    }),
+  );
   return {
     ...values,
-    ...describeStatus(row.lifecycle),
+    ...describeStatus(row.lifecycle, listWarnings(database).get(machineId)),
     details,
+    possibleKinds: listPossibleKinds(database, target),
+    /** Why "Is it rented or at home?" cannot be corrected, or null. */
+    hostingProblem: findHostingChangeProblem(database, target),
+    setupExclusion: findSetupExclusion(details.kind, mainRoleCode),
     seenUpdatedAt: updatedAt.getTime(),
     specsDetectedAt: specsDetectedAt && formatMoment(specsDetectedAt),
+    storage: describeStorage({
+      disks,
+      diskSection: readSection(database, machineId, 'disks', diskSectionSchema)?.data ?? null,
+      filesystemSection: filesystemSection?.data ?? null,
+    }),
+    /** When the used and free space was read. Null when `fleet-audit` does not report it yet. */
+    spaceMeasuredAt: filesystemSection?.data.filesystems.some(({ space }) => space.usedBytes !== null)
+      ? formatMoment(filesystemSection.seenAt)
+      : null,
+    kernel: readKernel(database, machineId),
+    proxmox,
+    /** Null for a machine that is no Proxmox node. */
+    guests: isNode ? listGuests(database, machineId) : null,
+    roleNote: findRoleNote({ isNode, hasProxmox: proxmox !== null, wasRead: specsDetectedAt !== null }),
     // Only over the tailnet, because that is the only way in that stays open.
     sshCommand: row.tailnetName && adminUser ? `ssh ${adminUser}@${row.tailnetName}` : null,
-    hostname: row.name && baseDomain ? `${row.name}.${baseDomain}` : null,
+    // Nothing else gets this name in DNS. At home it is the name on the tailnet.
+    hostname:
+      row.name && baseDomain && row.hosting === 'provider' && isServer(details.kind)
+        ? `${row.name}.${baseDomain}`
+        : null,
     publicKey:
       row.lifecycle === 'awaiting_ip'
         ? (database
@@ -122,31 +224,9 @@ export function readMachine(database: Database, machineId: string) {
             .where(and(eq(fleetKey.type, 'ed25519'), isNull(fleetKey.retiredAt)))
             .get()?.key ?? null)
         : null,
-    addresses: database
-      .select({
-        id: machineAddress.id,
-        address: machineAddress.address,
-        family: machineAddress.family,
-        scope: machineAddress.scope,
-        label: machineAddress.label,
-        isPrimary: machineAddress.isPrimary,
-        source: machineAddress.source,
-        status: machineAddress.status,
-      })
-      .from(machineAddress)
-      .where(eq(machineAddress.machineId, machineId))
-      .orderBy(
-        sql`case ${machineAddress.scope} when 'public' then 0 when 'tailnet' then 1 else 2 end`,
-        asc(machineAddress.family),
-        asc(machineAddress.address),
-      )
-      .all(),
-    children: database
-      .select({ id: machine.id, name: machine.name, identifier: machine.identifier })
-      .from(machine)
-      .where(eq(machine.parentId, machineId))
-      .orderBy(asc(machine.name))
-      .all(),
+    addresses,
+    /** The names of services that run here, and that visitors reach through another machine. */
+    namesBehindOthers: names.behindOthers,
   };
 }
 

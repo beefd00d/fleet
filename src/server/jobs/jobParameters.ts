@@ -1,0 +1,47 @@
+import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { checkRequestSchema, failureReasonSchema, fingerprintSchema, idSchema, serviceCheckSchema } from '../../shared';
+import type { Transaction } from '../database/connection';
+import { job } from '../database/schema';
+import { recordsSaveSchema } from '../dns/recordsSave';
+
+/** What `job.parameters` holds for every type. The host, port and user are in the row of `ssh_access`. Never a secret. */
+export const jobParametersSchema = z.object({
+  /** Only for jobs that log in to the machine. */
+  accessId: idSchema.optional(),
+  /** The one that the owner confirmed for this job. Reading a fingerprint has none. */
+  fingerprint: fingerprintSchema.optional(),
+  /** A login has worked in this job, and the machine showed `fingerprint`. Stays when the job fails or runs again. */
+  hasLoggedIn: z.boolean().optional(),
+  /** What reading a fingerprint found, when the machine had another host key before. */
+  changedHostKey: z.string().optional(),
+  /** The owner allowed a restart when public SSH is closed. */
+  mayRestart: z.boolean().optional(),
+  /** From where the owner agreed that SSH stays open. Null or missing for a machine that is not at home. */
+  homeNetwork: z.cidrv4().nullish(),
+  /** The user to turn off. */
+  firstLogin: z.string().optional(),
+  /** The records in DNS to change. */
+  save: recordsSaveSchema.optional(),
+  /** The service to look for before its name points at a machine, and what was found. */
+  check: checkRequestSchema.optional(),
+  checkResult: serviceCheckSchema.optional(),
+  /** When a job that waits for something looks again, in milliseconds since 1970. */
+  notBefore: z.number().optional(),
+  /** By nameserver: how many looks one after the other it did not answer. */
+  silentLooks: z.record(z.string(), z.number()).optional(),
+  /** By nameserver: since when it has given the new addresses in every look, in milliseconds since 1970. */
+  rightSince: z.record(z.string(), z.number()).optional(),
+  /** How often the worker went on with it by itself after a stop in the middle. */
+  timesContinued: z.number().optional(),
+  /** Of the last failure. */
+  failureReason: failureReasonSchema.optional(),
+});
+export type JobParameters = z.infer<typeof jobParametersSchema>;
+
+/** Adds to what the job has now. */
+export function saveJobParameters(transaction: Transaction, jobId: string, added: Partial<JobParameters>) {
+  const row = transaction.select({ parameters: job.parameters }).from(job).where(eq(job.id, jobId)).get();
+  const parameters = { ...jobParametersSchema.parse(row?.parameters), ...added };
+  transaction.update(job).set({ parameters }).where(eq(job.id, jobId)).run();
+}

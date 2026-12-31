@@ -2,16 +2,21 @@
 
 | | |
 |---|---|
-| Version | 0.8.0 |
+| Version | 0.28.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 04:50 CST |
+| Last modified | 2026-12-31 05:30 CST |
 
 | Service | Client |
 |---|---|
 | DB-IP | `src/server/integrations/dbIpCityLite.ts` |
+| Reverse DNS | `src/server/integrations/reverseDns.ts` |
+| Porkbun | `src/server/integrations/porkbun.ts`, behind the interface in `dnsProvider.ts` |
 | GitHub, list of releases | `checkForReleases` in `src/server/updates/releases.ts` |
 | GitHub, files of a release, signatures and images | Not in the app. `bootstrap/roles/fleet_app/files/fleet`, on the machine |
-| Tailscale, Dokploy | None in the app. The roles use the commands on the machine |
+| Tailscale, keys for new machines | `src/server/integrations/tailscale.ts`. The saved client and its test: `tailscaleAccess.ts` |
+| Tailscale, addresses of a name | `src/server/integrations/tailnetNames.ts`, through DNS and not the API |
+| Nameservers of a domain, and public DNS servers | `src/worker/domains/askDns.ts` |
+| Tailscale otherwise, Dokploy | None in the app. The roles use the commands on the machine |
 
 A new client goes into `src/server/integrations/`. For Tailscale and Dokploy, this file records what was
 proven on disposable Ubuntu 24.04 machines on 2026-12-29, by hand and then with the roles, for whoever writes the clients.
@@ -38,8 +43,9 @@ the worker image sets, so tests and `pnpm dev` never download. **The monthly ref
 - **Fleet does not record which month is installed.** The date of the file on the machine
   (`sudo ls -l /var/lib/fleet/app/data/dbip-city-lite.mmdb`) is the day of the download, so it holds that month or the one
   before. The file itself has the moment it was made, `buildEpoch` in the `metadata` of `mmdb-lib`, which no code reads.
-- `web` reads the whole file for each lookup, about 0.1 seconds, instead of keeping 125 MB in memory. Lookups at the
-  same moment share one copy. The worker reads it too, at its start and after a download, so both need room for it.
+- `web` and the worker read only the few hundred places of the file that an answer needs, about 1 millisecond for each
+  lookup, and keep nothing. `withFileBuffer` in `fileBuffer.ts` shows the file to `mmdb-lib` as a `Buffer`, with only what the
+  library calls. Compare that when its version changes. For 20,000 random addresses the answers were those of the whole file in memory.
 - A failed lookup is a note for the owner, never an error. The reason is in the log of `web`.
 
 Surprises in the data:
@@ -50,6 +56,111 @@ Surprises in the data:
   names in the file.
 - Public resolvers show how wrong it can be: the IPv4 address of one is in California and its IPv6 address in Montreal.
 - Private and example addresses have no entry. The country `ZZ` means none.
+
+## Reverse DNS
+
+Finds the names of the public addresses of all machines, to show them. Nothing is compared or judged. The worker asks once a day
+(`specs_refresh`), and within seconds for an address that was never looked up.
+
+- **What leaves the machine is the address, as a DNS question.** It goes to the resolver of the system, in the container
+  Tailscale's `100.100.100.100`, which passes it on to the resolver of the tailnet. Without one, the resolver of the machine gets it. Addresses on the tailnet, private and home
+  addresses are never asked for.
+- A lookup has 3 seconds and one try. All run at the same moment, so that the worker is held up only once.
+- `ENOTFOUND` and `ENODATA` mean that there is no name. Any other failure is unknown and changes nothing. No failure stops the
+  refresh.
+- Whoever runs the address writes the answer. Fleet keeps at most 5 names and only shows them. Never trust one.
+- `NODE_ENV` must be `production`. Tests and `pnpm dev` therefore never ask, and unit tests pass a function of their own.
+
+## Public DNS servers
+
+After a name was pointed at a machine, the worker asks for its A and AAAA records in two stages:
+
+1. **The nameservers of the domain at Porkbun,** from its NS records in the database. Their own addresses come from the DNS server of the central machine.
+2. **1.1.1.1 (Cloudflare), 8.8.8.8 (Google) and 9.9.9.9 (Quad9),** only when every nameserver that is waited for gives the new addresses. Never about a type that was removed.
+
+**Never ask a public server before that.** Porkbun publishes a change after about 3.5 seconds. A public server that is asked for a new name earlier learns "no such name", keeps that for 30 minutes, and gives
+it to everybody who uses it. So the first look is 5 seconds after the change, and nothing else in Fleet looks a name up in public DNS.
+**One look with the new value is not enough.** An address of a nameserver of Porkbun has many servers behind it: after its first right answer it gave "no address" again for up to 2.8 seconds (5 of 32 measured pairs, 2026-12-31). So Fleet asks
+public servers only after two looks in a row in which the nameservers gave the new value, the second at least 5 seconds after the end of the first. For one that gave an old answer in between, or none, the count starts again. Only one that is given up, because it stays silent, is left out.
+The same goes for a removed AAAA record: a public server that is asked keeps "no address", and visitors over IPv6 would get that for up to 30 minutes after the record is back.
+
+| | |
+|---|---|
+| How | Plain DNS over UDP port 53, with the resolver of Node (`askDns.ts`). No key |
+| How often | Every 15 seconds until all agree, until about 20 minutes after the change. When no server answered, the pause doubles up to a minute |
+| Time limit | 2 seconds for each stage, all servers at once. With finding the nameservers a look takes at most 6 seconds. Without an answer after 0.7 seconds the question is sent once more, because about 1 % of the packets are lost, and either answer counts |
+| Tested | 2026-12-30 with `example.com`: an address, and a name that does not exist |
+
+- Porkbun gives a domain four nameservers, each with one IPv4 address and no IPv6 address. One that did not answer in 3 looks is not waited for any longer when at least two others answer, and the output and the note name it. One that gives an old address is always waited for.
+- When the nameservers do not answer, or Fleet has read no NS records, no public server is asked, and the step ends as skipped.
+- "No such name" and "no record of this type" are answers. A refusal, a server error and silence are "does not answer", which never counts as agreement.
+- Each company has many servers with a memory of their own, so the same address can give the old answer again after a new one. Fleet asks once more only while they disagree.
+- An answer that was asked for before the change stays there until its TTL is over, which is at least 10 minutes at Porkbun.
+- A network that sends all DNS to a server of its own gives that server's answers instead. Fleet cannot see that.
+
+## Porkbun
+
+DNS records. Tested on 2026-12-30 with API version 3.161, against a real domain. Documentation: `https://porkbun.com/llms-full.txt`
+and the OpenAPI file `https://porkbun.com/api/json/v3/spec`. The answer header `X-API-Version` has the version.
+
+| | |
+|---|---|
+| Address | `https://api-ipv4.porkbun.com/api/json/v3`. **Differs from the spec**, which has `api.porkbun.com` |
+| Login | Headers `X-API-Key` and `X-Secret-API-Key` |
+| Key | Permission `dns` (`read` is always included), only the domains that Fleet manages, and only the address of the central machine |
+| Limits | 20 requests in 2 seconds for each key, 429 with `Retry-After` in seconds. The headers said `X-RateLimit-Mode: observe`, so it was only counted |
+
+| Purpose | Call |
+|---|---|
+| Test the key, and learn its permissions and the address Porkbun sees | `GET ping` |
+| Domains | `GET domain/listAll?start=0`, up to 1000 in an answer |
+| Before the first change to a domain, and with each reading of a managed one | `GET dns/preflight/{domain}`. Fleet uses only the check `nameservers-ours` and what is a `blocker` |
+| All records | `GET dns/retrieve/{domain}` |
+| Create, change, delete | `POST dns/create/{domain}`, `POST dns/edit/{domain}/{id}`, `POST dns/delete/{domain}/{id}` |
+
+**Why the IPv4 host:** `api.porkbun.com` also has IPv6 addresses. A key that is limited to the machine's IPv4 address would
+then be refused whenever a connection happens to use IPv6. A machine without IPv4 cannot use the default.
+
+How the client behaves:
+
+- Each attempt has 10 seconds. It tries 3 times when there is no answer, on 429, on a 5xx, and when the answer says `retryable`.
+  It waits 1 and 2 seconds, or what `Retry-After` says. When that is over 30 seconds it gives up.
+- Every change has an `Idempotency-Key`, the same one for each attempt. Porkbun then repeats its first answer for 24 hours
+  instead of making the change again. Seen for `dns/create`.
+- `isTemporary` is true when the same request can work later.
+- `DnsProviderError.wasRefused` is true only when every attempt was answered with a refusal. False means that the change
+  may have been made.
+- The message of an error is for the owner. For an answer in another form it names the field and not the content.
+
+The preview of the names only reads, with `dns/retrieve` from `web`, and gives up after 8 seconds, which includes the repeated attempts.
+**Differs from the spec,** which wants `dryRun` for the review: how Porkbun answers it was never tested, and a preview that is taken for a change would change real records.
+So what only Porkbun knows, such as nameservers that are elsewhere, is seen when the job runs.
+
+Surprises:
+
+- **Content is kept as it was sent.** `2001:0DB8:0:0::0010` comes back as `2001:0db8:0:0::0010`. Compare addresses, not text.
+- `dns/create` answers with the ID as a number, everything else has it as text. TTL and priority are text too.
+- A name in an answer includes the domain. In a request it must not.
+- A second record with the same meaning is refused, with `CREATE_ERROR_WE_WERE_UNABLE_TO_CREATE_THE_DNS_RECORD` and not with the
+  documented `DUPLICATE_RECORD`. That was with an IPv6 address in another spelling.
+- Wrong keys give the code `INVALID_API_KEYS`. The documentation has `INVALID_API_KEYS_001`. Keys that do not look like keys got
+  a page of HTML instead of JSON.
+- `dns/edit` keeps the TTL and the notes when they are left out, and says the same of the priority (from the documentation). The ID stays the same. An empty `name` is the bare domain.
+- `dns/retrieve` lists NS records of the domain itself, although the documentation says it leaves them out.
+- Changes are accepted for a domain whose nameservers are elsewhere, and have no effect. Porkbun says so in `warnings`
+  (from the documentation, not seen).
+- The priority is `"0"` for A and CNAME records, and null for NS. Fleet keeps it only for MX and SRV.
+- A CNAME comes back with the dot at the end when it was sent with one, and without it otherwise.
+- Host names, and the values of CAA records, come back in lower case. TXT and SRV come back as they were sent.
+- A change is at Porkbun's nameservers after about 3.5 seconds.
+- A single backslash in a TXT record is lost in DNS, although Porkbun shows it. Two of them give one.
+- Many refusals say only "We were unable to create the DNS record". Fleet then says what it sent, with the whole name, and that Porkbun gives no reason.
+- SOA records and the NS records of the domain cannot be changed, and a domain can have 2,500 records (both from the documentation).
+- A key that starts with `pk1_sb_` belongs to Porkbun's sandbox and sees no real domain.
+
+Not tested: a key limited to an address, API access switched off, and reaching the limit.
+
+After a change to a record that is no address, Fleet reads it again and keeps the spelling of Porkbun.
 
 ## GitHub releases and signatures
 
@@ -78,6 +189,7 @@ Tested: client 1.106.6 on Linux, API v2.
 | Purpose | Call |
 |---|---|
 | Join | `tailscale up --auth-key=file:/run/ts.key --ssh --hostname=atlas`. The `file:` form keeps the key out of `ps` |
+| Key for one new machine, made by the worker. `web` makes the same with 3600 seconds for joining by hand | `POST /oauth/token`, then `POST /tailnet/-/keys` with `reusable: false`, `preauthorized: true`, `tags: ["tag:server"]`, `expirySeconds: 900`. The client needs scope `auth_keys` and that tag |
 | Publish on the machine's own name | `tailscale serve --bg --https=443 http://127.0.0.1:PORT`. Fleet uses 8443 and 8444 instead: "Publishing on the tailnet" in `docs/bootstrap.md` says why |
 | Publish as a Service | `tailscale serve --service=svc:fleet --https=443 http://127.0.0.1:PORT` |
 | Stop hosting a Service | `tailscale serve drain svc:fleet`, then `tailscale serve clear svc:fleet` |
@@ -85,6 +197,45 @@ Tested: client 1.106.6 on Linux, API v2.
 | Hosts of a Service | `GET /tailnet/-/services/svc:fleet/devices` |
 | Approve a host | `POST /tailnet/-/services/svc:fleet/device/{nodeId}/approved` with `{"approved":true}` |
 | Is HTTPS enabled | `GET /tailnet/-/settings`, field `httpsEnabled`. On a machine: `CertDomains` in `tailscale status --json` |
+| Test of the client | The token, then a key with `ephemeral: true` and `expirySeconds: 1`, `DELETE /tailnet/-/keys/{id}`, and `GET /tailnet/-/devices` |
+
+### The rule for Tailscale SSH
+
+For a machine that joined by hand, Fleet logs in the first time through Tailscale SSH. The owner adds this to `ssh` in the policy
+file. Fleet never changes the policy, and shows the rule in Settings and after a refused login. The text is `tailscaleSshRule`
+in `src/shared/integrations.ts`:
+
+```json
+{
+  "action": "accept",
+  "src":    ["tag:fleet"],
+  "dst":    ["tag:server"],
+  "users":  ["root"],
+},
+```
+
+- The central machine needs `tag:fleet`. The new machine needs `tag:server`: the key in the command brings it, and the commands to
+  type ask for it with `--advertise-tags`, which works only for an owner of the tag in the policy.
+- The network rules of the policy (`grants` or `acls`) must also let `tag:fleet` reach `tag:server`.
+- **`accept`, not `check`.** With `check`, Tailscale waits until somebody approves the login in a browser.
+- The login uses the SSH method `none`, so plain `ssh` works, and `ssh-keyscan` reads the host key of the machine.
+- Traffic of a container is rewritten to the address of the central machine, so Tailscale sees that machine and its tag.
+- Without the rule: `tailscale: tailnet policy does not permit you to SSH to this node`, and ssh ends with 255.
+- When `tailscaled` starts again, the connection ends, but a command that runs on the machine goes on.
+
+### What a refusal of the API looks like
+
+Tested on 2026-12-30, recorded in `tests/recorded/tailscale.json`:
+
+| Wrong | Answer |
+|---|---|
+| ID or secret | 401 `API token invalid` for the token |
+| Tag that the client may not use | 400 `requested tags [...] are invalid or not permitted` |
+| Missing scope | **404 `not found`,** and not 403. Fleet takes both for a missing scope |
+
+- A deleted key can still be read by its ID, with `revoked` and `invalid: true`.
+- The scopes are `auth_keys` ("Auth Keys: Write") and `devices:core:read` ("Devices, Core: Read"). The second one is only noted when
+  it is missing, because nothing uses it yet.
 
 Create body: `{"name":"svc:fleet","ports":["tcp:443"]}`. On a change, send back both existing `addrs`.
 
@@ -108,9 +259,31 @@ from the documentation, not proven.
   does not start and Dokploy's installer stops. In the other order Serve still answers other tailnet devices,
   but requests from the machine itself reach Traefik. **A Service opens no listener and does not collide.**
 - To take part as a Service host, a device must have a tag.
+- **Tailscale's install script stops on a Proxmox node without a subscription,** because `apt-get update` fails with 401 from
+  `enterprise.proxmox.com`. By then the script has added its own source and apt has read it, so the join command for a node
+  goes on with `|| apt-get install -y tailscale`. It changes no source of Proxmox. Tested on 9.3.1 on 2026-12-30. The
+  commands are in `src/components/bootstrap/setupCommands.ts`, and `guides.test.ts` compares the guides with them.
 - **`100.100.100.100` answers SERVFAIL for public names on a machine with `systemd-resolved` when the tailnet has no global
   nameserver,** except on clouds that Tailscale recognizes (`cloudHostFallback` in its source, 1.106.6). Seen on a virtual
   machine on Proxmox on 2026-12-30.
+
+## Proxmox
+
+Tested: Proxmox VE 9.3.1. No client in the app yet. The setup of a node makes an account for reading, over SSH with `pveum`
+(`src/worker/setUpProxmoxNode/apiToken.ts`), for Pulse and for later. Fleet itself reads the node over SSH: see "Reading Proxmox nodes" in `docs/architecture.md`.
+
+| | |
+|---|---|
+| Account | `fleet@pve`, without a password, with the comment "Read-only account of Fleet". The step stops when the account exists with another comment |
+| Token | `fleet@pve!fleet-<node>`, with privilege separation. Nodes of a cluster share the account, and each has its own secret in Fleet |
+| Permissions on `/`, for both | The role `PVEAuditor`, and `FleetMonitor` with `Sys.Audit`, `VM.GuestAgent.Audit` and `Datastore.Audit` |
+
+The permissions are those of Pulse's own setup script, version 6.11.1 of `rcourtman/Pulse`, looked up on 2026-12-30, without what only backups need.
+
+- **The secret is shown once, by Proxmox.** It is locked into `proxmox-<id of the machine>`, beside the other keys of outside services. When it is lost or refused, the next run
+  makes a new token.
+- **The step reads its own permissions back** and fails when one does not end in `.Audit`.
+- With privilege separation a token has only what both it and its account have, so both get the roles.
 
 ## Dokploy
 

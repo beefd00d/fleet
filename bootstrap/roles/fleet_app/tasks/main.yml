@@ -30,6 +30,9 @@
 - name: Read the tailnet name and certificates
   ansible.builtin.import_tasks: tailnet.yml
 
+- name: Keep the key that locks Fleet's secrets
+  ansible.builtin.import_tasks: secret_key.yml
+
 - name: Write the settings
   ansible.builtin.import_tasks: settings.yml
 

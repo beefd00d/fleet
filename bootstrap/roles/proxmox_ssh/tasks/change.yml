@@ -1,0 +1,70 @@
+---
+- name: Log in with a key before anything is changed
+  ansible.builtin.include_tasks: login.yml
+  loop: ["{{ fleet_admin_user }}", root]
+  loop_control:
+    loop_var: proxmox_ssh_user
+  when: not ansible_check_mode
+
+# Once each: the file that is replaced below may name some that another file names too. See port.yml in proxmox_users.
+- name: Remember the ports
+  ansible.builtin.set_fact:
+    proxmox_ssh_ports: "{{ proxmox_ssh_settings.results[0].stdout_lines | select('match', '^port ') | unique | sort }}"
+
+- name: Arm the automatic undo
+  ansible.builtin.command: fleet-rollback arm {{ fleet_rollback_minutes }} proxmox_ssh
+  changed_when: true
+
+- name: Change the settings, and keep them only when both users can still log in
+  when: not ansible_check_mode
+  block:
+    - name: Write the settings
+      ansible.builtin.template:
+        src: 00-fleet.conf.j2
+        dest: /etc/ssh/sshd_config.d/00-fleet.conf
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Read the new settings
+      ansible.builtin.include_tasks: read.yml
+
+    - name: Look for the lines that win over the new settings
+      ansible.builtin.include_tasks: find-other-settings.yml
+      when: not proxmox_ssh_is_right
+
+    - name: Check the new settings
+      ansible.builtin.assert:
+        that:
+          - proxmox_ssh_is_right
+          - proxmox_ssh_settings.results[0].stdout_lines | select('match', '^port ') | unique | sort == proxmox_ssh_ports
+        fail_msg: >-
+          {{ 'the ports of the SSH server changed meanwhile' if proxmox_ssh_is_right else proxmox_ssh_other_settings_text }}
+        quiet: true
+
+    # Not a restart, so that a mistake in the files leaves the running server alone.
+    - name: Load the settings
+      ansible.builtin.systemd_service:
+        name: ssh.service
+        state: reloaded
+
+    - name: Log in with the new settings
+      ansible.builtin.include_tasks: login.yml
+      loop: ["{{ fleet_admin_user }}", root]
+      loop_control:
+        loop_var: proxmox_ssh_user
+
+    - name: Keep the changes
+      ansible.builtin.command: fleet-rollback confirm proxmox_ssh
+      changed_when: true
+  rescue:
+    # When the node cannot be reached any more, its timer does this.
+    - name: Undo the changes now
+      ansible.builtin.command: fleet-rollback run
+      changed_when: true
+
+    - name: Stop
+      ansible.builtin.fail:
+        msg: >-
+          Password logins stay on, because this failed and was undone:
+          {{ ansible_failed_result.msg | default('a login with the new settings') }}

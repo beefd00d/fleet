@@ -183,8 +183,8 @@
         msg: >-
           Public SSH is closed, but not confirmed. It opens again within {{ fleet_rollback_minutes }} minutes{{
           ' after a restart that begins now, and at the latest ' ~ lockdown_apply_minutes ~ ' minutes from now'
-          if fleet_lockdown_reboot | bool }}. install.sh confirms it by itself after a login over the tailnet. Only if it does
-          not run this role, do it yourself after such a login: sudo fleet-rollback confirm lockdown
+          if fleet_lockdown_reboot | bool }}. install.sh and Fleet confirm it by themselves after a login over the tailnet. Only if
+          neither runs this role, do it yourself after such a login: sudo fleet-rollback confirm lockdown
 
     # The time goes on during a restart, and some machines need many minutes for one.
     - name: Wait longer while the machine restarts

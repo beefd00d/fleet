@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.11.0 |
+| Version | 0.60.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 11:39 CST |
+| Last modified | 2026-12-31 05:30 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -13,7 +13,7 @@
 | Process | Does | Start |
 |---|---|---|
 | `web` | Backs up and migrates the database, fills a new one, then serves pages, server functions and `/healthz` | `src/web/main.ts` |
-| `worker` | Runs the scheduled tasks, and takes jobs from the `job` table, one at a time. Knows no job types yet. Downloads the location database when it is missing or damaged at its start | `src/worker/main.ts` |
+| `worker` | Runs the scheduled tasks and the jobs in the `job` table, up to three at once and one for each machine. Makes Fleet's SSH keys at its first start. Starts `ssh` and Ansible for other machines. Downloads the location database when it is missing or damaged at its start | `src/worker/main.ts` |
 
 `src/web/database.ts` is a command in the `web` image. The updater on the machine runs it to back up and restore: see
 "The database command".
@@ -25,7 +25,8 @@ applied every migration that the worker's own version knows.
 
 ```
 browser -> Tailscale Serve -> web -> middleware: signed in? same site? -> loader or server function -> SQLite
-worker  -> claims a queued job in SQLite -> runs its handler -> writes the result back
+worker  -> claims a queued job in SQLite -> runs its steps -> writes output and result back
+browser -> asks every second for new output while the job runs
 worker  -> a schedule is due -> runs the task in scheduledTasks.ts -> writes a schedule_run
 ```
 
@@ -76,7 +77,10 @@ What an update does to work that is running:
   settings and mounts of `web` in `/opt/fleet/compose.yaml`, so `/data` is the real data folder. It takes the last line of
   the output as the answer, and gives up after 15 minutes.
 
-What `restore` checks, in this order, before it replaces anything:
+Before it stops Fleet, the `fleet` program opens the file itself, read-only, and refuses it without the tables `__drizzle_migrations` and
+`machine` (`FLEET_TABLES`). It does not ask the image for this, because one from before this check would not know the command.
+
+What `restore` checks after that, in this order, before it replaces anything:
 
 1. The name has the form `<reason>-<time>.sqlite`. A path is refused, and so is every `damaged-` copy, because what was only
    in its `-wal` file would be missing.
@@ -127,9 +131,19 @@ No test runs two versions together. Check a change to one of these by hand in bo
 - **The start of `web` writes nothing when nothing changed.** Keep it so: `installTriggers` compares before it writes.
   When a migration is needed on a full disk, `web` does not start and says why.
 - **A write that fails** throws `diskFullProblem` from `errorMiddleware`, and `useChange` shows it. Each change is one
-  transaction, so nothing is half saved.
-- **The worker** starts no work while a backup of the database would not fit, and does not download the location database below 3 GB. The end of a job or task goes through `saveWhenPossible`, which tries again
-  every 10 seconds.
+  transaction, so nothing is half saved. The locked file with the keys of an integration is replaced or
+  removed after the database has saved its part: see `saveRest` of `writeSealedFile`.
+- **The worker** starts no job and no task while a backup of the database would not fit, and does not download the location
+  database below 3 GB. The end of a task goes through `saveWhenPossible`, which tries again every 10 seconds. Fleet's SSH
+  keys are made the same way when they are missing.
+- **A job that runs** goes on, because its files are in `/tmp`. A step that must save something fails with
+  `jobDiskFullProblem`. Its output waits in memory and is saved together with its end: see "Jobs".
+- **A login that was refused, or that a role has changed,** is saved through `saveFinding`, which waits for space. The role
+  `sshd` has then closed root and passwords, so a step that failed there would leave Fleet with only a login that is refused.
+  What the machine says after a lockdown, and a first login that was turned off, are saved the same way. Just before a
+  lockdown changes anything a full disk makes the step fail instead, because the logins that it has proven would be old.
+  While an undo waits on the machine, a login that worked does not wait for space either: the job fails and the machine goes
+  back. A login that failed is still saved first. That can take longer than the undo, which runs meanwhile.
 - **A restore without room for a second file** writes over the database in place, after the backup was checked. The space
   of the database is the only space that Fleet's user is sure to have.
 
@@ -147,7 +161,7 @@ No test runs two versions together. Check a change to one of these by hand in bo
 | `src/web/`, `src/worker/` | The start of each process | **No** |
 | `src/server/integrations/` | One client for each outside service, with a Zod schema for its answers | **No** |
 | `data/` | What a new database and the suggested names start from: words, reserved words and locations. In the image of `web` | |
-| `guides/` | Guides as Markdown, with lines about version and testing on top. The build puts them into the pages that use them | Yes |
+| `guides/` | Guides as Markdown, with lines about version and testing on top. The build puts all of them into the main script. A page with a `GuideLink` can so open them while Fleet is away, but `/guides` may not | Yes |
 | `drizzle/` | Migrations | |
 | `scripts/` | Development and build tools, not in the images | |
 | `docker/` | One Dockerfile per process | |
@@ -164,21 +178,36 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | Address | Route | Made of | Server functions |
 |---|---|---|---|
 | `/` | `index.tsx` | `machines/SummaryStrip`, `machines/MachineTable` with `MachineCards` and `MachineFilters`, `updates/UpdateNotice` | `machines.ts`, `setup.ts`, `updates.ts` |
-| `/machines/new` | `machines.new.tsx` | `machines/AddMachine`: machine, location, name. Saves nothing before the last step | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
+| `/machines/new` | `machines.new.tsx` | `machines/AddMachine`: machine (`NewMachineForm`), location, name. What the first step asks follows from the place and the kind. Saves nothing before the last step | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
 | `/machines/<id>` | `machines.$machineId.tsx` | `machines/MachinePage`: order card while it waits for an address, then the tabs. See "The page of a machine" | `machines.ts`, `catalog.ts`, `locations.ts`, `naming.ts` |
+| `/machines/<id>/setup` | `machines.$machineId_.setup.tsx` | `bootstrap/SetUpMachine`: connection, fingerprint, login, review. See "Before a setup starts" | `jobs.ts`, `machines.ts` |
+| `/jobs/<id>` | `jobs.$jobId.tsx` | `jobs/JobPage`: steps, output, cancel, run again | `jobs.ts` |
+| `/domains` | `domains/index.tsx` | `domains/DomainsPage`: all domains on one page. A choice of domains, what is about all of them, then the tabs Names (`NameList`), Other records (`OtherRecords`), History (`DnsHistory`) and Domains (`DomainRows`, with **Managed**). See "Domains and their records" | `domains.ts` |
+| `/domains/point` | `domains/point.tsx` | `domains/PointName`: a new name, or with `?record=` the entry of a record, then `PointReview` with what Fleet found there | `domains.ts` |
+| `/guides`, `/guides/<name>` | `guides/index.tsx`, `guides/$guide.tsx` | `guides/GuideList`: search, and **Download all guides** as one Markdown file. `guides/GuideText` shows one guide, here and in the drawer of `GuideLink` | None |
 | `/settings/setup` (Settings > Setup) | `settings/setup.tsx` | `setup/SetupChecklist`, with one form for each part | `setup.ts`, `locations.ts`, `catalog.ts` |
 | `/settings/updates` | `settings/updates.tsx` | `updates/UpdatePage`, which follows an update with `useUpdateProgress` | `updates.ts`, and the route `update-progress.ts` |
 | `/settings/backups` | `settings/backups.tsx` | `backups/BackupPage`: the list, and **Back up now** | `backups.ts` |
+| `/settings/integrations` | `settings/integrations.tsx` | `integrations/PorkbunForm` and `integrations/TailscaleForm`, which `/settings/setup` shows too | `integrations.ts` |
 
 `/settings` itself has no page. Two addresses are for programs: `/healthz` (`healthz.ts`) and `/update-progress`
 (`update-progress.ts`).
 
 - **Search and filters are in the address of the dashboard**, so they survive going back and can be a bookmark.
 - **Every change answers with a `ChangeResult`.** `common/useChange` runs it, shows the problem or a message, and loads
-  the data of the page again.
-- **A change of a machine is confirmed.** The owner sees old and new values. The form keeps the machine as it was when the
-  drawer opened and sends that `updatedAt`, and the server refuses when the machine has changed since. The list of
-  reserved names works alike.
+  the data of the page again. A new message of success takes the place of the last one, so quick changes do not pile up.
+- **A field of a machine is edited where it is shown.** See "Editing a field". Role, location and identifier change together in the drawer
+  of `AssignMachine`, which always asks with old and new values. So does `ChangeHosting`, the drawer behind the pencil of "Hosting".
+- **"What is it?" is about the hardware and "What is it for?" about the software.** The first is `machines/KindSelect` wherever a
+  kind is chosen, with the hints of `machineKindHints`. What makes a machine a Proxmox node or a TrueNAS system is only its role: see "Kind
+  is hardware, role is software" in `docs/data-model.md`. Fleet sets up neither of them: `findSetupProblem` refuses both, and `findSystemProblemOf`
+  does so when a job is run again after the role was changed.
+- **A name on the list of reserved names needs a confirmation** in the last step of "Add a machine", and only when the machine has an
+  address. `checkName` gives the identifier that is reserved with it, so that the screen says before saving which one the machine
+  gets. The server refuses the name without `usesReservedName`.
+- **A change is refused when the machine has changed since the owner saw it.** The page sends the `updatedAt` that it showed, and
+  what Fleet detects leaves that column alone. Only machines work like this. `dns_record.updated_at` changes with every reading, so the page Domains sends the values that it showed instead (`SeenRecord`, or `SeenValues`
+  for a change outside Fleet), and the list of reserved names sends the text that it showed. **Manage in Fleet** sends only IDs, and the label of an address is not compared at all: the last one counts.
 - **The server checks everything again**, also the identifier that the owner saw: `src/server/machines/labelRules.ts`.
 - **Names, identifiers and locations** come through `src/functions/naming.ts` and `locations.ts`, and
   the search of all locations through `catalog.ts`. When there is no
@@ -187,40 +216,632 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
   says whether the two disagree. A machine's product name can be compared too, but no screen sends it yet.
 - **The machine that Fleet runs on** is registered from what the installer passes on: settings that start with
   `FLEET_CENTRAL_`, and `latest.json` of fleet-audit in `FLEET_AUDIT_DIRECTORY`. All are optional. Without them the owner
-  types the name and adds addresses later.
+  types the name, and specs and addresses follow when the worker can read the file.
+
+## Names of machines in DNS
+
+`publishMachineNames(database, settings, { machineId, actor, signal })` in `src/server/dns/machineNames.ts` gives a machine its
+names under `FLEET_BASE_DOMAIN`. **Fleet makes and follows these names only there.** What the owner does with a record on the page Domains is under
+"Domains and their records". The step `dns` calls it: in the jobs that set up
+a machine, and in `update_names`.
+
+| Record | Value |
+|---|---|
+| A and AAAA for the name, such as `atlas.example.dev` | The primary public address of each family |
+| CNAME for the identifier, such as `app01.nyc.example.dev` | The name |
+
+| Answer | When | What a step does with it |
+|---|---|---|
+| `succeeded` with `lines` | The records are right. `lines` is empty when nothing changed | Log the lines |
+| `skipped` with `note` | No keys, no base domain, a machine at home, SFTP storage, a network device, no public address, or a domain with `managed` off | End as skipped with the note |
+| `failed` with `problem` and `lines` | A record is in the way or was changed outside Fleet, or Porkbun refused or is away | Log the lines, fail with the problem |
+
+It throws only when `signal` is aborted, and for a fault in Fleet or its database.
+
+1. It reads all records of the domain at Porkbun.
+2. It settles changes that an earlier call sent and never saw the answer of. They are `pending` in `dns_change`.
+3. `planRecords.ts` compares three things: what Fleet wants, what it saved, and what is there. One conflict, and nothing is changed.
+   Steps 2 and 3 are decided by `planNames`, which writes nothing.
+4. New and changed records come first, then the ones that are no longer needed go.
+
+| Found | What happens |
+|---|---|
+| A record that Fleet does not keep for this machine, with another value | Conflict |
+| The same with the right value | Left alone and never taken over |
+| Fleet's record, changed outside, when the name is still needed | Conflict with both values. **The way out for the owner** is to change it back or delete it at Porkbun |
+| The same, when the name is no longer needed | Left alone, with a line that says so |
+| Fleet's record, deleted outside | Created again, with a line that says so. This overwrites nothing |
+| Another TTL | Kept |
+| The machine's primary address has the status `missing` | Its record stays as it is |
+
+**The preview** (`previewMachineNames`, through `fetchNamesPreview` in `src/functions/dns.ts`) reads the records and calls the same
+`planNames`. The job makes exactly the `change` of each `PlannedRecord`, and the preview shows the same list, so a new rule belongs in
+`planRecords.ts` and nowhere else. In `tests/unit/machineNames.test.ts` every call of the job is compared with the preview before it.
+
+- **The job does not get the plan that the owner saw.** It plans again, because a setup reads the addresses of the machine in between,
+  and somebody can change a record at Porkbun. A record that Fleet did not make is then a conflict, and nothing is changed.
+- **An address that only the setup finds adds a record that the list did not have,** such as the AAAA when only an IPv4 address was entered.
+  The review says so in a sentence.
+- It has 8 seconds. `unknown` means that Porkbun is away or slow, and `refused` that the job would fail too.
+- `components/dns/NamesPreview` asks each time it opens, and never through the loader of a route. The query is `static`, because `useChange`
+  waits for all others to load again, and the start of a setup would then wait for Porkbun.
+
+**A new identifier** changes the names after it was saved. `assignMachine` queues the job `update_names` in the same transaction, only when
+Fleet has made names for the machine (`keepsNames`): the first ones come from a setup. The new CNAME is made first, then the old one is
+deleted. The old identifier stays in `identifier_history`. When the job fails, the identifier is changed and the names are not, and
+**Run again** on the job goes on.
+
+Never run two calls that read or change DNS at once: the second would settle the open changes of the first. Every such call in the worker is
+inside `oneAtATime` (`src/server/dns/oneAtATime.ts`), which makes the next one wait. Only the preview is outside it, because it writes nothing.
+
+Each record that Fleet creates gets a note at Porkbun, `Created by Fleet (<id of dns_record>)`, which is not served in DNS. In the code of DNS `note` always means this one. It is compared, but never saved: a reading throws it away. So give a text of the owner another name. By it Fleet knows a
+record again when the answer with its ID was lost, and never mistakes one that the owner typed for its own.
+
+## Domains and their records
+
+**The pages read only the database.** The worker reads the domains at Porkbun, and makes every change there. `web` never does: it saves what the
+owner decided, and queues a job.
+
+| What | Where |
+|---|---|
+| **Managed**, the one place that says which domains Fleet may change | `domain.managed`, set by `setDomainManaged` in `src/server/dns/changeDomains.ts`. The domain of the machines is managed from its first use, because the installer asked for it. The access of the key at Porkbun is the outer limit |
+| Reading: every 15 minutes (`domains_read`), and the job `read_domains` after **Read now** and after Managed was turned on | `readDomains` in `readDomains.ts` |
+| What the page shows | `domainPages.ts`. It finds the machine of an address when the page is opened, so a machine that is added later is there at once |
+| Changing records | The jobs `change_records` and `point_name`. Their first step calls `applyChanges` in `applyChanges.ts` |
+| Whether a record can be beside the others | `findConflict.ts` |
+
+**Findings.** `ShownRecord.finding` and `PointedName.findings` are codes, and `src/components/domains/findings.ts` has their words. Each record or name has a short text beside it. What that means is said once
+for the page, above the names, with how many there are. So a new finding gets both texts, and never an alert for each record. A change outside Fleet also has a box at the record, because the owner chooses for each one, and comes first in its list.
+
+**One page.** `readDomainList` gives all domains with their records and the history in one answer, and the browser limits it. `?domains=` holds the chosen domains with commas between them, and without it all are shown.
+`?tab=` is the open tab. Everything on the page follows the choice, also the findings and the outdated addresses. A save that changed several domains is in the history once. The history has the newest
+60 changes of each domain (`shownChangesOfDomain`), which the tab says below the list, and whether each can be undone is looked up every time, which takes most of the time of this answer.
+
+**What History does not have.** It shows only rows of `dns_change`, and the tab Events of a machine only rows of `event` with that machine. An `event` without a machine is on no page. So Managed on or off, and
+**Manage in Fleet** for a record whose address no machine has, are saved but shown nowhere.
+
+**The tabs.** A name is one row, drawn by `NameItem.tsx`: its addresses with their machines, and the rest about an address in a tooltip (`TimedValue`). The other records are a table on a computer and a list on a phone, and the stylesheet
+shows one of the two. NS and SOA are filtered out at first, and a line above says how many records are not shown. The filter keeps the types that are hidden, so a type that is new is shown. Each list has a search,
+which finds rows with all of its words, and pages of 50 (`usePages`). `searchRecords.ts` lists the fields that each search looks in, so a new field is not found before it is there too. Searching, filtering and sorting come before the pages. `RecordType` has the color of each type, for all pages.
+
+The table of the other records (`OtherRecords.tsx`) has a fixed layout: every column has a `width` except Value, which gets the rest, and below `narrowestTable` the table scrolls sideways. A new column takes its width from Value, so raise
+`narrowestTable` with it. The list for phones is written out below the table and needs the field as well.
+
+**A domain that is not managed** has only its name in Fleet. Its records are never asked for. Turning Managed off changes nothing at Porkbun: the records of others are
+forgotten (one whose deletion has no answer yet stays until the next reading), and those of Fleet stay in the database for later.
+
+**What a reading does with a record:**
+
+| Record | What happens |
+|---|---|
+| Not made by Fleet (`owner` is `external`) | Follows Porkbun: added, changed and removed |
+| Fleet's, the same as saved | Nothing. Another TTL is taken over |
+| Fleet's, changed or deleted at Porkbun | The saved value stays, and `outside` gets the other one. One event says so, not one for each reading |
+| Fleet's, and `outside` was set, but it is as saved again | `outside` is emptied, with an event |
+
+**The owner chooses** (`settleOutsideChange`), and sends the record that the page showed. It is refused when anything of it is different by now.
+
+- **Keep what is at Porkbun** changes only the database. The machine is found again from the address. The name of a machine becomes a record that Fleet
+  does not manage, because `publishMachineNames` would report it as a conflict for ever. One that was *deleted* comes back with the next setup of the machine, and the page says so.
+- **Put the value of Fleet back** queues `change_records`.
+
+**An extra A or AAAA record of others** beside a name can be deleted from the page, one at a time (`deleteRecords`, with `mayDelete` in `findSeenRows`). That is the only change that Fleet makes to a record it does not manage, and the way out
+when a name cannot be taken over (`findTakeOverProblem` in `takeOver.ts`). NS and SOA records never. **Undo** cannot put it back while the name has another address, and makes it a record of Fleet when it has none.
+
+**Manage in Fleet** (`takeOverRecords`) makes a record of others Fleet's own, without a change at Porkbun. When one machine has all addresses of the name, the records follow it:
+in the mode `primary` for a primary address, otherwise `specific`. NS and SOA are never taken over, nor a name with two A records, because Fleet points a name at one machine. An AAAA record joins the entry of its name when Fleet manages the A record.
+
+**`applyChanges` never overwrites what the owner has not seen.** A job has a list of changes, each with `seen` (what was at Porkbun when the owner decided), `saved` (what Fleet had
+saved then) and `after`.
+
+1. It reads the records of each domain and settles changes that were cut off.
+2. It checks all changes before the first one. When a record is neither `seen` nor `after`, the owner decided something else about it since (`saved`), or another record is in
+   the way, nothing is changed. Neither is a new A or AAAA record made when the name has one in another entry, which would send visitors to two machines.
+3. Before each change it reads the records again and compares once more. It changes, then creates, then deletes, so that a name is never without a record in between.
+4. **The last decision of the owner counts** (`laterDecisions.ts`). A change is left out when a later save of the same name, or of the same other record, was made or waits for its turn. That is looked at before each change, and once more in the transaction that begins it, so a move that was cut off never
+   runs over the one back, and its step ends as skipped with what it had changed already. The later save begins with what the earlier one left (`beginAfterEarlier`). For A and AAAA only a save of the whole name counts (`coversNames`): following
+   a new address is no decision about where a name points. Deleting an extra address of others (`isForeign`) decides about that record only. Later means a higher place in the table `job`, and a job that is run again keeps the place of the first one. A job that stops says what it changed, what it did not, and which change got no answer (`describeProgress`). Pointing a name at where it is already is refused, except while a job would still move it.
+5. A TTL that somebody changed at Porkbun stops a job only when the job changes the TTL too. Otherwise it is kept.
+6. A change that is there already counts as done. So a job can run again at any time.
+7. **An update of addresses** (`followsAddresses`) writes one only while it is still the one that the record of this machine must have (`findWantedAddress`). That is looked at when the job starts and in the transaction that begins each change. Otherwise the
+   record is left out, and the step ends as skipped and says so. A name that was *pointed* gets the address that the owner saw before saving, also when the machine has another main one by then. The page shows the new address then, with the button to follow it.
+
+A change that an earlier job sent without seeing the answer is written into the output of that job (`addToOutput`), not of the one that finds out. The names of a machine have no such job, so there the next `update_names` or setup says it. When a reading finds out, only the history and the events have it.
+
+When a record was not as expected, the step reads the domains again, so that the page shows the difference, and fails. It says what this save had changed before, also in an earlier run, and what not (`describeProgress`).
+
+### What the owner changes
+
+Everything is in `src/server/dns/changeNames.ts`. Each function checks the input against what is saved now and queues one job: `point_name` when the save points one name at an address
+(`pointsOneName` in `pointedName.ts`), otherwise `change_records`. All of them send the records as the page
+showed them (`SeenRecord`), and are refused when one is something else by now or has a change outside that nobody decided about.
+
+| What | Function |
+|---|---|
+| Point a name at a machine, and move it | `pointName`. `planPointing.ts` decides which records change |
+| CNAME, ALIAS, TXT, MX, SRV and CAA | `saveOtherRecord`. The rules for each type are `contentPatterns` in `src/shared/domains.ts`. They count for the whole record, on purpose: an SRV record that was taken over with a name without a service, which no program finds, can only be saved with a valid name, also when just its port or TTL changes. It can be deleted as it is |
+| Delete an entry or a record | `deleteRecords` |
+| Undo | `undoSave`, for everything with the same `save_id` |
+| Follow the new address of a machine | `listOutdatedRecords` and `updateAddresses` |
+
+**Pointing a name.** The records are A and AAAA, never a CNAME, and share a `group_id`. The owner chooses the machine that runs the service. When that one has no address for the chosen reach, they
+also choose the machine that visitors reach, such as one with the role `prx`: the records have its address (`machine_id`), and the first one is `runs_on_machine_id`. The address is `primary`, which follows
+the machine, or one address of it.
+
+A save has all records of the entry, also one that stays as it is, so that two saves from the same page can never leave the name at two machines. An alias that leads back to itself over others in the managed domains, wildcards too, is refused (`findAliasLoop`). That looks only at records that Fleet has read. An undo that would put a name back at two machines, or half on the internet and half on Tailscale only, as a move that was cut off had left it, is refused too (`findUndoProblem`).
+With `coversNames` the job also stops when a record was added to the entry after it was queued (`listSiblings` in `siblings.ts`).
+
+**The check before saving** is the job `check_service`, because `web` asks no machine for anything. It changes nothing, and its result is `checkResult` in the parameters of the job.
+
+- It tries ports 80 and 443 of each new address. Then `askSite` asks the address for the site by name, whatever DNS says, and compares the status with the one of where the name points now.
+- **An address of the machine that Fleet runs on is `unchecked`,** here and in `test_site`: Fleet asks from behind its firewall, so an answer does not show that visitors get one.
+- A line is `passed`, `warning` or `unchecked`. **What nobody looked at is never `passed`**: the health of the machine, Dokploy and the certificate on the new machine are `unchecked` until those phases exist, and so is
+  IPv6 when the central machine has none.
+- For a new name IPv4 and IPv6 are both chosen only when the service answered on both. An existing name keeps its families, as far as the new machine has them,
+  but the AAAA record is not preselected when the service answered over IPv4 and not over IPv6. When IPv6 could not be checked it stays, with a warning, because removing it is a change that nobody asked for.
+- A site that answers only without HTTPS gets a warning, and a redirect there does not count as working: it most likely leads to HTTPS.
+- The owner can save in spite of a warning, and without waiting for the check.
+
+**Undo** puts back `before` of each change that was made, as a new save, which can be undone too. `findUndoProblem` in `history.ts` says when that does not work: a record was changed again, something else has the
+name by now, the answer of Porkbun is unknown, its records are still being changed, a job is undoing it already, a record of the name was added or moved
+since, the machine has lost the address, or it is the name of a machine. The new save has the ID of the old one in `undoes`, and a job whose save was undone cannot be run again,
+unless the undo ended before its first change.
+
+**After the change** `point_name` goes on with two steps, which change nothing:
+
+| Step | What it does |
+|---|---|
+| `wait_for_dns` | Asks the nameservers of the domain for A and AAAA, and 1.1.1.1, 8.8.8.8 and 9.9.9.9 only once each nameserver that is waited for had the change in two looks in a row, at least 5 seconds apart (see "Public DNS servers" in `docs/integrations.md`). It looks every 15 seconds, less often when nobody answers, until all give exactly the new addresses. That a type was removed is only asked at the nameservers of the domain. While the domain is not read yet after Managed was turned on, it waits for the reading. After 20 minutes it ends as skipped with what each still gives. Skipped at once when the domain has other nameservers, and outside production |
+| `test_site` | Asks each new address for the site by name, as the check before saving does, and compares with the address before. Repeats that for 5 minutes, because a machine often gets its certificate only after DNS points at it, and then fails. So do HTTPS that is gone, a refusal (401, 403) where the site worked before, and one address that works beside one that does not; these three not after an undo. The same error at both addresses says nothing by itself, nor does a refusal where nothing worked before, and an address without a way there is "not checked": when no address says more, the step ends as skipped |
+
+Both read what is saved now (`readPointedSave`), and are skipped when the name was changed again since.
+
+**Every row of `dns_change` counts as a change of the record,** also one from `noteChange`, which adds a row without a request to Porkbun, and in `keepOutside` without a job:
+
+- With a `save_id` it is an entry in History with its own **Undo**, unless `findUndoProblem` says no.
+- `findLastMove` takes the newest row that succeeded. When that is no move, **Point back** at the name is gone.
+- A newer row of another record of the same entry can stop an undo (`isChangedSince`), but only when that record leads to another machine or reach than the undo would restore. For the record itself the values are compared, not the rows.
+- `beginAfterEarlier` takes the newest row for what the last save left. When no job has that save, a job that waits stops instead of going on from there.
+
+So do not write something there that is not at Porkbun, such as a text of the owner, before these know it: `savedRecordSchema` (it drops fields that it does not know), `describeValue` (History would show the same before and after),
+`findUndoProblem`, `findLastMove`, `DnsHistory` with its type `DnsSave`, and `applyChanges` with `beginAfterEarlier`, which compare only what Porkbun has. An `event` needs none of this.
+
+**A move** is a save after which a record follows another machine (`readMove` in `history.ts`). `MovingNote` says before and after it that it moves visitors, not data. **Point back** is the undo of that save. It is
+on the page of the job and, while it is possible, at the name (`PointedName.lastMove`). It works as soon as the records are changed, also while the job still waits. Pointing back is not offered as a move itself.
+
+**A new address.** Nothing is saved about it: `listOutdatedRecords` compares each record of Fleet with the address that its machine has now. The page of the machine and the page Domains show the list with one button for all that are shown.
+
+## Jobs
+
+The contract is `src/shared/jobs.ts`: types of jobs, their steps, states, and what pages send and get.
+
+Server functions for the pages, in `src/functions/jobs.ts`:
+
+| Function | Method | Input | Answer |
+|---|---|---|---|
+| `fetchMachineAccess` | GET | `machineIdSchema` | `MachineAccess` or null |
+| `startHostKeyReading` | POST | `startHostKeyReadingSchema` | `ChangeResult<{ jobId }>` |
+| `startSetup` | POST | `startSetupSchema` | `ChangeResult<{ jobId }>` |
+| `startLoginTest` | POST | `startSetupSchema` | `ChangeResult<{ jobId }>`. Tries the login of a setup and checks the machine |
+| `fetchSetupPlan` | GET | `machineIdSchema` | `SetupPlan` or null: every step, with the reason when it will be skipped |
+| `fetchNamesPreview`, in `dns.ts` | GET | `previewNamesSchema` | `NamesPreview`: what happens to the names in DNS. Asks Porkbun, so it can take seconds |
+| `createJoinKey` | POST | `machineIdSchema` | `ChangeResult<JoinKey>`. Works once, for an hour. Never through a query, which would keep it |
+| `findOnTailnet` | POST | `machineIdSchema` | `ChangeResult<TailnetMachine>`. Saves the Tailscale addresses of the machine |
+| `fetchJob` | GET | `jobIdSchema` | `JobPage` or null |
+| `fetchMachineJobs` | GET | `machineIdSchema` | `JobSummary[]`, newest first |
+| `fetchJobLog` | GET | `readJobLogSchema` | `JobLog`: the lines after a cursor, at most `mostLogCharacters` and `mostLogLines` in one answer. `hasMore` says that the page has to ask again at once |
+| `cancelJob` | POST | `jobIdSchema` | `ChangeResult` |
+| `fetchPublicSsh`, in `publicSsh.ts` | GET | `machineIdSchema` | `PublicSsh`, or null for a machine that is not set up |
+| `startLockdown`, in `publicSsh.ts` | POST | `startLockdownSchema` | `JobStarted` |
+| `turnOffFirstLogin`, in `publicSsh.ts` | POST | `turnOffFirstLoginSchema` | `JobStarted` |
+| `runJobAgain` | POST | `runJobAgainSchema` | `ChangeResult<{ jobId }>`. A new job when the old one had succeeded, else the same one |
+
+- **Setting up a machine takes three jobs.** `read_host_key` reads the fingerprint without a login. The owner sees it, and
+  sends it back with `startLoginTest` and then `startSetup`. The server does not insist on `test_login`. It leaves nothing on the machine, not even Fleet's key.
+- **`JobPage.failureReason`** is a code from `failureReasons` for advice on a page. It is null when a failure has no code. The
+  note of the step has the sentence.
+- **The plan and the job skip the same steps:** both ask `findStepSkip` in `src/server/jobs/setupPlan.ts`. Its rules depend on
+  settings and on what the owner entered, never on what the job finds out.
+  Only what nobody knows before the first login is left to the job: a machine without a public address gets no names.
+- **Tailscale SSH (`tailscale_ssh`) is only for the first login,** as root on port 22 of the tailnet address. Nothing is entered:
+  the Tailscale policy decides. The fingerprint is confirmed as for every other login.
+  - It is not in the database. `isTailscaleSsh` in `src/server/ssh/access.ts` knows it from address, port, user and kind of
+    machine, and its row has the method `fleet_key`, which means that Fleet gets in without the owner.
+  - The step `users` proves the login of the admin user on port 5822 and then puts the row on `untested`. Later jobs use the
+    key, and do not need the rule in the policy.
+  - Tailscale SSH stays on afterwards, for the owner.
+  - The rule in the policy names only root, so the role `sshd` does not switch to the admin user while it runs over Tailscale
+    SSH (`fleet_sshd_keeps_first_user`).
+  - No other login is accepted for root on that port, and tailnet IPv6 addresses are not offered: the worker reaches only IPv4.
+  - A Proxmox node never has it (`canUseTailscaleSsh`), because it takes port 22 of the tailnet address from the node.
+  - A machine without an SSH server has only the host keys that Tailscale made. `keepHostKeys` copies them to `/etc/ssh` after the system was checked, so
+    the SSH server that is installed later keeps the fingerprint.
+- A step ends as `succeeded`, as `skipped` with a note, as `waiting`, or throws. Skipped never fails the job. After a failure the later
+  steps stay `pending`, and running it again starts with the first step that has not succeeded. Skipped steps are tried
+  again too.
+
+- **A step that waits for something outside** returns `lookAgainIn(milliseconds, note)`. The step goes back to `pending`, the job goes back to the queue with `notBefore` in its parameters, and
+  `claimJob` leaves it there until then. So it takes none of the three places, holds up no update, and goes on after a restart of the worker.
+  **Jobs that look again share two places:** `claimJob` starts one that asks DNS servers only when no other does, and the same for one that asks a site. So any number of them leaves one place for other work, or two when only one kind waits.
+  A look at DNS takes at most 6 seconds. `test_site` first goes back to the queue, to get the place of the sites, and before all others that wait (`lookAgainFirst`). It asks all addresses, HTTPS and HTTP at once, and an address with closed or silent ports only once,
+  but a site that connects and says nothing can take 20 seconds. **The effect:** such a site delays the tests of other sites, never a look at DNS. While two setups run there is one place for everything, and it does delay that.
+  The step is called again from its beginning, with the `startedAt` of the first time, so that it can limit the wait. Pages show such a job as running, and it can be cancelled.
+  Only for a job without `begin`, `end` and a machine: those would run each time, and another job could take the machine in between.
+
+| Part | Where |
+|---|---|
+| Queue, cancel, run again: what `web` does | `src/server/jobs/changeJobs.ts` |
+| Claiming, and ending what a stopped worker left | `src/server/jobs/claimJob.ts` |
+| Reading for the pages | `src/server/jobs/readJobs.ts` |
+| Running the steps, saving output and result | `src/worker/runJob.ts`, `stepLog.ts` |
+| What a step gets | `JobContext` in `src/worker/jobContext.ts` |
+| Which function runs which step | `jobDefinitions` in `src/worker/jobDefinitions.ts`. The functions are in `src/worker/setUpMachine/`, `setUpProxmoxNode/` and `lockdown/`. See "Job types and their steps" |
+| Logging in with `ssh`, and explaining a failure | `src/worker/ssh.ts` |
+| Running the roles, and turning Ansible's events into lines | `src/worker/ansible.ts` |
+| Which steps are skipped, and the plan before the setup | `src/server/jobs/setupPlan.ts` |
+| Joining the tailnet by hand, finding a machine there | `src/server/machines/tailnet.ts` |
+| Ways into a machine, refused logins | `src/server/ssh/access.ts` |
+| Fleet's keys, passwords that wait for a job | `src/server/ssh/fleetKeys.ts`, `src/server/secrets/` |
+
+- **Cancel** sets the job to `cancelled` at once. The worker looks twice a second and stops the running step with
+  everything that it started. Until then the machine is still taken and updates wait: `isHeldByWorker` in `runningJobs.ts`.
+- **A worker that stops** marks its jobs as interrupted, or its next start does. The owner runs them again by hand. The output of the step says only that the worker stopped, and that Fleet goes on by itself when it does.
+- **`change_records` and `point_name` go back into the queue instead** (`settleInterruptedJob` in `claimJob.ts`), because half of such a change can leave a name at two machines. Going on is safe: `applyChanges` settles
+  what was sent, skips what is done and stops at anything the owner did not see. After 3 times (`timesContinued`), or more than an hour after it began, the job stays interrupted, in case it is what ends the worker, or the database is an old backup. A cancelled job stays cancelled.
+- **Output** passes `hideSecrets` line by line before it is saved: values that the step gave to `protectSecret`, and
+  anything that looks like a secret. The page asks for new output with a cursor.
+- **Never give a whole log in one answer.** One step keeps up to 1 MB, and a page that the server renders holds its log
+  several times over in memory. With 5 MB of output, 8 such pages at the same moment took `web` over its 512 MB, and the kernel ended it. Now
+  the same 8 pages with a lookup of a location stay near 210 MB. `web` does not give memory back quickly, so 180 to 260 MB
+  after a busy hour is normal. It has to stay there: 60,000 requests of pages that follow a job added nothing.
+- **With a full disk** the end of a job is saved again and again until it works (`saveUntilItWorks`), because a job that
+  stays `running` would block its machine and every update. The log says so once. When the worker stops before that, its
+  next start marks the job as interrupted, and the output that waited is lost.
+
+### Job types and their steps
+
+`jobStepKeys` in `src/shared/jobs.ts` is one object with a list for each job type. The order in the list is the order of the steps. `jobDefinitions` has the functions
+for each type, and `pnpm typecheck` fails when a key has none.
+
+| Job type | Steps, in order | Functions |
+|---|---|---|
+| `read_host_key` | `read_host_key` | `readHostKey` in `src/worker/readHostKey.ts` |
+| `test_login` | `test_login` | `testLogin` in `src/worker/testLogin.ts` |
+| `set_up_machine`, the normal setup | `preflight`, `dns`, `base`, `users`, `tailscale`, `verify_tailnet`, `firewall`, `docker`, `pulse`, `logs`, `dokploy`, `facts`, `lockdown`, `finalize` | The object `work` in `src/worker/setUpMachine/index.ts` |
+| `set_up_proxmox_node` | `preflight`, `proxmox_repositories`, `proxmox_clock`, `proxmox_users`, `tailscale`, `verify_tailnet`, `proxmox_ssh`, `proxmox_firewall`, `proxmox_api`, `dns`, `pulse`, `logs`, `facts`, `finalize` | The object `work` in `src/worker/setUpProxmoxNode/index.ts` |
+| `lock_down_machine` | `lockdown` | `lockDownMachine` in `src/worker/lockdown/closePublicSsh.ts`. In a setup the step of this name is `lockDownNewMachine`, in the same file |
+| `turn_off_first_login` | `turn_off_first_login` | `turnOffFirstLogin` in `src/worker/lockdown/turnOffFirstLogin.ts` |
+| `update_names` | `dns` | `publishNames` in `src/worker/setUpMachine/index.ts` |
+| `check_service` | `check_service` | `checkService` in `src/worker/domains/checkService.ts` |
+| `read_domains` | `read_domains` | `readAllDomains` in `src/worker/domains/records.ts` |
+| `change_records` | `change_records` | `changeRecords` in the same file |
+| `point_name` | `change_records`, `wait_for_dns`, `test_site` | `changeRecords`, and `waitForDns.ts` and `testSite.ts` in the same folder |
+
+The last four belong to no machine (`isDomainJob`), so any number of them can be in the queue. `oneAtATime` makes those that ask Porkbun wait for each other.
+
+The database has no list of job types or steps, so a new one needs no migration. See "Allowed values" in `docs/data-model.md`.
+
+**A job keeps the steps that it was queued with.** `queueJob` writes one row of `job_step` for each key at that moment, and the worker runs these rows, not the list. So after an update that
+added a step, **Run again** does this:
+
+| The old job | What happens |
+|---|---|
+| Had succeeded | A new job with the steps of today, so the new step runs |
+| Had failed, was cancelled or interrupted | The same job goes on with its old rows. The new step is not added, not run and not shown, and the job can still end as `succeeded`. Run it once more after that, which makes a new job |
+| Has a step that no longer exists | That step fails with "There is no step ..." |
+
+### Running a command on a machine
+
+A step is `(context: JobContext) => Promise<StepResult>`. `JobContext` has:
+
+| Field | Is |
+|---|---|
+| `database`, `settings`, `job` | The database, the settings of the worker, and the row of the job. `job.machineId` can be null |
+| `signal` | Aborted when the owner cancels the job or the worker stops. Give it to everything that waits |
+| `directory` | A folder for this job only, removed when it ends |
+| `log(text)` | Adds a line to the output of the step |
+| `protectSecret(secret)` | Hides a value in every later line. Call it before the value is used |
+
+The functions for a login are in `src/worker/ssh.ts` and `src/worker/setUpMachine/login.ts`:
+
+| Function | Use |
+|---|---|
+| `openWayIn(context)` | Gives a `WayIn` (`access`, `files`, `sudoPassword`): the best login that Fleet has. Throws `StepFailure` when there is none. Most steps that log in after the first one begin with it. The lockdown uses `findTailnetAccess` instead, because only the login over the tailnet counts there |
+| `readFromMachine(context, wayIn, command, input?)` | Runs a fixed command as the user of the login, with Fleet's key |
+| `runAsRoot(context, wayIn, { script, loginWith?, timeoutMilliseconds? })` | Runs a fixed shell script as root, also when sudo asks for the password of the first login. When the user cannot become root, nothing of the script runs, the exit code is 0 all the same, and the output is only `sudo=missing`, `sudo=password` or `sudo=refused`. So look at the output |
+| `proveAdminLogin(context, wayIn, { host, port })` | A new login as the admin user with sudo. Saves that way as `working` |
+| `runOnMachine(context, access, files, { command, input?, loginWith, timeoutMilliseconds? })` | What the three above use. `files` come from `writeSshFiles(context, access)`, which refuses a fingerprint that was not confirmed for this job |
+| `runSsh({ directory, signal }, access, files, { ... })` | The same command without a job, for a scheduled task. `files` come from `writeKnownSshFiles`. It never throws for a failed login and changes nothing about the saved one |
+
+- **Each call is a new connection,** and one attempt with one method.
+- **Values go in through `input`,** never into `command` or `script`. Those are fixed texts.
+- The answer is a `CommandResult`: `code`, `output`, `problems` (stderr) and `hasTimedOut`. The limit is 60 seconds unless `timeoutMilliseconds` says another.
+- **As root in a job after the setup:** `readFromMachine` with a command that starts with `sudo -n`, as `readUndoState` does, or `runAsRoot`. The admin user needs no password for sudo.
+- **For a role** use `runRoles(context, ...tags)`, or `runPlaybook` in `src/worker/ansible.ts` for another playbook or other variables.
+
+**When a failure changes the saved login.** `runOnMachine` returns an exit code of the command itself, and the step decides what it means. It throws `StepFailure` when the login did not work, and first saves
+why in `ssh_access.status`:
+
+| What ssh said | Status | Counts as a refused login |
+|---|---|---|
+| The host key is another one | `host_key_changed` | No |
+| The Tailscale policy refuses or asks for an approval, Tailscale SSH is off, or the password has expired | `refused` | No |
+| Password or key refused | `refused` | Yes |
+| Could not connect | `unreachable`, only when it was `working` | No |
+| No answer within the time limit | Not changed | No |
+
+**A command must never end with 255 itself:** ssh uses that code for its own failures, so Fleet would take it for a login that failed. With a password login the same is true for 5, which `sshpass` uses for a wrong password, and Fleet counts it as refused.
+
+### Setting up a machine
+
+Each step runs roles of `bootstrap/` by their tags, with the same `machine.yml` that works without Fleet. The image has a
+copy in `/app/bootstrap`.
+
+| Step | Does |
+|---|---|
+| `preflight` | Waits up to 10 minutes for the port (2 for Tailscale SSH), logs in, adds Fleet's key when the login was a password or the RSA key, checks the system. Changes nothing else, except the host keys of a machine without an SSH server. Then detects the machine, because `dns` needs its public addresses |
+| `dns` | `publishMachineNames`. Skipped without the keys of Porkbun, at home, and without a public address |
+| `base`, `firewall`, `docker` | The roles with these names |
+| `users` | `user`, saves the login as the admin user on port 5822, `sshd`, then proves that login |
+| `tailscale` | Asks Tailscale for a key that works once, joins, saves the tailnet addresses. Skipped without a Tailscale client, also on a machine that is on the tailnet already |
+| `verify_tailnet` | Logs in over the tailnet. Later steps use that way |
+| `facts` | Installs `fleet-audit` and detects the machine again, now with its full name on the tailnet |
+| `finalize` | Makes the machine active |
+| `lockdown` | Closes public SSH and restarts once. See "Closing public SSH". Skipped at home and without the tailnet |
+| `pulse`, `logs`, `dokploy` | Always skipped with a note. Not built yet |
+
+**A Proxmox node has its own job,** `set_up_proxmox_node`, with the playbook `proxmox.yml`. `setupJobTypeOf` chooses it by the main role of the
+machine, and the pages start and show both in the same way. `defineSetup` in `setUpMachine/index.ts` has what they share.
+
+| Step | Does |
+|---|---|
+| `preflight` | As above, but `checkNode` asks for Proxmox VE 9 with readable settings. Guests are no reason to stop |
+| `proxmox_repositories`, `proxmox_clock`, `proxmox_users` | The roles with these names |
+| `tailscale`, `verify_tailnet`, `dns`, `finalize` | As above |
+| `proxmox_ssh`, `proxmox_firewall` | A new login over the tailnet, then the role over it. After the firewall the worker checks that 22, 5822 and 8006 of the node's public IPv4 addresses do not answer it. The firewall step also runs the SSH role again, because the owner may have used the console after a failure and a job does not repeat a step that succeeded |
+| `proxmox_api` | Makes the account that can only look, see "Proxmox" in `docs/integrations.md` |
+| `facts` | The role `audit`, then the hardware, storage and guests |
+
+- **A role can skip itself.** A task that prints `Skipped: <reason>` makes the step `skipped` with that reason (`ansible.ts`).
+- **`SetupPlan.warning`** is the sentence for the top of a review: what this setup changes, and for a node also what it does not.
+- **The way in gets better during the setup:** first login, then the admin user on 5822, then the same over the tailnet.
+  `findWayIn` picks the best one that worked, and then one that did not
+  answer the last time. A login that the owner sends with **Run again** repeats the first step too, because only that one
+  uses it.
+- **The inventory is a file for one job,** made from the database. Every text in it is marked `!unsafe`, so Ansible never
+  reads a template in it. Ansible gets no settings of the worker.
+- **The login as the admin user is saved before `sshd` closes root,** because the job can be cut off at any moment after that. The
+  role opens 5822 and closes root in one change. So when the step runs again and 5822 answers, it goes on as the admin user. When
+  that port refuses the connection while the port of the first login answers, root is still open and it goes on as root. In every
+  other case the SSH server can be down, or a firewall or a ban can hide the port, so the step waits up to 10 minutes for it and
+  keeps the saved login. A first login that is not root is asked for again.
+- **After two refused logins in 30 minutes** the owner must tick "Try anyway", because servers ban an address after a few.
+  A step makes one attempt with one method.
+
+### Closing public SSH
+
+The step `lockdown` of a setup and the job `lock_down_machine` run the same function, `closePublicSsh` in
+`src/worker/lockdown/`. What the role does on the machine, and how the undo works: "Role: lockdown" in `docs/bootstrap.md`.
+
+1. An undo that is still armed, such as after a job that was cut off, runs first. Fleet waits for it, up to 20 minutes.
+2. Two separate new logins over the tailnet, as the admin user on 5822, with sudo. If one fails, nothing is changed.
+3. The role arms the undo on the machine, makes the change, tests it from the inside, and restarts if that is allowed.
+4. A new login over the tailnet. The machine then says which addresses it has, on which ports SSH listens and which rules let it in, and Fleet asks each of those ports, 22 and 5822 on each public address. Only silence counts as closed.
+5. `fleet-rollback confirm lockdown`, and a last look at whether the machine remembers it.
+
+- **Nothing is confirmed when any of this fails,** when the job is cancelled or when the worker dies. After a failure Fleet
+  waits for the undo and writes when it ran. After a cancel or a dead worker it cannot, so `explainCutOff` adds to the
+  output what the machine will do.
+- **An IPv6 address that the central machine has no route to** is not asked from outside. The lockdown can still be confirmed, because the rules on the machine let nothing in, but the
+  page does not say "closed": see below.
+- **After a failure the job looks for the machine everywhere** (`askFromAnywhere` in `undoState.ts`): its saved logins, then ports 5822 and 22 of each public address, as the
+  admin user and with the host key of the job. A machine that joined the tailnet with a command has no saved login for a public address, and the job once searched 7 minutes for one whose
+  SSH was open again. Nothing about these tries is saved as a login. After one refusal the job tries none of these addresses again, because all lead to the same SSH server. Another host
+  key rules out only that port, because port 22 can belong to something else.
+- **The restart** is part of a setup, except when the machine is active already, because then something may run there. In the
+  job of its own it happens only if the owner has ticked it. Without it, nothing shows that Tailscale starts at boot.
+- **Only a confirmation that Fleet sent makes the job succeed.** When someone else confirms on the machine and the proof of
+  Fleet fails, the job fails and says that SSH is closed.
+- **Who may be closed:** `findLockdownProblem` in `src/server/ssh/publicSsh.ts`. Not the central machine, not a Proxmox node (its setup closes SSH, and its page has no part about it) or
+  a TrueNAS system (by the main role), not another kind that Fleet does not set up, and not a machine that Fleet never reached over the tailnet.
+- **A machine at home keeps SSH on port 5822 for its home network.** `findHomeNetwork` in `src/server/machines/homeNetwork.ts` takes the network from the
+  private IPv4 address that was detected on the machine: the primary one, or the only network there is. Nothing is stored for it. Every run of the roles
+  gets it as `fleet_home_network` (`readVariables`), and the review of a setup and of this job show it. The owner chooses another one with **Make primary**.
+  - While it is not known, the job is refused. A setup is refused only when the machine is locked down or Fleet does not know that it is not,
+    because the role would take the rule away. The setup of a Proxmox node is never refused for it: none of its roles uses the network.
+  - The owner confirms the network with `startLockdown`, and `job.parameters` keeps it. The job looks at the machine again
+    before it changes anything, and stops when the network is another one by then, or when it cannot read the addresses.
+  - Unless Fleet knows that the machine is open, the roles get the network of the last lockdown that succeeded and not the one detected since
+    (`findNetworkForRoles`). Otherwise another setup would replace the rule after a change of the primary address.
+    After a lockdown for another network that was cancelled, cut off or failed, a setup is refused until **Check it now** has succeeded.
+  - So the rule does not follow when the home network changes later. **Check it now** on the page puts the new one in, after the owner has confirmed it.
+  - Only an IPv4 network counts. SSH over IPv6 from the home network is closed with the rest.
+- **Three things are called "locked down",** and they can differ. The documents use these names for them:
+
+  | Name | What and where | Who writes it |
+  |---|---|---|
+  | **The mark** | `/etc/ansible/facts.d/fleet_lockdown.fact` on the machine, with `locked_down` and `confirmed_at`. The roles read it as `fleet_is_locked_down`, and `fleet-audit` reports it as `recovery.lockdown` | Only `fleet-rollback confirm lockdown`. An undo puts back what was there before, and removes the mark when the saved state cannot be used |
+  | **The saved row** | The row `lockdown` of `snapshot` for the machine (`LockdownState` in `src/server/ssh/lockdownState.ts`): `isLockedDown`, `since`, and what the last check found. `fetched_at` is when Fleet learned it | The job, `applyDetection` and the daily look from outside. The central machine has none, because its page reads `latest.json` |
+  | **The page state** | `open`, `closed`, `closed_unseen` or `unknown`, made from the saved row at each request and never stored | `describeState` |
+
+  `isLockedDown` in the saved row is also true from the start of a check until it ends, and after it when Fleet could not find out what the machine did, or a change stayed without the mark (`saveUnfinishedCheck`). `failure` then says why. `openPorts` has the ports that answered from outside, meanwhile or at the last look before, and the page then says `open`. Silence takes them away only when Fleet could log in at the same time, because otherwise it can come from the network of Fleet. When the machine has answered that it went back or is as before, the row says false. So it never means "closed" by itself. No row means that Fleet does not know.
+  A Proxmox node never has the mark and never has a page state: `readPublicSsh` answers null. Its saved row says only `isLockedDown: false`, from the full audit in its setup, and nothing uses it.
+- **The page has four states** (`describeState` in `publicSsh.ts`): `open`, `closed`, `closed_unseen` and `unknown`. "Closed" needs all of: a job that got to its end (`hasCheckFinished`), the mark on the machine, no port of SSH that Fleet does not expect, now or after the next start, no rule, loaded or saved,
+  that lets SSH in, and silence from outside at every public address of the machine. `closed_unseen` is the same without the last one, and names the addresses. Only a timeout is silence: another error means that Fleet could not ask. Silence counts only at an address where each of the ports 22 and 5822 has answered Fleet before, also with a refusal, at the latest in the look right before the change. Otherwise the reason can be the network of the worker (a route that leads nowhere, a provider that drops port 22), and the address goes to `unprovenAddresses`. When a port last answered is in `snapshot` too, as `public_ssh_answers`, and outlives the state. A port that is silent before a lockdown, on a machine that is not locked down, loses its answer. A machine that was closed before Fleet first looked, or by an older version, stays `closed_unseen`, also after **Check it now**, until SSH was open once and is closed again. A port is asked up to three times before that counts, and the job reads the addresses of the machine first. `closed_unseen` is also the best state of the
+  central machine, which cannot look at itself from outside, and of a machine at home without a public IPv6 address. A public address that Fleet has under another machine ends the job with its name, because Fleet does not look at it. Without an answer about the ports or the rules it is
+  `unknown`. What was found, and what to do, is in `finding`. After a check that failed it is `unknown` or `open`, never closed, and `failure` keeps the reason until a job gets to its end. When it is closed, `finding` says what the last check covered, and that a restart was not checked when the audit on the machine is too old for that (`isRestartChecked`). A setup that reads the machine again can only make the state worse. The daily task `specs_refresh` asks 22 and 5822, and for the greeting of an SSH server each TCP port that UFW lets everybody reach (`publicPorts`, from the last check), on every
+  public address of each machine whose saved row has `isLockedDown` (`lookAtLockedMachines` in `src/worker/lockdown/lookFromOutside.ts`), so it notices within a day that `fleet-restore-ssh` or `ufw disable` has opened SSH again. It logs in nowhere, does not see IPv6 without a route, and silence
+  changes nothing. A refusal comes from a machine that the firewall lets it reach or from a firewall, and Fleet cannot tell which, so the state is `unknown` then. A job replaces the state with "a check has not ended" before its first login, so one that fails, is cancelled or cannot log in never leaves "closed".
+- **Whether a machine is closed** comes from the machine, never from the result of a job: the mark that the undo tool
+  writes, also as `recovery.lockdown` in `fleet-audit`. Fleet keeps it in the saved row. While the job runs, that row says only that a check has not ended (`saveUnfinishedCheck`), so the
+  page says "does not know" after a cut-off one. No schedule logs in to read it again, so the page shows when it was read, and
+  **Check it now** starts the same job, which changes nothing on a closed machine, except the rule for a home network that has changed. For the central machine the page reads `latest.json` directly.
+
+**`turn_off_first_login`** turns off a user that a setup began with. Fleet proves its login as the admin user, the machine
+arms an undo that turns the user on again within 5 minutes, and only another login of Fleet stops it. Its deadline is a file, as for the undo tool, so neither a reload of systemd nor a restart moves it.
+`listFirstLogins` finds the users in `ssh_access`. root is not among them: see `docs/security.md`.
+
+### Before a setup starts
+
+`/machines/<id>/setup`, opened with **Set up** on the page of a machine. The button is there when Fleet can set the machine
+up, and always for a draft or a failed setup: the screens then say what is missing (`MachineAccess.problem`).
+
+| Step | Component in `src/components/bootstrap/` | What happens |
+|---|---|---|
+| Connection | `ConnectionForm` | Address, port, user, and a password, Fleet's key or Tailscale SSH. Checked with the schemas of the contract |
+| Connection, without SSH | `JoinTailnet` | The command for the provider's console, or for a machine at home. It starts here when `hosting` is `home` |
+| Fingerprint | `FingerprintStep` | Follows the job `read_host_key` and shows the result |
+| Login | `JobWait`, `JobFailure` | Follows the job `test_login`. A success opens the review by itself |
+| Review | `ReviewStep` | Every step, what is skipped and why, each record in DNS (`dns/NamesPreview`), and what cannot be undone. Its button calls `startSetup` |
+
+- **The texts of the review come from the server,** from `readSetupPlan`. A new step of the job needs a text there, and
+  `pnpm typecheck` says so. `SetupPlan.warning` is optional and replaces the sentence about what can stop working, for a
+  kind of machine whose setup changes other things.
+- **A login is sent twice:** by **Continue** under the fingerprint, for the test, and by the button of the review. Both go through
+  `useLoginStart`, which asks first after two refused logins. Until then a password is in the memory of the page. Leaving
+  the page loses it, and coming back starts at the first step with the last address, port and user.
+- **A changed fingerprint** is known from `previous` in `MachineAccess.ways`, with `elsewhere` when the known one is from another
+  address or port, or from a login that a new setup has removed (`forgotten`). `hasWorked` tells a first contact from a fingerprint with which a login has worked. `previous` stays set until a
+  login with the new one has worked, so reading again or loading the page again does not hide the warning.
+- **What to do after a failure** is in `JobProgress.tsx`, by `failureReason`. No answer or a refused connection after refused logins
+  can be a ban, and the commands that end it have the address in `fleetAddresses`. Over the tailnet the owner fills it in,
+  because Fleet comes from another address there.
+- **A machine that joins by hand** needs one command, which turns on Tailscale SSH. For a Proxmox node the command leaves it off.
+- `findOnTailnet` then finds the machine, and the form opens with its address and "Through Tailscale SSH", which fixes port 22 and
+  root. When it cannot, the owner enters the address. One from before a reinstall may still be on the list.
+- **Why Tailscale SSH fails** is in `src/worker/ssh.ts`: `tailscale_ssh_refused` (the page shows the rule for the policy),
+  `tailscale_ssh_off`, `tailscale_ssh_blocked` (an install from before the exception in the firewall) and `not_on_tailnet`.
+- Private addresses are not offered, because Fleet is outside those networks. `canConnectTo` in `ConnectionForm.tsx` is the rule.
+- **A wrong address** is corrected in the form: **Use another address** opens the `AddressForm` of the page of the machine, which saves
+  it with `addMachineAddress`, and the form then chooses it. While a job waits, **Change the connection** stops the job first.
+  An address that was added after the last try, also on the page of the machine, is the one that the form starts with (`newAddressId`),
+  unless that try ended with a working login. A public one keeps the port and user of that try. One that is no longer on the machine is not offered, and can be entered again.
+- **The form stays on the page while it is hidden,** so that a typed password is still there when the owner takes the offered address. Only
+  joining the tailnet by hand starts a new form.
+- **A public address that does not answer,** or whose job the owner stopped: the page offers the Tailscale address. It is the one
+  of `suggestTailnetAddress`, which looks as `findOnTailnet` does but saves nothing before the owner agrees, or else one on the list,
+  which can be from before a new installation.
+- Every other machine at home joins in the same way. Fleet does not connect through the home gateway yet.
 
 ## Reading and changing a machine
 
 | What | Where |
 |---|---|
-| The fields that the owner edits: schema and limits | `machineDetailsSchema` in `src/shared/machines.ts` |
+| The fields that the owner edits: schema and limits | `machineDetailFields` and `machineDetailsSchema` in `src/shared/machines.ts` |
 | Their names and how a value is written | `descriptions` in `src/shared/machineChanges.ts`. `detailLabel` gives the name |
 | Read them | `readDetails` in `src/server/machines/readMachine.ts`. `readMachine` there adds what only the page shows |
 | Save them | `saveMachine` in `src/functions/machines.ts`, then `updateMachine` in `src/server/machines/changeMachine.ts` |
-| Change role, location and identifier | `saveAssignment`, then `assignMachine`, in the same two files |
+| Change role, location and identifier | `saveAssignment`, then `assignMachine`, in the same two files. The question before it shows the names in DNS |
+| Correct whether it is rented or at home | `saveHosting`, then `changeHosting` in `src/server/machines/changeHosting.ts`. When it is refused: "What each kind has, and where" in `docs/data-model.md` |
+| Warn about a private address that another machine has | `useConfirmSameAddress`, which asks `fetchSameAddress`, on the screens that take an address |
 | Read the dashboard | `fetchMachines`, then `listMachines` in `src/server/machines/listMachines.ts` |
 | Read and write events | `src/server/events/events.ts` |
+| Save what was detected | `applyDetection` in `src/server/detection/applyDetection.ts`. See "Detecting specs and addresses" |
 
-- **`updateMachine` writes every field each time,** in one transaction with the event. A field whose name in the schema
+- **`saveMachine` gets only the fields that change** (`changes`), and the page sends one at a time. `updateMachine` puts them
+  over the saved ones, checks all of them together with `machineDetailsSchema`, and writes every field, in one
+  transaction with the event. A field whose name in the schema
   is the name of a column in `machine` is saved without more code. One that lives elsewhere, such as `providerName`,
   `tags` and `additionalRoleCodes`, is taken out of `columns` there first.
 - **An event stores text, not fields.** `event.message` has one line per changed field, `Label: old → new`, and
-  `event.actor` has the login. Each value is cut after 120 characters, so the event is no copy of a long text. The
-  question before saving shows it whole.
+  `event.actor` has the login. Each value is cut after 120 characters, so the event is no copy of a long text.
+
+### Detecting specs and addresses
+
+```
+fleet-audit on a machine -> JSON -> describeAudit (pure) -> applyDetection -> machine, machine_address, system_details, event
+```
+
+**`applyDetection(database, { machineId, audit, seenAt })`** is the only entrance for the output of `fleet-audit`, from any machine.
+`audit` is the parsed JSON, and `seenAt` the moment of the answer, now if left out. It answers with a `ChangeResult`:
+
+- `{ ok: true, changes, problems, foreignAddresses, areAddressesRead }`: `changes` are the lines of the event, and `problems` what could not be read or used, for a log.
+  `foreignAddresses` are public ones that were not saved because Fleet has them under another machine. `areAddressesRead` says whether the saved IPv4 addresses are the ones that the machine has now.
+- `{ ok: false, problem }`: the machine is gone, or the JSON is not from a `fleet-audit` that Fleet knows.
+
+It opens its own transaction and is safe to repeat. It takes what is there of the sections `system`, `hardware`, `network`, `tailscale`,
+`proxmox`, `ssh`, `firewall` and `recovery`. From the last three it uses only what public SSH needs. What it writes, and why, is under "What is detected" in `docs/data-model.md`.
+
+For the central machine, `refreshCentralMachine` in `src/server/setup/centralFacts.ts` reads the file. This happens at registration
+(`web`), after each start of the worker, and daily with the task `specs_refresh`. A file older than 3 hours, or from the future, is refused and the
+task fails. After a start the worker tries again every 5 minutes until there is an answer. The same task looks up the reverse DNS names of all machines.
+
+Another machine is read while it is set up: `detectMachine` in `src/worker/setUpMachine/detectMachine.ts` sends the program
+through the SSH connection and runs it as root, so it needs nothing installed but Python. The reverse names of new addresses
+follow within seconds, from the loop of the worker.
+
+**What reads a machine again,** after its setup:
+
+| What | When | Fields |
+|---|---|---|
+| `lock_down_machine`, which **Close public SSH** and **Check it now** start | At its start with `detectMachine`, and after the change with `expectNoOpening`. Both run the whole `fleet-audit` and call `applyDetection` | All under "What is detected" in `docs/data-model.md`, so also specs, disks, addresses and the name on the tailnet |
+| A setup that runs again | In `preflight` and `facts`, and in `lockdown` | The same |
+| `proxmox_refresh` | Every 5 minutes, only Proxmox nodes | Only the section `proxmox`: version, storage and guests |
+| The file of the central machine | After each start of the worker, and daily with `specs_refresh` | The same as the first row, but no saved row for the lockdown |
+
+Nothing else does. No schedule logs in to another machine than a Proxmox node, and no button only reads the specs. `turn_off_first_login` and `update_names` do not read them.
+
+### Reading Proxmox nodes
+
+The task `proxmox_refresh` runs `readProxmoxNodes` (`src/worker/readProxmoxNodes.ts`) every 5 minutes. The interval is `guestReadSeconds` in
+`schedules.ts`, and the row of `schedule` counts once it exists. It asks each machine with the main role `pve` that is `active`, all at the same time.
+
+- **It runs `fleet-audit --section proxmox` over SSH,** with the best login that Fleet has, as `detectMachine` does. The read-only token could give
+  the same, but then two programs would have to understand the settings of a guest, and Fleet would have to know the certificate of the panel.
+- **A failure changes nothing about the login,** unlike in a job: `runSsh` and not `runOnMachine`. A node that restarts must not
+  look like one that has to be set up again. The run becomes `failed`, and the log of `worker` names the node and the reason.
+- After 15 minutes without a list of guests (`oldestReadMilliseconds`) the tab Guests says since when.
 
 ### The page of a machine
 
-`MachinePage.tsx` has the title, the status, two buttons (`AssignMachine`, `EditMachine`), and these tabs:
+`MachinePage.tsx` has the title, the status, the buttons (`SetUpButton`, `AssignMachine`), and these tabs:
 
 | Tab | Component | Parts |
 |---|---|---|
-| Overview | `MachineOverview` in `MachineOverview.tsx` | Inventory, login command, Hardware, Notes, Machines inside |
+| Overview | `MachineOverview` in `MachineOverview.tsx` | Inventory, login command, Public SSH, Hardware, Notes. A Proxmox node also has the address of its panel on the tailnet and its storage (`ProxmoxStorage.tsx`) |
 | Costs and traffic | `MachineCosts` in the same file | Costs, Network |
-| Addresses | `AddressList.tsx` | |
+| Addresses | `AddressList.tsx` | One group for each scope. In it IPv4 first, then the primary one. The order comes from `readMachine` |
+| Jobs | `jobs/JobList.tsx` | All jobs of the machine, newest first |
+| Disks | `DiskList.tsx` | One entry for each disk, then one for each array, pool and volume group, then filesystems that belong to none of them. The words come from `describeStorage` in `src/server/machines/describeStorage.ts` |
+| Guests | `GuestList.tsx` | Only for a Proxmox node. Its virtual machines and containers. A row opens the details in place, and there is no page for a guest |
 | Events | `EventList` in `MachinePage.tsx` | The latest 100 |
 
-All fields are edited in one drawer, `EditMachine.tsx`, in the groups details, Provider and costs, and Network. Fields
-that are often empty are shown only when they have a value, others as `-` or `Unknown`.
+**Public SSH** is a part of Overview, between the login command and Hardware: `PublicSsh` in `src/components/ssh/PublicSsh.tsx`. It shows the page state, what was found, and the users that can be turned off. Its data comes from
+`fetchPublicSsh`, then `readPublicSsh` in `src/server/ssh/publicSsh.ts`. The part is missing when that answers null: for a Proxmox node, for what Fleet does not set up, and before the first setup.
+The button is in `ClosePublicSsh.tsx`. It says **Check it now** when the page state is `closed` or `closed_unseen`, and else **Close public SSH**. Both open the same review and start the same job. For the central machine a command is there instead, only while the state is not closed. When `findLockdownProblem` gives a reason, that
+reason is shown and there is no button.
+
+**The open tab is in the address** (`?tab=disks`, `machineTabs.ts`), so a link can point to it and a reload stays there. Overview
+links to Disks that way. A new tab needs its key in that list too.
+
+On the Disks tab, what several disks hold together is shown with the group and not with each disk. A disk that belongs to a group as
+a whole has no list of parts. A member that is missing, or an array that is not running, is only stated there: it changes no status and raises no alert.
+
+#### Editing a field
+
+`EditableDetail.tsx` puts a pencil beside a value, and the input in its place after a click. All fields of
+`machineDetailsSchema` use it, and `DetailInput.tsx` has the input for each. A value without a pencil is detected, calculated, or belongs to the
+identifier. Empty fields are shown as `-` or `Unknown`, because without a place on the page they could not be filled.
+
+| What | How |
+|---|---|
+| Keys | Enter saves and Escape cancels. An open list takes them first: Enter picks the highlighted entry, and Escape closes the list. In a long text Enter starts a new line and Ctrl+Enter saves. Then the pencil has the focus again |
+| A value that is refused | The message of the schema, or of the server, is at the field. What was typed stays |
+| Confirmed first | Only a change that also changes a second field, which the owner did not touch. Today that is `trafficUnmetered`, which empties the allowance. A single field saves at once |
+| Changed elsewhere | The server refuses. The field shows the value that is there now, keeps what was typed, and a second save replaces it. When only another field was changed, it says that. When the page was refreshed in the meantime and this field is still the same, it is no conflict |
+| Several at once | Each field is on its own. Saving one leaves what was typed in the others |
+
+- **Numbers are typed into a text input,** `NumberInput` in `DetailInput.tsx`. Ant Design's `InputNumber` changes 40 to 31, reads `2,5` as
+  25 and drops `5th`, all without a word. A text that is no number becomes NaN, which the schema refuses with a sentence.
+- **Lists open above the input.** Below, they cover the buttons to save and cancel. One with several choices closes after each, because
+  Enter would otherwise take its first entry.
+- **An item of `Details` never moves to another row of the table,** because React would then drop a field that is being edited. So
+  `ProDescriptions` gets one column, `styles.css` puts the rows beside each other, and items that can appear later come after the fields.
+- While a field is edited, a rule in `styles.css` puts its label above it.
+- **Fields that a kind does not have are not on its page,** and neither are tabs and sections without content for it. See "What each kind has,
+  and where" in `docs/data-model.md`.
+- **For a machine at home, and for every network device,** the provider, console, price, term, renewal date and traffic allowance are hidden while they are empty, with a
+  button that shows them (`useRentalFields` in `MachineOverview.tsx`). They stay in the table and CSS hides their rows, because of the rule about rows above.
 
 ### The dashboard
 
@@ -228,11 +849,57 @@ The table and the cards for phones show the same rows of `listMachines`, and bot
 of them (`MachineTable.tsx`, from Tailwind's `md` up). A card has the name, identifier, status with its reasons,
 purpose, roles, provider, location, RAM and disk, in that order (`MachineCards.tsx`). It cuts no text, so a long one
 makes the card tall. Columns in `hiddenAtFirst` are off until the owner turns them on. The search looks at name,
-identifier, purpose and `alsoSearched` (`machineFilters.ts`).
+identifier, purpose and `alsoSearched` (`machineFilters.ts`). The guests of a Proxmox node are no machines, and are only on the page of the node.
+
+**The status with its reasons** comes from `describeStatus` in `src/server/machines/health.ts`, for `listMachines` and `readMachine`. A machine that is not `active` shows its lifecycle. An active one is
+`unknown`, with "Not monitored yet", because section 8 of the spec calls a machine without a linked integration that. It is `warning` when `listWarnings` in `warnings.ts` finds one of these:
+
+- **SSH is open to the internet:** Fleet has closed it and the machine has gone back since, or a port of SSH has answered from outside after a job closed it or tried to.
+  A new check takes the warning away when it gets to its end, or when it fails but could log in and then saw silence. A machine that was never closed has no warning, also when its first lockdown was undone and Fleet saw that. At home
+  a machine that has gone back has none, because the router can still keep the internet away. The central machine never has one, because Fleet cannot look at it from outside.
+- **The fingerprint of its SSH server has changed:** a login of a job, or a reading, met another key at an address that the machine still has. The look at a
+  Proxmox node every 5 minutes does not save that, so there only a job finds it.
+
+Both come from the database and are as old as the last job or daily look. The page of the machine has the details. `at_risk`, `down` and `healthy` exist in the type, but nothing gives them before the monitoring of Phase 3.
+What else the app can show now is in other places:
+
+| About | Where |
+|---|---|
+| One machine | On its page, in the part that it belongs to, such as `finding` under Public SSH |
+| Fleet itself, on every page | A notice in `src/routes/__root.tsx`: `ConnectionNotice` and `DiskNotice` |
+| Fleet itself, only on the dashboard | `UpdateNotice`, and the alert for an unfinished setup in `src/routes/index.tsx` |
+
+No notice is about a machine. Another warning about one belongs in `listWarnings`. Its text must be short, because the table shows it under the status.
+
+### A page that is open while Fleet restarts or is updated
+
+The code for this is in `src/components/connection/`. Three things failed before, and the log had nothing about the first two:
+
+| What the open page did | What it got |
+|---|---|
+| Any request while Fleet restarts | No answer, or 502 from Tailscale Serve |
+| Load a page or part that it had not used yet, after an update | 404: the names of the files change with their content |
+| Call a server function that was renamed or moved, after an update | 500: its address is made from its file and name |
+
+- **Every build has a random id** (`vite.config.ts`). `server.ts` puts it into the header `x-fleet-build` of each page, server function and route, and `renderPage.tsx`
+  into the page. When the two differ, `ConnectionNotice` loads the page again after a second. It is not part of the browser files, because
+  a new name for all of them would then come with each build.
+- **It does not do that while something would be lost:** text in a field, a change that is still running, or a component that called `useHeldPage`. Then it shows a
+  notice with a button. **Call `useHeldPage` in a new form that keeps choices or earlier steps in its state,** because only typed text is noticed by itself.
+- **Once for each build**, and for the error page once after each time that Fleet was away, otherwise at most once a minute (`reloadUnless`, in `sessionStorage`). When the page is still from another build after that, there is only the notice.
+- **All server functions are sent through `fetchFromFleet`** (`serverFns.fetch` in `start.ts`). A `GET` waits until `/healthz` answers and is then
+  repeated. Before a `POST` it asks `/healthz`, so a change that is made during a restart waits too. A `POST` whose answer was lost is **never sent again**,
+  because it may have worked: the owner is told to look.
+- **An answer with status 502, 503 or 504 and without the header** is not from Fleet. `/healthz` itself says 503 when the database is broken.
+- **A missing file** is renamed in `renameMissingFile`. TanStack Router otherwise loads the page again at once, which ends on
+  an empty page while Fleet is away.
+- **The error page** loads itself again when Fleet is back, under the same rule, and not when the owner has gone to another page. It says that the reason is in the log only for what `errorMiddleware` wrote there. Failures in the browser are shown with their
+  text and are not sent to the server.
+- `useUpdateProgress` asks `/update-progress` by itself and does not use any of this.
 
 ### The first picture is the last one
 
-On a computer a page must not move or change color while its scripts start: what the server sends has to look like the
+A page must not move or change color while its scripts start: what the server sends has to look like the
 page after that. `tests/end-to-end/reload.spec.ts` checks it, also with scripts off. The styles of Ant Design are not
 the difficulty: `renderPage.tsx` sends all of them. The trouble is what components find out in the browser after the first
 picture. This keeps both the same:
@@ -244,15 +911,25 @@ picture. This keeps both the same:
 | A sticky table is two tables, and the header gets the widths of the rows after they are measured | Every column in `MachineTable.tsx` has a `width`, and `scroll.x` is their sum. **A column without one makes the header jump** |
 | The padding around a `PageContainer`, the color of an open group in the menu, and the line under an open tab | Rules in `styles.css`, under "The next rules give the page" |
 | The light edge of a table with hidden columns | Switched off in `styles.css`. In dark colors it was a white glow that appeared on each reload |
+| ProLayout shows a menu button on a phone, and no title. The server sends the title for a computer | A button and a title of our own in `headerContentRender` of `AppShell.tsx`, which CSS shows on a phone. The ones of ProLayout are hidden there |
+| The shadow at the end of a row of tabs that does not fit on a phone | Switched off in `styles.css` |
 | The height of a text area with `autoSize` | Also give it `rows`, with the number of lines that its text has |
 
 - Ant Design adds its four elements with variables a second time when the scripts start, because the server and the browser
   number them differently. Their text is the same, so nothing changes. An element that is **removed** is a sign of a
   difference.
-- On a phone the server cannot be right about everything: the menu button, the columns of the details of a machine and the
-  tabs that do not fit still change once.
+- **One change is left on a phone:** when the open tab does not fit, a script scrolls the row of tabs to it. The server cannot know how
+  wide the tabs are.
+- **Leave the menu uncontrolled** (`defaultCollapsed`, and `onCollapse` as ProLayout passes it on). With `collapsed` from a state of our own the
+  menu opens for a moment at each load on a phone. It then keeps the focus, and the browser draws a line around the whole page, white in dark colors.
 
 ## How to add
+
+**An outside service in Settings > Integrations.** Wrap its form in `integrations/IntegrationCard`. The state (Not set, Not tested, Working, Needs attention, Cannot be opened) and the time of the last test go in the card's title bar, never as a banner in the body. The body holds only what the owner reads or does, and a problem with what to do about it.
+
+**A value with the time it was read.** Wrap the value in `common/TimedValue`: a dotted underline, and the time in a tooltip. Never the time in brackets after the value.
+
+**An address on a page.** Show every IP address with `common/CopyableAddress`, which adds the button to copy it. Never as plain text.
 
 **A page.** Create `src/routes/<path>.tsx` with `createFileRoute`, load its data in `loader` as `src/routes/index.tsx`
 does, and add it to the navigation in `AppShell.tsx`. Put what it shows in `src/components/<subject>/`. `pnpm dev` and
@@ -268,26 +945,54 @@ error goes to the log and the browser gets a general message, so return what the
 1. Add the column to `machine` in `src/server/database/schema/machines.ts`, without `notNull()`, because null means
    unknown. The migration is made when the schema is final, before the database tests, which need it: see "A table or
    column".
-2. Add the field with the same name to `machineDetailsSchema`. `optionalText(<limit>)` trims, limits the length, turns
+2. Add the field with the same name to `machineDetailFields`, which `machineDetailsSchema` is made of. `optionalText(<limit>)` trims, limits the length, turns
    empty text into null and keeps line breaks. Give the limit a name next to `longestLine`. This is the only place that
    checks it, for the form and the server.
 3. Add its name and format to `descriptions`. Their order is the order in the question and in the event.
 4. Add it to `readDetails`. `updateMachine`, `saveMachine`, the sign-in and the event need no change.
-5. Add an input to `EditMachine.tsx`, with the name of the field and `detailLabel`: `ProFormText` for one line,
-   `ProFormTextArea` for more, as `placementNotes` has. **Nothing fails without it:** the field then just keeps its old
-   value. A value that the form holds in another way is converted in `save` there, as the price is.
-6. Show it in `MachineOverview.tsx`. One that is often empty goes in like `placementNotes` there. `AddMachine` asks only
-   for what a new machine needs and has a schema of its own. For the dashboard, add it to the `select` in
+5. Add an input to `DetailInput.tsx`. `pnpm typecheck` fails without it. A value that the input holds in another way is
+   converted there, as the price is.
+6. Show it in `MachineOverview.tsx` with `editable(machine, '<field>', <value as shown>)`, also when it is empty.
+   **Nothing fails without it,** but the owner then cannot reach the field. When only servers have it, add it to `serverFields` in
+   `machineRules.ts`. `NewMachineForm` asks only for what a new machine needs, and `addMachineSchema` has one shape per kind. For the dashboard, add it to the `select` in
    `listMachines`, then to `MachineCards.tsx` for phones and to `columns` in `MachineTable.tsx` for computers. To search
    it without showing it, add it to `alsoSearched`.
 7. Extend the tests, listed under "Tests of the machine screens" in `docs/testing.md`. `pnpm typecheck` finds steps 3
-   and 4 and the sample in `tests/unit/sharedText.test.ts`.
+   to 5 and the sample in `tests/unit/sharedText.test.ts`.
+
+For a text on something else, follow the label of an address:
+
+1. The column, without `notNull()`, in the table that has it.
+2. A schema with the ID and the text in `src/shared/`: `labelAddressSchema`. `optionalText` is private to `src/shared/machines.ts`. For another file there, move it to `formats.ts` rather than writing it again.
+3. The function that saves it, in `src/server/<subject>/`, with its event in the same transaction: `labelAddress`. It answers with a `ChangeResult`, also when the row is gone.
+4. A server function with that schema: `saveAddressLabel` in `src/functions/machines.ts`.
+5. The text in what the page reads, and a `ModalForm` with `useChange`: `AddressItem` in `AddressList.tsx`. Give the form a `name` with the ID, because the page has one for each row, and send an empty field as null.
+
+`EditableDetail` and `DetailInput` are only for machines. For a DNS record, read "DNS records" in `docs/data-model.md` first: it says which columns a reading or a job writes, and when a row goes.
 
 **A part of the first-run setup.** Add it to `setupItems` in `src/shared/setup.ts`, say in `readSetup.ts` when it is done,
 and give it a form in `SetupChecklist.tsx`.
 
-**A guide.** Add a file to `guides/` with the lines that `readGuide.ts` expects. Leave `tested` empty until somebody has
-followed it: the page then says so.
+**A guide.** Add a file to `guides/` with the lines that `readGuide.ts` expects, and write its parts as `##` headings. Leave `tested` empty until
+somebody has followed it: the page then says so. The mark means that a person or an agent followed the steps to the end on real or virtual
+machines with the systems in `tested_versions`. What the test left out or did in another way goes into `tested_limits`, and the page shows it.
+After a change of the steps, follow them again or empty the mark. For something that Fleet leaves out on purpose, `unavailable` says why.
+
+- **A command** is a block whose first line says where to run it, such as ` ```sh On your computer `. The page shows it with a copy button.
+- **A link to another guide** is `locked-out.md#a-proxmox-node`, and `#afterwards` in the same one.
+- **To open it from a screen,** add the place to `guideLinks.ts` and put a `GuideLink` on the screen. It opens the guide over the page
+  at that heading, so nothing that was typed is lost.
+- **Bold text is a button or field of Fleet,** unless it ends in a colon or a period. `tests/unit/guides.test.ts` looks for it in the
+  source of the screens. It also checks every link and heading, the options of `install.sh`, the `fleet` commands, the port of each `ssh -p`, and that the commands which a screen
+  shows too are the same. When it fails after a change of a screen, change the guide. A label of another website belongs in `labelsElsewhere`.
+- **A block with several commands is one command,** joined with `&&`, when a later one must not be missed. `sudo` can throw away what
+  was typed or pasted while it ran, so the lines after it are never run, and nothing says so (seen with sudo 1.9.15p5 on Ubuntu 24.04, in
+  a terminal without bracketed paste). The test refuses a line after one with `sudo`.
+- **It cannot check the order of steps** or what a button does. For that, somebody has to follow the guide on a machine.
+
+**Keys for an outside service.** Follow `porkbunAccess.ts` in `src/server/integrations/`: test the keys, then save them with
+`writeSealedFile` in `integrationKeysDirectoryIn`. The browser gets only whether they are set. Read the file at each use, so that
+new keys work in both processes at once.
 
 **An address for programs, or a stream.** A route with `server.handlers`, as in `src/routes/healthz.ts`. Validate its
 input with Zod by hand. The test for server functions does not see it.
@@ -296,7 +1001,24 @@ input with Zod by hand. The test for server functions does not see it.
 and commit all of `drizzle/`. What belongs in `docs/data-model.md` is said there, under "What this file holds". See
 "Migrations" there before two branches do this at once.
 
-**A job type.** Add a handler to `src/worker/jobHandlers.ts`. A type without a handler stays queued.
+**A step of a job.** Replace its `isNotBuilt` in `src/worker/setUpMachine/index.ts`, and in `src/worker/setUpProxmoxNode/index.ts` for a node, with a function that gets the
+`JobContext`, and remove its reason from `skipRules` in `src/server/jobs/setupPlan.ts`. For a new step of a setup, add:
+
+- its key to the list of its job type in `jobStepKeys`, and a title to `jobStepTitles`, in `src/shared/jobs.ts`,
+- its function to `work` of that job type,
+- its text for the review to `effects` in `readSetupPlan`, and a rule to `skipRules` when it can be skipped, in `setupPlan.ts`.
+
+`pnpm typecheck` finds all of these except the rule. No migration is needed. Older jobs do not get the step: see "Job types and their steps". How to run a command: "Running a command on a machine". Then:
+
+1. It must be safe to run twice, and change nothing the second time.
+2. Give every secret to `protectSecret` before the first line of `log`.
+3. Throw `StepFailure` with a sentence for the owner. Return `skipped(...)` when a service is not set up.
+4. Pass `signal` to everything that waits. `runCommand` ends the program and its children with it.
+5. Extend `tests/unit/setUpMachine.test.ts`, which has stand-ins for `ssh` and Ansible: see "The stand-ins for ssh and Ansible" in `docs/testing.md`.
+
+**A job type.** Add it to `jobTypes`, `jobTitles` and `jobStepKeys` in `src/shared/jobs.ts`, its steps to
+`src/worker/jobDefinitions.ts`, and a function that queues it to `changeJobs.ts`. `pnpm typecheck` finds what is missing. A
+type that the worker does not know stays queued.
 
 **A scheduled task.** It belongs to Fleet itself, not to one machine.
 
@@ -311,6 +1033,23 @@ and commit all of `drizzle/`. What belongs in `docs/data-model.md` is said there
    names that the test is about. Test the work itself next to its own code.
 5. Add it to `AGENTS.md`, to "Work" in `docs/data-model.md`, and to `docs/operations.md` if the owner sees it.
 
+| Task | First schedule | Runs |
+|---|---|---|
+| `fleet_backup` | `30 2 * * *` | In the loop |
+| `fleet_release_check` | Every 86,400 seconds | In the loop |
+| `specs_refresh` | Every 86,400 seconds | In the loop |
+| `proxmox_refresh` | Every 300 seconds | Beside the loop |
+| `domains_read` | Every 900 seconds | Beside the loop. Does nothing without the keys of Porkbun |
+
+So the daily ones except the backup have no fixed time of day: it depends on when Fleet was installed and when they last ran.
+
+**To run one now.** There is no button, command or function for that.
+
+- In a test, call the function that does the work, as `lockdown.test.ts` does with `lookAtLockedMachines(database, signal)`, `setUpMachine.test.ts` with `readProxmoxNodes(database, settings, signal)` and `domains.test.ts` with `readDomains(database, settings, signal)`.
+- In a database for development, `.data/fleet.sqlite`, make it due: `update schedule_run set started_at = 0 where task_key = 'specs_refresh'`. When it has never run: `update schedule set created_at = 0 where task_key = 'specs_refresh'`.
+  The worker starts it within about a second.
+- `specs_refresh` looks up reverse names and asks the locked machines from outside only with `NODE_ENV=production` (`mayLookUpNames`), so never in `pnpm dev`.
+
 How it runs:
 
 - **Time.** `cronExpression` has five fields: minute, hour, day of the month, month, day of the week. `30 2 * * *` is 02:30
@@ -323,21 +1062,31 @@ How it runs:
   works at once. No page and no code changes it yet. **A deleted row comes back** at the next start of the worker, switched
   on and with its first schedule. After the row exists, a change to `firstSchedules` does not reach it: that needs a migration.
 - **Failure.** `schedule_run.result` becomes `failed`. The reason is only in the log of `worker`, as `A scheduled task
-  failed`. It is not tried again before its next time, and no event is written.
+  failed`. It is not tried again before its next time, and no event is written. `domains_read` also saves it in the setting `dns_reading`, and the page Domains shows it.
 - **Last run.** `findLastRun` in `schedules.ts`. Only the Backups page uses it, for `fleet_backup`. Other tasks show nowhere.
 - **The last run of a task is never removed,** however old. A task without a run counts from the day its row was added, so a
   rare one would run again at once.
 
-**Keep a task to a few seconds.** Tasks and jobs share one loop in `src/worker/main.ts`, one after the other. While a task
-runs, no job starts, no other task starts, and the result of an update is not noticed. A task gets no signal to stop, and an
+**Keep a task to a few seconds.** Tasks run in the loop of `src/worker/main.ts`, one after the other, except those beside it. Jobs run beside it too. While
+a task runs in the loop, no job starts, no other task starts, and the result of an update is not noticed. An
 update cuts it off: see "Updating Fleet".
 
-**Work that takes minutes runs beside the loop,** as the download of the location database does. That is no scheduled task
-and leaves no `schedule_run`. `work` in `src/worker/main.ts` starts `fetchMissingLocationDatabase` (`src/worker/locationDatabase.ts`)
+**A task that waits for other machines runs beside the loop.** Add its name to `tasksBesideLoop` in `scheduledTasks.ts`, as for
+`proxmox_refresh` and `domains_read`. It never runs twice at once, however long it takes. Give the `signal`, the third argument of every task, to
+everything that waits: the worker waits for the task when it stops.
+
+**Such a task can meet a machine on which a job runs.** Nothing keeps them apart: only two jobs exclude each other.
+Work on DNS is the exception: `domains_read` and the steps of jobs that read or change records go through `oneAtATime`.
+
+- One that only reads need not avoid it. `readProxmoxNodes` does not look for a job. It skips a node that is not `active`, so also one in its first setup, but it reads an active node whose setup runs again.
+- Before it saves something that a job writes too, it must look whether that has changed since. `lookAtLockedMachines` compares the time of the saved row and then leaves that row alone. It still saves when a port answered (`public_ssh_answers`).
+- One that changes a machine must be a job instead, because two changes would share the undo of the machine.
+- A task has no `JobContext`. It makes its own temporary folder and uses `writeKnownSshFiles` and `runSsh`, as `readNode` in `src/worker/readProxmoxNodes.ts` does.
+
+**The download of the location database** is no scheduled task and leaves no `schedule_run`. `work` in `src/worker/main.ts` starts `fetchMissingLocationDatabase` (`src/worker/locationDatabase.ts`)
 once, without waiting for it. It calls `downloadLocationDatabase` (`src/server/integrations/dbIpCityLite.ts`), which may take
-10 minutes and ends when its `signal` says that the worker stops. A task that waited for that function would hold up
-all jobs for as long. **The scheduler cannot start work beside the loop today:** a task counts as finished when its function
-returns, and it gets no signal. Work that is both long and scheduled needs a change to `scheduledTasks.ts` and `main.ts` first.
+10 minutes and ends when its `signal` says that the worker stops. A task that waited for that function would keep
+new jobs from starting for as long.
 Never run two downloads at once, because both write `dbip-city-lite.mmdb.new`.
 
 **A command of the `fleet` host program.** The program is one Python file without packages,
@@ -362,7 +1111,7 @@ Never run two downloads at once, because both write `dbip-city-lite.mmdb.new`.
 **Something the app asks of the machine.** The app can ask for one thing only: a version of Fleet, through the file
 `request/version`. The updater ignores and removes anything else. This is a safety rule, explained under "The update
 button" in `docs/security.md`. **Everything else that a button does must run inside the app,** in `web` or as a job in
-`worker`. The app sees `/data`, the two status files and, in `web` only, what `fleet-audit` found. It has no root, no Docker and no `fleet`
+`worker`. The app sees `/data`, the two status files and what `fleet-audit` found. It has no root, no Docker and no `fleet`
 command. What needs those is a command for the owner, and the page shows the text to type, as the Backups page does for
 `fleet restore`.
 
@@ -390,7 +1139,8 @@ for in the browser files.
 - **`src/start.ts` replaces the defaults of TanStack Start**, including its check for requests from other sites. That is
   why `crossSiteMiddleware` is listed there.
 - **Tailwind and Ant Design share one set of colors.** `src/theme/theme.ts` sets the tokens, Ant Design turns them into
-  CSS variables, and `styles.css` hands those to Tailwind. Set a color in one place only: the theme.
+  CSS variables, and `styles.css` hands those to Tailwind. Set a color in one place only: the theme. Text needs a contrast of 4.5 with
+  what is behind it, in light and dark. `readableColors` and the rules for tags in `styles.css` are there because the colors of antd have less. `expectReadableText` in the browser tests measures it, also for placeholders, and `readable.spec.ts` does so for the pages with sample data.
 - **Styles are in layers**, and Tailwind's utilities come last, so `className` wins over Ant Design without `!important`.
   The order is in the first line of `styles.css`. Pro Components have a layer of their own, `antd-pro`. A layer that is
   missing there comes last and wins over everything.
@@ -403,10 +1153,9 @@ for in the browser files.
   differs from what the server sent.
 - **Never read `localStorage` while rendering**, for the same reason. ProTable does when it stores the columns itself, so
   `useColumnChoice.ts` does it after the first picture.
-- **Give a form with fields that can be emptied `omitNil={false}`.** Pro Components otherwise leaves them out, and the old
-  value stays.
+- **Queries run with `networkMode: 'always'`** (`src/router.tsx`). With the default, TanStack Query waits without an error for
+  as long as the browser says that it is offline, and a page that follows a job then stands still.
 - **The address of the page changes too late to be the value of a text field.** `useSearchText.ts` keeps the text itself.
-- **An error set with `setFields` stays** until something clears it. `EditMachine.tsx` does that when a field changes.
 - **`BlockList` of Node takes `::ffff:0:0/96` as every IPv4 address.** See `addressScope.ts`.
 - **Light or dark comes from a cookie.** On the first visit the server guesses light. A script saves the right one and
   loads the page once more before anything is painted.

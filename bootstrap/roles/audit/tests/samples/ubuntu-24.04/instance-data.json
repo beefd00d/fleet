@@ -1,0 +1,52 @@
+{
+ "v1": {
+  "cloud_name": "configdrive"
+ },
+ "ds": {
+  "network_json": {
+   "links": [
+    {
+     "ethernet_mac_address": "02:00:00:00:00:01",
+     "id": "interface-public",
+     "mtu": 1500,
+     "type": "phy"
+    },
+    {
+     "ethernet_mac_address": "02:00:00:00:00:02",
+     "id": "interface-private",
+     "mtu": 1500,
+     "type": "phy"
+    }
+   ],
+   "networks": [
+    {
+     "id": "public-ipv6",
+     "ip_address": "2001:0DB8:0000:0000:0000:0000:0000:0010/64",
+     "link": "interface-public",
+     "type": "ipv6"
+    },
+    {
+     "id": "public-ipv4",
+     "ip_address": "192.0.2.10",
+     "link": "interface-public",
+     "netmask": "255.255.240.0",
+     "type": "ipv4"
+    },
+    {
+     "id": "anchor-ipv4",
+     "ip_address": "10.10.0.5",
+     "link": "interface-public",
+     "netmask": "255.255.0.0",
+     "type": "ipv4"
+    },
+    {
+     "id": "private-ipv4",
+     "ip_address": "10.20.0.2",
+     "link": "interface-private",
+     "netmask": "255.255.240.0",
+     "type": "ipv4"
+    }
+   ]
+  }
+ }
+}

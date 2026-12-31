@@ -3,19 +3,14 @@ import { z } from 'zod';
 // Every list of allowed values in the database. The schema builds its constraints from these lists, so adding a
 // value here needs a migration.
 
-export const machineKinds = [
-  'vps',
-  'dedicated',
-  'proxmox_node',
-  'truenas',
-  'network_device',
-  'sftp',
-  'vm',
-  'lxc',
-  'other',
-] as const;
+export const machineKinds = ['vps', 'dedicated', 'network_device', 'sftp', 'other'] as const;
 export const machineKindSchema = z.enum(machineKinds);
 export type MachineKind = z.infer<typeof machineKindSchema>;
+
+// What runs inside a Proxmox node: virtual machines and LXC containers.
+export const guestKinds = ['vm', 'lxc'] as const;
+export const guestKindSchema = z.enum(guestKinds);
+export type GuestKind = z.infer<typeof guestKindSchema>;
 
 export const hostingKinds = ['provider', 'home'] as const;
 export const hostingKindSchema = z.enum(hostingKinds);
@@ -69,6 +64,16 @@ export type ValueSource = z.infer<typeof valueSourceSchema>;
 export const addressStatuses = ['active', 'missing'] as const;
 export const addressStatusSchema = z.enum(addressStatuses);
 export type AddressStatus = z.infer<typeof addressStatusSchema>;
+
+// Why Fleet thinks that a private address has a certain use. See "Addresses" in docs/data-model.md.
+export const addressEvidences = [
+  'cloud_init_anchor',
+  'cloud_init_private',
+  'shared_interface',
+  'separate_interface',
+] as const;
+export const addressEvidenceSchema = z.enum(addressEvidences);
+export type AddressEvidence = z.infer<typeof addressEvidenceSchema>;
 
 export const sshMethods = ['password', 'fleet_key'] as const;
 export const sshMethodSchema = z.enum(sshMethods);

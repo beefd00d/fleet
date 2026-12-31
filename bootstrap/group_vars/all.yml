@@ -29,6 +29,7 @@ fleet_is_locked_down: >-
 fleet_tailscale_auth_key: ""      # Optional. Empty means print a sign-in link and wait
 fleet_tailscale_tags: []          # Such as ["tag:server"]. Needs an auth key that allows them
 fleet_tailscale_ssh: true
+fleet_tailscale_accept_dns: true  # Off on Proxmox nodes, whose containers copy the DNS settings
 
 # --- Lockdown and firewall undo
 fleet_rollback_minutes: 5         # Lockdown needs at least 5
@@ -44,6 +45,8 @@ fleet_dokploy_public_key: ""
 fleet_app_serve_port: 8443        # Fleet on the machine's own tailnet name. 443 belongs to Traefik
 fleet_dokploy_panel_serve_port: 8444 # Dokploy's panel there
 fleet_owner_login: ""             # Tailscale login allowed to use Fleet. Empty: whoever signed the machine in
+fleet_tailscale_client_id: ""     # OAuth client with which Fleet makes keys for new machines
+fleet_tailscale_client_secret: ""
 fleet_repository: ""              # GitHub repository of Fleet's releases, such as example/fleet. install.sh sets it
 fleet_version: ""                 # Release to install. Empty means the one in bootstrap/VERSION
 fleet_build: false                # Build the app on the machine instead. install.sh --build sets it

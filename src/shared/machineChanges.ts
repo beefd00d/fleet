@@ -1,6 +1,8 @@
 import { machineKindLabels, trafficCountingLabels } from './labels';
 import type { MachineDetails } from './machines';
 
+export type DetailField = keyof MachineDetails;
+
 export interface FieldChange {
   label: string;
   before: string;
@@ -19,16 +21,17 @@ export const formatPrice = (cents: number) =>
   `$${(cents / centsPerDollar).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 type Descriptions = {
-  [Field in keyof MachineDetails]: [label: string, format: (value: MachineDetails[Field]) => string];
+  [Field in DetailField]: [label: string, format: (value: MachineDetails[Field]) => string];
 };
 
-/** How each field is named and written, in the form, in the question before a change and in the event after it. */
+/** How each field is named and written, on the page, in the question before a change and in the event after it. */
 const descriptions: Descriptions = {
   kind: ['Kind', (kind) => machineKindLabels[kind]],
   purpose: ['Purpose', text],
   additionalRoleCodes: ['Additional roles', list],
   tags: ['Tags', list],
   alwaysOn: ['Always on', yesOrNo],
+  isHomeGateway: ['Home gateway', yesOrNo],
   acceptsNewServices: ['Accepts new services', yesOrNo],
   placementNotes: ['Placement notes', text],
   notes: ['Notes', text],
@@ -46,18 +49,30 @@ const descriptions: Descriptions = {
   trafficCounting: ['How traffic counts', (method) => trafficCountingLabels[method]],
 };
 
-export const detailLabel = (field: keyof MachineDetails) => descriptions[field][0];
+export const detailLabel = (field: DetailField) => descriptions[field][0];
+
+const writeValue = <Field extends DetailField>(
+  [, format]: Descriptions[Field],
+  field: Field,
+  details: MachineDetails,
+): string => format(details[field]);
+
+/** The value of a field in words, as in a question or an event. */
+export const detailText = (field: DetailField, details: MachineDetails) =>
+  writeValue(descriptions[field], field, details);
 
 // The order of roles and tags means nothing. Values are compared and not their texts, which can be equal by accident.
-const comparable = (value: MachineDetails[keyof MachineDetails]) =>
+const comparable = (value: MachineDetails[DetailField]) =>
   JSON.stringify(Array.isArray(value) ? [...value].sort() : value);
 
-export function listChanges(before: MachineDetails, after: MachineDetails): FieldChange[] {
-  const describe = <Field extends keyof MachineDetails>(
-    field: Field,
-    [label, format]: Descriptions[Field],
-  ): FieldChange => ({ label, before: format(before[field]), after: format(after[field]) });
-  return (Object.keys(descriptions) as (keyof MachineDetails)[])
-    .filter((field) => comparable(before[field]) !== comparable(after[field]))
-    .map((field) => describe(field, descriptions[field]));
-}
+export const isSameDetail = (field: DetailField, before: MachineDetails, after: MachineDetails) =>
+  comparable(before[field]) === comparable(after[field]);
+
+export const listChanges = (before: MachineDetails, after: MachineDetails): FieldChange[] =>
+  (Object.keys(descriptions) as DetailField[])
+    .filter((field) => !isSameDetail(field, before, after))
+    .map((field) => ({
+      label: detailLabel(field),
+      before: detailText(field, before),
+      after: detailText(field, after),
+    }));

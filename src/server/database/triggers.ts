@@ -5,25 +5,6 @@ import type { Connection } from './migrate';
 // without a word.
 const triggerPrefix = 'fleet_rule_';
 
-const parentKinds = `('proxmox_node', 'truenas')`;
-
-const parentRules = `
-  select raise(abort, 'The parent must be a Proxmox node or a TrueNAS system')
-    where new.parent_id is not null
-      and (select kind from machine where id = new.parent_id) not in ${parentKinds};
-  select raise(abort, 'A machine cannot be its own ancestor')
-    where new.id in (
-      with recursive ancestor(id) as (
-        select new.parent_id
-        union
-        select machine.parent_id from machine join ancestor on machine.id = ancestor.id
-      )
-      select id from ancestor where id is not null
-    );
-  select raise(abort, 'A virtual machine or container is hosted where its parent is')
-    where new.kind in ('vm', 'lxc')
-      and new.hosting <> (select hosting from machine where id = new.parent_id);`;
-
 const identifierRules = `
   select raise(abort, 'This identifier was used before and cannot be given out again')
     where exists (select 1 from identifier_history where identifier = new.identifier);`;
@@ -43,13 +24,6 @@ const recordOldIdentifier = `
     values (${randomId}, ${now}, ${now}, old.id, old.identifier, ${now});`;
 
 const triggers: Record<string, string> = {
-  machine_parent_on_insert: `after insert on machine begin ${parentRules} end`,
-  machine_parent_on_update: `after update of parent_id, kind, hosting on machine begin ${parentRules}
-    select raise(abort, 'A machine with children must stay a Proxmox node or a TrueNAS system')
-      where new.kind not in ${parentKinds} and exists (select 1 from machine where parent_id = new.id);
-    update machine set hosting = new.hosting
-      where parent_id = new.id and kind in ('vm', 'lxc') and hosting <> new.hosting;
-  end`,
   machine_identifier_on_insert: `before insert on machine begin ${identifierRules} end`,
   machine_identifier_on_update: `before update of identifier on machine
     when new.identifier is not old.identifier begin ${identifierRules} end`,

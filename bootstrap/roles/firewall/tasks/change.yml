@@ -87,4 +87,4 @@
   vars:
     firewall_is_local: >-
       {{ ansible_connection | default(lookup('ansible.builtin.config', 'DEFAULT_TRANSPORT')) == 'local' }}
-  when: not fleet_firewall_leave_undo_armed | bool
+  when: not ansible_check_mode and not fleet_firewall_leave_undo_armed | bool

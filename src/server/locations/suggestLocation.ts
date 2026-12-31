@@ -12,14 +12,14 @@ import { locationColumns } from './searchLocations';
 const nothingFound = { detected: null, location: null, disagreement: null };
 
 /** Suggests where a machine is from its address. The owner decides, and a wrong or missing answer stops nothing. */
-export async function suggestLocation(
+export function suggestLocation(
   database: Database,
   databaseFile: string,
   { address, productName, chosenLocationId }: LocationQuestion,
-): Promise<LocationSuggestion> {
+): LocationSuggestion {
   let place: DetectedPlace | null;
   try {
-    place = await lookUpAddress(databaseFile, address);
+    place = lookUpAddress(databaseFile, address);
   } catch (error) {
     writeLog('warning', 'The location database cannot be used', { error: describeError(error) });
     return { ...nothingFound, note: 'The lookup does not work at the moment. Choose the location yourself' };

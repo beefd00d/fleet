@@ -1,7 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { App } from 'antd';
-import { diskFullProblem, type ChangeResult, type FieldChange } from '../../shared';
+import type { ReactNode } from 'react';
+import type { ChangeResult, FieldChange } from '../../shared';
+import { describeFailure } from '../connection/connection';
 
+/** Of the last success. The next one takes its place, so that quick changes do not pile up. */
+let successCount = 0;
+const detailsWidth = 560;
 const labelKeys = [['identifier'], ['name']];
 
 /** Runs a change, tells the owner how it ended and loads everything on the page again. Null means that it failed. */
@@ -11,21 +16,25 @@ export function useChange() {
   return async <Value,>(
     change: () => Promise<ChangeResult<Value>>,
     success: string,
+    /** For a screen that says at the field why the change was refused. */
+    showProblem: (problem: string) => void | Promise<void> = (problem) => void message.error(problem),
   ): Promise<({ ok: true } & Value) | null> => {
     try {
       const result = await change();
       if (!result.ok) {
-        message.error(result.problem);
+        await showProblem(result.problem);
         // The name or number may have been taken in the meantime.
         await Promise.all(labelKeys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
         return null;
       }
       await queryClient.invalidateQueries();
-      message.success(success);
+      // Not the same key again: antd would keep the time of the old message, and the new one could vanish at once.
+      message.destroy(successCount);
+      successCount += 1;
+      message.success({ key: successCount, content: success });
       return result;
     } catch (error) {
-      const isDiskFull = error instanceof Error && error.message === diskFullProblem;
-      message.error(isDiskFull ? diskFullProblem : "Fleet could not do this. The reason is in Fleet's log.");
+      message.error(describeFailure(error));
       return null;
     }
   };
@@ -34,12 +43,18 @@ export function useChange() {
 /** Shows exactly what a change does, and asks before it happens. */
 export function useConfirmChanges() {
   const { modal } = App.useApp();
-  return (title: string, changes: FieldChange[]): Promise<boolean> =>
+  return (title: string, changes: FieldChange[], details?: ReactNode): Promise<boolean> =>
     new Promise((resolve) => {
       modal.confirm({
         title,
-        content: <ChangeList changes={changes} />,
+        content: (
+          <>
+            <ChangeList changes={changes} />
+            {details}
+          </>
+        ),
         okText: 'Save',
+        ...(details && { width: detailsWidth }),
         onOk: () => resolve(true),
         onCancel: () => resolve(false),
       });

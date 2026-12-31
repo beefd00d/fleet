@@ -1,0 +1,68 @@
+import { isProxmoxNode, type HostingKind, type JobType } from '../../shared';
+import type { GuidePlace } from './readGuide';
+
+/** Every place in the guides that a screen opens. A test checks that each one exists. */
+export const guideLinks = {
+  buying: { guide: 'choosing-what-to-buy' },
+  firstRun: { guide: 'first-run-setup' },
+  tailscaleClient: { guide: 'first-run-setup', heading: 'tailscale' },
+  porkbunKeys: { guide: 'first-run-setup', heading: 'porkbun' },
+  addVps: { guide: 'adding-a-new-vps' },
+  connectVps: { guide: 'adding-a-new-vps', heading: 'connect-it' },
+  compareVps: { guide: 'adding-a-new-vps', heading: 'compare-the-fingerprint' },
+  startVps: { guide: 'adding-a-new-vps', heading: 'start-it' },
+  vpsProblems: { guide: 'adding-a-new-vps', heading: 'if-something-goes-wrong' },
+  addNode: { guide: 'adding-a-proxmox-node' },
+  connectNode: { guide: 'adding-a-proxmox-node', heading: 'steps' },
+  nodeProblems: { guide: 'adding-a-proxmox-node', heading: 'if-something-goes-wrong' },
+  withoutSsh: { guide: 'machine-without-ssh', heading: 'steps' },
+  closeSsh: { guide: 'closing-public-ssh', heading: 'a-machine-that-fleet-set-up' },
+  closeCentralSsh: { guide: 'closing-public-ssh', heading: 'the-central-machine' },
+  closeSshProblems: { guide: 'closing-public-ssh', heading: 'if-it-fails' },
+  firstLogin: { guide: 'closing-public-ssh', heading: 'turn-off-the-first-login' },
+  lockedOut: { guide: 'locked-out' },
+  updating: { guide: 'updating-fleet' },
+  goingBack: { guide: 'updating-fleet', heading: 'going-back' },
+  restore: { guide: 'updating-fleet', heading: 'restoring-a-backup' },
+  movingService: { guide: 'moving-a-service' },
+  movingProblems: { guide: 'moving-a-service', heading: 'if-something-goes-wrong' },
+  machineSetup: { guide: 'updating-fleet', heading: 'when-the-machines-setup-changes-too' },
+} as const satisfies Record<string, GuidePlace>;
+
+/** The screens before a setup, in their order. */
+export const setupScreens = ['connection', 'fingerprint', 'login', 'review'] as const;
+export type SetupScreen = (typeof setupScreens)[number];
+
+const vpsLinks: Readonly<Record<SetupScreen, GuidePlace>> = {
+  connection: guideLinks.connectVps,
+  fingerprint: guideLinks.compareVps,
+  login: guideLinks.compareVps,
+  review: guideLinks.startVps,
+};
+
+interface ShownSetup {
+  hosting: HostingKind;
+  mainRoleCode: string | null | undefined;
+  screen: SetupScreen;
+}
+
+/** The other two guides describe all screens under one heading. Those of a machine at home start with joining the tailnet. */
+export const setupLinkOf = ({ hosting, mainRoleCode, screen }: ShownSetup): GuidePlace => {
+  if (hosting === 'home') return guideLinks.withoutSsh;
+  return isProxmoxNode(mainRoleCode) ? guideLinks.connectNode : vpsLinks[screen];
+};
+
+/** What to read when a job has failed. Null where the job itself says all there is. */
+export const failedJobLinks: Readonly<Record<JobType, GuidePlace | null>> = {
+  read_host_key: null,
+  test_login: null,
+  set_up_machine: guideLinks.vpsProblems,
+  set_up_proxmox_node: guideLinks.nodeProblems,
+  lock_down_machine: guideLinks.closeSshProblems,
+  turn_off_first_login: null,
+  update_names: null,
+  read_domains: null,
+  check_service: null,
+  change_records: null,
+  point_name: guideLinks.movingProblems,
+};

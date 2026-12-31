@@ -1,3 +1,4 @@
+import type { Disk } from './documents';
 import type {
   AddressFamily,
   AddressScope,
@@ -6,18 +7,21 @@ import type {
   MachineKind,
   MachineLifecycle,
   TrafficCountingMethod,
+  VirtualizationKind,
 } from './values';
 
 export const machineKindLabels: Record<MachineKind, string> = {
   vps: 'VPS',
   dedicated: 'Dedicated server',
-  proxmox_node: 'Proxmox node',
-  truenas: 'TrueNAS',
   network_device: 'Network device',
   sftp: 'SFTP storage',
-  vm: 'Virtual machine',
-  lxc: 'LXC container',
   other: 'Other',
+};
+
+/** Shown with the label where the owner chooses a kind. */
+export const machineKindHints: Partial<Record<MachineKind, string>> = {
+  dedicated: 'Any physical machine, rented or at home',
+  network_device: 'Router, firewall, switch or access point',
 };
 
 export const machineLifecycleLabels: Record<MachineLifecycle, string> = {
@@ -52,6 +56,21 @@ export const addressScopeLabels: Record<AddressScope, string> = {
   tailnet: 'Tailscale',
   lan: 'Home network',
   private: 'Private',
+};
+
+export const virtualizationLabels: Record<VirtualizationKind, string> = {
+  kvm: 'Virtual machine (KVM)',
+  lxc: 'Container (LXC)',
+  bare_metal: 'None, a physical machine',
+  other: 'Virtual machine or container of another kind',
+};
+
+export const diskTypeLabels: Record<Disk['type'], string> = {
+  nvme: 'NVMe',
+  ssd: 'SSD',
+  hdd: 'HDD',
+  virtual: 'Virtual disk',
+  unknown: 'Unknown type',
 };
 
 export const hostingKindLabels: Record<HostingKind, string> = { provider: 'Rented', home: 'At home' };
