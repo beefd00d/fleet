@@ -19,7 +19,9 @@ import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
 import type { SshAccessStatus } from '../../src/shared';
 import { checkHomePorts, parseHomeAddress } from '../../src/worker/home/checkHomePorts';
 import { parseAnswers, readNetwork } from '../../src/worker/home/readNetwork';
+import type { JobContext } from '../../src/worker/jobContext';
 import { jobDefinitions } from '../../src/worker/jobDefinitions';
+import { askFromAnywhere } from '../../src/worker/lockdown/undoState';
 import { auditAlone } from '../../src/worker/readMachine/auditAlone';
 import { runJob } from '../../src/worker/runJob';
 import { sshOptions, writeKnownSshFiles, type PortAnswer } from '../../src/worker/ssh';
@@ -60,6 +62,9 @@ if [ -e "$here/changed-$host" ]; then echo 'Host key verification failed.' >&2; 
 if [ -n "$forward" ]; then
   if [ -e "$here/off-$host" ]; then echo 'connect to host: Connection timed out' >&2; exit 255; fi
   target=\${forward#[}; target=\${target%%]*}
+  if [ -e "$here/forbidden-$host" ]; then
+    echo 'channel 0: open failed: administratively prohibited: open failed' >&2; exit 255
+  fi
   if [ -e "$here/refused-$target" ]; then
     echo 'channel 0: open failed: connect failed: Connection refused' >&2; echo 'stdio forwarding failed' >&2; exit 255
   fi
@@ -77,6 +82,11 @@ if [ -e "$here/off-$address" ]; then exit 1; fi
 echo 'rtt min/avg/max/mdev = 0.900/1.250/1.600/0.100 ms'`,
   timeout: `for port; do :; done
 if [ "$port" = 443 ] && [ -e "$here/page" ]; then exit 0; fi
+if [ -e "$here/refuses" ]; then
+  # The language of the gateway decides about the words.
+  if [ "$LC_ALL" = C ]; then echo 'Connection refused' >&2; else echo 'Verbindungsaufbau abgelehnt' >&2; fi
+  exit 1
+fi
 exit 124`,
 };
 
@@ -134,6 +144,8 @@ const addAddress = (machineId: string, address: string, scope: 'lan' | 'tailnet'
     })
     .returning()
     .get().id;
+const addressOf = (machineId: string) =>
+  database.select().from(machineAddress).where(eq(machineAddress.machineId, machineId)).get()?.id ?? '';
 function addGateway(name: string, host: string, hostKey: string, values: NewMachine = {}) {
   const { id } = machines.addMachine({
     name,
@@ -217,6 +229,8 @@ describe('the way into a home', () => {
         `UserKnownHostsFile=${files.knownHostsFile}`,
         `HostKeyAlias=fleet-${gatewayId}`,
         'ForwardAgent=no',
+        // What the gateway writes would be taken for a message of the login behind it.
+        'LogLevel=QUIET',
         files.keyFiles.ed25519,
         `[${homeAddress}]:5822`,
         '100.64.0.5',
@@ -252,10 +266,47 @@ describe('a machine behind the gateway', () => {
     expect(await read()).toEqual({ problem: expect.stringContaining('The home gateway harbor shows another') });
   });
 
+  it('blames the gateway when that does not pass connections on', async () => {
+    saveWay(serverId, homeAddress, { hostKey: keyOf('B') });
+    mark('off-192.168.1.20');
+    expect(await read()).toEqual({ problem: expect.not.stringContaining('AllowTcpForwarding') });
+    mark('forbidden-100.64.0.5');
+    expect(await read()).toEqual({ problem: expect.stringContaining('AllowTcpForwarding yes') });
+  });
+
+  it('is asked after a lockdown with the host key of the gateway too', async () => {
+    const hostKey = keyOf('B');
+    const overTailnet = saveWay(serverId, '100.64.0.9', { hostKey });
+    saveWay(serverId, homeAddress, { hostKey });
+    database.update(machine).set({ lifecycle: 'draft' }).where(eq(machine.id, serverId)).run();
+    startHostKeyReading(
+      database,
+      { machineId: serverId, connection: { addressId: addressOf(serverId), port: 22, username: 'root' } },
+      { actor, settings },
+    );
+    const job = claimJob(database, Object.keys(jobDefinitions));
+    if (!job) throw new Error('There is no job');
+    const context: JobContext = {
+      database,
+      settings,
+      job: { ...job, parameters: { fingerprint: fingerprintOf(hostKey) } },
+      signal,
+      directory: createTemporaryDirectory(),
+      startedAt: new Date(),
+      isLookingAgain: false,
+      log: () => undefined,
+      protectSecret: () => undefined,
+    };
+    const wayIn = { access: overTailnet, files: writeKnownSshFiles(context, overTailnet), sudoPassword: null };
+    const answer = await askFromAnywhere(context, wayIn, (_, { access, files }) =>
+      Promise.resolve([access.host, readFileSync(files.knownHostsFile, 'utf8')]),
+    );
+    expect(answer).toEqual([homeAddress, `fleet-${serverId} ${hostKey}\nfleet-${gatewayId} ${keyOf('A')}\n`]);
+  });
+
   const readKey = async () => {
     database.update(machine).set({ lifecycle: 'draft' }).where(eq(machine.id, serverId)).run();
-    const addressId = database.select().from(machineAddress).where(eq(machineAddress.machineId, serverId)).get()?.id;
-    const connection = { addressId: addressId ?? '', port: 22, username: 'root' };
+    const connection = { addressId: addressOf(serverId), port: 22, username: 'root' };
     const started = startHostKeyReading(database, { machineId: serverId, connection }, { actor, settings });
     if (!started.ok) return started.problem;
     const job = claimJob(database, Object.keys(jobDefinitions));
@@ -342,6 +393,39 @@ describe('the network check', () => {
     expect(stateOf(serverId)).toBeUndefined();
   });
 
+  it('has succeeded when there is nothing to ask, and forgets the last one', async () => {
+    await check();
+    addAddress(serverId, '100.64.0.9', 'tailnet');
+    // A result with `skipped` would be shown as a check that cannot be read.
+    expect(await check()).toBeUndefined();
+    expect(stateOf(serverId)).toBeUndefined();
+  });
+
+  it('knows a refusal on a gateway in another language', async () => {
+    vi.stubEnv('LC_ALL', 'de_DE.UTF-8');
+    mark(`off-${homeAddress}`);
+    mark('refuses');
+    await check();
+    expect(stateOf(serverId)).toMatchObject({ isUp: true, responseMs: null, pagePort: null });
+  });
+
+  it('does not take an answer in one home for one in another', async () => {
+    const other = addSecondHome();
+    await check();
+    expect(stateOf(serverId)).toMatchObject({ isUp: true });
+    // The gateway of its own home failed for a while, which is no other home.
+    setGateway('host_key_changed');
+    await check();
+    setGateway('working');
+    mark(`off-${homeAddress}`);
+    await check();
+    expect(stateOf(serverId)).toMatchObject({ isUp: false });
+    const moved = database.select().from(machine).where(eq(machine.id, other.serverId)).get();
+    database.update(machine).set({ locationId: moved?.locationId }).where(eq(machine.id, serverId)).run();
+    await check();
+    expect(stateOf(serverId)).toMatchObject({ isUp: null, problem: expect.stringContaining('never answered') });
+  });
+
   it('believes only lines of the expected form', () => {
     const answers = parseAnswers('1 0.5 open silent\n2 - silent silent\n3 <b> open open\nWelcome\n4 - refused silent');
     expect([...answers.keys()]).toEqual([1, 2, 4]);
@@ -403,6 +487,39 @@ describe('the open ports of a home', () => {
       expect(problem).not.toContain(address);
     }
     expect(ports.probe).not.toHaveBeenCalled();
+  });
+
+  it('forgets what it saw when the gateway has moved to another home meanwhile', async () => {
+    const london = addSecondHome();
+    database.delete(sshAccess).where(eq(sshAccess.machineId, london.gatewayId)).run();
+    database.update(machine).set({ isHomeGateway: false }).where(eq(machine.id, london.gatewayId)).run();
+    const { locationId } = database.select().from(machine).where(eq(machine.id, london.gatewayId)).get() ?? {};
+    say(publicAddress, publicAddress);
+    ports.probe.mockImplementation((_, port) => {
+      database.update(machine).set({ locationId }).where(eq(machine.id, gatewayId)).run();
+      return Promise.resolve(port === 443 ? 'open' : 'silent');
+    });
+    await check();
+    expect(openPorts()).toBeUndefined();
+    expect(database.select().from(notification).all()).toEqual([]);
+  });
+
+  it('asks the ports on which a machine of the home listens, but not those that nobody outside can reach', async () => {
+    const socket = { address: '0.0.0.0', interface: null, processes: [] };
+    const value = [
+      { ...socket, protocol: 'tcp', port: 45_001, scope: 'any' },
+      { ...socket, protocol: 'udp', port: 45_002, scope: 'any' },
+      { ...socket, protocol: 'tcp', port: 45_003, scope: 'loopback' },
+    ];
+    const payload = { schema_version: 1, sections: { exposure: { listening: { status: 'known', value } } } };
+    database
+      .insert(snapshot)
+      .values({ machineId: serverId, integration: 'fleet_audit', payload, fetchedAt: new Date() })
+      .run();
+    say(publicAddress, publicAddress);
+    await check();
+    const asked = ports.probe.mock.calls.map(([, port]) => port).filter((port) => port > 45_000 && port < 45_010);
+    expect(asked).toEqual([45_001]);
   });
 
   it('does not believe a provider that answers on every port', async () => {

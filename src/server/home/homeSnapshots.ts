@@ -69,7 +69,7 @@ export const forgetOthers = (transaction: Pick<Transaction, 'delete'>, watched: 
 export function describeNetworkCheck(database: Reader, machineId: string) {
   const found = readNetworkSnapshot(database, machineId);
   if (!found) return null;
-  const { address: _, lastUpAt, ...shown } = found.data;
+  const { address: _address, locationId: _locationId, lastUpAt, ...shown } = found.data;
   return { ...shown, lastUpAt: lastUpAt && formatMoment(new Date(lastUpAt)), readAt: formatMoment(found.fetchedAt) };
 }
 

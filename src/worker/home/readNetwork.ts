@@ -16,6 +16,7 @@ const longestResponseMilliseconds = 60_000;
  * on every system that Fleet sets up.
  */
 const askScript = `
+export LC_ALL=C
 ask_port() {
   answer=$(timeout 3 bash -c ': < "/dev/tcp/$0/$1"' "$1" "$2" 2>&1) && { echo open; return; }
   case "$answer" in *refused*) echo refused ;; *) echo silent ;; esac
@@ -99,22 +100,25 @@ async function askDirectly({ address }: WatchedDevice, signal: AbortSignal): Pro
 
 const neverAnswered = 'It has never answered. Check its address. Some devices are set to answer nobody';
 
+type Place = Pick<NetworkSnapshot, 'address' | 'locationId'>;
+const placeOf = ({ address, locationId }: WatchedDevice): Place => ({ address, locationId });
+const isSamePlace = (one: Place, other: Place) => one.address === other.address && one.locationId === other.locationId;
+
 /** Silence only means that a device is down when it has answered at this address before. */
 export function describeAnswer(
   outcome: Outcome,
-  { address, before, askedAt }: { address: string; before: NetworkSnapshot | null; askedAt: Date },
+  { place, before, askedAt }: { place: Place; before: NetworkSnapshot | null; askedAt: Date },
 ): NetworkSnapshot {
-  const lastUpAt = before?.address === address ? before.lastUpAt : null;
-  const nothing = { address, isUp: null, responseMs: null, pagePort: null, lastUpAt };
+  const lastUpAt = before && isSamePlace(before, place) ? before.lastUpAt : null;
+  const nothing = { ...place, isUp: null, responseMs: null, pagePort: null, lastUpAt };
   if ('problem' in outcome) return { ...nothing, problem: outcome.problem };
-  if (outcome.isUp) return { address, ...outcome, lastUpAt: askedAt.toISOString(), problem: null };
+  if (outcome.isUp) return { ...place, ...outcome, lastUpAt: askedAt.toISOString(), problem: null };
   return lastUpAt === null ? { ...nothing, problem: neverAnswered } : { ...nothing, isUp: false, problem: null };
 }
 
 /** Asks what nothing else watches whether it is on, from the gateway of its home or from here. One home never holds up another. */
 export const readNetwork: FleetTask = async (database, settings, signal) => {
   const devices = listWatchedDevices(database);
-  if (devices.length === 0) return { skipped: 'There is no network device and no home machine without Tailscale' };
   const behindGateways = new Map<string, { gateway: Gateway; devices: WatchedDevice[] }>();
   const asking: Promise<{ device: WatchedDevice; outcome: Outcome }[]>[] = [];
   for (const device of devices) {
@@ -141,12 +145,14 @@ export const readNetwork: FleetTask = async (database, settings, signal) => {
   database.transaction(
     (transaction) => {
       // The owner can have changed or removed one meanwhile.
-      const current = new Map(listWatchedDevices(transaction).map(({ machineId, address }) => [machineId, address]));
+      const current = new Map(listWatchedDevices(transaction).map((device) => [device.machineId, placeOf(device)]));
       for (const { device, outcome } of answers) {
-        const { machineId, address } = device;
-        if (current.get(machineId) !== address) continue;
+        const { machineId } = device;
+        const place = placeOf(device);
+        const now = current.get(machineId);
+        if (!now || !isSamePlace(now, place)) continue;
         const before = readNetworkSnapshot(transaction, machineId)?.data ?? null;
-        const payload = describeAnswer(outcome, { address, before, askedAt });
+        const payload = describeAnswer(outcome, { place, before, askedAt });
         saveHomeSnapshot(transaction, machineId, { integration: networkKey, payload }, askedAt);
       }
       forgetOthers(transaction, [...current.keys()]);

@@ -102,7 +102,10 @@ export async function runPlaybook(context: JobContext, run: PlaybookRun): Promis
   if (report.isUnreachable) {
     const gatewayProblem =
       route.kind === 'gateway'
-        ? await findGatewayFault(route.gateway, run.files, { environment: commandEnvironment(context), signal })
+        ? await findGatewayFault(route.gateway, run.access, run.files, {
+            environment: commandEnvironment(context),
+            signal,
+          })
         : null;
     if (gatewayProblem) throw new StepFailure(gatewayProblem, 'gateway_unavailable');
     const isRefused = /Permission denied/i.test(report.failure ?? '');

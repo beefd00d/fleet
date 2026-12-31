@@ -183,7 +183,11 @@ function choosePorts(database: Reader, { locationId }: HomeMachine, before: Home
     .flatMap(({ id }) => {
       const saved = readSavedAudit(database, id);
       const found = saved && readAuditCheck(saved.audit, 'exposure.listening');
-      return found && 'value' in found ? found.value.map(({ port }) => port) : [];
+      return found && 'value' in found
+        ? found.value
+            .filter(({ protocol, scope }) => protocol === 'tcp' && scope !== 'loopback')
+            .map(({ port }) => port)
+        : [];
     });
   const known = before?.openPorts.map(({ port }) => port) ?? [];
   return [...new Set([...known, ...usualPorts, ...listening])].slice(0, mostPorts);
@@ -269,7 +273,8 @@ async function checkHome(
   database.transaction(
     (transaction) => {
       const current = transaction.select().from(machine).where(eq(machine.id, gatewayMachine.id)).get();
-      if (!current?.isHomeGateway) return;
+      // It can have moved to another home during the look.
+      if (!current?.isHomeGateway || current.locationId !== gatewayMachine.locationId) return;
       saveLook(transaction, current, { look, askedPorts: ports.length, lookedAt: new Date() });
     },
     { behavior: 'immediate' },

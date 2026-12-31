@@ -60,9 +60,15 @@ interface Target {
 /** The brackets are for IPv6, and allowed around IPv4 too. */
 const forwardTo = ({ host, port }: Target) => ['-W', `[${host}]:${port}`];
 
-/** For the option `ProxyCommand`, which a shell runs after ssh has replaced what begins with a percent sign. */
+/**
+ * For the option `ProxyCommand`, which a shell runs after ssh has replaced what begins with a percent sign. Quiet, because its messages
+ * would be taken for those of the login behind it, and the gateway decides what is in some of them. `findGatewayFault` asks for the reason.
+ */
 export const proxyCommandOf = (gateway: Gateway, target: Target, files: SshFiles): string =>
-  ['ssh', ...gatewayLogin(gateway, files, forwardTo(target))].map(shellQuote).join(' ').replaceAll('%', '%%');
+  ['ssh', ...gatewayLogin(gateway, files, ['-o', 'LogLevel=QUIET', ...forwardTo(target)])]
+    .map(shellQuote)
+    .join(' ')
+    .replaceAll('%', '%%');
 
 function describeFailure({ name }: Gateway, problems: string): string {
   if (/HOST IDENTIFICATION HAS CHANGED|Host key verification failed|host key is known/i.test(problems)) {
@@ -96,17 +102,6 @@ export async function runOnGateway(
   return { output };
 }
 
-/** Logs in on the gateway to find out whether it is the reason of a failure. Null when it is not. */
-export async function findGatewayFault(gateway: Gateway, files: SshFiles, running: Running): Promise<string | null> {
-  const answer = await runOnGateway(
-    gateway,
-    { command: 'true', timeoutMilliseconds: probeMilliseconds },
-    files,
-    running,
-  );
-  return 'problem' in answer ? answer.problem : null;
-}
-
 export interface GatewayProbe {
   /** `no_route` when the gateway is what fails. */
   answer: PortAnswer;
@@ -134,7 +129,15 @@ export async function probeThroughGateway(
     return { answer: 'no_route', problem };
   }
   if (refusal) return { answer: /refused/i.test(refusal) ? 'refused' : 'silent', problem: null };
-  // The login on the gateway has a shorter limit of its own, so it is the other machine that says nothing.
-  if (hasTimedOut) return { answer: 'silent', problem: null };
+  if (hasTimedOut) {
+    // Either of the two can be the one that says nothing.
+    const login = { command: 'true', timeoutMilliseconds: probeMilliseconds };
+    const answer = await runOnGateway(gateway, login, files, running);
+    return 'problem' in answer ? { answer: 'no_route', problem: answer.problem } : { answer: 'silent', problem: null };
+  }
   return { answer: 'no_route', problem: describeFailure(gateway, problems) };
 }
+
+/** After a failure behind the gateway: whether the gateway is the reason. Null when it is not. */
+export const findGatewayFault = async (...probe: Parameters<typeof probeThroughGateway>): Promise<string | null> =>
+  (await probeThroughGateway(...probe)).problem;

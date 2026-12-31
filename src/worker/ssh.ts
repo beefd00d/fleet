@@ -390,7 +390,7 @@ export async function runSsh(
   const hasFailed = result.code === sshFailed || result.hasTimedOut;
   const gatewayProblem =
     hasFailed && route.kind === 'gateway'
-      ? await findGatewayFault(route.gateway, files, { environment, signal })
+      ? await findGatewayFault(route.gateway, access, files, { environment, signal })
       : null;
   return {
     ...result,

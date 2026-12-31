@@ -9,6 +9,8 @@ export const httpPort = 80;
 export const networkSnapshotSchema = z.object({
   /** The address that was asked. After a change, what was known about the old one says nothing. */
   address: z.string(),
+  /** The home, because another one can have the same address. */
+  locationId: z.string().nullable(),
   /** Null while nobody knows: it has never answered, or the home gateway could not ask. */
   isUp: z.boolean().nullable(),
   /** The time of an answer to ping, or of a connection. Null when it answered only in another way. */

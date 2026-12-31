@@ -6,6 +6,7 @@ import { directRoute, findRouteIntoHome, type Route } from './homeGateway';
 export interface WatchedDevice {
   machineId: string;
   address: string;
+  locationId: string | null;
   route: Route;
 }
 
@@ -56,6 +57,6 @@ export function listWatchedDevices(database: Reader): WatchedDevice[] {
           ? findRouteIntoHome(database, target)
           : { kind: 'blocked', problem: outsideHomeProblem };
     }
-    return [{ machineId: target.id, address: chosen.address, route }];
+    return [{ machineId: target.id, address: chosen.address, locationId: target.locationId, route }];
   });
 }

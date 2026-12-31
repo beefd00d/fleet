@@ -51,7 +51,14 @@ test('shows what a device answers, and the open ports of a home without its addr
       const openPorts = [{ port: 8080, firstSeenAt: now.toISOString() }];
       const ports = { openPorts, askedPorts: 118, checkedAt: now.toISOString(), problem: null };
       saveHomeSnapshot(database, gatewayId, { integration: homePortsKey, payload: ports }, now);
-      const answer = { address: '192.168.1.1', isUp: true, responseMs: 3.4, pagePort: 443, problem: null } as const;
+      const answer = {
+        address: '192.168.1.1',
+        locationId: null,
+        isUp: true,
+        responseMs: 3.4,
+        pagePort: 443,
+        problem: null,
+      } as const;
       const seen = { ...answer, lastUpAt: now.toISOString() };
       saveHomeSnapshot(database, deviceId, { integration: networkKey, payload: seen }, now);
     },

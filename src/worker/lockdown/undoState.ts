@@ -12,6 +12,7 @@ import { StepFailure, type JobContext } from '../jobContext';
 import { runAudit } from '../setUpMachine/detectMachine';
 import { readFromMachine, type WayIn } from '../setUpMachine/login';
 import { probeAccess } from '../home/probeAccess';
+import { writeSshFiles } from '../ssh';
 
 const withoutSudo = 9;
 /** A machine without the undo tool has nothing armed. Without sudo it gives no answer, because that says nothing about the undo. `status` of `fleet-rollback` in `bootstrap/` prints the same form. */
@@ -149,7 +150,10 @@ export async function askFromAnywhere<Answer>(
   for (const { access } of probed.filter(({ isOpen }) => isOpen)) {
     if (others.includes(access) && (tries.isRefused || tries.otherServers.has(nameOf(access)))) continue;
     try {
-      return await ask(context, { ...wayIn, access });
+      // The files of this job know only the host keys of its own way, and not the one of a home gateway.
+      const { hostKey } = wayIn.access;
+      const files = access.route.kind === 'direct' ? wayIn.files : writeSshFiles(context, { ...access, hostKey });
+      return await ask(context, { ...wayIn, access, files });
     } catch (error) {
       if (!(error instanceof StepFailure)) throw error;
       if (error.reason === 'key_refused') tries.isRefused = true;
