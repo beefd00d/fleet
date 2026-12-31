@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.37.0 |
+| Version | 0.38.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:58 CST |
+| Last modified | 2026-12-31 08:45 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -72,7 +72,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `integration_link` | A machine's ID in another system, at most one per system. `match_method` is `manual` when the owner chose it | `machine` |
 | `snapshot` | Latest answer of an integration, overwritten. `fleet_audit` is the whole last answer of `fleet-audit` (`saveAudit`, `readSavedAudit` in `src/server/detection/savedAudit.ts`), about 30 kB. `lockdown` is what Fleet knows about its public SSH, called "the saved row" under "Closing public SSH" in `docs/architecture.md`, and `public_ssh_answers` when its ports of SSH last answered Fleet from outside. `pulse` and `tailscale` are what these services said last, and go when the link changes | `machine` |
 | `discovered_item` | Everything an outside service listed last, with its `payload` (`ExternalItem`). `linked` belongs to a machine, `new` waits for the owner on the page Discovered, `ignored` is hidden and stays when the service no longer lists it | |
-| `traffic_period`, `traffic_counter` | Traffic per billing period, and the last counter read | `machine` |
+| `traffic_period`, `traffic_counter` | Traffic per billing period, and the last counter read. `complete` is false when a part was not seen. See "Pulse and traffic" in `docs/architecture.md` | `machine` |
 | `guide_progress` | Steps of a guide that are done or overridden | `machine` |
 
 ### Checks (`checks.ts`)

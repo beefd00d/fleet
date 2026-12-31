@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.79.0 |
+| Version | 0.80.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:48 CST |
+| Last modified | 2026-12-31 08:45 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -180,3 +180,8 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 200 | Reading the devices of the tailnet is written after Tailscale's description of its API and tested with invented devices. It was never tried with a real list, because the owner's client does not have the scope "Devices, Core: Read" yet | A field that Tailscale sends in another form makes the poll fail for all devices, and the message names the field. The dashboard and Discovered say so, and no machine is shown as down | Give the client the scope, then look at Discovered |
 | 201 | A machine that is not always on and whose Tailscale key has expired is only "Offline". The status gives no other reason while such a machine cannot be reached | The owner does not see why it does not come back | Look at the key in Tailscale, or turn off its expiry |
 | 202 | When the owner makes the poll of Tailscale or Pulse much slower than the other, a lasting disagreement is a warning only for 15 minutes after each reading | The status changes between Warning and Healthy or Down | Keep both schedules at 15 minutes or less |
+| 203 | Adding a Proxmox node to Pulse is written after the source of Pulse and tested only with a made-up node, which was never read. No real node was connected | It can fail in the step `pulse` of the setup of a node, or its values can be missing | Add the node in Pulse by hand, with the account `fleet@pve` |
+| 204 | The rules for the Tailscale policy and the Service `svc:pulse` were never tried, because the tests may not change the policy | Agents may not reach Pulse. The role stops before it installs anything and says why | Change the rule in Tailscale and run the job again |
+| 205 | When `svc:pulse` works later, or Pulse moves, machines that have the agent keep the old address | They go offline in Pulse once the old address is gone | **Install the Pulse agent again** on each |
+| 206 | What a machine sent and received between the last reading and a restart is not counted, at most 30 seconds in normal use | Traffic is a little too low | None. The provider's meter counts |
+| 207 | Pulse gives no counters for a Proxmox node, so Fleet has no traffic for one | Its allowance is never compared | Look at the provider's meter |

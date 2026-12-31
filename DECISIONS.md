@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.71.0 |
+| Version | 0.72.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:58 CST |
+| Last modified | 2026-12-31 08:45 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -298,3 +298,11 @@ Choices made where the spec left room, with the reason. Newest last.
 | 286 | The limits of the health status are one setting for all machines | The spec asks for configurable ones, and not for one per machine |
 | 287 | An empty list of devices from Tailscale counts as a failure | The central machine is always on it. Believing it would make every machine down |
 | 288 | A monthly refresh of the location database that failed is not tried again before the next month | The old file still works, and places rarely move |
+| 289 | Pulse is installed with `install.sh --pulse`, which is refused on a new machine. It asks for an API key of Dokploy and never saves it | The spec deploys Pulse through Dokploy, whose admin only the owner can make. Without `--pulse` a run keeps Pulse as it is |
+| 290 | Agents get the address of `svc:pulse` once it answers, and until then the one of the machine itself. Differs from the spec, which always wants the Service | The Service needs a policy that only the owner can change. Pulse would otherwise be of no use until then |
+| 291 | The worker reaches Pulse through a socket on the address of the machine in its own network, open only to that network | A container cannot reach what Tailscale publishes on its own machine |
+| 292 | `tailnet_services` does only Pulse. Fleet and the Dokploy panel stay on the machine's own name | The spec wants the sign-in through a Service tested first. It was not tested over HTTPS |
+| 293 | The agent of Pulse runs as its own user in the group of Docker, not with the least-privilege profile | That profile gives no CPU and memory of containers. The spec says to use it only if it proves reliable |
+| 294 | Each machine has its own token in Pulse, and the older ones are deleted only after the new one has reported | Pulse binds a token to one agent. A failed installation must not cut off an agent that works |
+| 295 | Traffic: only interfaces with a public address, each once, and nothing at home. An unknown way of counting is compared as in and out together | The strictest way warns too early and never too late |
+| 296 | Fleet reads `/api/resources` of Pulse and not `/api/state`, which the spec names | Version 6 has no machines in `/api/state` |

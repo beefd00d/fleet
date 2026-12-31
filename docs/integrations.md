@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.29.0 |
+| Version | 0.30.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:48 CST |
+| Last modified | 2026-12-31 08:45 CST |
 
 | Service | Client |
 |---|---|
@@ -17,7 +17,10 @@
 | Tailscale, devices | `src/server/integrations/tailscaleDevices.ts`, the first `Integration` |
 | Tailscale, addresses of a name | `src/server/integrations/tailnetNames.ts`, through DNS and not the API |
 | Nameservers of a domain, and public DNS servers | `src/worker/domains/askDns.ts` |
-| Tailscale otherwise, Dokploy | None in the app. The roles use the commands on the machine |
+| Pulse, reading | `src/server/integrations/pulse.ts`. The saved access: `pulseAccess.ts` |
+| Pulse, tokens of agents and Proxmox nodes | `src/server/integrations/pulseSetup.ts` |
+| Pulse, its first setup | Not in the app. `bootstrap/roles/tailnet_services/files/fleet-pulse`, on the central machine |
+| Tailscale otherwise, Dokploy | None in the app. The roles use the commands on the machine, and `fleet-pulse` the API of Dokploy |
 
 A new client goes into `src/server/integrations/`. For Tailscale and Dokploy, this file records what was
 proven on disposable Ubuntu 24.04 machines on 2026-12-29, by hand and then with the roles, for whoever writes the clients.
@@ -286,10 +289,63 @@ from the documentation, not proven.
   nameserver,** except on clouds that Tailscale recognizes (`cloudHostFallback` in its source, 1.106.6). Seen on a virtual
   machine on Proxmox on 2026-12-30.
 
+## Pulse
+
+Tested: 6.11.1, on disposable machines with Ubuntu 24.04 and Debian 13 on 2026-12-31. 6.12.0 was only a release candidate.
+
+| | |
+|---|---|
+| Image | `rcourtman/pulse:6.11.1@sha256:31571c65f479726000aeaffcf1ae17f881f4f79b1d9b71766471a4e93e02bbf4`, about 400 MB. Its data is in `/data`, the port is 7655 |
+| Agent, x86_64 | `pulse-agent-linux-amd64` of the release `v6.11.1` at `github.com/rcourtman/Pulse`, `sha256:45d8664d533374d230305713eb0da0f0954f0e19a2681731a73f303de7e5b5c2` |
+| Agent, aarch64 | `pulse-agent-linux-arm64`, `sha256:f7198310109e6b8cc1b78f6b93f82346e6bf647f46e0f46e2f25fea634116b33`. Never tried on such a machine |
+| Memory | Server: 26 MB after some minutes with two agents, with a limit of 2 GB. Agent: 15 to 18 MB |
+
+### Calls
+
+Header `X-API-Token`. The first setup and the list of tokens on the machine use the name and password of the admin instead.
+
+| Purpose | Call |
+|---|---|
+| Does it run | `GET /api/health`, without a login |
+| First setup without a browser | `docker exec fleet-pulse /app/pulse bootstrap-token`, then `POST /api/security/quick-setup` with the header `X-Setup-Token` and `{username,password,apiToken}`. A second time answers 401. It always leaves a token "Primary token" with the scope `*`, which `fleet-pulse` deletes |
+| Tokens | `POST /api/security/tokens` `{name,scopes}` gives `{token,record:{id}}`, the token only once. `GET` gives `{tokens:[...]}`, `DELETE /api/security/tokens/<id>` 204 |
+| State of all machines | `GET /api/resources?type=agent&limit=100&page=N`, with `meta.totalPages` |
+| What is wrong now | `GET /api/alerts/active` |
+| Proxmox nodes | `GET`, `POST /api/config/nodes`, `PUT /api/config/nodes/<id>` with `{type:"pve",name,host,tokenName,tokenValue,verifySSL,fingerprint}` |
+
+| Token | Scopes | Where |
+|---|---|---|
+| `fleet-read` | `monitoring:read` | Fleet, for the poll |
+| `fleet-setup` | `settings:read`, `settings:write`, `agent:report`, `docker:report` | Fleet, to make the tokens of agents and to add nodes. A token can give only scopes that it has itself |
+| `fleet-agent-<id of the machine>`, `fleet-agent-central` | `agent:report`, `docker:report` | One machine each. Pulse binds a token to the first agent that reports containers with it, so two machines cannot share one |
+
+A wrong token: 401 with plain text. A missing scope: 403 `{"error":"missing_scope","requiredScope":"..."}`.
+
+### What the answers look like
+
+`tests/recorded/pulse.json` is a recorded answer with example names.
+
+- **`/api/state` has no `hosts` and no `nodes` any more.** The spec was written after an older version. `/api/resources` has everything.
+- **A machine is an item of type `agent`.** Containers are `app-container`, guests of Proxmox `vm` and `system-container`. A Proxmox node is an `agent` too, with a part `proxmox`. That is from the source of Pulse: no real node was connected.
+- CPU, memory and disk are in `metrics`. Capacity, uptime, addresses and interfaces are in `agent`. The disk is the one of `/`.
+- **Traffic is a counter for each interface since the start of the machine,** `rxBytes` and `txBytes`, left out when it is 0. A Proxmox node has only rates and no counters.
+- **A machine that stopped keeps its last values.** Its source is `stale` after about 40 seconds and it is `offline` after about 165. Fleet then shows it as offline without values.
+- One stopped agent gives two alerts, `host-offline` and `docker-host-offline`.
+- After a new installation Pulse shows a machine twice for a while. `leaveOutReplaced` leaves out the offline one when an online one has the same address on the tailnet.
+
+### What to know
+
+- **The agent's script of Pulse is not used.** It takes the newest version and sets up updates of its own. The role installs one program with a checksum.
+- **The least-privilege profile gives no CPU and memory of containers,** so it is not used. The agent runs as its own user in the group of Docker, which could do as much as root, with `--command-authority monitoring-only`.
+- `--disable-docker-update-checks` and `--disable-registry-credentials` keep it from asking registries.
+- **A container cannot reach what Tailscale Serve publishes on its own machine.** Without a firewall the connection is refused, with UFW it times out. So the worker goes to Pulse through a socket on the address of the machine in its own network: see "Role: tailnet_services" in `docs/bootstrap.md`. A program on the machine itself does reach a Service that the machine hosts.
+- The first request to a new name of Serve takes some seconds, because Tailscale gets the certificate then.
+- `PULSE_TELEMETRY=false` and `PULSE_DISABLE_AUTO_UPDATE=true` are set.
+
 ## Proxmox
 
-Tested: Proxmox VE 9.3.1. No client in the app yet. The setup of a node makes an account for reading, over SSH with `pveum`
-(`src/worker/setUpProxmoxNode/apiToken.ts`), for Pulse and for later. Fleet itself reads the node over SSH: see "Reading Proxmox nodes" in `docs/architecture.md`.
+Tested: Proxmox VE 9.3.1. No client in the app. The setup of a node makes an account for reading, over SSH with `pveum`
+(`src/worker/setUpProxmoxNode/apiToken.ts`), which the step `pulse` gives to Pulse. Fleet itself reads the node over SSH: see "Reading Proxmox nodes" in `docs/architecture.md`.
 
 | | |
 |---|---|
@@ -353,6 +409,8 @@ when working on it:
 | Set up, read the log, check the result | `POST server.setup` `{serverId}`, `GET server.setupLog?serverId=`, `GET server.validate?serverId=` |
 | Deploy an image | `project.create`, `application.create` (with `environmentId` and `serverId`), `application.saveDockerProvider`, `domain.create`, `application.deploy` |
 | Status | `GET application.one?applicationId=`, field `applicationStatus` |
+| Run a Compose file | `project.create` `{name,description}` gives `project` and `environment`. `compose.create` `{name,composeType:"docker-compose",environmentId,appName}`, then `compose.update` `{composeId,sourceType:"raw",composeFile,composePath}` (without it the source is GitHub) and `compose.deploy` `{composeId}`, which answers before it is done |
+| Compose files that exist | `project.all`, in `environments[].compose[]` with `composeId`, `name` and `composeStatus` |
 
 - **`server.setup` answers `true` even when it failed.** With sudo taken away, the script stopped at its first
   step and the call still returned `true`, with "Setup Server: ✅" in the log. Decide from `server.validate`:

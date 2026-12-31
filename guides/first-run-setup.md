@@ -1,15 +1,15 @@
 ---
 title: First-run setup
-version: 1.0.1
+version: 1.1.0
 created: 2026-12-30 06:45 CST
-modified: 2026-12-31 07:48 CST
+modified: 2026-12-31 08:45 CST
 tested:
 tested_versions:
 ---
 
 **Your part:** check one form, and enter two keys. About 10 minutes. Everything is under **Settings > Setup**, each part has **Skip**, and you can come back at any time.
 
-Dokploy, Pulse, alerts and a place for backups are not part of this yet. Fleet has no screens for them.
+Dokploy, alerts and a place for backups are not part of this yet. Fleet has no screens for them. Pulse is installed afterwards: **Settings > Integrations** shows the command.
 
 ## This machine
 

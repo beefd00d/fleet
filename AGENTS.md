@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.27.0 |
+| Version | 0.28.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:58 CST |
+| Last modified | 2026-12-31 08:45 CST |
 
 ## What Fleet is
 
@@ -19,11 +19,11 @@ to build. This file and `docs/` describe only what exists now.
 - The web app: database with every table, sign-in, a first-run setup, a dashboard, and machines that can be added and edited.
   Names, identifiers and suggested locations follow section 5 of the spec. A machine cannot be retired or deleted yet.
 - Jobs: the worker sets up another machine with the roles in `bootstrap/`, started from the screens at `/machines/<id>/setup`
-  and shown step by step. It reads the specs and addresses, creates the names in DNS and closes public SSH. Pulse, logs and
-  Dokploy are skipped steps for now. Closing public SSH, turning off the user of the first login, and changing the names in DNS
+  and shown step by step. It reads the specs and addresses, creates the names in DNS and closes public SSH. It installs the Pulse agent once
+  Pulse is connected. Logs and Dokploy are skipped steps for now. Closing public SSH, turning off the user of the first login, and changing the names in DNS
   after a new identifier are also jobs of their own.
 - Guides: at `/guides`, from the files in `guides/`, and over the screens that need one. A test compares them with the code.
-- Settings: Updates (install a release, go back), Backups (list, back up now), Integrations (the keys of Tailscale and Porkbun), Diagnostics (how long tasks and jobs take and wait, and how much runs at once). No page changes a schedule.
+- Settings: Updates (install a release, go back), Backups (list, back up now), Integrations (the keys of Tailscale and Porkbun, and the access to Pulse), Diagnostics (how long tasks and jobs take and wait, and how much runs at once). No page changes a schedule.
 - Six scheduled tasks in the worker: the nightly backup, the daily check for releases, the daily refresh of what is
   detected (the specs and addresses of the central machine, and the reverse DNS names of all public addresses, and whether SSH answers from outside again on a
   machine where it was closed), and a look at
@@ -33,6 +33,8 @@ to build. This file and `docs/` describe only what exists now.
   "Monitoring: the foundation" in `docs/architecture.md` says where each part plugs in.
 - The `fleet` command on the central machine: `status`, `backup`, `restore`. The same program is the updater. See
   `docs/operations.md`.
+- Pulse: `install.sh --pulse` runs it on the central machine. The worker reads it every 30 seconds, and the tab Usage of a machine shows CPU, RAM, disk, alerts and
+  the traffic of the billing period.
 - Names in DNS: a client for Porkbun and a function that creates the names of a machine. The setup
   of a machine calls it.
 - Domains: at `/domains`, the domains that the Porkbun key sees, which of them Fleet manages, and their records with the machine that each points at.

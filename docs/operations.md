@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.29.0 |
+| Version | 0.30.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:48 CST |
+| Last modified | 2026-12-31 08:45 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -358,7 +358,7 @@ never sees half of one. **Never move a tag or replace a file of a release:** del
 - The button does not replace the `fleet` program. A release that changes it needs `Machine setup: changed`. What must fit
   together until then, and after Go back: "When the updater and the images have different versions" in `docs/architecture.md`.
 
-## Opening Fleet and the Dokploy panel
+## Opening Fleet, the Dokploy panel and Pulse
 
 From a device on the tailnet, with the central machine's own name:
 
@@ -366,14 +366,37 @@ From a device on the tailnet, with the central machine's own name:
 |---|---|
 | Fleet | `https://atlas.<tailnet>.ts.net:8443` |
 | Dokploy panel | `https://atlas.<tailnet>.ts.net:8444` |
+| Pulse | `https://atlas.<tailnet>.ts.net:8445`, and `https://pulse.<tailnet>.ts.net` once its Service works |
 
-With HTTPS off for the tailnet, both are `http://` on the same ports. Turn it on at
-`https://login.tailscale.com/admin/dns`, then run the `dokploy_panel` and `fleet_app` roles again.
+With HTTPS off for the tailnet, all are `http://` on the same ports. Turn it on at
+`https://login.tailscale.com/admin/dns`, then run `install.sh` again.
 
 **Create the Dokploy admin account right after the installation.** Until then, any device that the Tailscale policy
 lets through to the machine can do it. The panel also answers on port 3000 over the tailnet.
 
 `tailscale serve status` on the machine shows what is published.
+
+## Pulse
+
+**Install:** create the admin of the Dokploy panel and an API key there, under Settings > Profile. Then, on the workstation:
+
+```
+./bootstrap/install.sh --pulse root@<address of the central machine>
+```
+
+It asks for the key and does not save it. Delete the key in Dokploy afterwards. After that Fleet reads Pulse by itself. Other machines get the agent in their setup, or with **Install the Pulse agent** on their tab Usage.
+
+**Sign in to Pulse** as `admin`. The password: `sudo jq -r .admin_password /etc/fleet/private/pulse.json`. When you change it in Pulse, change it in that file too, or the next run of `install.sh` stops and says so.
+
+**It is not in Fleet's backups.** The history and settings of Pulse are in the Docker volume `fleet-pulse-data`.
+
+| Seen | What to do |
+|---|---|
+| "Pulse cannot be reached" in Fleet | `sudo docker ps --filter name=fleet-pulse`, and `systemctl status fleet-pulse-worker.socket`. Fleet shows the last data until then |
+| "Pulse does not accept ..." in Fleet | A token was deleted in Pulse. Run `install.sh` again, which makes it again |
+| "Pulse is stopped" from `install.sh` | Start it in the panel of Dokploy, or run `install.sh` with `--pulse` |
+| "Pulse has an admin already" | `/etc/fleet/private/pulse.json` is lost or has no password. Without the password the way out is to delete the service in Dokploy and the volume `fleet-pulse-data`, which deletes the history, and to run `--pulse` again. Then install the agents again |
+| "This machine cannot reach Pulse" in a job | The Tailscale policy: "What the Tailscale policy needs" in `docs/security.md` |
 
 ## Closing public SSH
 

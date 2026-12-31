@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.44.0 |
+| Version | 0.45.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:48 CST |
+| Last modified | 2026-12-31 08:45 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -116,7 +116,7 @@ With `--build` there is no signature. Root made the images on the same machine.
 ## Keys of outside services
 
 The keys of Porkbun and the client of Tailscale are entered in the app and saved in `integrations/porkbun` and
-`integrations/tailscale` in the data folder.
+`integrations/tailscale` in the data folder. An access to Pulse that is entered goes to `integrations/pulse`. The one from the installer is a file that Fleet can only read.
 
 - **Locked with `FLEET_SECRET_KEY`** (AES-256-GCM), which is outside that folder. So neither the folder nor a copy of it is enough.
   Backups of Fleet hold only the database, which never has the keys.
@@ -157,6 +157,47 @@ of the central machine. The name is public in DNS anyway. The test of the site a
 
 Rules match the **interface** a packet arrives on, never a private or `100.x` source address. Some providers put a
 second, private IPv4 address on the public interface, and other customers may share that network.
+
+## Pulse
+
+- **It answers only on the machine itself and on the tailnet.** Docker publishes it on `127.0.0.1`, Tailscale Serve on the tailnet. It has no name in Traefik. `install.sh` looks at 7655 and 8445 from outside at the end of each run.
+- **It has its own sign-in.** The admin is made in the same run that starts it, with a random password.
+- **Three kinds of tokens.** One reads, one adds machines, and each agent has one that can only report. The token that may do everything is deleted. Somebody who took over a machine can send wrong values for it, and read nothing.
+- The token for adding machines can change the settings of Pulse. Only the worker uses it.
+- **An agent in the group of Docker could do as much as root on its machine.** It takes no commands from Pulse, does not update itself, and runs with a checked program. Without the group it sees no containers.
+- What a machine reports is text of a stranger: it is cut, control characters are taken out, and React escapes it.
+
+### What the Tailscale policy needs
+
+Fleet never changes the policy. Without a rule, `tag:server` does not reach `tag:fleet`, so no agent can report, and the role stops with a message.
+
+The aim of the spec is a name that stays when Pulse moves to another machine:
+
+1. Give the central machine the tag `tag:fleet`.
+2. In Tailscale under **Services**, define `pulse` with the port `tcp:443`.
+3. Add this to the policy:
+
+```json
+"grants": [
+  // The agents on all machines report to Pulse, and reach nothing else.
+  {"src": ["tag:server"], "dst": ["svc:pulse"], "ip": ["tcp:443"]},
+  // The owner opens Pulse. The central machine reports to it too.
+  {"src": ["autogroup:owner", "tag:fleet"], "dst": ["svc:pulse"], "ip": ["tcp:443"]},
+],
+"autoApprovers": {
+  "services": {"svc:pulse": ["tag:fleet"]},
+},
+```
+
+4. Run `install.sh` again. It says which address the agents get. Machines that had the agent before need **Install the Pulse agent again**.
+
+Until then agents report to the machine's own name, which needs this rule instead:
+
+```json
+{"src": ["tag:server"], "dst": ["tag:fleet"], "ip": ["tcp:8445"]},
+```
+
+**Neither text was tried,** because the tests may not change the policy. They ran with a central machine that had `tag:server`.
 
 ## Proxmox nodes
 
