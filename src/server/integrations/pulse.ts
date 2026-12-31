@@ -176,7 +176,21 @@ export const unknownToPulse: PulseSnapshot = {
 
 const upStatuses: readonly string[] = ['online', 'warning'];
 const readIsUp = ({ status }: Resource) => (status === 'offline' ? false : upStatuses.includes(status) ? true : null);
-const addressesOf = ({ identity }: Resource) => (identity?.ipAddresses ?? []).filter((address) => isIP(address) > 0);
+const withoutPrefix = (address: string) => address.split('/')[0] ?? address;
+
+/** Every machine with Docker has the same ones on its bridges, so they say nothing about which machine it is. */
+const containerInterface = /^(docker|br-|veth)/;
+
+function addressesOf({ identity, agent }: Resource): string[] {
+  const ofContainers = new Set(
+    (agent?.networkInterfaces ?? [])
+      .filter(({ name }) => containerInterface.test(name))
+      .flatMap(({ addresses }) => (addresses ?? []).map(withoutPrefix)),
+  );
+  return (identity?.ipAddresses ?? []).filter(
+    (address) => isIP(address) > 0 && describeAddress(address).scope !== null && !ofContainers.has(address),
+  );
+}
 
 function describeResource(resource: Resource): ExternalItem {
   const { id, name, agent, proxmox, lastSeen } = resource;
@@ -221,7 +235,7 @@ function describeSnapshot(resource: Resource, alerts: Alert[]): PulseSnapshot {
     diskTotalBytes: metrics?.disk?.total ?? null,
     networks: (agent?.networkInterfaces ?? []).map(({ name, addresses, rxBytes, txBytes }) => ({
       name,
-      addresses: (addresses ?? []).flatMap((address) => address.split('/')[0] ?? []).filter((text) => isIP(text) > 0),
+      addresses: (addresses ?? []).map(withoutPrefix).filter((text) => isIP(text) > 0),
       receivedBytes: rxBytes,
       sentBytes: txBytes,
     })),

@@ -68,6 +68,25 @@ const usageOfAtlas = () => readPulseUsage(database, atlasId, settings);
 const problem = () => readIntegrationHealth(database, 'pulse').problem;
 
 describe('reading Pulse', () => {
+  it('shows only addresses that belong to one machine', async () => {
+    const bridge = { name: 'br-1a2b', addresses: ['172.20.0.1/16'], rxBytes: 0, txBytes: 0 };
+    const networkInterfaces = [...atlasItem.agent.networkInterfaces, bridge] as PulseItem['agent']['networkInterfaces'];
+    const ipAddresses = ['192.0.2.77', 'fe80::1', '172.20.0.1', '127.0.0.1'];
+    pulse.items = [
+      {
+        ...atlasItem,
+        id: 'agent-new',
+        name: 'basalt',
+        identity: { ...atlasItem.identity, ipAddresses },
+        agent: { ...atlasItem.agent, networkInterfaces },
+      },
+    ];
+    await poll();
+    expect(readDiscovered(database).found.map(({ name, addresses }) => ({ name, addresses }))).toEqual([
+      { name: 'basalt', addresses: ['192.0.2.77'] },
+    ]);
+  });
+
   it('shows how busy the machines are that Fleet knows, and never adds one', async () => {
     const stranger = {
       ...atlasItem,
