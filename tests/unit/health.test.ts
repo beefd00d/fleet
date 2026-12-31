@@ -98,7 +98,9 @@ describe('the health status, by the order of the rules in section 8 of the spec'
     });
     expect(describeSources(pulse(true), tailscale(false, hoursAgo)).status).toBe('healthy');
     // As far apart as the first schedules allow.
-    expect(describeSources(pulse(true), tailscale(false, { readAt: new Date(now - 6 * minute) })).status).toBe('warning');
+    expect(describeSources(pulse(true), tailscale(false, { readAt: new Date(now - 6 * minute) })).status).toBe(
+      'warning',
+    );
   });
 });
 

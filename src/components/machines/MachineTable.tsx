@@ -168,6 +168,9 @@ const columns: MachineColumn[] = [
 
 const hiddenAtFirst = Object.fromEntries(['kind', 'hosting', 'tags', 'monthly'].map((key) => [key, { show: false }]));
 
+/** One line in the list of columns. The list has no visible scroll bar, so it shows all of them. */
+const columnChoiceHeight = 28;
+
 interface MachineTableProps {
   machines: MachineSummary[];
   search: MachineSearch;
@@ -207,7 +210,7 @@ export function MachineTable({ machines, search, onSearch }: MachineTableProps) 
       columns={columns}
       dataSource={found}
       search={false}
-      options={{ reload: false }}
+      options={{ reload: false, setting: { listsHeight: columns.length * columnChoiceHeight } }}
       columnsState={columnsState}
       pagination={false}
       defaultSize="small"
