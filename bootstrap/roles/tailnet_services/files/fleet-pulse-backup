@@ -42,6 +42,8 @@ SERVICE = "fleet-pulse-backup.service"
 
 BACKUP_FOLDER = "/var/lib/fleet/pulse-backups"
 STAGING_FOLDER = f"{BACKUP_FOLDER}/.unfinished"
+# Outside the closed folder, because SQLite needs the whole path, and on the same disk. Only the user that checks can enter it.
+CHECK_FOLDER = "/var/lib/fleet/.pulse-check"
 # What has to be put in order when this program is cut off.
 JOURNAL_FILE = f"{BACKUP_FOLDER}/.journal.json"
 # When the app last had Pulse stopped, also for a backup that failed.
@@ -115,6 +117,7 @@ DISK_FULL_ERRORS = (errno.ENOSPC, errno.EDQUOT)
 DISK_FULL = "The disk of this machine is full"
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT)
 STOPPED = "It was stopped"
+GONE = "The container of Pulse is gone. Run install.sh with --pulse"
 REPAIR = "sudo systemctl restart fleet-pulse-backup. If that does not help, run install.sh with --pulse"
 
 
@@ -217,6 +220,11 @@ def read_json(path):
 def remove_folder(path):
     if os.path.lexists(path):
         shutil.rmtree(path)
+
+
+def remove_unfinished():
+    remove_folder(STAGING_FOLDER)
+    remove_folder(CHECK_FOLDER)
 
 
 def list_entries(folder):
@@ -347,18 +355,19 @@ def stop_pulse():
 
 
 def start_pulse():
+    """False when there is no container any more."""
     try:
         run("docker", "start", CONTAINER)
     except Problem:
         if not inspect_pulse():
-            log("The container of Pulse is gone. Run install.sh with --pulse")
-            return
+            return False
         # On a full disk Docker cannot start it. This gives it some of the space that Fleet keeps for that.
         run(FLEET_PROGRAM, "make-room", check=False)
         try:
             run("docker", "start", CONTAINER)
         except Problem as error:
             raise NotInOrder(f"Pulse is stopped and could not be started again: {explain(error)}") from error
+    return True
 
 
 def let_others_go_first():
@@ -412,7 +421,7 @@ def check_databases(folder):
 def check_database(path):
     """Opened by a user without rights, in a folder with nothing else, because a file beside a database can tell SQLite to delete any
     other file by its path."""
-    box = f"{STAGING_FOLDER}/check"
+    box = CHECK_FOLDER
     os.mkdir(box, 0o700)
     moved = {}
     for ending in ("", "-wal", "-shm", "-journal"):
@@ -422,7 +431,6 @@ def check_database(path):
             os.chown(f"{box}/database{ending}", CHECK_USER, CHECK_USER, follow_symlinks=False)
     os.chown(box, CHECK_USER, CHECK_USER)
     try:
-        # The folder around it is closed for that user, so it is entered before the change of the user.
         checked = subprocess.run(
             [sys.executable, "-I", "-c", CHECK_PROGRAM], cwd=box, capture_output=True, text=True, errors="replace", timeout=COMMAND_SECONDS,
             check=False, stdin=subprocess.DEVNULL, start_new_session=True, env={}, **CHECK_RIGHTS)
@@ -659,7 +667,7 @@ def back_up(reason, is_asked_by_app):
             copy_data(pulse["data"], copied)
         except OSError:
             # So that Docker has the space to start Pulse.
-            remove_folder(STAGING_FOLDER)
+            remove_unfinished()
             raise
         finally:
             with uninterruptible():
@@ -671,7 +679,7 @@ def back_up(reason, is_asked_by_app):
         check_databases(copied)
         name = write_archive(copied, reason, pulse["image"], state)
     finally:
-        remove_folder(STAGING_FOLDER)
+        remove_unfinished()
     if not is_healthy:
         raise Problem(f"The backup {name} was made, but Pulse has not answered since then")
     return name, seconds
@@ -851,8 +859,9 @@ def undo_restore(journal):
             raise NotInOrder(f"The restore of Pulse could not be undone yet: {explain(error)}") from error
         journal["phase"] = "starting"
     if journal["phase"] == "starting" and journal["wasStarted"]:
-        start_pulse()
-        if not becomes_healthy(START_SECONDS):
+        if not start_pulse():
+            log(GONE)
+        elif not becomes_healthy(START_SECONDS):
             # If it does not work with this data, it did not before.
             log("Pulse has its data from before, and does not answer")
     remove_folder(restored)
@@ -880,15 +889,15 @@ def recover():
     """Puts in order what was cut off."""
     journal = read_json(JOURNAL_FILE)
     if not journal:
-        remove_folder(STAGING_FOLDER)
+        remove_unfinished()
         return
     try:
         with uninterruptible():
             if journal["action"] == "backup":
-                remove_folder(STAGING_FOLDER)
-                start_pulse()
+                remove_unfinished()
+                is_back = start_pulse()
                 os.unlink(JOURNAL_FILE)
-                message = "The backup of Pulse was cut off, and Pulse was started again."
+                message = f"The backup of Pulse was cut off. {'Pulse was started again' if is_back else GONE}."
             elif journal["phase"] == "done":
                 finish_restore(journal)
                 finish_report("restore", "succeeded", "Pulse has the data from the backup.")

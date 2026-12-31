@@ -96,7 +96,7 @@ class PulseBackupTest(unittest.TestCase):
         backups = self.folder / "backups"
         self.backups = backups
         for name, path in {
-            "BACKUP_FOLDER": backups, "STAGING_FOLDER": backups / ".unfinished", "JOURNAL_FILE": backups / ".journal.json",
+            "BACKUP_FOLDER": backups, "STAGING_FOLDER": backups / ".unfinished", "CHECK_FOLDER": self.folder / "check", "JOURNAL_FILE": backups / ".journal.json",
             "ATTEMPTS_FILE": backups / ".attempts.json", "LOCK_FILE": self.folder / "lock", "STATE_FILE": self.folder / "private/pulse.json",
             "AGENT_TOKEN_FILE": self.folder / "private/agent-token", "AGENT_COPY_FILE": self.folder / "agent/token",
             "HANDOVER_FILE": self.folder / "status/pulse.json", "REQUEST_FILE": self.folder / "request/pulse-backup",
