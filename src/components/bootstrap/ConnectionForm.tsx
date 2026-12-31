@@ -155,8 +155,7 @@ export function ConnectionForm(props: ConnectionFormProps) {
       onValuesChange={followChange}
       submitter={{
         render: () => (
-          // Not `loading`: Ant Design never removes its icon when that ends within its animation, or while the form is hidden.
-          <Button type="primary" htmlType="submit" disabled={isBusy}>
+          <Button type="primary" htmlType="submit" loading={isBusy}>
             {chosenWay === 'copied_key' ? "I've run it" : 'Continue'}
           </Button>
         ),

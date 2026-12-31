@@ -1507,8 +1507,8 @@ for in the browser files.
 - **Light or dark comes from a cookie.** On the first visit the server guesses light. A script saves the right one and
   loads the page once more before anything is painted.
 - **Pro Components speak Chinese** without the locale set in `ThemeProvider.tsx`.
-- **A button of antd can keep an invisible loading icon** when the loading was shorter than two pictures of the browser. antd waits
-  for the end of an animation that never began, and a screen reader then still says "loading". `ThemeProvider.tsx` gives all buttons an icon
+- **A button of antd can keep an invisible loading icon** when the loading was very short, about two pictures of the browser, or the button
+  was hidden meanwhile. antd waits for the end of an animation that the browser cancelled, and a screen reader then still says "loading". `ThemeProvider.tsx` gives all buttons an icon
   of our own, which antd shows and removes without an animation. Do not take it away.
 - **Only `better-sqlite3` is installed in the images.** Everything else is bundled, so other packages belong in
   `devDependencies`. A package with native code must be added to `dependencies`, to `installedPackages` in

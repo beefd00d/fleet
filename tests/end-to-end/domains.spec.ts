@@ -742,7 +742,7 @@ test('offers to update every record after an address changed', async ({ page, st
 test('names Read now as before when the animation of its icon never ends', async ({ page, startOwnFleet }) => {
   const fleet = await startWithDomains(startOwnFleet);
   await openPage(page, `${fleet.address}/domains?tab=domains`);
-  // The browser reports no end either when a reading is over before the animation began, as on a slow computer.
+  // The browser may report no end either when a reading is over before the animation began, as on a slow computer.
   await page.addStyleTag({ content: '.ant-btn-loading-icon { transition: none !important; }' });
   await button(page, 'Read now').click();
   await expect(page.getByRole('button', { name: 'loading Read now' })).toBeVisible();

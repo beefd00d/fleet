@@ -7,8 +7,9 @@ import type { ColorScheme } from './colorScheme';
 import { themeFor } from './theme';
 
 /**
- * An icon of our own is shown without antd's animation. antd removes its own icon only when that animation ends, which
- * never happens when the loading was over before it began. An invisible icon then stays in the name of the button.
+ * An icon of our own is shown without antd's animation. antd removes its own icon only when the browser reports the end of
+ * that animation. It may never do so when the loading was very short or the button was hidden. An invisible icon then stays
+ * in the name of the button.
  */
 const button = { loadingIcon: <LoadingOutlined /> };
 
