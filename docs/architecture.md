@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.57.0 |
+| Version | 0.58.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 03:52 CST |
+| Last modified | 2026-12-31 04:17 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -205,8 +205,9 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 - **A name on the list of reserved names needs a confirmation** in the last step of "Add a machine", and only when the machine has an
   address. `checkName` gives the identifier that is reserved with it, so that the screen says before saving which one the machine
   gets. The server refuses the name without `usesReservedName`.
-- **A change is refused when the machine has changed since the owner saw it.** The page sends the `updatedAt` that it showed. The list of
-  reserved names works alike.
+- **A change is refused when the machine has changed since the owner saw it.** The page sends the `updatedAt` that it showed, and
+  what Fleet detects leaves that column alone. Only machines work like this. `dns_record.updated_at` changes with every reading, so the page Domains sends the values that it showed instead (`SeenRecord`, or `SeenValues`
+  for a change outside Fleet), and the list of reserved names sends the text that it showed. **Manage in Fleet** sends only IDs, and the label of an address is not compared at all: the last one counts.
 - **The server checks everything again**, also the identifier that the owner saw: `src/server/machines/labelRules.ts`.
 - **Names, identifiers and locations** come through `src/functions/naming.ts` and `locations.ts`, and
   the search of all locations through `catalog.ts`. When there is no
@@ -273,7 +274,7 @@ deleted. The old identifier stays in `identifier_history`. When the job fails, t
 Never run two calls that read or change DNS at once: the second would settle the open changes of the first. Every such call in the worker is
 inside `oneAtATime` (`src/server/dns/oneAtATime.ts`), which makes the next one wait. Only the preview is outside it, because it writes nothing.
 
-Each record gets a note at Porkbun, `Created by Fleet (<id of dns_record>)`, which is not served in DNS. By it Fleet knows a
+Each record that Fleet creates gets a note at Porkbun, `Created by Fleet (<id of dns_record>)`, which is not served in DNS. In the code of DNS `note` always means this one. It is compared, but never saved: a reading throws it away. So give a text of the owner another name. By it Fleet knows a
 record again when the answer with its ID was lost, and never mistakes one that the owner typed for its own.
 
 ## Domains and their records
@@ -296,9 +297,15 @@ for the page, above the names, with how many there are. So a new finding gets bo
 `?tab=` is the open tab. Everything on the page follows the choice, also the findings and the outdated addresses. A save that changed several domains is in the history once. The history has the newest
 60 changes of each domain, and whether each can be undone is looked up every time, which takes most of the time of this answer.
 
-**The tabs.** A name is one row: its addresses with their machines, and the rest about an address in a tooltip (`TimedValue`). The other records are a table on a computer and a list on a phone, and the stylesheet
-shows one of the two. NS and SOA are filtered out at first, and a line above says how many records are not shown. The filter keeps the types that are hidden, so a type that is new is shown. Each list has a search
-(`searchRecords.ts`), which finds rows with all of its words, and pages of 50 (`usePages`). Searching, filtering and sorting come before the pages. `RecordType` has the color of each type, for all pages.
+**What History does not have.** It shows only rows of `dns_change`, and the tab Events of a machine only rows of `event` with that machine. An `event` without a machine is on no page. So Managed on or off, and
+**Manage in Fleet** for a record whose address no machine has, are saved but shown nowhere.
+
+**The tabs.** A name is one row, drawn by `NameItem.tsx`: its addresses with their machines, and the rest about an address in a tooltip (`TimedValue`). The other records are a table on a computer and a list on a phone, and the stylesheet
+shows one of the two. NS and SOA are filtered out at first, and a line above says how many records are not shown. The filter keeps the types that are hidden, so a type that is new is shown. Each list has a search,
+which finds rows with all of its words, and pages of 50 (`usePages`). `searchRecords.ts` lists the fields that each search looks in, so a new field is not found before it is there too. Searching, filtering and sorting come before the pages. `RecordType` has the color of each type, for all pages.
+
+The table of the other records (`OtherRecords.tsx`) has a fixed layout: every column has a `width` except Value, which gets the rest, and below `narrowestTable` the table scrolls sideways. A new column takes its width from Value, so raise
+`narrowestTable` with it. The list for phones is written out below the table and needs the field as well.
 
 **A domain that is not managed** has only its name in Fleet. Its records are never asked for. Turning Managed off changes nothing at Porkbun: the records of others are
 forgotten (one whose deletion has no answer yet stays until the next reading), and those of Fleet stay in the database for later.
@@ -386,6 +393,16 @@ unless the undo ended before its first change.
 | `test_site` | Asks each new address for the site by name, as the check before saving does, and compares with the address before. Repeats that for 5 minutes, because a machine often gets its certificate only after DNS points at it, and then fails. So do HTTPS that is gone, a refusal (401, 403) where the site worked before, and one address that works beside one that does not; these three not after an undo. The same error at both addresses says nothing by itself, nor does a refusal where nothing worked before, and an address without a way there is "not checked": when no address says more, the step ends as skipped |
 
 Both read what is saved now (`readPointedSave`), and are skipped when the name was changed again since.
+
+**Every row of `dns_change` counts as a change of the record,** also one from `noteChange`, which adds a row without a request to Porkbun, and in `keepOutside` without a job:
+
+- With a `save_id` it is an entry in History with its own **Undo**, unless `findUndoProblem` says no.
+- `findLastMove` takes the newest row that succeeded. When that is no move, **Point back** at the name is gone.
+- A newer row of another record of the same entry can stop an undo (`isChangedSince`), but only when that record leads to another machine or reach than the undo would restore. For the record itself the values are compared, not the rows.
+- `beginAfterEarlier` takes the newest row for what the last save left. When no job has that save, a job that waits stops instead of going on from there.
+
+So do not write something there that is not at Porkbun, such as a text of the owner, before these know it: `savedRecordSchema` (it drops fields that it does not know), `describeValue` (History would show the same before and after),
+`findUndoProblem`, `findLastMove`, `DnsHistory` with its type `DnsSave`, and `applyChanges` with `beginAfterEarlier`, which compare only what Porkbun has. An `event` needs none of this.
 
 **A move** is a save after which a record follows another machine (`readMove` in `history.ts`). `MovingNote` says before and after it that it moves visitors, not data. **Point back** is the undo of that save. It is
 on the page of the job and, while it is possible, at the name (`PointedName.lastMove`). It works as soon as the records are changed, also while the job still waits. Pointing back is not offered as a move itself.
@@ -941,6 +958,16 @@ error goes to the log and the browser gets a general message, so return what the
 7. Extend the tests, listed under "Tests of the machine screens" in `docs/testing.md`. `pnpm typecheck` finds steps 3
    to 5 and the sample in `tests/unit/sharedText.test.ts`.
 
+For a text on something else, follow the label of an address:
+
+1. The column, without `notNull()`, in the table that has it.
+2. A schema with the ID and the text in `src/shared/`: `labelAddressSchema`. `optionalText` is private to `src/shared/machines.ts`. For another file there, move it to `formats.ts` rather than writing it again.
+3. The function that saves it, in `src/server/<subject>/`, with its event in the same transaction: `labelAddress`. It answers with a `ChangeResult`, also when the row is gone.
+4. A server function with that schema: `saveAddressLabel` in `src/functions/machines.ts`.
+5. The text in what the page reads, and a `ModalForm` with `useChange`: `AddressItem` in `AddressList.tsx`. Give the form a `name` with the ID, because the page has one for each row, and send an empty field as null.
+
+`EditableDetail` and `DetailInput` are only for machines. For a DNS record, read "DNS records" in `docs/data-model.md` first: it says which columns a reading or a job writes, and when a row goes.
+
 **A part of the first-run setup.** Add it to `setupItems` in `src/shared/setup.ts`, say in `readSetup.ts` when it is done,
 and give it a form in `SetupChecklist.tsx`.
 
@@ -1010,12 +1037,13 @@ type that the worker does not know stays queued.
 | `fleet_release_check` | Every 86,400 seconds | In the loop |
 | `specs_refresh` | Every 86,400 seconds | In the loop |
 | `proxmox_refresh` | Every 300 seconds | Beside the loop |
+| `domains_read` | Every 900 seconds | Beside the loop. Does nothing without the keys of Porkbun |
 
 So the daily ones except the backup have no fixed time of day: it depends on when Fleet was installed and when they last ran.
 
 **To run one now.** There is no button, command or function for that.
 
-- In a test, call the function that does the work, as `lockdown.test.ts` does with `lookAtLockedMachines(database, signal)` and `setUpMachine.test.ts` with `readProxmoxNodes(database, settings, signal)`.
+- In a test, call the function that does the work, as `lockdown.test.ts` does with `lookAtLockedMachines(database, signal)`, `setUpMachine.test.ts` with `readProxmoxNodes(database, settings, signal)` and `domains.test.ts` with `readDomains(database, settings, signal)`.
 - In a database for development, `.data/fleet.sqlite`, make it due: `update schedule_run set started_at = 0 where task_key = 'specs_refresh'`. When it has never run: `update schedule set created_at = 0 where task_key = 'specs_refresh'`.
   The worker starts it within about a second.
 - `specs_refresh` looks up reverse names and asks the locked machines from outside only with `NODE_ENV=production` (`mayLookUpNames`), so never in `pnpm dev`.
@@ -1032,20 +1060,21 @@ How it runs:
   works at once. No page and no code changes it yet. **A deleted row comes back** at the next start of the worker, switched
   on and with its first schedule. After the row exists, a change to `firstSchedules` does not reach it: that needs a migration.
 - **Failure.** `schedule_run.result` becomes `failed`. The reason is only in the log of `worker`, as `A scheduled task
-  failed`. It is not tried again before its next time, and no event is written.
+  failed`. It is not tried again before its next time, and no event is written. `domains_read` also saves it in the setting `dns_reading`, and the page Domains shows it.
 - **Last run.** `findLastRun` in `schedules.ts`. Only the Backups page uses it, for `fleet_backup`. Other tasks show nowhere.
 - **The last run of a task is never removed,** however old. A task without a run counts from the day its row was added, so a
   rare one would run again at once.
 
-**Keep a task to a few seconds.** Tasks run in the loop of `src/worker/main.ts`, one after the other. Jobs run beside it. While
-a task runs, no job starts, no other task starts, and the result of an update is not noticed. An
+**Keep a task to a few seconds.** Tasks run in the loop of `src/worker/main.ts`, one after the other, except those beside it. Jobs run beside it too. While
+a task runs in the loop, no job starts, no other task starts, and the result of an update is not noticed. An
 update cuts it off: see "Updating Fleet".
 
 **A task that waits for other machines runs beside the loop.** Add its name to `tasksBesideLoop` in `scheduledTasks.ts`, as for
-`proxmox_refresh`. It never runs twice at once, however long it takes. Give the `signal`, the third argument of every task, to
+`proxmox_refresh` and `domains_read`. It never runs twice at once, however long it takes. Give the `signal`, the third argument of every task, to
 everything that waits: the worker waits for the task when it stops.
 
 **Such a task can meet a machine on which a job runs.** Nothing keeps them apart: only two jobs exclude each other.
+Work on DNS is the exception: `domains_read` and the steps of jobs that read or change records go through `oneAtATime`.
 
 - One that only reads need not avoid it. `readProxmoxNodes` does not look for a job. It skips a node that is not `active`, so also one in its first setup, but it reads an active node whose setup runs again.
 - Before it saves something that a job writes too, it must look whether that has changed since. `lookAtLockedMachines` compares the time of the saved row and then leaves that row alone. It still saves when a port answered (`public_ssh_answers`).

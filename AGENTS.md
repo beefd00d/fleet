@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.22.0 |
+| Version | 0.23.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 22:28 CST |
+| Last modified | 2026-12-31 04:17 CST |
 
 ## What Fleet is
 
@@ -71,7 +71,8 @@ to build. This file and `docs/` describe only what exists now.
    section 13, "Phases and acceptance criteria", lists what is in scope for each phase, and `PROGRESS.md` says which phase is being built.
 10. Every page, server function and route is signed in by `src/start.ts`. Never remove or go around it.
 11. Browser code never imports from `src/server/`, `src/web/` or `src/worker/`.
-12. One database migration per branch, made last. Never change one that is on the main branch. See `docs/data-model.md`.
+12. A work branch adds at most one database migration, made last. Never change one that is on `master` or on the
+    branch of the current phase (`phase-2` now). See `docs/data-model.md`.
 
 ## Index of docs/
 
