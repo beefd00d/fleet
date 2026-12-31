@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.43.0 |
+| Version | 0.44.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:24 CST |
+| Last modified | 2026-12-31 07:48 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -381,7 +381,7 @@ the machine shows the command and a button.
 
 The owner enters it in Settings > Integrations, and it is kept like the keys of Porkbun: see "Keys of outside services". The
 installer can bring one too, as `FLEET_TAILSCALE_CLIENT_ID` and `_SECRET` in `settings.env`. **What was entered in Fleet comes first,**
-also when it cannot be opened. It needs the scope `auth_keys` with `tag:server`. `devices:core:read` is optional. Whoever has it can add machines with that tag to the tailnet. Fleet makes a key for each machine that works once
+also when it cannot be opened. It needs the scope `auth_keys` with `tag:server`. `devices:core:read` is optional, and only reads: names, addresses, owners and last contact of every device on the tailnet, also of phones. Fleet keeps those that it does not know in `discovered_item`. Whoever has the client can add machines with that tag to the tailnet. Fleet makes a key for each machine that works once
 and for 15 minutes.
 
 **The test makes a real key:** ephemeral, for one use and one second, and deletes it at once.

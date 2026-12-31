@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.69.0 |
+| Version | 0.70.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:24 CST |
+| Last modified | 2026-12-31 07:48 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -286,3 +286,13 @@ Choices made where the spec left room, with the reason. Newest last.
 | 274 | Full checks of a machine run on a fixed grid that is moved by its ID, not a time after the last run | Machines then never drift together, and a check that somebody asked for moves nothing |
 | 275 | A missed run of a task with a window waits for the next window. A run that was asked for starts at once | A window says when a machine may be disturbed. Who presses the button is there |
 | 276 | `specs_refresh` stays a task of Fleet itself. The specs of other machines are read with each full check, so they have no schedule of their own | The audit has the specs in it already. A second login would bring nothing new. Differs from the table of schedules in the spec |
+| 277 | Matching goes by address before name. Differs from the order in section 7 of the spec | A Tailscale address belongs to one device. After a new installation the old device keeps the name for a while, and the name would lead to it |
+| 278 | A device called `atlas-1` is never linked to `atlas` by its name. It is on Discovered with a hint, and `atlas` is chosen already | It can as well be another machine. A wrong link would show the state of one machine on another |
+| 279 | A link that the owner made wins over everything and stays when the device is gone. Linking changes nothing in the inventory | Only the owner knows better than the address |
+| 280 | A device that somebody shared, or that is not approved, is never linked by its name | Its owner chose the name, and could pass for a machine |
+| 281 | Down is when every service that knows something now says offline. The spec names both | With Pulse stopped or not set up nothing would ever be down |
+| 282 | Two services disagree only when they were read within 15 minutes. Otherwise the newer one counts | With a slow schedule for one of them, every restart would be a disagreement for hours |
+| 283 | A machine with `always_on` off that is off is "Offline", grey, in no count and without any other reason, also with a critical finding | Section 6 of the spec says that it is no fault. The finding is back when the machine is |
+| 284 | The limits of the health status are one setting for all machines | The spec asks for configurable ones, and not for one per machine |
+| 285 | An empty list of devices from Tailscale counts as a failure | The central machine is always on it. Believing it would make every machine down |
+| 286 | A monthly refresh of the location database that failed is not tried again before the next month | The old file still works, and places rarely move |

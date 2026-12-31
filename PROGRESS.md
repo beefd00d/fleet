@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.37.0 |
+| Version | 0.38.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:24 CST |
+| Last modified | 2026-12-31 07:48 CST |
 
 ## Standing rules for everyone working on this
 
@@ -99,6 +99,7 @@ Open points:
 | Part | State |
 |---|---|
 | Foundation | Merged: schedules for each machine, the audit on a schedule, one migration, shared types, the outbox, and stand-ins for the tasks, jobs, tabs and roles of the other packages. Reviewed by a second agent. Shown on one Ubuntu 24.04 guest with the real worker. "Monitoring: the foundation" in `docs/architecture.md` has the packages and where each adds its work |
+| Package I: Tailscale, matching, Discovered, health status, dashboard | On the branch `p3-matching-health`. Never tried with a real list of devices: the owner's client needs the scope "Devices, Core: Read" |
 
 ## Next
 

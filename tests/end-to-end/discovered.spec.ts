@@ -1,16 +1,13 @@
-import { machine } from '../../src/server/database/schema';
-import { expect, expectNoSidewaysScrolling, openPage, takeScreenshot, test } from './helpers';
+import { expect, expectNoSidewaysScrolling, openPage, pick, takeScreenshot, test } from './helpers';
 import { addManyMachines } from './manyMachines';
 import { addDevices, addPollState } from './monitoringData';
 
 test('lists devices that Fleet does not know, and links, ignores or adds them', async ({ page, startOwnFleet }) => {
-  let machinesBefore = 0;
   const { address } = await startOwnFleet({
     prepare: (database) => {
       addManyMachines(database, 1);
       addDevices(database);
       addPollState(database);
-      machinesBefore = database.select().from(machine).all().length;
     },
   });
   await openPage(page, `${address}/discovered`);
@@ -40,10 +37,18 @@ test('lists devices that Fleet does not know, and links, ignores or adds them', 
 
   await cardOf('basalt').getByRole('button', { name: 'Add as a new machine' }).click();
   await expect(page.getByText('This adds basalt, which Tailscale knows')).toBeVisible();
-  await openPage(page, address);
-  await expect(page.getByRole('list', { name: 'Summary' }).getByRole('listitem').first()).toContainText(
-    String(machinesBefore),
-  );
+  await page.getByRole('radio', { name: 'At home', exact: true }).check();
+  await page.getByRole('radio', { name: /Applications/ }).check();
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Where is it?' }).fill('Lond');
+  await pick(page, 'London, LND, GB (lon)');
+  await page.getByRole('button', { name: 'Confirm London' }).click();
+  await expect(page.getByLabel('Choose a name')).toHaveValue('basalt');
+  await page.getByRole('button', { name: 'Add this machine' }).click();
+  await expect(page.locator('.ant-page-header-heading')).toContainText('app01.lon');
+  await openPage(page, `${address}/discovered`);
+  await expect(links).toContainText('basalt of Tailscale is basalt');
+  await expect(cardOf('basalt')).toHaveCount(0);
 });
 
 test('says why Tailscale cannot be read, and how old the list is', async ({ page, startOwnFleet }) => {

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.62.0 |
+| Version | 0.63.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:24 CST |
+| Last modified | 2026-12-31 07:48 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -184,6 +184,8 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/machines/<id>/setup` | `machines.$machineId_.setup.tsx` | `bootstrap/SetUpMachine`: connection, fingerprint, login, review. See "Before a setup starts" | `jobs.ts`, `machines.ts` |
 | `/jobs/<id>` | `jobs.$jobId.tsx` | `jobs/JobPage`: steps, output, cancel, run again | `jobs.ts` |
 | `/domains` | `domains/index.tsx` | `domains/DomainsPage`: all domains on one page. A choice of domains, what is about all of them, then the tabs Names (`NameList`), Other records (`OtherRecords`), History (`DnsHistory`) and Domains (`DomainRows`, with **Managed**). See "Domains and their records" | `domains.ts` |
+| `/discovered` | `discovered.tsx` | `discovered/DiscoveredPage`: what an outside service knows and Fleet does not, what the owner linked, and what is ignored | `monitoring.ts` |
+| `/settings/health` | `settings/health.tsx` | `machines/HealthLimitsForm` | `monitoring.ts` |
 | `/domains/point` | `domains/point.tsx` | `domains/PointName`: a new name, or with `?record=` the entry of a record, then `PointReview` with what Fleet found there | `domains.ts` |
 | `/guides`, `/guides/<name>` | `guides/index.tsx`, `guides/$guide.tsx` | `guides/GuideList`: search, and **Download all guides** as one Markdown file. `guides/GuideText` shows one guide, here and in the drawer of `GuideLink` | None |
 | `/settings/setup` (Settings > Setup) | `settings/setup.tsx` | `setup/SetupChecklist`, with one form for each part | `setup.ts`, `locations.ts`, `catalog.ts` |
@@ -851,12 +853,31 @@ identifier. Empty fields are shown as `-` or `Unknown`, because without a place 
 
 The table and the cards for phones show the same rows of `listMachines`, and both are always in the page. CSS shows one
 of them (`MachineTable.tsx`, from Tailwind's `md` up). A card has the name, identifier, status with its reasons,
-purpose, roles, provider, location, RAM and disk, in that order (`MachineCards.tsx`). It cuts no text, so a long one
+purpose, roles, provider, location, CPU, RAM, disk, traffic, updates and when it was last seen, in that order (`MachineCards.tsx`). It cuts no text, so a long one
 makes the card tall. Columns in `hiddenAtFirst` are off until the owner turns them on. The search looks at name,
 identifier, purpose and `alsoSearched` (`machineFilters.ts`). The guests of a Proxmox node are no machines, and are only on the page of the node.
 
-**The status with its reasons** comes from `describeStatus` in `src/server/machines/health.ts`, for `listMachines` and `readMachine`. A machine that is not `active` shows its lifecycle. An active one is
-`unknown`, with "Not monitored yet", because section 8 of the spec calls a machine without a linked integration that. It is `warning` when `listWarnings` in `warnings.ts` finds one of these:
+**The status with its reasons** comes from `describeStatus` in `src/server/machines/health.ts`, the one place with the rules of section 8 of the spec, in their order. It is pure: `readMonitoring`
+(`monitoring.ts`) reads everything about all machines, or one, from the database and hands it over. No page ever asks an outside service. A machine that is not `active` shows its lifecycle.
+
+| Status | When |
+|---|---|
+| `at_risk` | A check has a critical finding. One that cannot run now keeps the finding that it had. `isDown` says that the machine is down too: both are shown, counted and found by the filter |
+| `down` | Every service that knows something now says offline. When Pulse is stopped or not set up, Tailscale alone decides, and the other way round |
+| `warning` | The services disagree, something of the list below, or a limit of Settings > Health limits is reached |
+| `unknown` | No service is linked ("Not monitored yet"), all data is old, reading is switched off, or the service does not say |
+| `healthy` | None of these |
+| `offline` | Not in the spec's table. A machine with `always_on` false that is off: grey, no reasons besides that, and in none of the counts. Also with a critical finding, because nobody can reach it or repair it then |
+
+- **"Old" is only what `readOldestAcceptable` says** for the poll, so a slower schedule makes nothing old too early. Old data never makes a machine down or healthy. It stays on the page with its age: "Old data" beside the numbers, `OldDataNotice` above the table, and one line for each service on the page of the machine.
+- **Two services disagree only when they were read at about the same time,** within 15 minutes. With a slow schedule for one of them the newer reading counts.
+- **Disk and RAM are judged only from current data.** The end of a Tailscale key also from old data, because its date does not change by itself. Traffic comes from `traffic_period`; while the counting method is unknown, in and out count together.
+- **Limits** are the setting `health_limits` (`healthLimits.ts`), at first 85% disk, 95% RAM, 80% traffic and 14 days for a key.
+- **100 monitored machines** take about 200 ms for the whole page from the production build. `dashboard.spec.ts` fails above 500 ms.
+- The dashboard, Discovered and the state of the services load again every 30 seconds (`refreshMilliseconds`).
+- **Not there yet:** apps in error and monitors, which later packages add to `listWarnings`, and the columns for apps and errors.
+
+`listWarnings` in `warnings.ts` finds what is wrong without any service:
 
 - **SSH is open to the internet:** Fleet has closed it and the machine has gone back since, or a port of SSH has answered from outside after a job closed it or tried to.
   A new check takes the warning away when it gets to its end, or when it fails but could log in and then saw silence. A machine that was never closed has no warning, also when its first lockdown was undone and Fleet saw that. At home
@@ -864,7 +885,7 @@ identifier, purpose and `alsoSearched` (`machineFilters.ts`). The guests of a Pr
 - **The fingerprint of its SSH server has changed:** a login of a job, or a reading, met another key at an address that the machine still has. The look at a
   Proxmox node every 5 minutes does not save that, so there only a job finds it.
 
-Both come from the database and are as old as the last job or daily look. The page of the machine has the details. `at_risk`, `down` and `healthy` exist in the type, but nothing gives them before the monitoring of Phase 3.
+Both come from the database and are as old as the last job or daily look. The page of the machine has the details.
 What else the app can show now is in other places:
 
 | About | Where |
@@ -874,6 +895,26 @@ What else the app can show now is in other places:
 | Fleet itself, only on the dashboard | `UpdateNotice`, and the alert for an unfinished setup in `src/routes/index.tsx` |
 
 No notice is about a machine. Another warning about one belongs in `listWarnings`. Its text must be short, because the table shows it under the status.
+
+### Finding the machine of a device
+
+`readTailscale` in `src/worker/tasks/` runs every 5 minutes. In one transaction it links devices to machines, replaces the snapshots, and asks for `full_check` of a machine that is back online. When
+Tailscale gives no answer, one that Fleet cannot read, or an empty list, nothing changes. An empty list cannot be right, because the central machine is on it.
+
+`planLinks` (`src/server/matching/planLinks.ts`) decides, without the database. A machine has at most one device, and the first rule that fits wins:
+
+1. **A link that the owner made,** also while the device is gone.
+2. **An address.** One device has an address of exactly one machine.
+3. **An earlier link,** so that a new name on either side changes nothing.
+4. **The name,** without regard to capitals, when exactly one device and one machine have it. Never for a device that somebody else shared or that is not approved, because its owner chose the name, and never for an ignored one.
+5. **An earlier link to a device that is gone.** The snapshot then says `isRemoved`, and the machine has the warning "No longer on your tailnet".
+
+- **After a new installation** Tailscale calls the machine `atlas-1`, because the old device still has the name. Fleet knows the new address when it has set the machine up, and links by it. Otherwise it never
+  guesses: the device is on Discovered, with a hint and with `atlas` chosen already.
+- **Everything else goes to Discovered** (`discovered_item`, page `/discovered`, `src/server/matching/discovered.ts`). Nothing becomes a machine by itself. **Add as a new machine** opens `/machines/new?discovered=<id>` with the name filled in, and
+  links the two at the end. **Link** replaces the earlier link of that machine and its snapshot. **Ignore** can be undone, and lasts until the device has an address of a machine.
+- An item that is gone from the service leaves the list. One that is ignored stays, so that it does not come back.
+- Pulse uses the same functions: `planLinks`, then `saveItems` in the transaction of its poll. A new service needs its label in `monitoringServices` (`src/shared/monitoring.ts`).
 
 ### A page that is open while Fleet restarts or is updated
 
@@ -988,7 +1029,7 @@ A stand-in is there to be replaced: keep its file, its key and its signature. To
 | E, Pulse and traffic | `tasks/readPulse.ts`, `src/worker/pulse/`, `src/server/integrations/`, roles `pulse_agent` and `tailnet_services` | `Integration`, `UsageSnapshot`; task `pulse_read`; job `install_pulse_agent`; setting `fleet_tailnet_services`; tab `usage`; tables `traffic_period`, `traffic_counter`, `snapshot`, `integration_state` |
 | G, system details | `readMachine/readers/systemDetails.ts`, `src/server/systemDetails/`, `src/components/system/` | Tab `system`; table `system_details`. Software: the newest list whole, older ones as differences, kept 1 year, which the reader also cleans |
 | H, updates | `readMachine/readers/updates.ts`, `src/worker/updates/`, `tasks/restartInWindow.ts`, role `automatic_updates` | Jobs `install_updates`, `restart_machine`, `apply_update_schedule`, `update_machines`; tasks `automatic_updates`, `restart_window`; `schedule.applied_at` and `apply_problem`; tab `updates`; table `update_state`. **`readVariables` in `src/worker/setUpMachine/variables.ts` must then pass `fleet_automatic_updates` and its time,** or the step `base` of a setup that runs again puts back the defaults. `restart_needed_since`, `last_auto_success_at` and `firstSeenAt` of a waiting package are for "since when" |
-| I, Tailscale, matching, dashboard | `tasks/readTailscale.ts`, matching and health in `src/server/` | `ExternalItem`, `IntegrationHealth`; tasks `tailscale_read` and `location_database_refresh`, which is monthly and has no file yet; tables `integration_link`, `discovered_item`. When a machine is back online, `requestTask` for `full_check` |
+| I, Tailscale, matching, dashboard | Done. See "Finding the machine of a device" and "The dashboard" | `planLinks`, `saveItems`, `readMonitoring`, `readIntegrationHealth` |
 | J, home gateway; K, TrueNAS | Clients in `src/server/integrations/` | `Integration`. For a new poll add its key to `fleetTaskKeys` |
 
 `readMachine/`, `tasks/` and `fixes/` without more are below `src/worker/`.
@@ -1159,11 +1200,11 @@ Work on DNS is the exception: `domains_read` and the steps of jobs that read or 
 - One that changes a machine must be a job instead, because two changes would share the undo of the machine.
 - A task has no `JobContext`. For `fleet-audit` use `auditAlone` (`src/worker/readMachine/auditAlone.ts`). Another command needs a temporary folder, `writeKnownSshFiles` and `runSsh`, as in that file.
 
-**The download of the location database** is no scheduled task and leaves no `schedule_run`. `work` in `src/worker/main.ts` starts `fetchMissingLocationDatabase` (`src/worker/locationDatabase.ts`)
-once, without waiting for it. It calls `downloadLocationDatabase` (`src/server/integrations/dbIpCityLite.ts`), which may take
+**The first download of the location database** is no scheduled task and leaves no `schedule_run`. `work` in `src/worker/main.ts` starts `fetchMissingLocationDatabase` (`src/worker/locationDatabase.ts`)
+once, without waiting for it. The monthly task `location_database_refresh` is one. Both call `downloadOnce`, which joins a download that runs already, and that calls `downloadLocationDatabase` (`src/server/integrations/dbIpCityLite.ts`), which may take
 10 minutes and ends when its `signal` says that the worker stops. A task that waited for that function would keep
 new jobs from starting for as long.
-Never run two downloads at once, because both write `dbip-city-lite.mmdb.new`.
+Always use `downloadOnce`: two downloads at once would both write `dbip-city-lite.mmdb.new`.
 
 **A command of the `fleet` host program.** The program is one Python file without packages,
 `bootstrap/roles/fleet_app/files/fleet`.

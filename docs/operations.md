@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.28.0 |
+| Version | 0.29.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 06:41 CST |
+| Last modified | 2026-12-31 07:48 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -194,7 +194,7 @@ again, because backups do not have them. The spec's
 Give a machine an address, open its page and press **Set up**.
 
 **For joining the tailnet, enter an OAuth client in Settings > Integrations.** Create it in the Tailscale admin console with the
-scope "Auth Keys: Write" and the tag `tag:server`. "Devices, Core: Read" is optional and needed later for monitoring. **Test**
+scope "Auth Keys: Write" and the tag `tag:server`. "Devices, Core: Read" is optional: with it Fleet sees which machines are online and when a key expires. **Test**
 says what is missing. Without a client the step is skipped, and **Run again** joins the machine later.
 
 Fleet also needs these settings on the central machine:
