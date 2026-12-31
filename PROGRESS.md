@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.36.0 |
+| Version | 0.37.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 06:36 CST |
+| Last modified | 2026-12-31 08:37 CST |
 
 ## Standing rules for everyone working on this
 
@@ -96,9 +96,9 @@ Open points:
 
 ## Next
 
-1. Release 0.2.0. The notes, the version and `node scripts/release.mjs check v0.2.0` are ready. Before the tag: the update from
-   0.1.4 to 0.2.0 on a test machine, with the button and with `install.sh`, and going back. After it: the published release from the
-   internet.
+1. Release 0.2.0. The notes, the version and `node scripts/release.mjs check v0.2.0` are ready. The update from
+   0.1.4 to 0.2.0 passed on virtual machines, with the button and with `install.sh`, and so did going back. After the tag: the published
+   release, looked at from the internet.
 2. Phase 3, Monitoring. Its scope and "Done when" list are in section 13 of `FLEET_SPEC.md`.
 
 Phase 2 and 2b are closed with these parts not tested: two managed domains with real data, a real provider's console, a real home router, and

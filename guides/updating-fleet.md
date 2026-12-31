@@ -1,8 +1,8 @@
 ---
 title: Updating Fleet and going back
-version: 1.2.2
+version: 1.2.3
 created: 2026-12-30 06:45 CST
-modified: 2026-12-31 06:41 CST
+modified: 2026-12-31 08:37 CST
 tested: 2026-12-30
 tested_versions: Ubuntu 24.04
 tested_limits: IPv6 and a computer with macOS were not tested.
@@ -36,7 +36,7 @@ git pull && ./bootstrap/install.sh --admin-user <user> root@<Tailscale address>
 
 - On the computer that installed Fleet, write `root` and the public address, as for the installation, also when both are closed. The installer remembers your user and the Tailscale address there, and only there.
 - The other computer needs an SSH key that the machine accepts, and asks once whether you trust the machine.
-- It takes 5 to 20 minutes, changes only what is different, and also installs the newest Fleet.
+- It takes 3 to 6 minutes on a machine that is up to date, and up to 20 with many waiting updates. It changes only what is different, and also installs the newest Fleet.
 - Do not run it while a job runs. When it would start another Fleet, it stops at the end and says that a job is running. Wait for the job, and run it again. When nothing in Fleet changes, it does not look for jobs.
 
 When you are done, the text about this command disappears from **Settings > Updates**.
@@ -44,6 +44,8 @@ When you are done, the text about this command disappears from **Settings > Upda
 ## Going back
 
 **You:** press the button that begins with **Go back to** in **Settings > Updates**, and confirm with **Go back**. It is there for 7 days after an update, and goes back one version only.
+
+**You:** wait 3 minutes, then load the page again. Change nothing in Fleet before that. The page of version 0.1.4 can look finished after a few seconds, but Fleet still watches that version for 2 minutes. If it fails, Fleet puts back the newer version and its data.
 
 **Changes that you made in Fleet since the update are lost.** The database goes back too. A machine that was set up since then stays set up, but Fleet does not know it any more.
 
