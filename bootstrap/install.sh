@@ -874,6 +874,35 @@ finish() {
   fi
 }
 
+# The mark only says that a lockdown was confirmed once.
+say_whether_ssh_is_closed() {
+  local answer openings
+  # One line for the audit's answer, then the rules. A home network that stays open has a private source.
+  answer=$(remote_root "fleet-audit --section firewall 2> /dev/null | python3 -c '
+import ipaddress, json, sys
+found = json.load(sys.stdin)[\"sections\"][\"firewall\"][\"ssh_openings\"]
+print(\"audit:\" + found[\"status\"])
+for opening in found.get(\"value\") or []:
+    if not opening[\"source\"] or not ipaddress.ip_network(opening[\"source\"], strict=False).is_private:
+        print(\"  \" + opening[\"family\"] + \": \" + opening[\"rule\"])
+' 2> /dev/null" < /dev/null) || answer=""
+  # The shell of the user can print a greeting first.
+  answer=$(printf '%s\n' "$answer" | sed -n '/^audit:/,$p')
+  if [ "${answer%%$'\n'*}" != "audit:known" ]; then
+    say "Public SSH is marked as closed. This run could not check it."
+    return
+  fi
+  openings=$(printf '%s\n' "$answer" | tail -n +2)
+  if [ -z "$openings" ]; then
+    say "Public SSH is marked as closed, and no rule of the firewall lets it in from the internet. This run did not try it from outside."
+    return
+  fi
+  say "Public SSH is marked as closed, but the firewall lets it in from the internet with these rules:"
+  say "$openings"
+  say "Remove them on the machine. Then this closes and checks it again:"
+  say "  $0 --lockdown$connection_arguments $name"
+}
+
 say_what_is_next() {
   local address first_user_shell=""
   if [ "$playbook" = central ]; then
@@ -904,7 +933,7 @@ say_what_is_next() {
     say ""
   fi
   if is_marked_locked_down; then
-    say "Public SSH is closed."
+    say_whether_ssh_is_closed
   else
     say "SSH is still open to the internet. Close it with:"
     say "  $0 --lockdown$connection_arguments $name"

@@ -10,6 +10,8 @@ import { describeError } from '../../server/log';
 import { describeAddress } from '../../server/machines/addressScope';
 import { listAccess, markUnreachable, type Access } from '../../server/ssh/access';
 import {
+  describePort,
+  describeRefusals,
   explainOpenings,
   findOpenings,
   hiddenRuleAdvice,
@@ -361,12 +363,15 @@ function judgeLockedMachine(
   };
   const remembers = 'The machine remembers that it is locked down, but';
   const reason = explainOpenings(openings);
-  const answering = answers.filter(({ answer }) => hasAnswered(answer));
-  if (answering.length > 0) {
-    return {
-      seen: openPorts.length > 0 || reason ? seen : null,
-      problem: `${remembers} the internet reaches ${answering.map(describePort).join(' and ')}. ${reason ?? hiddenRuleAdvice}`,
-    };
+  const open = answers.filter(({ answer }) => answer === 'open');
+  if (open.length > 0) {
+    const problem = `${remembers} the internet reaches ${open.map(describePort).join(' and ')}. ${reason ?? hiddenRuleAdvice}`;
+    return { seen, problem };
+  }
+  const refused = answers.filter(({ answer }) => answer === 'refused');
+  if (refused.length > 0) {
+    const problem = `${remembers} Fleet does not know whether it is closed. ${describeRefusals(refused)}${reason ? ` ${reason}` : ''}`;
+    return { seen: reason ? seen : null, problem };
   }
   if (!found) {
     const problem = `${remembers} it did not say on which ports SSH listens and which rules let it in, so Fleet does not know whether it is closed`;
@@ -450,9 +455,7 @@ async function askPortsAgain(context: JobContext, ports: FamilyPort[]): Promise<
   return asked;
 }
 
-const describePort = ({ host, port }: PublicPort) => `port ${port} of ${host}`;
-
-/** A refused connection has passed the firewall, so only silence counts as closed. */
+/** A refused connection can have passed the firewall, so only silence counts as closed. */
 async function expectSilence(context: JobContext, ports: FamilyPort[], before: AskedPort[]): Promise<Silence> {
   const { database, job, log } = context;
   const readLastAnswer = readLastAnswers(database, job.machineId ?? '');
@@ -462,10 +465,10 @@ async function expectSilence(context: JobContext, ports: FamilyPort[], before: A
     );
   }
   const asked = await askPorts(context, ports);
-  const answering = asked.filter(({ answer }) => hasAnswered(answer));
-  if (answering.length > 0) {
-    throw new StepFailure(`The internet still reaches ${answering.map(describePort).join(' and ')}`);
-  }
+  const open = asked.filter(({ answer }) => answer === 'open');
+  if (open.length > 0) throw new StepFailure(`The internet still reaches ${open.map(describePort).join(' and ')}`);
+  const refused = asked.filter(({ answer }) => answer === 'refused');
+  if (refused.length > 0) throw new StepFailure(describeRefusals(refused));
   for (const { answer, ...port } of asked) {
     const hasAnsweredBefore = before.some(
       (earlier) => earlier.host === port.host && earlier.port === port.port && hasAnswered(earlier.answer),

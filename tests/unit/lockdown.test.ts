@@ -318,17 +318,20 @@ describe('closing public SSH', () => {
     expect(publicSsh()).toMatchObject({ state: 'open' });
   });
 
-  it.each(['open', 'refused'] as const)(
-    'confirms nothing while the internet still gets an answer: %s',
-    async (answer) => {
-      set('undo-after', '2');
-      answers.probe = (host) => (host === tailnetAddress ? 'open' : answer);
-      const id = await lockDown();
-      expect(stepOf(id).note).toContain(`The internet still reaches port 22 of ${publicAddress}`);
-      expect(read('ssh.log')).not.toContain('confirm');
-      expect(has('mark')).toBe(false);
-    },
-  );
+  it.each([
+    ['open', `The internet still reaches port 22 of ${publicAddress}`],
+    [
+      'refused',
+      `Connections from outside to port 22 of ${publicAddress} and port 5822 of ${publicAddress} were refused, so something answers there`,
+    ],
+  ] as const)('confirms nothing while the internet still gets an answer: %s', async (answer, message) => {
+    set('undo-after', '2');
+    answers.probe = (host) => (host === tailnetAddress ? 'open' : answer);
+    const id = await lockDown();
+    expect(stepOf(id).note).toContain(message);
+    expect(read('ssh.log')).not.toContain('confirm');
+    expect(has('mark')).toBe(false);
+  });
 
   it('says so when it cannot look from outside', async () => {
     answers.probe = (host) => (host === tailnetAddress ? 'open' : 'no_route');
@@ -411,7 +414,7 @@ describe('closing public SSH', () => {
         [5822],
         'A rule that Fleet did not find',
       ],
-      ['the usual port, refused', [5822], [], () => 'refused', 'unknown', [], 'A rule that Fleet did not find'],
+      ['the usual port, refused', [5822], [], () => 'refused', 'unknown', [], 'or a firewall refuses them itself'],
       [
         'the usual port, no way to ask',
         [5822],
@@ -614,14 +617,14 @@ describe('closing public SSH', () => {
       expect(publicSsh()?.state).toBe('closed');
     });
 
-    it('is not closed any more when a refusal shows once a day that the firewall lets in', async () => {
+    it('is not closed any more when a connection is refused in the daily look', async () => {
       await lockDown();
       answers.probe = () => 'refused';
       await lookAtLockedMachines(database, new AbortController().signal);
       expect(publicSsh()).toMatchObject({
         state: 'unknown',
         finding: expect.stringContaining(
-          `port 22 of ${publicAddress} and port 5822 of ${publicAddress} are refused`,
+          `port 22 of ${publicAddress} and port 5822 of ${publicAddress} were refused, so something answers there: either the firewall lets them through to a machine where nothing listens, or a firewall refuses them itself. Fleet cannot tell which.`,
         ) as string,
       });
     });

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.37.0 |
+| Version | 0.37.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 19:58 CST |
+| Last modified | 2026-12-30 20:31 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -509,7 +509,7 @@ The step `lockdown` of a setup and the job `lock_down_machine` run the same func
   central machine, which cannot look at itself from outside, and of a machine at home without a public IPv6 address. A public address that Fleet has under another machine ends the job with its name, because Fleet does not look at it. Without an answer about the ports or the rules it is
   `unknown`. What was found, and what to do, is in `finding`. After a check that failed it is `unknown` or `open`, never closed, and `failure` keeps the reason until a job gets to its end. When it is closed, `finding` says what the last check covered, and that a restart was not checked when the audit on the machine is too old for that (`isRestartChecked`). A setup that reads the machine again can only make the state worse. The daily task `specs_refresh` asks 22 and 5822, and for the greeting of an SSH server each TCP port that UFW lets everybody reach (`publicPorts`, from the last check), on every
   public address of each machine whose saved row has `isLockedDown` (`lookAtLockedMachines` in `src/worker/lockdown/lookFromOutside.ts`), so it notices within a day that `fleet-restore-ssh` or `ufw disable` has opened SSH again. It logs in nowhere, does not see IPv6 without a route, and silence
-  changes nothing. A refusal has passed the firewall, so the state is `unknown` then. A job replaces the state with "a check has not ended" before its first login, so one that fails, is cancelled or cannot log in never leaves "closed".
+  changes nothing. A refusal comes from a machine that the firewall lets it reach or from a firewall, and Fleet cannot tell which, so the state is `unknown` then. A job replaces the state with "a check has not ended" before its first login, so one that fails, is cancelled or cannot log in never leaves "closed".
 - **Whether a machine is closed** comes from the machine, never from the result of a job: the mark that the undo tool
   writes, also as `recovery.lockdown` in `fleet-audit`. Fleet keeps it in the saved row. While the job runs, that row says only that a check has not ended (`saveUnfinishedCheck`), so the
   page says "does not know" after a cut-off one. No schedule logs in to read it again, so the page shows when it was read, and
