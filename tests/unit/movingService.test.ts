@@ -341,6 +341,24 @@ describe('moving a service', () => {
     expect(wereAskedInPublic()).toBe(true);
   });
 
+  it('does not count the time that the second look takes', async () => {
+    const jobId = point();
+    await work();
+    pass(5000);
+    await work();
+    // Early, and slow.
+    pass(2000);
+    const row = database.select().from(job).where(eq(job.id, jobId)).get();
+    const { notBefore: _, ...parameters } = jobParametersSchema.parse(row?.parameters);
+    database.update(job).set({ parameters }).where(eq(job.id, jobId)).run();
+    vi.mocked(askDnsServer).mockImplementationOnce((_server, { type }) => {
+      pass(4000);
+      return Promise.resolve(atPorkbun(type));
+    });
+    await work();
+    expect(wereAskedInPublic()).toBe(false);
+  });
+
   it('asks no public server about a name that was changed again during the look', async () => {
     const jobId = point();
     await work();
@@ -401,6 +419,7 @@ describe('moving a service', () => {
     isOldAt = '';
     await work();
     pass(5000);
+    expect(stepOf(jobId, 'wait_for_dns')?.note).toMatch(/asks them once more.*Without salvador/);
     // One that was given up and answers again has to give the new addresses twice too.
     isSilent = false;
     await work();

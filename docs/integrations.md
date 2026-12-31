@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.27.0 |
+| Version | 0.28.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 05:26 CST |
+| Last modified | 2026-12-31 05:30 CST |
 
 | Service | Client |
 |---|---|
@@ -76,7 +76,7 @@ Finds the names of the public addresses of all machines, to show them. Nothing i
 After a name was pointed at a machine, the worker asks for its A and AAAA records in two stages:
 
 1. **The nameservers of the domain at Porkbun,** from its NS records in the database. Their own addresses come from the DNS server of the central machine.
-2. **1.1.1.1 (Cloudflare), 8.8.8.8 (Google) and 9.9.9.9 (Quad9),** only when every nameserver gives the new addresses. Never about a type that was removed.
+2. **1.1.1.1 (Cloudflare), 8.8.8.8 (Google) and 9.9.9.9 (Quad9),** only when every nameserver that is waited for gives the new addresses. Never about a type that was removed.
 
 **Never ask a public server before that.** Porkbun publishes a change after about 3.5 seconds. A public server that is asked for a new name earlier learns "no such name", keeps that for 30 minutes, and gives
 it to everybody who uses it. So the first look is 5 seconds after the change, and nothing else in Fleet looks a name up in public DNS.

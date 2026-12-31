@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.59.0 |
+| Version | 0.60.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 05:19 CST |
+| Last modified | 2026-12-31 05:30 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -391,7 +391,7 @@ unless the undo ended before its first change.
 
 | Step | What it does |
 |---|---|
-| `wait_for_dns` | Asks the nameservers of the domain for A and AAAA, and 1.1.1.1, 8.8.8.8 and 9.9.9.9 only once they all had the change in two looks in a row, at least 5 seconds apart (see "Public DNS servers" in `docs/integrations.md`). It looks every 15 seconds, less often when nobody answers, until all give exactly the new addresses. That a type was removed is only asked at the nameservers of the domain. While the domain is not read yet after Managed was turned on, it waits for the reading. After 20 minutes it ends as skipped with what each still gives. Skipped at once when the domain has other nameservers, and outside production |
+| `wait_for_dns` | Asks the nameservers of the domain for A and AAAA, and 1.1.1.1, 8.8.8.8 and 9.9.9.9 only once each nameserver that is waited for had the change in two looks in a row, at least 5 seconds apart (see "Public DNS servers" in `docs/integrations.md`). It looks every 15 seconds, less often when nobody answers, until all give exactly the new addresses. That a type was removed is only asked at the nameservers of the domain. While the domain is not read yet after Managed was turned on, it waits for the reading. After 20 minutes it ends as skipped with what each still gives. Skipped at once when the domain has other nameservers, and outside production |
 | `test_site` | Asks each new address for the site by name, as the check before saving does, and compares with the address before. Repeats that for 5 minutes, because a machine often gets its certificate only after DNS points at it, and then fails. So do HTTPS that is gone, a refusal (401, 403) where the site worked before, and one address that works beside one that does not; these three not after an undo. The same error at both addresses says nothing by itself, nor does a refusal where nothing worked before, and an address without a way there is "not checked": when no address says more, the step ends as skipped |
 
 Both read what is saved now (`readPointedSave`), and are skipped when the name was changed again since.
