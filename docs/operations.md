@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.39.0 |
+| Version | 0.40.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 15:55 CST |
+| Last modified | 2026-12-31 16:00 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -232,6 +232,7 @@ and also after a power failure in the middle, the data from before is put back.
 - On another central machine, install Pulse there first with `--pulse`, then give the path of the copy. The agents of other machines go on reporting to the old address, unless they use the Service of Pulse. The old central machine stays in Pulse until you remove it there.
 - A backup from a newer version of Pulse is refused.
 - When the present data is too large to be packed, or cannot be read, it is kept as a folder `_fleet-kept-<time>` in `/var/lib/docker/volumes/fleet-pulse-data`, and the message names it. Delete it when you do not need it.
+- After an undone restore, a folder `_fleet-restored-<time>` can be left there when it could not be deleted. The message names it. Nothing needs it, so delete it: it holds the secrets of Pulse.
 
 **On a new machine:** install Fleet there first, then do the same, and enter the client of Tailscale and the keys of Porkbun
 again, because backups do not have them. The spec's

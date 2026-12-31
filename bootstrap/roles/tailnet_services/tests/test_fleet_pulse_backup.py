@@ -291,15 +291,50 @@ class BackupTest(PulseBackupTest):
 
     def test_a_checked_database_has_its_owner_and_mode_again(self):
         (self.data / "metrics.db").chmod(0o640)
-        with mock.patch.object(os, "fchown") as fchown, mock.patch.object(self.pulse.subprocess, "run") as run:
+        moved_back = f"{self.pulse.STAGING_FOLDER}/data/metrics.db"
+        with mock.patch.object(os, "fchown") as fchown, mock.patch.object(os, "chown") as chown, mock.patch.object(self.pulse.subprocess, "run") as run:
             def check(command, cwd, **_):
                 os.chmod(f"{cwd}/database", 0o600)
                 return mock.Mock(stdout="ok\n")
             run.side_effect = check
             name = self.back_up()
         self.assertIn(mock.call(mock.ANY, os.getuid(), os.getgid()), fchown.call_args_list)
+        self.assertIn(mock.call(moved_back, os.getuid(), os.getgid(), follow_symlinks=False), chown.call_args_list)
         with tarfile.open(self.backups / name) as archive:
             self.assertEqual(archive.getmember("data/metrics.db").mode, 0o640)
+
+    def test_closes_the_folder_of_the_check_before_it_takes_files_back(self):
+        modes, move = [], shutil.move
+
+        def look(source, target):
+            if source.startswith(self.pulse.CHECK_FOLDER):
+                modes.append(os.stat(self.pulse.CHECK_FOLDER).st_mode & 0o777)
+            move(source, target)
+
+        def check(command, cwd, **_):
+            os.chmod(cwd, 0o777)
+            return mock.Mock(stdout="ok\n")
+
+        with mock.patch.object(self.pulse.shutil, "move", look), mock.patch.object(self.pulse.subprocess, "run", check):
+            self.back_up()
+        self.assertEqual(modes, [0o700])
+
+    def test_the_backups_can_be_on_another_disk(self):
+        rename, stat_of = os.rename, os.stat
+
+        def rename_on_one_disk(source, target, **named):
+            if str(source).startswith(self.pulse.CHECK_FOLDER) != str(target).startswith(self.pulse.CHECK_FOLDER):
+                raise OSError(errno.EXDEV, "Invalid cross-device link")
+            rename(source, target, **named)
+
+        with mock.patch.object(os, "rename", rename_on_one_disk):
+            self.back_up()
+        needs = []
+        other_disk = lambda path, **named: mock.Mock(st_dev=1) if path == str(self.backups) else stat_of(path, **named)
+        with mock.patch.object(self.pulse, "check_room", lambda needed, *_: needs.append(needed)), mock.patch.object(os, "stat", other_disk):
+            self.pulse.check_room_for_backup(str(self.data))
+        size = self.pulse.measure(str(self.data))
+        self.assertEqual(needs, [{str(self.backups): 2 * size, str(self.folder): size}])
 
     def test_opens_no_link_that_took_the_place_of_a_file(self):
         (self.data / "link").symlink_to(self.folder / "private/pulse.json")
@@ -497,13 +532,58 @@ class RestoreTest(PulseBackupTest):
 
         def remove_folder(path):
             if path.endswith("_fleet-restored"):
-                raise OSError(errno.EMFILE, "Too many open files")
+                raise problem
             remove(path)
 
-        with mock.patch.object(self.pulse, "remove_folder", remove_folder), self.assertRaisesRegex(self.pulse.Problem, "undone"):
+        # Python 3.12 follows deep folders with a recursion.
+        for problem in (OSError(errno.EMFILE, "Too many open files"), RecursionError("too deep")):
+            with mock.patch.object(self.pulse, "remove_folder", remove_folder), self.assertRaisesRegex(self.pulse.Problem, "undone"):
+                self.pulse.run_restore(broken)
+            self.assertEqual((self.snapshot(), self.machine.state), (before, "running"))
+            self.assertFalse(os.path.exists(self.pulse.JOURNAL_FILE))
+            [leftover] = [path for path in (self.folder / "volume").iterdir() if path.name != "_data"]
+            self.assertIn(str(leftover), self.report()["last"]["message"])
+            shutil.rmtree(leftover)
+
+    def test_restored_data_that_fills_the_disk_is_deleted_before_the_undo_writes(self):
+        self.write_settings(password="first", token="read-1", works=False)
+        broken = self.make_archive()
+        self.change_after_backup()
+        before = self.snapshot()
+        volume, write_file = self.folder / "volume", self.pulse.write_file
+
+        def write(path, *arguments):
+            if any((folder / "filler").exists() for folder in volume.iterdir()):
+                raise OSError(errno.ENOSPC, "No space left on device")
+            write_file(path, *arguments)
+
+        def fill(command):
+            if command == "docker start" and (volume / "_fleet-before").exists():
+                (self.data / "filler").touch()
+
+        self.pulse.write_file, self.machine.on_command = write, fill
+        with self.assertRaisesRegex(self.pulse.Problem, "undone"):
             self.pulse.run_restore(broken)
         self.assertEqual((self.snapshot(), self.machine.state), (before, "running"))
-        self.assertFalse(os.path.exists(self.pulse.JOURNAL_FILE))
+
+    def test_undoes_a_restore_also_when_docker_made_an_empty_folder_for_the_data(self):
+        before = self.snapshot()
+        os.rename(self.data, self.folder / "volume/_fleet-before")
+        self.data.mkdir()
+        (self.folder / "volume/_fleet-restored/audit").mkdir(parents=True)
+        self.machine.state = "exited"
+        self.pulse.write_json(self.pulse.JOURNAL_FILE, {
+            "action": "restore", "phase": "replacing", "data": str(self.data), "wasStarted": True, "files": self.pulse.read_access_files()})
+        self.pulse.recover()
+        self.assertEqual((self.snapshot(), self.machine.state), (before, "running"))
+        self.assertEqual(os.listdir(self.folder / "volume"), ["_data"])
+
+    def test_says_that_the_container_is_gone_after_a_restore_that_was_cut_off(self):
+        self.pulse.write_json(self.pulse.JOURNAL_FILE, {
+            "action": "restore", "phase": "starting", "data": str(self.data), "wasStarted": True, "files": {}})
+        self.machine.state, self.machine.cannot_start = "", 1
+        self.pulse.recover()
+        self.assertIn("The container of Pulse is gone", self.report()["last"]["message"])
 
     def test_pulse_can_be_deployed_again_when_it_does_not_start_after_an_undo(self):
         self.write_settings(password="first", token="read-1", works=False)

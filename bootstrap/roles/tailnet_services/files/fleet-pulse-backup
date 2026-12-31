@@ -290,6 +290,17 @@ def check_room(needs, kept, what):
             )
 
 
+def check_room_for_backup(data):
+    size = measure(data)
+    # The copy, and the archive when nothing in it can be made smaller.
+    needs = {BACKUP_FOLDER: 2 * size}
+    check_disk = os.path.dirname(CHECK_FOLDER)
+    if os.stat(check_disk).st_dev != os.stat(BACKUP_FOLDER).st_dev:
+        # Each database is moved there for its check.
+        needs[check_disk] = size
+    check_room(needs, KEPT_FREE_BYTES, "a backup of Pulse")
+
+
 # --- Pulse
 
 
@@ -437,6 +448,9 @@ def check_database(path):
             check=False, stdin=subprocess.DEVNULL, start_new_session=True, env={}, **CHECK_RIGHTS)
     except subprocess.TimeoutExpired:
         return f"its check took longer than {COMMAND_SECONDS} seconds"
+    # A process that the check left behind can now replace nothing in it, not even with the folder open.
+    os.chown(box, os.getuid(), -1)
+    os.chmod(box, 0o700)
     for ending, status in moved.items():
         with contextlib.suppress(FileNotFoundError), open_data_file(box, f"database{ending}") as file:
             if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
@@ -444,7 +458,8 @@ def check_database(path):
             os.fchown(file.fileno(), status.st_uid, status.st_gid)
             os.fchmod(file.fileno(), stat.S_IMODE(status.st_mode))
             shutil.move(f"{box}/database{ending}", path + ending)
-            os.chown(path + ending, status.st_uid, status.st_gid)
+            # Again, because a move to another disk makes a new file.
+            os.chown(path + ending, status.st_uid, status.st_gid, follow_symlinks=False)
     remove_folder(box)
     return checked.stdout.strip() or "it could not be checked"
 
@@ -655,8 +670,7 @@ def back_up(reason, is_asked_by_app):
     save_report(runningSince=as_text(now()))
     copied = f"{STAGING_FOLDER}/data"
     try:
-        # The copy, and the archive when nothing in it can be made smaller.
-        check_room({BACKUP_FOLDER: 2 * measure(pulse["data"])}, KEPT_FREE_BYTES, "a backup of Pulse")
+        check_room_for_backup(pulse["data"])
         os.makedirs(copied, mode=0o700)
         if is_asked_by_app:
             note_attempt(reason)
@@ -665,7 +679,7 @@ def back_up(reason, is_asked_by_app):
         try:
             stop_pulse()
             # Again, because this is what is copied.
-            check_room({BACKUP_FOLDER: 2 * measure(pulse["data"])}, KEPT_FREE_BYTES, "a backup of Pulse")
+            check_room_for_backup(pulse["data"])
             copy_data(pulse["data"], copied)
         except OSError:
             # So that Docker has the space to start Pulse.
@@ -826,10 +840,9 @@ def restore(given):
             raise
         has_touched_pulse = journal["phase"] != "unpacking"
         with uninterruptible():
-            is_back = undo_restore(journal)
+            outcome = undo_restore(journal)
         if has_touched_pulse:
-            state_now = "Pulse has its data from before" if is_back else GONE
-            raise Undone(f"{explain(error)}. The restore was undone. {state_now}") from error
+            raise Undone(f"{explain(error)}. The restore was undone. {outcome}") from error
         raise
     return saved
 
@@ -843,7 +856,7 @@ def finish_restore(journal):
 
 
 def undo_restore(journal):
-    """Can be cut off at any point and run again. False when there is no container that could be started."""
+    """Can be cut off at any point and run again. Returns how Pulse is now, for the owner."""
     volume = os.path.dirname(journal["data"])
     restored, before = f"{volume}/{RESTORED_NAME}", f"{volume}/{BEFORE_NAME}"
     if journal["phase"] == "replacing":
@@ -858,6 +871,9 @@ def undo_restore(journal):
                     os.rename(journal["data"], restored)
                 os.rename(before, journal["data"])
                 sync_folder(volume)
+            # Before anything is written, because it can be what fills the disk.
+            with contextlib.suppress(OSError, RecursionError):
+                remove_folder(restored)
             remove_folder(STAGING_FOLDER)
             put_back_access_files(journal["files"])
             # From here on install.sh may deploy Pulse again, when it cannot be started.
@@ -871,14 +887,15 @@ def undo_restore(journal):
         if is_back and not becomes_healthy(START_SECONDS):
             # If it does not work with this data, it did not before.
             log("Pulse has its data from before, and does not answer")
+    outcome = "Pulse has its data from before" if is_back else GONE
     try:
         remove_folder(restored)
-    except OSError as error:
+    except (OSError, RecursionError) as error:
         leftover = f"{restored}-{as_text(now()).replace(':', '-')}"
         os.rename(restored, leftover)
-        log(f"{leftover} could not be deleted, and nothing needs it: {explain(error)}")
+        outcome += f". {leftover} could not be deleted ({explain(error)}), and nothing needs it"
     os.unlink(JOURNAL_FILE)
-    return is_back
+    return outcome
 
 
 def run_restore(given):
@@ -916,8 +933,7 @@ def recover():
                 finish_report("restore", "succeeded", "Pulse has the data from the backup.")
                 return
             else:
-                is_back = undo_restore(journal)
-                message = f"The restore of Pulse was cut off and undone. {'Pulse has its data from before' if is_back else GONE}."
+                message = f"The restore of Pulse was cut off and undone. {undo_restore(journal)}."
     except NotInOrder:
         journal["failures"] = journal.get("failures", 0) + 1
         with contextlib.suppress(OSError):
