@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.74.0 |
+| Version | 0.75.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 08:21 CST |
+| Last modified | 2026-12-31 08:27 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -310,8 +310,11 @@ Choices made where the spec left room, with the reason. Newest last.
 | 298 | The history of a section of one machine is limited to 5 MB, and the oldest versions go first | A machine that lies could otherwise fill the disk of the central machine |
 | 299 | A change is shown with the time when Fleet saw it, and what was different only in between is shown as "Changed and changed back" | Fleet cannot know the real time. A user who existed for a day should not stay unseen |
 | 300 | The last day with security updates comes from the list in `data/os-support.json`, for Debian with its long-term support | `fleet-audit` cannot know it, and most machines do not say. A new release of a system needs a line there |
-| 301 | The time of the automatic updates is in the timezone of the settings, not UTC, and a time that has passed today waits for tomorrow | The owner chooses a time of day, and it should not move with summer time. systemd would otherwise install in the moment the time is saved |
-| 302 | The distribution's own `docker.io`, `containerd` and `runc` are left out of automatic updates too, by the beginning of the name | Their updates are in the security sources and restart containers. The spec names Docker and containerd, not where they come from |
-| 303 | An installation runs as a service of its own on the machine, and cancelling the job does not stop it | dpkg that is cut off leaves a broken machine. An update of Tailscale cuts the connection of the job |
-| 304 | After an installation or a restart the job fails when a service or container that ran before does not run | Otherwise a machine whose site is down would look updated |
-| 305 | Automatic updates are daily only. Another rhythm is refused with a reason | The spec says daily. A weekly time would leave known holes open for a week |
+| 301 | Fleet says an update is for security when any version between the installed one and the new one came from a security source, and lists held packages among the waiting ones | An update from `noble-updates` can carry a fix that was in `noble-security` before. A held package still has the fault |
+| 302 | A machine needs a restart also when a newer kernel of the same kind is in `/boot`, not only when `/run/reboot-required` is there | Debian does not write that file without another package |
+| 303 | On a Proxmox node with its own firewall, an opening for SSH is shown as the whole way of the packet, and as "from an ipset" when the rule uses a list of addresses | Proxmox sends accepted packets back to an `INPUT` that lets everything in, so a single rule says nothing. The addresses of a list are not in the rules |
+| 304 | The time of the automatic updates is in the timezone of the settings, not UTC, and a time that has passed today waits for tomorrow | The owner chooses a time of day, and it should not move with summer time. systemd would otherwise install in the moment the time is saved |
+| 305 | The distribution's own `docker.io`, `containerd` and `runc` are left out of automatic updates too, by the beginning of the name | Their updates are in the security sources and restart containers. The spec names Docker and containerd, not where they come from |
+| 306 | An installation runs as a service of its own on the machine, and cancelling the job does not stop it | dpkg that is cut off leaves a broken machine. An update of Tailscale cuts the connection of the job |
+| 307 | After an installation or a restart the job fails when a service or container that ran before does not run | Otherwise a machine whose site is down would look updated |
+| 308 | Automatic updates are daily only. Another rhythm is refused with a reason | The spec says daily. A weekly time would leave known holes open for a week |
