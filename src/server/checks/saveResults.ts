@@ -19,6 +19,7 @@ import {
   readActual,
   readExpected,
   statusOf,
+  toExpected,
   worstOf,
   type ExpectedItem,
   type OpenFinding,
@@ -107,9 +108,13 @@ export function saveResults(
       if (previous) transaction.delete(checkResult).where(eq(checkResult.id, previous.id)).run();
       continue;
     }
-    const isReviewedNow = isSetUp && checkDefinitions[key].appliesFrom === 'reviewed' && observation.problem === null;
+    const isReviewedNow =
+      isSetUp &&
+      checkDefinitions[key].appliesFrom === 'reviewed' &&
+      observation.problem === null &&
+      !observation.isBlind;
     const expected = isReviewedNow
-      ? observation.items.map(({ id, value, origin }) => ({ id, value, ...(origin && { origin }) }))
+      ? observation.items.map(toExpected)
       : adoptOwnChanges(transaction, { key, machineId, previous, observation, expected: readExpected(expectedRow) });
     const before = previous?.differences ?? [];
     const comparison = compare(key, observation, { expected, open: before, now: subject.now });
@@ -141,38 +146,61 @@ function adoptOwnChanges(
   },
 ): ExpectedItem[] | null {
   if (!expected || !previous) return expected;
-  const isWhole = observation.problem === null;
   const origins = new Set(
     transaction
       .select({ type: job.type })
       .from(job)
-      .where(and(eq(job.machineId, machineId), isNotNull(job.startedAt), gt(job.finishedAt, previous.checkedAt)))
+      .where(
+        and(
+          eq(job.machineId, machineId),
+          // One that failed can have changed nothing, and then nothing here is its work.
+          eq(job.status, 'succeeded'),
+          isNotNull(job.startedAt),
+          gt(job.finishedAt, previous.checkedAt),
+        ),
+      )
       .all()
       .flatMap(({ type }) => changesOfJobs[type as JobType] ?? [])
       .filter((change) => change.keys.includes(key))
       .flatMap((change) => change.origins),
   );
   if (origins.size === 0) return expected;
-  const isOwn = ({ origin }: { origin?: ItemOrigin | undefined }) => origin !== undefined && origins.has(origin);
-  const own = observation.items.filter(isOwn);
-  const kept = expected.filter(
-    (entry) =>
-      !own.some(({ id }) => id === entry.id) &&
-      // Of the lists only the rules must stay, so a rule that Fleet took away would be a finding.
-      !(isWhole && isOwn(entry) && !observation.items.some(({ id }) => id === entry.id)),
-  );
-  const adopted = [...kept, ...own.map(({ id, value, origin }) => ({ id, value, ...(origin && { origin }) }))];
-  if (key !== 'firewall_rules' || !isWhole) return adopted;
-  // What is loaded follows the rules. It is Fleet's work only when no other rule differs.
-  const rest = observation.items.filter(({ id }) => !isDerivedFromRules(id));
-  const base = adopted.filter(({ id }) => !isDerivedFromRules(id));
+  const { items, problem } = observation;
+  // What was a finding before the job is not its work. Only the owner ends it, or the thing itself.
+  const wasOpen = ({ id }: { id: string }) => (previous.differences ?? []).some((entry) => entry.id === id);
+  const isThere = ({ id }: { id: string }) => items.some((item) => item.id === id);
+  const isOwn = (item: { id: string; origin?: ItemOrigin | undefined }) =>
+    item.origin !== undefined && origins.has(item.origin) && !wasOpen(item);
+  const own = items.filter(isOwn);
+  const adopted = [
+    ...expected.filter(
+      (entry) => !own.some(({ id }) => id === entry.id) && !(problem === null && isOwn(entry) && !isThere(entry)),
+    ),
+    ...own.map(toExpected),
+  ];
+  if (key !== 'firewall_rules' || problem !== null) return adopted;
+  // What is loaded follows the rules. It is the work of the job only when no other rule differs.
+  const rules = items.filter((item) => !isDerivedFromRules(item));
+  const expectedRules = adopted.filter((entry) => !isDerivedFromRules(entry));
   const isAllExpected =
-    rest.length === base.length &&
-    rest.every(({ id, value }) => base.some((entry) => entry.id === id && entry.value === value));
+    rules.length === expectedRules.length &&
+    rules.every(({ id, value }) => expectedRules.some((entry) => entry.id === id && entry.value === value));
   if (!isAllExpected) return adopted;
   return [
-    ...base,
-    ...observation.items.filter(({ id }) => isDerivedFromRules(id)).map(({ id, value }) => ({ id, value })),
+    ...expectedRules,
+    ...adopted.filter(
+      (entry) =>
+        isDerivedFromRules(entry) &&
+        (wasOpen(entry) || items.some(({ id, value }) => id === entry.id && value === entry.value)),
+    ),
+    ...items
+      .filter(
+        (item) =>
+          isDerivedFromRules(item) &&
+          !wasOpen(item) &&
+          !adopted.some(({ id, value }) => id === item.id && value === item.value),
+      )
+      .map(toExpected),
   ];
 }
 

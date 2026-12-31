@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { isProxmoxNode, type AuditValue } from '../../../shared';
-import { Evidence, makeId, showText, type ItemOrigin, type Judge, type ObservedItem } from '../observation';
+import { Evidence, makeId, portId, showText, type ItemOrigin, type Judge, type ObservedItem } from '../observation';
 
 const refusing = ['deny', 'reject'];
 const refusingPolicies = ['DROP', 'REJECT'];
@@ -130,6 +130,17 @@ const originOfComment = (comment: string): ItemOrigin | undefined =>
 const ruleMeaning =
   'A rule decides who reaches this machine. Somebody or a program changed the firewall without Fleet.';
 
+const loadedMark = 'Loaded over';
+
+const idOfRule = ({ to_port: port, protocol, direction }: UfwRule, text: string) =>
+  direction === 'in' && /^\d+$/.test(port)
+    ? portId(protocol === 'udp' ? 'udp' : 'tcp', port, 'rule', text)
+    : makeId('rule', text);
+
+/** The loaded rules and their order follow the files, so after a job of Fleet they differ whenever a rule does. */
+export const isDerivedFromRules = ({ id, value }: { id: string; value: string }) =>
+  id === 'order' || value.startsWith(loadedMark);
+
 export const judgeFirewallRules: Judge = (subject) => {
   const evidence = new Evidence(subject);
   if (isProxmoxNode(subject.roleCode)) {
@@ -163,7 +174,7 @@ export const judgeFirewallRules: Judge = (subject) => {
   if (answer && answer !== 'missing') {
     for (const rule of answer.rules) {
       const text = describeRule(rule);
-      add(makeId('rule', text), text, ruleMeaning, originOfComment(rule.comment));
+      add(idOfRule(rule, text), text, ruleMeaning, originOfComment(rule.comment));
     }
     // The order decides only when some rule refuses.
     if (answer.rules.some(({ action }) => action !== 'allow')) {
@@ -184,15 +195,18 @@ export const judgeFirewallRules: Judge = (subject) => {
   } else if (answer === 'missing') evidence.read('firewall.ufw_rules');
 
   const loaded = evidence.read('firewall.ufw_loaded');
+  const isLoaded = (family: string) =>
+    Object.entries(loaded ?? {}).some(([name, state]) => name === family && state.active);
   for (const [family, state] of Object.entries(loaded ?? {})) {
     if (!state.active) continue;
-    // Only the chains that hold the rules of the owner and Fleet. A rule there that is in no file was added behind the back of UFW.
-    const own = state.rules.filter((rule) => /^-A ufw6?-user-(input|forward|output) /.test(rule));
-    add(
-      makeId('loaded', family),
-      `Loaded rules over ${family === 'ipv6' ? 'IPv6' : 'IPv4'}: ${own.length}, ${shortHash(own.join('\n'))}`,
-      'What the firewall does now can differ from its files, such as after iptables was used by hand.',
-    );
+    // Every chain of UFW. A rule that is loaded and in no file was added behind the back of UFW.
+    for (const rule of state.rules) {
+      const text = `${loadedMark} ${family === 'ipv6' ? 'IPv6' : 'IPv4'}: ${showText(rule)}`;
+      const port = /\s--dport (\d+)\s/.exec(rule)?.[1];
+      const protocol = /\s-p (tcp|udp)\s/.exec(rule)?.[1] ?? 'tcp';
+      const id = port ? portId(protocol, port, 'loaded', text) : makeId('loaded', text);
+      add(id, text, 'What the firewall does now can differ from its files, such as after iptables was used by hand.');
+    }
   }
   const others = evidence.read('firewall.other_firewalls');
   if (others) {
@@ -213,11 +227,14 @@ export const judgeFirewallRules: Judge = (subject) => {
       }
     }
   }
-  return evidence.found(items);
+  return {
+    ...evidence.found(items),
+    // While UFW is off nothing is loaded, which `firewall_on` says already.
+    cannotTell: ({ value }) =>
+      (value.startsWith(`${loadedMark} IPv4`) && !isLoaded('ipv4')) ||
+      (value.startsWith(`${loadedMark} IPv6`) && !isLoaded('ipv6')),
+  };
 };
-
-/** The loaded rules follow the files, so after a job of Fleet they differ whenever a rule does. */
-export const isDerivedFromRules = (id: string) => id.startsWith('loaded|') || id === 'order';
 
 export const judgeDockerRules: Judge = (subject) => {
   if (isProxmoxNode(subject.roleCode)) return null;

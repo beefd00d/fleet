@@ -299,6 +299,8 @@ export const checkDifferenceSchema = z.object({
   firstSeenAt: z.iso.datetime(),
   /** What it means, in plain words. */
   meaning: z.string(),
+  /** Of a port that answered from outside: `<address> <port>` of each place. It ends only when each was tried again. */
+  answeredAt: z.array(z.string()).optional(),
 });
 export type CheckDifference = z.infer<typeof checkDifferenceSchema>;
 

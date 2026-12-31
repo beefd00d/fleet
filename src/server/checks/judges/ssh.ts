@@ -1,15 +1,27 @@
 import {
+  addressFamilyLabels,
   defaultSshPort,
   fleetSshPort,
   isProxmoxNode,
   listPorts,
   readAuditCheck,
+  type AddressFamily,
   type Audit,
   type AuditValue,
 } from '../../../shared';
 import { describeAddress } from '../../machines/addressScope';
 import { rootUser } from '../../ssh/access';
-import { Evidence, makeId, portId, showText, type Judge, type ObservedItem, type Subject } from '../observation';
+import {
+  cannotTellFromOutside,
+  Evidence,
+  makeId,
+  placeOf,
+  portId,
+  showText,
+  type Judge,
+  type ObservedItem,
+  type Subject,
+} from '../observation';
 
 const isPrivateSource = (source: string | null) =>
   source !== null && describeAddress(source.split('/')[0] ?? '').scope === 'private';
@@ -32,16 +44,29 @@ export const judgePublicSsh: Judge = (subject) => {
   const { machine, outside, publicAddresses } = subject;
   const evidence = new Evidence(subject);
   const isHome = machine.hosting === 'home';
-  const reasons = new Map<string, { port: number | string; value: string; texts: string[] }>();
-  const add = (port: number | string, value: string, text: string) => {
-    const known = reasons.get(`${port} ${value}`) ?? { port, value, texts: [] };
+  const items = new Map<string, { item: ObservedItem; texts: string[] }>();
+  const add = (family: AddressFamily, port: number | string, value: string, text: string, place?: string) => {
+    const label = `Port ${port} over ${addressFamilyLabels[family]}: ${value}`;
+    const known = items.get(label) ?? {
+      item: {
+        id: portId('tcp', port, family),
+        value: label,
+        expected: 'Closed',
+        severity: 'critical' as const,
+        meaning: '',
+      },
+      texts: [],
+    };
     known.texts.push(text);
-    reasons.set(`${port} ${value}`, known);
+    if (place) known.item.answeredAt = [...(known.item.answeredAt ?? []), place];
+    items.set(label, known);
   };
   const isTried = (port: number) => port === defaultSshPort || port === fleetSshPort;
   const open = 'Open to the internet';
-  for (const { address, port, answer, isSsh } of outside.answers) {
-    if (answer === 'open' && (isSsh || isTried(port))) add(port, open, `It answers from outside at ${address}.`);
+  for (const answer of outside.answers) {
+    if (answer.answer === 'open' && (answer.isSsh || isTried(answer.port))) {
+      add(answer.family, answer.port, open, `It answers from outside at ${answer.address}.`, placeOf(answer));
+    }
   }
   const openings = evidence.read('firewall.ssh_openings') ?? [];
   const hasPublicIpv6 = publicAddresses.some(({ family }) => family === 'ipv6');
@@ -51,17 +76,19 @@ export const judgePublicSsh: Judge = (subject) => {
     const text = `The firewall lets it in with this rule, now or after its next start: ${showText(rule)}.`;
     const value = source === null ? open : `Open to ${showText(source)}`;
     const listed = portsSchemaOf(ports);
-    for (const port of listed.length > 0 ? listed : ['any']) add(port, value, text);
+    for (const port of listed.length > 0 ? listed : ['any']) add(family, port, value, text);
   }
-  const items = [...reasons.values()].map(({ port, value, texts }): ObservedItem => ({
-    id: portId('tcp', port),
-    value: `Port ${port}: ${value}`,
-    expected: 'Closed',
-    severity: 'critical',
-    meaning: `Everybody on the internet can try to log in there. ${[...new Set(texts)].join(' ')}`,
-  }));
   evidence.problems.push(...outside.problems);
-  return evidence.found(items, outside.notChecked.join('. ') || null);
+  return {
+    ...evidence.found(
+      [...items.values()].map(({ item, texts }) => ({
+        ...item,
+        meaning: `Everybody on the internet can try to log in there. ${[...new Set(texts)].join(' ')}`,
+      })),
+      outside.notChecked.join('. ') || null,
+    ),
+    cannotTell: cannotTellFromOutside(outside),
+  };
 };
 
 export const judgeSshListening: Judge = (subject) => {

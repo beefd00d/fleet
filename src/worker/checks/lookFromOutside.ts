@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm';
+import { listPortsThatAnswered } from '../../server/checks/portsThatAnswered';
 import type { OutsideAnswer, OutsideLook } from '../../server/checks/observation';
 import { readOutsideMachineId } from '../../server/checks/outsideMachine';
 import { machine } from '../../server/database/schema';
@@ -34,7 +35,8 @@ export async function lookFromOutside(
     look.notChecked.push('Fleet tries no addresses from outside while it runs for development');
     return look;
   }
-  const wanted = [...new Set([...portsAlways, ...portsInUse])];
+  // Those that answered before first, because only a new look can say that they are closed now.
+  const wanted = [...new Set([...portsAlways, ...listPortsThatAnswered(database, target.id), ...portsInUse])];
   const ports = wanted.slice(0, mostPorts);
   if (wanted.length > mostPorts) {
     look.problems.push(`Only ${mostPorts} of ${wanted.length} ports in use were tried from outside`);

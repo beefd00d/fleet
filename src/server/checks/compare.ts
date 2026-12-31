@@ -7,8 +7,7 @@ import {
   type CheckStatus,
 } from '../../shared';
 import type { checkResult, expectedState } from '../database/schema';
-import { subjectOf, type Observation, type ObservedItem } from './observation';
-import { isDerivedFromRules } from './judges/firewall';
+import { mostItems, subjectOf, type Observation, type ObservedItem } from './observation';
 
 const originSchema = z.enum(['fleet', 'fleet owner']);
 const expectedItemSchema = z.object({
@@ -17,6 +16,7 @@ const expectedItemSchema = z.object({
   origin: originSchema.optional(),
   /** Since when it is not there any more. */
   missingSince: z.iso.datetime().optional(),
+  answeredAt: z.array(z.string()).optional(),
 });
 export type ExpectedItem = z.infer<typeof expectedItemSchema>;
 /** What is in `expected_state.expected`. For a rule that holds everywhere: the exceptions that the owner accepted. */
@@ -24,7 +24,7 @@ const expectedSchema = z.object({ items: z.array(expectedItemSchema) });
 
 /** What is in `check_result.actual`. */
 const actualSchema = z.object({
-  items: z.array(z.object({ id: z.string(), value: z.string(), origin: originSchema.optional() })),
+  items: z.array(expectedItemSchema.omit({ missingSince: true })),
   /** Why something could not be read. */
   problem: z.string().nullable(),
   /** What nobody could look at. */
@@ -46,7 +46,7 @@ export const readActual = (row: Pick<typeof checkResult.$inferSelect, 'actual'>)
 /** A service that restarts is gone for a moment. One that is gone for this long counts as new when it comes back. */
 const longestAwayMilliseconds = 24 * 60 * 60 * 1000;
 /** Here the thing itself must stay. In the other lists only something more is a finding. */
-const isMissingFinding = (key: CheckKey, { id }: ExpectedItem) => key === 'firewall_rules' && !isDerivedFromRules(id);
+const isMissingFinding = (key: CheckKey, { id }: ExpectedItem) => key === 'firewall_rules' && id !== 'order';
 const mayComeBack: readonly CheckKey[] = ['exposure_from_outside', 'exposure_programs', 'exposure_containers'];
 
 const severityOrder: Readonly<Record<CheckSeverity, number>> = { critical: 0, warning: 1, notice: 2 };
@@ -70,14 +70,14 @@ export interface Comparison {
 /** Compares what is there with what is expected. `open` holds the findings of the last time. */
 export function compare(
   key: CheckKey,
-  { items, problem, notChecked }: Observation,
+  { items, problem, notChecked, isBlind = false, cannotTell = () => false }: Observation,
   { expected, open, now }: { expected: ExpectedItem[] | null; open: CheckDifference[]; now: Date },
 ): Comparison {
   const isList = checkDefinitions[key].appliesFrom === 'reviewed';
   // Nothing can hide in an empty list, so nobody has to look at it.
-  const isReviewed = !isList || expected !== null || (items.length === 0 && problem === null);
+  const isReviewed = !isList || expected !== null || (items.length === 0 && problem === null && !isBlind);
   const actual: Actual = {
-    items: items.map(({ id, value, origin }) => ({ id, value, ...(origin && { origin }) })),
+    items: items.map(toExpected),
     problem,
     notChecked,
     isReviewed,
@@ -92,18 +92,19 @@ export function compare(
 
   const found: CheckDifference[] = items
     .filter((item) => !isExpected(item))
-    .map(({ id, value, severity, meaning, expected: rule }) => ({
+    .map(({ id, value, severity, meaning, answeredAt, expected: rule }) => ({
       id,
       severity,
       meaning,
       expected: isList ? expectedValue(id) : rule,
       actual: value,
       firstSeenAt: now.toISOString(),
+      ...(answeredAt && { answeredAt }),
     }));
   const missing: CheckDifference[] =
     problem === null
       ? known
-          .filter((entry) => isMissingFinding(key, entry) && !isThere(entry))
+          .filter((entry) => isMissingFinding(key, entry) && !isThere(entry) && !cannotTell(entry))
           .map(({ id, value }) => ({
             id,
             severity: checkDefinitions[key].severity,
@@ -118,25 +119,72 @@ export function compare(
     return before ? { ...difference, firstSeenAt: before.firstSeenAt } : difference;
   });
   // What could not be read this time says nothing about what was open.
-  const carried = problem === null ? [] : open.filter((entry) => !isThere(entry));
+  const isGone = (entry: { id: string; value: string; answeredAt?: string[] | undefined }) =>
+    problem === null && !isThere(entry) && !cannotTell(entry);
+  const carried = open.filter(
+    (entry) =>
+      entry.id !== moreId &&
+      !seen.some(({ id }) => id === entry.id) &&
+      !isThere(entry) &&
+      !isGone({ ...entry, value: entry.actual ?? entry.expected ?? '' }) &&
+      // Accepted meanwhile.
+      !(entry.actual !== null && isExpected({ id: entry.id, value: entry.actual })),
+  );
   return {
-    differences: [...seen, ...carried].sort((first, second) => compareSeverity(first.severity, second.severity)),
-    expected: problem === null ? forget(key, known, { isList, isThere, now }) : known,
+    differences: limitDifferences([...carried, ...seen], now).sort((first, second) =>
+      compareSeverity(first.severity, second.severity),
+    ),
+    expected: forget(key, known, { isGone, isThere, now }),
     actual,
     hasSeenFinding: seen.length > 0,
   };
 }
 
+const moreId = 'more';
+
+/** Without this, a machine that never gives a whole answer could add new findings for ever. */
+function limitDifferences(differences: CheckDifference[], now: Date): CheckDifference[] {
+  const [first] = differences;
+  if (!first || differences.length <= mostItems) return differences;
+  return [
+    ...differences.slice(0, mostItems),
+    {
+      id: moreId,
+      severity: 'critical',
+      expected: null,
+      // Without the number, which would make it a new finding at each check.
+      actual: 'More than fit here',
+      firstSeenAt: now.toISOString(),
+      meaning: 'There are far more than on any usual machine. Look at the machine itself.',
+    },
+  ];
+}
+
+export const toExpected = ({
+  id,
+  value,
+  origin,
+  answeredAt,
+}: Pick<ObservedItem, 'id' | 'value' | 'origin' | 'answeredAt'> | ExpectedItem): ExpectedItem => ({
+  id,
+  value,
+  ...(origin && { origin }),
+  ...(answeredAt && { answeredAt }),
+});
+
 /** An accepted thing that went away is no longer expected, so that it is a finding when somebody brings it back. */
 function forget(
   key: CheckKey,
   known: ExpectedItem[],
-  { isList, isThere, now }: { isList: boolean; isThere: (entry: ExpectedItem) => boolean; now: Date },
+  {
+    isGone,
+    isThere,
+    now,
+  }: { isGone: (entry: ExpectedItem) => boolean; isThere: (entry: ExpectedItem) => boolean; now: Date },
 ): ExpectedItem[] {
   return known.flatMap(({ missingSince, ...entry }) => {
-    if (isThere(entry)) return [entry];
-    if (isList && isMissingFinding(key, entry)) return [entry];
-    if (key === 'firewall_rules') return [entry];
+    if (isThere(entry) || key === 'firewall_rules') return [entry];
+    if (!isGone(entry)) return [{ ...entry, ...(missingSince && { missingSince }) }];
     if (!mayComeBack.includes(key)) return [];
     const since = missingSince ?? now.toISOString();
     return now.getTime() - new Date(since).getTime() > longestAwayMilliseconds
@@ -159,14 +207,18 @@ export interface OpenFinding extends CheckDifference {
 /** On these the finding is that everybody reaches it, which is worse than what the machine says about the same port. */
 const outsideChecks: readonly CheckKey[] = ['ssh_public_ports', 'exposure_from_outside'];
 
-/** Without those about a port that the owner has been told is open to everybody. */
+/**
+ * Without what only follows from something that the owner has been told: about a port, that it is open to everybody, and while the firewall
+ * is off, that programs which were there already answer. SSH and a new program are always news.
+ */
 export const listNews = (opened: OpenFinding[], openBefore: OpenFinding[]) =>
   opened.filter(({ id, severity, key }) => {
     if (severity !== 'critical') return false;
+    if (key === 'exposure_from_outside') return !openBefore.some((entry) => entry.key === 'firewall_on');
+    if (key === 'ssh_public_ports') return true;
     const subject = subjectOf(id);
     return (
       subject === null ||
-      outsideChecks.includes(key) ||
       !openBefore.some((entry) => outsideChecks.includes(entry.key) && subjectOf(entry.id) === subject)
     );
   });

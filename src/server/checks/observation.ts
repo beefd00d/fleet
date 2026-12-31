@@ -24,6 +24,8 @@ export interface ObservedItem {
   severity: CheckSeverity;
   meaning: string;
   origin?: ItemOrigin;
+  /** As in `CheckDifference`. */
+  answeredAt?: string[];
 }
 
 /** What one check found. For a rule the items are what breaks it, and for a list everything that is there. */
@@ -33,6 +35,10 @@ export interface Observation {
   problem: string | null;
   /** What was left out because nobody could look, or null. */
   notChecked: string | null;
+  /** Nobody could look at any of it, so an empty list says nothing at all. */
+  isBlind?: boolean;
+  /** Whether this answer says nothing about a thing that was there before and is not in it now. */
+  cannotTell?: (item: { value: string; answeredAt?: string[] | undefined }) => boolean;
 }
 
 export interface OutsideAnswer {
@@ -80,7 +86,7 @@ export type Judge = (subject: Subject) => Observation | null;
 
 const longestShownText = 1000;
 const longestId = 200;
-const mostItems = 1000;
+export const mostItems = 500;
 
 const hashOf = (text: string) => createHash('sha256').update(text).digest('hex');
 
@@ -105,6 +111,14 @@ export const markOf = (id: string, value: string | null) => hashOf(JSON.stringif
 /** Findings of several checks about the same port are one piece of news. */
 export const portId = (protocol: string, port: number | string, ...parts: string[]) =>
   makeId(`port:${protocol}/${port}`, ...parts);
+
+export const placeOf = ({ address, port }: Pick<OutsideAnswer, 'address' | 'port'>) => `${address} ${port}`;
+
+/** A port that was open and that nobody tried this time may still be open. */
+export function cannotTellFromOutside({ answers }: OutsideLook): NonNullable<Observation['cannotTell']> {
+  const tried = new Set(answers.map(placeOf));
+  return ({ answeredAt = [] }) => answeredAt.some((place) => !tried.has(place));
+}
 export const subjectOf = (id: string): string | null => (id.startsWith('port:') ? (id.split('|')[0] ?? null) : null);
 
 /** The answers of the machine for one check, with everything that it could not say. */
@@ -166,6 +180,9 @@ function mergeSame(items: ObservedItem[]): ObservedItem[] {
         ...rest,
         value: [...present.value.split('; '), item.value].sort().join('; '),
         ...(isSameOrigin && { origin: present.origin }),
+        ...((present.answeredAt ?? item.answeredAt) && {
+          answeredAt: [...new Set([...(present.answeredAt ?? []), ...(item.answeredAt ?? [])])],
+        }),
       });
     }
   }

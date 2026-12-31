@@ -3,7 +3,7 @@ import { checkDefinitions, type ChangeResult, type CheckAcceptance, type CheckDi
 import type { Database } from '../database/connection';
 import { checkResult, expectedState, machine } from '../database/schema';
 import { recordEvent } from '../events/events';
-import { readActual, readExpected, worstOf, type Actual, type ExpectedItem } from './compare';
+import { readActual, readExpected, toExpected, worstOf, type Actual, type ExpectedItem } from './compare';
 import { markOf } from './observation';
 
 const changedMeanwhile =
@@ -102,10 +102,10 @@ const shortList = (values: string[]) =>
 
 function acceptDifferences(known: ExpectedItem[], chosen: CheckDifference[], { items }: Actual): ExpectedItem[] {
   const rest = known.filter(({ id }) => !chosen.some((entry) => entry.id === id));
-  const added = chosen.flatMap(({ id, actual }) => {
+  const added = chosen.flatMap(({ id, actual, answeredAt }) => {
     if (actual === null) return [];
     const origin = items.find((item) => item.id === id)?.origin;
-    return [{ id, value: actual, ...(origin && { origin }) }];
+    return [toExpected({ id, value: actual, origin, answeredAt })];
   });
   return [...rest, ...added];
 }

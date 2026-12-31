@@ -19,7 +19,7 @@ import { formatMoment } from '../formatMoment';
 import { listCheckedMachines } from '../machines/checkedMachines';
 import { requestTask } from '../schedules/schedules';
 import { markOfDifference, markOfList } from './accept';
-import { compareSeverity, readActual } from './compare';
+import { compareSeverity, readActual, type Actual } from './compare';
 import { readOutsideMachineId } from './outsideMachine';
 import { isFirewallSkipped } from './saveResults';
 
@@ -29,10 +29,11 @@ const nameOf = (name: string | null, label: string | null) => name ?? label ?? '
 
 type ResultRow = typeof checkResult.$inferSelect;
 
-function stateOf(row: ResultRow, isReviewed: boolean): ShownCheckState {
+function stateOf(row: ResultRow, { isReviewed, items }: Actual): ShownCheckState {
   if (row.status !== 'unknown') return row.status;
   if (row.unknownSince) return 'unknown';
-  return isReviewed ? 'not_checked' : 'not_reviewed';
+  // With nothing to look at there is nothing to review.
+  return isReviewed || items.length === 0 ? 'not_checked' : 'not_reviewed';
 }
 
 const isTooLong = ({ unknownSince }: ResultRow, now: Date) =>
@@ -68,7 +69,7 @@ function listChecks(database: Reader, machineId: string | null, now: Date): Show
           key,
           title: checkDefinitions[key].title,
           area: checkDefinitions[key].area,
-          state: stateOf(row, actual.isReviewed),
+          state: stateOf(row, actual),
           severity: row.severity,
           differences: (row.differences ?? []).map((difference) => ({
             ...difference,

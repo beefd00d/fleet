@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { acceptCheck } from '../../src/server/checks/accept';
 import type { OutsideLook } from '../../src/server/checks/observation';
+import { listPortsThatAnswered } from '../../src/server/checks/portsThatAnswered';
 import { listFindings, readChecksPage, readMachineChecks } from '../../src/server/checks/readChecks';
 import { saveResults } from '../../src/server/checks/saveResults';
 import { readSubject } from '../../src/server/checks/subject';
@@ -410,6 +411,178 @@ describe('a machine that Fleet has set up', () => {
     expect(read('exposure_from_outside').state).toBe('changed');
   });
 
+  const ipv6 = '2001:db8::7';
+  const addIpv6 = () =>
+    database
+      .insert(machineAddress)
+      .values({
+        machineId,
+        address: ipv6,
+        family: 'ipv6',
+        scope: 'public',
+        source: 'detected',
+        firstSeenAt: new Date(),
+      })
+      .run();
+  const answerOpen = (address: string, port: number, isSsh = false): OutsideLook['answers'][number] => ({
+    address,
+    port,
+    isSsh,
+    answer: 'open',
+    family: address.includes(':') ? 'ipv6' : 'ipv4',
+  });
+  const quick: CheckKey[] = ['ssh_public_ports', 'firewall_on'];
+  const addLoadedRule = (text: string) =>
+    valueOf<{ ipv4: { rules: string[] } }>('firewall.ufw_loaded').ipv4.rules.push(text);
+  const addListening = (port: number, program: string, executable: string) =>
+    set('exposure.listening', [
+      ...valueOf<object[]>('exposure.listening'),
+      {
+        protocol: 'tcp',
+        address: '0.0.0.0',
+        interface: null,
+        port,
+        scope: 'any',
+        processes: [{ program, executable, user: 'www-data', unit: null }],
+      },
+    ]);
+
+  it.each(['set_up_machine', 'lock_down_machine', 'change_firewall', 'fix_check'] as const)(
+    'does not end an open finding because the job %s ran',
+    (type) => {
+      addLoadedRule('-A ufw-user-input -s 198.51.100.9/32 -j ACCEPT');
+      addRule(rule('4444', 'fleet'));
+      check();
+      const before = read('firewall_rules').differences.map(({ id }) => id);
+      expect(before.length).toBeGreaterThan(1);
+      finishJob(type);
+      check();
+      expect(read('firewall_rules').differences.map(({ id }) => id)).toEqual(before);
+      expect(messages()).toHaveLength(1);
+    },
+  );
+
+  it('takes nothing for the work of a job that failed', () => {
+    finishJob('change_firewall');
+    database.update(job).set({ status: 'failed' }).run();
+    addRule(rule('4444', 'fleet'));
+    check();
+    expect(read('firewall_rules').state).toBe('changed');
+  });
+
+  it('keeps an open port open when nobody can look any more', () => {
+    addIpv6();
+    outside.answers.push(answerOpen(ipv6, 22, true));
+    check();
+    outside = { ...structuredClone(lookedAt), notChecked: [`Not tried from outside: ${ipv6}`] };
+    check();
+    expect(read('ssh_public_ports').differences).toHaveLength(1);
+    expect(listFindings(database, now).map(({ severity }) => severity)).toContain('critical');
+    outside.answers.push({ ...answerOpen(ipv6, 22), answer: 'silent' });
+    outside.notChecked = [];
+    check();
+    expect(read('ssh_public_ports').state).toBe('ok');
+    expect(messages()).toHaveLength(1);
+  });
+
+  it('keeps an accepted port accepted when nobody looked for a while', () => {
+    addIpv6();
+    const answer = answerOpen(ipv6, 8080);
+    outside.answers.push(answer);
+    check();
+    acceptAll();
+    outside = { ...structuredClone(lookedAt), notChecked: [`Not tried from outside: ${ipv6}`] };
+    for (let round = 0; round < 6; round += 1) check();
+    outside.answers.push(answer);
+    check();
+    expect(messages()).toHaveLength(1);
+  });
+
+  it('does not end in the quick check what only the full check tried', () => {
+    const full = structuredClone(outside);
+    full.answers.push(answerOpen('192.0.2.7', 443, true));
+    for (let round = 0; round < 3; round += 1) {
+      outside = full;
+      check();
+      outside = structuredClone(lookedAt);
+      check({ keys: quick });
+      expect(read('ssh_public_ports').state).toBe('changed');
+    }
+    expect(messages()).toHaveLength(1);
+    expect(listPortsThatAnswered(database, machineId)).toEqual([443]);
+  });
+
+  it('finds a rule in every chain of UFW', () => {
+    addLoadedRule('-A ufw-before-input -s 198.51.100.9/32 -j ACCEPT');
+    check();
+    expect(read('firewall_rules')).toMatchObject({ state: 'changed', severity: 'critical' });
+    expect(messages()).toHaveLength(1);
+  });
+
+  it('believes no program that only has the name of the one of Docker', () => {
+    addListening(4444, 'docker-proxy', '/tmp/docker-proxy');
+    check();
+    expect(open()).toContain('exposure_programs');
+  });
+
+  it('keeps the list of findings short when the machine never gives a whole answer', () => {
+    for (let round = 0; round < 4; round += 1) {
+      setAnswer('accounts.login_users', {
+        status: 'partial',
+        problems: ['a broken line'],
+        value: Array.from({ length: 1000 }, (_, index) => ({
+          name: `user${round}-${index}`,
+          user_id: 2000 + index,
+          group_id: 1,
+          home: '/',
+          shell: '/bin/bash',
+          password: 'set',
+        })),
+      });
+      check();
+    }
+    expect(read('accounts_logins').differences.length).toBeLessThan(510);
+    expect(messages().length).toBeLessThanOrEqual(2);
+  });
+
+  it('tells one change once, also when the quick check sees a part of it first', () => {
+    addRule(rule('22'));
+    set('firewall.ssh_openings', [
+      { family: 'ipv4', rule: '-A ufw-user-input -p tcp --dport 22 -j ACCEPT', source: null, ports: [22] },
+    ]);
+    check({ keys: quick });
+    expect(messages()).toHaveLength(1);
+    check();
+    expect(open()).toEqual(expect.arrayContaining(['ssh_public_ports', 'firewall_rules']));
+    expect(messages()).toHaveLength(1);
+  });
+
+  it('tells about SSH on a public port also while the firewall is off', () => {
+    valueOf<{ ipv4: { active: boolean } }>('firewall.ufw_loaded').ipv4.active = false;
+    check({ keys: quick });
+    expect(messages()).toHaveLength(1);
+    outside.answers.push(answerOpen('192.0.2.7', 443));
+    check();
+    expect(read('exposure_from_outside').state).toBe('changed');
+    expect(messages()).toHaveLength(1);
+    outside.answers.push(answerOpen('192.0.2.7', 2222, true));
+    check();
+    expect(messages()).toHaveLength(2);
+  });
+
+  it('does not accept a port over IPv6 together with the one over IPv4', () => {
+    addIpv6();
+    outside.answers.push(answerOpen('192.0.2.7', 8080));
+    check();
+    acceptAll();
+    outside.answers.push(answerOpen(ipv6, 8080));
+    check();
+    expect(read('exposure_from_outside').differences).toMatchObject([
+      { actual: expect.stringContaining('IPv6') as string },
+    ]);
+    expect(messages()).toHaveLength(2);
+  });
+
   it('does not let a name of the machine hide what it is', () => {
     addUser('mal\u202elory');
     check();
@@ -435,6 +608,28 @@ describe('a machine that was in Fleet before', () => {
     check();
     expect(read('accounts_logins').state).toBe('ok');
     expect(messages()).toHaveLength(1);
+  });
+
+  it('does not take a look that never happened for an empty list', () => {
+    outside = { answers: [], problems: [], notChecked: ['Choose a machine that looks from outside'] };
+    check();
+    expect(
+      database
+        .select()
+        .from(expectedState)
+        .all()
+        .map(({ checkKey }) => checkKey),
+    ).not.toContain('exposure_from_outside');
+    expect(read('exposure_from_outside').state).toBe('not_checked');
+    const before = messages().length;
+    outside = {
+      answers: [{ address: '192.0.2.7', family: 'ipv4', port: 443, answer: 'open', isSsh: false }],
+      problems: [],
+      notChecked: [],
+    };
+    check();
+    expect(read('exposure_from_outside').state).toBe('not_reviewed');
+    expect(messages()).toHaveLength(before);
   });
 
   it('needs nobody to look at a list with nothing in it', () => {
