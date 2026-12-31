@@ -1,6 +1,8 @@
 import { Alert } from 'antd';
 import type { MachinePage } from '../../server/machines/readMachine';
 import { httpsPort } from '../../shared';
+import { GuideLink } from '../guides/GuideLink';
+import { guideLinks } from '../guides/guideLinks';
 
 const fastestShown = 1;
 const describeTime = (milliseconds: number) =>
@@ -59,8 +61,9 @@ export function HomePorts({ machine: { homePorts } }: { machine: MachinePage }) 
           </p>
         </>
       )}
+      <GuideLink to={guideLinks.openHomePorts}>Guide for the open ports at home</GuideLink>
       {checkedAt && (
-        <p className="mb-0 text-text-secondary">
+        <p className="mt-1 mb-0 text-text-secondary">
           Looked from the central machine {checkedAt}. Fleet asks {askedPorts} ports, not all of them, and only over
           IPv4.
         </p>
