@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.26.1 |
+| Version | 0.27.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 17:58 CST |
+| Last modified | 2026-12-30 19:52 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -69,7 +69,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 | `sftp_endpoint` | Storage reached over SFTP, at most one per machine | `machine` |
 | `guest` | A virtual machine or container of a Proxmox node. See "Proxmox nodes and their guests" | the node, a `machine` |
 | `integration_link` | A machine's id in another system. Nothing uses it yet | `machine` |
-| `snapshot` | Latest answer of an integration, overwritten. `lockdown` is what the machine says about its public SSH, and `public_ssh_answers` when its ports of SSH last answered Fleet from outside | `machine` |
+| `snapshot` | Latest answer of an integration, overwritten. `lockdown` is what Fleet knows about its public SSH, called "the saved row" under "Closing public SSH" in `docs/architecture.md`, and `public_ssh_answers` when its ports of SSH last answered Fleet from outside | `machine` |
 | `discovered_item` | Things an integration found that are not in Fleet | |
 | `traffic_period`, `traffic_counter` | Traffic per billing period, and the last counter read | `machine` |
 | `guide_progress` | Steps of a guide that are done or overridden | `machine` |
@@ -116,6 +116,55 @@ migrations**, because Drizzle rebuilds a table to change it and SQLite then drop
 - The central machine cannot be deleted. A constraint also keeps it from being retired.
 - A location's code cannot change, and `in_use` cannot be turned off, while a machine uses it.
 - An event cannot be changed or deleted.
+
+## Allowed values
+
+**A value that is not in this table needs a migration,** because a check in the database refuses it. The lists are in `src/shared/values.ts`, and `allowedValues` in the schema makes the checks from them. After a change of a list
+run `pnpm db:generate`.
+
+| Table | Columns with a list |
+|---|---|
+| `machine` | `kind`, `hosting`, `lifecycle`, `manage_level`, `virtualization`, `specs_source`, `traffic_counting` |
+| `machine_address` | `family`, `scope`, `source`, `status` |
+| `ssh_access` | `method`, `status` |
+| `sftp_endpoint` | `auth_method`, `capacity_source` |
+| `integration_link`, `guest`, `discovered_item`, `guide_progress` | `match_method`; `kind`; `status`; `status` |
+| `fleet_key` | `type` |
+| `expected_state`, `check_result` | `set_by`; `status`, `severity` |
+| `system_details`, `firewall_state` | `section`; `type` |
+| `benchmark_run` | `trigger`, `status` |
+| `service` | `source`, `type` |
+| `monitor` | `type`, `address_family`, `expect`, `reach` |
+| `dns_record`, `dns_change` | `owner`, `address_mode`, `reach`; `result` |
+| `certificate`, `certificate_target` | `status`; `method` |
+| `job`, `job_step`, `schedule_run` | `status`; `status`; `result` |
+
+These have no list in the database, so a new value needs no migration:
+
+- `job.type` and `job_step.key`. The code has them in `src/shared/jobs.ts`.
+- `snapshot.integration`, `integration_link.integration`, `discovered_item.integration`
+- `event.type`, `event.actor`, `setting.key`
+- `schedule.task_key`, `schedule_run.task_key`
+- `expected_state.check_key`, `check_result.check_key`
+- `guest.state`, `dns_record.type`, `dns_record.purpose`, `domain.provider`
+- `machine_address.evidence`. TypeScript has a list (`addressEvidences`), but the database does not check it.
+
+**Checks of another kind:**
+
+| Table | Rule |
+|---|---|
+| `machine` | The form of `name` and `identifier`. `sequence` from 1 to 99. `identifier` and `sequence` only together, and with a main role and a location. Except when `unassigned`: a name, a location and a main role, which a network device does not need |
+| `machine` | The central one is never `retired`. A home gateway is at `home`. Unmetered traffic has no allowance. `traffic_reset_day` from 1 to 31, `price_cents` not negative, `term_months` above 0 |
+| `machine_address` | `prefix` up to 32 or 128, by family |
+| `ssh_access`, `sftp_endpoint`, `monitor` | `port` from 1 to 65535. `ssh_access.via_machine_id` is not the machine itself |
+| `role`, `location`, `reserved_label` | The form of the code or the identifier |
+| `traffic_period` | It ends after it starts, and no traffic is negative |
+| `guide_progress` | `overridden` needs `override_reason` |
+| `monitor` | `tcp` needs a port, `closed` is only for `tcp`, `interval_seconds` at least 30, `timeout_seconds` and `failures_before_alert` above 0 |
+| `dns_record` | `address_mode` exactly when it has a machine, and `machine_address_id` exactly when that is `specific` |
+| `schedule` | Exactly one of `cron_expression` and `interval_seconds`, which is above 0. `window_start` and `window_end` only together, from 0 to 1439 |
+
+Unique indexes are in the schema. The one to know: at most one row of `job` with the status `running` for each machine.
 
 `openDatabase` turns on `recursive_triggers`. Without it, `insert or replace` gets around these rules. Always open the
 database through it.

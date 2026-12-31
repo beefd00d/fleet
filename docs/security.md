@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.34.1 |
+| Version | 0.35.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 17:58 CST |
+| Last modified | 2026-12-30 19:52 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -188,14 +188,14 @@ second, private IPv4 address on the public interface, and other customers may sh
   so a worker that dies confirms nothing.
 - **Fleet does not close its own machine.** A job would be cut off by the restart, and a login from the machine to itself
   proves nothing about others. The owner's workstation does it.
-- Anyone with root can remove the mark that keeps it closed. That is not a new risk, because root can also change UFW.
+- Anyone with root can remove the mark that keeps it closed (`fleet_lockdown.fact`, see "Closing public SSH" in `docs/architecture.md`). That is not a new risk, because root can also change UFW.
 - **A check is true for the moment in which it was made.** Root on the machine can open SSH again a minute later, in ways that no check reads, such as a script at the start. Fleet then notices it:
   - over IPv4 within a day: once a day it asks 22, 5822 and every TCP port that UFW's rules let everybody reach at the last check (at most 500, those of single rules first), without a login. On other ports than those two, only an SSH server's greeting counts;
   - over IPv6 not before the next "Check it now", because the worker has no IPv6;
   - on a port that was opened after the last check, also not before the next one.
 - **Silence alone proves nothing.** Fleet calls an address closed only when the same ports had answered it earlier. When its own network breaks after that, on a machine that is closed already, silence looks the same. The log of the job says when a port last answered.
 - **What no check sees:** an SSH server that greets only some clients or only after a knock, one that is reached over UDP, and one in a container.
-- **No schedule logs in to a locked machine to repeat the check.** It would find such a change over IPv6 within a day, but Fleet would then log in with sudo everywhere every day, without anybody asking.
+- **No schedule logs in to a locked machine to repeat the check.** `specs_refresh` only asks its public ports once a day, from outside. `fleet-audit.timer` runs every hour, but only on the central machine, for itself: other machines get the program and no timer. A repeated check would find such a change over IPv6 within a day, but Fleet would then log in with sudo everywhere every day, without anybody asking.
 
 ## Published container ports
 
