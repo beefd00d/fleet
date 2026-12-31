@@ -3,6 +3,7 @@ import type { Duplex } from 'node:stream';
 import { connect as connectTls, type TLSSocket } from 'node:tls';
 import { WebSocket } from 'ws';
 import type { TrueNasProblem } from '../../shared';
+import { hiddenText } from '../../server/secrets/hideSecrets';
 import { cleanText } from '../../server/trueNas/plainText';
 import type { TrueNasAccess } from '../../server/trueNas/trueNasAccess';
 
@@ -33,6 +34,13 @@ export class TrueNasError extends Error {
 export class SlowAnswerError extends TrueNasError {
   constructor(what: string) {
     super('unreachable', `${what}: TrueNAS did not answer in time`);
+  }
+}
+
+/** The key is wrong, was revoked or was deleted, or belongs to another user. TrueNAS does not say which. */
+export class RefusedKeyError extends TrueNasError {
+  constructor() {
+    super('key', 'TrueNAS refuses the API key. It is wrong, was revoked, or belongs to another user');
   }
 }
 
@@ -91,14 +99,34 @@ export interface TrueNasClient {
   readEvent: (name: string) => Promise<unknown>;
 }
 
-/** Turns the messages of the socket into answers. Every wait ends when the socket does. */
-function createClient(socket: WebSocket, signal: AbortSignal): TrueNasClient {
+/** A key of TrueNAS begins with its number, which is no secret. */
+export const secretPartOf = (apiKey: string) => apiKey.slice(apiKey.indexOf('-') + 1);
+
+/** Finds a secret with invisible signs in it too. */
+function hideKnown(text: string, secrets: readonly string[]): string {
+  const visible = text.replace(/\p{C}/gu, '');
+  return secrets.some((secret) => visible.includes(secret))
+    ? secrets.reduce((result, secret) => result.replaceAll(secret, hiddenText), visible)
+    : text;
+}
+
+/**
+ * Turns the messages of the socket into answers. Every wait ends when the socket does. Known secrets are taken out of
+ * every answer here, before anything is cut, saved or logged, because TrueNAS could repeat them anywhere.
+ */
+function createClient(
+  socket: WebSocket,
+  { signal, secrets }: { signal: AbortSignal; secrets: () => string[] },
+): TrueNasClient {
   const waiting = new Map<number | string, (answer: Answer) => void>();
   let lastId = 0;
   socket.on('message', (content: Buffer) => {
     let message: Answer & { id?: number; params?: { collection?: unknown; fields?: unknown } | null };
     try {
-      message = JSON.parse(content.toString()) as typeof message;
+      const known = secrets();
+      message = JSON.parse(content.toString(), (_, value: unknown) =>
+        typeof value === 'string' ? hideKnown(value, known) : value,
+      ) as typeof message;
     } catch {
       return;
     }
@@ -187,7 +215,6 @@ function openWebSocket(secure: TLSSocket, { address, port }: TrueNasAccess, plac
 }
 
 const refusals: Readonly<Record<string, string>> = {
-  AUTH_ERR: 'TrueNAS refuses the API key. It is wrong, was revoked, or belongs to another user',
   EXPIRED: 'The API key has expired. Make a new one in TrueNAS',
   OTP_REQUIRED: 'TrueNAS asks for a second factor, which an API key cannot give. Use a user without one',
 };
@@ -196,16 +223,24 @@ async function logIn(client: TrueNasClient, { username, apiKey }: TrueNasAccess)
   const answer = await client.call('auth.login_ex', [{ mechanism: 'API_KEY_PLAIN', username, api_key: apiKey }]);
   const type = (answer as { response_type?: unknown } | null)?.response_type;
   if (type === 'SUCCESS') return;
+  if (type === 'AUTH_ERR') throw new RefusedKeyError();
   const text = typeof type === 'string' ? refusals[type] : undefined;
   throw text
     ? new TrueNasError('key', text)
     : new TrueNasError('answer', 'TrueNAS answered the login in a way that Fleet does not know');
 }
 
+interface TrueNasConnectionOptions {
+  signal: AbortSignal;
+  stream?: Duplex;
+  /** To take out of every answer, beside the key itself. */
+  secrets?: Iterable<string>;
+}
+
 /** Connects, checks the certificate and logs in, and closes everything when `work` ends. `stream` is a way through a home gateway. */
 export async function withTrueNas<Result>(
   access: TrueNasAccess,
-  { signal, stream }: { signal: AbortSignal; stream?: Duplex },
+  { signal, stream, secrets }: TrueNasConnectionOptions,
   work: (client: TrueNasClient) => Promise<Result>,
 ): Promise<Result> {
   const { address, port } = access;
@@ -217,7 +252,12 @@ export async function withTrueNas<Result>(
     const secure = await openTls(plain, place, AbortSignal.any([signal, AbortSignal.timeout(longest)]));
     checkCertificate(secure, access);
     socket = await openWebSocket(secure, access, place);
-    const client = createClient(socket, signal);
+    const ownSecrets = [access.apiKey, secretPartOf(access.apiKey)];
+    // Asked for each answer, because a new key is a secret only after it was made.
+    const client = createClient(socket, {
+      signal,
+      secrets: () => [...ownSecrets, ...(secrets ?? [])].filter(Boolean),
+    });
     await logIn(client, access);
     return await work(client);
   } finally {

@@ -31,6 +31,10 @@ export interface FakeTrueNas {
   fingerprint: string;
   /** By method. A method without an answer is refused, as one that the key may not call. */
   answers: Record<string, unknown>;
+  /** By method, before `answers`: gives an answer from what was sent, or throws to refuse it. */
+  handlers: Record<string, (parameters: unknown[], username: string) => unknown>;
+  /** Those that can log in beside `trueNasKeyText`. */
+  keys: { username: string; key: string }[];
   /** What the login says. */
   loginResult: string | null;
   /** The methods that were called, in their order. */
@@ -60,6 +64,8 @@ export async function startFakeTrueNas(): Promise<FakeTrueNas> {
     fingerprint: new X509Certificate(certificate.cert).fingerprint256,
     answers: structuredClone(recorded.answers),
     loginResult: null,
+    handlers: {},
+    keys: [],
     calls: [],
     isSilent: false,
     silentMethods: [],
@@ -77,6 +83,7 @@ export async function startFakeTrueNas(): Promise<FakeTrueNas> {
         server.closeAllConnections();
       }),
   };
+  const usernames = new WeakMap<WebSocket, string>();
   const answer = (socket: WebSocket, text: string) => {
     fake.received.push(text);
     const { id, method, params } = JSON.parse(text) as { id: number; method: string; params: unknown[] };
@@ -85,12 +92,22 @@ export async function startFakeTrueNas(): Promise<FakeTrueNas> {
     const send = (message: object) => socket.send(JSON.stringify({ jsonrpc: '2.0', ...message }));
     if (method === 'auth.login_ex') {
       const [login] = params as [{ username: string; api_key: string }];
-      const isRight = login.username === trueNasUser && login.api_key === trueNasKeyText;
+      const isRight = [{ username: trueNasUser, key: trueNasKeyText }, ...fake.keys].some(
+        ({ username, key }) => login.username === username && login.api_key === key,
+      );
+      usernames.set(socket, login.username);
       send({ id, result: { response_type: fake.loginResult ?? (isRight ? 'SUCCESS' : 'AUTH_ERR') } });
     } else if (method === 'core.subscribe') {
       send({ id, result: 'subscription' });
       const collection = params[0];
       send({ method: 'collection_update', params: { msg: 'added', collection, fields: recorded.live } });
+    } else if (method in fake.handlers) {
+      try {
+        send({ id, result: fake.handlers[method]?.(params, usernames.get(socket) ?? '') });
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : 'refused';
+        send({ id, error: { code: callFailed, message: 'Method call error', data: { reason } } });
+      }
     } else if (method in fake.answers) send({ id, result: fake.answers[method] });
     else {
       const data = { errname: 'EACCES', reason: '[EACCES] Not authorized' };

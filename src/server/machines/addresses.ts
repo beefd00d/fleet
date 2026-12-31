@@ -1,8 +1,9 @@
 import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
-import { findSetupExclusion, type AddedAddress, type ChangeResult, type HostingKind } from '../../shared';
+import { findSetupExclusion, isTrueNas, type AddedAddress, type ChangeResult, type HostingKind } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
 import { dnsRecord, domain, machine, machineAddress } from '../database/schema';
 import { recordEvent } from '../events/events';
+import { hasJobAhead } from '../jobs/runningJobs';
 import { describeAddress, scopeAt } from './addressScope';
 import { readMainRoleCode } from './mainRole';
 
@@ -229,6 +230,10 @@ export const removeAddress = (database: Database, addressId: string, actor: stri
   changeAddress(database, addressId, actor, (transaction, address) => {
     if (address.source !== 'entered') {
       return { problem: `${address.address} was found on the machine, so it cannot be removed here` };
+    }
+    // The setup of a TrueNAS system goes there to take back its keys.
+    if (isTrueNas(readMainRoleCode(transaction, address.machineId)) && hasJobAhead(transaction, address.machineId)) {
+      return { problem: 'A job for this machine waits or runs. Wait until it has ended, or cancel it' };
     }
     const usedBy = transaction
       .select({ name: dnsRecord.name, domainName: domain.name })

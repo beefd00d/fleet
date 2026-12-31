@@ -1,5 +1,7 @@
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import {
+  describeTemporaryKey,
+  isTrueNasJob,
   jobStepTitles,
   jobTitles,
   jobTypes,
@@ -18,7 +20,7 @@ import { readMove } from '../dns/history';
 import { formatMoment } from '../formatMoment';
 import { countRefusedLogins } from '../ssh/access';
 import { needsLogin } from './changeJobs';
-import { interruptedNote, type Job } from './claimJob';
+import { interruptedNote, stoppedNote, type Job } from './claimJob';
 import { jobParametersSchema } from './jobParameters';
 
 const jobsShown = 50;
@@ -37,6 +39,14 @@ function summarize({ id, type, status, createdAt, finishedAt }: Job, isInterrupt
     createdAt: formatMoment(createdAt),
     finishedAt: finishedAt && formatMoment(finishedAt),
   };
+}
+
+function describeKeyLeft({ type, parameters }: Job): JobPage['temporaryKey'] {
+  const trueNas = jobParametersSchema.safeParse(parameters).data?.trueNas;
+  // Without a user only the certificate was read, and Fleet got no key.
+  if (!isTrueNasJob(type) || !trueNas?.username) return null;
+  const { temporaryKey = null, keyName = null } = trueNas;
+  return { isGone: temporaryKey === 'dead', text: describeTemporaryKey(temporaryKey, keyName) };
 }
 
 const isKnownType = ({ type }: Job) => (jobTypes as readonly string[]).includes(type);
@@ -129,18 +139,20 @@ export function readJob(database: Database, jobId: string, adminUser: string | u
         key: step.key,
         title: step.key in jobStepTitles ? jobStepTitles[step.key as JobStepKey] : step.key,
         state: isLookingAgain && step.startedAt && step.status === 'pending' ? 'running' : stateOfStep(step),
-        note: step.error,
+        // It cannot run again, because it needs the temporary key once more.
+        note: isTrueNasJob(row.job.type) && step.error === interruptedNote ? stoppedNote : step.error,
         startedAt: step.startedAt && formatMoment(step.startedAt),
         finishedAt: step.finishedAt && formatMoment(step.finishedAt),
       })),
       domainNames: listDomainNames(transaction, row.job),
       isActive,
       canCancel: isWaitingOrRunning,
-      canRunAgain: !isActive,
+      canRunAgain: !isActive && !isTrueNasJob(row.job.type),
       failureReason:
         status === 'failed' ? (jobParametersSchema.safeParse(parameters).data?.failureReason ?? null) : null,
       needsLogin: needsLogin(transaction, row.job, adminUser),
       refusedLogins: machineId ? countRefusedLogins(transaction, machineId) : 0,
+      temporaryKey: isActive ? null : describeKeyLeft(row.job),
     };
   });
 }

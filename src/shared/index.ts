@@ -27,6 +27,7 @@ export * from './firewall';
 export * from './monitoring';
 export * from './home';
 export * from './trueNas';
+export * from './trueNasSetup';
 export * from './notifications';
 export * from './schedules';
 export * from './supportEnd';

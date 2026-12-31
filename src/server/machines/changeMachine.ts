@@ -4,6 +4,7 @@ import {
   detailLabel,
   findKindProblem,
   findSetupExclusion,
+  isTrueNas,
   hasField,
   isHostRole,
   isSameDetail,
@@ -312,7 +313,9 @@ export function applyAssignment(
   }
   // It would still change the machine, which Fleet may then only watch.
   const isExcluded = findSetupExclusion(target.kind, newRole?.code ?? null) !== null;
-  if (isExcluded && newRole?.id !== oldRole?.id && hasJobAhead(transaction, machineId)) {
+  // Its setup could then not take back its keys. The way to it depends on the location too.
+  const wasTrueNas = isTrueNas(oldRole?.code ?? null);
+  if ((wasTrueNas || (isExcluded && newRole?.id !== oldRole?.id)) && hasJobAhead(transaction, machineId)) {
     return { problem: 'A job for this machine waits or runs. Wait until it has ended, or cancel it' };
   }
   if (!newRole && !hasNoRole) return { problem: 'Choose what the machine is for' };

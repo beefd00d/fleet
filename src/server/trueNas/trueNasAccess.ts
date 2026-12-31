@@ -11,7 +11,7 @@ import {
   type TrueNasAccessInput,
   type TrustedCertificate,
 } from '../../shared';
-import type { Database, Transaction } from '../database/connection';
+import type { Database, Reader, Transaction } from '../database/connection';
 import { checkResult, machine, service, snapshot } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { writeLog } from '../log';
@@ -50,10 +50,12 @@ export function readTrueNasAccess(settings: KeySettings, machineId: string): Sav
   }
 }
 
-const notTrueNasProblem = 'This machine no longer exists, or its main role is not TrueNAS';
-const isActiveTrueNas = (transaction: Transaction, machineId: string) =>
-  isTrueNas(readMainRoleCode(transaction, machineId)) &&
-  transaction.select().from(machine).where(eq(machine.id, machineId)).get()?.lifecycle === 'active';
+export const noSecretKeyProblem =
+  'Fleet has no key to lock secrets with (FLEET_SECRET_KEY). Run install.sh again to get one';
+export const notTrueNasProblem = 'This machine no longer exists, or its main role is not TrueNAS';
+export const isActiveTrueNas = (database: Reader, machineId: string) =>
+  isTrueNas(readMainRoleCode(database, machineId)) &&
+  database.select().from(machine).where(eq(machine.id, machineId)).get()?.lifecycle === 'active';
 
 const requestReading = (transaction: Transaction, actor: string) =>
   requestTask(transaction, { taskKey: 'truenas_read', machineId: null, actor });
@@ -66,12 +68,7 @@ export function saveTrueNasAccess(
   actor: string,
 ): ChangeResult {
   const { FLEET_SECRET_KEY: secretKey } = settings;
-  if (!secretKey) {
-    return {
-      ok: false,
-      problem: 'Fleet has no key to lock secrets with (FLEET_SECRET_KEY). Run install.sh again to get one',
-    };
-  }
+  if (!secretKey) return { ok: false, problem: noSecretKeyProblem };
   return database.transaction(
     (transaction): ChangeResult => {
       if (!isActiveTrueNas(transaction, machineId)) return { ok: false, problem: notTrueNasProblem };

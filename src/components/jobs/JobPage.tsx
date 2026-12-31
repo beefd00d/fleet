@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { cancelJob, jobLogQuery, jobQuery, machineAccessQuery, runJobAgain } from '../../functions/jobs';
 import {
   isSetupJob,
+  isTrueNasJob,
   refusedLoginsBeforeWarning,
   type JobLogLine,
   type JobPage as Job,
@@ -91,6 +92,15 @@ export function JobPage({ jobId }: { jobId: string }) {
               show it soon, with <strong>Fix it</strong>.
             </>
           }
+        />
+      )}
+      {job.temporaryKey && (
+        <Alert
+          className="mb-4"
+          type={job.temporaryKey.isGone ? 'success' : 'warning'}
+          showIcon
+          title={job.temporaryKey.isGone ? 'The temporary key is gone' : 'Look after the temporary key'}
+          description={`${job.temporaryKey.text}.`}
         />
       )}
       <Card size="small">
@@ -186,7 +196,11 @@ function JobActions({ job }: { job: Job }) {
     return (
       <Popconfirm
         title="Cancel this job?"
-        description="The step that runs now is stopped. You can run the job again later."
+        description={
+          isTrueNasJob(job.type)
+            ? 'The step that runs now is stopped. The temporary key then stays on TrueNAS, and this page says how to delete it.'
+            : 'The step that runs now is stopped. You can run the job again later.'
+        }
         okText="Cancel the job"
         cancelText="Let it run"
         onConfirm={() => void change(() => cancelJob({ data: { jobId: job.id } }), 'Cancelled')}
@@ -195,7 +209,15 @@ function JobActions({ job }: { job: Job }) {
       </Popconfirm>
     );
   }
-  if (!job.canRunAgain) return <Button disabled>Stopping</Button>;
+  if (job.isActive) return <Button disabled>Stopping</Button>;
+  if (!job.canRunAgain) {
+    if (!job.machineId || job.state === 'succeeded') return null;
+    return (
+      <Link to="/machines/$machineId" params={{ machineId: job.machineId }} search={{ tab: 'truenas' }}>
+        Start again
+      </Link>
+    );
+  }
   return (
     <>
       <Button type="primary" onClick={() => (job.needsLogin ? setIsAsking(true) : void runAgain(null))}>

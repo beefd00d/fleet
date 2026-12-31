@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.33.0 |
+| Version | 0.34.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 11:47 CST |
+| Last modified | 2026-12-31 13:28 CST |
 
 | Service | Client |
 |---|---|
@@ -378,7 +378,7 @@ Asked with the token `fleet-read`. Measured with Pulse 6.11.1 and TrueNAS 25.10.
 - **When TrueNAS is off, all values stay as they were,** the status stays `warning`, and `sourceStatus.truenas.status` is `stale`. Seen for 5 minutes. Only `lastSeen` tells, so Fleet uses that.
 - **A replication that was deleted after it failed stays in Pulse as failed for 90 days.** TrueNAS ends its own alert, so Fleet shows a failed run only while that alert is there.
 - A pool that lost all its disks is `SUSPENDED` and not `FAULTED`. The first disk that is gone is in no answer but the one of the pool, by the ID of its partition.
-- Fleet's token `fleet-setup` can add and test a connection too (`POST /api/truenas/connections`, `/test`). Tried by hand; Fleet does not do it.
+- Fleet's token `fleet-setup` can add and test a connection too (`POST /api/truenas/connections`, `/test`). The setup of a TrueNAS system does this: see "The setup with a temporary key".
 
 ### What to know
 
@@ -428,6 +428,30 @@ Tested: 25.10.10 and 27.0.1, on virtual machines on 2026-12-31. Fleet needs 25.0
 - With a disk of a mirror offline: the pool is `DEGRADED` at once, and TrueNAS's own alert `VolumeStatus` comes about a minute later. Alert texts have HTML, which Fleet takes out.
 - **The certificate** made by TrueNAS is for `localhost` and lasts about 13 months. After an installation it changed once within the first minutes, and then not with a restart.
 - `tests/recorded/trueNas.json` has the answers of TrueNAS.
+
+### The setup with a temporary key
+
+Measured with TrueNAS 25.10.10, its app `tailscale` 1.4.38, Pulse 6.11.1 and a real tailnet on 2026-12-31. The calls are in `planSetup.ts` and `setUpTrueNas.ts` in `src/worker/trueNas/`.
+
+| What | Call | What to know |
+|---|---|---|
+| Is it a full administrator | `auth.me` | `privilege.roles.$set` has `FULL_ADMIN` |
+| Can apps be installed | `docker.config`, `docker.status`, `catalog.get_app_details` | Without a pool for apps `pool` is null, the status `UNCONFIGURED`, and the catalog has no app at all (`ENOENT`) |
+| Install the app | `app.create`, then `core.get_jobs` | A job of TrueNAS that goes on when the connection ends. The app is in the train `community`. It is `DEPLOYING` until it has joined, and then `RUNNING` |
+| The user | `user.create` with `group` of `truenas_readonly_administrators` | Has exactly the role `READONLY_ADMIN`. Its key works with `password_disabled` |
+| Its key | `api_key.create` | Names are unique in the whole system |
+| Give it to Pulse | `POST /api/truenas/connections/test`, then `POST /api/truenas/connections` or `PUT .../<id>`, then `POST .../<id>/test` | A test that cannot connect answers 400. Pulse gives up after 10 seconds |
+| Delete the temporary key | `api_key.delete`, then a new login | The number before the first `-` of a key is its ID |
+
+- **An open connection goes on working after its key was deleted.** Only a new login is refused, with `AUTH_ERR`.
+- When a key is deleted at the same moment as a login, TrueNAS can answer with an error of its own code in place of `AUTH_ERR`. The next login is refused as usual.
+- **`api_key.query` returns the hash of every key** unless `select` leaves it out. `app.config` returns the Tailscale key in plain text, `core.get_jobs` hides it.
+- **A deletion that TrueNAS has confirmed can be undone by a loss of power.** Turned off right after its answer to `api_key.delete`, it started again with the key, which worked. Seen once.
+- After TrueNAS was turned off during `app.create`, the app is not listed, but the next `app.create` fails with `[Errno 17] File exists`. That failure removes the leftovers, and the one after it works. Seen twice.
+- **`tailscale0` is in no answer about interfaces.** So Fleet proves the join by reaching TrueNAS at its Tailscale address with the same certificate.
+- A user that is deleted leaves its keys behind, revoked and without a user name.
+- About 20 logins in a short time are refused for a while (`EBUSY Rate Limit Exceeded`).
+- The app gets its key as every machine does: from the Tailscale client in Fleet, with `tag:server`, for one use and 15 minutes. The policy must let the central machine reach `tag:server` on the web port of TrueNAS, because Pulse runs there.
 
 ## Dokploy
 

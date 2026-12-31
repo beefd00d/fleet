@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.100.0 |
+| Version | 0.101.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 13:33 CST |
+| Last modified | 2026-12-31 13:43 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -230,6 +230,11 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 279 | Pulse does not say whether a newer version of TrueNAS waits, whether a replication is off, or that one never ran | The page Updates says that nobody checks it. A replication that never ran is not shown | Look in TrueNAS, or enter a key as the extra |
 | 292 | `install.sh` shows no line about the check of the signature. Only the step of an update in Settings > Updates names it | Somebody who installs cannot see that the images were checked. They are: the installation stops when the check fails | None needed |
 | 293 | The page Domains does not notice the end of a job that was started on another page. Somebody who starts a change in DNS and opens Domains before the job has ended sees the records from before it | The page shows old records until the browser window gets the focus again or the page is opened again. Nothing wrong is saved, because a change is compared with the records that were seen | Load the page again |
+| 302 | When the worker is killed, or stopped for an update of Fleet, in the moment between making the key `fleet-pulse` and giving it to Pulse, the key stays in TrueNAS | Nobody has a copy of it, and it may only look. The job says so | Set up again, which replaces it, or delete it |
+| 303 | TrueNAS keeps the Tailscale key of the app readable in its settings | None: it works once and for 15 minutes | None needed |
+| 304 | The setup of TrueNAS was tried with 25.10.10 on a virtual machine and one tailnet. Not with 27, not at home through a gateway, and not with a slow line or a tailnet that needs devices approved | A step can stop with another text than the guide has | Do it by hand as the guide says |
+| 305 | Another machine can stop being the home gateway while the setup of a TrueNAS system behind it runs | Fleet cannot delete its keys then, and says so | Delete them in TrueNAS |
+| 306 | TrueNAS that loses power right after it deleted the temporary key can have the key again after its start. Seen once, before the login that proves the deletion | Fleet says that it could not prove it. When the power goes only after the proof, Fleet calls the key gone | Look under "My API Keys" after a loss of power during a setup |
 | 312 | The page of all schedules asks the database about 7 times per machine: 769 queries with 100 machines. Nothing measures how long that page takes | It answers later with many machines. Read the runs of all machines at once, as `readSchedules` does for the schedules |
 | 332 | On a Proxmox node a rule of the firewall with the comment `fleet` that somebody adds while the setup of the node runs is taken for the work of the setup. On other machines rules are compared with the list of the role | Fleet has no list of the rules of a node | Look at the tab Firewall after the setup |
 | 333 | The check says "Port 5822: Open to the internet" when a wide rule covers it, also when a rule in front refuses that port. `fleet-audit` looks at each rule alone there | The finding is too strict, and nothing is open. The Firewall page judges the rules together | Remove the wide rule |
