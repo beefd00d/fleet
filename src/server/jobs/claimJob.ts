@@ -66,6 +66,12 @@ export function endInterruptedJobs(database: Database, onEnd: (transaction: Tran
   return database.transaction(
     (transaction) => {
       const interrupted = transaction.select().from(job).where(isHeldByWorker(transaction)).all();
+      const outdated = transaction
+        .select()
+        .from(job)
+        .where(and(eq(job.status, 'queued'), sql`json_extract(${job.parameters}, '$.timesContinued') is not null`))
+        .all()
+        .filter((row) => !isRecent(row));
       transaction
         .update(jobStep)
         .set({ status: 'failed', finishedAt: new Date(), error: interruptedNote })
@@ -75,7 +81,9 @@ export function endInterruptedJobs(database: Database, onEnd: (transaction: Tran
         // A job that was cancelled stays cancelled.
         onEnd(transaction, row.status === 'running' ? settleInterruptedJob(transaction, row) : row);
       }
-      return interrupted.length;
+      // They were put back when the last worker stopped in good order, and that was too long ago.
+      for (const { id } of outdated) onEnd(transaction, endInterruptedJob(transaction, id));
+      return interrupted.length + outdated.length;
     },
     { behavior: 'immediate' },
   );
@@ -91,11 +99,13 @@ const mostContinuations = 3;
 /** After that the owner decides. The database can also be a backup from before the change was finished. */
 const longestInterruptionMilliseconds = 60 * 60 * 1000;
 
+const isRecent = ({ startedAt }: Pick<Job, 'startedAt'>) =>
+  Date.now() - (startedAt?.getTime() ?? 0) < longestInterruptionMilliseconds;
+
 /** False when the owner has to decide. */
 function continueJob(transaction: Transaction, { id, type, startedAt, parameters: saved }: Job): boolean {
-  const isRecent = Date.now() - (startedAt?.getTime() ?? 0) < longestInterruptionMilliseconds;
   const parsed = jobParametersSchema.safeParse(saved);
-  if (!continuedTypes.includes(type) || !isRecent || !parsed.success) return false;
+  if (!continuedTypes.includes(type) || !isRecent({ startedAt }) || !parsed.success) return false;
   const { timesContinued = 0, notBefore: _, ...parameters } = parsed.data;
   if (timesContinued >= mostContinuations) return false;
   transaction

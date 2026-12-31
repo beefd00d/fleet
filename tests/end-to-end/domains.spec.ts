@@ -188,6 +188,8 @@ test('can be read in light and dark', async ({ page, startOwnFleet }) => {
   await page.getByRole('button', { name: 'More for photos.example.com' }).click();
   const deleteEntry = page.getByRole('menuitem', { name: 'Delete' });
   await expectReadableText(page);
+  await page.keyboard.press('ArrowUp');
+  await expectReadableText(page);
   await deleteEntry.hover();
   await expectReadableText(page);
   await deleteEntry.click();

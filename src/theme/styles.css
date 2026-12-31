@@ -36,7 +36,7 @@
 }
 
 @layer components {
-  .ant-dropdown-menu-item-danger:not(:hover, .ant-dropdown-menu-item-active) {
+  .ant-dropdown-menu-item-danger:not(:hover) {
     color: var(--ant-red-9);
   }
   /* antd takes a lighter color for the text of a tag, which cannot be read well. */

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.51.0 |
+| Version | 0.52.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 00:57 CST |
+| Last modified | 2026-12-31 01:09 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -301,7 +301,7 @@ shows one of the two. NS and SOA are filtered out at first, and a line above say
 (`searchRecords.ts`), which finds rows with all of its words, and pages of 50 (`usePages`). Searching, filtering and sorting come before the pages. `RecordType` has the color of each type, for all pages.
 
 **A domain that is not managed** has only its name in Fleet. Its records are never asked for. Turning Managed off changes nothing at Porkbun: the records of others are
-forgotten, and those of Fleet stay in the database for later.
+forgotten (one whose deletion has no answer yet stays until the next reading), and those of Fleet stay in the database for later.
 
 **What a reading does with a record:**
 
@@ -319,7 +319,7 @@ forgotten, and those of Fleet stay in the database for later.
 - **Put the value of Fleet back** queues `change_records`.
 
 **An extra A or AAAA record of others** beside a name can be deleted from the page, one at a time (`deleteRecords`, with `mayDelete` in `findSeenRows`). That is the only change that Fleet makes to a record it does not manage, and the way out
-when a name cannot be taken over (`findTakeOverProblem` in `takeOver.ts`). NS and SOA records never. Undoing it makes the record again as one of Fleet, unless the name has another entry.
+when a name cannot be taken over (`findTakeOverProblem` in `takeOver.ts`). NS and SOA records never. **Undo** cannot put it back while the name has another address, and makes it a record of Fleet when it has none.
 
 **Manage in Fleet** (`takeOverRecords`) makes a record of others Fleet's own, without a change at Porkbun. When one machine has all addresses of the name, the records follow it:
 in the mode `primary` for a primary address, otherwise `specific`. NS and SOA are never taken over, nor a name with two A records, because Fleet points a name at one machine. An AAAA record joins the entry of its name when Fleet manages the A record.
@@ -334,7 +334,7 @@ saved then) and `after`.
 4. A TTL that somebody changed at Porkbun stops a job only when the job changes the TTL too. Otherwise it is kept.
 5. A change that is there already counts as done. So a job can run again at any time.
 
-A change that an earlier job sent without seeing the answer is written into the output of that job (`addToOutput`), not of the one that finds out. The names of a machine have no such job, so there the one that finds out says it.
+A change that an earlier job sent without seeing the answer is written into the output of that job (`addToOutput`), not of the one that finds out. The names of a machine have no such job, so there the next `update_names` or setup says it. When a reading finds out, only the history and the events have it.
 
 When a record was not as expected, the step reads the domains again, so that the page shows the difference, and fails.
 

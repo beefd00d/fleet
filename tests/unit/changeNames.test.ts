@@ -818,6 +818,8 @@ describe('an extra address record of others', () => {
       if (record.id === '7') record.content = '203.0.113.10';
     });
     await expect(runSave()).rejects.toThrow('was changed outside Fleet');
+    await read();
+    await expect(runSave()).rejects.toThrow('was changed outside Fleet');
     expect(remove(page().others.find(({ type }) => type === 'NS'))).toMatchObject({ ok: false });
     expect(present()).toHaveLength(2);
   });

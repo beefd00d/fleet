@@ -15,12 +15,15 @@ const readableColors: Readonly<Record<ColorScheme, NonNullable<ThemeConfig['toke
     colorError: '#cf1322',
     colorErrorHover: '#d9363e',
   },
+  // antd makes the link and the error color darker than they are here.
   dark: {
-    colorLink: '#4096ff',
+    colorLink: '#69b1ff',
     colorLinkHover: '#69b1ff',
+    colorLinkActive: '#69b1ff',
     colorTextDescription: 'rgba(255, 255, 255, 0.65)',
     colorError: '#ff7875',
     colorErrorHover: '#ff9c97',
+    colorErrorActive: '#ff7875',
   },
 };
 

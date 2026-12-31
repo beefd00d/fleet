@@ -595,6 +595,19 @@ describe('a worker that stops in the middle', () => {
     expect(atPorkbun('AAAA')).toEqual(['2001:db8::99']);
   });
 
+  it('leaves a job to the owner that waited for the next start for too long', async () => {
+    const jobId = point();
+    const stopping = new AbortController();
+    porkbun.beforeAnswer = () => stopping.abort();
+    await work(stopping.signal);
+    porkbun.beforeAnswer = () => undefined;
+    expect(restart()).toBe(0);
+    expect(read(jobId).state).toBe('queued');
+    pass(61 * minute);
+    expect(restart()).toBe(1);
+    expect(read(jobId).state).toBe('interrupted');
+  });
+
   it.each(['long ago', 'unreadable'])('leaves a job to the owner that is %s', (kind) => {
     const jobId = point();
     claimJob(database, Object.keys(jobStepKeys));
