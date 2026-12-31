@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.57.0 |
+| Version | 0.58.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 21:56 CST |
+| Last modified | 2026-12-31 00:10 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -151,3 +151,4 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 170 | Undo on Debian with `ssh.socket` turned on by hand: when somebody deletes the file with its ports and leaves the unit running, the undo starts the unit again and it listens on port 22 only. The next setup stops because SSH listens on another port than it should | `sudo systemctl disable --now ssh.socket`, `sudo systemctl enable --now ssh.service`, then the setup again |
 | 171 | `fleet-restore-ssh` cut off by a hard reset in its first second leaves nothing armed and SSH as it was | Run it again after the restart |
 | 172 | Fixed on the development branch and in 0.1.4, not yet in a release: the role `sshd` ran before `firewall` and did not look whether an undo waits, so the undo could take its changes away again afterwards. Now it stops first | In a release: run the setup again after the undo has run |
+| 173 | A preview of a setup (`ansible-playbook machine.yml --check`) stops in the `tailscale` role at "Read whether this machine has joined already" on a machine that has joined, because the task does not run in a preview. In 0.1.3 and on the development branch | Preview with `--skip-tags tailscale` |
