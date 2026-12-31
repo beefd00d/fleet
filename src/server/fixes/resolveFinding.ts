@@ -13,12 +13,11 @@ import {
   type MachineChange,
   type OwnerRule,
 } from '../../shared';
-import { describeRule, itemOfRule, readLoadedText } from '../checks/judges/firewall';
+import { describeRule, itemOfFile, itemOfRule, readLoadedText } from '../checks/judges/firewall';
 import { makeId, portId, showText } from '../checks/observation';
 import { mayBelongTo } from '../firewall/loadedRules';
 import { fleetComment, groupRules, ownerComment } from '../firewall/rules';
 import { ownFirewallFiles } from '../checks/ownFirewallFiles';
-import { itemOfFile } from '../checks/judges/firewall';
 import { isPlainText } from './centralCommands';
 
 /** Loads the files of UFW, so it is only shown when what is in them may count. */
@@ -196,9 +195,11 @@ function describeService(service: Published['services'][number]): Resolution {
 }
 
 const lockUser = (name: string, adminUser: string | undefined): Resolution =>
-  name === 'root' || name === adminUser
-    ? byHand(`You and Fleet need ${showText(name)} to get in, so Fleet does not lock it`)
-    : { change: { type: 'remove_access', access: { kind: 'user', name } } };
+  adminUser === undefined
+    ? byHand('Fleet does not know which user you and Fleet log in with, so it does not lock one')
+    : name === 'root' || name === adminUser
+      ? byHand(`You and Fleet need ${showText(name)} to get in, so Fleet does not lock it`)
+      : { change: { type: 'remove_access', access: { kind: 'user', name } } };
 
 function resolveLogin({ audit, difference, adminUser }: Finding): Resolution {
   const user = (valueOf(audit, 'accounts.login_users') ?? []).find(

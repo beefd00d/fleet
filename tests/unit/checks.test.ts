@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { acceptCheck } from '../../src/server/checks/accept';
 import { itemOfRule } from '../../src/server/checks/judges/firewall';
 import { fillTemplate, readFirewallTemplates } from '../../src/server/checks/ownFirewallFiles';
 import type { OutsideLook } from '../../src/server/checks/observation';
 import { listPortsThatAnswered } from '../../src/server/checks/portsThatAnswered';
-import { listFindings, readChecksPage, readMachineChecks } from '../../src/server/checks/readChecks';
+import { checkNow, listFindings, readChecksPage, readMachineChecks } from '../../src/server/checks/readChecks';
 import { saveResults } from '../../src/server/checks/saveResults';
 import { readSubject } from '../../src/server/checks/subject';
 import type { Database } from '../../src/server/database/connection';
@@ -24,7 +25,7 @@ import { parseWorkerSettings } from '../../src/server/settings';
 import { forgetRules } from '../../src/server/firewall/forgetRules';
 import { parseAudit, ufwRuleSchema, type CheckKey, type JobType } from '../../src/shared';
 import { listMachineUpdates } from '../../src/server/updatesOfMachines/listMachineUpdates';
-import { createDatabase, prepareMachines } from '../testDatabase';
+import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
 vi.mock('../../src/server/formatMoment', () => ({ formatMoment: (moment: Date) => moment.toISOString() }));
 
@@ -557,6 +558,10 @@ describe('a machine that Fleet has set up', () => {
       set('recovery.lockdown', { ...valueOf<object>('recovery.lockdown'), locked_down: isLocked });
     expect(content(false)).toContain('--dports 22,5822 -j RETURN');
     expect(content(true)).not.toContain('5822');
+    const templates = readFirewallTemplates('bootstrap');
+    expect([...templates.keys()]).toEqual(['before.init', 'after.init']);
+    for (const template of templates.values()) expect(fillTemplate(template, { isLocked: true })).toMatch(/^#!/);
+    expect(fillTemplate('{{ something_new }}', { isLocked: true })).toBeNull();
     lock(false);
     setFile(content(false));
     expect(read('firewall_rules').differences).toEqual([]);
@@ -569,6 +574,56 @@ describe('a machine that Fleet has set up', () => {
     expect(read('firewall_rules').differences).toEqual([]);
     setFile(content(false));
     expect(read('firewall_rules').differences).toHaveLength(1);
+  });
+
+  it('takes the order for wrong only where one packet fits a rule that lets in and one that does not', () => {
+    const answer = valueOf<{ rules: object[] }>('firewall.ufw_rules');
+    const refusing = (port: string, values: object = {}) => ({ ...rule(port), action: 'deny', ...values });
+    const setRules = (...rules: object[]) => {
+      set('firewall.ufw_rules', { ...answer, rules: [...answer.rules, ...rules] });
+      check();
+    };
+    const isFound = (first: object, second: object) => {
+      setRules(first, second);
+      if (read('firewall_rules').differences.length > 0) acceptAll();
+      setRules(second, first);
+      return read('firewall_rules').differences.length > 0;
+    };
+    expect(isFound(refusing('8861'), rule('8862'))).toBe(false);
+    expect(isFound(refusing('8863'), { ...refusing('8863'), action: 'reject', from_address: '203.0.113.9' })).toBe(
+      false,
+    );
+    expect(
+      isFound(refusing('8864', { from_address: '203.0.113.9' }), { ...rule('8864'), from_address: '198.51.100.0/24' }),
+    ).toBe(false);
+    expect(isFound(refusing('8865', { protocol: 'udp' }), rule('8865'))).toBe(false);
+    expect(isFound(refusing('8866'), rule('8860:8870'))).toBe(true);
+    expect(
+      isFound(refusing('8867', { from_address: '203.0.113.9' }), { ...rule('8867'), from_address: '203.0.113.0/24' }),
+    ).toBe(true);
+    expect(isFound(refusing('any', { protocol: 'any', from_address: '203.0.113.8' }), rule('8868'))).toBe(true);
+  });
+
+  it('says of the machine that Fleet runs on when it looked at itself, and how to get a new answer', () => {
+    const auditDirectory = createTemporaryDirectory();
+    const ask = () => checkNow(database, { machineId, actor: 'owner@example.dev', auditDirectory });
+    expect(ask()).toEqual({ ok: true, message: 'Fleet checks now. This can take 3 minutes' });
+    database.update(machine).set({ isCentral: true }).run();
+    const never = ask();
+    expect(never).toMatchObject({ message: expect.stringContaining('once an hour. Fleet reads that answer now') });
+    expect(never).toMatchObject({ message: expect.stringContaining('sudo systemctl start fleet-audit') });
+    const write = (minutes: number) =>
+      writeFileSync(
+        join(auditDirectory, 'latest.json'),
+        JSON.stringify({
+          ...(JSON.parse(recorded) as object),
+          generated_at: new Date(Date.now() - minutes * 60_000).toISOString(),
+        }),
+      );
+    write(20);
+    expect(ask()).toMatchObject({ message: expect.stringMatching(/last at .* and next at about /) });
+    write(90);
+    expect(ask()).not.toMatchObject({ message: expect.stringContaining('next at') });
   });
 
   it('misses fleet-restore-ssh only where SSH is closed or should be', () => {

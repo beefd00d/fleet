@@ -17,6 +17,7 @@ import type { Database, Reader } from '../database/connection';
 import { checkResult, event, expectedState, machine, scheduleRun, taskRequest } from '../database/schema';
 import type { EventType } from '../events/events';
 import { centralAuditSeconds, readCentralAuditTime } from '../setup/centralFacts';
+import { newAuditAdvice } from '../firewall/findRuleProblem';
 import { formatMoment } from '../formatMoment';
 import { readHomePorts } from '../home/homeSnapshots';
 import { listCheckedMachines } from '../machines/checkedMachines';
@@ -203,12 +204,12 @@ export function checkNow(
 const checksNow = 'Fleet checks now. This can take 3 minutes';
 
 /** Fleet does not run a program on its own machine, which looks at itself once an hour. */
-function describeCentralCheck(auditDirectory: string | undefined, machines: number): string {
+function describeCentralCheck(auditDirectory: string | undefined, machines: number, now = new Date()): string {
   const seenAt = readCentralAuditTime(auditDirectory);
-  const when = seenAt
-    ? `at ${formatMoment(seenAt)}, and does it again at about ${formatMoment(new Date(seenAt.getTime() + centralAuditSeconds * 1000))}`
-    : 'once an hour';
-  return `${machines > 1 ? `${checksNow}. ` : ''}The machine that Fleet runs on looks at itself ${when}. Fleet reads that answer now. For a new one, run on it: sudo systemctl start fleet-audit. Then check again`;
+  const next = seenAt && new Date(seenAt.getTime() + centralAuditSeconds * 1000);
+  const last = seenAt ? `, last at ${formatMoment(seenAt)}` : '';
+  const when = next && next > now ? ` and next at about ${formatMoment(next)}` : '';
+  return `${machines > 1 ? `${checksNow}. ` : ''}The machine that Fleet runs on looks at itself once an hour${last}${when}. Fleet reads that answer now. For a new one, ${newAuditAdvice} again`;
 }
 
 /** All that is not right, worst first. */

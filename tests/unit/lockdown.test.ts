@@ -1144,6 +1144,16 @@ describe('closing public SSH', () => {
         },
       );
 
+      it('is not called silent any more when a port that was open is refused', async () => {
+        answers.probe = () => 'silent';
+        await look();
+        expect(reasons()).toContain('SSH was open to the internet, and is silent now');
+        answers.probe = () => 'refused';
+        await look();
+        expect(reasons()).not.toContain('SSH was open to the internet, and is silent now');
+        expect(publicSsh()?.state).toBe('open');
+      });
+
       it('is not silent while a port that was open was not asked', async () => {
         saveLockdownState(database, machineId, { isLockedDown: true, since, openPorts: [22, 2222] });
         expect(saveClosed('silent')).toMatchObject({ state: 'open', openPorts: [22, 2222] });

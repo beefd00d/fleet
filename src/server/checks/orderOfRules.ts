@@ -1,3 +1,6 @@
+import { isIP } from 'node:net';
+import { isWithin, readNetwork } from '../firewall/compareWaysIn';
+import { isLettingIn } from '../firewall/rules';
 import type { ExpectedItem } from './compare';
 import { makeId, markOf, type Observation } from './observation';
 
@@ -11,14 +14,42 @@ export const isOrder = ({ id }: { id: string }) => id === orderId;
 export const isRuleOfUfw = ({ value }: { value: string }) => /^IPv[46]: /.test(value);
 export const isSame = (item: Item) => (other: Item) => item.id === other.id && item.value === other.value;
 
-/** The place of a rule matters only beside others of the same address family and direction that do something else. */
-function readKind({ value }: Item) {
-  const [family, action, direction] = value.split(' ');
-  return { chain: `${family} ${direction}`, action };
+/** What `describeRule` wrote. */
+const partsOfRule =
+  /^(IPv[46]): (\S+) (\S+) (?:(tcp|udp) )?(?:on (\S+) )?(?:out on \S+ )?to \S+(?: port ([\d:,]+))? from (\S+)(?: |$)/;
+
+const readRanges = (ports: string) =>
+  ports.split(',').map((part) => {
+    const [first = '', last = first] = part.split(':');
+    return [Number(first), Number(last)] as const;
+  });
+
+const networkOf = (address: string) => (isIP(address.split('/')[0] ?? '') ? readNetwork(address) : null);
+
+/** Whether one packet can fit both. What cannot be read counts as if it could. */
+function canFitBoth(first: RegExpExecArray, second: RegExpExecArray): boolean {
+  const areApart = <Value>(place: number, compare: (one: string, other: string) => Value) => {
+    const [one, other] = [first[place], second[place]];
+    return one !== undefined && other !== undefined && compare(one, other);
+  };
+  const isOtherProtocol = areApart(4, (one, other) => one !== other);
+  const isOtherInterface = areApart(5, (one, other) => one !== other && !`${one}${other}`.includes('+'));
+  const isOtherPort = areApart(6, (one, other) =>
+    readRanges(one).every(([start, end]) => readRanges(other).every(([from, to]) => end < from || to < start)),
+  );
+  const isOtherSource = areApart(7, (one, other) => {
+    const [network, another] = [networkOf(one), networkOf(other)];
+    return network && another && !isWithin(network, another) && !isWithin(another, network);
+  });
+  return !(isOtherProtocol || isOtherInterface || isOtherPort || isOtherSource);
 }
+
+/** The place of a rule matters only beside another that a same packet can fit, and of which one lets it in and the other does not. */
 function isOrdered(first: Item, second: Item): boolean {
-  const [one, other] = [readKind(first), readKind(second)];
-  return one.chain === other.chain && one.action !== other.action;
+  const [one, other] = [partsOfRule.exec(first.value), partsOfRule.exec(second.value)];
+  if (!one || !other) return true;
+  if (one[1] !== other[1] || one[3] !== other[3]) return false;
+  return isLettingIn({ action: one[2] ?? '' }) !== isLettingIn({ action: other[2] ?? '' }) && canFitBoth(one, other);
 }
 
 const placesOf = (items: readonly Item[]) => new Map(items.map(({ value }, place) => [value, place]));

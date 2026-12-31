@@ -1,7 +1,9 @@
 import { and, eq } from 'drizzle-orm';
 import {
+  readAuditCheck,
   type ChangeResult,
   type CheckDifference,
+  type CheckKey,
   type FirewallChangeRequest,
   type FixFinding,
   type FixStart,
@@ -10,16 +12,16 @@ import {
   type UfwRule,
 } from '../../shared';
 import { markOfDifference } from '../checks/accept';
+import { readExpected } from '../checks/compare';
+import { itemOfFile, itemOfRule } from '../checks/judges/firewall';
 import { showText } from '../checks/observation';
+import { findSwapped, isOrder } from '../checks/orderOfRules';
 import type { Database, Reader } from '../database/connection';
 import { checkResult, expectedState, firewallState, fleetKey, job, jobStep, machine } from '../database/schema';
 import { readSavedAudit } from '../detection/savedAudit';
-import { readExpected } from '../checks/compare';
-import { itemOfRule } from '../checks/judges/firewall';
-import { findSwapped, isOrder } from '../checks/orderOfRules';
 import { formatMoment } from '../formatMoment';
-import { findOrderProblem, findReloadProblem, findRuleProblem } from '../firewall/findRuleProblem';
-import { groupRules, readUfwRules } from '../firewall/rules';
+import { findOrderProblem, findReloadProblem, findRuleProblem, newAuditAdvice } from '../firewall/findRuleProblem';
+import { describeInWords, groupRules, readUfwRules } from '../firewall/rules';
 import { startMachineChange, type JobOptions } from '../jobs/changeJobs';
 import { jobParametersSchema } from '../jobs/jobParameters';
 import type { AccessSettings } from '../ssh/access';
@@ -31,14 +33,15 @@ import { needsLockdown, reloadCommand, resolveFinding, type Resolution } from '.
 const incomplete = 'This preview is not complete. Start again';
 const findingGone = 'This finding is not open any more. Look at what is there now';
 
-function findOpenDifference(database: Reader, { machineId, checkKey, mark }: FixFinding): CheckDifference | undefined {
-  const row = database
+const readOpenDifferences = (database: Reader, machineId: string, checkKey: CheckKey) =>
+  database
     .select({ differences: checkResult.differences })
     .from(checkResult)
     .where(and(eq(checkResult.machineId, machineId), eq(checkResult.checkKey, checkKey)))
-    .get();
-  return row?.differences?.find((difference) => markOfDifference(difference) === mark);
-}
+    .get()?.differences ?? [];
+
+const findOpenDifference = (database: Reader, { machineId, checkKey, mark }: FixFinding): CheckDifference | undefined =>
+  readOpenDifferences(database, machineId, checkKey).find((difference) => markOfDifference(difference) === mark);
 
 const sameOptions = 'If you installed it with --ssh-identity or --ssh-option, give the same again';
 
@@ -74,12 +77,12 @@ function resolve(database: Reader, finding: FixFinding, settings: AccessSettings
   return isLockdownMissing ? closeSshFirst(database, finding.machineId) : resolution;
 }
 
-const orderIsRight = 'The rules have the expected order by now. Press "Check now"';
+const orderIsRight = 'The rules had the expected order when Fleet last looked. To look again, ';
 
 /** `ufw` cannot move a rule, so the owner takes one out and puts it back at another place. Every rule that stands wrong is one round. */
 function describeOrderFix(database: Reader, target: typeof machine.$inferSelect): Resolution {
   const saved = readSavedAudit(database, target.id);
-  const rules = readRules(database, target.id);
+  const rules = readRules(database, target);
   const row = database
     .select()
     .from(expectedState)
@@ -87,7 +90,7 @@ function describeOrderFix(database: Reader, target: typeof machine.$inferSelect)
     .get();
   const items = rules.map((rule) => ({ ...itemOfRule(rule), rule }));
   const [pair] = findSwapped(items, readExpected(row) ?? []);
-  if (!pair) return { reason: orderIsRight };
+  if (!pair) return { reason: orderIsRight + adviceFor(target) };
   const [first, second] = pair;
   const between = items.filter((item) => item !== second);
   const after = between.flatMap((item) => (item === first ? [second, first] : [item]));
@@ -96,7 +99,8 @@ function describeOrderFix(database: Reader, target: typeof machine.$inferSelect)
     UfwRule[],
     UfwRule[],
   ];
-  const reason = `"${second.value}" has to come before "${first.value}", because the first rule that fits counts`;
+  const nameOf = ({ rule }: { rule: UfwRule }) => `"${showText(describeInWords([rule]))}"`;
+  const reason = `${nameOf(second)} has to come before ${nameOf(first)}, because the first rule that fits counts`;
   const problem = findOrderProblem(database, target, {
     rules: present,
     between: rulesBetween,
@@ -107,15 +111,18 @@ function describeOrderFix(database: Reader, target: typeof machine.$inferSelect)
   return {
     reason:
       `${reason}. Fleet moves no rule, so do it on the machine: delete the first of these two, and insert it again at the number of the ` +
-      `other one, written as "sudo ufw show added" shows it. If more rules are in the wrong place, the next check says so.${describeAge(saved)}`,
+      `other one, written as "sudo ufw show added" shows it. If more rules are in the wrong place, the next check says so.${describeAge(target, saved)}`,
     commands: ['sudo ufw show added', listRulesCommand, deleteRuleCommand, 'sudo ufw insert <number> <rule>'],
   };
 }
 
+const adviceFor = ({ isCentral }: { isCentral: boolean }) => (isCentral ? newAuditAdvice : 'press "Check now"');
+
 /** Commands go by what the machine said last, and nothing on it judges them again. */
-const describeAge = (saved: ReturnType<typeof readSavedAudit>) =>
+const describeAge = (target: typeof machine.$inferSelect, saved: ReturnType<typeof readSavedAudit>) =>
   saved
-    ? ` This goes by what the machine said at ${formatMoment(saved.seenAt)}. If a rule was changed since then, press "Check now" first`
+    ? ` This goes by what the machine said at ${formatMoment(saved.seenAt)}. If a rule was changed since then, also by a command from here, ` +
+      `do not run this yet: ${adviceFor(target)}, and start again`
     : '';
 
 /** **Fix it**: finds out what puts the finding right, and lets the worker look at what that would change. Changes nothing. */
@@ -140,7 +147,7 @@ export function startFix(
   const ruleProblem = target && change.type === 'firewall_rules' ? findProblem(database, target, change) : null;
   if (ruleProblem) return byHand(ruleProblem);
   if (target?.isCentral) {
-    const { reason, commands } = describeForCentral(database, target.id, change, settings);
+    const { reason, commands } = describeForCentral(database, target, change, settings);
     return byHand(reason, commands);
   }
   const problem = findChangeProblem(database, machineId, settings);
@@ -155,25 +162,42 @@ export function startFix(
 
 type RuleChange = Extract<MachineChange, { type: 'firewall_rules' }>;
 
-const readRules = (database: Reader, machineId: string) =>
-  readUfwRules(database.select().from(firewallState).where(eq(firewallState.machineId, machineId)).get()?.rules ?? []);
+/** For commands all that the machine said last, and not what is kept from before when it could not tell. */
+function readRules(database: Reader, { id, isCentral }: typeof machine.$inferSelect): UfwRule[] {
+  if (!isCentral) {
+    return readUfwRules(
+      database.select().from(firewallState).where(eq(firewallState.machineId, id)).get()?.rules ?? [],
+    );
+  }
+  const audit = readSavedAudit(database, id)?.audit;
+  const answer = audit && readAuditCheck(audit, 'firewall.ufw_rules');
+  return answer && 'value' in answer ? answer.value.rules : [];
+}
 
 const findProblem = (database: Reader, target: typeof machine.$inferSelect, change: RuleChange) =>
   findRuleProblem(database, target, {
     change,
-    rules: readRules(database, target.id),
+    rules: readRules(database, target),
     audit: readSavedAudit(database, target.id)?.audit ?? null,
   });
 
-const findProblemOfReload = (database: Reader, target: typeof machine.$inferSelect) =>
-  findReloadProblem(database, target, {
-    rules: readRules(database, target.id),
-    audit: readSavedAudit(database, target.id)?.audit ?? null,
-  });
+function findProblemOfReload(database: Reader, target: typeof machine.$inferSelect): string | null {
+  const audit = readSavedAudit(database, target.id)?.audit ?? null;
+  const answer = audit && readAuditCheck(audit, 'firewall.ufw_rules');
+  const files = answer && 'value' in answer ? Object.keys(answer.value.other_files_sha256) : [];
+  const open = readOpenDifferences(database, target.id, 'firewall_rules').map(({ id }) => id);
+  const changedFiles = files.filter((file) => open.includes(itemOfFile(file, null).id)).map(showText);
+  return findReloadProblem(database, target, { rules: readRules(database, target), audit, changedFiles });
+}
 
-function describeForCentral(database: Reader, machineId: string, change: MachineChange, settings: AccessSettings) {
+function describeForCentral(
+  database: Reader,
+  target: typeof machine.$inferSelect,
+  change: MachineChange,
+  settings: AccessSettings,
+) {
   const { reason, commands } = describeCentralFix(change, settings.FLEET_ADMIN_USER);
-  const age = change.type === 'firewall_rules' ? describeAge(readSavedAudit(database, machineId)) : '';
+  const age = change.type === 'firewall_rules' ? describeAge(target, readSavedAudit(database, target.id)) : '';
   return { reason: age ? `${reason}.${age}` : reason, commands };
 }
 
@@ -185,7 +209,9 @@ export function startFirewallChange(
 ): ChangeResult<{ start: FixStart }> {
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
   const removed =
-    remove === null ? [] : groupRules(readRules(database, machineId)).find(({ mark }) => mark === remove)?.rules;
+    remove === null || !target
+      ? []
+      : groupRules(readRules(database, target)).find(({ mark }) => mark === remove)?.rules;
   if (!target || !removed) return { ok: false, problem: 'This rule is not there any more. Load the page again' };
   if (!add && removed.length === 0) return { ok: false, problem: 'There is nothing to change' };
   const change: RuleChange = { type: 'firewall_rules', add: add ? [add] : [], remove: removed };
@@ -194,7 +220,7 @@ export function startFirewallChange(
   if (target.isCentral) {
     return {
       ok: true,
-      start: { kind: 'by_hand', ...describeForCentral(database, target.id, change, options.settings) },
+      start: { kind: 'by_hand', ...describeForCentral(database, target, change, options.settings) },
     };
   }
   const result = startMachineChange(database, 'preview_change', {

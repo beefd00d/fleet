@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.107.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 17:03 CST |
+| Last modified | 2026-12-31 17:19 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -253,5 +253,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 354 | After a restore of Pulse, Fleet does not find out by itself which agents have a token from after the backup | Their machines show old data, and Pulse refuses them | Install the agent again on the tab Usage |
 | 355 | A backup of Pulse has at most 2 GB of data, and the limit is no setting | With many machines and a long history the backups stop, with a warning | Shorten the history in Pulse, or copy the folder by hand as in `docs/operations.md` |
 | 392 | After `install.sh --lockdown` of the central machine the check says that Fleet's rules for 22 and 5822 are gone. No job of Fleet did that, so nothing takes it over | A finding about a change that is right | Press **This is expected** |
-| 393 | The commands for the central machine go by its last audit, which can be an hour old, and nothing on the machine judges them again | After a rule was changed by hand since then, a command can open SSH | Run `sudo systemctl start fleet-audit` there and press **Check now** before a command that removes or moves a rule |
+| 393 | The commands for the central machine go by its last audit, which can be an hour old, and nothing on the machine judges them again | After a rule was changed since then, also by an earlier command from Fleet, the next one can open SSH. Two rules that both keep SSH closed are the case to think of | After each command run `sudo systemctl start fleet-audit` there and press **Check now** before the next one. The window says so |
 | 394 | Fleet moves no rule of a firewall. **Fix it** on a finding about the order has the commands, one rule at a time | It is work by hand, also on a machine that Fleet manages | Follow the text of the finding |
+| 395 | Fleet compares the order of the rules in the files of UFW, and not that of the rules that are loaded | Somebody with root who swaps two loaded lines with iptables is not seen, until the next look from outside finds an open port | Load the files again |
+| 396 | When a machine was refused from outside before the update to this version, "Fleet does not know whether SSH is open" stays | The old text is saved as a failure of the lockdown, which only a lockdown ends | Press **Close public SSH** once more |

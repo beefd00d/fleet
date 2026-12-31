@@ -80,13 +80,15 @@ export function saveSshAnswers(
       saveLockdownState(database, machineId, { ...state, silentAt: new Date().toISOString() }, seenAt);
     return;
   }
+  const isAnswering =
+    openPorts.length > 0 || state.openPorts.length === 0 || refused.some(({ port }) => state.openPorts.includes(port));
   const refusedBefore = state.refusedPorts.filter(
     ({ host, port }) => !refused.some((other) => other.host === host && other.port === port),
   );
   saveLockdownState(database, machineId, {
     ...state,
     // A port that is refused says nothing about others that were open.
-    silentAt: openPorts.length > 0 || state.openPorts.length === 0 ? null : state.silentAt,
+    silentAt: isAnswering ? null : state.silentAt,
     openPorts: [...new Set([...state.openPorts, ...openPorts])].sort((first, second) => first - second),
     refusedPorts: [...refusedBefore, ...refused],
   });

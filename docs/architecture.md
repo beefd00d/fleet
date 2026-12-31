@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.95.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 17:04 CST |
+| Last modified | 2026-12-31 17:19 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1332,10 +1332,10 @@ them all the same.
 - **What was a finding before the job began is never its work.**
 - **A comment proves nothing.** Everybody with root can write `fleet`. So the rules are compared with `listFleetRules` (`src/server/firewall/fleetRules.ts`), which has the list of the role a second time. A test compares it with `vars/main.yml` of the role.
 - **What is loaded follows the rules.** A loaded line is expected when it is made of a rule that was just adopted (`isMadeOf`), and is not expected any more when its rule was removed (`mayBelongTo`). Findings about other rules do not matter for that. After a job with the role `firewall` the lines for UFW's logging are expected too, and lines of rules that let something in, or of a rule that the role took away, may be gone. Every other loaded line stays a finding: one in `ufw-before-input` can open SSH and is in no list of rules. 
-- **The order of the rules** (`orderOfRules.ts`) is that of the list in the expected state. Only two rules of one address family and direction that do different things can stand wrong, and the finding names them in words. It is made in each check by `judgeOrder` and never saved as expected.
+- **The order of the rules** (`orderOfRules.ts`) is that of the list in the expected state. Two rules can stand wrong only when one packet can fit both (`canFitBoth`) and one of them lets it in and the other does not. The finding names them in words. It is made in each check by `judgeOrder` and never saved as expected.
   A rule that a job added gets its place among the others (`placeRules`), and nothing changes among those, so the finding ends when the owner puts them right. Only **This is expected** on that finding takes the present order.
 - **`before.init` and `after.init` are proven by what is in them** (`ownFirewallFiles.ts`). The role `firewall` writes both whole, so Fleet fills in its own templates for the present state of the lockdown, and expects a file that is the same to the last character. No job is needed for that, so it also holds after the installer and for a finding from before.
-  A template with something that `fillTemplate` does not know proves nothing, and a test compares it. The other files of UFW have only a part from Fleet, and a change in them stays a finding.
+  A template with something that `fillTemplate` does not know proves nothing. A test fills in both. The other files of UFW have only a part from Fleet, and a change in them stays a finding.
 
 A new job that changes a machine needs a place in `listOwnChanges`, or its work alerts.
 
@@ -1392,7 +1392,8 @@ The severity here is the one of the check. A judge gives each item its own, whic
    prove the way in that has to stay. A machine at home that is in the tailnet itself works as any other. The job asks the same again when it starts.
    For a change of rules `findRuleProblem` judges the rules as they would be afterwards, before any job starts, and also for the commands of the central machine. `compareWaysIn.ts` is the same calculation as in `fleet-firewall-rules`, and both are tested with one table, `bootstrap/roles/firewall_rules/tests/results.json`. The machine judges again by its own rules.
    **No component makes a command that changes who gets in.** Adding, removing, the order of the rules, loading the files of UFW again and turning off a user of the first login: each comes from the server after the same judgement (`findRuleProblem`, `findOrderProblem`, `findReloadProblem`, `findFirstLoginProblem`), or as a refusal that names the rule in the way and has no command.
-   `tests/unit/commandsInTheBrowser.test.ts` looks for such commands in browser code. Nothing on the central machine judges a command again, so the text has the time of the answer that it goes by. The tab has no **Edit** there.
+   `tests/unit/commandsInTheBrowser.test.ts` looks for such commands in browser code. Nothing on the central machine judges a command again, so there is no command while the rules, the settings of UFW or of the SSH server are not known, or at home the network, and the text has the time of the answer that it goes by.
+   To delete a rule takes only that one out of what is loaded. To add one in front, to insert one and `ufw reload` load the files, which can be worse than what is loaded, so for these nothing in the files may open SSH (`findProblemOfLoading`), and for a reload no finding about another file of UFW may be open. The tab has no **Edit** there.
    On a machine whose public SSH is not closed, `needsLockdown` sends the owner to **Close public SSH** for port 22 and for `fleet-restore-ssh`, because no role alone puts these right.
 3. `lookAtChange` runs the role with `--check --diff` (`isPreview` of `runPlaybook`). A role can say what it would do in words: a `debug` task whose message has `changes` and `notes`. Everything else is made from the events of Ansible, with the differences of files. What cannot be shown before it runs is a note.
    A preview that a refusal or an error ended without a change fails the job; one that got further shows what it found and says where it ended.

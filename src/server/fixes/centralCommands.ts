@@ -1,4 +1,5 @@
 import type { MachineChange, OwnerRule, UfwRule } from '../../shared';
+import { showText } from '../checks/observation';
 import { describeInWords, groupRules } from '../firewall/rules';
 import { turnOffCommand } from '../ssh/userCommands';
 
@@ -28,16 +29,15 @@ export function writeUfwCommand({ action, protocol, port, source }: OwnerRule): 
   ].join(' ');
 }
 
+/** Without the comment, which can hold any text and stands beside the rule on the page. */
 const describeRemoved = (removed: UfwRule[]) =>
   groupRules(removed)
     .map(({ rules }) => {
-      const [first] = rules;
-      const comment = first?.comment ? `, with the comment "${first.comment}"` : '';
       const twice =
         rules.length > 1
           ? `. It is there ${rules.length} times, so delete the one with the highest number first, and look again`
           : '';
-      return `"${describeInWords(rules)}"${comment}${twice}`;
+      return `"${showText(describeInWords(rules))}"${twice}`;
     })
     .join('. ');
 

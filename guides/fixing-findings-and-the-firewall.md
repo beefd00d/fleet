@@ -28,7 +28,7 @@ For some findings Fleet shows commands instead. It says why, such as that the ma
 
 Fleet refuses a change after which SSH would be open to the internet on a machine where you closed it, or after which Fleet or your tailnet could not get in. That also counts for removing a rule: one that drops port 5822 can be all that stands between the internet and a wide rule behind it. Fleet names that wide rule. Remove it first, and then the other one.
 
-**On the machine that Fleet runs on** Fleet changes nothing. After the same check you get commands to run there yourself, or the reason why not. They go by what the machine said last, and the window has the time. When you changed a rule since then, run this on it and press **Check now** first:
+On the machine that Fleet runs on, Fleet changes nothing. After the same check you get commands to run there yourself, or the reason why not. They go by what the machine said last, and the window has the time. When you changed a rule since then, run this on it and press **Check now** first:
 
 ```sh On the central machine
 sudo systemctl start fleet-audit

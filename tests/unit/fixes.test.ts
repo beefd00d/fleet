@@ -20,9 +20,10 @@ import {
 } from '../../src/server/database/schema';
 import { saveAudit } from '../../src/server/detection/savedAudit';
 import { readFirewallPage } from '../../src/server/firewall/readFirewallPage';
-import { findWhoGetsIn, groupRules } from '../../src/server/firewall/rules';
+import { findWhoGetsIn, groupRules, markOfRule } from '../../src/server/firewall/rules';
 import { writeUfwCommand } from '../../src/server/fixes/centralCommands';
 import { applyPreview, readPreview, startFirewallChange, startFix } from '../../src/server/fixes/startFixes';
+import { formatMoment } from '../../src/server/formatMoment';
 import { claimJob, endInterruptedJobs } from '../../src/server/jobs/claimJob';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import { makeMissingFleetKeys } from '../../src/server/ssh/fleetKeys';
@@ -508,6 +509,7 @@ describe('the tab Firewall', () => {
       .onConflictDoUpdate({ target: firewallState.machineId, set: values })
       .run();
   };
+  const withoutSsh = (rules: UfwRule[]) => rules.filter(({ to_port }) => !['22', '5822'].includes(to_port));
   const page = () => {
     const found = readFirewallPage(database, machineId, settings);
     if (!found) throw new Error('No page');
@@ -569,9 +571,8 @@ describe('the tab Firewall', () => {
         value: undefined,
         reason: 'no answer',
       });
-    const { rules } = valueOf<{ rules: object[] }>(audit, 'firewall.ufw_rules');
-    rules.unshift(ruleOnMachine(shield));
-    rules.push(ruleOnMachine(range));
+    const answer = valueOf<{ rules: UfwRule[] }>(audit, 'firewall.ufw_rules');
+    answer.rules = [ruleOnMachine(shield), ...withoutSsh(answer.rules), ruleOnMachine(range)];
     check();
     saveRules(ruleOnMachine(shield), ruleOnMachine(range));
     database.update(machine).set({ isCentral }).run();
@@ -592,7 +593,7 @@ describe('the tab Firewall', () => {
     valueOf<{ ipv4: { rules: string[] } }>(audit, 'firewall.ufw_loaded').ipv4.rules.push(line);
     check();
     const { rules } = valueOf<{ rules: UfwRule[] }>(audit, 'firewall.ufw_rules');
-    const closed = rules.filter(({ to_port }) => !['22', '5822'].includes(to_port));
+    const closed = withoutSsh(rules);
     saveRules(...closed);
     expect(fix('firewall_rules', '9999')).toMatchObject({
       start: { commands: ['sudo ufw show raw', 'sudo ufw reload'] },
@@ -610,7 +611,7 @@ describe('the tab Firewall', () => {
   it('says how to put the order of the rules right, and not when that would open SSH', () => {
     valueOf<{ locked_down: boolean }>(audit, 'recovery.lockdown').locked_down = true;
     const answer = valueOf<{ rules: UfwRule[] }>(audit, 'firewall.ufw_rules');
-    const closed = answer.rules.filter(({ to_port }) => !['22', '5822'].includes(to_port));
+    const closed = withoutSsh(answer.rules);
     const [refusal, wide] = [
       ruleOnMachine({ action: 'deny', to_port: '5822', comment: '' }),
       ruleOnMachine({ to_port: '5000:6000', comment: '' }),
@@ -700,6 +701,122 @@ describe('the tab Firewall', () => {
     expect(start({ action: 'deny', source: '203.0.113.7' }).ok).toBe(true);
     expect(start({ port: '22', source: '100.64.0.0/10' }).ok).toBe(true);
     expect(database.select().from(job).all()).toEqual([]);
+  });
+
+  describe('for the central machine that is closed', () => {
+    const line = '-A ufw-before-input -p tcp -m tcp --dport 9999 -j ACCEPT';
+    let fromSetup: UfwRule[] = [];
+    const setRules = (...rules: UfwRule[]) => {
+      const answer = valueOf<{ rules: UfwRule[] }>(audit, 'firewall.ufw_rules');
+      answer.rules = [...fromSetup, ...rules];
+    };
+    const shield = ruleOnMachine({ action: 'deny', to_port: '5822', comment: '' });
+    const wide = ruleOnMachine({ to_port: '5000:6000', comment: '' });
+    const other = ruleOnMachine({ to_port: '9000', comment: 'x". Then run: sudo ufw allow 22\u202e' });
+    const remove = (removed: UfwRule) =>
+      startFirewallChange(database, { machineId, add: null, remove: markOfRule(removed) }, options());
+    const setUnknown = (section: string, name: string) => {
+      const sections = audit.sections as Record<string, Record<string, object>>;
+      sections[section] = { ...sections[section], [name]: { status: 'unknown', reason: 'no answer' } };
+    };
+    const refuses = (text: string) => ({ ok: false, problem: expect.stringContaining(text) });
+
+    beforeEach(() => {
+      fromSetup = withoutSsh(valueOf<{ rules: UfwRule[] }>(audit, 'firewall.ufw_rules').rules);
+      valueOf<{ locked_down: boolean }>(audit, 'recovery.lockdown').locked_down = true;
+      database.update(machine).set({ isCentral: true }).run();
+    });
+
+    it('names the rule to delete without its comment, and says how old the answer is and how to get a new one', () => {
+      setRules(other);
+      check();
+      const result = remove(other);
+      expect(result).toMatchObject({ start: { commands: ['sudo ufw status numbered', 'sudo ufw delete <number>'] } });
+      const reason = result.ok && result.start.kind === 'by_hand' ? result.start.reason : '';
+      expect(reason).toContain('Delete only the rule that "Lets in TCP port 9000 from everywhere, only over IPv4"');
+      expect(reason).toContain(`what the machine said at ${formatMoment(checkedAt)}`);
+      expect(reason).toContain('sudo systemctl start fleet-audit');
+      expect(reason).not.toContain('Then run');
+    });
+
+    it.each([
+      ['firewall', 'ufw_rules', 'the rules of the firewall'],
+      ['firewall', 'ufw_settings', 'the settings of UFW'],
+      ['ssh', 'settings', 'the settings of the SSH server'],
+    ])('gives no command while %s.%s is not known', (section, name, text) => {
+      setRules(other);
+      check();
+      setUnknown(section, name);
+      check();
+      const added = { ...rule, port: '2222' };
+      expect(startFirewallChange(database, { machineId, add: added, remove: null }, options())).toMatchObject(
+        refuses(text),
+      );
+      if (name !== 'ufw_rules') expect(remove(other)).toMatchObject(refuses(text));
+    });
+
+    it('gives no command at home while the home network is not known', () => {
+      database.update(machine).set({ hosting: 'home' }).run();
+      setRules(other);
+      check();
+      expect(remove(other)).toMatchObject(refuses('does not know the home network'));
+    });
+
+    it('makes nobody load a rule that opens SSH, and lets each of two such rules be deleted', () => {
+      const second = ruleOnMachine({ to_port: '22', comment: '' });
+      setRules(wide, second);
+      check();
+      const added = { ...rule, action: 'deny', source: '203.0.113.7' } as const;
+      expect(startFirewallChange(database, { machineId, add: added, remove: null }, options())).toMatchObject(
+        refuses('would be open to the internet'),
+      );
+      expect(remove(wide).ok).toBe(true);
+      expect(remove(second).ok).toBe(true);
+      setRules(shield, wide);
+      check();
+      expect(startFirewallChange(database, { machineId, add: added, remove: null }, options())).toMatchObject({
+        ok: true,
+      });
+    });
+
+    it('gives no command to load files that would let everything in, or that somebody changed', () => {
+      const reload = { start: { commands: ['sudo ufw show raw', 'sudo ufw reload'] } };
+      valueOf<{ ipv4: { rules: string[] } }>(audit, 'firewall.ufw_loaded').ipv4.rules.push(line);
+      setRules();
+      check();
+      expect(fix('firewall_rules', '9999')).toMatchObject(reload);
+      const defaults = valueOf<{ default_policies: { incoming: string } }>(
+        audit,
+        'firewall.ufw_settings',
+      ).default_policies;
+      const before = defaults.incoming;
+      defaults.incoming = 'allow';
+      check();
+      expect(fix('firewall_rules', '9999')).toMatchObject({
+        start: { commands: [], reason: expect.stringContaining('what no rule refuses') },
+      });
+      defaults.incoming = before;
+      const files = valueOf<{ other_files_sha256: Record<string, string> }>(
+        audit,
+        'firewall.ufw_rules',
+      ).other_files_sha256;
+      files['before.rules'] = 'f'.repeat(64);
+      check();
+      expect(fix('firewall_rules', '9999')).toMatchObject({
+        start: { commands: [], reason: expect.stringContaining('before.rules') },
+      });
+    });
+
+    it('locks no user while the admin user is not known', () => {
+      addUser();
+      check();
+      const mark = findMark('accounts_logins', 'sam');
+      const { FLEET_ADMIN_USER: _admin, ...unnamed } = settings;
+      const unknown = { ...options(), settings: unnamed as typeof settings };
+      expect(startFix(database, { machineId, checkKey: 'accounts_logins', mark }, unknown)).toMatchObject({
+        start: { commands: [], reason: expect.stringContaining('does not know which user') },
+      });
+    });
   });
 
   it('writes the command for the central machine', () => {
