@@ -633,7 +633,9 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
   has a file of the same name in a `/run` of its own is left alone. When the holder is in a container, or cannot be found, `blocked_by` says so.
 - **A run whose lock was replaced writes nothing any more.** `arm`, `extend`, `confirm` and an undo look before every step that arms, confirms or forgets whether the file that they have locked is still the one in
   `/run`. If not, they stop: `arm`, `extend` and `confirm` with exit code 3. So a confirmation that comes too late neither marks the machine as locked down nor cancels the undo. For the moment between that look and the step, the undo removes
-  such a mark at its end, and arms itself again when it has to be tried again. A confirmation that the undo ends or replaces before it is through counts as none, also when it has turned the timer off already: the undo then puts the state back that was armed when it began to wait.
+  such a mark at its end, and arms itself again when it has to be tried again. A run that is through marks the lock file (mode 400) before it says so. A confirmation that ends or is replaced without that mark while an undo waits for it counts as none, also when it has turned the timer off already: the undo then puts the state back that was armed when it began to wait.
+  One that got through while the undo waited stays. When something else ends a
+  confirmation after it has turned the timer off, and no undo waits, the change stays too, although the command failed.
   An undo that is replaced by another one stops with exit code 1.
 - **A holder that goes on after all** and confirms or extends before the lock is replaced: the next look of the timer takes the opening away again.
 - **`arm`, `extend`, `confirm`, `keep` and `prepare`** wait 20 seconds for the lock, then fail, name the holder and have done nothing. `run`, `open` and
@@ -678,8 +680,8 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
   the lockdown role adds a manifest (`prepare`), which protects what is there but does not make true that the rest did not exist. That is the same task that brings this version of the tool, so no
   machine has the new tool and an unprotected state, unless its disk was too full for `prepare`.
 - **Such a state cannot show that its `sshd_config` was cut off,** and a short one is valid: sshd then uses its defaults, such as port 22 alone and passwords. So its settings of SSH are used only when all of this is true: a
-  main file that differs from the live one ends with a line break and has the `Include` line for `sshd_config.d` when that folder has files, sshd uses one of the ports that the undo opens, no kind of password login goes on that was off, and
-  `PermitRootLogin`, `UsePAM` and `Subsystem` differ from the live ones only when a file says so. Else the live files stay, SSH is opened, and `last_run` says `incomplete` and `damaged`. So it does not turn passwords on again where that was intended.
+  main file that differs from the live one ends with a line break and has the `Include` line for `sshd_config.d` when that folder has files, sshd uses one of the ports that the undo opens, no kind of password login goes on that was off,
+  no `AllowUsers`, `AllowGroups`, `DenyUsers` or `DenyGroups` is gone, and `PermitRootLogin`, `UsePAM` and `Subsystem` differ from the live ones only when a file says so. Else the live files stay, SSH is opened, and `last_run` says `incomplete` and `damaged`. So it does not turn passwords on again where that was intended. Other settings, such as `Match` and `ListenAddress`, are not compared: a file that was cut exactly at a line break and lost only those is used.
 - **An undo that an older version has armed** has no deadline that this tool can read, so it counts as due: it runs at the next look of the timer, early and never late. No role takes it over or confirms it. A setup that has
   to change the firewall stops until it has run, and then has to be started again.
 
