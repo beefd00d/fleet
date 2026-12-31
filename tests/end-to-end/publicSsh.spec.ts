@@ -7,6 +7,7 @@ import {
   expectCardsToHoldTheirContent,
   expectNoSidewaysScrolling,
   openPage,
+  openTab,
   takeScreenshot,
   test,
 } from './helpers';
@@ -96,7 +97,7 @@ test('keeps SSH open from the home network, and refuses while that is not known'
   await expect(section.getByRole('button', { name: 'Close public SSH' })).toHaveCount(0);
   await takeScreenshot(page, 'public-ssh-home-unknown');
 
-  await page.getByRole('tab', { name: 'Addresses' }).click();
+  await openTab(page, 'Addresses');
   await page
     .getByRole('listitem')
     .filter({ hasText: '192.168.1.77' })
@@ -104,7 +105,7 @@ test('keeps SSH open from the home network, and refuses while that is not known'
     .click();
   await page.getByRole('tooltip').getByRole('button', { name: 'Make primary' }).click();
   await expect(page.getByRole('listitem').filter({ hasText: '192.168.1.77' }).getByText('Primary')).toBeVisible();
-  await page.getByRole('tab', { name: 'Overview' }).click();
+  await openTab(page, 'Overview');
   await section.getByRole('button', { name: 'Close public SSH' }).click();
   const review = section.getByRole('region', { name: 'Before it is closed' });
   await expect(review).toContainText('192.168.1.0/24. SSH on port 5822 stays open from there');
