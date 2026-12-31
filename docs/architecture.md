@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.40.0 |
+| Version | 0.41.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 21:57 CST |
+| Last modified | 2026-12-30 22:03 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -340,6 +340,7 @@ also choose the machine that visitors reach, such as one with the role `prx`: th
 the machine, or one address of it.
 
 A save has all records of the entry, also one that stays as it is, so that two saves from the same page can never leave the name at two machines.
+With `coversNames` the job also stops when a record was added to the entry after it was queued (`listSiblings` in `siblings.ts`).
 
 **The check before saving** is the job `check_service`, because `web` asks no machine for anything. It changes nothing, and its result is `checkResult` in the parameters of the job.
 
@@ -353,7 +354,8 @@ A save has all records of the entry, also one that stays as it is, so that two s
 
 **Undo** puts back `before` of each change that was made, as a new save, which can be undone too. `findUndoProblem` in `history.ts` says when that does not work: a record was changed again, something else has the
 name by now, the answer of Porkbun is unknown, the job has not ended, a record of the name was added or moved
-since, the machine has lost the address, or it is the name of a machine. The new save has the ID of the old one in `undoes`, and a job whose save was undone cannot be run again.
+since, the machine has lost the address, or it is the name of a machine. The new save has the ID of the old one in `undoes`, and a job whose save was undone cannot be run again,
+unless the undo ended before its first change.
 
 **A new address.** Nothing is saved about it: `listOutdatedRecords` compares each record of Fleet with the address that its machine has now. The page of the machine and the Domains pages show the list with one button for all.
 

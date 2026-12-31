@@ -11,6 +11,7 @@ import {
   type SettledChange,
   type UnfinishedChange,
 } from './planRecords';
+import { linkToMachine, readAddresses } from './recordAddresses';
 import { columnsOf, noLink, savedRecordOf, savedRecordSchema, type SavedRecord } from './savedRecord';
 
 /** What every change to the records of one domain works with. */
@@ -91,7 +92,7 @@ const beginChange = ({ database, domainId, actor }: Zone, change: ZoneChange, { 
         .values({
           dnsRecordId: record.id,
           domainId,
-          before: change.action === 'create' ? null : presentRecordOf(change.record),
+          before: change.action === 'create' ? null : presentRecordOf(transaction, change.record),
           after: change.action === 'delete' ? null : change.after,
           reason,
           saveId,
@@ -159,20 +160,23 @@ function finishChange(transaction: Transaction, zone: Zone, finished: FinishedCh
   } else {
     transaction.delete(dnsRecord).where(eq(dnsRecord.id, record.id)).run();
   }
-  const before = record.externalId === null ? null : presentRecordOf(record);
+  const before = record.externalId === null ? null : presentRecordOf(transaction, record);
   const message = `${describeRecord(zone.domainName, after ?? record)}: ${valueOf(before)} → ${valueOf(after)}`;
   recordForMachines(transaction, [record.machineId, after?.link?.machineId], message, actor);
   zone.say(message);
 }
 
 /** What visitors got before the change. That is not what Fleet saved when somebody else had changed it. */
-function presentRecordOf(record: ManagedRecord): SavedRecord | null {
+function presentRecordOf(database: Reader, record: ManagedRecord): SavedRecord | null {
   const { outside } = record;
   const saved = savedRecordOf(record);
   if (!outside) return saved;
   if (outside.state === 'deleted') return null;
   const { type, name, content, ttl, prio } = outside;
-  return { type, name, content, ttl, prio, link: saved.link };
+  const values = { type, name, content, ttl, prio };
+  if (type === record.type && content === record.content) return { ...values, link: saved.link };
+  const [link = noLink] = linkToMachine(readAddresses(database), [values], record.groupId);
+  return { ...values, link };
 }
 
 const valueOf = (record: SavedRecord | null) => (record ? describeValue(record) : 'none');

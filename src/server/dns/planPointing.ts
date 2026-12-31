@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { and, eq, inArray, notInArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import {
   recordTypeOfFamily,
   type AddressChoice,
@@ -70,14 +70,6 @@ export const findManagedDomain = (database: Reader, domainId: string) =>
 
 export const notManagedProblem = 'Fleet does not manage this domain any more';
 
-/** The A and AAAA records that are in the entries with these group IDs, except from the records with these IDs. */
-export const listSiblings = (database: Reader, groupIds: readonly string[], exceptIds: readonly string[]) =>
-  database
-    .select()
-    .from(dnsRecord)
-    .where(and(inArray(dnsRecord.groupId, [...groupIds]), notInArray(dnsRecord.id, [...exceptIds])))
-    .all();
-
 /** What visitors get now from everything in a domain, except from the records with these IDs. */
 export const listOthers = (database: Reader, domainId: string, exceptIds: readonly string[]) =>
   database
@@ -133,7 +125,9 @@ export function planPointing(
         ? 'Choose "Manage in Fleet" for it, and edit it then'
         : occupied.purpose === machineNamePurpose
           ? 'It is the name of a machine, so choose another one'
-          : 'Edit it';
+          : rows.length > 0
+            ? 'Delete that entry first'
+            : 'Edit it';
     return { ok: false, problem: `${whole} points at ${occupied.content} already. ${advice}` };
   }
 

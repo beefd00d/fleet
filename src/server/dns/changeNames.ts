@@ -26,12 +26,12 @@ import {
   findSeenRows,
   goneProblem,
   listOthers,
-  listSiblings,
   notManagedProblem,
   planPointing,
 } from './planPointing';
 import { wholeName } from './planRecords';
 import { findWantedAddress, readAddresses } from './recordAddresses';
+import { listSiblingsOf } from './siblings';
 import { noLink, savedRecordOf, type SavedRecord } from './savedRecord';
 
 // What the owner changes on the Domains pages. Each function checks it, and queues the job that does it.
@@ -43,7 +43,7 @@ const inTransaction = (database: Database, change: (transaction: Transaction) =>
 
 const queueSave = (
   transaction: Transaction,
-  save: { reason: string; actor: string; changes: PlannedChange[]; undoes?: string },
+  save: { reason: string; actor: string; changes: PlannedChange[]; undoes?: string; coversNames?: boolean },
 ): JobQueued => ({ ok: true, jobId: queueRecordsSave(transaction, { saveId: randomUUID(), ...save }) });
 
 /** The machines that a name can point at, or that a service can run on. */
@@ -98,7 +98,12 @@ export const pointName = (database: Database, input: Pointing, actor: string): J
     const { name, changes, changesNothing } = planned.plan;
     if (changesNothing) return { ok: false, problem: `${name} points there already, so nothing changes` };
     const target = transaction.select().from(machine).where(eq(machine.id, input.machineId)).get();
-    return queueSave(transaction, { reason: `Point ${name} at ${target?.name ?? 'a machine'}`, actor, changes });
+    return queueSave(transaction, {
+      reason: `Point ${name} at ${target?.name ?? 'a machine'}`,
+      actor,
+      changes,
+      coversNames: true,
+    });
   });
 
 export const saveOtherRecord = (database: Database, input: OtherRecordInput, actor: string): JobQueued =>
@@ -141,14 +146,17 @@ export const deleteRecords = (
       return { ok: false, problem: goneProblem };
     }
     if (!isEmailConfirmed && found.rows.some(isUsedForEmail)) return { ok: false, problem: emailProblem };
-    const groupIds = found.rows.flatMap(({ groupId }) => groupId ?? []);
-    const ids = found.rows.map(({ id }) => id);
-    if (listSiblings(transaction, groupIds, ids).length > 0) return { ok: false, problem: goneProblem };
     const changes = found.rows.map((row) => {
       const seen = savedRecordOf(row);
       return { domainId: row.domainId, recordId: row.id, seen, saved: seen, after: null };
     });
-    return queueSave(transaction, { reason: `Delete ${wholeName(managed.domain.name, first)}`, actor, changes });
+    if (listSiblingsOf(transaction, changes).length > 0) return { ok: false, problem: goneProblem };
+    return queueSave(transaction, {
+      reason: `Delete ${wholeName(managed.domain.name, first)}`,
+      actor,
+      changes,
+      coversNames: true,
+    });
   });
 
 /** Puts back everything that was saved at once. That is a change like any other, so it can be undone too. */
@@ -174,7 +182,7 @@ export const undoSave = (database: Database, { saveId, isEmailConfirmed }: UndoR
       return { domainId: row.domainId, recordId: row.id, seen: values, saved: values, after: values };
     });
     const reason = `Undo: ${save[0]?.reason ?? ''}`;
-    return queueSave(transaction, { reason, actor, changes: [...changes, ...stay], undoes: saveId });
+    return queueSave(transaction, { reason, actor, changes: [...changes, ...stay], coversNames: true, undoes: saveId });
   });
 
 /** The records whose machine has another address by now, in all managed domains. */

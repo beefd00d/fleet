@@ -26,6 +26,7 @@ import {
   wholeName,
   type ManagedRecord,
 } from './planRecords';
+import { listSiblingsOf } from './siblings';
 import { columnsOf, savedRecordOf, savedRecordSchema, type SavedRecord } from './savedRecord';
 
 /** One record that a job changes. It is decided before the job is queued, from what the owner saw. */
@@ -48,6 +49,8 @@ export const recordsSaveSchema = z.object({
   reason: z.string(),
   actor: z.string(),
   changes: z.array(plannedChangeSchema),
+  /** It has every A and AAAA record of its names. One that was added since makes it out of date. */
+  coversNames: z.boolean().optional(),
   /** The save that this one puts back. */
   undoes: idSchema.optional(),
 });
@@ -72,7 +75,7 @@ interface OpenZone {
 export async function applyChanges(
   database: Database,
   settings: PorkbunSettings,
-  { saveId, reason, actor, changes }: RecordsSave,
+  { saveId, reason, actor, changes, coversNames = false }: RecordsSave,
   { say, signal }: { say: (line: string) => void; signal: AbortSignal },
 ): Promise<void> {
   const saved = readPorkbunKeys(settings);
@@ -88,6 +91,14 @@ export async function applyChanges(
     };
   });
 
+  const requireWholeNames = () => {
+    if (coversNames && listSiblingsOf(database, changes).length > 0) {
+      throw new RecordsChanged(
+        'Another record of this name was added after this job was queued. Nothing more was changed',
+      );
+    }
+  };
+
   try {
     const problems: string[] = [];
     for (const { zone, changes: ofZone } of zones) {
@@ -98,10 +109,12 @@ export async function applyChanges(
         if (decision.state === 'problem') problems.push(decision.problem);
       }
     }
+    requireWholeNames();
     if (problems.length > 0) throw new RecordsChanged(`${problems.join('. ')}. Nothing was changed`);
     for (const { zone, changes: ofZone } of zones) {
       if (!requireManaged(database, zone.domainId).nameserversOk) await checkBeforeFirstChange(zone);
       for (const change of ofZone) {
+        requireWholeNames();
         await applyChange(zone, change, { ofZone, why: { reason, saveId } });
       }
     }

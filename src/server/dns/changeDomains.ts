@@ -172,7 +172,9 @@ function keepOutside(
   const values = valuesOf(outside);
   // Fleet would put its own value back when the name of a machine is not left to the owner.
   const isMachineName = record.purpose === machineNamePurpose;
-  const [link = noLink] = isMachineName ? [] : linkToMachine(readAddresses(transaction), [values], record.groupId);
+  // An alias that became an address is an entry of its own.
+  const groupId = record.groupId ?? (isAddressType(values.type) ? randomUUID() : null);
+  const [link = noLink] = isMachineName ? [] : linkToMachine(readAddresses(transaction), [values], groupId);
   const after: SavedRecord = { ...values, link };
   noteChange(transaction, { record, after, actor, ...why });
   transaction

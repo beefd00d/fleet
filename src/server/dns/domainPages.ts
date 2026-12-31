@@ -139,7 +139,7 @@ function readRecords(database: Reader, { id, name: domainName }: Domain, known: 
             : { machineId: runsOnMachineId, machineName: machineNames.get(runsOnMachineId) ?? '' },
         records,
         warnings: [
-          ...(isReachMixed
+          ...(['internet', 'tailnet'].every((wanted) => group.some(({ reach }) => reach === wanted))
             ? ['One record of this name is for the internet and the other for Tailscale only. Edit it to choose one']
             : []),
           ...listNameWarnings(records, ofName.length > group.length),

@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull } from 'drizzle-orm';
 import { isUsedForEmail, type DnsSave } from '../../shared';
 import type { Reader } from '../database/connection';
 import { dnsChange, dnsRecord, domain } from '../database/schema';
@@ -7,8 +7,9 @@ import { findConflict } from './findConflict';
 import { machineNamePurpose } from './machineNames';
 import { describeValue, isAddressType, isUnchanged, wholeName } from './planRecords';
 import { isSaveUnfinished } from '../jobs/runningJobs';
-import { listOthers, listSiblings, outsideProblem } from './planPointing';
+import { listOthers, outsideProblem } from './planPointing';
 import { findOwners, readAddresses } from './recordAddresses';
+import { listSiblings } from './siblings';
 import { savedRecordSchema, type SavedRecord } from './savedRecord';
 
 /** The page shows the newest changes. Older ones stay in the database. */
@@ -41,8 +42,26 @@ export const listSiblingsOfSave = (database: Reader, changes: readonly SavedChan
   const made = changes.filter(({ result }) => result === 'succeeded');
   return listSiblings(
     database,
-    made.flatMap(({ before }) => before?.link?.groupId ?? []),
-    made.flatMap(({ dnsRecordId }) => dnsRecordId ?? []),
+    made.map(({ dnsRecordId, before, after }) => ({ recordId: dnsRecordId ?? '', before, after })),
+  );
+};
+
+/** Whether a record was made or changed after this save. */
+const isChangedSince = (database: Reader, { id }: { id: string }, made: readonly SavedChange[]) => {
+  const madeAt = Math.max(...made.map(({ changedAt }) => changedAt.getTime()));
+  return Boolean(
+    database
+      .select({ id: dnsChange.id })
+      .from(dnsChange)
+      .where(
+        and(
+          eq(dnsChange.dnsRecordId, id),
+          eq(dnsChange.result, 'succeeded'),
+          gt(dnsChange.changedAt, new Date(madeAt)),
+        ),
+      )
+      .limit(1)
+      .get(),
   );
 };
 
@@ -70,20 +89,30 @@ export function findUndoProblem(database: Reader, changes: readonly SavedChange[
   }
   const siblings = listSiblingsOfSave(database, made);
   if (siblings.some(({ outside }) => outside !== null)) return outsideProblem;
-  for (const { before } of made) {
-    if (!before) continue;
-    const isElsewhere = siblings.some(
+  const later = siblings.filter((row) => isChangedSince(database, row, made));
+  for (const { before, after } of made) {
+    const link = (before ?? after)?.link;
+    // Putting this one back would then send visitors to two machines, or leave a record that was added to it.
+    const isSplit = later.some(
       ({ groupId, machineId, reach }) =>
-        groupId === before.link?.groupId && (machineId !== before.link.machineId || reach !== before.link.reach),
+        groupId === link?.groupId && (!before || machineId !== link.machineId || reach !== link.reach),
     );
-    if (isElsewhere) return 'Another record of this name was added or changed since then';
-    if (!hasAddressStill(database, before)) return `The machine does not have the address ${before.content} any more`;
+    if (isSplit) return 'Another record of this name was added or changed since then';
+    if (before && !hasAddressStill(database, before))
+      return `The machine does not have the address ${before.content} any more`;
   }
   const ownIds = made.flatMap(({ dnsRecordId }) => dnsRecordId ?? []);
   for (const { dnsRecordId, domainId, domainName, before, after } of made) {
     if (after === null) {
-      const conflict = before && findConflict(domainName, before, listOthers(database, domainId, ownIds));
+      if (!before) continue;
+      const others = listOthers(database, domainId, ownIds);
+      const conflict = findConflict(domainName, before, others);
       if (conflict) return conflict;
+      const isTaken = others.some(
+        ({ type, name, groupId }) =>
+          isAddressType(type) && name === before.name && (groupId === null || groupId !== before.link?.groupId),
+      );
+      if (isAddressType(before.type) && isTaken) return 'The name has another entry by now';
       continue;
     }
     const row = dnsRecordId ? database.select().from(dnsRecord).where(eq(dnsRecord.id, dnsRecordId)).get() : undefined;

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import { dnsChange, dnsRecord, domain, job, machineAddress } from '../../src/server/database/schema';
 import { applyChanges } from '../../src/server/dns/applyChanges';
-import { setDomainManaged, takeOverRecords } from '../../src/server/dns/changeDomains';
+import { setDomainManaged, settleOutsideChange, takeOverRecords } from '../../src/server/dns/changeDomains';
 import {
   deleteRecords,
   listOutdatedRecords,
@@ -375,6 +375,69 @@ describe('two changes of one name', () => {
     expect(present()).toEqual(['A photos.example.com 192.0.2.20']);
   });
 
+  it.each(['undo', 'delete'] as const)('stops a queued %s when a record was added before it ran', async (kind) => {
+    await point({ addresses: ipv4Only });
+    const moved = await point({ seen: seen(), machineId: silverId, addresses: ipv4Only });
+    const before = seen();
+    pointName(database, pointing({ seen: before, machineId: silverId }), actor);
+    const queued =
+      kind === 'undo' ? undo(moved) : deleteRecords(database, { records: before, isEmailConfirmed: false }, actor);
+    expect(queued).toMatchObject({ ok: true });
+    await runSave(-2);
+    await expect(runSave(-1)).rejects.toThrow('Another record of this name was added');
+    expect(present()).toEqual(['A photos.example.com 192.0.2.30', 'AAAA photos.example.com 2001:db8::30']);
+  });
+
+  it('are not undone when a record was added to what they made', async () => {
+    const created = await point({ addresses: ipv4Only });
+    const added = await point({ seen: seen() });
+    expect(undo(created)).toMatchObject({ ok: false });
+    expect(undo(added)).toMatchObject({ ok: true });
+  });
+
+  it('do not offer to undo a deletion when the name has another entry by now', async () => {
+    await point({ addresses: ipv4Only });
+    deleteRecords(database, { records: seen(), isEmailConfirmed: false }, actor);
+    const saveId = await runSave();
+    const record = { id: '7', type: 'AAAA', name: 'photos.example.com', content: '2001:db8::99', ttl: '600' };
+    porkbun.records.push({ ...record, prio: '0' });
+    await read();
+    expect(undo(saveId)).toMatchObject({ ok: false, problem: expect.stringContaining('another entry') as string });
+  });
+
+  /** Changes a record at Porkbun and settles it on the page. */
+  async function changeOutside(type: string, change: { name?: string; content?: string }, choice: 'keep' | 'restore') {
+    const record = porkbun.records.find((candidate) => candidate.type === type);
+    if (!record) throw new Error('There is no record');
+    Object.assign(record, change);
+    await read();
+    const shown = nameOf('photos.example.com').records.find((candidate) => candidate.type === type);
+    if (shown?.outside?.state !== 'changed') throw new Error('Nothing was noticed');
+    const { state: _, ...values } = shown.outside;
+    const input = { recordId: shown.id, choice, seen: values, isEmailConfirmed: false };
+    expect(settleOutsideChange(database, input, actor)).toMatchObject({ ok: true });
+  }
+
+  it('can be undone after the value of Fleet was put back over one from outside', async () => {
+    await point();
+    await changeOutside('A', { content: '203.0.113.9' }, 'restore');
+    const saveId = await runSave();
+    expect(present()).toContain('A photos.example.com 192.0.2.20');
+    expect(undo(saveId)).toMatchObject({ ok: true });
+    await runSave();
+    expect(present()).toContain('A photos.example.com 203.0.113.9');
+    // The record follows no machine now, and that is no word about Tailscale.
+    expect(nameOf('photos.example.com').warnings.join()).not.toContain('Tailscale');
+  });
+
+  it('leave a record alone that was renamed at Porkbun, and kept', async () => {
+    await point();
+    await changeOutside('AAAA', { name: 'photos2.example.com' }, 'keep');
+    expect(deleteRecords(database, { records: seen(), isEmailConfirmed: false }, actor)).toMatchObject({ ok: true });
+    await runSave();
+    expect(present()).toEqual(['AAAA photos2.example.com 2001:db8::20']);
+  });
+
   it('are not undone while the job still runs', async () => {
     await point();
     pointName(database, pointing({ seen: seen(), machineId: silverId }), actor);
@@ -395,15 +458,21 @@ describe('two changes of one name', () => {
     await point();
     const saveId = await point({ seen: seen(), machineId: silverId });
     const jobId = database.select().from(job).where(eq(job.type, 'change_records')).all().at(-1)?.id ?? '';
-    undo(saveId);
-    await runSave();
-    expect(
+    const again = () =>
       runJobAgain(
         database,
         { jobId, login: null, tryAnyway: false },
         { actor, settings: parseWebSettings(process.env) },
-      ),
-    ).toMatchObject({
+      );
+    // An undo that never began leaves everything as it was.
+    const cancelled = undo(saveId);
+    if (!cancelled.ok) throw new Error(cancelled.problem);
+    database.update(job).set({ status: 'cancelled' }).where(eq(job.id, cancelled.jobId)).run();
+    expect(again()).toMatchObject({ ok: true });
+    await runSave();
+    undo(saveId);
+    await runSave();
+    expect(again()).toMatchObject({
       ok: false,
       problem: expect.stringContaining('You undid') as string,
     });
