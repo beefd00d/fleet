@@ -282,7 +282,7 @@ function Approval({ jobId, plan, readKey }: { jobId: string; plan: TrueNasPlan; 
       <p className="mt-0 mb-2">
         {changes.length > 0 ? 'Fleet makes these changes, and no others:' : 'Everything is there already.'}
       </p>
-      <ol className="mt-0 mb-3 pl-5">
+      <ol className="mt-0 mb-3 list-decimal ps-5">
         {changes.map((text) => (
           <li key={text} className="wrap-anywhere">
             {text}
