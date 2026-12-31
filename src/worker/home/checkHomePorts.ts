@@ -5,7 +5,7 @@ import { readHomePortId } from '../../server/checks/judges/home';
 import { saveResults } from '../../server/checks/saveResults';
 import { readSubject } from '../../server/checks/subject';
 import type { Database, Reader, Transaction } from '../../server/database/connection';
-import { expectedState, machine, machineAddress } from '../../server/database/schema';
+import { checkResult, expectedState, machine, machineAddress } from '../../server/database/schema';
 import { readSavedAudit } from '../../server/detection/savedAudit';
 import { findRouteIntoHome, type Route } from '../../server/home/homeGateway';
 import { homePortsKey, readHomePorts, saveHomeSnapshot } from '../../server/home/homeSnapshots';
@@ -277,6 +277,15 @@ async function lookAtHome(
 
 type HomeMachine = typeof machine.$inferSelect;
 
+const hasHomeResult = (database: Reader, machineId: string) =>
+  Boolean(
+    database
+      .select({ id: checkResult.id })
+      .from(checkResult)
+      .where(and(eq(checkResult.machineId, machineId), eq(checkResult.checkKey, homePortsCheckKey)))
+      .get(),
+  );
+
 /** Saves what answers, and lets the checks tell the owner about it. */
 function saveLook(
   transaction: Transaction,
@@ -302,8 +311,9 @@ function saveLook(
         );
   const payload = problem === null ? { openPorts, askedPorts, checkedAt: seenAt, problem } : { ...before, problem };
   saveHomeSnapshot(transaction, id, { integration: homePortsKey, payload }, now);
-  // One that Fleet has not set up yet has no findings that the owner could see or accept.
-  if (!listCheckedMachines(transaction).some((checked) => checked.id === id)) return;
+  // One that Fleet has not set up yet has no findings that the owner could accept, but can have taken over some, which must be able to end.
+  const isChecked = listCheckedMachines(transaction).some((checked) => checked.id === id);
+  if (!isChecked && !hasHomeResult(transaction, id)) return;
   const subject = readSubject(transaction, settings, {
     machine: current,
     audit: { problem: 'Only the home was looked at' },

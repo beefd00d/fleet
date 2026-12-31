@@ -71,7 +71,8 @@ export function leaveHome(
   now = new Date(),
 ) {
   const seen = readHomePorts(transaction, id);
-  if (seen && locationId !== null) {
+  // A gateway that never got to look knows nothing, and must not replace what waits already.
+  if (seen?.data.checkedAt && locationId !== null) {
     const state = {
       leftAt: now,
       ports: seen.data,
@@ -89,13 +90,16 @@ export function leaveHome(
   transaction.delete(expectedState).where(acceptedOf(id)).run();
 }
 
+type NewGateway = Pick<typeof machine.$inferSelect, 'id' | 'locationId' | 'isCentral'>;
+
 /** Gives a new gateway what is known about its home. Without that the next look is the first one there. */
 function takeOverHome(
   transaction: Transaction,
-  { id: machineId, locationId }: Pick<typeof machine.$inferSelect, 'id' | 'locationId'>,
+  { id: machineId, locationId, isCentral }: NewGateway,
   now = new Date(),
 ) {
-  if (locationId === null) return;
+  // Fleet cannot look at its own home from outside, so there a finding would never end.
+  if (locationId === null || isCentral) return;
   const { [locationId]: state, ...others } = readHomes(transaction, now);
   if (!state) return;
   const { ports, fetchedAt, result, accepted } = state;
@@ -115,11 +119,7 @@ function takeOverHome(
 }
 
 /** When a machine becomes the gateway of a home. The home and its devices are asked soon. */
-export function startWatchingHome(
-  transaction: Transaction,
-  gateway: Pick<typeof machine.$inferSelect, 'id' | 'locationId'>,
-  actor: string,
-) {
+export function startWatchingHome(transaction: Transaction, gateway: NewGateway, actor: string) {
   takeOverHome(transaction, gateway);
   requestTask(transaction, { taskKey: 'home_ports_check', machineId: null, actor });
   requestTask(transaction, { taskKey: 'network_read', machineId: null, actor });

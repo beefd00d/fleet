@@ -265,7 +265,7 @@ export function assignMachine(
       if ('problem' in outcome) return { ok: false, problem: outcome.problem };
       if (found.target.isHomeGateway && found.target.locationId !== input.locationId) {
         leaveHome(transaction, found.target);
-        startWatchingHome(transaction, { id: input.machineId, locationId: input.locationId }, actor);
+        startWatchingHome(transaction, { ...found.target, locationId: input.locationId }, actor);
       }
       const message = describeChanges(outcome.changes);
       recordEvent(transaction, { machineId: input.machineId, type: 'machine_changed', message, actor });

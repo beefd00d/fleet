@@ -772,8 +772,8 @@ a warning when it was open at the first look (`isFromFirstLook`), because the ow
 - A known port that stays silent is asked once more in the same look, because one lost answer would end its finding and tell it again.
 - A look that failed, also because the central machine had no way out, keeps the open findings and makes the check `unknown`. The home that Fleet itself is in is "not checked".
 - A port that the owner accepted is asked at each look, and is forgotten when it is closed for more than 24 hours.
-- A gateway that Fleet has not set up yet gets the snapshot and no findings, as it gets no other checks.
-- **What was found and accepted belongs to the home, which is the location.** `leaveHome` (`src/server/home/homesWithoutGateway.ts`) puts it into the setting `homes_without_gateway` when the machine is no gateway there any more or moves away, and `startWatchingHome` gives it to the next gateway of that location. After 24 hours without a gateway it is forgotten, and the next look is a first one again.
+- A gateway that Fleet has not set up yet gets the snapshot and no findings, as it gets no other checks. Findings that it took over from the gateway before are still judged, so that they can end.
+- **What was found and accepted belongs to the home, which is the location.** `leaveHome` (`src/server/home/homesWithoutGateway.ts`) puts it into the setting `homes_without_gateway` when the machine is no gateway there any more or moves away, and `startWatchingHome` gives it to the next gateway of that location. After 24 hours without a gateway it is forgotten, and the next look is a first one again. The central machine as gateway takes nothing over, because it cannot look at its own home, and the 24 hours run on.
 
 ## Reading and changing a machine
 

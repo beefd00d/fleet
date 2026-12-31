@@ -708,6 +708,36 @@ describe('the open ports of a home', () => {
     expect(messages()).toHaveLength(sent);
   });
 
+  it('lets a finding end that a gateway took over before Fleet has set it up', async () => {
+    await findPorts();
+    setHomeGateway(gatewayId, false);
+    database.update(machine).set({ manageLevel: 'record' }).where(eq(machine.id, serverId)).run();
+    addAddress(serverId, '100.64.0.7', 'tailnet');
+    saveWay(serverId, '100.64.0.7', { hostKey: keyOf('D') });
+    setHomeGateway(serverId, true);
+    gatewayId = serverId;
+    expect(isAtRisk()).toBe(true);
+    await look(8123);
+    expect(isAtRisk()).toBe(false);
+  });
+
+  it('gives nothing to the central machine, which cannot look, and keeps it for the next gateway', async () => {
+    await findPorts();
+    const before = readPorts();
+    const first = gatewayId;
+    setHomeGateway(first, false);
+    database.update(machine).set({ isCentral: true }).where(eq(machine.id, serverId)).run();
+    addAddress(serverId, '100.64.0.7', 'tailnet');
+    setHomeGateway(serverId, true);
+    gatewayId = serverId;
+    await check();
+    expect(readPorts()).toMatchObject({ state: 'not_checked', differences: [] });
+    setHomeGateway(serverId, false);
+    setHomeGateway(first, true);
+    gatewayId = first;
+    expect(readPorts()).toEqual(before);
+  });
+
   it('forgets them when the home had no gateway for more than a day', async () => {
     await findPorts();
     vi.useFakeTimers({ toFake: ['Date'] });
