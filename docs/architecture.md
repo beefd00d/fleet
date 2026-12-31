@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.54.0 |
+| Version | 0.55.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 03:18 CST |
+| Last modified | 2026-12-31 03:31 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -331,9 +331,9 @@ saved then) and `after`.
 2. It checks all changes before the first one. When a record is neither `seen` nor `after`, the owner decided something else about it since (`saved`), or another record is in
    the way, nothing is changed. Neither is a new A or AAAA record made when the name has one in another entry, which would send visitors to two machines.
 3. Before each change it reads the records again and compares once more. It changes, then creates, then deletes, so that a name is never without a record in between.
-4. **The last decision of the owner counts** (`laterDecisions.ts`). A change is left out when a later save of the same name, or of the same other record, was made or waits for its turn. That is looked at before each change, so a move that was cut off never
+4. **The last decision of the owner counts** (`laterDecisions.ts`). A change is left out when a later save of the same name, or of the same other record, was made or waits for its turn. That is looked at before each change, and once more in the transaction that begins it, so a move that was cut off never
    runs over the one back, and its step ends as skipped with what it had changed already. The later save begins with what the earlier one left (`beginAfterEarlier`). For A and AAAA only a save of the whole name counts (`coversNames`): following
-   a new address is no decision about where a name points. Later means a higher place in the table `job`. Pointing a name at where it is already is refused, except while a job would still move it.
+   a new address is no decision about where a name points. Deleting an extra address of others (`isForeign`) decides about that record only. Later means a higher place in the table `job`, and a job that is run again keeps the place of the first one. A job that stops says what it changed, what it did not, and which change got no answer (`describeProgress`). Pointing a name at where it is already is refused, except while a job would still move it.
 5. A TTL that somebody changed at Porkbun stops a job only when the job changes the TTL too. Otherwise it is kept.
 6. A change that is there already counts as done. So a job can run again at any time.
 
@@ -359,7 +359,7 @@ showed them (`SeenRecord`), and are refused when one is something else by now or
 also choose the machine that visitors reach, such as one with the role `prx`: the records have its address (`machine_id`), and the first one is `runs_on_machine_id`. The address is `primary`, which follows
 the machine, or one address of it.
 
-A save has all records of the entry, also one that stays as it is, so that two saves from the same page can never leave the name at two machines. An alias that leads back to itself over others in the managed domains is refused (`findAliasLoop`).
+A save has all records of the entry, also one that stays as it is, so that two saves from the same page can never leave the name at two machines. An alias that leads back to itself over others in the managed domains, wildcards too, is refused (`findAliasLoop`).
 With `coversNames` the job also stops when a record was added to the entry after it was queued (`listSiblings` in `siblings.ts`).
 
 **The check before saving** is the job `check_service`, because `web` asks no machine for anything. It changes nothing, and its result is `checkResult` in the parameters of the job.

@@ -1,11 +1,11 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { Reader } from '../database/connection';
 import { dnsRecord, domain } from '../database/schema';
 import type { DnsRecordValues } from '../integrations/dnsProvider';
 import { isAddressType, isSameRecord, pointingTypes, wholeName } from './planRecords';
 
 /** Their value is the name that visitors get the addresses of. */
-const hostTypes = ['CNAME', 'ALIAS'];
+const hostTypes: readonly string[] = ['CNAME', 'ALIAS'];
 const targetOf = ({ content }: DnsRecordValues) => content.toLowerCase().replace(/\.$/, '');
 
 /**
@@ -53,25 +53,44 @@ export function findAliasLoop(
   { domainName, record, exceptIds }: { domainName: string; record: DnsRecordValues; exceptIds: readonly string[] },
 ): string | null {
   if (!hostTypes.includes(record.type)) return null;
-  const targets = new Map(
-    database
-      .select({ row: dnsRecord, domainName: domain.name })
-      .from(dnsRecord)
-      .innerJoin(domain, eq(dnsRecord.domainId, domain.id))
-      .where(and(eq(domain.managed, true), inArray(dnsRecord.type, hostTypes)))
-      .all()
-      .filter(({ row }) => !exceptIds.includes(row.id) && row.outside?.state !== 'deleted')
-      .map(({ row, domainName: ofDomain }) => {
-        const present = row.outside?.state === 'changed' ? row.outside : row;
-        return [wholeName(ofDomain, present), targetOf(present)];
-      }),
-  );
+  const rows = database
+    .select({ row: dnsRecord, ofDomain: domain.name })
+    .from(dnsRecord)
+    .innerJoin(domain, eq(dnsRecord.domainId, domain.id))
+    .where(eq(domain.managed, true))
+    .all()
+    .filter(({ row }) => !exceptIds.includes(row.id) && row.outside?.state !== 'deleted')
+    .map(({ row, ofDomain }) => ({ ofDomain, present: row.outside?.state === 'changed' ? row.outside : row }));
+  const present = [...rows, { ofDomain: domainName, present: record }];
+  /** The aliases by name, and null for a name that has only other records. */
+  const targets = new Map<string, string | null>();
+  for (const { ofDomain, present: one } of present) {
+    const own = wholeName(ofDomain, one);
+    targets.set(own, hostTypes.includes(one.type) ? targetOf(one) : (targets.get(own) ?? null));
+  }
   const name = wholeName(domainName, record);
   const passed = [targetOf(record)];
-  for (let next = targets.get(passed[0] ?? ''); next !== undefined; next = targets.get(next)) {
-    if (next === name) return `${name} would lead back to itself: ${[name, ...passed, name].join(' → ')}`;
-    if (passed.includes(next)) return null;
+  for (;;) {
+    const current = passed.at(-1) ?? '';
+    const answering = findAnswering(targets, current);
+    if (answering === name) {
+      const path = [name, ...passed, ...(current === name ? [] : [name])];
+      return `${name} would lead back to itself: ${path.join(' → ')}`;
+    }
+    const next = answering === undefined ? null : targets.get(answering);
+    if (!next || passed.includes(next)) return null;
     passed.push(next);
   }
-  return null;
+}
+
+/** The name whose records are given for this one: its own, or those of the nearest `*` above it when it has none. */
+function findAnswering(names: ReadonlyMap<string, unknown>, name: string): string | undefined {
+  if (names.has(name)) return name;
+  const parts = name.split('.');
+  for (let start = 1; start < parts.length; start += 1) {
+    const parent = parts.slice(start).join('.');
+    if (names.has(`*.${parent}`)) return `*.${parent}`;
+    if (names.has(parent)) return undefined;
+  }
+  return undefined;
 }

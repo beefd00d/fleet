@@ -430,6 +430,7 @@ async function finishJob(page: Page, fleet: RunningFleet) {
   await expect(page).toHaveURL(/\/jobs\//);
   await runJob(fleet);
   await expect(page.getByText('Done', { exact: true }).first()).toBeVisible(jobTime);
+  await expectReadableText(page);
   await page.getByRole('link', { name: 'example.com', exact: true }).click();
   await expect(page.getByRole('list', { name: 'Names' })).toBeVisible();
 }
@@ -444,6 +445,7 @@ test('points a name at a machine, moves it to another one and points it back', a
   await choose(page, 'Machine that runs the service', 'copper');
   await choose(page, 'IPv4 address of copper', 'Client site');
   await expectToFit(page);
+  await expectReadableText(page);
   await takeScreenshot(page, 'point-name');
   await button(page, 'Check the service').click();
   await expect(page.getByText('Fleet asks the machine for the service')).toBeVisible();
@@ -493,6 +495,7 @@ test('points a name at a machine, moves it to another one and points it back', a
   await expect(page.getByText('192.0.2.30 gives no answer')).toBeVisible(jobTime);
   await expect(page.getByText('silver has no IPv6 address, so the AAAA record is removed')).toBeVisible();
   await expectToFit(page);
+  await expectReadableText(page);
   await takeScreenshot(page, 'point-review');
   const note = page.getByRole('alert').filter({ hasText: 'This moves visitors, not data' });
   await expect(note).toContainText('Stop anything that writes data on copper before the switch');

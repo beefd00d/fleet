@@ -58,8 +58,8 @@ export async function applyChanges(
   let { changes } = save;
   let isReplaced = false;
 
-  const requireWholeNames = () => {
-    if (coversNames && listSiblingsOf(database, changes).length > 0) {
+  const requireWholeNames = (reader: Reader) => {
+    if (coversNames && listSiblingsOf(reader, changes).length > 0) {
       throw new RecordsChanged('Another record of this name was added after this job was queued');
     }
   };
@@ -88,23 +88,32 @@ export async function applyChanges(
         return decision.state === 'problem' ? decision.problem : [];
       }),
     );
-    requireWholeNames();
+    requireWholeNames(database);
     if (problems.length > 0) throw new RecordsChanged(problems.join('. '));
     for (const zone of zones) {
       if (!requireManaged(database, zone.domainId).nameserversOk) await checkBeforeFirstChange(zone);
       for (const change of ofZone(zone)) {
-        // The owner can decide again at any moment.
-        if (!listChangesThatCount(database, { ...save, changes }).includes(change)) {
+        // The owner can decide again at any moment, also while Porkbun is asked what is there.
+        const requireCurrent = (reader: Reader) => {
+          if (!listChangesThatCount(reader, { ...save, changes }).includes(change)) throw new ChangeReplaced();
+          requireWholeNames(reader);
+        };
+        try {
+          requireCurrent(database);
+          await applyChange({ ...zone, requireCurrent }, change, { ofZone: ofZone(zone), why: { reason, saveId } });
+        } catch (error) {
+          if (!(error instanceof ChangeReplaced)) throw error;
           isReplaced = true;
-          continue;
         }
-        requireWholeNames();
-        await applyChange(zone, change, { ofZone: ofZone(zone), why: { reason, saveId } });
       }
     }
     return isReplaced ? `${replacedNote}. ${describeProgress(database, save)}` : null;
   } catch (error) {
-    if (error instanceof DnsProviderError) logProviderFailure('Records in DNS could not be changed', error);
+    if (error instanceof DnsProviderError) {
+      logProviderFailure('Records in DNS could not be changed', error);
+      if (!hasMadeOrSent(database, saveId)) throw error;
+      throw new DnsProviderError(`${error.message}. ${describeProgress(database, save)}`, error);
+    }
     if (error instanceof RecordsChanged) {
       throw new RecordsChanged(`${error.message}. ${describeProgress(database, save)}`);
     }
@@ -114,36 +123,44 @@ export async function applyChanges(
 
 const replacedNote = 'You changed the same again after this, so this job changes nothing more there';
 
+/** A later save decides about the same. */
+class ChangeReplaced extends Error {}
+
+const hasMadeOrSent = (database: Reader, saveId: string) =>
+  readHistoryOf(database, saveId).some(({ result }) => result !== 'failed');
+
+const readHistoryOf = (database: Reader, saveId: string) =>
+  database.select().from(dnsChange).where(eq(dnsChange.saveId, saveId)).orderBy(dnsChange.changedAt).all();
+
 /** What a job has changed when it stops. It can have been cut off before, and then gone on. */
 function describeProgress(database: Reader, { saveId, changes }: RecordsSave): string {
-  const made = database
-    .select()
-    .from(dnsChange)
-    .where(and(eq(dnsChange.saveId, saveId), eq(dnsChange.result, 'succeeded')))
-    .all();
-  const isMade = ({ recordId, saved }: PlannedChange) =>
-    made.some(({ dnsRecordId, before }) =>
+  const history = readHistoryOf(database, saveId);
+  const isOf = (record: unknown, planned: SavedRecord | null) =>
+    planned !== null && record !== null && isSameName(savedRecordSchema.parse(record), planned);
+  const has = (wanted: 'succeeded' | 'pending', { recordId, saved, after: planned }: PlannedChange) =>
+    history.some(({ dnsRecordId, before, after, result }) => {
+      if (result !== wanted) return false;
       // The history of a deleted record points at no row.
-      dnsRecordId === null
-        ? saved !== null && before !== null && isSameName(savedRecordSchema.parse(before), saved)
-        : dnsRecordId === recordId,
-    );
+      return dnsRecordId === null ? isOf(before, saved) || isOf(after, planned) : dnsRecordId === recordId;
+    });
   const describe = ({ domainId, saved, after }: PlannedChange) => {
     const record = after ?? saved;
     const name = database.select().from(domain).where(eq(domain.id, domainId)).get()?.name ?? '';
     return record ? describeRecord(name, record) : '';
   };
   const wanted = changes.filter(({ saved, after }) => !isDeepStrictEqual(saved, after));
-  const done = wanted.filter(isMade);
-  const left = wanted.filter((change) => !isMade(change));
-  if (done.length === 0) return 'Nothing was changed';
+  const unknown = wanted.filter((change) => has('pending', change));
+  const done = wanted.filter((change) => !unknown.includes(change) && has('succeeded', change));
+  const left = wanted.filter((change) => !unknown.includes(change) && !done.includes(change));
+  if (done.length + unknown.length === 0) return 'Nothing was changed';
   const changed = done.map((change) => {
-    const value = change.after ? `is ${describeValue(change.after)} now` : 'is deleted';
-    return `${describe(change)} ${value}`;
+    const value = change.after ? `changed to ${describeValue(change.after)}` : 'deleted';
+    return `${describe(change)} was ${value}`;
   });
   return [
-    `Already changed by this job: ${changed.join(', ')}`,
+    ...(changed.length > 0 ? [`Already done by this job: ${changed.join(', ')}`] : []),
     ...(left.length > 0 ? [`Not changed: ${left.map(describe).join(', ')}`] : []),
+    ...(unknown.length > 0 ? [`Not known yet, because no answer came: ${unknown.map(describe).join(', ')}`] : []),
   ].join('. ');
 }
 

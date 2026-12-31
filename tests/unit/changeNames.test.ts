@@ -122,18 +122,31 @@ async function runSave(position = -1) {
   const row = database.select().from(job).where(inArray(job.type, savingTypes)).all().at(position);
   const { save } = jobParametersSchema.parse(row?.parameters);
   if (!row || !save) throw new Error('No change is queued');
-  const end = (status: 'succeeded' | 'failed') => {
+  const end = (status: 'succeeded' | 'failed', ofStep: 'succeeded' | 'failed' | 'skipped' = status) => {
     database.update(job).set({ status }).where(eq(job.id, row.id)).run();
-    database.update(jobStep).set({ status }).where(eq(jobStep.jobId, row.id)).run();
+    database.update(jobStep).set({ status: ofStep }).where(eq(jobStep.jobId, row.id)).run();
   };
+  let note: string | null;
   try {
-    await applyChanges(database, settings, save, { say: () => undefined, signal });
+    note = await applyChanges(database, settings, save, { say: () => undefined, signal });
   } catch (error) {
     end('failed');
     throw error;
   }
-  end('succeeded');
+  end('succeeded', note === null ? 'succeeded' : 'skipped');
   return save.saveId;
+}
+/** Runs the last save without ending its job, as a worker that is killed after so many more changes, before the answer. */
+async function cutOff(changesBefore = 0) {
+  const row = database.select().from(job).where(inArray(job.type, savingTypes)).all().at(-1);
+  const { save } = jobParametersSchema.parse(row?.parameters);
+  if (!save) throw new Error('No change is queued');
+  const made = porkbun.changes.length + changesBefore;
+  porkbun.beforeAnswer = () => {
+    if (porkbun.changes.length > made) throw new Error('The answer is lost');
+  };
+  await expect(applyChanges(database, settings, save, { say: () => undefined, signal })).rejects.toThrow();
+  porkbun.beforeAnswer = () => undefined;
 }
 async function point(values: Partial<Pointing> = {}) {
   expect(pointName(database, pointing(values), actor)).toMatchObject({ ok: true });
@@ -363,7 +376,10 @@ describe('two changes of one name', () => {
     expect(present()).toEqual(['A photos.example.com 192.0.2.20', 'AAAA photos.example.com 2001:db8::20']);
   });
 
-  it('leave the name as the last one says when it was queued while the other one ran', async () => {
+  it.each([
+    { moment: 'first', look: 2, left: '192.0.2.20' },
+    { moment: 'second', look: 3, left: '192.0.2.30' },
+  ])('leave the name as the last one says when it was queued right before the $moment change', async (values) => {
     await point();
     const before = seen();
     pointName(database, pointing({ seen: before, machineId: silverId }), actor);
@@ -371,20 +387,76 @@ describe('two changes of one name', () => {
     let looks = 0;
     porkbun.beforeRetrieve = () => {
       looks += 1;
-      // When the first change is about to be sent.
-      if (looks !== 2) return;
-      const result = pointName(database, pointing({ seen: before, addresses: { ipv4: chosenId, ipv6: null } }), actor);
+      if (looks !== values.look) return;
+      const result = pointName(database, pointing({ seen: seen(), addresses: { ipv4: chosenId, ipv6: null } }), actor);
       expect(result).toMatchObject({ ok: true });
     };
     await runSave();
     porkbun.beforeRetrieve = () => undefined;
-    expect(present()).toEqual(['A photos.example.com 192.0.2.30', 'AAAA photos.example.com 2001:db8::20']);
+    expect(present()).toEqual([`A photos.example.com ${values.left}`, 'AAAA photos.example.com 2001:db8::20']);
     await runSave();
     expect(present()).toEqual(['A photos.example.com 192.0.2.21']);
     expect(page().history[0]?.changes).toMatchObject([
-      { before: '192.0.2.30', after: '192.0.2.21' },
+      { before: values.left, after: '192.0.2.21' },
       { before: '2001:db8::20', after: null },
     ]);
+  });
+
+  it('create the name as the last one says when the first creation is about to be sent', async () => {
+    pointName(database, pointing({ addresses: ipv4Only }), actor);
+    let looks = 0;
+    porkbun.beforeRetrieve = () => {
+      looks += 1;
+      if (looks !== 2) return;
+      const result = pointName(database, pointing({ machineId: silverId, addresses: ipv4Only }), actor);
+      expect(result).toMatchObject({ ok: true });
+    };
+    await runSave();
+    porkbun.beforeRetrieve = () => undefined;
+    expect(present()).toEqual([]);
+    await runSave();
+    expect(present()).toEqual(['A photos.example.com 192.0.2.30']);
+  });
+
+  it('create the name as the last one says when the first creation never arrived', async () => {
+    pointName(database, pointing({ addresses: ipv4Only }), actor);
+    porkbun.changesAre = 'lost';
+    await cutOff();
+    porkbun.changesAre = 'made';
+    const chosen = pointing({ seen: seen(), machineId: silverId, addresses: ipv4Only });
+    expect(pointName(database, chosen, actor)).toMatchObject({ ok: true });
+    await runSave(-2);
+    await runSave(-1);
+    expect(present()).toEqual(['A photos.example.com 192.0.2.30']);
+  });
+
+  it('leave the name as the last one says when the first deleted it and got no answer', async () => {
+    await point({ addresses: ipv4Only });
+    deleteRecords(database, { records: seen(), isEmailConfirmed: false }, actor);
+    await cutOff();
+    pointName(database, pointing({ seen: seen(), machineId: silverId, addresses: ipv4Only }), actor);
+    await runSave(-2);
+    await runSave(-1);
+    expect(present()).toEqual(['A photos.example.com 192.0.2.30']);
+  });
+
+  it('say what the job did when Porkbun refuses the second change, or does not answer it', async () => {
+    await point();
+    pointName(database, pointing({ seen: seen(), machineId: silverId }), actor);
+    const made = porkbun.changes.length;
+    porkbun.beforeAnswer = () => {
+      if (porkbun.changes.length === made + 1) porkbun.changesAre = 'refused';
+    };
+    await expect(runSave()).rejects.toThrow(
+      'Already done by this job: A photos.example.com was changed to 192.0.2.30. Not changed: AAAA photos.example.com',
+    );
+    porkbun.changesAre = 'made';
+    porkbun.beforeAnswer = () => {
+      throw new Error('The answer is lost');
+    };
+    await expect(runSave()).rejects.toThrow(
+      'Already done by this job: A photos.example.com was changed to 192.0.2.30. Not known yet, because no answer came: AAAA photos.example.com',
+    );
   });
 
   it('can say that a name stays while a job would still move it', async () => {
@@ -758,6 +830,43 @@ describe('other records', () => {
     expect(save({ type: 'ALIAS', name: '', content: 'example.com' })).toMatchObject({ ok: false, problem });
   });
 
+  it('get what the last of two saves says, when the first one was cut off', async () => {
+    save({});
+    await runSave();
+    const seen = asSeen(other());
+    // The TTL only, by both.
+    save({ seen, ttl: 3600 });
+    await cutOff();
+    save({ seen, ttl: 1800 });
+    await runSave();
+    expect(porkbun.records.find(({ type }) => type === 'TXT')).toMatchObject({ content: 'some text', ttl: '1800' });
+    // The value by both, and the TTL by the second one.
+    const now = { ...seen, ttl: 1800 };
+    save({ seen: now, content: 'new text', ttl: 1800 });
+    await cutOff();
+    save({ seen: now, content: 'new text', ttl: 7200 });
+    await runSave();
+    expect(porkbun.records.find(({ type }) => type === 'TXT')).toMatchObject({ content: 'new text', ttl: '7200' });
+  });
+
+  it('cannot lead back to themselves over a wildcard', async () => {
+    const refused = { ok: false, problem: expect.stringContaining('would lead back to itself') as string };
+    const alias = (name: string, target: string, seen: SeenRecord | null = null) =>
+      save({ type: 'CNAME', name, content: target, seen });
+    // Nothing has this name, so the wildcard itself answers for it.
+    expect(alias('*', 'one.example.com')).toMatchObject(refused);
+    expect(alias('one', 'example.net')).toMatchObject({ ok: true });
+    await runSave();
+    const one = asSeen(other());
+    expect(alias('*', 'one.example.com')).toMatchObject({ ok: true });
+    await runSave();
+    expect(alias('one', 'two.example.com', one)).toMatchObject(refused);
+    // A record of its own is given instead of the wildcard.
+    expect(save({ name: 'two' })).toMatchObject({ ok: true });
+    await runSave();
+    expect(alias('one', 'two.example.com', one)).toMatchObject({ ok: true });
+  });
+
   it('cannot lead back to themselves over other aliases, also in another domain', async () => {
     const add = async (name: string, content: string) => {
       expect(save({ type: 'CNAME', name, content })).toMatchObject({ ok: true });
@@ -873,6 +982,33 @@ describe('an extra address record of others', () => {
         actor,
       ),
     ).toEqual({ ok: true });
+  });
+
+  it('can be deleted right after another one, or after the name of Fleet', async () => {
+    await point({ addresses: { ipv4: 'primary', ipv6: null } });
+    addForeign('7', '203.0.113.7');
+    addForeign('8', '203.0.113.8');
+    await read();
+    const [first, second] = foreign();
+    expect(remove(first)).toMatchObject({ ok: true });
+    expect(remove(page().names.find(({ owner }) => owner === 'fleet')?.records[0])).toMatchObject({ ok: true });
+    expect(remove(second)).toMatchObject({ ok: true });
+    for (const position of [-3, -2, -1]) await runSave(position);
+    expect(present()).toEqual([]);
+  });
+
+  it('can be deleted beside a half move, which goes on then', async () => {
+    await point();
+    addAddress(silverId, '2001:db8::30');
+    const seen = nameOf('photos.example.com').records.map(asSeen);
+    expect(pointName(database, pointing({ seen, machineId: silverId }), actor)).toMatchObject({ ok: true });
+    await cutOff();
+    addForeign('7', '203.0.113.9');
+    await read();
+    expect(remove(foreign()[0])).toMatchObject({ ok: true });
+    await runSave(-1);
+    await runSave(-2);
+    expect(present()).toEqual(['A photos.example.com 192.0.2.30', 'AAAA photos.example.com 2001:db8::30']);
   });
 
   it('is not deleted by a job from before the owner took it over', async () => {

@@ -665,10 +665,26 @@ describe('a worker that stops in the middle', () => {
     await finish(moving);
     expect(stepOf(moving, 'change_records')).toMatchObject({
       state: 'skipped',
-      note: expect.stringMatching(/^You changed the same again.*Already changed by this job: A photos/) as string,
+      note: expect.stringMatching(/^You changed the same again.*Already done by this job: A photos/) as string,
     });
     await finish(back);
     expect(read(back).state).toBe('succeeded');
+    expect([atPorkbun('A'), atPorkbun('AAAA')]).toEqual([['203.0.113.20'], ['2001:db8::20']]);
+  });
+
+  it('is not followed by an old job that is run again over the later decision', async () => {
+    await finish(point());
+    const moving = move();
+    await finish(moving);
+    pass(1000);
+    const back = point();
+    pass(1000);
+    const again = runJobAgain(database, { jobId: moving, login: null, tryAnyway: false }, { actor, settings });
+    if (!again.ok) throw new Error(again.problem);
+    await finish(back);
+    await finish(again.jobId);
+    expect(stepOf(back, 'change_records')?.state).toBe('succeeded');
+    expect(stepOf(again.jobId, 'change_records')?.state).toBe('skipped');
     expect([atPorkbun('A'), atPorkbun('AAAA')]).toEqual([['203.0.113.20'], ['2001:db8::20']]);
   });
 
@@ -712,7 +728,7 @@ describe('a worker that stops in the middle', () => {
     const { note } = stepOf(jobId, 'change_records') ?? {};
     expect(note).toContain('was changed outside Fleet');
     expect(note).toContain(
-      'Already changed by this job: A photos.example.com is 203.0.113.30 now. Not changed: AAAA photos.example.com',
+      'Already done by this job: A photos.example.com was changed to 203.0.113.30. Not changed: AAAA photos.example.com',
     );
     expect(atPorkbun('AAAA')).toEqual(['2001:db8::99']);
   });

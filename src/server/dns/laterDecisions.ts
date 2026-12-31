@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, gt, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { Reader } from '../database/connection';
 import { dnsChange, job, jobStep } from '../database/schema';
 import { hasChangeAhead } from '../jobs/runningJobs';
@@ -24,43 +24,54 @@ const readPlace = (database: Reader, saveId: string): number | null =>
     .where(eq(saveIdOf, saveId))
     .get()?.place ?? null;
 
-const isAboutAddress = ({ saved, after }: PlannedChange) =>
-  [saved, after].some((record) => record !== null && isAddressType(record.type));
+/** Deleting an extra address of others is about that record only, although its save has all that it changes of the name. */
+const isAboutName = ({ saved, after, isForeign = false }: PlannedChange) =>
+  !isForeign && [saved, after].some((record) => record !== null && isAddressType(record.type));
 
 const namesOf = ({ domainId, saved, after }: PlannedChange) =>
   [saved, after].flatMap((record) => (record ? `${domainId} ${record.name}` : []));
 
 /** Whether a save says what becomes of the record of this change. An address goes with all others of its name. */
 const decidesAbout = ({ changes, coversNames = false }: Decision, change: PlannedChange) =>
-  isAboutAddress(change)
+  isAboutName(change)
     ? coversNames &&
-      changes.some((other) => isAboutAddress(other) && namesOf(other).some((name) => namesOf(change).includes(name)))
+      changes.some((other) => isAboutName(other) && namesOf(other).some((name) => namesOf(change).includes(name)))
     : changes.some(({ recordId }) => recordId === change.recordId);
+
+/** The saves whose job fits, once for each job. */
+const listSaves = (database: Reader, condition: SQL | undefined): RecordsSave[] =>
+  database
+    .select({ parameters: job.parameters })
+    .from(job)
+    .innerJoin(jobStep, and(eq(jobStep.jobId, job.id), eq(jobStep.key, 'change_records')))
+    .where(condition)
+    .all()
+    .flatMap(({ parameters }) => recordsSaveSchema.safeParse(parameters.save).data ?? []);
 
 /** The changes that no later save decides about again, whether its job has made that already or still has to. */
 export function listChangesThatCount(database: Reader, { saveId, changes }: RecordsSave): PlannedChange[] {
   const place = readPlace(database, saveId);
   if (place === null) return changes;
-  const later = database
-    .select({ parameters: job.parameters })
-    .from(job)
-    .innerJoin(jobStep, and(eq(jobStep.jobId, job.id), eq(jobStep.key, 'change_records')))
-    .where(and(gt(jobPlace, place), ne(saveIdOf, saveId), or(hasChangeAhead, eq(jobStep.status, 'succeeded'))))
-    .all()
-    .flatMap(({ parameters }) => recordsSaveSchema.safeParse(parameters.save).data ?? []);
+  // A save that failed or was left out in part counts too when it has made something.
+  const hasMadeSomething = exists(
+    database
+      .select({ id: dnsChange.id })
+      .from(dnsChange)
+      .where(and(eq(dnsChange.saveId, saveIdOf), eq(dnsChange.result, 'succeeded'))),
+  );
+  const later = listSaves(
+    database,
+    and(gt(jobPlace, place), or(hasChangeAhead, eq(jobStep.status, 'succeeded'), hasMadeSomething)),
+  ).filter(
+    // One that is only run again now is no later decision.
+    (save) => (readPlace(database, save.saveId) ?? 0) > place,
+  );
   return changes.filter((change) => !later.some((save) => decidesAbout(save, change)));
 }
 
 /** Whether a job still has to change something that this save decides about. */
 export const isDecisionWaiting = (database: Reader, save: Decision) =>
-  database
-    .select({ parameters: job.parameters })
-    .from(job)
-    .innerJoin(jobStep, and(eq(jobStep.jobId, job.id), eq(jobStep.key, 'change_records')))
-    .where(hasChangeAhead)
-    .all()
-    .flatMap(({ parameters }) => recordsSaveSchema.safeParse(parameters.save).data ?? [])
-    .some((waiting) => waiting.changes.some((change) => decidesAbout(save, change)));
+  listSaves(database, hasChangeAhead).some(({ changes }) => changes.some((change) => decidesAbout(save, change)));
 
 /**
  * What an earlier save of the owner made of a record after this one was queued is no reason to stop: this one is the later
@@ -73,34 +84,51 @@ export function beginAfterEarlier(
 ): PlannedChange {
   const { saved, after, isForeign } = change;
   if (saved === null || isForeign || !decidesAbout(save, change)) return change;
-  if (isAt(row, saved) || isAt(row, after)) return change;
-  const last = database
-    .select()
-    .from(dnsChange)
-    .where(and(eq(dnsChange.domainId, change.domainId), eq(dnsChange.result, 'succeeded')))
-    .orderBy(desc(dnsChange.changedAt), desc(sql`${dnsChange}.rowid`))
-    .all()
-    .find(({ dnsRecordId, before }) =>
-      // A record that was deleted has no row that the history could point at.
-      dnsRecordId === null
-        ? row === undefined && before !== null && isSameName(savedRecordSchema.parse(before), saved)
-        : dnsRecordId === change.recordId,
-    );
-  if (!last?.saveId) return change;
+  const isAboutTtl = after !== null && after.ttl !== saved.ttl;
+  const isAt = (record: SavedRecord | null) =>
+    record === null
+      ? row === undefined
+      : row !== undefined && isUnchanged(row, record) && (!isAboutTtl || row.ttl === record.ttl);
+  if (isAt(saved) || isAt(after)) return change;
+  const last = readLastState(database, change, { saved, row });
+  if (!last || !isAt(last.record)) return change;
   const place = readPlace(database, save.saveId);
   const lastPlace = readPlace(database, last.saveId);
-  const isEarlier = place !== null && lastPlace !== null && lastPlace < place;
-  if (!isEarlier || !isAt(row, last.after === null ? null : savedRecordSchema.parse(last.after))) return change;
+  // The same one when it runs again.
+  if (place === null || lastPlace === null || lastPlace > place) return change;
   const present = row ? savedRecordOf(row) : null;
-  // A TTL that this save does not change stays.
-  const isTtlKept = after !== null && after.ttl === saved.ttl;
   return {
     ...change,
     seen: present,
     saved: present,
-    after: present && isTtlKept ? { ...after, ttl: present.ttl } : after,
+    // A TTL that this save does not change stays.
+    after: present && after && !isAboutTtl ? { ...after, ttl: present.ttl } : after,
   };
 }
 
-const isAt = (row: ManagedRecord | undefined, record: SavedRecord | null) =>
-  record === null ? row === undefined : row !== undefined && isUnchanged(row, record);
+/** What the last change in the history left of a record, and the save that it belongs to. */
+function readLastState(
+  database: Reader,
+  { domainId, recordId }: PlannedChange,
+  { saved, row }: { saved: SavedRecord; row: ManagedRecord | undefined },
+): { saveId: string; record: SavedRecord | null } | undefined {
+  const isOfRecord = (record: SavedRecord | null) => record !== null && isSameName(record, saved);
+  const last = database
+    .select()
+    .from(dnsChange)
+    .where(and(eq(dnsChange.domainId, domainId), ne(dnsChange.result, 'pending')))
+    .orderBy(desc(dnsChange.changedAt), desc(sql`${dnsChange}.rowid`))
+    .all()
+    .map(({ before, after, ...values }) => ({
+      ...values,
+      before: before === null ? null : savedRecordSchema.parse(before),
+      after: after === null ? null : savedRecordSchema.parse(after),
+    }))
+    .find(({ dnsRecordId, before, after, result }) => {
+      if (dnsRecordId !== null) return dnsRecordId === recordId && result === 'succeeded';
+      // Without its row the history points at nothing. It was deleted, or never created.
+      return row === undefined && (result === 'succeeded' ? isOfRecord(before) : before === null && isOfRecord(after));
+    });
+  if (!last?.saveId) return undefined;
+  return { saveId: last.saveId, record: last.result === 'succeeded' ? last.after : null };
+}

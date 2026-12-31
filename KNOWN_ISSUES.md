@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.67.0 |
+| Version | 0.68.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 03:18 CST |
+| Last modified | 2026-12-31 03:31 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -168,3 +168,4 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 188 | A site that connects and says nothing keeps the place for tests of sites for up to 20 seconds each time, for 5 minutes. With several of them the test of another site can come that much later. Looks at DNS wait too, but only while two setups run | Wait. The records are changed already |
 | 189 | When the later one of two saves of a name is refused, such as after a change outside Fleet, the earlier one was already left out. A move that was cut off can then stay half done | The page of the job says what was changed. Point the name again |
 | 190 | A domain with fewer than three nameservers of which one does not answer still waits 20 minutes before the site is tested. Porkbun gives four | Wait, or cancel the job |
+| 191 | A CNAME or other record that is added while a job still has to make an A or AAAA record of the same name is accepted, and its job is refused afterwards. The address stays | The page of the job says why. Delete the address first, then add the CNAME |
