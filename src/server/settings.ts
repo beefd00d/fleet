@@ -160,6 +160,14 @@ export function getWebSettings(): WebSettings {
   return (webSettings ??= parseWebSettings(process.env));
 }
 
+let timezone: string | undefined;
+
+/** By itself, because the worker writes moments too and has no settings of the web process. */
+export function getTimezone(): string {
+  const schema = z.object({ FLEET_TIMEZONE: sharedSettings.FLEET_TIMEZONE });
+  return (timezone ??= parseSettings(schema, process.env).FLEET_TIMEZONE);
+}
+
 export const keysDirectoryIn = (dataDirectory: string) => join(dataDirectory, 'keys');
 export const queuedLoginsDirectoryIn = (dataDirectory: string) => join(dataDirectory, 'queued-logins');
 export const databaseFileIn = (dataDirectory: string) => join(dataDirectory, 'fleet.sqlite');

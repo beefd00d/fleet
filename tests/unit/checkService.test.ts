@@ -1,11 +1,12 @@
 import { createServer, type RequestListener } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import type { Job } from '../../src/server/jobs/claimJob';
 import { queueServiceCheck } from '../../src/server/jobs/changeJobs';
 import { readServiceCheck } from '../../src/server/jobs/readJobs';
-import { job } from '../../src/server/database/schema';
+import { checkResult, job, machine, snapshot } from '../../src/server/database/schema';
 import { addAddressTo } from '../../src/server/machines/addresses';
 import type { CheckRequest } from '../../src/shared';
 import { askSite, type SiteAnswer } from '../../src/worker/domains/askSite';
@@ -98,8 +99,63 @@ describe('the check before a name points at a machine', () => {
     const result = await check({}, { '203.0.113.30': 'open' }, { '203.0.113.30': working });
     expect(result.answers).toEqual({ ipv4: true, ipv6: null });
     expect(linesOf(result, 'passed')).toHaveLength(3);
-    expect(linesOf(result, 'unchecked').join()).toMatch(/healthy.*Dokploy.*certificate/);
+    expect(linesOf(result, 'unchecked').join()).toMatch(
+      /silver is healthy is not known\. Not monitored yet.*Dokploy.*certificate/,
+    );
     expect(linesOf(result, 'warning')).toEqual([]);
+  });
+
+  describe('the health of the machine', () => {
+    interface Facts {
+      isOnline?: boolean;
+      readAt?: Date;
+      finding?: 'critical' | 'warning';
+      values?: Partial<typeof machine.$inferInsert>;
+    }
+    const yesterday = new Date(Date.now() - 86_400_000);
+
+    it.each<[string, Facts, string, string]>([
+      ['healthy', { isOnline: true }, 'passed', 'silver is healthy. Online, says Tailscale'],
+      ['down', { isOnline: false }, 'warning', 'silver is down. Offline, says Tailscale'],
+      ['with a finding', { isOnline: true, finding: 'warning' }, 'warning', 'silver has a warning. Finding: Firewall'],
+      ['at risk', { isOnline: true, finding: 'critical' }, 'warning', 'silver is at risk. Critical finding: Firewall'],
+      [
+        'at risk and down',
+        { isOnline: false, finding: 'critical' },
+        'warning',
+        'silver is at risk and down. Critical finding: Firewall',
+      ],
+      [
+        'switched off',
+        { isOnline: false, values: { alwaysOn: false } },
+        'warning',
+        'silver is offline. Switched off or not reachable. It is not always on',
+      ],
+      [
+        'known from old data only',
+        { isOnline: true, readAt: yesterday },
+        'unchecked',
+        'Whether silver is healthy is not known. Only old data from Tailscale',
+      ],
+      ['not monitored', {}, 'unchecked', 'Whether silver is healthy is not known. Not monitored yet'],
+      ['not set up', { values: { lifecycle: 'draft' } }, 'warning', 'silver is not set up yet'],
+    ])('is said with the worst reason: %s', async (_, facts, state, text) => {
+      const { isOnline, readAt = new Date(), finding, values } = facts;
+      if (isOnline !== undefined) {
+        const payload = { name: 'silver', isOnline, lastSeenAt: null, keyExpiresAt: null, isRemoved: false };
+        database.insert(snapshot).values({ machineId, integration: 'tailscale', payload, fetchedAt: readAt }).run();
+      }
+      if (finding) {
+        const times = { firstSeenAt: readAt, checkedAt: readAt };
+        database
+          .insert(checkResult)
+          .values({ machineId, checkKey: 'firewall_on', status: 'changed', severity: finding, ...times })
+          .run();
+      }
+      if (values) database.update(machine).set(values).where(eq(machine.id, machineId)).run();
+      const { lines } = await check({}, { '203.0.113.30': 'open' }, { '203.0.113.30': working });
+      expect(lines.filter(({ isAboutMachine }) => isAboutMachine)).toEqual([{ state, text, isAboutMachine: true }]);
+    });
   });
 
   it('does not check an address of the machine that Fleet runs on, because it asks from behind the firewall', async () => {

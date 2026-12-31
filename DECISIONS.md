@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.96.0 |
+| Version | 0.97.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 16:05 CST |
+| Last modified | 2026-12-31 16:45 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -412,3 +412,4 @@ Choices made where the spec left room, with the reason. Newest last.
 | 454 | Tabs that do not fit go to the next line, on every page and at every width. A machine has up to 13 | Every tab stays in sight without a script, so the first picture is the last one, and the open tab is never out of sight. It costs one more row on a narrow computer and two or three on a phone. A row that scrolls hides tabs, and only a script can scroll it to the open one. Groups would put what the spec names one step further away. A list at the side takes width from the tables and needs another answer for a phone |
 | 464 | The migration at the end of Phase 3 moves only the marks of messages out of `setting`, to `notification.deliveries`, and drops `ssh_access.via_machine_id`. All other state in `setting` and `snapshot` stays | The marks are the only ones of which there is one for each message. The rest is one row for all of Fleet that is overwritten, one answer for each machine, which `snapshot` is for, or gone within a day. Moving it would be a risk without a use. The spec lists `via_machine_id`, but nothing ever filled it, for the reason in 327 |
 | 465 | A mark that cannot be read during the update is dropped, and the message is sent again. The log says so | A critical message that comes twice is better than one that never comes, and better than an update that fails |
+| 474 | The check before a move says the health of the new machine with the worst reason only, and warns for `offline` too. A healthy machine alone does not count as a check of the service | The dashboard has the other reasons. A machine that may be switched off is no fault there, but a name that points at it reaches nothing. Otherwise the button would say **Move** where Fleet could not ask for the service, such as on its own machine |

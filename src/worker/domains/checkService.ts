@@ -2,6 +2,8 @@ import { eq } from 'drizzle-orm';
 import type { CheckRequest, CheckState, ServiceCheck } from '../../shared';
 import type { Database } from '../../server/database/connection';
 import { machine } from '../../server/database/schema';
+import type { ShownStatus } from '../../server/machines/health';
+import { readMonitoring } from '../../server/machines/monitoring';
 import { jobParametersSchema, saveJobParameters } from '../../server/jobs/jobParameters';
 import { StepFailure, succeeded, type Step } from '../jobContext';
 import { hasAnswered } from '../ssh';
@@ -29,17 +31,10 @@ export const checkService: Step = async ({ database, job, log, signal }) => {
 
 async function lookAtService(database: Database, check: CheckRequest, signal: AbortSignal): Promise<ServiceCheck> {
   const { name, machineId, targets, current } = check;
-  const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
-  const machineName = target?.name ?? 'The machine';
-  const lines: ServiceCheck['lines'] = [];
+  const lines: ServiceCheck['lines'] = [describeMachine(database, machineId)];
   const answers: ServiceCheck['answers'] = { ipv4: null, ipv6: null };
   const add = (state: CheckState, text: string) => lines.push({ state, text });
 
-  if (target?.lifecycle === 'active') {
-    add('unchecked', `Whether ${machineName} is healthy: not checked yet, because Fleet has no monitoring so far`);
-  } else {
-    add('warning', `${machineName} is not set up yet`);
-  }
   for (const { family, address } of targets) {
     if (isOwnAddress(database, address)) {
       add('unchecked', describeOwnAddress(address));
@@ -56,6 +51,30 @@ async function lookAtService(database: Database, check: CheckRequest, signal: Ab
       'visitors could see a certificate error for a few minutes',
   );
   return { lines, answers };
+}
+
+const knownHealth: Partial<Record<ShownStatus, { state: CheckState; phrase: string }>> = {
+  healthy: { state: 'passed', phrase: 'is healthy' },
+  warning: { state: 'warning', phrase: 'has a warning' },
+  at_risk: { state: 'warning', phrase: 'is at risk' },
+  down: { state: 'warning', phrase: 'is down' },
+  offline: { state: 'warning', phrase: 'is offline' },
+};
+
+/** The status that the dashboard shows, with the worst reason. */
+function describeMachine(database: Database, machineId: string): ServiceCheck['lines'][number] {
+  const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
+  const name = target?.name ?? 'The machine';
+  const health = readMonitoring(database, { machineId }).get(machineId);
+  if (target?.lifecycle !== 'active' || !health) {
+    return { state: 'warning', text: `${name} is not set up yet`, isAboutMachine: true };
+  }
+  const { status, isDown, reasons } = health;
+  const known = knownHealth[status];
+  const start = known
+    ? `${name} ${known.phrase}${isDown && status !== 'down' ? ' and down' : ''}`
+    : `Whether ${name} is healthy is not known`;
+  return { state: known?.state ?? 'unchecked', text: [start, ...reasons.slice(0, 1)].join('. '), isAboutMachine: true };
 }
 
 interface Report {

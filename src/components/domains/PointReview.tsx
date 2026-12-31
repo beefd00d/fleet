@@ -63,8 +63,9 @@ export function PointReview(props: PointReviewProps) {
   const available = addressFamilies.filter((family) => pointing.addresses[family] !== null);
   const choice = chosen ?? suggestFamilies(available, entry, check ?? null);
   const families: readonly AddressFamily[] = familyChoices[choice].families;
-  // Also when it has ended, but could not look at anything, such as at the machine that Fleet runs on.
-  const isUnchecked = !check || check.lines.every(({ state }) => state === 'unchecked');
+  // Also when it has ended, but could not look at the service, such as on the machine that Fleet runs on.
+  const isUnchecked =
+    !check || check.lines.every(({ state, isAboutMachine }) => isAboutMachine || state === 'unchecked');
   const isUnsure = check?.lines.some(({ state }) => state === 'warning');
   const isMove = entry !== null && entry.machineId !== reached.id;
 
@@ -194,7 +195,7 @@ export function PointReview(props: PointReviewProps) {
       </section>
       <Space wrap>
         <Button type="primary" loading={isSaving} onClick={() => void save()}>
-          {isUnchecked ? labels.unchecked : isUnsure ? labels.unsure : labels.checked}
+          {isUnsure ? labels.unsure : isUnchecked ? labels.unchecked : labels.checked}
         </Button>
         <Button onClick={onBack}>Back</Button>
       </Space>

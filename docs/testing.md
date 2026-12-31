@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.94.0 |
+| Version | 0.95.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 16:39 CST |
+| Last modified | 2026-12-31 16:45 CST |
 
 ## The web app
 
@@ -169,7 +169,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/searchRecords.test.ts` | The search in the tabs of the page Domains, and the domains in its address |
 | `tests/unit/findings.test.ts` | What the page Domains says once about all records with the same finding |
 | `tests/unit/changeNames.test.ts` | Pointing a name with every kind of address, moving it, other records, undo, new addresses, extra records of others, two managed domains, and the names of a machine, against the fake Porkbun |
-| `tests/unit/checkService.test.ts` | The check before a name points at a machine. `askSite` asks a server of the test, and the rest plays its answers |
+| `tests/unit/checkService.test.ts` | The check before a name points at a machine, with the health of the machine. `askSite` asks a server of the test, and the rest plays its answers |
 | `tests/unit/movingService.test.ts` | Moving a name with the real job and the fake Porkbun: waiting for the nameservers and then public DNS, testing the site, a worker that stops in the middle, **Point back**. The DNS servers and the sites are played, and the clock is moved by hand |
 | `tests/unit/silentDns.test.ts` | Another job starts at once beside 12 that wait for a DNS server without an answer. With real time and a silent server of the test |
 | `tests/unit/askDns.test.ts` | Asking a DNS server, which the test runs on this computer. No test asks a real one |

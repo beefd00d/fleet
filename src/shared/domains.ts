@@ -268,7 +268,14 @@ export type CheckState = (typeof checkStates)[number];
 const familyAnswerSchema = z.boolean().nullable();
 /** What was found out about a service before its name points at a machine. */
 export const serviceCheckSchema = z.object({
-  lines: z.array(z.object({ state: z.enum(checkStates), text: z.string() })),
+  lines: z.array(
+    z.object({
+      state: z.enum(checkStates),
+      text: z.string(),
+      /** About the machine and not the service: a healthy machine does not mean that anything looked at the service. */
+      isAboutMachine: z.boolean().optional(),
+    }),
+  ),
   /** Whether the site works at the new address of each family. Null when that was not checked, or there is none. */
   answers: z.object({ ipv4: familyAnswerSchema, ipv6: familyAnswerSchema }),
 });
