@@ -257,6 +257,8 @@ export const checkRequestSchema = z.object({
   /** The whole name. */
   name: z.string(),
   machineId: idSchema,
+  /** The machine behind the one that visitors reach, when the service runs on another one. */
+  runsOnMachineId: idSchema.nullish(),
   targets: z.array(checkedAddressSchema),
   /** Where the name points now. */
   current: z.array(checkedAddressSchema),

@@ -30,8 +30,9 @@ export const checkService: Step = async ({ database, job, log, signal }) => {
 };
 
 async function lookAtService(database: Database, check: CheckRequest, signal: AbortSignal): Promise<ServiceCheck> {
-  const { name, machineId, targets, current } = check;
-  const lines: ServiceCheck['lines'] = [describeMachine(database, machineId)];
+  const { name, machineId, runsOnMachineId, targets, current } = check;
+  const machineIds = new Set([machineId, runsOnMachineId ?? machineId]);
+  const lines: ServiceCheck['lines'] = [...machineIds].map((id) => describeMachine(database, id));
   const answers: ServiceCheck['answers'] = { ipv4: null, ipv6: null };
   const add = (state: CheckState, text: string) => lines.push({ state, text });
 

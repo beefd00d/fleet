@@ -158,6 +158,15 @@ describe('the check before a name points at a machine', () => {
     });
   });
 
+  it('says the health of the machine behind the one that visitors reach too', async () => {
+    const { id } = addMachine({ name: 'granite', lifecycle: 'draft' });
+    const { lines } = await check({ runsOnMachineId: id }, { '203.0.113.30': 'open' }, { '203.0.113.30': working });
+    expect(lines.slice(0, 2).map(({ text }) => text)).toEqual([
+      'Whether silver is healthy is not known. Not monitored yet',
+      'granite is not set up yet',
+    ]);
+  });
+
   it('does not check an address of the machine that Fleet runs on, because it asks from behind the firewall', async () => {
     const { id } = addMachine({ name: 'atlas', isCentral: true, lifecycle: 'active' });
     database.transaction((transaction) =>

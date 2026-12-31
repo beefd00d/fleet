@@ -277,6 +277,7 @@ describe('pointing a name at a machine', () => {
       domainId,
       name: 'photos.example.com',
       machineId: silverId,
+      runsOnMachineId: null,
       targets: [{ family: 'ipv4', address: '192.0.2.30' }],
       current: [
         { family: 'ipv4', address: '192.0.2.20' },
