@@ -6,6 +6,7 @@ import { job, machine, scheduleRun, taskRequest, updateState } from '../database
 import { isHeldByWorker } from '../jobs/runningJobs';
 import { readMonitoring } from '../machines/monitoring';
 import { readSchedule } from '../schedules/schedules';
+import { isHomeGatewayOf } from '../home/homeGateway';
 import type { AccessSettings } from '../ssh/access';
 import { findUpdatesProblem } from './findUpdatesProblem';
 import { findSiblingAtWork, findSiblingAway, findSiblings, nameOf } from './siblings';
@@ -38,7 +39,7 @@ export function findRestartRefusal(database: Reader, machineId: string, settings
       alwaysNeeded.includes(key) || (severity === 'critical' && areasOfTheWayIn.includes(checkDefinitions[key].area)),
   );
   return risks.length > 0
-    ? `It might not be reachable after a restart. Put this right first: ${describeFindings(risks)}`
+    ? `It might not be reachable after a restart. These checks found a problem: ${describeFindings(risks)}`
     : null;
 }
 
@@ -67,7 +68,8 @@ export const isCheckAhead = (database: Reader, machineId: string): boolean =>
 export function findRestartWait(database: Reader, machineId: string, now: Date): string | null {
   if (isCheckAhead(database, machineId)) return 'Waiting for a full check of this machine';
   const atWork = findSiblingAtWork(database, machineId);
-  if (atWork) return `Waiting for ${nameOf(atWork.name)}, which has the same main role and on which a job works`;
+  if (atWork)
+    return `Waiting for ${nameOf(atWork.name)}, which has the same main role and has a job that can take it away`;
   const away = findSiblingAway(database, machineId, now, ['failed', 'cancelled', 'succeeded']);
   if (away)
     return `Waiting until a full check has seen ${nameOf(away.name)} after its restart. It has the same main role`;
@@ -80,6 +82,8 @@ export function findRestartWait(database: Reader, machineId: string, now: Date):
   const updatedSibling = siblings.find(({ id }) => id === updated);
   if (updatedSibling)
     return `Waiting until Fleet has updated and watched ${nameOf(updatedSibling.name)}, which has the same main role`;
+  const behind = updated && isHomeGatewayOf(database, machineId, updated);
+  if (behind) return 'Waiting until Fleet has updated and watched a machine that it reaches through this one';
   const down = siblings.find(({ id }) => readMonitoring(database, { machineId: id }).get(id)?.isDown);
   return down ? `Waiting for ${nameOf(down.name)}, which has the same main role and is down` : null;
 }

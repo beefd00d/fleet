@@ -1128,11 +1128,11 @@ The tab **Updates** (`src/components/machineUpdates/`) shows `update_state`, whi
 `startUpdateRun` queues one job `update_machines` for the machines that were chosen on `/updates`, in the order of that page. Its parameters (`updateRun`) hold the state of each machine. `advanceRun.ts` has the rules.
 
 - **One machine at a time, whatever the limits of Settings > Diagnostics allow.** Section 6 of the spec wants it. The limits come on top: the installation on a machine is a job of its own and waits for a place.
-- **Each look is short.** The step returns `lookAgainIn`, so the job takes no place while it waits, and goes on after a restart of the worker. When nobody looked for over an hour, such as with a restored backup, it ends and starts nothing more.
-- **A machine is done** when its job has succeeded, a full check that began after it has succeeded, it is not down, and no finding is open that was not open before, except about updates. The first machine is watched for 10 minutes. The checks may take 20 minutes.
+- **Each look is short.** The step returns `lookAgainIn`, so the job takes no place while it waits. It goes on after a restart of the worker, except in the middle of an installation: that job then ends as interrupted, although dpkg goes on, and so does the run. When the worker was off for over an hour, or a backup was restored, `endInterruptedJobs` ends the run before any job starts.
+- **A machine is done** when its job has succeeded, a full check that began after it has succeeded, it is not down, and no finding is open that was not open before, except about updates. The first machine is watched for 10 minutes. The check may take 20 minutes, and a machine may be silent for 10, because Tailscale is read only every 5.
 - **Anything else ends the run.** The page then says for each machine: done, failed with the reason, not started, or not finished. The last one is a machine whose installation had begun when the run was cancelled or ended. **Go on with the rest** takes all that are not done.
-- **Cancelling** starts no other machine. An installation that runs goes on to its end.
-- A machine waits while another job of it, or an installation, restart or lockdown of one with the same main role, is under way. After an hour the run ends.
+- **Cancelling** starts no other machine, and takes back an installation that is queued. One that runs goes on to its end.
+- A machine waits while another job of it, or an installation, restart or lockdown of one with the same main role, is under way, and while one of them has not been seen since a restart that did not end well. After an hour the run ends.
 - **Refused as a whole** when one of the machines is one that `findUpdatesProblem` refuses, or while another run goes on. No machine is restarted.
 - Pausing uptime alerts, which the spec wants meanwhile, has to come with the uptime monitors.
 
@@ -1141,12 +1141,12 @@ The tab **Updates** (`src/components/machineUpdates/`) shows `update_state`, whi
 The task `restart_window` is off until the owner turns it on, for all machines or for one. The spec has no timezone for a machine, so the window is in the timezone of Fleet, as all schedules are.
 
 1. When the machine's time in the window has come, `tasks/restartInWindow.ts` queues a `restart_machine` with `restartUntil`, the end of the window. A machine that needs no restart is skipped with the reason. While a job runs on the machine the task stays due until the window ends.
-2. The job looks every 30 seconds, without a place, until nothing is in the way (`findRestartRefusal`, `findRestartWait` in `automaticRestart.ts`) or the window has ended. Both are asked again in the transaction that saves `restart` in the parameters. **This mark is what other machines see**, so two with the same main role never go together, and a job that only waits blocks nobody.
+2. The job looks every 30 seconds, without a place, until nothing is in the way (`findRestartRefusal`, `findRestartWait` in `automaticRestart.ts`) or the window has ended. Both are asked again in the transaction that saves `restart` in the parameters. **This mark is what other machines see**, so two with the same main role never go together. A job that only waits holds up no other job, also not on its own machine (`hasJobAhead`). The window is looked up at each look, because the owner can move it.
 3. It never restarts a machine that has an open critical finding about SSH, the firewall or Tailscale, that is not connected to Tailscale, or whose last full check failed: it might not come back within reach. Nor one that has restarted since that check.
 4. A machine with the same main role that restarted within the last day must have been seen by a full check since, and must not be down.
 5. After a stop of the worker, a job with the mark only waits for the return and does not send the restart again.
 
-Each restart is an event `machine_restarted`. When the machine is not back after 15 minutes, or something that ran before is missing, a critical message goes out (`tellAboutRestart`). **Run again** on such a job is an ordinary restart now.
+Each restart is an event `machine_restarted`. When the machine is not back or has not restarted after 15 minutes, or something that ran before is missing, a critical message goes out (`tellAboutRestart`). **Run again** on such a job is an ordinary restart now.
 
 ### Where each package plugs in
 

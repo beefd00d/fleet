@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, ne, or } from 'drizzle-orm';
+import { and, eq, inArray, ne, or } from 'drizzle-orm';
 import { findSetupExclusion } from '../../shared';
 import type { Reader } from '../database/connection';
 import { job, machine, role } from '../database/schema';
@@ -24,13 +24,24 @@ export const listCheckedMachines = (database: Reader) =>
     .all()
     .filter(({ kind, roleCode }) => findSetupExclusion(kind, roleCode) === null);
 
-/** The machines on which a job works now. */
-export const listBusyMachines = (database: Reader): Set<string | null> =>
-  new Set(
-    database
-      .select({ machineId: job.machineId })
-      .from(job)
-      .where(and(isHeldByWorker(database), isNotNull(job.machineId)))
-      .all()
-      .map(({ machineId }) => machineId),
+/** The machines on which a job works now, and those behind a home gateway on which one works, because it can restart. */
+export function listBusyMachines(database: Reader): Set<string> {
+  const atWork = database
+    .select({ target: machine })
+    .from(job)
+    .innerJoin(machine, eq(job.machineId, machine.id))
+    .where(isHeldByWorker(database))
+    .all()
+    .map(({ target }) => target);
+  const homes = atWork.flatMap(({ hosting, isHomeGateway, locationId }) =>
+    hosting === 'home' && isHomeGateway && locationId ? [locationId] : [],
   );
+  const behind = homes.length
+    ? database
+        .select({ id: machine.id })
+        .from(machine)
+        .where(and(eq(machine.hosting, 'home'), inArray(machine.locationId, homes)))
+        .all()
+    : [];
+  return new Set([...atWork, ...behind].map(({ id }) => id));
+}

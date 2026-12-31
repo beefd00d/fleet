@@ -8,6 +8,9 @@ import { notify } from '../../server/notifications/notify';
 import { showText } from '../../server/checks/observation';
 import { findRestartRefusal, findRestartWait, isCheckAhead } from '../../server/updatesOfMachines/automaticRestart';
 import { findRestartProblem, findUpdatesProblem } from '../../server/updatesOfMachines/findUpdatesProblem';
+import { readSchedule } from '../../server/schedules/schedules';
+import { findOpenWindowEnd } from '../../server/schedules/timing';
+import { notSeenBack } from '../../server/jobs/changeJobs';
 import type { StepResult } from '../../shared';
 import { lookAgainIn, skipped, StepFailure, succeeded, succeededWith, type JobContext, type Step } from '../jobContext';
 import { openWayIn, runAsRoot, type WayIn } from '../setUpMachine/login';
@@ -151,6 +154,10 @@ async function restartInWindow(context: JobContext, until: number): Promise<Step
     // A check that is about to look can still change what else is asked here.
     const refusal = isCheckAhead(reader, machineId) ? null : findRestartRefusal(reader, machineId, settings);
     if (refusal) return skipped(`Not restarted. ${refusal}`);
+    // The owner can have moved the window since the job was queued.
+    if (!findOpenWindowEnd(readSchedule(reader, 'restart_window', machineId), new Date())) {
+      return skipped('Not restarted, because the window was changed and is closed now');
+    }
     const obstacle = findRestartWait(reader, machineId, new Date());
     return obstacle === null ? null : lookAgainIn(windowPauseMilliseconds, obstacle);
   }
@@ -176,27 +183,24 @@ const recordRestart = (transaction: Transaction, machineId: string | null, messa
 
 /** Nobody asked for this restart, so nobody would look whether it went well. */
 function tellAboutRestart(transaction: Transaction, { id, machineId, status, parameters }: Job) {
-  const { restart: mark, restartUntil } = jobParametersSchema.safeParse(parameters).data ?? {};
+  const { restart: mark, restartUntil, failureReason } = jobParametersSchema.safeParse(parameters).data ?? {};
   if (!mark || !restartUntil || (status !== 'failed' && status !== 'cancelled')) return;
   if (!mark.isBack) {
-    recordRestart(
-      transaction,
-      machineId,
-      'Told to restart in its window, because its updates needed it. Not seen back',
-    );
+    recordRestart(transaction, machineId, notSeenBack);
   }
   if (status === 'cancelled') return;
   const target = machineId
     ? transaction.select({ name: machine.name }).from(machine).where(eq(machine.id, machineId)).get()
     : undefined;
   const step = transaction.select({ error: jobStep.error }).from(jobStep).where(eq(jobStep.jobId, id)).get();
+  const notBack = failureReason === 'no_answer' ? 'not back after its restart' : 'did not restart in its window';
   notify(transaction, {
     dedupeKey: `restart:${id}`,
     kind: 'finding',
     severity: 'critical',
     machineId,
-    title: `${showText(target?.name ?? 'A machine')}: ${mark.isBack ? 'not everything runs' : 'not back'} after its restart`,
-    body: `Fleet restarted it in its window. ${showText(step?.error ?? 'The job has the reason')}`,
+    title: `${showText(target?.name ?? 'A machine')}: ${mark.isBack ? 'not everything runs after its restart' : notBack}`,
+    body: `Fleet told it to restart in its window. ${showText(step?.error ?? 'The job has the reason')}`,
   });
 }
 

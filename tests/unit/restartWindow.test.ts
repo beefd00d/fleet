@@ -15,7 +15,7 @@ import {
   taskRequest,
   updateState,
 } from '../../src/server/database/schema';
-import { runJobAgain, startRestart } from '../../src/server/jobs/changeJobs';
+import { cancelJob, runJobAgain, startRestart } from '../../src/server/jobs/changeJobs';
 import { claimJob, endInterruptedJobs } from '../../src/server/jobs/claimJob';
 import { saveJobParameters } from '../../src/server/jobs/jobParameters';
 import { runTaskNow, saveSchedule } from '../../src/server/schedules/changeSchedules';
@@ -269,6 +269,7 @@ describe('a restart in the window', () => {
     const other = addManaged('cobalt');
     later(minute);
     await open();
+    later(1000);
     await open(other);
     expect(await work()).toMatchObject({ status: 'succeeded' });
     rmSync(join(fakes, 'sent'));
@@ -291,7 +292,7 @@ describe('a restart in the window', () => {
 
   it.each([
     ['away', 'not back', 'has not come back'],
-    ['stuck', 'not back', 'did not restart'],
+    ['stuck', 'did not restart', 'did not restart'],
   ])(
     'tells the owner at once when the machine is %s after it, and stops the others',
     async (state, title, reason) => {
@@ -332,6 +333,43 @@ describe('a restart in the window', () => {
     expect(await work()).toMatchObject({ status: 'succeeded' });
     expect(wasSent()).toBe(false);
     expect(restartsTold()).toHaveLength(1);
+  });
+
+  it('does not come when the owner has moved the window meanwhile', async () => {
+    requestTask(database, { taskKey: 'full_check', machineId, actor: 'fleet' });
+    await open();
+    expect(await work()).toMatchObject({ status: 'pending' });
+    database.delete(taskRequest).run();
+    const closed = { cronExpression: '0 3 * * *', intervalSeconds: null, windowStart: 180, windowEnd: 300 };
+    saveSchedule(database, { taskKey: 'restart_window', machineId, enabled: true, timing: closed }, actor);
+    later(31_000);
+    expect(await work()).toMatchObject({
+      status: 'skipped',
+      error: expect.stringContaining('window was changed') as string,
+    });
+    expect(wasSent()).toBe(false);
+  });
+
+  it('holds up nothing that the owner asks for while it waits', async () => {
+    const other = addManaged('cobalt');
+    requestTask(database, { taskKey: 'full_check', machineId, actor: 'fleet' });
+    await open();
+    expect(await work()).toMatchObject({ status: 'pending' });
+    expect(startRestart(database, other, { actor, settings })).toMatchObject({ ok: true });
+    expect(startRestart(database, machineId, { actor, settings })).toMatchObject({ ok: false });
+    expect(await work()).toMatchObject({ status: 'succeeded' });
+    saw(other, false);
+    expect(startRestart(database, machineId, { actor, settings })).toMatchObject({ ok: true });
+  });
+
+  it('is told and checked when it is cancelled after it was sent', async () => {
+    await open();
+    const { id = '' } = database.select().from(job).get() ?? {};
+    const mark = { sentAt: Date.now(), boot: 'aaaa-1', running: [], isBack: false };
+    database.transaction((transaction) => saveJobParameters(transaction, id, { restart: mark }));
+    expect(cancelJob(database, id, { actor, settings })).toEqual({ ok: true });
+    expect(restartsTold()).toHaveLength(1);
+    expect(database.select().from(taskRequest).all()).toMatchObject([{ taskKey: 'full_check', machineId }]);
   });
 
   it('is an ordinary restart when the owner runs its job again', async () => {

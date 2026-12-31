@@ -9,11 +9,13 @@ import { hasJobAhead } from '../jobs/runningJobs';
 import { readMonitoring } from '../machines/monitoring';
 import type { AccessSettings } from '../ssh/access';
 import { findUpdatesProblem } from './findUpdatesProblem';
-import { findSiblingAtWork, nameOf } from './siblings';
+import { findSiblingAtWork, findSiblingAway, nameOf } from './siblings';
 
 const minute = 60_000;
 /** The first machine shows whether the updates are good, before any other gets them. */
 const watchMilliseconds = 10 * minute;
+/** Tailscale is read every 5 minutes, so a machine that has just restarted can still count as down. */
+const longestSilenceMilliseconds = 10 * minute;
 const longestCheckMilliseconds = 20 * minute;
 const longestTurnMilliseconds = 60 * minute;
 
@@ -28,14 +30,17 @@ interface Look {
   now: Date;
 }
 
-/** What the monitoring says against going on, or null. Findings of before, and about the updates themselves, are not new. */
-function findHealthProblem(database: Reader, { machineId, findings }: Entry): string | null {
+function isSilent(database: Reader, machineId: string): boolean {
   const status = readMonitoring(database, { machineId }).get(machineId);
-  if (!status || status.isDown || status.status === 'offline') return 'It does not answer the monitoring';
+  return !status || status.isDown || status.status === 'offline';
+}
+
+/** What the checks say against going on, or null. Findings of before, and about the updates themselves, are not new. */
+function findNewProblem(database: Reader, { machineId, findings }: Entry): string | null {
   const added = listOpenFindings(database, machineId).filter(
     ({ id, key }) => !findings.includes(id) && checkDefinitions[key].area !== 'updates',
   );
-  return added.length > 0 ? `The checks found something new: ${describeFindings(added)}` : null;
+  return added.length > 0 ? `These checks found a new problem: ${describeFindings(added)}` : null;
 }
 
 /** One look at the machine whose turn it is. Every look can start the next thing, and none waits. */
@@ -60,6 +65,8 @@ export function advanceRun(transaction: Transaction, run: UpdateRunProgress, loo
   });
   const age = entry.since === null ? 0 : look.now.getTime() - entry.since;
 
+  // The worker stopped after it had saved this and before the job ended.
+  if (entry.state === 'failed') return fail(entry.note ?? 'Its updates failed');
   if (entry.state === 'waiting') return start();
   if (entry.state === 'installing') return followJob();
   return check();
@@ -69,18 +76,23 @@ export function advanceRun(transaction: Transaction, run: UpdateRunProgress, loo
     const problem = findUpdatesProblem(transaction, machineId, look.settings);
     if (problem) return fail(problem);
     const sibling = findSiblingAtWork(transaction, machineId);
+    const away = findSiblingAway(transaction, machineId, look.now, ['failed', 'cancelled']);
     const busy = sibling
-      ? `Waits for ${nameOf(sibling.name)}, which has the same main role and on which a job works`
-      : hasJobAhead(transaction, machineId)
-        ? 'Waits for another job of this machine'
-        : null;
+      ? `Waits for ${nameOf(sibling.name)}, which has the same main role and has a job that can take it away`
+      : away
+        ? `Waits until a full check has seen ${nameOf(away.name)} after its restart. It has the same main role`
+        : hasJobAhead(transaction, machineId)
+          ? 'Waits for another job of this machine'
+          : null;
     if (busy) {
       if (age > longestTurnMilliseconds) return fail(`${busy}, for over an hour. Nothing was installed`);
       return wait(busy, { since: entry?.since ?? look.now.getTime() });
     }
+    if (isSilent(transaction, machineId)) {
+      if (age > longestSilenceMilliseconds) return fail('It does not answer the monitoring. Nothing was installed');
+      return wait('Waits until the monitoring sees it', { since: entry?.since ?? look.now.getTime() });
+    }
     const before = { ...(entry as Entry), findings: listOpenFindings(transaction, machineId).map(({ id }) => id) };
-    const health = findHealthProblem(transaction, before);
-    if (health) return fail(`${health}. Nothing was installed`);
     const started = queueUpdates(
       transaction,
       { machineId, scope: run.scope },
@@ -112,8 +124,12 @@ export function advanceRun(transaction: Transaction, run: UpdateRunProgress, loo
 
   function check(): RunLook {
     const { machineId, since } = entry as Entry;
-    const problem = findHealthProblem(transaction, entry as Entry);
+    const problem = findNewProblem(transaction, entry as Entry);
     if (problem) return fail(`${problem}, after the updates`);
+    if (isSilent(transaction, machineId)) {
+      if (age > longestSilenceMilliseconds) return fail('It does not answer the monitoring after the updates');
+      return wait('Installed. Waiting until the monitoring sees it');
+    }
     const fullCheck = transaction
       .select({ result: scheduleRun.result })
       .from(scheduleRun)

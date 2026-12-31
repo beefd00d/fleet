@@ -1,9 +1,9 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, or } from 'drizzle-orm';
 import { findSetupExclusion, isProxmoxNode, isServer } from '../../shared';
 import type { Reader } from '../database/connection';
 import { job, machine, role } from '../database/schema';
 import { canLogInAlone, listMachinesWithLogin, type AccessSettings } from '../ssh/access';
-import { findSiblingAway, findSiblings, nameOf } from './siblings';
+import { findSiblingAway, findSiblings, hasRestarted, nameOf } from './siblings';
 
 /** Why Fleet changes nothing about the updates of a machine, or null. Asked again when the job starts. */
 export function findUpdatesProblem(database: Reader, machineId: string, settings: AccessSettings): string | null {
@@ -58,7 +58,7 @@ export function findRestartProblem(database: Reader, machineId: string, now = ne
     // Closing public SSH can restart the machine too.
     .where(
       and(
-        inArray(job.type, ['restart_machine', 'lock_down_machine']),
+        or(and(eq(job.type, 'restart_machine'), hasRestarted), eq(job.type, 'lock_down_machine')),
         inArray(job.status, ['queued', 'running']),
         isSibling,
       ),

@@ -23,6 +23,7 @@ import {
 import type { Database, Reader, Transaction } from '../database/connection';
 import { job, jobStep } from '../database/schema';
 import { recordEvent } from '../events/events';
+import { requestTask } from '../schedules/schedules';
 import { findChangeProblem } from '../fixes/findChangeProblem';
 import { keepsNames } from '../dns/machineNames';
 import type { RecordsSave } from '../dns/recordsSave';
@@ -66,7 +67,7 @@ import {
   runIsGoing,
   startOver,
 } from '../updatesOfMachines/updateRun';
-import { jobParametersSchema, type JobParameters } from './jobParameters';
+import { jobParametersSchema, saveJobParameters, type JobParameters } from './jobParameters';
 import { cancelledNote, type Job } from './claimJob';
 import { hasJobAhead, isSaveUndone } from './runningJobs';
 import { setupJobTypeOf } from './setupPlan';
@@ -501,6 +502,8 @@ export function cancelJob(
         .set({ status: 'failed', error: cancelledNote, finishedAt: new Date() })
         .where(and(eq(jobStep.jobId, jobId), eq(jobStep.status, 'pending'), isNotNull(jobStep.startedAt)))
         .run();
+      cancelWaitingUpdates(transaction, target);
+      if (!hasRunningStep(transaction, eq(job.id, jobId))) noteCutOffRestart(transaction, target);
       const message = `Cancelled: ${titleOf(target)}`;
       recordEvent(transaction, { machineId: target.machineId, type: 'job_cancelled', message, actor });
       return { ok: true };
@@ -509,6 +512,30 @@ export function cancelJob(
   );
   if (result.ok) eraseQueuedLogin(settings, jobId);
   return result;
+}
+
+/** With a run over several machines, the installation that it has queued and that has not begun. */
+export function cancelWaitingUpdates(transaction: Transaction, run: Job) {
+  const updateRun = readUpdateRun(run);
+  const waiting = updateRun?.machines.find(({ state }) => state === 'installing')?.jobId;
+  if (!updateRun || !waiting) return;
+  const { changes } = transaction
+    .update(job)
+    .set({ status: 'cancelled', finishedAt: new Date() })
+    .where(and(eq(job.id, waiting), eq(job.status, 'queued')))
+    .run();
+  if (changes > 0) saveJobParameters(transaction, run.id, { updateRun: startOver(updateRun) });
+}
+
+export const notSeenBack =
+  'Told to restart in its window, because its updates needed it. Fleet has not seen that it came back';
+
+/** A restart that was sent, and whose job was cancelled while no worker had it, such as after a stop of the worker. */
+function noteCutOffRestart(transaction: Transaction, { machineId, parameters }: Job) {
+  const mark = jobParametersSchema.safeParse(parameters).data?.restart;
+  if (!mark || mark.isBack || !machineId) return;
+  recordEvent(transaction, { machineId, type: 'machine_restarted', message: notSeenBack, actor: 'fleet' });
+  requestTask(transaction, { taskKey: 'full_check', machineId, actor: 'fleet' });
 }
 
 /** Whether running a job again has to send a login, because no way in works without one. */
@@ -545,7 +572,13 @@ export function runJobAgain(
     if (!target?.machineId || !parameters.success) return { ok: false, problem: 'This job cannot be run again' };
     const { machineId } = target;
     // What the owner asks for does not wait for a window.
-    const { restartUntil: _until, restart: _restart, notBefore: _notBefore, ...repeated } = parameters.data;
+    const {
+      restartUntil: _until,
+      restart: _restart,
+      notBefore: _notBefore,
+      timesContinued: _times,
+      ...repeated
+    } = parameters.data;
     if (hasJobAhead(transaction, machineId)) return { ok: false, problem: busyProblem };
     const { FLEET_ADMIN_USER: adminUser } = settings;
     if (!login && needsLogin(transaction, target, adminUser)) {

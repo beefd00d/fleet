@@ -12,7 +12,8 @@ export type UpdateScope = z.infer<typeof updateScopeSchema>;
 export const installUpdatesSchema = z.strictObject({ machineId: idSchema, scope: updateScopeSchema });
 export type UpdatesInstall = z.infer<typeof installUpdatesSchema>;
 
-const mostMachinesAtOnce = 500;
+/** They are all in the address of one request. */
+const mostMachinesAtOnce = 200;
 /** The order is that of the page, whatever the order here. */
 export const updateRunSchema = z.strictObject({
   machineIds: z.array(idSchema).min(1).max(mostMachinesAtOnce),

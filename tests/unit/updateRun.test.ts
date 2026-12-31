@@ -14,6 +14,7 @@ import {
 import { cancelJob, runJobAgain, startRestart, startUpdateRun } from '../../src/server/jobs/changeJobs';
 import { claimJob, endInterruptedJobs } from '../../src/server/jobs/claimJob';
 import { readJob } from '../../src/server/jobs/readJobs';
+import { listBusyMachines } from '../../src/server/machines/checkedMachines';
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import { listMachineUpdates } from '../../src/server/updatesOfMachines/listMachineUpdates';
 import { describePreview, planRun } from '../../src/server/updatesOfMachines/updateRun';
@@ -188,7 +189,7 @@ describe('updates on several machines', () => {
   });
 
   it.each([
-    ['a check finds something new', (id: string) => void addFinding(id, 'new'), 'something new: '],
+    ['a check finds something new', (id: string) => void addFinding(id, 'new'), 'found a new problem: '],
     ['the full check fails', (id: string) => addFullCheck(id, 'failed'), 'did not work'],
     ['no full check comes', () => pass(21 * minute), 'No full check'],
   ])('stop when %s after the updates', async (_, happen, reason) => {
@@ -236,6 +237,18 @@ describe('updates on several machines', () => {
     expect(runOf(jobId)?.machines[0]?.note).toContain('Nothing was installed');
   });
 
+  it('do not touch a machine while one with the same main role is not back from a restart', async () => {
+    const { id: primaryRoleId } = machines.applications;
+    const [atlas, cobalt] = [addManaged('atlas', { primaryRoleId }), addManaged('cobalt', { primaryRoleId })];
+    expect(startRestart(database, cobalt, { actor, settings })).toMatchObject({ ok: true });
+    claimJob(database, ['restart_machine']);
+    database.update(job).set({ status: 'failed', finishedAt: new Date() }).run();
+    const jobId = started([atlas]);
+    await look();
+    expect(runOf(jobId)?.machines[0]?.note).toContain('until a full check has seen cobalt');
+    expect(childOf(atlas)).toBeUndefined();
+  });
+
   it('go on after a stop of the worker, and start nothing when Fleet was off for long', async () => {
     const [atlas, cobalt] = [addManaged('atlas'), addManaged('cobalt')];
     const jobId = started([atlas, cobalt]);
@@ -249,11 +262,55 @@ describe('updates on several machines', () => {
     await look();
     expect(statesOf(jobId)).toEqual(['atlas installing', 'cobalt waiting']);
 
-    endChild(atlas);
+    // Waiting for a place is no stop.
     pass(61 * minute);
     await look();
-    expect(statesOf(jobId)).toEqual(['atlas cut_off', 'cobalt not_started']);
-    expect(readJob(database, jobId, 'alex')?.steps[0]?.note).toContain('over an hour');
+    expect(readJob(database, jobId, 'alex')?.isActive).toBe(true);
+
+    pass(61 * minute);
+    endInterruptedJobs(database, (transaction, ended) => {
+      if (ended.type === 'update_machines') jobDefinitions.update_machines.end?.(transaction, ended);
+    });
+    expect(readJob(database, jobId, 'alex')?.isActive).toBe(false);
+    expect(childOf(atlas)?.status).toBe('cancelled');
+    expect(statesOf(jobId)).toEqual(['atlas not_started', 'cobalt not_started']);
+  });
+
+  it('also take back an installation that has not begun when they are cancelled', async () => {
+    const [atlas, cobalt] = [addManaged('atlas'), addManaged('cobalt')];
+    const jobId = started([atlas, cobalt]);
+    await look();
+    expect(childOf(atlas)?.status).toBe('queued');
+    expect(cancelJob(database, jobId, { actor, settings })).toEqual({ ok: true });
+    expect(childOf(atlas)?.status).toBe('cancelled');
+    expect(statesOf(jobId)).toEqual(['atlas not_started', 'cobalt not_started']);
+  });
+
+  it('do not go on when the worker stopped after a failure was saved', async () => {
+    const [atlas, cobalt] = [addManaged('atlas'), addManaged('cobalt')];
+    const jobId = started([atlas, cobalt]);
+    const run = runOf(jobId);
+    if (!run) throw new Error('No run');
+    const parameters = database.select().from(job).where(eq(job.id, jobId)).get()?.parameters;
+    const updateRun = parameters?.updateRun as { machines: Record<string, string>[] };
+    database
+      .update(job)
+      .set({
+        parameters: {
+          ...parameters,
+          updateRun: {
+            ...updateRun,
+            machines: updateRun.machines.map((entry, index) =>
+              index === 0 ? { ...entry, state: 'failed', note: 'No space' } : entry,
+            ),
+          },
+        },
+      })
+      .where(eq(job.id, jobId))
+      .run();
+    await look();
+    expect(statesOf(jobId)).toEqual(['atlas failed', 'cobalt not_started']);
+    expect(readJob(database, jobId, 'alex')?.steps[0]?.note).toContain('No space');
     expect(childOf(cobalt)).toBeUndefined();
   });
 
@@ -326,6 +383,8 @@ describe('a job at a home', () => {
     };
     [gateway, atlas, vps].forEach(restart);
     expect(claimed()).toBe(gateway);
+    // Their checks would go through the gateway too.
+    expect(listBusyMachines(database)).toEqual(new Set([gateway, atlas, cobalt]));
     expect(claimed()).toBe(vps);
     expect(claimed()).toBeUndefined();
     const end = (machineId: string) =>

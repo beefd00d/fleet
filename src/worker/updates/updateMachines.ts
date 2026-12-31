@@ -1,22 +1,19 @@
 import { eq } from 'drizzle-orm';
 import { job as jobTable } from '../../server/database/schema';
-import { cancelledNote } from '../../server/jobs/claimJob';
+import type { Transaction } from '../../server/database/connection';
+import { cancelWaitingUpdates } from '../../server/jobs/changeJobs';
+import { cancelledNote, type Job } from '../../server/jobs/claimJob';
 import { saveJobParameters } from '../../server/jobs/jobParameters';
 import { advanceRun } from '../../server/updatesOfMachines/advanceRun';
 import { readUpdateRun } from '../../server/updatesOfMachines/updateRun';
 import { lookAgainIn, StepFailure, succeededWith, type Step } from '../jobContext';
 
 const pauseMilliseconds = 5000;
-const longestPauseMilliseconds = 60 * 60_000;
 
 /** One look at the machine whose turn it is. In between, this job takes no place from the ones that it waits for. */
 const look: Step = async ({ database, job, log, settings }) => {
   const run = readUpdateRun(job);
   if (!run) throw new StepFailure('This job does not say which machines to update');
-  // Such as after a stop of Fleet, or with a backup that was restored. Nobody expects updates to start then.
-  if (Date.now() - run.lookedAt > longestPauseMilliseconds) {
-    throw new StepFailure('Fleet did not run for over an hour in the middle of this, so it starts no more updates');
-  }
   const result = database.transaction(
     (transaction) => {
       // The owner cancelled it a moment ago, and must not see another machine start.
@@ -44,4 +41,10 @@ const look: Step = async ({ database, job, log, settings }) => {
   return succeededWith('All of them are updated');
 };
 
-export const updateMachines = { steps: { update_machines: look } };
+export const updateMachines = {
+  steps: { update_machines: look },
+  /** Also when the worker starts again too late to go on, before it takes any job. */
+  end: (transaction: Transaction, ended: Job) => {
+    if (ended.status !== 'queued') cancelWaitingUpdates(transaction, ended);
+  },
+};

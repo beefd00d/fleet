@@ -106,15 +106,20 @@ export function endInterruptedJobs(database: Database, onEnd: (transaction: Tran
   return database.transaction(
     (transaction) => {
       const interrupted = transaction.select().from(job).where(isHeldByWorker(transaction)).all();
-      // One with a time to look again has made its changes, and only waits.
+      // One with a time to look again has made its changes, and only waits. Updates of several machines still have some to make.
       const outdated = transaction
         .select()
         .from(job)
         .where(
           and(
             eq(job.status, 'queued'),
-            sql`json_extract(${job.parameters}, '$.timesContinued') is not null`,
-            sql`json_extract(${job.parameters}, '$.notBefore') is null`,
+            or(
+              eq(job.type, 'update_machines'),
+              and(
+                sql`json_extract(${job.parameters}, '$.timesContinued') is not null`,
+                sql`json_extract(${job.parameters}, '$.notBefore') is null`,
+              ),
+            ),
           ),
         )
         .all()
@@ -149,10 +154,14 @@ const longestInterruptionMilliseconds = 60 * 60 * 1000;
 const isRecent = ({ startedAt }: Pick<Job, 'startedAt'>) =>
   Date.now() - (startedAt?.getTime() ?? 0) < longestInterruptionMilliseconds;
 
-/** The updates of several machines and a restart in its window wait for hours. Both look themselves whether it is too late to go on. */
-const judgesItself = ({ type, parameters }: Pick<Job, 'type' | 'parameters'>) =>
-  type === 'update_machines' || (type === 'restart_machine' && parameters.restartUntil !== undefined);
-const mayGoOn = (row: Job) => judgesItself(row) || (continuedTypes.includes(row.type) && isRecent(row));
+function mayGoOn(row: Job): boolean {
+  const { updateRun, restartUntil } = jobParametersSchema.safeParse(row.parameters).data ?? {};
+  // It takes hours, and looks every few seconds while the worker runs.
+  if (updateRun) return Date.now() - updateRun.lookedAt < longestInterruptionMilliseconds;
+  // It looks itself whether its window is still open.
+  if (restartUntil !== undefined) return true;
+  return continuedTypes.includes(row.type) && isRecent(row);
+}
 
 /** False when the owner has to decide. */
 function continueJob(transaction: Transaction, row: Job): boolean {

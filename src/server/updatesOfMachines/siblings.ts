@@ -23,7 +23,7 @@ export function findSiblings(database: Reader, machineId: string) {
 const isAutomatic = sql`json_extract(${job.parameters}, '$.restartUntil') is not null`;
 const isUnderWay = sql`json_extract(${job.parameters}, '$.restart') is not null`;
 /** One that only waits for its turn in the window has not touched the machine. */
-const hasRestarted = or(sql`not ${isAutomatic}`, isUnderWay);
+export const hasRestarted = or(sql`not ${isAutomatic}`, isUnderWay);
 
 /**
  * A machine with the same main role whose restart did not end well, or for `automatic` ones ended at all, and that no full check has seen
@@ -59,7 +59,7 @@ export function findSiblingAway(
   );
 }
 
-/** A machine with the same main role on which a job works now that can take it away. */
+/** A machine with the same main role that has a job which can take it away, also one that waits for a place. */
 export function findSiblingAtWork(database: Reader, machineId: string) {
   const isSibling = findSiblings(database, machineId);
   return (
@@ -74,7 +74,7 @@ export function findSiblingAtWork(database: Reader, machineId: string) {
             and(eq(job.type, 'restart_machine'), hasRestarted),
             inArray(job.type, ['install_updates', 'lock_down_machine', 'set_up_machine']),
           ),
-          isHeldByWorker(database),
+          or(eq(job.status, 'queued'), isHeldByWorker(database)),
           isSibling,
         ),
       )
