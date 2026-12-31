@@ -8,6 +8,8 @@ export PATH=/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
 disk=$(mktemp -d /tmp/fleet-disk.XXXXXX)
 mount -t tmpfs -o size=64m,mode=755 fleet-test "$disk"
 mkdir "$disk/etc" "$disk/lib"
+# On Debian and Ubuntu, awk and other programs are links into this folder.
+[ ! -d /etc/alternatives ] || cp -dR /etc/alternatives "$disk/etc/"
 cp "$TOOL" "$RESTORE" "$disk/"
 rmdir_later() { umount -l "$disk" && rmdir "$disk"; }
 trap rmdir_later EXIT
