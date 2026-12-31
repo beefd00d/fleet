@@ -1,0 +1,708 @@
+#!/usr/bin/env python3
+"""Takes away one way into this machine, and gives it back by itself unless somebody confirms in time.
+
+fleet-remove-access plan <request>             Say what would change, and change nothing
+fleet-remove-access apply <minutes> <request>  Arm the undo, then change it
+fleet-remove-access confirm                    Keep the change. Exit code 3 if nothing is armed, so it may be undone already
+fleet-remove-access undo [--now]               Undo the change when its time is over, or now. A timer runs this
+fleet-remove-access status                     Say as JSON whether an undo is armed
+
+The request is JSON in base64, so that nothing in it is ever read by a shell. "kind" says which one thing it is about:
+  user        name: is locked and expired, loses its groups, and what it runs is stopped
+  key         user (or null), path, fingerprints: the keys are taken out of the file
+  container   name, protocol, port: is stopped, and Docker does not start it again
+  ssh_server  port, units: an SSH server that is not the one of the machine is stopped
+Nothing is deleted. What it was before stays in /var/lib/fleet/removed-access.
+"""
+import base64
+import binascii
+import datetime
+import fcntl
+import grp
+import hashlib
+import json
+import os
+import pwd
+import re
+import signal
+import stat
+import subprocess
+import sys
+import time
+
+STATE_FOLDER = "/var/lib/fleet/access-undo"
+STATE = f"{STATE_FOLDER}/state.json"
+KEPT_FOLDER = "/var/lib/fleet/removed-access"
+LOCK = "/run/fleet-remove-access.lock"
+UNIT = "fleet-access-undo"
+UNIT_FOLDER = "/etc/systemd/system"
+PROGRAM = "/usr/local/sbin/fleet-remove-access"
+LOOK_SECONDS = 15
+# The undo begins this long before its time, so that it is done by then although the timer asks only now and then.
+EARLY_SECONDS = 20
+COMMAND_SECONDS = 120
+STOP_TRIES = 10
+NOT_ARMED = 3
+LONGEST_TEXT = 300
+LARGEST_KEY_FILE = 1024 * 1024
+NO_LOGIN_SHELL = "/usr/sbin/nologin"
+FIRST_USUAL_USER = 1000
+DOKPLOY = "dokploy"
+SECONDS_PER_DAY = 86400
+# The same as in fleet-audit, which a test compares.
+KEY_LINE = re.compile(
+    r"(?:(?P<options>(?:[^\s\"]|\"(?:\\.|[^\"\\])*\")+)\s+)?"
+    r"(?P<type>(?:ssh|ecdsa|sk)-[\w@.-]+)\s+(?P<key>[A-Za-z0-9+/]+=*)(?:\s+(?P<comment>.*))?"
+)
+UNIT_NAME = re.compile(r"[\w@.:\\-]+\.(service|socket)")
+OWN_SSH_UNITS = ("ssh.service", "ssh.socket", "sshd.service", "tailscaled.service")
+# These run something for a login or a schedule of the user. Other services belong to the machine.
+LOGIN_UNITS = re.compile(r"(user@.*|cron|atd|ssh|ssh@.*|sshd.*|tailscaled)\.service")
+
+
+class Refusal(Exception):
+    """A change that must not or could not be made, with the reason for the owner."""
+
+
+def show(text):
+    return "".join(letter if letter.isprintable() else "\ufffd" for letter in str(text))[:LONGEST_TEXT]
+
+
+def run(arguments, accepted_codes=(0,), standard_input=None):
+    result = subprocess.run(
+        arguments, capture_output=True, text=True, errors="replace", timeout=COMMAND_SECONDS, check=False,
+        env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8", "HOME": "/root"},
+        **({"input": standard_input} if standard_input is not None else {"stdin": subprocess.DEVNULL}),
+    )
+    if accepted_codes and result.returncode not in accepted_codes:
+        raise Refusal(f"{arguments[0]} failed: {show(result.stderr.strip() or result.stdout.strip())}")
+    return result
+
+
+def sync_folder(path):
+    folder = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(folder)
+    finally:
+        os.close(folder)
+
+
+def write_whole(path, text, mode=0o600):
+    """The file is there whole or not at all, also after a power failure."""
+    partial = f"{path}.partial"
+    with open(partial, "w", encoding="utf-8", opener=lambda name, flags: os.open(name, flags, mode)) as file:
+        file.write(text)
+        file.flush()
+        os.fsync(file.fileno())
+    os.replace(partial, path)
+    sync_folder(os.path.dirname(path))
+
+
+# --- Users
+
+
+def read_shadow(name):
+    with open("/etc/shadow", encoding="utf-8", errors="surrogateescape") as file:
+        for line in file:
+            fields = line.rstrip("\n").split(":")
+            if fields[0] == name and len(fields) >= 8:
+                return {"password": fields[1], "expires": fields[7]}
+    raise Refusal(f"{show(name)} is no user of this machine alone, so it cannot be locked here")
+
+
+def is_expired(expires):
+    return expires.isdecimal() and int(expires) <= int(time.time()) // SECONDS_PER_DAY
+
+
+class User:
+    def __init__(self, request):
+        self.name = request["name"]
+        self.admin = request["admin_user"]
+
+    def plan(self):
+        shown = show(self.name)
+        if self.name == "root" or self.name == self.admin:
+            raise Refusal(f"You and Fleet need {shown} to get in")
+        try:
+            account = pwd.getpwnam(self.name)
+        except KeyError:
+            return [], [f"There is no user {shown} on this machine any more"], None
+        shadow = read_shadow(self.name)
+        groups = sorted(group.gr_name for group in grp.getgrall() if self.name in group.gr_mem)
+        is_off = is_expired(shadow["expires"]) and account.pw_shell == NO_LOGIN_SHELL and shadow["password"][:1] in ("!", "*")
+        changes, notes = [], []
+        if not is_off:
+            changes.append(f"Locks the user {shown}: no password, no key and no sudo works for it any more")
+        if groups:
+            changes.append(f"Takes {shown} out of the groups {show(', '.join(groups))}")
+        if changes:
+            changes.append(f"Stops the programs that {shown} runs, once the change is confirmed")
+            notes.append(f"The files of {shown} stay, and so do lines about it in /etc/sudoers")
+        if changes and account.pw_uid < FIRST_USUAL_USER:
+            notes.append(f"{shown} has the number {account.pw_uid}, as users of the system have. A program may need it")
+        if changes and account.pw_uid in (0, pwd.getpwnam(self.admin).pw_uid if self.admin else 0):
+            notes.append(f"{shown} has the same number as a user that has to stay, so its programs are left alone")
+        saved = {
+            "shell": account.pw_shell,
+            "expires": shadow["expires"],
+            "was_locked": shadow["password"][:1] == "!",
+            "had_password": shadow["password"] != "",
+            "groups": groups,
+            "had_lingering": os.path.exists(f"/var/lib/systemd/linger/{self.name}") if "/" not in self.name else False,
+        }
+        return changes, notes, saved
+
+    def change(self, _saved):
+        run(["usermod", "--lock", "--expiredate", "1", "--shell", NO_LOGIN_SHELL, "--groups", "", "--", self.name])
+
+    def undo(self, saved):
+        try:
+            pwd.getpwnam(self.name)
+        except KeyError:
+            return
+        present = {group.gr_name for group in grp.getgrall()}
+        groups = [group for group in saved["groups"] if group in present]
+        # usermod refuses to unlock a user without a password, because anybody could log in then.
+        unlock = ["--unlock"] if saved["had_password"] and not saved["was_locked"] else []
+        run([
+            "usermod", *unlock, "--expiredate", saved["expires"], "--shell", saved["shell"],
+            "--groups", ",".join(groups), "--", self.name,
+        ])
+
+    def finish(self):
+        """Comes after the confirmation, because no undo brings programs back."""
+        try:
+            number = pwd.getpwnam(self.name).pw_uid
+        except KeyError:
+            return []
+        if number == 0 or (self.admin and number == pwd.getpwnam(self.admin).pw_uid):
+            return []
+        run(["loginctl", "disable-linger", self.name], accepted_codes=())
+        # Some versions fail when the user has no session.
+        run(["loginctl", "terminate-user", self.name], accepted_codes=())
+        services = set()
+        for _ in range(STOP_TRIES):
+            left = []
+            for process in list_processes(number):
+                unit = read_unit(process)
+                if unit and unit.endswith(".service") and not LOGIN_UNITS.fullmatch(unit):
+                    services.add(unit)
+                    continue
+                left.append(process)
+                try:
+                    os.kill(process, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            if not left:
+                break
+            time.sleep(1)
+        else:
+            return [f"Some programs of {show(self.name)} do not stop. Restart the machine"]
+        if services:
+            return [f"These services still run programs as {show(self.name)}: {show(', '.join(sorted(services)))}"]
+        return []
+
+
+def list_processes(number):
+    """Not those in containers, because the first user of an image often has the same number."""
+    own = os.stat("/proc/1/ns/pid").st_ino
+    found = []
+    for name in os.listdir("/proc"):
+        if not name.isdecimal():
+            continue
+        try:
+            with open(f"/proc/{name}/status", encoding="utf-8", errors="replace") as file:
+                status = file.read()
+            if os.stat(f"/proc/{name}/ns/pid").st_ino != own:
+                continue
+        except OSError:
+            continue
+        numbers = re.search(r"^Uid:\s+(\d+)\s+(\d+)", status, re.MULTILINE)
+        is_dead = re.search(r"^State:\s+[ZX]", status, re.MULTILINE)
+        if numbers and not is_dead and str(number) in numbers.groups():
+            found.append(int(name))
+    return found
+
+
+def read_unit(process):
+    try:
+        with open(f"/proc/{process}/cgroup", encoding="utf-8", errors="replace") as file:
+            path = file.read().strip().rpartition(":")[2]
+    except OSError:
+        return None
+    units = [part for part in path.split("/") if part.endswith((".service", ".scope"))]
+    # A service of the user is below user@1000.service, which is the one that counts here.
+    return units[0] if units else None
+
+
+# --- Keys
+
+
+def read_fingerprint(line):
+    match = KEY_LINE.fullmatch(line.strip())
+    try:
+        blob = base64.b64decode(match["key"], validate=True) if match else b""
+    except binascii.Error:
+        return None
+    if not match or not blob[4:].startswith(match["type"].encode()):
+        return None
+    return "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
+
+
+def split_keys(text, fingerprints):
+    """The lines with these keys, and the text without them."""
+    lines = text.splitlines(keepends=True)
+    taken = [line for line in lines if not line.lstrip().startswith("#") and read_fingerprint(line) in fingerprints]
+    return taken, "".join(line for line in lines if line not in taken)
+
+
+class KeyFile:
+    """
+    The file of a user, who can put a link in its place at any moment. So it is opened without following links, below a
+    folder that is opened once, and is replaced only there.
+    """
+
+    def __init__(self, path):
+        self.path = os.path.realpath(path)
+        self.name = os.path.basename(self.path)
+        folder = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
+        for part in os.path.dirname(self.path).split("/"):
+            if part:
+                below = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=folder)
+                os.close(folder)
+                folder = below
+        self.folder = folder
+
+    def read(self):
+        file = os.open(self.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=self.folder)
+        with os.fdopen(file, "rb") as opened:
+            status = os.fstat(opened.fileno())
+            if not stat.S_ISREG(status.st_mode) or status.st_size > LARGEST_KEY_FILE:
+                raise Refusal(f"{show(self.path)} is no usual file")
+            content = opened.read().decode("utf-8", "surrogateescape")
+        return content, status
+
+    def write(self, text, owner, group, mode):
+        partial = f".{self.name}.fleet-partial"
+        try:
+            os.unlink(partial, dir_fd=self.folder)
+        except FileNotFoundError:
+            pass
+        file = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=self.folder)
+        with os.fdopen(file, "wb") as opened:
+            opened.write(text.encode("utf-8", "surrogateescape"))
+            os.fchown(opened.fileno(), owner, group)
+            os.fchmod(opened.fileno(), mode)
+            opened.flush()
+            os.fsync(opened.fileno())
+        os.replace(partial, self.name, src_dir_fd=self.folder, dst_dir_fd=self.folder)
+        os.fsync(self.folder)
+
+
+class Key:
+    def __init__(self, request):
+        self.user = request["user"]
+        self.path = request["path"]
+        self.fingerprints = set(request["fingerprints"])
+        self.admin = request["admin_user"]
+        self.protected = {read_fingerprint(key) for key in request["protected_keys"]} - {None}
+
+    def is_of_admin(self, status):
+        if not self.admin:
+            return False
+        if self.user == self.admin or status.st_uid == pwd.getpwnam(self.admin).pw_uid:
+            return True
+        try:
+            # Another path can lead to the file of the admin user.
+            own = os.stat(os.path.join(pwd.getpwnam(self.admin).pw_dir, ".ssh/authorized_keys"))
+        except OSError:
+            return False
+        return (own.st_dev, own.st_ino) == (status.st_dev, status.st_ino)
+
+    def plan(self):
+        gone = [f"This key is not in {show(self.path)} any more"]
+        try:
+            text, status = KeyFile(self.path).read()
+        except FileNotFoundError:
+            return [], gone, None
+        except OSError as error:
+            raise Refusal(f"{show(self.path)} cannot be opened: {error.strerror}") from None
+        taken, rest = split_keys(text, self.fingerprints)
+        if not taken:
+            return [], gone, None
+        comments = [KEY_LINE.fullmatch(line.strip())["comment"] or "" for line in taken]
+        if self.is_of_admin(status):
+            if self.fingerprints & self.protected:
+                raise Refusal(f"You or Fleet log in as {show(self.admin)} with this key")
+            if DOKPLOY in comments:
+                raise Refusal(
+                    "The comment of this key says that it is the one of Dokploy, which cannot manage this machine without "
+                    f"it. If Dokploy does not manage this machine, remove the line from {show(self.path)} yourself"
+                )
+        changes = [
+            f"Takes the key {read_fingerprint(line)}{f' ({show(comment)})' if comment else ''} out of {show(self.path)}"
+            for line, comment in zip(taken, comments)
+        ]
+        notes = [f"A copy stays in {KEPT_FOLDER}. Who is logged in with the key now stays logged in"]
+        saved = {
+            "text": text, "rest": rest, "taken": taken,
+            "owner": status.st_uid, "group": status.st_gid, "mode": stat.S_IMODE(status.st_mode),
+        }
+        return changes, notes, saved
+
+    def change(self, saved):
+        self.write(saved["rest"], saved)
+
+    def write(self, text, saved):
+        KeyFile(self.path).write(text, saved["owner"], saved["group"], saved["mode"])
+
+    def undo(self, saved):
+        try:
+            text, _ = KeyFile(self.path).read()
+        except FileNotFoundError:
+            text = saved["rest"]
+        if text == saved["rest"]:
+            self.write(saved["text"], saved)
+        elif not split_keys(text, self.fingerprints)[0]:
+            # Somebody changed the file meanwhile, and that has to stay.
+            end = "" if not text or text.endswith("\n") else "\n"
+            self.write(text + end + "".join(saved["taken"]), saved)
+
+    def finish(self):
+        return []
+
+
+# --- Containers
+
+
+class Container:
+    def __init__(self, request):
+        self.name = request["name"]
+        self.protocol = request["protocol"]
+        self.port = request["port"]
+
+    def plan(self):
+        shown = show(self.name)
+        if not os.path.exists("/usr/bin/docker"):
+            return [], ["Docker is not on this machine any more"], None
+        result = run(["docker", "container", "inspect", "--", self.name], accepted_codes=())
+        found = json.loads(result.stdout or "[]")
+        if result.returncode != 0 and "no such container" not in result.stderr.lower():
+            raise Refusal(f"Docker does not say what runs: {show(result.stderr)}")
+        # Docker also takes the beginning of an ID for a name.
+        details = next((entry for entry in found if entry["Name"] == f"/{self.name}"), None)
+        if details is None:
+            return [], [f"There is no container {shown} any more"], None
+        labels = details["Config"].get("Labels") or {}
+        self.refuse_managed(shown, labels, details["HostConfig"])
+        is_running = details["State"]["Running"]
+        ports = (details["NetworkSettings"].get("Ports") or {}) if is_running else {}
+        published = {
+            (name.partition("/")[2] or "tcp", int(binding["HostPort"])) for name, bindings in ports.items() for binding in bindings or []
+        }
+        policy = details["HostConfig"]["RestartPolicy"]
+        policy_text = policy["Name"] or "no"
+        if policy_text == "on-failure" and policy.get("MaximumRetryCount"):
+            policy_text += f":{policy['MaximumRetryCount']}"
+        if is_running and (self.protocol, self.port) not in published:
+            return [], [f"The container {shown} does not publish port {self.port} any more"], None
+        if not is_running and policy_text == "no":
+            return [], [f"The container {shown} is stopped already"], None
+        changes, notes = [], [f"The container {shown}, its image and its data stay"]
+        if is_running:
+            changes.append(f"Stops the container {shown}, image {show(details['Config']['Image'])}")
+        if policy_text != "no":
+            changes.append(f"Docker does not start {shown} again by itself. That was set to {show(policy_text)}")
+        others = sorted(f"{port}/{protocol}" for protocol, port in published - {(self.protocol, self.port)})
+        if others:
+            notes.append(f"It also publishes {show(', '.join(others))}, which closes too")
+        if labels.get("com.docker.compose.project"):
+            notes.append(f"\"docker compose up\" in its project {show(labels['com.docker.compose.project'])} starts it again")
+        return changes, notes, {"id": details["Id"], "policy": policy_text, "was_running": is_running}
+
+    @staticmethod
+    def refuse_managed(shown, labels, settings):
+        if any(label.startswith("com.docker.swarm.") for label in labels):
+            raise Refusal(f"Swarm would start {shown} again at once. Change the service instead, in Dokploy or with docker service")
+        folder = str(labels.get("com.docker.compose.project.working_dir", ""))
+        if re.fullmatch(rf"{DOKPLOY}([-.].*)?", shown) or re.match(rf"/etc/{DOKPLOY}(/|$)", folder):
+            raise Refusal(f"Dokploy manages {shown}, and would start it again. Stop it in Dokploy")
+        if settings.get("AutoRemove"):
+            raise Refusal(f"Docker deletes {shown} when it stops, because it was started with --rm, and Fleet deletes nothing")
+
+    def change(self, saved):
+        run(["docker", "update", "--restart=no", saved["id"]])
+        if saved["was_running"]:
+            run(["docker", "stop", saved["id"]])
+
+    def undo(self, saved):
+        found = run(["docker", "container", "inspect", "--", saved["id"]], accepted_codes=())
+        if found.returncode != 0 and "no such container" in found.stderr.lower():
+            return
+        run(["docker", "update", f"--restart={saved['policy']}", saved["id"]])
+        if saved["was_running"]:
+            run(["docker", "start", saved["id"]])
+
+    def finish(self):
+        return []
+
+
+# --- SSH servers
+
+
+class SshServer:
+    def __init__(self, request):
+        self.port = int(request["port"])
+        self.units = request["units"]
+        self.own_port = int(request["ssh_port"])
+
+    def plan(self):
+        if self.port == self.own_port:
+            raise Refusal(f"Fleet and you get in on port {self.port}")
+        sockets = run(["ss", "-Hltnp", f"sport = :{self.port}"]).stdout
+        processes = sorted({int(number) for number in re.findall(r"pid=(\d+)", sockets)})
+        units = {unit for unit in self.units if UNIT_NAME.fullmatch(unit)}
+        loose = []
+        for process in processes:
+            unit = read_unit(process)
+            if unit and unit.endswith(".service"):
+                units.add(unit)
+            # systemd itself listens for a socket, whose name is among the units of the request.
+            elif process != 1:
+                loose.append(process)
+        if 1 in processes and not any(unit.endswith(".socket") for unit in units):
+            raise Refusal(f"systemd listens on port {self.port} for a socket that Fleet does not know. Look at: systemctl list-sockets")
+        own = sorted(units & set(OWN_SSH_UNITS))
+        if own:
+            raise Refusal(f"Port {self.port} belongs to {own[0]}, which the role sshd sets up")
+        states = {unit: read_unit_state(unit) for unit in sorted(units)}
+        states = {unit: state for unit, state in states.items() if state["is_active"] or state["is_enabled"]}
+        changes, notes = [], []
+        for unit in states:
+            changes.append(f"Stops {show(unit)}, which opens port {self.port}, and does not start it with the machine any more")
+        for process in loose:
+            changes.append(f"Ends the program {show(read_command(process))}, which listens on port {self.port}")
+        if loose:
+            notes.append("Fleet cannot start that program again. What started it may do so")
+        return changes, notes, {"units": states, "processes": loose}
+
+    def change(self, saved):
+        for unit in saved["units"]:
+            run(["systemctl", "disable", "--now", "--", unit])
+        for process in saved["processes"]:
+            try:
+                os.kill(process, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+
+    def undo(self, saved):
+        for unit, state in saved["units"].items():
+            if state["is_enabled"]:
+                run(["systemctl", "enable", "--", unit])
+            if state["is_active"]:
+                run(["systemctl", "start", "--", unit])
+
+    def finish(self):
+        return []
+
+
+def read_unit_state(unit):
+    return {
+        "is_active": run(["systemctl", "is-active", "--", unit], accepted_codes=()).stdout.strip() == "active",
+        "is_enabled": run(["systemctl", "is-enabled", "--", unit], accepted_codes=()).stdout.strip() == "enabled",
+    }
+
+
+def read_command(process):
+    try:
+        with open(f"/proc/{process}/cmdline", encoding="utf-8", errors="replace") as file:
+            return file.read().replace("\0", " ").strip()
+    except OSError:
+        return f"with the number {process}"
+
+
+KINDS = {"user": User, "key": Key, "container": Container, "ssh_server": SshServer}
+
+
+def open_target(request):
+    return KINDS[request["kind"]](request)
+
+
+# --- The undo
+
+
+def read_state():
+    try:
+        with open(STATE, encoding="utf-8") as file:
+            return json.load(file)
+    except FileNotFoundError:
+        return None
+
+
+def read_boot():
+    with open("/proc/sys/kernel/random/boot_id", encoding="utf-8") as file:
+        boot = file.read().strip()
+    return boot, time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+def seconds_left(state):
+    """The clock can be set, and the other one begins again with every start, so the earlier of both counts."""
+    boot, running = read_boot()
+    until = state["running_until"] if state["boot"] == boot else state["seconds"]
+    return max(0, min(state["wall_until"] - time.time(), until - running))
+
+
+def arm(request, changes, saved, minutes):
+    boot, running = read_boot()
+    seconds = minutes * 60
+    os.makedirs(STATE_FOLDER, mode=0o700, exist_ok=True)
+    os.chmod(STATE_FOLDER, 0o700)
+    write_whole(f"{UNIT_FOLDER}/{UNIT}.service", (
+        "[Unit]\nDescription=Undo a change of Fleet to who gets in when nobody confirms it\n"
+        f"[Service]\nType=oneshot\nExecStart={PROGRAM} undo\n"
+    ), 0o644)
+    # systemd counts the time of a timer again from every daemon-reload, so the timer only asks whether the time is over.
+    write_whole(f"{UNIT_FOLDER}/{UNIT}.timer", (
+        "[Unit]\nDescription=Look whether a change of Fleet to who gets in has to be undone\n"
+        f"[Timer]\nOnActiveSec=1s\nOnUnitInactiveSec={LOOK_SECONDS}s\nAccuracySec=1s\n[Install]\nWantedBy=timers.target\n"
+    ), 0o644)
+    write_whole(STATE, json.dumps({
+        "request": request, "changes": changes, "saved": saved, "armed_at": now_text(),
+        "wall_until": time.time() + seconds, "boot": boot, "running_until": running + seconds, "seconds": seconds,
+    }))
+    run(["systemctl", "daemon-reload"])
+    run(["systemctl", "enable", "--quiet", f"{UNIT}.timer"])
+    run(["systemctl", "restart", f"{UNIT}.timer"])
+    run(["systemctl", "is-active", "--quiet", f"{UNIT}.timer"])
+    os.sync()
+
+
+def now_text():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def take_timer_away():
+    """Never waits for the service, which can be the caller."""
+    run(["systemctl", "disable", "--quiet", f"{UNIT}.timer"], accepted_codes=())
+    run(["systemctl", "stop", f"{UNIT}.timer"], accepted_codes=())
+    for ending in ("timer", "service"):
+        try:
+            os.unlink(f"{UNIT_FOLDER}/{UNIT}.{ending}")
+        except FileNotFoundError:
+            pass
+    run(["systemctl", "daemon-reload"], accepted_codes=())
+
+
+def undo(is_now):
+    state = read_state()
+    if state is None:
+        take_timer_away()
+        return {"undone": False}
+    if not is_now and seconds_left(state) > EARLY_SECONDS:
+        return {"undone": False}
+    # When it fails, all of it stays and the timer tries again.
+    open_target(state["request"]).undo(state["saved"])
+    os.sync()
+    os.replace(STATE, f"{STATE_FOLDER}/last-undone.json")
+    sync_folder(STATE_FOLDER)
+    take_timer_away()
+    return {"undone": True}
+
+
+def confirm():
+    state = read_state()
+    if state is None:
+        print("nothing is armed. The change may already be undone", file=sys.stderr)
+        sys.exit(NOT_ARMED)
+    os.makedirs(KEPT_FOLDER, mode=0o700, exist_ok=True)
+    os.chmod(KEPT_FOLDER, 0o700)
+    # This one step decides. Without the file the timer has nothing to undo.
+    os.replace(STATE, f"{KEPT_FOLDER}/{now_text()}-{state['request']['kind']}-{time.time_ns()}.json")
+    sync_folder(KEPT_FOLDER)
+    sync_folder(STATE_FOLDER)
+    take_timer_away()
+    return {"confirmed": True, "notes": open_target(state["request"]).finish()}
+
+
+def apply(request, minutes):
+    state = read_state()
+    if state is not None:
+        raise Refusal(f"An earlier change waits for its undo, in {round(seconds_left(state))} seconds. Try again then")
+    target = open_target(request)
+    changes, notes, saved = target.plan()
+    answer = {"changes": changes, "notes": notes, "refusal": None}
+    if not changes:
+        return answer
+    try:
+        arm(request, changes, saved, minutes)
+    except (OSError, Refusal, subprocess.TimeoutExpired) as error:
+        if os.path.exists(STATE):
+            os.unlink(STATE)
+        take_timer_away()
+        raise Refusal(f"The undo could not be armed: {show(error)}. Nothing was changed") from None
+    try:
+        target.change(saved)
+    except (OSError, Refusal) as error:
+        raise Refusal(f"{error}. The machine puts back what was changed by itself") from None
+    os.sync()
+    return answer
+
+
+def describe_status():
+    state = read_state()
+    try:
+        with open(f"{STATE_FOLDER}/last-undone.json", encoding="utf-8") as file:
+            last = json.load(file)["armed_at"]
+    except FileNotFoundError:
+        last = None
+    return {
+        "armed": state is not None,
+        "seconds_left": round(seconds_left(state)) if state else None,
+        "armed_at": state["armed_at"] if state else None,
+        # Of the change that was undone last.
+        "last_undone": last,
+    }
+
+
+def read_request(text):
+    return json.loads(base64.b64decode(text, validate=True))
+
+
+def main():
+    command, *arguments = sys.argv[1:] or [""]
+    expected = {"plan": 1, "apply": 2, "confirm": 0, "undo": 0, "status": 0}
+    is_now = command == "undo" and arguments == ["--now"]
+    if len(arguments) != expected.get(command) and not is_now:
+        sys.exit(__doc__)
+    if command == "plan":
+        answer = plan(read_request(arguments[0]))
+    elif command == "status":
+        answer = describe_status()
+    else:
+        with open(LOCK, "w", encoding="utf-8") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if command == "apply":
+                answer = refusing(lambda: apply(read_request(arguments[1]), int(arguments[0])))
+            else:
+                answer = confirm() if command == "confirm" else undo(is_now)
+    print(json.dumps(answer))
+
+
+def refusing(work):
+    try:
+        return work()
+    except Refusal as refusal:
+        return {"changes": [], "notes": [], "refusal": str(refusal)}
+
+
+def plan(request):
+    def work():
+        changes, notes, _ = open_target(request).plan()
+        return {"changes": changes, "notes": notes, "refusal": None}
+
+    return refusing(work)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    main()

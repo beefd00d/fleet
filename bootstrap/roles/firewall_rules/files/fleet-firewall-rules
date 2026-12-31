@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""Adds and removes single rules of UFW for the owner of the machine. Used by the role firewall_rules only.
+
+fleet-firewall-rules plan <request>    Say what would change, and change nothing
+fleet-firewall-rules apply <request>   Change it. The caller has armed fleet-rollback before
+
+The request is JSON in base64, so that nothing in it is ever read by a shell:
+  add        rules that must be there, with the comment "fleet owner": action, protocol, port, source
+  remove     rules that must not be there, with the fields that fleet-audit gives them
+  ssh_ports, is_locked, is_home   what the machine is, for what is refused
+Prints one line of JSON: changes, notes, refusal.
+"""
+import base64
+import ipaddress
+import json
+import os
+import re
+import subprocess
+import sys
+
+OWNER_COMMENT = "fleet owner"
+FLEET_COMMENT = "fleet"
+RULE_FILES = {"ipv4": "/etc/ufw/user.rules", "ipv6": "/etc/ufw/user6.rules"}
+ANYWHERE = {"ipv4": "0.0.0.0/0", "ipv6": "::/0"}
+TAILNETS = [ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48")]
+TAILNET_INTERFACE = "tailscale0"
+REFUSING = ("deny", "reject")
+PORT = re.compile(r"[1-9][0-9]{0,4}(:[1-9][0-9]{0,4})?")
+LARGEST_PORT = 65535
+LONGEST_TEXT = 300
+COMMAND_SECONDS = 120
+# Everything that makes two rules the same one for UFW. A second one with another action or comment replaces the first.
+IDENTITY = (
+    "family", "direction", "protocol", "to_address", "to_port", "to_application",
+    "from_address", "from_port", "from_application", "interface_in", "interface_out",
+)
+
+
+class Refusal(Exception):
+    """A change that must not be made, with the reason for the owner."""
+
+
+def show(text):
+    """Text of the machine without control characters, short enough for a line."""
+    return "".join(letter if letter.isprintable() else "\ufffd" for letter in str(text))[:LONGEST_TEXT]
+
+
+def parse_rules(text, family):
+    """The "### tuple ###" lines, as fleet-audit reads them."""
+    rules = []
+    for line in text.splitlines():
+        if not line.startswith("### tuple ### "):
+            continue
+        line, _, comment = line.removeprefix("### tuple ### ").partition(" comment=")
+        fields = line.split()
+        action, protocol, to_port, to_address, from_port, from_address = fields[:6]
+        applications = [None, None]
+        if len(fields) >= 8:
+            applications = [name.replace("%20", " ") if name != "-" else None for name in fields[6:8]]
+        route = fields[-1] if len(fields) in (7, 9) else "in"
+        interfaces = dict(part.split("_", 1) for part in route.split("!") if "_" in part)
+        routed = action.startswith("route:")
+        action, _, log = action.removeprefix("route:").partition("_")
+        rules.append({
+            "family": family,
+            "action": action,
+            "direction": "routed" if routed else route.split("_")[0],
+            "protocol": protocol,
+            "to_address": to_address,
+            "to_port": to_port,
+            "to_application": applications[0],
+            "from_address": from_address,
+            "from_port": from_port,
+            "from_application": applications[1],
+            "interface_in": interfaces.get("in"),
+            "interface_out": interfaces.get("out"),
+            "log": log or None,
+            "comment": bytes.fromhex(comment).decode("utf-8", "replace"),
+        })
+    return rules
+
+
+def read_rules():
+    rules = []
+    for family, path in RULE_FILES.items():
+        with open(path, encoding="utf-8", errors="replace") as file:
+            rules += parse_rules(file.read(), family)
+    return rules
+
+
+def is_ipv6_on():
+    with open("/etc/default/ufw", encoding="utf-8", errors="replace") as file:
+        return re.search(r"^IPV6=[\"']?yes", file.read(), re.MULTILINE | re.IGNORECASE) is not None
+
+
+def normalize_address(address):
+    try:
+        network = ipaddress.ip_network(address, strict=False)
+    except ValueError:
+        return address
+    return str(network)
+
+
+def identify(rule):
+    return tuple(
+        normalize_address(rule[name]) if name.endswith("_address") else rule[name] for name in IDENTITY
+    )
+
+
+def describe(rule):
+    """As the page Checks writes it."""
+    def place(address, port, application):
+        words = ["anywhere" if address in (*ANYWHERE.values(), "any") else address]
+        words += [f"application {application}"] if application else []
+        words += [] if port == "any" else [f"port {port}"]
+        return " ".join(words)
+
+    words = [
+        "IPv6:" if rule["family"] == "ipv6" else "IPv4:",
+        rule["action"],
+        rule["direction"],
+        *([] if rule["protocol"] == "any" else [rule["protocol"]]),
+        *([f"on {rule['interface_in']}"] if rule["interface_in"] else []),
+        *([f"out on {rule['interface_out']}"] if rule["interface_out"] else []),
+        f"to {place(rule['to_address'], rule['to_port'], rule['to_application'])}",
+        f"from {place(rule['from_address'], rule['from_port'], rule['from_application'])}",
+        *([rule["log"]] if rule["log"] else []),
+        *([f"({rule['comment']})"] if rule["comment"] else []),
+    ]
+    return show(" ".join(words))
+
+
+def write_source(network):
+    """As UFW writes it, without the length of a single address."""
+    return str(network.network_address if network.num_addresses == 1 else network)
+
+
+def expand(wanted, has_ipv6):
+    """The rules that UFW makes of one rule of the owner: one for each address family that it fits."""
+    source = wanted.get("source")
+    network = None
+    if source is not None:
+        try:
+            network = ipaddress.ip_network(source, strict=False)
+        except ValueError:
+            raise Refusal(f"{show(source)} is no address and no network") from None
+    port = wanted.get("port")
+    if port is not None:
+        numbers = [int(part) for part in port.split(":")] if PORT.fullmatch(port) else []
+        if not numbers or max(numbers) > LARGEST_PORT or numbers != sorted(set(numbers)):
+            raise Refusal(f"{show(port)} is no port and no range of ports")
+        if len(numbers) == 2 and wanted["protocol"] == "any":
+            raise Refusal("A range of ports needs TCP or UDP")
+    if wanted["action"] not in ("allow", "deny") or wanted["protocol"] not in ("any", "tcp", "udp"):
+        raise Refusal("This rule has an unknown form")
+    families = [f"ipv{network.version}"] if network and network.prefixlen > 0 else ["ipv4", "ipv6"]
+    if families == ["ipv6"] and not has_ipv6:
+        raise Refusal("IPv6 is turned off in UFW. Run the role firewall first")
+    return [
+        {
+            "family": family,
+            "action": wanted["action"],
+            "direction": "in",
+            "protocol": wanted["protocol"],
+            "to_address": ANYWHERE[family],
+            "to_port": port or "any",
+            "to_application": None,
+            "from_address": write_source(network) if network and network.prefixlen > 0 else ANYWHERE[family],
+            "from_port": "any",
+            "from_application": None,
+            "interface_in": None,
+            "interface_out": None,
+            "log": None,
+            "comment": OWNER_COMMENT,
+        }
+        for family in families
+        if family == "ipv4" or has_ipv6
+    ]
+
+
+def fits_port(rule, port):
+    if rule["to_port"] == "any":
+        return True
+    for part in rule["to_port"].split(","):
+        first, _, last = part.partition(":")
+        if int(first) <= port <= int(last or first):
+            return True
+    return False
+
+
+def overlaps_tailnet(network):
+    return any(network.version == tailnet.version and network.overlaps(tailnet) for tailnet in TAILNETS)
+
+
+def refuse_dangerous(rule, request):
+    network = ipaddress.ip_network(rule["from_address"], strict=False)
+    if rule["action"] in REFUSING:
+        if overlaps_tailnet(network):
+            raise Refusal(
+                "This would refuse your tailnet too, over which Fleet and you get in. What no rule allows is refused "
+                "already, so remove the rule that lets it in, or name the address to refuse"
+            )
+        return
+    if not request["is_locked"] or rule["protocol"] == "udp":
+        return
+    # On a machine at home SSH from its own network is the owner's second way in.
+    is_from_home = request["is_home"] and network.is_private and network.prefixlen > 0
+    is_from_tailnet = any(network.version == tailnet.version and network.subnet_of(tailnet) for tailnet in TAILNETS)
+    if is_from_home or is_from_tailnet:
+        return
+    for port in request["ssh_ports"]:
+        if fits_port(rule, port):
+            raise Refusal(f"Public SSH is closed on this machine, and this rule would open port {port} for SSH again")
+
+
+def is_fleets(rule):
+    return rule["comment"] == FLEET_COMMENT
+
+
+def is_way_from_tailnet(rule):
+    return rule["interface_in"] == TAILNET_INTERFACE and rule["action"] not in REFUSING
+
+
+def plan(request, existing, has_ipv6):
+    """Returns the rules to remove and those to add."""
+    # The same rule for the other family is one rule for UFW, and one command removes both.
+    def without_family(rule):
+        places = tuple("anywhere" if rule[name] in ANYWHERE.values() else rule[name] for name in IDENTITY[1:])
+        return (*places, rule["action"], rule["log"])
+
+    unwanted = {without_family(rule) for rule in request["remove"]}
+    removed = [rule for rule in existing if without_family(rule) in unwanted]
+    for rule in removed:
+        if is_fleets(rule):
+            raise Refusal(f"This rule belongs to Fleet, and its setup would add it again: {describe(rule)}")
+        if is_way_from_tailnet(rule):
+            raise Refusal(f"Fleet and you get in with this rule: {describe(rule)}")
+    kept = {identify(rule): rule for rule in existing if rule not in removed}
+    added = []
+    for wanted in request["add"]:
+        for rule in expand(wanted, has_ipv6):
+            refuse_dangerous(rule, request)
+            present = kept.get(identify(rule))
+            if present is None:
+                added.append(rule)
+            elif present["action"] != rule["action"] or present["comment"] != OWNER_COMMENT or present["log"]:
+                raise Refusal(f"There is a rule for the same already: {describe(present)}. Remove that one first")
+    return removed, added
+
+
+def compose_command(rule, verb):
+    """The arguments of ufw for one rule. Nothing of it passes a shell."""
+    def place(address, port, application):
+        words = ["any" if address in ANYWHERE.values() else address]
+        if application:
+            return [*words, "app", application]
+        return [*words, "port", port] if port != "any" else words
+
+    is_routed = rule["direction"] == "routed"
+    direction = [] if is_routed else [rule["direction"]]
+    interfaces = []
+    if rule["interface_in"]:
+        interfaces += (["in"] if is_routed else []) + ["on", rule["interface_in"]]
+    if rule["interface_out"]:
+        interfaces += (["out"] if is_routed else []) + ["on", rule["interface_out"]]
+    has_application = rule["to_application"] or rule["from_application"]
+    return [
+        "ufw",
+        *(["route"] if is_routed else []),
+        *verb,
+        rule["action"],
+        *direction,
+        *interfaces,
+        *([rule["log"]] if rule["log"] else []),
+        *([] if rule["protocol"] == "any" or has_application else ["proto", rule["protocol"]]),
+        "from", *place(rule["from_address"], rule["from_port"], rule["from_application"]),
+        "to", *place(rule["to_address"], rule["to_port"], rule["to_application"]),
+    ]
+
+
+def run_ufw(arguments):
+    result = subprocess.run(
+        arguments, capture_output=True, text=True, timeout=COMMAND_SECONDS, check=False,
+        stdin=subprocess.DEVNULL, env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8"},
+    )
+    if result.returncode != 0:
+        raise Refusal(f"UFW did not accept the change: {show(result.stderr or result.stdout)}")
+
+
+def unique(commands):
+    return list(dict.fromkeys(tuple(command) for command in commands))
+
+
+def apply(removed, added):
+    for command in unique(compose_command(rule, ["delete"]) for rule in removed):
+        run_ufw(command)
+    # The first rule that fits counts, so one that refuses has to come before those that let in.
+    for command in unique(
+        [*compose_command(rule, ["prepend"] if rule["action"] in REFUSING else []), "comment", OWNER_COMMENT]
+        for rule in added
+    ):
+        run_ufw(command)
+
+
+def describe_changes(removed, added):
+    changes = [f"Removes the rule {describe(rule)}" for rule in removed]
+    return changes + [f"Adds the rule {describe(rule)}" for rule in added]
+
+
+def main():
+    if len(sys.argv) != 3 or sys.argv[1] not in ("plan", "apply"):
+        sys.exit(__doc__)
+    request = json.loads(base64.b64decode(sys.argv[2], validate=True))
+    answer = {"changes": [], "notes": [], "refusal": None}
+    try:
+        has_ipv6 = is_ipv6_on()
+        removed, added = plan(request, read_rules(), has_ipv6)
+        answer["changes"] = describe_changes(removed, added)
+        if sys.argv[1] == "apply" and answer["changes"]:
+            apply(removed, added)
+            left, missing = plan(request, read_rules(), has_ipv6)
+            if left or missing:
+                raise Refusal(f"UFW did not do all of it. Still to do: {'. '.join(describe_changes(left, missing))}")
+    except Refusal as refusal:
+        answer["refusal"] = str(refusal)
+    print(json.dumps(answer))
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    main()

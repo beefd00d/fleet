@@ -1,0 +1,220 @@
+import {
+  checkDefinitions,
+  defaultSshPort,
+  fleetSshPort,
+  readAuditCheck,
+  type Audit,
+  type AuditAnswer,
+  type AuditCheckName,
+  type AuditValue,
+  type CheckDifference,
+  type CheckKey,
+  type FixTag,
+  type MachineChange,
+  type OwnerRule,
+} from '../../shared';
+import { itemOfRule } from '../checks/judges/firewall';
+import { makeId, portId, showText } from '../checks/observation';
+import { fleetComment, groupRules, ownerComment } from '../firewall/rules';
+import { isPlainText } from './centralCommands';
+
+/** What puts a finding right, or why Fleet cannot do it, with commands for the owner. */
+export type Resolution = { change: MachineChange } | { reason: string; commands?: string[] };
+
+interface Finding {
+  key: CheckKey;
+  difference: CheckDifference;
+  audit: Audit;
+  adminUser: string | undefined;
+  fleetFingerprints: ReadonlySet<string>;
+}
+
+const changedMeanwhile =
+  'What Fleet read last on the machine does not have this any more. Press "Check now" and look at the result';
+const byHand = (reason: string, ...commands: string[]): Resolution => ({ reason, ...(commands.length && { commands }) });
+const runRole = (tag: FixTag): Resolution => ({ change: { type: 'role', tag } });
+
+function valueOf<Name extends AuditCheckName>(audit: Audit, name: Name): AuditValue<Name> | null {
+  const answer: AuditAnswer<AuditValue<Name>> = readAuditCheck(audit, name);
+  return 'value' in answer ? answer.value : null;
+}
+
+const resolvers: Partial<Record<CheckKey, (finding: Finding) => Resolution>> = {
+  ssh_listening: resolveSshServer,
+  ssh_keys: resolveKey,
+  ssh_setup_key: resolveSetupKey,
+  firewall_rules: resolveRule,
+  exposure_containers: resolveContainer,
+  accounts_logins: resolveLogin,
+  accounts_sudo: resolveSudo,
+};
+
+const tagOfAction: Partial<Record<string, FixTag>> = {
+  set_hostname: 'hostname',
+  start_time_sync: 'time_sync',
+  run_sshd_role: 'sshd',
+  run_tailscale_role: 'tailscale',
+  run_firewall_role: 'firewall',
+  run_docker_role: 'docker',
+  run_audit_role: 'audit',
+  run_automatic_updates_role: 'automatic_updates',
+};
+
+export function resolveFinding(finding: Finding): Resolution {
+  const resolve = resolvers[finding.key];
+  if (resolve) return resolve(finding);
+  const { fix } = checkDefinitions[finding.key];
+  const tag = fix === null ? undefined : tagOfAction[fix];
+  if (tag) return runRole(tag);
+  return byHand(
+    fix === 'run_pulse_agent_role'
+      ? 'This version of Fleet cannot install the Pulse agent yet'
+      : 'Fleet cannot put this right by itself',
+  );
+}
+
+const ownSshUnits = ['ssh.service', 'ssh.socket', 'sshd.service'];
+
+/** The role `sshd` sets up the SSH server of the system. Any other one is stopped. */
+function resolveSshServer({ audit, difference }: Finding): Resolution {
+  const now = (valueOf(audit, 'ssh.listening') ?? []).filter(({ port }) => portId('tcp', port) === difference.id);
+  const later = (valueOf(audit, 'ssh.at_next_start') ?? []).filter(({ ports }) =>
+    ports.some((port) => portId('tcp', port) === difference.id),
+  );
+  const port = now[0]?.port ?? later[0]?.ports.find((one) => portId('tcp', one) === difference.id);
+  if (port === undefined) return byHand(changedMeanwhile);
+  const units = [
+    ...new Set([
+      ...now.flatMap(({ processes }) => processes.flatMap(({ unit }) => unit ?? [])),
+      ...later.map(({ unit }) => unit),
+    ]),
+  ];
+  const isOwn = units.some((unit) => ownSshUnits.includes(unit));
+  if (isOwn || port === defaultSshPort || port === fleetSshPort) return runRole('sshd');
+  const strangers = units.filter((unit) => /\.(service|socket)$/.test(unit));
+  return { change: { type: 'remove_access', access: { kind: 'ssh_server', port, units: strangers } } };
+}
+
+function resolveKey({ audit, difference }: Finding): Resolution {
+  for (const { user, path, keys } of valueOf(audit, 'ssh.authorized_keys') ?? []) {
+    const found = keys.find(({ fingerprint }) => makeId('key', path, fingerprint) === difference.id);
+    if (found) {
+      return {
+        change: { type: 'remove_access', access: { kind: 'key', user, path, fingerprints: [found.fingerprint] } },
+      };
+    }
+    if (makeId('lines', path) === difference.id) {
+      return byHand(
+        'Fleet cannot tell what these lines are, so it takes none of them out. Look at the file on the machine',
+        ...(isPlainText(path) ? [`sudo nano ${path}`] : []),
+      );
+    }
+  }
+  if (difference.id === makeId('command') || difference.id === makeId('authorities')) {
+    return byHand(
+      'This is a setting of the SSH server, and something may depend on it. Find the file that has it, take the line out, then restart SSH',
+      'sudo grep -riE "AuthorizedKeysCommand|TrustedUserCAKeys" /etc/ssh',
+    );
+  }
+  return byHand(changedMeanwhile);
+}
+
+function resolveSetupKey({ audit, difference, fleetFingerprints }: Finding): Resolution {
+  const file = (valueOf(audit, 'ssh.authorized_keys') ?? []).find(
+    ({ user, path }) => makeId('setup_key', user ?? '', path) === difference.id,
+  );
+  const fingerprints = file?.keys.map(({ fingerprint }) => fingerprint).filter((one) => fleetFingerprints.has(one));
+  if (!file || !fingerprints?.length) return byHand(changedMeanwhile);
+  const { user, path } = file;
+  return { change: { type: 'remove_access', access: { kind: 'key', user, path, fingerprints } } };
+}
+
+function resolveContainer({ audit, difference }: Finding): Resolution {
+  const published = valueOf(audit, 'exposure.container_ports');
+  const container = published?.containers.find(
+    ({ protocol, port, container: name }) => portId(protocol, port, `container ${showText(name)}`) === difference.id,
+  );
+  if (container) {
+    const { container: name, protocol, port } = container;
+    return { change: { type: 'remove_access', access: { kind: 'container', name, protocol, port } } };
+  }
+  const service = published?.services.find(
+    ({ protocol, port, service: name }) => portId(protocol, port, `service ${showText(name)}`) === difference.id,
+  );
+  if (!service) return byHand(changedMeanwhile);
+  return byHand(
+    'Swarm runs this service and would start it again. Take the port away in Dokploy, or on the machine that manages the swarm',
+    ...(isPlainText(service.service)
+      ? [`sudo docker service update --publish-rm ${service.container_port} ${service.service}`]
+      : []),
+  );
+}
+
+const lockUser = (name: string, adminUser: string | undefined): Resolution =>
+  name === 'root' || name === adminUser
+    ? byHand(`You and Fleet need ${showText(name)} to get in, so Fleet does not lock it`)
+    : { change: { type: 'remove_access', access: { kind: 'user', name } } };
+
+function resolveLogin({ audit, difference, adminUser }: Finding): Resolution {
+  const user = (valueOf(audit, 'accounts.login_users') ?? []).find(({ name }) => makeId('user', name) === difference.id);
+  return user ? lockUser(user.name, adminUser) : byHand(changedMeanwhile);
+}
+
+function resolveSudo({ audit, difference, adminUser }: Finding): Resolution {
+  for (const [group, members] of Object.entries(valueOf(audit, 'accounts.admin_groups') ?? {})) {
+    const member = members.find((name) => makeId('group', group, name) === difference.id);
+    if (member === undefined) continue;
+    if (member !== adminUser) return lockUser(member, adminUser);
+    return byHand(
+      `Fleet does not lock ${showText(member)}, because you and Fleet get in with it. Take it out of the group yourself if it should not be there`,
+      ...(isPlainText(group) && isPlainText(member) ? [`sudo gpasswd --delete ${member} ${group}`] : []),
+    );
+  }
+  const rule = (valueOf(audit, 'accounts.sudo_rules') ?? []).find(
+    ({ file, text }) => makeId('rule', file, text) === difference.id,
+  );
+  if (!rule) return byHand(changedMeanwhile);
+  return byHand(
+    'A wrong line in this file can take away your own right to become root, so Fleet does not touch it. Edit it with visudo, which checks it first',
+    ...(isPlainText(rule.file) ? [`sudo visudo -f ${rule.file}`] : []),
+  );
+}
+
+/** Reads what `describeRule` wrote for a rule that the owner made in Fleet. Null for anything else. */
+export function parseOwnerRule(text: string): OwnerRule | null {
+  const match =
+    /^IPv[46]: (allow|deny) in (?:(tcp|udp) )?to anywhere(?: port ([\d:]+))? from (\S+) \(fleet owner\)$/.exec(text);
+  if (!match) return null;
+  const [, action, protocol = 'any', port = null, source = 'anywhere'] = match;
+  return {
+    action: action === 'deny' ? 'deny' : 'allow',
+    protocol: protocol === 'tcp' || protocol === 'udp' ? protocol : 'any',
+    port,
+    source: source === 'anywhere' ? null : source,
+  };
+}
+
+function resolveRule({ audit, difference }: Finding): Resolution {
+  const { id, expected, actual } = difference;
+  const rules = valueOf(audit, 'firewall.ufw_rules')?.rules ?? [];
+  const extra = rules.filter((rule) => itemOfRule(rule).id === id);
+  const [first] = extra;
+  if (actual !== null && first) {
+    // Fleet's own role knows which of its rules it needs.
+    if (first.comment === fleetComment) return runRole('firewall');
+    // The rule for the other address family goes too, because UFW takes both with one command.
+    const group = groupRules(rules).find(({ rules: members }) => members.includes(first));
+    return { change: { type: 'firewall_rules', add: [], remove: group?.rules ?? extra } };
+  }
+  if (actual === null && expected !== null) {
+    if (expected.endsWith(`(${fleetComment})`)) return runRole('firewall');
+    const missing = expected.endsWith(`(${ownerComment})`) ? parseOwnerRule(expected) : null;
+    if (missing) return { change: { type: 'firewall_rules', add: [missing], remove: [] } };
+    return byHand('Fleet did not make this rule, so it does not know how to. Add it on the tab Firewall if you need it');
+  }
+  return byHand(
+    'This is not a rule that "ufw" shows. Look at where it comes from. If only the loaded rules differ from the files of UFW, load the files again',
+    'sudo ufw show raw',
+    'sudo ufw reload',
+  );
+}

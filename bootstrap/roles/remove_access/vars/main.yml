@@ -1,0 +1,10 @@
+---
+# In base64 on the command line, so that nothing in it is ever read by a shell.
+remove_access_request: >-
+  {{ fleet_access_to_remove | combine({
+       'admin_user': fleet_admin_user,
+       'ssh_port': fleet_ssh_port | int,
+       'protected_keys': fleet_admin_ssh_keys + fleet_setup_ssh_keys + ([fleet_dokploy_public_key] if fleet_dokploy_public_key else [])
+     }) | to_json | b64encode }}
+# Over SSH the script runs in a terminal, and sudo sometimes leaves an empty line there.
+remove_access_plan: "{{ remove_access_answer.stdout_lines | select('match', '^{') | first | from_json }}"

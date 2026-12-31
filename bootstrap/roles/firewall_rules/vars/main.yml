@@ -1,0 +1,10 @@
+---
+# In base64 on the command line, so that nothing in it is ever read by a shell.
+firewall_rules_request:
+  add: "{{ fleet_firewall_owner_rules }}"
+  remove: "{{ fleet_firewall_rules_to_remove }}"
+  ssh_ports: "{{ [22, fleet_ssh_port | int] | unique }}"
+  is_locked: "{{ fleet_is_locked_down | bool }}"
+  is_home: "{{ fleet_hosting == 'home' }}"
+# Over SSH the script runs in a terminal, and sudo sometimes leaves an empty line there.
+firewall_rules_plan: "{{ firewall_rules_answer.stdout_lines | select('match', '^{') | first | from_json }}"

@@ -1,7 +1,36 @@
 ---
-# Never without a word, so that nobody believes that it was done.
-- name: Stop when something has to be removed
+- name: Check what to remove
   ansible.builtin.assert:
-    that: fleet_access_to_remove | length == 0
-    fail_msg: "This version of the setup cannot do this yet. Leave fleet_access_to_remove empty"
+    that:
+      - fleet_access_to_remove.kind | default('') in ['user', 'key', 'container', 'ssh_server']
+      - fleet_admin_user | length > 0
+    fail_msg: "Set fleet_access_to_remove to one user, key, container or SSH server, and fleet_admin_user"
     quiet: true
+
+# The login that has to work afterwards comes from another machine.
+- name: Stop on the machine that Ansible runs on
+  ansible.builtin.assert:
+    that: ansible_connection | default('ssh') != 'local'
+    fail_msg: "This role changes other machines only"
+    quiet: true
+
+- name: Look at what is there
+  ansible.builtin.script:
+    cmd: "fleet-remove-access plan {{ remove_access_request }}"
+    executable: /usr/bin/python3 -I
+  register: remove_access_answer
+  changed_when: false
+  check_mode: false
+
+- name: Stop when the change is refused
+  ansible.builtin.fail:
+    msg: "{{ remove_access_plan.refusal }}. Nothing was changed"
+  when: remove_access_plan.refusal is not none
+
+- name: Say what changes
+  ansible.builtin.debug:
+    msg: "{{ {'changes': remove_access_plan.changes, 'notes': remove_access_plan.notes} }}"
+
+- name: Take it away
+  ansible.builtin.include_tasks: change.yml
+  when: remove_access_plan.changes | length > 0 and not ansible_check_mode

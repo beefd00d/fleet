@@ -22,6 +22,7 @@ import {
 import type { Database, Reader, Transaction } from '../database/connection';
 import { job, jobStep } from '../database/schema';
 import { recordEvent } from '../events/events';
+import { findChangeProblem } from '../fixes/findChangeProblem';
 import { keepsNames } from '../dns/machineNames';
 import type { RecordsSave } from '../dns/recordsSave';
 import { pointsOneName } from '../dns/pointedName';
@@ -233,7 +234,7 @@ export function turnOffFirstLogin(
   });
 }
 
-interface JobOptions {
+export interface JobOptions {
   actor: string;
   settings: AccessSettings;
 }
@@ -269,15 +270,53 @@ const findUpdatesJobProblem = (database: Reader, type: UpdatesJobType, machineId
   findUpdatesProblem(database, machineId, settings) ??
   (type === 'restart_machine' ? findRestartProblem(database, machineId) : null);
 
+const machineChangeTypes = ['preview_change', 'fix_check', 'change_firewall'] as const satisfies JobType[];
+type MachineChangeType = (typeof machineChangeTypes)[number];
+const isMachineChange = (type: JobType) => (machineChangeTypes as readonly string[]).includes(type);
+
+/** Looks at a change of the firewall or of who gets in, or makes it. Always over the tailnet, which is the way in that has to stay. */
+export const startMachineChange = (
+  database: Database,
+  type: MachineChangeType,
+  {
+    machineId,
+    options: { actor, settings },
+    parameters,
+  }: { machineId: string; options: JobOptions; parameters: Pick<JobParameters, 'change' | 'preview' | 'finding'> },
+): JobStarted =>
+  startWithFleetKey(database, type, {
+    machineId,
+    actor,
+    parameters,
+    findProblem: (transaction) => findChangeProblem(transaction, machineId, settings),
+    findAccess: (transaction) => findTailnetAccess(transaction, machineId, settings.FLEET_ADMIN_USER),
+  });
+
+/** After the owner saw what is wrong with the names of a machine. */
+export function startNamesUpdate(
+  database: Database,
+  machineId: string,
+  { actor, settings }: { actor: string; settings: PorkbunSettings },
+): JobStarted {
+  return database.transaction(
+    (transaction) => {
+      if (isWaitingOrRunning(transaction, machineId)) return { ok: false, problem: busyProblem };
+      const jobId = queueNamesUpdate(transaction, machineId, { actor, settings });
+      return jobId ? { ok: true, jobId } : { ok: false, problem: 'Fleet has made no names in DNS for this machine' };
+    },
+    { behavior: 'immediate' },
+  );
+}
+
 /** After the identifier of a machine was changed. Waits for a job that runs on the machine, and does nothing without names. */
 export function queueNamesUpdate(
   transaction: Transaction,
   machineId: string,
   { actor, settings }: { actor: string; settings: PorkbunSettings },
-) {
-  if (!keepsNames(transaction, settings, machineId)) return;
+): string | null {
+  if (!keepsNames(transaction, settings, machineId)) return null;
   recordJobEvent(transaction, 'update_names', { machineId, actor });
-  queueJob(transaction, 'update_names', machineId, {});
+  return queueJob(transaction, 'update_names', machineId, {});
 }
 
 /** Changes records in DNS. What they were and will be is in `save`, so the job can tell when somebody else changed one. */
@@ -321,7 +360,8 @@ function startWithFleetKey(
       if (problem) return { ok: false, problem };
       const access = findLogin(transaction);
       if (!access?.hostKey) return { ok: false, problem: 'Fleet has no login that works on this machine' };
-      recordJobEvent(transaction, type, { machineId, actor });
+      // It changes nothing, and the change itself is an event.
+      if (type !== 'preview_change') recordJobEvent(transaction, type, { machineId, actor });
       const fingerprint = fingerprintOf(access.hostKey);
       return {
         ok: true,
@@ -510,6 +550,7 @@ function findRepetitionProblem(
     return findFirstLoginProblem(database, { machineId, username: parameters.firstLogin ?? '' }, settings);
   }
   if (isUpdatesJob(type)) return findUpdatesJobProblem(database, type, machineId, settings);
+  if (isMachineChange(type)) return findChangeProblem(database, machineId, settings);
   const systemProblem = findSystemProblemOf(database, machineId);
   if (systemProblem) return systemProblem;
   return isSetupJob(type) && type !== setupJobTypeOf(readMainRoleCode(database, machineId))

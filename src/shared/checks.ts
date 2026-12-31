@@ -319,7 +319,7 @@ export type ShownCheckState = (typeof shownCheckStates)[number];
 
 const longestReason = 500;
 /** One for each thing that was shown, and one for a whole list. */
-const seenMarkSchema = z.string().regex(/^[0-9a-f]{64}$/);
+export const seenMarkSchema = z.string().regex(/^[0-9a-f]{64}$/);
 const mostSeenMarks = 2000;
 
 export const acceptCheckSchema = z.strictObject({
