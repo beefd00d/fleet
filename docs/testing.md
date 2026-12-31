@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.63.0 |
+| Version | 0.64.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 02:15 CST |
+| Last modified | 2026-12-31 03:57 CST |
 
 ## The web app
 
@@ -196,6 +196,9 @@ In `bootstrap/`, with a virtual environment in `.venv` (ignored by Git) that has
 ansible-lint --offline --profile production central.yml machine.yml proxmox.yml roles/*
 shellcheck -x -P .. install.sh remote/*.sh roles/firewall/files/* roles/firewall/tests/*.sh roles/lockdown/files/*
 ```
+
+Use ShellCheck 0.11.0, the version that the workflow pins as an image. An older one names other findings and fails. Run it
+without `-S warning`: the workflow fails on every finding.
 
 What else runs without a server, all of it also in `.github/workflows/ci.yml`:
 

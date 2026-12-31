@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.53.0 |
+| Version | 0.54.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 00:57 CST |
+| Last modified | 2026-12-31 04:01 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -684,6 +684,7 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
   leaves everything else as it is, removes the mark of the lockdown, because the next run of the roles would close SSH again, moves the state to `/var/lib/fleet/rollback/damaged`, and says `"saved_state": "damaged"` in `last_run`. That opens SSH also on a machine
   that was closed before: it is the only way in that is left to offer.
 - **Turning the timer on or off is the one step that arms or confirms.** Files that a power failure leaves behind before or after it mean nothing, and the timer alone opens nothing.
+  `fleet-audit` tests the same as the tool (`read_undo`), or such files would make every later lockdown refuse.
   The tool reads the link in `timers.target.wants` and does not ask systemd: an answer that fails would look like a confirmation.
 - An undo that has begun can no longer be confirmed: the rules in memory could be the only way in.
 - **SSH is proven and not assumed.** Before the running server is stopped, `sshd -t` has to accept the restored settings, and afterwards a server has to listen. When one
@@ -894,6 +895,8 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
   global nameserver, and without one it says SERVFAIL. Without `systemd-resolved` it passes them on to the machine's old
   resolver. On DigitalOcean, Hetzner, AWS, Google Cloud and Azure it hides this by asking the provider's resolver, so tests
   there cannot find the fault. The order counts: Docker asks one after the other and goes on only after no answer, SERVFAIL or REFUSED. "No such name" from Tailscale is final, so nobody else answers for a tailnet name while Tailscale runs.
+- The update button does not write `settings.env`. Until the role has run again, `compose.yaml` names `100.100.100.100` twice, which
+  is the same as before.
 - The role checks from inside the container that a tailnet name and a public name resolve, so MagicDNS must be on. A machine that has
   no resolver with an IPv4 address outside itself, such as only `127.0.0.1`, needs a global nameserver in the tailnet.
 - **The role installs an older version only with `fleet_allow_downgrade`.** `bootstrap/VERSION` names the release that belongs to
@@ -1112,7 +1115,8 @@ How to read some of them:
   and `ports`. It follows the jumps from `INPUT`, so it sees `before.rules`, `before6.rules` and rules added by hand. A rule with a condition that the program does not know counts as
   an opening. Other tables of nftables are not read for this, because they cannot let in what the `filter` table refuses. It is unknown when `iptables-save` cannot show the table.
 - `docker_rules.used_by_docker` is `false` until Docker has started once. `tailnet_rules_come_first` is `false` when a container
-  could use the Tailscale SSH rights of the machine.
+  could use the Tailscale SSH rights of the machine, now or after the next restart: the jump to `fleet-tailnet` is not first, or that chain is empty or
+  differs from the file.
 - `key_expires_at: null` is a Tailscale key that never expires.
 - tailscaled listens on two random ports of the tailnet addresses, which change when it restarts.
 - `unit` for a listening program is `container <name>` or `login session` where the real unit has a number that
@@ -1430,7 +1434,8 @@ These facts come from running `fleet-audit` itself, so there is one place that r
   `fleet_rollback_minutes` again. So 5 minutes only have to cover Tailscale's start and one login, never a slow restart. When nobody can begin that wait, because the machine did not
   come back on the tailnet, it is 15 minutes after the restart began.
 - **The installer gives up** `fleet_rollback_minutes` plus 5 minutes after it lost the connection. By then the undo
-  has run, unless the machine needs more than 5 minutes to start. Then it is 15 minutes after the change.
+  has run, unless the machine needs more than 5 minutes to start. Then it is 15 minutes after the change. For that text `LONGEST_UNDO_MINUTES` in
+  `install.sh` repeats `lockdown_apply_minutes` of the role.
 - **The installer is stopped:** the same command attaches to a lockdown that is still running. Shortly afterwards it
   refuses, because the undo is armed. Try again when it has run.
 

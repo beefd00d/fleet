@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.40.1 |
+| Version | 0.41.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 01:27 CST |
+| Last modified | 2026-12-31 03:57 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -291,6 +291,8 @@ and IPv6.
   in `DOCKER-USER` was never reached, and any container could log in to the servers. Every forwarded packet passes `mangle` before
   the filter table, and a packet dropped there is gone, whatever the order of the chains is. Neither Docker nor Tailscale
   writes to `FORWARD` in that table.
+- **After a restart of the machine the order is a matter of luck.** With the rule in `DOCKER-USER`, containers got through after 6 of 6
+  restarts on Ubuntu 24.04 and 5 of 6 on Debian 13. A restart of Docker closed it again. So one good result proves nothing.
 - **Test it with a connection from a container,** after a restart of `tailscaled`. That the rule is there proves nothing.
 - **No other rule depends on that order.** `ts-forward` and `ts-input` accept only what comes in on `tailscale0`, which Fleet allows
   anyway, what leaves through it, and Tailscale's own UDP port. Traffic from the internet still reaches Fleet's rules.
