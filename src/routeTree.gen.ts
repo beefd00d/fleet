@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as DiscoveredRouteImport } from './routes/discovered'
 import { Route as HealthzRouteImport } from './routes/healthz'
 import { Route as UpdateProgressRouteImport } from './routes/update-progress'
 import { Route as DomainsIndexRouteImport } from './routes/domains/index'
@@ -21,6 +22,7 @@ import { Route as MachinesMachineIdRouteImport } from './routes/machines.$machin
 import { Route as MachinesNewRouteImport } from './routes/machines.new'
 import { Route as SettingsBackupsRouteImport } from './routes/settings/backups'
 import { Route as SettingsDiagnosticsRouteImport } from './routes/settings/diagnostics'
+import { Route as SettingsHealthRouteImport } from './routes/settings/health'
 import { Route as SettingsIntegrationsRouteImport } from './routes/settings/integrations'
 import { Route as SettingsNotificationsRouteImport } from './routes/settings/notifications'
 import { Route as SettingsSchedulesRouteImport } from './routes/settings/schedules'
@@ -31,6 +33,11 @@ import { Route as MachinesMachineIdSetupRouteImport } from './routes/machines.$m
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DiscoveredRoute = DiscoveredRouteImport.update({
+  id: '/discovered',
+  path: '/discovered',
   getParentRoute: () => rootRouteImport,
 } as any)
 const HealthzRoute = HealthzRouteImport.update({
@@ -88,6 +95,11 @@ const SettingsDiagnosticsRoute = SettingsDiagnosticsRouteImport.update({
   path: '/settings/diagnostics',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SettingsHealthRoute = SettingsHealthRouteImport.update({
+  id: '/settings/health',
+  path: '/settings/health',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsIntegrationsRoute = SettingsIntegrationsRouteImport.update({
   id: '/settings/integrations',
   path: '/settings/integrations',
@@ -121,6 +133,7 @@ const MachinesMachineIdSetupRoute = MachinesMachineIdSetupRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/discovered': typeof DiscoveredRoute
   '/healthz': typeof HealthzRoute
   '/update-progress': typeof UpdateProgressRoute
   '/domains/point': typeof DomainsPointRoute
@@ -130,6 +143,7 @@ export interface FileRoutesByFullPath {
   '/machines/new': typeof MachinesNewRoute
   '/settings/backups': typeof SettingsBackupsRoute
   '/settings/diagnostics': typeof SettingsDiagnosticsRoute
+  '/settings/health': typeof SettingsHealthRoute
   '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/notifications': typeof SettingsNotificationsRoute
   '/settings/schedules': typeof SettingsSchedulesRoute
@@ -141,6 +155,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/discovered': typeof DiscoveredRoute
   '/healthz': typeof HealthzRoute
   '/update-progress': typeof UpdateProgressRoute
   '/domains/point': typeof DomainsPointRoute
@@ -150,6 +165,7 @@ export interface FileRoutesByTo {
   '/machines/new': typeof MachinesNewRoute
   '/settings/backups': typeof SettingsBackupsRoute
   '/settings/diagnostics': typeof SettingsDiagnosticsRoute
+  '/settings/health': typeof SettingsHealthRoute
   '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/notifications': typeof SettingsNotificationsRoute
   '/settings/schedules': typeof SettingsSchedulesRoute
@@ -162,6 +178,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/discovered': typeof DiscoveredRoute
   '/healthz': typeof HealthzRoute
   '/update-progress': typeof UpdateProgressRoute
   '/domains/point': typeof DomainsPointRoute
@@ -171,6 +188,7 @@ export interface FileRoutesById {
   '/machines/new': typeof MachinesNewRoute
   '/settings/backups': typeof SettingsBackupsRoute
   '/settings/diagnostics': typeof SettingsDiagnosticsRoute
+  '/settings/health': typeof SettingsHealthRoute
   '/settings/integrations': typeof SettingsIntegrationsRoute
   '/settings/notifications': typeof SettingsNotificationsRoute
   '/settings/schedules': typeof SettingsSchedulesRoute
@@ -184,6 +202,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/discovered'
     | '/healthz'
     | '/update-progress'
     | '/domains/point'
@@ -193,6 +212,7 @@ export interface FileRouteTypes {
     | '/machines/new'
     | '/settings/backups'
     | '/settings/diagnostics'
+    | '/settings/health'
     | '/settings/integrations'
     | '/settings/notifications'
     | '/settings/schedules'
@@ -204,6 +224,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/discovered'
     | '/healthz'
     | '/update-progress'
     | '/domains/point'
@@ -213,6 +234,7 @@ export interface FileRouteTypes {
     | '/machines/new'
     | '/settings/backups'
     | '/settings/diagnostics'
+    | '/settings/health'
     | '/settings/integrations'
     | '/settings/notifications'
     | '/settings/schedules'
@@ -224,6 +246,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/discovered'
     | '/healthz'
     | '/update-progress'
     | '/domains/point'
@@ -233,6 +256,7 @@ export interface FileRouteTypes {
     | '/machines/new'
     | '/settings/backups'
     | '/settings/diagnostics'
+    | '/settings/health'
     | '/settings/integrations'
     | '/settings/notifications'
     | '/settings/schedules'
@@ -245,6 +269,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  DiscoveredRoute: typeof DiscoveredRoute
   HealthzRoute: typeof HealthzRoute
   UpdateProgressRoute: typeof UpdateProgressRoute
   DomainsPointRoute: typeof DomainsPointRoute
@@ -254,6 +279,7 @@ export interface RootRouteChildren {
   MachinesNewRoute: typeof MachinesNewRoute
   SettingsBackupsRoute: typeof SettingsBackupsRoute
   SettingsDiagnosticsRoute: typeof SettingsDiagnosticsRoute
+  SettingsHealthRoute: typeof SettingsHealthRoute
   SettingsIntegrationsRoute: typeof SettingsIntegrationsRoute
   SettingsNotificationsRoute: typeof SettingsNotificationsRoute
   SettingsSchedulesRoute: typeof SettingsSchedulesRoute
@@ -271,6 +297,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/discovered': {
+      id: '/discovered'
+      path: '/discovered'
+      fullPath: '/discovered'
+      preLoaderRoute: typeof DiscoveredRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/healthz': {
@@ -350,6 +383,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsDiagnosticsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/settings/health': {
+      id: '/settings/health'
+      path: '/settings/health'
+      fullPath: '/settings/health'
+      preLoaderRoute: typeof SettingsHealthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings/integrations': {
       id: '/settings/integrations'
       path: '/settings/integrations'
@@ -397,6 +437,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  DiscoveredRoute: DiscoveredRoute,
   HealthzRoute: HealthzRoute,
   UpdateProgressRoute: UpdateProgressRoute,
   DomainsPointRoute: DomainsPointRoute,
@@ -406,6 +447,7 @@ const rootRouteChildren: RootRouteChildren = {
   MachinesNewRoute: MachinesNewRoute,
   SettingsBackupsRoute: SettingsBackupsRoute,
   SettingsDiagnosticsRoute: SettingsDiagnosticsRoute,
+  SettingsHealthRoute: SettingsHealthRoute,
   SettingsIntegrationsRoute: SettingsIntegrationsRoute,
   SettingsNotificationsRoute: SettingsNotificationsRoute,
   SettingsSchedulesRoute: SettingsSchedulesRoute,

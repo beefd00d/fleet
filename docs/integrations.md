@@ -14,6 +14,7 @@
 | GitHub, list of releases | `checkForReleases` in `src/server/updates/releases.ts` |
 | GitHub, files of a release, signatures and images | Not in the app. `bootstrap/roles/fleet_app/files/fleet`, on the machine |
 | Tailscale, keys for new machines | `src/server/integrations/tailscale.ts`. The saved client and its test: `tailscaleAccess.ts` |
+| Tailscale, devices | `src/server/integrations/tailscaleDevices.ts`, the first `Integration` |
 | Tailscale, addresses of a name | `src/server/integrations/tailnetNames.ts`, through DNS and not the API |
 | Nameservers of a domain, and public DNS servers | `src/worker/domains/askDns.ts` |
 | Webhook, ntfy, Discord | `src/server/notifications/sendMessage.ts` |
@@ -49,7 +50,7 @@ Finds the city of an IP address. Client: `src/server/integrations/dbIpCityLite.t
 **Lookups stay on the machine.** Only the download goes out, and it contains nothing about the owner. The worker makes it
 when the file is missing or damaged, and tries again every hour until it is there. It looks only at its own start. Damaged
 means that the file does not open as a DB-IP database of cities. It needs `FLEET_LOCATION_DATABASE_ADDRESS`, which only
-the worker image sets, so tests and `pnpm dev` never download. **The monthly refresh is not scheduled yet.**
+the worker image sets, so tests and `pnpm dev` never download. The task `location_database_refresh` replaces it every month. When that fails, the old file stays, and the next try is a month later or **Run now**.
 
 - A download has 10 minutes and must be a readable city database before it replaces the old file. The size and format are
   all that can be checked: Fleet knows no checksum for it.
@@ -237,6 +238,24 @@ in `src/shared/integrations.ts`:
 - Without the rule: `tailscale: tailnet policy does not permit you to SSH to this node`, and ssh ends with 255.
 - When `tailscaled` starts again, the connection ends, but a command that runs on the machine goes on.
 
+### Reading the devices
+
+`GET /tailnet/-/devices`, every 5 minutes, with the scope `devices:core:read` ("Devices, Core: Read"). **Written after Tailscale's description of the API, read on 2026-12-31, and never tried with a real list,** because the
+client of the owner does not have the scope yet. `madeUpDevices` in `tests/recorded/tailscale.json` is invented after that description. Replace it with a recorded answer, without real names, when there is one.
+
+| Field | What Fleet makes of it |
+|---|---|
+| `nodeId` | The ID in `integration_link`. A new installation gives another one |
+| `name` | The name, up to the first dot. It has the `-1` of a second device. `hostname` is what the device calls itself, and is not used |
+| `connectedToControl` | Online or not. Missing counts as "does not say", and not as offline |
+| `lastSeen` | Left out while the device is connected |
+| `expires`, `keyExpiryDisabled` | The end of the key. A year 1 means none, and so does `keyExpiryDisabled` |
+| `isExternal`, `authorized` | Shared by somebody else, or not approved. Such a device is never found by its name |
+
+- Each request has 10 seconds, and is tried again after 1 and 4 seconds when Tailscale does not answer or has a fault. A refusal is not tried again.
+- Without a client the poll does nothing. Without the scope it fails with the sentence that says what to add, on Discovered and in Settings.
+- Text of a device is cut to 200 characters, and control characters are taken out.
+
 ### What a refusal of the API looks like
 
 Tested on 2026-12-30, recorded in `tests/recorded/tailscale.json`:
@@ -249,7 +268,7 @@ Tested on 2026-12-30, recorded in `tests/recorded/tailscale.json`:
 
 - A deleted key can still be read by its ID, with `revoked` and `invalid: true`.
 - The scopes are `auth_keys` ("Auth Keys: Write") and `devices:core:read` ("Devices, Core: Read"). The second one is only noted when
-  it is missing, because nothing uses it yet.
+  it is missing, because machines can be added without it.
 
 Create body: `{"name":"svc:fleet","ports":["tcp:443"]}`. On a change, send back both existing `addrs`.
 

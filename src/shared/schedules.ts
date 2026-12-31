@@ -127,7 +127,7 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     title: 'Location database refresh',
     first: at('0 4 2 * *'),
     ...dailyMinimum,
-    isBuilt: false,
+    isBuilt: true,
   },
   daily_summary: {
     title: 'Daily summary of findings',
@@ -155,7 +155,7 @@ export const taskDefinitions: Readonly<Record<TaskKey, TaskDefinition>> = {
     title: 'Read Tailscale',
     first: every(5 * minute),
     ...serviceMinimum,
-    isBuilt: false,
+    isBuilt: true,
     integration: 'tailscale',
   },
   full_check: {

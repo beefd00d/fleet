@@ -20,14 +20,17 @@ async function prepareSchedules() {
   return database;
 }
 
-const dueKeys = (database: Database, now: Date) => findDueTasks(database, now).map(({ taskKey }) => taskKey);
+/** Without the monthly task, because the day of the test would decide whether it is due. */
+const findDue = (database: Database, now?: Date) =>
+  findDueTasks(database, now).filter(({ taskKey }) => taskKey !== 'location_database_refresh');
+const dueKeys = (database: Database, now: Date) => findDue(database, now).map(({ taskKey }) => taskKey);
 
 it('adds each schedule once, and keeps what the owner changed', async () => {
   const database = await prepareSchedules();
   database.update(schedule).set({ enabled: false }).where(eq(schedule.taskKey, 'fleet_backup')).run();
   addMissingSchedules(database);
   const rows = database.select().from(schedule).all();
-  expect(rows).toHaveLength(8);
+  expect(rows).toHaveLength(10);
   expect(rows.find(({ taskKey }) => taskKey === 'fleet_backup')?.enabled).toBe(false);
   expect(dueKeys(database, new Date(Date.now() + 48 * hours)).sort()).toEqual([
     'daily_summary',
@@ -36,6 +39,7 @@ it('adds each schedule once, and keeps what the owner changed', async () => {
     'notifications_send',
     'proxmox_refresh',
     'specs_refresh',
+    'tailscale_read',
   ]);
 });
 
@@ -44,7 +48,7 @@ it('starts a task that was missed for days once', async () => {
   expect(dueKeys(database, new Date())).toEqual([]);
   const createdAt = new Date(Date.now() - 240 * hours);
   database.update(schedule).set({ createdAt, updatedAt: createdAt }).run();
-  const due = findDueTasks(database);
+  const due = findDue(database);
   expect(due.map(({ taskKey }) => taskKey).sort()).toEqual([
     'daily_summary',
     'domains_read',
@@ -53,6 +57,7 @@ it('starts a task that was missed for days once', async () => {
     'notifications_send',
     'proxmox_refresh',
     'specs_refresh',
+    'tailscale_read',
   ]);
   let runs = 0;
   for (const task of due) {
@@ -66,8 +71,8 @@ it('starts a task that was missed for days once', async () => {
       signal,
     );
   }
-  expect(runs).toBe(7);
-  expect(findDueTasks(database)).toEqual([]);
+  expect(runs).toBe(8);
+  expect(findDue(database)).toEqual([]);
   expect(dueKeys(database, new Date(Date.now() + 25 * hours)).sort()).toEqual([
     'daily_summary',
     'domains_read',
@@ -76,6 +81,7 @@ it('starts a task that was missed for days once', async () => {
     'notifications_send',
     'proxmox_refresh',
     'specs_refresh',
+    'tailscale_read',
   ]);
 });
 
@@ -123,6 +129,7 @@ it('backs up once after the machine was off for longer than runs are kept', asyn
     'notifications_send',
     'proxmox_refresh',
     'specs_refresh',
+    'tailscale_read',
   ]);
 });
 

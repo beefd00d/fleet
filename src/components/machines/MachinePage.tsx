@@ -15,6 +15,7 @@ import { DiskList } from './DiskList';
 import { GuestList } from './GuestList';
 import { MachineCosts, MachineOverview } from './MachineOverview';
 import { isMachineTab, type MachineTab } from './machineTabs';
+import { MachineSources } from './MachineSources';
 import { machineTitle } from './machineText';
 import { OrderCard } from './OrderCard';
 import { StatusText } from './StatusText';
@@ -75,8 +76,9 @@ export function MachinePage({ machine, events, jobs, schedules, tab = 'overview'
       }
       content={
         <>
-          <StatusText status={machine.status} />
+          <StatusText status={machine.status} isDown={machine.isDown} />
           <span className="text-text-secondary"> · {machine.reasons.join('. ')}</span>
+          <MachineSources sources={machine.sources} />
           {machine.setupExclusion && <p className="mt-1 mb-0 text-text-secondary">{machine.setupExclusion}.</p>}
         </>
       }

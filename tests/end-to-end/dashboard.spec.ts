@@ -1,12 +1,15 @@
 import type { Page } from '@playwright/test';
 import { eq } from 'drizzle-orm';
+import type { Database } from '../../src/server/database/connection';
 import { machine } from '../../src/server/database/schema';
 import { saveLockdownState } from '../../src/server/ssh/lockdownState';
 import { expect, expectNoSidewaysScrolling, openPage, isDark, isPhone, pick, takeScreenshot, test } from './helpers';
 import { addManyMachines, manyMachines } from './manyMachines';
+import { addMonitoring } from './monitoringData';
 
 const measuredLoads = 3;
 const usableMilliseconds = 5000;
+const answerMilliseconds = 500;
 
 const machineRows = (page: Page, projectName: string) =>
   isPhone(projectName)
@@ -132,6 +135,55 @@ test('opens quickly with 50 machines', async ({ page, startOwnFleet }, { project
     milliseconds.push(Date.now() - startedAt);
   }
   expect(Math.min(...milliseconds)).toBeLessThan(usableMilliseconds);
+});
+
+test('answers in under 500 ms with 100 machines that are monitored', async ({ page, startOwnFleet }) => {
+  const { address } = await startOwnFleet({
+    prepare: (database) => {
+      addManyMachines(database, 100);
+      addMonitoring(database);
+    },
+  });
+  await openPage(page, address);
+  const milliseconds: number[] = [];
+  for (let attempt = 1; attempt <= measuredLoads; attempt++) {
+    const startedAt = performance.now();
+    const answer = await page.request.get(address);
+    expect(await answer.text()).toContain('machine-100');
+    milliseconds.push(Math.round(performance.now() - startedAt));
+  }
+  test.info().annotations.push({ type: 'milliseconds', description: milliseconds.join(', ') });
+  expect(Math.min(...milliseconds)).toBeLessThan(answerMilliseconds);
+});
+
+const monitoredMinutesAgo = (minutesAgo: number) => (database: Database) => {
+  addManyMachines(database, 30);
+  addMonitoring(database, minutesAgo);
+};
+
+test('shows what the services say about the machines', async ({ page, startOwnFleet }, { project }) => {
+  const { address } = await startOwnFleet({ prepare: monitoredMinutesAgo(0) });
+  await openPage(page, address);
+  const rows = machineRows(page, project.name);
+  await expect(rows.filter({ hasText: 'At risk' }).first()).toContainText('Critical finding: SSH, Firewall');
+  await expect(rows.filter({ hasText: 'Offline, say Pulse and Tailscale' }).first()).toContainText('Down');
+  await expect(rows.filter({ hasText: '3.1 / 7.8 GB' }).first()).toContainText('2 security, 11 other');
+  await expect(page.getByText('Old data')).toHaveCount(0);
+  await expectNoSidewaysScrolling(page);
+  await takeScreenshot(page, 'dashboard-monitored');
+});
+
+test('shows how old the data is when the services have stopped', async ({ page, startOwnFleet }, { project }) => {
+  const { address } = await startOwnFleet({ prepare: monitoredMinutesAgo(120) });
+  await openPage(page, address);
+  const rows = machineRows(page, project.name);
+  await expect(page.getByText(/^Old data from Tailscale, last read/)).toBeVisible();
+  await expect(rows.filter({ hasText: 'Only old data from Pulse and Tailscale' }).first()).toContainText('Unknown');
+  await expect(rows.filter({ hasText: 'Down' })).toHaveCount(0);
+  await expect(rows.filter({ hasText: 'Old data' }).first()).toContainText('3.1 / 7.8 GB');
+  await expectNoSidewaysScrolling(page);
+  await rows.filter({ hasText: 'machine-02' }).getByRole('link', { name: 'machine-02' }).click();
+  await expect(page.getByRole('list', { name: 'Monitoring' })).toContainText('Tailscale: online (old data), read');
 });
 
 test('stays usable with 50 machines', async ({ page, startOwnFleet }, { project }) => {

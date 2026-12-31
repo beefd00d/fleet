@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.39.0 |
+| Version | 0.40.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:52 CST |
+| Last modified | 2026-12-31 08:04 CST |
 
 ## Standing rules for everyone working on this
 
@@ -101,6 +101,7 @@ Open points:
 | Foundation | Merged: schedules for each machine, the audit on a schedule, one migration, shared types, the outbox, and stand-ins for the tasks, jobs, tabs and roles of the other packages. Reviewed by a second agent. Shown on one Ubuntu 24.04 guest with the real worker. "Monitoring: the foundation" in `docs/architecture.md` has the packages and where each adds its work |
 | Schedules and notifications (package D) | On its branch: Settings > Schedules, the tab of a machine, Settings > Notifications, the sender and the daily summary. Shown with the built processes on the workstation, with ntfy.sh, and with local stand-ins for a webhook and Discord. No check fills `check_result` yet, so the summary was tried with made-up findings |
 | Diagnostics | Done on the branch `p3-diagnostics`: Settings > Diagnostics with the two limits and the times of tasks, jobs and steps. Not shown with a real machine |
+| Package I: Tailscale, matching, Discovered, health status, dashboard | On the branch `p3-matching-health`. Never tried with a real list of devices: the owner's client needs the scope "Devices, Core: Read" |
 
 ## Next
 
