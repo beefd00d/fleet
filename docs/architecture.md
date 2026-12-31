@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.76.0 |
+| Version | 0.77.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 10:06 CST |
+| Last modified | 2026-12-31 10:28 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -871,7 +871,7 @@ reason is shown and there is no button.
 links to Disks that way. A new tab needs its key in that list too.
 
 On the Disks tab, what several disks hold together is shown with the group and not with each disk. A disk that belongs to a group as
-a whole has no list of parts. A member that is missing, or an array that is not running, is only stated there: it changes no status and raises no alert.
+a whole has no list of parts. The groups are sorted for this tab from the disks up (`sortGroups` in `describeStorage.ts`), because the stored section has them in an order that only serves to compare its versions. A member that is missing, or an array that is not running, is only stated there: it changes no status and raises no alert.
 
 #### Editing a field
 
@@ -1009,6 +1009,7 @@ picture. This keeps both the same:
 | The light edge of a table with hidden columns | Switched off in `styles.css`. In dark colors it was a white glow that appeared on each reload |
 | ProLayout shows a menu button on a phone, and no title. The server sends the title for a computer | A button and a title of our own in `headerContentRender` of `AppShell.tsx`, which CSS shows on a phone. The ones of ProLayout are hidden there |
 | The shadow at the end of a row of tabs that does not fit on a phone | Switched off in `styles.css` |
+| The button for the tabs that do not fit on a computer | The gaps between tabs are 20 px and not 32 (`horizontalItemGutter` in `theme.ts`), so that the 12 tabs that a machine can have fit in a window of 1280 px, also with a wide font such as DejaVu Sans. **One more tab or a long name can bring the button back**, and in a narrower window it still appears a moment late |
 | The height of a text area with `autoSize` | Also give it `rows`, with the number of lines that its text has |
 
 - Ant Design adds its four elements with variables a second time when the scripts start, because the server and the browser
