@@ -25,3 +25,4 @@ export * from './monitoring';
 export * from './schedules';
 export * from './supportEnd';
 export * from './systemDetails';
+export * from './diagnostics';

@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.63.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:49 CST |
+| Last modified | 2026-12-31 07:43 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -13,7 +13,7 @@
 | Process | Does | Start |
 |---|---|---|
 | `web` | Backs up and migrates the database, fills a new one, then serves pages, server functions and `/healthz` | `src/web/main.ts` |
-| `worker` | Runs the scheduled tasks and the jobs in the `job` table, up to three at once and one for each machine. Makes Fleet's SSH keys at its first start. Starts `ssh` and Ansible for other machines. Downloads the location database when it is missing or damaged at its start | `src/worker/main.ts` |
+| `worker` | Runs the scheduled tasks and the jobs in the `job` table, as many at once as the owner allows (at first three, see "Limits and measured times") and one for each machine. Makes Fleet's SSH keys at its first start. Starts `ssh` and Ansible for other machines. Downloads the location database when it is missing or damaged at its start | `src/worker/main.ts` |
 
 `src/web/database.ts` is a command in the `web` image. The updater on the machine runs it to back up and restore: see
 "The database command".
@@ -190,6 +190,7 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 | `/settings/updates` | `settings/updates.tsx` | `updates/UpdatePage`, which follows an update with `useUpdateProgress` | `updates.ts`, and the route `update-progress.ts` |
 | `/settings/backups` | `settings/backups.tsx` | `backups/BackupPage`: the list, and **Back up now** | `backups.ts` |
 | `/settings/integrations` | `settings/integrations.tsx` | `integrations/PorkbunForm` and `integrations/TailscaleForm`, which `/settings/setup` shows too | `integrations.ts` |
+| `/settings/diagnostics` | `settings/diagnostics.tsx` | `diagnostics/DiagnosticsPage`: the two limits, and how long tasks, jobs and steps took and waited. The filters are in the address of the page | `diagnostics.ts` |
 
 `/settings` itself has no page. Two addresses are for programs: `/healthz` (`healthz.ts`) and `/update-progress`
 (`update-progress.ts`).
@@ -961,7 +962,7 @@ once. The arithmetic is in `timing.ts` beside it.
 
 `full_check` runs `readMachine` (`src/worker/readMachine/readMachine.ts`):
 
-1. `runDueTasks` starts it only when no job works on the machine and fewer than 4 machines are being read. Otherwise it stays due.
+1. `runDueTasks` starts it only when no job works on the machine and fewer machines are being worked on than the owner allows, at first 4. Otherwise it stays due.
 2. `auditAlone` sends the program over SSH and runs it as root. The copy in `/usr/local/sbin` is never used, because whoever has the machine can change it. The central machine is read from
    `latest.json` of its own timer: Fleet does not log in to itself.
 3. In one transaction: when a job worked on the machine since the start, the answer is thrown away and the run is `skipped`, because it can show half a change. Otherwise
@@ -975,6 +976,26 @@ throws loses only its own changes, and the log names it. The run still counts as
 `fleet-audit` is too old). Never take the last three for "nothing found". The checks that package A adds have their schema there already.
 
 A job that worked on a machine asks for `full_check` when it ends, also when it failed (`src/worker/checkAfterJob.ts`), except `read_host_key`, `test_login` and `update_names`.
+
+### Limits and measured times
+
+`readWorkLimits` (`src/server/workLimits.ts`) gives how many machines and how many jobs may be worked on at once. The worker reads it before it starts something, so a change
+holds from the next second. What runs already is not stopped. The bounds are in `src/shared/diagnostics.ts` and come from the memory of `worker`, 1 GB in `compose.yaml`: about 150 MB for each job with
+Ansible and an estimated 10 MB for each login. A machine gets one login from its tasks, and a Proxmox node a second one from `proxmox_refresh`, so the limits of its SSH server play no part. `proxmox_refresh` reads all nodes at once and does not count against the limit. Fewer than two jobs is refused, because one long setup would hold up all others.
+
+What is measured, in `schedule_run.timings` (`RunTimings`), for every task that is no poll:
+
+- **Waits.** Each time that the loop leaves a due task for later, `noteWait` (`src/worker/waits.ts`) keeps the reason in memory. `takeWaits` gives the sum of each reason and of all at the start. Never take `started_at - due_at` for
+  the wait: `due_at` can be weeks ago for a new machine or for a schedule that was off. Time in which the worker did not look counts as `fleet` (stopped, updating, disk full, or busy with a task in the loop), and time in which it looked and the task was not due
+  counts as nothing. The first run of a task on a machine counts only from when the worker saw it. `window` is for an interval with a window: a cron expression with a window gives up a run that missed it. A restart of the worker forgets the reasons, and the time before it becomes `fleet`.
+- **Reads.** `auditAlone` adds an entry to `reads` for each login: until the first output, the program itself, and the size of the answer. An `echo` before the program marks the end of the login.
+  A task that logs in some other way can add an entry to `reads` of its `MachineReading`, or to the fourth argument of a `FleetTask`. **Only numbers and the ID of the machine**, never what a machine wrote.
+- **Cut off.** `isCutOff` when Fleet was stopped during the run. Its end is then the next start of the worker, so the page leaves it out of the times and the failures.
+
+Of a job, `queued_at` was added for the wait. **Run again** uses the row of the job again, so a job counts once, with its last try, and a failure before that is no longer counted.
+
+`readDiagnostics` (`src/server/diagnostics/`) counts all rows of the period in one pass. With 100 machines and 90 days (286,560 runs, 3,000 setups with 60 kB of output for each step) it took, on a workstation, about
+190 ms for 30 days of tasks, 120 ms for 30 days of steps and 20 ms for one day of tasks. The two indexes and the plus before `task_key` are what makes that so: SQLite has no statistics here, and takes the wrong index without it.
 
 ### Where each package plugs in
 
@@ -1117,7 +1138,7 @@ type that the worker does not know stays queued.
 | `specs_refresh` | Every 86,400 seconds | In the loop |
 | `proxmox_refresh` | Every 300 seconds | Beside the loop |
 | `domains_read` | Every 900 seconds | Beside the loop. Does nothing without the keys of Porkbun |
-| `full_check` | Every 21,600 seconds, for each machine | Beside the loop, at most 4 machines at once |
+| `full_check` | Every 21,600 seconds, for each machine | Beside the loop, on as many machines at once as the owner allows, at first 4 |
 
 So the daily ones except the backup have no fixed time of day: it depends on when Fleet was installed and when they last ran.
 
@@ -1141,7 +1162,7 @@ How it runs:
   on and with its first schedule. After the row exists, a change to `first` in `taskDefinitions` does not reach it: that needs a migration.
 - **Failure.** `schedule_run.result` becomes `failed`. The reason is only in the log of `worker`, as `A scheduled task
   failed`. It is not tried again before its next time, and no event is written. `domains_read` also saves it in the setting `dns_reading`, and the page Domains shows it.
-- **Last run.** `findLastRun` in `schedules.ts`. Only the Backups page shows one, for `fleet_backup`. Other tasks show nowhere.
+- **Last run.** `findLastRun` in `schedules.ts`. The Backups page shows one, for `fleet_backup`, and Settings > Diagnostics that of each task that ran in the chosen period.
 - **The last run of a task is never removed,** however old. A task without a run counts from the day its row was added, so a
   rare one would run again at once.
 
@@ -1205,6 +1226,10 @@ in `src/server/database/migrate.ts`. No worker, job or updater takes part. `sudo
 
 SQLite's `integrity_check` holds up every other request of `web` while it runs, so keep such work short there. During an
 update `web` is stopped and cuts off what a button started.
+
+**A setting that the owner changes.** Write its schema with its bounds in `src/shared/`, and a file like `src/server/workLimits.ts`, which reads it with `readSavedSetting`, gives the first
+value when there is none, and saves it with `writeSavedSetting` and an event. No migration is needed. Read it when it is used and never once at the start, so that a change needs no restart. Add its key to the list in
+`docs/data-model.md`.
 
 **A setting from the environment.** Add it to `src/server/settings.ts`, `.env.example` and, for the machine,
 `bootstrap/roles/fleet_app/files/compose.yaml`. Give it a default there: see "Making a release" in `docs/operations.md`. Its name is then also searched

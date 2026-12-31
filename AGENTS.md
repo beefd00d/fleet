@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.26.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:49 CST |
+| Last modified | 2026-12-31 07:43 CST |
 
 ## What Fleet is
 
@@ -24,7 +24,7 @@ to build. This file and `docs/` describe only what exists now.
   after a new identifier are also jobs of their own.
 - Guides: at `/guides`, from the files in `guides/`, and over the screens that need one. A test compares them with the code.
 - System details: the tab `System` of a machine, with everything that `fleet-audit` says, what changed between two days, and a search in that of all machines.
-- Settings: Updates (install a release, go back), Backups (list, back up now), Integrations (the keys of Tailscale and Porkbun). No page changes a schedule.
+- Settings: Updates (install a release, go back), Backups (list, back up now), Integrations (the keys of Tailscale and Porkbun), Diagnostics (how long tasks and jobs take and wait, and how much runs at once). No page changes a schedule.
 - Six scheduled tasks in the worker: the nightly backup, the daily check for releases, the daily refresh of what is
   detected (the specs and addresses of the central machine, and the reverse DNS names of all public addresses, and whether SSH answers from outside again on a
   machine where it was closed), and a look at

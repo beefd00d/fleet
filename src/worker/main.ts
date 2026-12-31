@@ -14,6 +14,7 @@ import { databaseFileIn, parseWorkerSettings, type WorkerSettings } from '../ser
 import { refreshCentralMachine } from '../server/setup/centralFacts';
 import { makeMissingFleetKeys } from '../server/ssh/fleetKeys';
 import { isUpdating, settleUpdate } from '../server/updates/updates';
+import { readWorkLimits } from '../server/workLimits';
 import type { JobType } from '../shared';
 import { jobDefinitions } from './jobDefinitions';
 import { fetchMissingLocationDatabase } from './locationDatabase';
@@ -23,8 +24,6 @@ import { saveUntilItWorks } from './saveUntilItWorks';
 import { mayLookUpNames, runDueTasks, type RunningTasks } from './scheduledTasks';
 
 const pollMilliseconds = 1000;
-/** Each runs Ansible, which needs about 150 MB. */
-const mostJobsAtOnce = 3;
 const refreshPauseMilliseconds = 5 * 60 * 1000;
 
 const stopping = new AbortController();
@@ -184,7 +183,7 @@ async function workUntilStopped(
     // Asked again, because a scheduled task can take long and a backup uses space.
     const mayStartJob =
       !isStopping() &&
-      runningJobs.size < mostJobsAtOnce &&
+      runningJobs.size < readWorkLimits(database).jobsAtOnce &&
       !isUpdating(database, settings.FLEET_HOST_DIRECTORY) &&
       hasRoomForWork(databaseFile);
     const job = mayStartJob && takeJob(database);
