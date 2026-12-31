@@ -54,6 +54,55 @@ export async function expectCardsToHoldTheirContent(page: Page) {
   expect(tooWide).toEqual([]);
 }
 
+/** From WCAG 2, level AA, for text of an ordinary size. */
+const lowestContrast = 4.5;
+
+/** Every visible text can be read: its color differs enough from what is behind it. */
+export async function expectReadableText(page: Page) {
+  // Colors change with an animation when a tab opens.
+  await page.waitForTimeout(500);
+  const faint = await page.evaluate((lowest) => {
+    const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    if (!canvas) throw new Error('This browser cannot draw');
+    /** The browser itself puts one color over the other, so every way to write one works. */
+    const paint = (colors: string[]) => {
+      canvas.clearRect(0, 0, 1, 1);
+      for (const color of colors) {
+        canvas.fillStyle = color;
+        canvas.fillRect(0, 0, 1, 1);
+      }
+      return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    };
+    const luminance = (color: number[]) => {
+      const [red = 0, green = 0, blue = 0] = color.map((part) =>
+        part <= 10 ? part / 255 / 12.92 : ((part / 255 + 0.055) / 1.055) ** 2.4,
+      );
+      return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    };
+    const found = new Set<string>();
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      const element = texts.currentNode.parentElement;
+      const text = texts.currentNode.textContent?.trim();
+      if (!text || !element?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      if (element.closest('.sr-only, script, style, :disabled, [aria-disabled="true"], [class*="placeholder"]'))
+        continue;
+      const behind: string[] = [];
+      for (let one: Element | null = element; one; one = one.parentElement) {
+        behind.unshift(getComputedStyle(one).backgroundColor);
+      }
+      const background = ['white', ...behind];
+      const [light = 0, dark = 0] = [paint(background), paint([...background, getComputedStyle(element).color])]
+        .map(luminance)
+        .toSorted((first, second) => second - first);
+      const contrast = (light + 0.05) / (dark + 0.05);
+      if (contrast < lowest) found.add(`${contrast.toFixed(1)} ${text.slice(0, 40)}`);
+    }
+    return [...found];
+  }, lowestContrast);
+  expect(faint).toEqual([]);
+}
+
 interface Fixtures {
   /** Fails the test when the browser complains, such as about a page that differs from what the server sent. */
   noProblems: undefined;

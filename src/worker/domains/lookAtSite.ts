@@ -1,4 +1,7 @@
-import { describeAddress } from '../../server/machines/addressScope';
+import { eq } from 'drizzle-orm';
+import type { Database } from '../../server/database/connection';
+import { machine, machineAddress } from '../../server/database/schema';
+import { describeAddress, normalizeAddress } from '../../server/machines/addressScope';
 import { probePort, type PortAnswer } from '../ssh';
 import { askSite, type SiteAnswer } from './askSite';
 
@@ -20,6 +23,19 @@ const describeAnswer = ({ protocol, status }: SiteAnswer) => `${status} over ${p
 /** Only addresses that visitors can use. A record can point at anything, also into the network of Fleet itself. */
 export const isAskable = (address: string) => ['public', 'tailnet'].includes(describeAddress(address).scope ?? '');
 
+/** An answer to Fleet from its own machine does not pass the firewall, so it says nothing about visitors. */
+export const isOwnAddress = (database: Database, address: string) =>
+  database
+    .select({ address: machineAddress.address })
+    .from(machineAddress)
+    .innerJoin(machine, eq(machineAddress.machineId, machine.id))
+    .where(eq(machine.isCentral, true))
+    .all()
+    .some((own) => normalizeAddress(own.address) === normalizeAddress(address));
+export const describeOwnAddress = (address: string) =>
+  `${address}: not checked, because Fleet runs on this machine itself and does not see what its firewall lets through. ` +
+  'Open the site from another device';
+
 export const isWildcard = (name: string) => name.startsWith('*');
 
 export async function askWebPorts(address: string, signal: AbortSignal): Promise<PortAnswer[]> {
@@ -27,10 +43,6 @@ export async function askWebPorts(address: string, signal: AbortSignal): Promise
   signal.throwIfAborted();
   return answers;
 }
-
-/** False when Fleet cannot even try, such as over IPv6 on a machine without it. */
-export const isReachable = async (address: string, signal: AbortSignal) =>
-  (await askWebPorts(address, signal)).some((answer) => answer !== 'no_route');
 
 export interface SiteComparison {
   answer: SiteAnswer | null;

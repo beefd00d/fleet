@@ -1,15 +1,17 @@
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Database, Reader, Transaction } from '../database/connection';
-import { dnsChange, dnsRecord, domain, machine, machineAddress } from '../database/schema';
+import { dnsChange, dnsRecord, domain, job, jobStep, machine, machineAddress } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { DnsProviderError, logProviderFailure, type DnsProvider, type DomainCheck } from '../integrations/dnsProvider';
 import {
   describeRecord,
   describeValue,
+  findOtherTtls,
   noteOf,
   type ManagedRecord,
   type SettledChange,
   type UnfinishedChange,
+  wholeName,
 } from './planRecords';
 import { linkToMachine, readAddresses } from './recordAddresses';
 import { columnsOf, noLink, savedRecordOf, savedRecordSchema, type SavedRecord } from './savedRecord';
@@ -22,6 +24,8 @@ export interface Zone {
   domainName: string;
   /** Who is named in the history. */
   actor: string;
+  /** What the owner saved at once, when that is what is being made. Null for a look that changes nothing. */
+  saveId: string | null;
   /** Takes a sentence for the owner about what was done, or what there is to know. */
   say: (line: string) => void;
 }
@@ -67,8 +71,10 @@ export async function makeChange(zone: Zone, change: ZoneChange, why: ChangeReas
     }
     throw error;
   }
-  database.transaction((transaction) =>
-    finishChange(transaction, zone, { changeId, record, after, externalId, actor: zone.actor }),
+  zone.say(
+    database.transaction((transaction) =>
+      finishChange(transaction, zone, { changeId, record, after, externalId, actor: zone.actor }),
+    ),
   );
   warnings.forEach(zone.say);
 }
@@ -144,9 +150,10 @@ export function keepValidLink(database: Reader, after: SavedRecord): SavedRecord
   return exists(runsOnMachineId, machine) ? after : { ...after, link: { ...link, runsOnMachineId: null } };
 }
 
-type FinishedChange = Omit<SettledChange, 'wasMade'>;
+type FinishedChange = Omit<SettledChange, 'wasMade' | 'saveId'>;
 
-function finishChange(transaction: Transaction, zone: Zone, finished: FinishedChange) {
+/** Gives the sentence about it for the output of the job that made it. */
+function finishChange(transaction: Transaction, zone: Zone, finished: FinishedChange): string {
   const { changeId, record, after, externalId, actor } = finished;
   transaction.update(dnsChange).set({ result: 'succeeded' }).where(eq(dnsChange.id, changeId)).run();
   if (after) {
@@ -161,9 +168,20 @@ function finishChange(transaction: Transaction, zone: Zone, finished: FinishedCh
     transaction.delete(dnsRecord).where(eq(dnsRecord.id, record.id)).run();
   }
   const before = record.externalId === null ? null : presentRecordOf(transaction, record);
-  const message = `${describeRecord(zone.domainName, after ?? record)}: ${valueOf(before)} → ${valueOf(after)}`;
+  const message = describeStep(zone.domainName, before, after);
   recordForMachines(transaction, [record.machineId, after?.link?.machineId], message, actor);
-  zone.say(message);
+  return message;
+}
+
+function describeStep(domainName: string, before: SavedRecord | null, after: SavedRecord | null): string {
+  const record = after ?? before;
+  if (!record) return 'Nothing changed';
+  const ttls = findOtherTtls(before, after);
+  const describe = (side: SavedRecord | null, ttl: number | undefined) =>
+    `${side ? describeValue(side) : 'none'}${ttl === undefined ? '' : ` (TTL ${ttl})`}`;
+  const formerName = before && before.name !== record.name ? `, before ${wholeName(domainName, before)}` : '';
+  const values = `${describe(before, ttls?.before)} → ${describe(after, ttls?.after)}`;
+  return `${describeRecord(domainName, record)}${formerName}: ${values}`;
 }
 
 /** What visitors got before the change. That is not what Fleet saved when somebody else had changed it. */
@@ -178,8 +196,6 @@ function presentRecordOf(database: Reader, record: ManagedRecord): SavedRecord |
   const [link = noLink] = linkToMachine(readAddresses(database), [values], record.groupId);
   return { ...values, link };
 }
-
-const valueOf = (record: SavedRecord | null) => (record ? describeValue(record) : 'none');
 
 /** Each machine that a record points at, or did, has it in its events. Without a machine it is an event of Fleet. */
 export function recordForMachines(
@@ -212,6 +228,7 @@ export const listUnfinishedChanges = (database: Reader, domainId: string): Unfin
     .all()
     .map(({ change, record }) => ({
       changeId: change.id,
+      saveId: change.saveId,
       actor: change.actor,
       record,
       after: change.after === null ? null : savedRecordSchema.parse(change.after),
@@ -219,9 +236,34 @@ export const listUnfinishedChanges = (database: Reader, domainId: string): Unfin
 
 export function settleChanges(transaction: Transaction, zone: Zone, settled: readonly SettledChange[]) {
   for (const change of settled) {
-    if (change.wasMade) finishChange(transaction, zone, change);
-    else undoChange(transaction, change.changeId, change.record);
+    if (!change.wasMade) {
+      undoChange(transaction, change.changeId, change.record);
+      continue;
+    }
+    const message = finishChange(transaction, zone, change);
+    const isOfOtherJob =
+      change.saveId !== null && change.saveId !== zone.saveId && addToOutput(transaction, change.saveId, message);
+    if (!isOfOtherJob) zone.say(message);
   }
+}
+
+/** For a job that ended before it knew that its change was made. False when none is known, such as for the names of a machine. */
+function addToOutput(transaction: Transaction, saveId: string, message: string): boolean {
+  const step = transaction
+    .select({ id: jobStep.id })
+    .from(jobStep)
+    .innerJoin(job, eq(jobStep.jobId, job.id))
+    .where(and(eq(jobStep.key, 'change_records'), sql`json_extract(${job.parameters}, '$.save.saveId') = ${saveId}`))
+    .orderBy(desc(job.createdAt))
+    .get();
+  if (!step) return false;
+  const line = `Found out later: ${message}\n`;
+  transaction
+    .update(jobStep)
+    .set({ output: sql`${jobStep.output} || ${line}` })
+    .where(eq(jobStep.id, step.id))
+    .run();
+  return true;
 }
 
 /** Notes in the history what somebody else did, or what the owner decided without a change at the provider. */

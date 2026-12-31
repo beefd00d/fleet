@@ -312,6 +312,16 @@ describe('the names of a machine in DNS', () => {
     expect(shown()).toEqual(names);
   });
 
+  it('say in the next output that an earlier change was made after all', async () => {
+    porkbun.beforeAnswer = () => {
+      throw new Error('The answer is lost');
+    };
+    expect(await publish()).toMatchObject({ status: 'failed' });
+    porkbun.beforeAnswer = () => undefined;
+    const { lines } = (await publish()) as { lines: string[] };
+    expect(lines).toContain('A harbor.example.dev: none → 192.0.2.20');
+  });
+
   it('leave nothing behind for a record that Porkbun refused', async () => {
     porkbun.beforeAnswer = () => {
       // Somebody is faster with the second one, so Porkbun refuses it.
@@ -320,7 +330,9 @@ describe('the names of a machine in DNS', () => {
     };
     expect(await publish()).toMatchObject({
       status: 'failed',
-      problem: expect.stringContaining('unable to create') as string,
+      problem: expect.stringMatching(
+        /gives no reason\. Fleet sent the AAAA record of harbor with the value 2001:db8::20, TTL 600/,
+      ) as string,
       lines: ['A harbor.example.dev: none → 192.0.2.20'],
     });
     expect(database.select().from(dnsRecord).all()).toMatchObject([{ type: 'A' }]);

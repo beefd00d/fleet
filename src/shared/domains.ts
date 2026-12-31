@@ -171,8 +171,12 @@ export interface DnsSave {
     key: string;
     type: string;
     name: string;
+    /** When the change gave the record another name. */
+    formerName: string | null;
     before: string | null;
     after: string | null;
+    /** When the change gave the record another TTL. */
+    ttls: { before: number; after: number } | null;
     result: DnsChangeResult;
   }[];
   /** Why **Undo** does not work for it, or null. */
@@ -296,7 +300,8 @@ export const otherRecordHints: Readonly<Record<OtherRecordType, { purpose: strin
   },
   SRV: {
     purpose:
-      'Says on which server and port a service runs, for programs that ask for it. The value is weight, port and server.',
+      'Says on which server and port a service runs, for programs that ask for it. The name begins with the service and the ' +
+      'protocol, each with an underscore, such as _sip._tcp. The value is weight, port and server.',
     example: '5 5060 sip.example.net',
   },
   CAA: {
@@ -323,8 +328,25 @@ const contentPatterns: Readonly<Record<OtherRecordType, RegExp>> = {
 };
 const longestContent = 2048;
 
-export const isRecordContent = (type: OtherRecordType, content: string) =>
-  content.length <= longestContent && contentPatterns[type].test(content);
+/** The highest value of each number that the content begins with. */
+const highestNumbers: Readonly<Partial<Record<OtherRecordType, readonly number[]>>> = {
+  SRV: [65_535, 65_535],
+  CAA: [255],
+};
+
+export const isRecordContent = (type: OtherRecordType, content: string) => {
+  const parts = content.split(' ');
+  return (
+    content.length <= longestContent &&
+    contentPatterns[type].test(content) &&
+    (highestNumbers[type] ?? []).every((highest, index) => Number(parts[index]) <= highest)
+  );
+};
+
+const serviceName = /^_[a-z0-9-]+\._[a-z0-9-]+(\.|$)/i;
+/** Programs look for an SRV record only under a name with the service and the protocol. */
+export const isNameForType = (type: OtherRecordType, name: string) => type !== 'SRV' || serviceName.test(name);
+export const serviceNameHint = 'Begin with the service and the protocol, such as _sip._tcp';
 
 export const shortestTtlSeconds = 600;
 const longestTtlSeconds = 86_400;
@@ -343,6 +365,7 @@ export const saveOtherRecordSchema = z
     isEmailConfirmed: z.boolean(),
   })
   .refine(({ type, content }) => isRecordContent(type, content), 'This value does not fit the type of the record')
+  .refine(({ type, name }) => isNameForType(type, name), serviceNameHint)
   .refine(({ type, prio }) => typesWithPriority.includes(type) === (prio !== null), 'Only MX and SRV have a priority');
 export type OtherRecordInput = z.infer<typeof saveOtherRecordSchema>;
 

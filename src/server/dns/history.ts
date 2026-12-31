@@ -5,8 +5,8 @@ import { dnsChange, dnsRecord, domain, machine } from '../database/schema';
 import { formatMoment } from '../formatMoment';
 import { findConflict } from './findConflict';
 import { machineNamePurpose } from './machineNames';
-import { describeValue, isAddressType, isUnchanged, wholeName } from './planRecords';
-import { isSaveUnfinished } from '../jobs/runningJobs';
+import { describeValue, findOtherTtls, isAddressType, isUnchanged, wholeName } from './planRecords';
+import { isBeingUndone, isSaveUnfinished } from '../jobs/runningJobs';
 import { listOthers, outsideProblem } from './planPointing';
 import { findOwners, readAddresses } from './recordAddresses';
 import { listSiblings } from './siblings';
@@ -73,6 +73,7 @@ export function findUndoProblem(database: Reader, changes: readonly SavedChange[
   const made = changes.filter(({ result }) => result === 'succeeded');
   const saveId = changes[0]?.saveId;
   if (saveId && isSaveUnfinished(database, saveId)) return 'The job that makes it has not ended yet';
+  if (saveId && isBeingUndone(database, saveId)) return 'A job is undoing it already';
   if (changes.some(({ result }) => result === 'pending')) {
     return 'Fleet does not know yet whether this was made. Choose "Read now" first';
   }
@@ -117,7 +118,9 @@ export function findUndoProblem(database: Reader, changes: readonly SavedChange[
       continue;
     }
     const row = dnsRecordId ? database.select().from(dnsRecord).where(eq(dnsRecord.id, dnsRecordId)).get() : undefined;
-    if (!row || row.owner !== 'fleet' || !isUnchanged(row, after)) return 'It was changed again since then';
+    const hasOtherTtl = before !== null && before.ttl !== after.ttl && row?.ttl !== after.ttl;
+    if (!row || row.owner !== 'fleet' || !isUnchanged(row, after) || hasOtherTtl)
+      return 'It was changed again since then';
     if (row.outside) return outsideProblem;
   }
   return null;
@@ -202,8 +205,10 @@ export function readHistory(database: Reader, domainIds: readonly string[]): Dns
               key: id,
               type: record.type,
               name: wholeName(domainName, record),
+              formerName: before && before.name !== record.name ? wholeName(domainName, before) : null,
               before: before && describeValue(before),
               after: after && describeValue(after),
+              ttls: findOtherTtls(before, after),
               result,
             },
           ];

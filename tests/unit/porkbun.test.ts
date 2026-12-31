@@ -56,6 +56,16 @@ describe('the client of Porkbun', () => {
     ]);
   });
 
+  it('says what it sent when Porkbun refuses without a reason', async () => {
+    send.mockImplementation(() => Promise.resolve(answer(recorded.duplicate, 400)));
+    const record = { type: 'SRV', name: '_sip._tcp', content: '5 5060 sip.example.net', ttl: 600, prio: 10, note: '' };
+    await expect(porkbun().create(domain, record)).rejects.toThrow(
+      'Porkbun refused this and gives no reason. Fleet sent the SRV record of _sip._tcp with the value 5 5060 sip.example.net, ' +
+        'priority 10, TTL 600',
+    );
+    await expect(porkbun().delete(domain, '1')).rejects.toThrow(/^Porkbun refused this and gives no reason$/);
+  });
+
   it('asks for more when there are over 1000 domains', async () => {
     const [first] = recorded.listAll.domains;
     send.mockResolvedValueOnce(answer({ ...recorded.listAll, domains: Array.from({ length: 1000 }, () => first) }));

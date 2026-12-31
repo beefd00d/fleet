@@ -21,6 +21,7 @@ import { findLastMove, readHistory } from './history';
 import { machineNamePurpose } from './machineNames';
 import { isAddressType, wholeName, type ManagedRecord } from './planRecords';
 import { readingKey, readingSchema } from './readDomains';
+import { findTakeOverProblem } from './takeOver';
 import { findOwners, findWantedAddress, readAddresses, type KnownAddress } from './recordAddresses';
 
 type Domain = typeof domain.$inferSelect;
@@ -224,15 +225,4 @@ function listNameFindings(records: readonly ShownRecord[], hasOtherEntry: boolea
     findings.push('only_ipv6');
   }
   return findings;
-}
-
-/** Why Fleet cannot take over A and AAAA records. `records` are all of that name. */
-export function findTakeOverProblem(records: readonly ManagedRecord[]): string | null {
-  if (records.some(({ owner, purpose }) => owner === 'fleet' && purpose === machineNamePurpose)) {
-    return 'This is the name of a machine, which Fleet keeps itself. Remove the other record at Porkbun';
-  }
-  const types = records.map(({ type }) => type);
-  return new Set(types).size < types.length
-    ? 'This name has several addresses of the same kind. Fleet points a name at one machine, so change this one at Porkbun'
-    : null;
 }

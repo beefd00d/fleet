@@ -34,6 +34,7 @@ export interface RecordPlan {
 /** A change that was sent, and whose answer never came. */
 export interface UnfinishedChange {
   changeId: string;
+  saveId: string | null;
   actor: string;
   record: ManagedRecord;
   after: SavedRecord | null;
@@ -118,6 +119,18 @@ export const wholeName = (domain: string, { name }: DnsRecordValues) => [name, d
 export const describeValue = ({ type, content, prio }: DnsRecordValues & { prio: number | null }) =>
   typesWithPriority.includes(type) ? `${prio ?? 0} ${content}` : content;
 
+/** The value, and also the type and the name when they are not those of `other`. */
+export const describeBeside = (
+  domain: string,
+  record: DnsRecordValues & { prio: number | null },
+  other: DnsRecordValues,
+) =>
+  isSameName(record, other) ? describeValue(record) : `${describeRecord(domain, record)} with ${describeValue(record)}`;
+
+/** Null unless both sides have one and they differ. It is all that some changes are about. */
+export const findOtherTtls = (before: SavedRecord | null, after: SavedRecord | null) =>
+  before && after && before.ttl !== after.ttl ? { before: before.ttl, after: after.ttl } : null;
+
 /** As the pages show it. */
 export const seenValuesOf = (domain: string, values: DnsRecordValues & { prio: number | null }): SeenValues => ({
   type: values.type,
@@ -162,7 +175,7 @@ export function planRecords({ domain, wanted, managed, present, untouchedTypes }
     );
   for (const record of blocking) {
     const explanation =
-      'Fleet does not keep it for this machine. Remove it at Porkbun, or give the machine another name';
+      'Fleet does not keep it for this machine. Delete it, on the page Domains or at Porkbun, or give the machine another name';
     add(record, {
       outcome: 'conflict',
       present: record.content,

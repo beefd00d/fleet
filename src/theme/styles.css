@@ -36,6 +36,46 @@
 }
 
 @layer components {
+  .ant-dropdown-menu-item-danger:not(:hover) {
+    color: var(--ant-red-9);
+  }
+  /* antd takes a lighter color for the text of a tag, which cannot be read well. */
+  .ant-tag.ant-tag-blue,
+  .ant-tag.ant-tag-processing {
+    color: var(--ant-blue-9);
+  }
+  .ant-tag.ant-tag-cyan {
+    color: var(--ant-cyan-9);
+  }
+  .ant-tag.ant-tag-geekblue {
+    color: var(--ant-geekblue-9);
+  }
+  .ant-tag.ant-tag-gold,
+  .ant-tag.ant-tag-warning {
+    color: var(--ant-gold-9);
+  }
+  .ant-tag.ant-tag-green,
+  .ant-tag.ant-tag-success {
+    color: var(--ant-green-9);
+  }
+  .ant-tag.ant-tag-lime {
+    color: var(--ant-lime-9);
+  }
+  .ant-tag.ant-tag-magenta {
+    color: var(--ant-magenta-9);
+  }
+  .ant-tag.ant-tag-orange {
+    color: var(--ant-orange-9);
+  }
+  .ant-tag.ant-tag-purple {
+    color: var(--ant-purple-9);
+  }
+  .ant-tag.ant-tag-volcano {
+    color: var(--ant-volcano-9);
+  }
+  .ant-tag.ant-tag-error {
+    color: var(--ant-red-9);
+  }
   /* Tailwind removes the look of ordinary HTML, which text from Markdown needs. */
   .markdown {
     overflow-wrap: anywhere;

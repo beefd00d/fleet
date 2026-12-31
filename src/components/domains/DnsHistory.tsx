@@ -51,10 +51,11 @@ function SaveItem({ save }: { save: DnsSave }) {
         {saveId && undoProblem === null && <UndoButton saveId={saveId} isForEmail={isForEmail} />}
       </div>
       <ul className="m-0 mt-2 flex list-none flex-col gap-1 p-0">
-        {changes.map(({ key, type, name, before, after, result }) => (
+        {changes.map(({ key, type, name, formerName, before, after, ttls, result }) => (
           <li key={key} className="wrap-anywhere">
-            <RecordType type={type} /> {name}: <HistoryValue type={type} value={before} /> →{' '}
-            <HistoryValue type={type} value={after} />
+            <RecordType type={type} /> {name}
+            {formerName && `, before ${formerName}`}: <HistoryValue type={type} value={before} ttl={ttls?.before} /> →{' '}
+            <HistoryValue type={type} value={after} ttl={ttls?.after} />
             {result === 'failed' && <Tag className="ml-2">Not made</Tag>}
             {result === 'pending' && (
               <Tag className="ml-2" color="warning">
@@ -69,9 +70,15 @@ function SaveItem({ save }: { save: DnsSave }) {
   );
 }
 
-function HistoryValue({ type, value }: { type: string; value: string | null }) {
+/** `ttl` only when it is another one on the other side. */
+function HistoryValue({ type, value, ttl }: { type: string; value: string | null; ttl: number | undefined }) {
   if (value === null) return 'none';
-  return type === 'A' || type === 'AAAA' ? <CopyableAddress address={value} /> : value;
+  return (
+    <>
+      {type === 'A' || type === 'AAAA' ? <CopyableAddress address={value} /> : value}
+      {ttl !== undefined && ` (TTL ${ttl})`}
+    </>
+  );
 }
 
 function UndoButton({ saveId, isForEmail }: { saveId: string; isForEmail: boolean }) {

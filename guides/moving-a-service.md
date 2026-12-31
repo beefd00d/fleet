@@ -1,8 +1,8 @@
 ---
 title: Moving a service to another machine
-version: 1.3.0
+version: 1.4.0
 created: 2026-12-30 22:18 CST
-modified: 2026-12-30 22:58 CST
+modified: 2026-12-31 00:48 CST
 tested:
 tested_versions:
 ---
@@ -22,9 +22,9 @@ Changing where a name points moves your visitors, not your data. Move the servic
 1. **You:** in Dokploy, deploy the same service on the new machine, with the same domain name.
 2. **You:** copy its data. For a service that changes data, such as one with a database, stop the old one first, then make the final copy. This is the start of your downtime.
 3. **You:** in Fleet, open **Domains** and press **Edit** at the name, on the tab **Names**. Under **Machine that runs the service** pick the new machine. Press **Check the service**.
-4. **Fleet:** asks the new machine for the site by its name, before anything changes in DNS, and compares the answer with the one that visitors get now. It says what it could not check.
+4. **Fleet:** asks the new machine for the site by its name, before anything changes in DNS, and compares the answer with the one that visitors get now. It says what it could not check. That is so for the machine that Fleet runs on: open the site there from another device.
 5. **You:** read what it found and which records change, and press **Move**. With a warning the button says **Move anyway**.
-6. **Fleet:** changes the records, asks three public DNS servers until they agree, for at most 20 minutes, and tests the site. You can close the page meanwhile.
+6. **Fleet:** changes the records, waits until Porkbun's nameservers have them, then asks three public DNS servers until they agree, for at most 20 minutes in all, and tests the site. You can close the page meanwhile.
 7. **You:** open the site and check that your data is there.
 8. **You:** keep the service running on the old machine for at least an hour. Some visitors reach it until their DNS expires. If you stopped it for the copy, a page that says so is enough.
 9. **You:** after a few days without problems, remove the service from the old machine.
