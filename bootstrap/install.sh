@@ -886,6 +886,8 @@ for opening in found.get(\"value\") or []:
     if not opening[\"source\"] or not ipaddress.ip_network(opening[\"source\"], strict=False).is_private:
         print(\"  \" + opening[\"family\"] + \": \" + opening[\"rule\"])
 ' 2> /dev/null" < /dev/null) || answer=""
+  # The shell of the user can print a greeting first.
+  answer=$(printf '%s\n' "$answer" | sed -n '/^audit:/,$p')
   if [ "${answer%%$'\n'*}" != "audit:known" ]; then
     say "Public SSH is marked as closed. This run could not check it."
     return

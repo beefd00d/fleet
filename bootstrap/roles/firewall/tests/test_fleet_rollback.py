@@ -283,6 +283,20 @@ class Undo(unittest.TestCase):
             with self.subTest(disk=disk):
                 self.expect(f"arm\nclose_ssh\n{disk}touch /run/fake/broken-ufw\nfire", said, missing=[missing])
 
+    def test_failed_undo_names_the_rule_that_keeps_ssh_closed(self):
+        self.expect(
+            "arm\nclose_ssh\nprintf '%s\\n' '-P PREROUTING ACCEPT' '-P INPUT ACCEPT' '-A PREROUTING -p tcp -j DROP' > /run/fake/first\n"
+            "sed -i 's/^  -S) /&if [ \"$table\" = mangle ]; then cat \\/run\\/fake\\/first \"$rules\"PREROUTING 2>\\/dev\\/null; exit 0; fi; /' /usr/local/sbin/iptables\n"
+            "touch /run/fake/broken-ufw\nfire",
+            "SSH is not open", "remove it: iptables -t mangle -A PREROUTING -p tcp -j DROP",
+        )
+
+    def test_signal_after_the_mark_does_not_make_a_confirmation_fail(self):
+        self.expect(
+            "sed -i 's/^  exec 8<&-$/  kill -TERM $$\\n&/' /usr/local/sbin/fleet-rollback\narm\nclose_ssh\n$undo confirm\necho confirm $?\nshow_armed",
+            "Confirmed.", "confirm 0", '"armed":false',
+        )
+
     def test_undo_that_has_begun_gets_its_timer_back(self):
         self.expect(
             "arm\nclose_ssh\ntouch /run/fake/broken-ufw\nfire\nsystemctl disable --now fleet-rollback.timer\n$undo arm 5\necho code $?\n"
