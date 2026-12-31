@@ -29,6 +29,9 @@ export function TrueNasDetails({ reading: { data, readAt } }: { reading: TrueNas
           }
         />
       )}
+      <Entries title="Pools" entries={data.pools} none="There are no pools">
+        {(pool) => <Pool key={pool.name} pool={pool} />}
+      </Entries>
       <Entries title="Alerts" entries={data.alerts} none="TrueNAS has no alerts">
         {({ id, level, text, since }) => (
           <Entry
@@ -39,9 +42,6 @@ export function TrueNasDetails({ reading: { data, readAt } }: { reading: TrueNas
             note={since && `Since ${since}`}
           />
         )}
-      </Entries>
-      <Entries title="Pools" entries={data.pools} none="There are no pools">
-        {(pool) => <Pool key={pool.name} pool={pool} />}
       </Entries>
       <Entries title="Disks" entries={data.disks} none="No disks found">
         {(disk) => (
@@ -162,16 +162,20 @@ interface EntryProps {
   /** In words. The color is only a help. */
   tag: string;
   isGood: boolean;
+  /** The strongest style, for what may have lost data. */
+  isWorst?: boolean;
   note: string | null;
   children?: ReactNode;
 }
 
-function Entry({ name, tag, isGood, note, children }: EntryProps) {
+function Entry({ name, tag, isGood, isWorst = false, note, children }: EntryProps) {
   return (
     <li className="rounded-lg border border-border p-3">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="min-w-0 font-semibold wrap-anywhere">{name}</span>
-        <Tag color={isGood ? 'default' : 'error'}>{tag}</Tag>
+        <Tag color={isGood ? 'default' : 'error'} variant={isWorst ? 'solid' : 'filled'}>
+          {tag}
+        </Tag>
       </div>
       {note && <div className="mt-1 wrap-anywhere text-text-secondary">{note}</div>}
       {children}
@@ -187,6 +191,7 @@ function Pool({ pool }: { pool: NonNullable<Data['pools']>[number] }) {
       name={isBoot ? `${name} (TrueNAS itself)` : name}
       tag={status === 'ONLINE' && !isHealthy ? 'ONLINE, not healthy' : status}
       isGood={status === 'ONLINE' && isHealthy}
+      isWorst={status !== 'ONLINE' && status !== 'DEGRADED'}
       note={[
         `${sizeOrUnknown(usedBytes)} of ${sizeOrUnknown(sizeBytes)}`,
         running && `${running.name} runs${running.percent === null ? '' : `, ${running.percent}% done`}`,

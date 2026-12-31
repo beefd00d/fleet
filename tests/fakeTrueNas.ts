@@ -37,6 +37,8 @@ export interface FakeTrueNas {
   calls: string[];
   /** Never answers a call while this is true. */
   isSilent: boolean;
+  /** Those that get no answer, while the others do. */
+  silentMethods: string[];
   /** Everything that came in after TLS, also when it was no call. */
   received: string[];
   /** As an older version, which has another API. */
@@ -60,6 +62,7 @@ export async function startFakeTrueNas(): Promise<FakeTrueNas> {
     loginResult: null,
     calls: [],
     isSilent: false,
+    silentMethods: [],
     received: [],
     isOld: false,
     changeCertificate: () => {
@@ -78,7 +81,7 @@ export async function startFakeTrueNas(): Promise<FakeTrueNas> {
     fake.received.push(text);
     const { id, method, params } = JSON.parse(text) as { id: number; method: string; params: unknown[] };
     fake.calls.push(method);
-    if (fake.isSilent) return;
+    if (fake.isSilent || fake.silentMethods.includes(method)) return;
     const send = (message: object) => socket.send(JSON.stringify({ jsonrpc: '2.0', ...message }));
     if (method === 'auth.login_ex') {
       const [login] = params as [{ username: string; api_key: string }];

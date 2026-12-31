@@ -50,7 +50,9 @@ When you renew or change the certificate, Fleet stops sending the key and asks y
 
 - **At once:** a pool that is no longer whole. You get one message, and the finding ends when the pool is healthy again.
 - **On the dashboard and in the daily summary:** disks with errors, replications that failed, critical alerts of TrueNAS, and a key that is refused or can do too much.
-- **On the page only:** services that should run and do not, apps, virtual machines, and a newer version.
+- **On the dashboard only:** a pool that is nearly full.
+- **On the page Updates:** a newer version. You install it in TrueNAS.
+- **On the tab TrueNAS only:** services that should run and do not, apps, and virtual machines.
 
 ## If something goes wrong
 

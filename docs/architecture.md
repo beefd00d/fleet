@@ -1156,7 +1156,7 @@ A stand-in is there to be replaced: keep its file, its key and its signature. To
 
 ## TrueNAS
 
-A machine whose main role is TrueNAS is only watched. `findSetupExclusion` refuses every job for it, and a test tries all of them. **`web` never asks TrueNAS.** The poll `truenas_read` in the worker writes what the pages show.
+A machine whose main role is TrueNAS is only watched. `findSetupExclusion` refuses every job for it, and a test tries all of them. A machine cannot get this role while a job for it waits or runs. **`web` never asks TrueNAS.** The poll `truenas_read` in the worker writes what the pages show.
 
 | Part | Where |
 |---|---|
@@ -1169,6 +1169,7 @@ A machine whose main role is TrueNAS is only watched. `findSetupExclusion` refus
 
 - **An answer that did not come ends no finding and starts none.** The old data stays with its time, the checks become `unknown` with what was known, and after 15 minutes the status says "Only old data from TrueNAS". Silence is never `down`: the network check asks the machine itself.
 - **TrueNAS's alerts about a pool or a replication are no second finding** when Fleet has read that part itself. The page shows them all.
+- **An answer that is only slow loses its own part** (`SlowAnswerError`), such as `update.status` without internet. The pools must not go with it. The time for one system is longer than all its answers may take.
 - `judges/trueNas.ts` has the checks. They are saved by the poll with `saveResults` and not by an audit. A pool that is not `ONLINE` is critical, all others are warnings.
 - When the main role changes, the next poll deletes the key, the snapshot and the checks.
 - Pulse can watch the same system. The use comes from TrueNAS while that is current, and otherwise from Pulse.

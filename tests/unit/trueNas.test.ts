@@ -42,6 +42,7 @@ import {
   trustTrueNasCertificate,
 } from '../../src/server/trueNas/trueNasAccess';
 import { saveAutomaticUpdates } from '../../src/server/updatesOfMachines/automaticUpdates';
+import { assignMachine } from '../../src/server/machines/changeMachine';
 import { listMachineUpdates } from '../../src/server/updatesOfMachines/listMachineUpdates';
 import { readMachineUpdates } from '../../src/server/updatesOfMachines/readMachineUpdates';
 import { jobTypes, type TrueNasAccessInput } from '../../src/shared';
@@ -257,6 +258,32 @@ describe('reading', () => {
     expect(page()?.reading?.data.alerts?.[0]?.text).toBe('Fan 1 <stopped> now');
   });
 
+  it('keeps what was read when one answer never comes', { timeout: 30_000 }, async () => {
+    breakPool();
+    trueNas.silentMethods.push('update.status');
+    await connect();
+    expect(page()?.problem).toBeNull();
+    expect(page()?.reading?.data.notRead).toEqual(['update.status: TrueNAS did not answer in time']);
+    expect(findings()).toContain('critical: The pool tank is DEGRADED');
+    expect(messages()).toHaveLength(1);
+  });
+
+  it('is not fooled by strange values, or by more disks than anybody has', async () => {
+    const [pool] = trueNas.answers['pool.query'] as [object];
+    const device = { type: 'DISK', status: 'ONLINE', disk: 'x' };
+    trueNas.answers['pool.query'] = [{ ...pool, topology: { data: Array.from({ length: 20_000 }, () => device) } }];
+    trueNas.answers['system.info'] = {
+      ...(trueNas.answers['system.info'] as object),
+      boottime: { $date: 8e15 },
+    };
+    trueNas.answers['disk.query'] = [{ name: 'constructor', serial: 'DATA1' }];
+    await connect();
+    const data = page()?.reading?.data;
+    expect(data).toMatchObject({ version: '25.10.10', startedAt: null });
+    expect(data?.disks?.[0]).toMatchObject({ name: 'constructor', temperature: null });
+    expect(data?.disks?.length).toBeLessThanOrEqual(1000);
+  });
+
   it('forgets nothing and says why when TrueNAS cannot be used', async () => {
     await connect();
     const readAt = page()?.reading?.readAt;
@@ -392,12 +419,38 @@ describe('the checks', () => {
     expect(messages()).toEqual([]);
   });
 
+  it('end nothing that nobody has looked at again', async () => {
+    const [replication] = trueNas.answers['replication.query'] as [object];
+    const withState = (state: object) => (trueNas.answers['replication.query'] = [{ ...replication, state }]);
+    withState(failedReplication);
+    trueNas.answers['auth.me'] = { privilege: { roles: { $set: ['READONLY_ADMIN', 'FULL_ADMIN'] } } };
+    breakPool();
+    await connect();
+    const before = findings();
+    expect(before).toHaveLength(4);
+
+    withState({ state: 'RUNNING' });
+    delete trueNas.answers['auth.me'];
+    delete trueNas.answers['boot.get_state'];
+    await poll();
+    expect(findings()).toEqual(before);
+    expect(messages()).toHaveLength(1);
+    const states = readMachineChecks(database, machineId).checks.map(({ key, state }) => [key, state]);
+    expect(states).toContainEqual(['truenas_alerts', 'ok']);
+
+    withState({ state: 'FINISHED' });
+    await poll();
+    expect(findings()).toHaveLength(3);
+  });
+
   it('warn about a full pool and not about the disk of the system', async () => {
     const pools = trueNas.answers['pool.query'] as { name: string; size: number }[];
     trueNas.answers['pool.query'] = pools.map((pool) => ({
       ...pool,
       ...(pool.name === 'tank' && { allocated: pool.size * 0.9 }),
     }));
+    const boot = trueNas.answers['boot.get_state'] as { size: number };
+    trueNas.answers['boot.get_state'] = { ...boot, allocated: boot.size * 0.95 };
     await connect();
     expect(status()).toMatchObject({ status: 'warning', reasons: ['Pool tank 90% full'] });
   });
@@ -584,6 +637,30 @@ describe('jobs', () => {
       ),
     ).toEqual(refusal);
     expect(database.select().from(job).all()).toEqual([]);
+  });
+
+  it('that wait or run keep a machine from becoming a TrueNAS system', () => {
+    const { id, updatedAt, locationId } = machines.addMachine({ name: 'basalt', lifecycle: 'active' });
+    const { id: jobId } = database
+      .insert(job)
+      .values({ type: 'install_pulse_agent', machineId: id, parameters: {} })
+      .returning({ id: job.id })
+      .get();
+    const become = () =>
+      assignMachine(
+        database,
+        {
+          machineId: id,
+          seenUpdatedAt: updatedAt.getTime(),
+          primaryRoleId: machines.trueNas.id,
+          locationId: locationId ?? '',
+          newIdentifier: 'nas02.nyc',
+        },
+        actor,
+      );
+    expect(become()).toMatchObject({ ok: false, problem: expect.stringContaining('A job for this machine waits') });
+    database.update(job).set({ status: 'cancelled' }).where(eq(job.id, jobId)).run();
+    expect(become()).toMatchObject({ ok: true });
   });
 
   it('from before it became a TrueNAS system cannot run again', () => {

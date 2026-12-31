@@ -22,8 +22,8 @@ import type { FleetTask } from '../tasks/task';
 import { readTrueNasData } from './readTrueNasData';
 import { TrueNasError, withTrueNas } from './trueNasClient';
 
-/** For one system, with all its answers. */
-const readingMilliseconds = 60_000;
+/** For one system. Longer than all its answers may take together, so that slow ones do not lose the others. */
+const readingMilliseconds = 180_000;
 const bytesPerMegabyte = 1024 ** 2;
 
 type Outcome = { data: TrueNasData } | { error: TrueNasError };

@@ -28,6 +28,13 @@ export class TrueNasError extends Error {
   }
 }
 
+/** One answer did not come, and the connection still works, so the others can. */
+export class SlowAnswerError extends TrueNasError {
+  constructor(what: string) {
+    super('unreachable', `${what}: TrueNAS did not answer in time`);
+  }
+}
+
 const invisible = /\p{C}/gu;
 export const cleanText = (text: string, longest = longestReason) =>
   text.replace(invisible, ' ').replace(/\s+/g, ' ').trim().slice(0, longest);
@@ -66,6 +73,7 @@ function checkCertificate(socket: TLSSocket, { fingerprint: trusted }: TrueNasAc
   // Empty when the other side showed none, whatever the type says.
   const { fingerprint256 } = socket.getPeerCertificate();
   const shown = fingerprint256 || null;
+  if (!shown) throw new TrueNasError('answer', 'TrueNAS shows no certificate, so Fleet did not send the key');
   if (shown === trusted) return;
   const text = trusted
     ? 'TrueNAS shows another certificate than the one that you trusted, so Fleet did not send the key. If you renewed ' +
@@ -80,7 +88,7 @@ interface Answer {
 }
 
 export interface TrueNasClient {
-  /** Throws a `TrueNasError` of the kind `answer` when TrueNAS refuses it. */
+  /** Throws a `TrueNasError` of the kind `answer` when TrueNAS refuses it, and a `SlowAnswerError` when no answer comes. */
   call: (method: string, parameters?: unknown[]) => Promise<unknown>;
   /** The next message of an event that TrueNAS sends by itself. */
   readEvent: (name: string) => Promise<unknown>;
@@ -111,7 +119,12 @@ function createClient(socket: WebSocket, signal: AbortSignal): TrueNasClient {
       };
       const fail = () => {
         finish();
-        reject(new TrueNasError('unreachable', `TrueNAS did not answer in time (${what})`));
+        const isConnected = socket.readyState === WebSocket.OPEN && !signal.aborted;
+        reject(
+          isConnected
+            ? new SlowAnswerError(what)
+            : new TrueNasError('unreachable', `TrueNAS stopped answering while Fleet asked for ${what}`),
+        );
       };
       if (limit.aborted || socket.readyState !== WebSocket.OPEN) {
         fail();

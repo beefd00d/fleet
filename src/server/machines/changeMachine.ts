@@ -27,6 +27,7 @@ import { location, machine, machineAddress, machineRole, machineTag, provider, r
 import { recordEvent } from '../events/events';
 import { findOtherGateway } from '../home/homeGateway';
 import { startWatchingHome } from '../home/homeSnapshots';
+import { hasJobAhead } from '../jobs/runningJobs';
 import { isUsable, listAccess } from '../ssh/access';
 import { findIdentifierProblem, findLocationProblem, findNumberProblem, releaseUnusedLocations } from './labelRules';
 import { readDetails } from './readMachine';
@@ -306,6 +307,11 @@ export function applyAssignment(
   }
   if (target.lifecycle === 'bootstrapping' && findSetupExclusion(target.kind, newRole?.code ?? null)) {
     return { problem: 'Fleet is setting this machine up. Wait until that has ended' };
+  }
+  // It would still change the machine, which Fleet may then only watch.
+  const isExcluded = findSetupExclusion(target.kind, newRole?.code ?? null) !== null;
+  if (isExcluded && newRole?.id !== oldRole?.id && hasJobAhead(transaction, machineId)) {
+    return { problem: 'A job for this machine waits or runs. Wait until it has ended, or cancel it' };
   }
   if (!newRole && !hasNoRole) return { problem: 'Choose what the machine is for' };
   if (!newRole && newIdentifier) return { problem: 'A machine without a role has no identifier' };

@@ -67,9 +67,9 @@ function describeTrueNasUsage({ pools, ...data }: TrueNasData): z.infer<typeof u
 
 /** Each by itself, because one full pool stops what is on it, whatever room the others have. */
 const describeFullPools = ({ pools }: TrueNasData, { diskPercent }: HealthLimits): string[] =>
-  (pools ?? []).flatMap(({ name, usedBytes, sizeBytes }) => {
+  (pools ?? []).flatMap(({ name, isBoot, usedBytes, sizeBytes }) => {
     const percent = percentOf(usedBytes, sizeBytes);
-    return percent !== null && percent >= diskPercent ? [`Pool ${name} ${percent}% full`] : [];
+    return !isBoot && percent !== null && percent >= diskPercent ? [`Pool ${name} ${percent}% full`] : [];
   });
 
 function describeKeyExpiry(keyExpiresAt: string | null, { keyExpiryDays }: HealthLimits, now: Date): string | null {

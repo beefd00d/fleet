@@ -151,7 +151,8 @@ export function openThroughGateway(
   });
   const ended = new Promise<number | null>((resolve) => {
     child.once('close', resolve);
-    child.on('error', () => resolve(sshFailed));
+    // An `AbortError` is Fleet's own time limit, and no failure of the gateway.
+    child.on('error', ({ name }) => resolve(name === 'AbortError' ? null : sshFailed));
   });
   const stream = Duplex.from({ readable: child.stdout, writable: child.stdin });
   // Whoever uses the stream hears of the end of it. Without this, an error after that would stop the worker.

@@ -11,12 +11,18 @@ const alertsOfOtherChecks = {
   replications: ['ReplicationFailed'],
 } as const satisfies Partial<Record<keyof TrueNasData, string[]>>;
 const failedStates: readonly string[] = ['ERROR'];
+const finishedState = 'FINISHED';
+const describeFailedReplication = (name: string) => showText(`The replication ${name} failed`);
 
 type Found = Omit<ObservedItem, 'expected'>;
 
 /** Without an answer nothing is known, and what was open stays open. Null for a machine that is no TrueNAS system. */
 const judgeWith =
-  (part: 'pools' | 'disks' | 'replications' | 'alerts', find: (data: TrueNasData) => Found[]): Judge =>
+  (
+    part: 'pools' | 'disks' | 'replications' | 'alerts',
+    find: (data: TrueNasData) => Found[],
+    more: (data: TrueNasData) => Partial<Observation> = () => ({}),
+  ): Judge =>
   ({ trueNas }): Observation | null => {
     if (!trueNas) return null;
     const { data, problem } = trueNas;
@@ -25,28 +31,40 @@ const judgeWith =
       return { items: [], problem: reason || 'TrueNAS has not been read yet', notChecked: null };
     }
     const items = find(data).slice(0, mostItems);
-    return { items: items.map((item) => ({ ...item, expected: null })), problem: null, notChecked: null };
+    return {
+      items: items.map((item) => ({ ...item, expected: null })),
+      problem: null,
+      notChecked: null,
+      ...more(data),
+    };
   };
 
 /** The status is the value, so that a pool that gets worse is a new finding, and a repair that runs is not. */
-export const judgeTrueNasPools = judgeWith('pools', ({ pools }) =>
-  (pools ?? [])
-    .filter(({ status, isHealthy }) => status !== onlineStatus || !isHealthy)
-    // The one that has lost the most comes first.
-    .toSorted((first, second) => Number(first.status === 'DEGRADED') - Number(second.status === 'DEGRADED'))
-    .map(({ name, status, detail, isBoot }) => ({
-      id: makeId('pool', name),
-      value: showText(
-        status === onlineStatus ? `The pool ${name} works, but is not healthy` : `The pool ${name} is ${status}`,
-      ),
-      severity: status === onlineStatus ? 'warning' : 'critical',
-      meaning: [
-        detail ?? 'ZFS gives no reason',
-        status === 'DEGRADED'
-          ? 'It still works, but another disk that fails can take its data with it. Replace the disk in TrueNAS'
-          : `Look at ${isBoot ? 'System > Boot' : 'Storage'} in TrueNAS`,
-      ].join('. '),
-    })),
+export const judgeTrueNasPools = judgeWith(
+  'pools',
+  ({ pools }) =>
+    (pools ?? [])
+      .filter(({ status, isHealthy }) => status !== onlineStatus || !isHealthy)
+      // The one that has lost the most comes first.
+      .toSorted((first, second) => Number(first.status === 'DEGRADED') - Number(second.status === 'DEGRADED'))
+      .map(({ name, status, detail, isBoot }) => ({
+        id: makeId('pool', name),
+        value: showText(
+          status === onlineStatus ? `The pool ${name} works, but is not healthy` : `The pool ${name} is ${status}`,
+        ),
+        severity: status === onlineStatus ? 'warning' : 'critical',
+        meaning: [
+          detail ?? 'ZFS gives no reason',
+          status === 'DEGRADED'
+            ? 'It still works, but another disk that fails can take its data with it. Replace the disk in TrueNAS'
+            : `Look at ${isBoot ? 'System > Boot' : 'Storage'} in TrueNAS`,
+        ].join('. '),
+      })),
+  // The one that TrueNAS itself is on comes in an answer of its own.
+  ({ pools, notRead }) =>
+    pools?.some(({ isBoot }) => isBoot)
+      ? {}
+      : { problem: notRead.join('. ') || 'The pool of TrueNAS itself is missing' },
 );
 
 /** By its serial number, because the name can be that of another disk after a restart. */
@@ -71,15 +89,25 @@ export const judgeTrueNasDisks = judgeWith('disks', ({ disks }) =>
   }),
 );
 
-export const judgeTrueNasReplication = judgeWith('replications', ({ replications }) =>
-  (replications ?? [])
-    .filter(({ isEnabled, state }) => isEnabled && state !== null && failedStates.includes(state))
-    .map(({ id, name, problem }) => ({
-      id: makeId('replication', id),
-      value: showText(`The replication ${name} failed`),
-      severity: 'warning',
-      meaning: `${problem ?? 'TrueNAS gives no reason'}. The copy is older than it should be`,
-    })),
+export const judgeTrueNasReplication = judgeWith(
+  'replications',
+  ({ replications }) =>
+    (replications ?? [])
+      .filter(({ isEnabled, state }) => isEnabled && state !== null && failedStates.includes(state))
+      .map(({ id, name, problem }) => ({
+        id: makeId('replication', id),
+        value: describeFailedReplication(name),
+        severity: 'warning',
+        meaning: `${problem ?? 'TrueNAS gives no reason'}. The copy is older than it should be`,
+      })),
+  // One that failed and runs again has not succeeded yet.
+  ({ replications }) => ({
+    cannotTell: ({ value }) =>
+      (replications ?? []).some(
+        ({ name, isEnabled, state }) =>
+          isEnabled && state !== finishedState && value === describeFailedReplication(name),
+      ),
+  }),
 );
 
 export const judgeTrueNasAlerts = judgeWith('alerts', ({ alerts, pools, replications }) => {
@@ -116,5 +144,6 @@ export const judgeTrueNasAccess: Judge = ({ trueNas }) => {
       'Whoever gets the key could change or delete your data. Use a key of a user with only the role Readonly Admin',
     );
   }
-  return { items: [], problem: null, notChecked: null };
+  const isKnown = data !== null && data.canChange !== null;
+  return { items: [], problem: isKnown ? null : 'Fleet could not read what the API key may do', notChecked: null };
 };

@@ -1,12 +1,14 @@
 import { z } from 'zod';
-import type { TrueNasData, TrueNasDisk, TrueNasPool } from '../../shared';
-import { cleanText, TrueNasError, type TrueNasClient } from './trueNasClient';
+import { trueNasDataSchema, type TrueNasData, type TrueNasDisk, type TrueNasPool } from '../../shared';
+import { cleanText, SlowAnswerError, TrueNasError, type TrueNasClient } from './trueNasClient';
 
 const longestText = 200;
 const longestAlert = 500;
 /** More than any system of one owner has. */
 const mostEntries = 500;
 const highestPercent = 100;
+/** The last one that ISO 8601 writes with four digits. */
+const latestMoment = Date.UTC(9999, 11, 31);
 /** The live figures, sent every 2 seconds. */
 const liveFigures = 'reporting.realtime';
 
@@ -21,9 +23,8 @@ const text = z.string().transform((value) => cleanText(value, longestText));
 /** TrueNAS writes a moment as `{"$date": <milliseconds>}`. */
 const moment = orNull(
   z
-    .object({ $date: z.number() })
+    .object({ $date: z.number().nonnegative().max(latestMoment) })
     .transform(({ $date }) => new Date($date))
-    .refine((date) => !Number.isNaN(date.getTime()))
     .transform((date) => date.toISOString()),
 );
 const listOf = <Schema extends z.ZodType>(schema: Schema) =>
@@ -100,6 +101,7 @@ const serviceSchema = z.object({ service: text, enable: z.boolean(), state: text
 const appSchema = z.object({ name: text, state: text, upgrade_available: z.boolean().catch(false) });
 const virtualMachineSchema = z.object({ name: text, status: z.object({ state: text }) });
 const updateSchema = z.object({
+  /** Null when TrueNAS could not look, or waits for a restart. */
   status: orNull(z.object({ new_version: orNull(z.object({ version: text })) })),
   error: orNull(z.object({ reason: orNull(plainText(longestAlert)) })),
 });
@@ -142,7 +144,9 @@ function describeDisks(
   temperatures: Record<string, number | null>,
 ): TrueNasDisk[] {
   const members = pools.flatMap((pool) =>
-    listDisksOf(Object.values(pool.topology ?? {}).flat()).map((device) => ({ pool: pool.name, device })),
+    listDisksOf(Object.values(pool.topology ?? {}).flat())
+      .slice(0, mostEntries)
+      .map((device) => ({ pool: pool.name, device })),
   );
   const found = disks.map(({ name, serial, model, size, pool }): TrueNasDisk => {
     const member = members.find(({ device }) => device.disk === name);
@@ -152,7 +156,7 @@ function describeDisks(
       model,
       sizeBytes: size,
       pool: member?.pool ?? pool,
-      temperature: temperatures[name] ?? null,
+      temperature: (Object.hasOwn(temperatures, name) ? temperatures[name] : null) ?? null,
       status: member?.device.status ?? null,
       errorCount: member ? countErrors(member.device) : null,
     };
@@ -172,7 +176,19 @@ function describeDisks(
         errorCount: countErrors(device),
       };
     });
-  return [...found, ...missing];
+  return [...found, ...missing.slice(0, mostEntries)];
+}
+
+/** The worst first: a pool that has lost its data, then one that has only lost a disk. */
+const rankOf = ({ status, healthy }: Pool) => {
+  if (status === 'ONLINE') return healthy ? 3 : 2;
+  return status === 'DEGRADED' ? 1 : 0;
+};
+const comparePools = (first: Pool, second: Pool) => rankOf(first) - rankOf(second);
+
+function describeUpdateProblem({ status, error }: z.infer<typeof updateSchema>): string | null {
+  if (error) return error.reason ?? 'TrueNAS could not look for updates';
+  return status ? null : 'TrueNAS does not say whether there is a newer version. It may wait for a restart';
 }
 
 const lookingRole = /(^READONLY_ADMIN|_READ)$/;
@@ -193,7 +209,9 @@ export async function readTrueNasData(client: TrueNasClient): Promise<TrueNasDat
       return await reading;
     } catch (error) {
       // When TrueNAS is gone, what came before is no whole answer.
-      if (!(error instanceof TrueNasError) || error.kind !== 'answer') throw error;
+      const isOnlyThisPart =
+        error instanceof SlowAnswerError || (error instanceof TrueNasError && error.kind === 'answer');
+      if (!isOnlyThisPart) throw error;
       notRead.push(error.message);
       return null;
     }
@@ -216,9 +234,8 @@ export async function readTrueNasData(client: TrueNasClient): Promise<TrueNasDat
 
   const { physical_memory_total: total = null, physical_memory_available: available = null } = live?.memory ?? {};
   const cacheBytes = live?.memory?.arc_size ?? null;
-  // What is missing would make the list of pools look whole.
-  const allPools = pools && bootPool ? [...pools, bootPool] : null;
-  return {
+  const allPools = pools && [...pools, ...(bootPool ? [bootPool] : [])].toSorted(comparePools);
+  const data: TrueNasData = {
     version: system.version,
     cpuModel: system.model,
     threads: system.cores,
@@ -256,9 +273,11 @@ export async function readTrueNasData(client: TrueNasClient): Promise<TrueNasDat
     virtualMachines: virtualMachines && virtualMachines.map(({ name, status }) => ({ name, state: status.state })),
     update: update && {
       newVersion: update.status?.new_version?.version ?? null,
-      problem: update.error ? (update.error.reason ?? 'TrueNAS could not look for updates') : null,
+      problem: describeUpdateProblem(update),
     },
     canChange: login && login.privilege.roles.$set.some((role) => !lookingRole.test(role)),
     notRead,
   };
+  // What the pages could not read again would hide everything without a word.
+  return parse('TrueNAS', trueNasDataSchema, data);
 }
