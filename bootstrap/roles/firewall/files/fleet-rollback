@@ -1434,21 +1434,8 @@ is_older_ssh_whole() {
   done
 }
 
-# Whether the servers of SSH run as in the state, on the ports of their settings, and this undo has replaced none of their files.
-runs_ssh_as_in() {
-  local from=$1 unit active ports
-  [ ${#replaced[@]} -eq 0 ] || return 1
-  while read -r unit _ active; do
-    [[ $unit != ssh.* ]] || [ "$(systemctl is-active "$unit" 2>/dev/null)" = "$active" ] || return 1
-  done < "$from/units"
-  ports=$(sshd -T 2>/dev/null | awk 'tolower($1) == "port" {print $2}' | sort -u | paste -sd,)
-  [ -n "$ports" ] && [ "$(list_listening "$ports" | wc -l)" -eq "$(tr , '\n' <<< "$ports" | wc -l)" ]
-}
-
 restore_ssh() {
   local from=$1 socket_state service_state unit ports
-  # A unit whose file somebody has deleted runs on with its ports, and would start again with those of the system.
-  ! runs_ssh_as_in "$from" || return 0
   socket_state=$(awk '$1 == "ssh.socket" {print $3}' "$from/units")
   service_state=$(awk '$1 == "ssh.service" {print $3}' "$from/units")
   # Open sessions survive: the unit has KillMode=process, so only the listener stops.

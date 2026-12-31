@@ -283,12 +283,6 @@ class Undo(unittest.TestCase):
             with self.subTest(disk=disk):
                 self.expect(f"arm\nclose_ssh\n{disk}touch /run/fake/broken-ufw\nfire", said, missing=[missing])
 
-    def test_undo_of_a_firewall_change_does_not_restart_ssh(self):
-        self.expect(
-            "arm\necho 'tailnet only' > /etc/ufw/user.rules\n: > /run/fake/log\nfire\nshow_ssh after\necho stops $(grep -cE 'systemctl (stop|start|restart).* ssh' /run/fake/log)",
-            "Restored.", "after: 22 5822", "stops 0",
-        )
-
     def test_undo_that_has_begun_gets_its_timer_back(self):
         self.expect(
             "arm\nclose_ssh\ntouch /run/fake/broken-ufw\nfire\nsystemctl disable --now fleet-rollback.timer\n$undo arm 5\necho code $?\n"
