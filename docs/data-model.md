@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.32.0 |
+| Version | 0.33.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 03:18 CST |
+| Last modified | 2026-12-31 04:17 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -288,7 +288,18 @@ See "Names of machines in DNS" and "Domains and their records" in `docs/architec
   **`managed` is the only place that says whether Fleet may read and change the records.** The base domain has it on from its first use. `nameservers_ok` is asked again
   each time a job makes names, until it is true.
 - `dns_record` holds all records of the managed domains, as they were at the last reading. `owner` is `fleet` for those that Fleet made or took over, and
-  `external` for all others, which code never changes at Porkbun.
+  `external` for all others. The only change that code makes to those at Porkbun is to delete an extra A or AAAA record when the owner asks for it.
+- **Who writes which column.** A reading finds a row by `external_id`. For a record of others it sets the values of Porkbun (`type`, `name`, `content`, `ttl`, `prio`), and for one of Fleet only `ttl` and `outside`. `last_synced_at` changes
+  each time, and `updated_at` with it. All other columns stay.
+- **A job writes back all of `RecordLink`** (`savedRecord.ts`), which holds what only Fleet knows: the machine, the address, the reach, the entry and the purpose. They are as they were when the job was queued, and `columnsOf` puts them into the
+  row when the change was made. So a value that the owner can change in the meantime must not be in `RecordLink`, but in a column of its own, which a job then leaves alone. One gap stays: when Porkbun refuses a change, `undoChange`
+  puts back the whole row as it was right before the request.
+- **When a row goes,** with everything that only Fleet knew about it:
+  - A record of others: Managed is turned off, or it was deleted at Porkbun and the next reading sees that. One with a deletion that has no answer yet stays when Managed is turned off.
+  - Any record that Fleet deletes at Porkbun, and a new one whose creation was refused or never arrived.
+  - A record of Fleet that was deleted at Porkbun stays, with `outside`, until the owner keeps the deletion. **Put the value of Fleet back** makes the record again in the same row. A name of a machine
+    goes already when `publishMachineNames` finds it gone, and is made again as a new row.
+  - **Undo of a deletion makes a new row** with a new ID. It has what is in `SavedRecord` and nothing else. The history of the old row has no `dns_record_id` any more.
 - A deleted record of Fleet that is being made again has no `external_id` and keeps `outside`, so that the owner is asked again when it is never made.
 - `outside` is what is at Porkbun when somebody changed or deleted a record of Fleet there, until the owner has chosen. The other columns keep what Fleet saved.
 - `purpose` is `machine_name` for the names of machines. `publishMachineNames` touches no others.
@@ -495,9 +506,9 @@ the code.
 ## Migrations
 
 - `pnpm db:generate` writes them, `web` applies them at start, and `pnpm db:migrate` applies them by hand.
-- **Never change a migration that is on the main branch.** Databases that have it will not run it again.
-- **One migration per branch, made last.** If another branch got its migration in first: rebase, take `drizzle/` from the
-  main branch in full, run `pnpm db:generate` again. Do not merge `drizzle/meta/` by hand.
+- **Never change a migration that is on `master` or on the branch of the current phase** (`phase-2` now). Databases that have it will not run it again.
+- **A work branch adds one migration, made last.** If another work branch got its migration into the branch of the phase first: rebase on that, take its
+  `drizzle/` in full, run `pnpm db:generate` again. Do not merge `drizzle/meta/` by hand.
 - **Do not add a column and a new check to the same table in one migration.** Drizzle then copies the new column from the old
   table, where it does not exist, and SQLite takes its quoted name for a text. That is why `machine_address.evidence` has no
   check in the database.
