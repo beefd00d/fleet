@@ -671,7 +671,7 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
   the lockdown role adds a manifest (`prepare`), which protects what is there but does not make true that the rest did not exist. That is the same task that brings this version of the tool, so no
   machine has the new tool and an unprotected state, unless its disk was too full for `prepare`.
 - **An undo that an older version has armed** has no deadline that this tool can read, so it counts as due. It runs early once systemd has loaded the new units, which are written with the state for `fleet-restore-ssh`: the start
-  of the next setup reloads systemd. On a machine that was never closed the old timer stays, and each reload starts its wait again, as before. No role takes it over or confirms it. Until it has run, every setup stops at "Arm the automatic undo", and then has to be started again.
+  of the next setup reloads systemd. On a machine on which no lockdown was ever started the old timer stays, and each reload starts its wait again, as before. No role takes it over or confirms it. Until it has run, every setup stops at "Arm the automatic undo", and then has to be started again.
 
 **What it restores**
 
