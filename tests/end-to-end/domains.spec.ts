@@ -323,6 +323,7 @@ test('shows several domains at once in pages, and only the chosen ones', async (
   await openTab(page, 'Other records');
   await expect(others(page)).toHaveCount(50);
   await expectToFit(page);
+  await expectReadableText(page);
   await takeScreenshot(page, 'domains-others');
   await page.getByRole('listitem', { name: '2', exact: true }).locator('visible=true').click();
   await expect(others(page)).toHaveCount(11);
@@ -447,6 +448,17 @@ test('points a name at a machine, moves it to another one and points it back', a
   await button(page, 'Check the service').click();
   await expect(page.getByText('Fleet asks the machine for the service')).toBeVisible();
   await expect(button(page, 'Save without the check')).toBeVisible();
+  // Such as for the machine that Fleet runs on.
+  found = {
+    lines: [{ state: 'unchecked', text: '192.0.2.21: not checked' }],
+    answers: { ipv4: null, ipv6: null },
+  };
+  await runJob(fleet);
+  await expect(page.getByText('192.0.2.21: not checked')).toBeVisible(jobTime);
+  await expect(button(page, 'Save without the check')).toBeVisible();
+  await button(page, 'Back').click();
+  await button(page, 'Check the service').click();
+  await expect(page.getByText('Fleet asks the machine for the service')).toBeVisible();
   found = {
     lines: [
       { state: 'passed', text: 'Port 443 of 192.0.2.21 is open' },
@@ -604,6 +616,7 @@ test('deletes an extra address of a name, which can move again then', async ({ p
   await extra.getByRole('button', { name: 'Delete A 203.0.113.9' }).click();
   const dialog = page.getByRole('dialog', { name: 'Delete A of photos.example.com?' });
   await expect(dialog).toContainText('Its value is 203.0.113.9');
+  await expect(dialog).toContainText('can put it back only when the name has no other address');
   await dialog.getByRole('button', { name: 'Delete' }).click();
   await finishJob(page, fleet);
   expect(atPorkbun()).toEqual(['A photos.example.com 192.0.2.20']);
@@ -642,6 +655,27 @@ test('asks for the service and the protocol in the name of an SRV record, and sh
     '10 5 5060 sip.example.net (TTL 600) → 10 5 5060 sip.example.net (TTL 3600)',
   );
   await expectToFit(page);
+});
+
+test('lets an SRV record from Porkbun without a service in its name be edited into a valid one', async ({
+  page,
+  startOwnFleet,
+}) => {
+  addRecord('A', 'photos.example.com', '192.0.2.20');
+  const record = addRecord('SRV', 'sip.example.com', '5 5060 sip.example.net', '10');
+  const fleet = await startWithDomains(startOwnFleet);
+  await openManaged(page, fleet);
+  await openTab(page, 'Other records');
+  await others(page).getByRole('button', { name: 'Manage in Fleet' }).click();
+  await page.getByRole('button', { name: 'Manage', exact: true }).click();
+  await others(page).getByRole('button', { name: 'Edit' }).click();
+  const dialog = page.getByRole('dialog', { name: /^Edit the SRV record/ });
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.locator('.ant-form-item-explain')).toContainText('Begin with the service');
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('_sip._tcp');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await finishJob(page, fleet);
+  expect(record.name).toBe('_sip._tcp.example.com');
 });
 
 test('offers to update every record after an address changed', async ({ page, startOwnFleet }) => {

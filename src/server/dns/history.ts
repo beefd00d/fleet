@@ -3,7 +3,7 @@ import { isUsedForEmail, type DnsSave, type Move } from '../../shared';
 import type { Reader } from '../database/connection';
 import { dnsChange, dnsRecord, domain, machine } from '../database/schema';
 import { formatMoment } from '../formatMoment';
-import { findConflict } from './findConflict';
+import { findAliasLoop, findConflict } from './findConflict';
 import { machineNamePurpose } from './machineNames';
 import { describeValue, findOtherTtls, isAddressType, isUnchanged, wholeName } from './planRecords';
 import { isBeingUndone, isSaveUnfinished } from '../jobs/runningJobs';
@@ -113,7 +113,10 @@ export function findUndoProblem(database: Reader, changes: readonly SavedChange[
       if (isTaken) return 'The name has another entry by now';
     }
     if (after === null) {
-      const conflict = before && findConflict(domainName, before, findOthers());
+      const conflict =
+        before &&
+        (findConflict(domainName, before, findOthers()) ??
+          findAliasLoop(database, { domainName, record: before, exceptIds: ownIds }));
       if (conflict) return conflict;
       continue;
     }

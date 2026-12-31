@@ -23,21 +23,19 @@ export const isSaveUnfinished = (database: Reader, saveId: string) => hasUnfinis
 /** Whether a job still has to put back what this save changed. */
 export const isBeingUndone = (database: Reader, saveId: string) => hasUnfinishedChange(database, 'undoes', saveId);
 
+/** For a job joined with its step `change_records`: it still has to change records, or does so now. */
+export const hasChangeAhead = or(
+  eq(jobStep.status, 'running'),
+  and(eq(jobStep.status, 'pending'), inArray(job.status, ['queued', 'running'])),
+);
+
 const hasUnfinishedChange = (database: Reader, field: 'saveId' | 'undoes', saveId: string) =>
   Boolean(
     database
       .select({ id: job.id })
       .from(job)
       .innerJoin(jobStep, and(eq(jobStep.jobId, job.id), eq(jobStep.key, 'change_records')))
-      .where(
-        and(
-          sql`json_extract(${job.parameters}, ${`$.save.${field}`}) = ${saveId}`,
-          or(
-            eq(jobStep.status, 'running'),
-            and(eq(jobStep.status, 'pending'), inArray(job.status, ['queued', 'running'])),
-          ),
-        ),
-      )
+      .where(and(sql`json_extract(${job.parameters}, ${`$.save.${field}`}) = ${saveId}`, hasChangeAhead))
       .limit(1)
       .get(),
   );

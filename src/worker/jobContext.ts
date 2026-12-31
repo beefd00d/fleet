@@ -14,6 +14,8 @@ export interface JobContext {
   directory: string;
   /** When this step began. Stays the same while it looks again and again. */
   startedAt: Date;
+  /** The step has returned `lookAgainIn` before, and this is the next time. */
+  isLookingAgain: boolean;
   /** Adds a line to the output of the step. Known secrets are hidden. */
   log: (text: string) => void;
   /** Call it before a secret is used, so that it never reaches the output. */
@@ -42,3 +44,5 @@ export const lookAgainIn = (milliseconds: number, note: string): StepResult => (
   note,
   until: new Date(Date.now() + milliseconds),
 });
+/** The same at once, before all other jobs that wait. */
+export const lookAgainFirst = (note: string): StepResult => ({ status: 'waiting', note, until: new Date(0) });

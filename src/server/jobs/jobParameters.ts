@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { checkRequestSchema, failureReasonSchema, fingerprintSchema, idSchema, serviceCheckSchema } from '../../shared';
 import type { Transaction } from '../database/connection';
 import { job } from '../database/schema';
-import { recordsSaveSchema } from '../dns/applyChanges';
+import { recordsSaveSchema } from '../dns/recordsSave';
 
 /** What `job.parameters` holds for every type. The host, port and user are in the row of `ssh_access`. Never a secret. */
 export const jobParametersSchema = z.object({
@@ -28,6 +28,8 @@ export const jobParametersSchema = z.object({
   checkResult: serviceCheckSchema.optional(),
   /** When a job that waits for something looks again, in milliseconds since 1970. */
   notBefore: z.number().optional(),
+  /** By nameserver: how many looks one after the other it did not answer. */
+  silentLooks: z.record(z.string(), z.number()).optional(),
   /** How often the worker went on with it by itself after a stop in the middle. */
   timesContinued: z.number().optional(),
   /** Of the last failure. */

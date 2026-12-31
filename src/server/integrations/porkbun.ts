@@ -88,8 +88,15 @@ export interface PorkbunKeyDetails {
 /** Porkbun's API v3. Endpoints, limits and surprises are in `docs/integrations.md`. */
 export function connectToPorkbun(options: PorkbunOptions): DnsProvider & { checkKeys(): Promise<PorkbunKeyDetails> } {
   const read = <Schema extends z.ZodType>(path: string, schema: Schema) => request(options, path, schema);
-  const change = <Schema extends z.ZodType>(path: string, schema: Schema, body: Record<string, string | number> = {}) =>
-    request(options, path, schema, body);
+  const change = <Schema extends z.ZodType>(
+    path: ['create'] | ['edit' | 'delete', externalId: string],
+    schema: Schema,
+    { domain, body = {} }: { domain: string; body?: Record<string, string | number> },
+  ) => {
+    const [action, ...externalId] = path;
+    const parts = ['dns', action, domain, ...externalId].map(encodeURIComponent);
+    return request(options, parts.join('/'), schema, { domain, body });
+  };
   return {
     key: 'porkbun',
 
@@ -132,25 +139,18 @@ export function connectToPorkbun(options: PorkbunOptions): DnsProvider & { check
 
     async create(domain, { type, name, content, ttl, prio, note }) {
       const body = { type, name, content, ttl, notes: note, ...(prio !== null && { prio }) };
-      const { id, warnings } = await change(`dns/create/${encodeURIComponent(domain)}`, createdSchema, body);
+      const { id, warnings } = await change(['create'], createdSchema, { domain, body });
       return { externalId: id, warnings };
     },
 
     async edit(domain, externalId, { type, name, content, ttl, prio }) {
-      const path = `dns/edit/${encodeURIComponent(domain)}/${encodeURIComponent(externalId)}`;
-      const { warnings } = await change(path, changedSchema, {
-        type,
-        name,
-        content,
-        ...(ttl !== null && { ttl }),
-        ...(prio !== null && { prio }),
-      });
+      const body = { type, name, content, ...(ttl !== null && { ttl }), ...(prio !== null && { prio }) };
+      const { warnings } = await change(['edit', externalId], changedSchema, { domain, body });
       return { warnings };
     },
 
     async delete(domain, externalId) {
-      const path = `dns/delete/${encodeURIComponent(domain)}/${encodeURIComponent(externalId)}`;
-      const { warnings } = await change(path, changedSchema);
+      const { warnings } = await change(['delete', externalId], changedSchema, { domain });
       return { warnings };
     },
   };
@@ -164,12 +164,12 @@ async function request<Schema extends z.ZodType>(
   { address, keys, signal }: PorkbunOptions,
   path: string,
   schema: Schema,
-  body?: Record<string, string | number>,
+  changed?: { domain: string; body: Record<string, string | number> },
 ): Promise<z.infer<Schema>> {
   const headers = {
     'X-API-Key': keys.apiKey,
     'X-Secret-API-Key': keys.secretKey,
-    ...(body && { 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() }),
+    ...(changed && { 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() }),
   };
   // Once an attempt has ended without an answer, a later refusal does not prove that nothing changed.
   let isOutcomeUnknown = false;
@@ -178,14 +178,15 @@ async function request<Schema extends z.ZodType>(
     const outcome = await send(`${address}/${path}`, schema, {
       headers,
       signal: AbortSignal.any([AbortSignal.timeout(answerLimitMilliseconds), ...(signal ? [signal] : [])]),
-      ...(body && { method: 'POST', body: JSON.stringify(body) }),
+      ...(changed && { method: 'POST', body: JSON.stringify(changed.body) }),
     });
     if ('answer' in outcome) return outcome.answer;
     signal?.throwIfAborted();
     isOutcomeUnknown ||= !outcome.wasRefused;
     const pause = outcome.pauseMilliseconds ?? firstPauseMilliseconds * 2 ** (attempt - 1);
     if (!outcome.canRepeat || attempt === largestAttempts || pause > longestPauseMilliseconds) {
-      const sent = outcome.problem === noReasonProblem && body?.content ? `. Fleet sent ${describeSent(body)}` : '';
+      const sent =
+        outcome.problem === noReasonProblem && changed?.body.content ? `. Fleet sent ${describeSent(changed)}` : '';
       throw new DnsProviderError(`${outcome.problem}${sent}`, {
         wasRefused: !isOutcomeUnknown,
         isTemporary: outcome.canRepeat,
@@ -245,10 +246,13 @@ function explainRefusal({ code, message }: z.infer<typeof failureSchema>): strin
 }
 
 /** The keys are in the headers, and the note is for Fleet itself. */
-function describeSent({ type, name, content, prio, ttl }: Record<string, string | number>): string {
+function describeSent({ domain, body }: { domain: string; body: Record<string, string | number> }): string {
+  const { type, name, content, prio, ttl } = body;
   const extras = [...(prio === undefined ? [] : [`priority ${prio}`]), ...(ttl === undefined ? [] : [`TTL ${ttl}`])];
-  const place = name === '' ? 'the bare domain' : name;
-  return [`the ${type} record of ${place} with the value ${content}`, ...extras].join(', ');
+  return [
+    `the ${type} record of ${[name, domain].filter(Boolean).join('.')} with the value ${content}`,
+    ...extras,
+  ].join(', ');
 }
 
 function parseJson(text: string): unknown {

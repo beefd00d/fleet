@@ -1,8 +1,8 @@
 ---
 title: Moving a service to another machine
-version: 1.4.0
+version: 1.5.0
 created: 2026-12-30 22:18 CST
-modified: 2026-12-31 00:48 CST
+modified: 2026-12-31 03:18 CST
 tested:
 tested_versions:
 ---
@@ -23,7 +23,7 @@ Changing where a name points moves your visitors, not your data. Move the servic
 2. **You:** copy its data. For a service that changes data, such as one with a database, stop the old one first, then make the final copy. This is the start of your downtime.
 3. **You:** in Fleet, open **Domains** and press **Edit** at the name, on the tab **Names**. Under **Machine that runs the service** pick the new machine. Press **Check the service**.
 4. **Fleet:** asks the new machine for the site by its name, before anything changes in DNS, and compares the answer with the one that visitors get now. It says what it could not check. That is so for the machine that Fleet runs on: open the site there from another device.
-5. **You:** read what it found and which records change, and press **Move**. With a warning the button says **Move anyway**.
+5. **You:** read what it found and which records change, and press **Move**. With a warning the button says **Move anyway**, and **Move without the check** when Fleet could not look at anything.
 6. **Fleet:** changes the records, waits until Porkbun's nameservers have them, then asks three public DNS servers until they agree, for at most 20 minutes in all, and tests the site. You can close the page meanwhile.
 7. **You:** open the site and check that your data is there.
 8. **You:** keep the service running on the old machine for at least an hour. Some visitors reach it until their DNS expires. If you stopped it for the copy, a page that says so is enough.
@@ -36,4 +36,5 @@ Changing where a name points moves your visitors, not your data. Move the servic
 - **There is no such button any more:** the name was changed again since, the old machine has lost its address, or the name did not point at a machine in Fleet before. Press **Edit** at the name and pick the machine yourself.
 - **"Test the site" failed:** the records are changed all the same. Correct the service, then press **Run again** on the page of the job. It only tests the site again.
 - **Public DNS servers did not agree:** some of them keep the earlier answer longer. Fleet tests the site anyway. Look again later.
+- **You changed your mind while Fleet still changes the records, or while it was stopped:** press **Edit** at the name and choose again. The last choice counts, and the earlier job then changes nothing more.
 - **It works for you and not for others, or the other way round:** your computer or browser still has the earlier answer. Wait up to an hour, or try it on mobile data.

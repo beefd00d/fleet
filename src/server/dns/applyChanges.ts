@@ -1,9 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { and, eq } from 'drizzle-orm';
-import { z } from 'zod';
-import { idSchema } from '../../shared';
 import type { Database, Reader } from '../database/connection';
-import { dnsRecord, domain } from '../database/schema';
+import { dnsChange, dnsRecord, domain } from '../database/schema';
 import { DnsProviderError, logProviderFailure, type PresentDnsRecord } from '../integrations/dnsProvider';
 import { connectToPorkbun } from '../integrations/porkbun';
 import { readPorkbunKeys, type PorkbunSettings } from '../integrations/porkbunAccess';
@@ -17,47 +15,21 @@ import {
   settleChanges,
   type Zone,
 } from './changeRecords';
-import { findConflict } from './findConflict';
+import { findAliasLoop, findConflict } from './findConflict';
+import { beginAfterEarlier, listChangesThatCount } from './laterDecisions';
 import {
   describeRecord,
   describeValue,
   findCurrentRecords,
   isAddressType,
+  isSameName,
   isUnchanged,
   wholeName,
   type ManagedRecord,
 } from './planRecords';
+import type { PlannedChange, RecordsSave } from './recordsSave';
 import { listSiblingsOf } from './siblings';
 import { columnsOf, savedRecordOf, savedRecordSchema, type SavedRecord } from './savedRecord';
-
-/** One record that a job changes. It is decided before the job is queued, from what the owner saw. */
-const plannedChangeSchema = z.object({
-  domainId: idSchema,
-  /** The row in `dns_record`. A new record has its ID already, so that a job that runs again knows it. */
-  recordId: idSchema,
-  /** What was at the provider when the owner decided. Null when there was no such record. */
-  seen: savedRecordSchema.nullable(),
-  /** What Fleet had saved then. Another decision about the record in between ends this one. Null without a row. */
-  saved: savedRecordSchema.nullable(),
-  /** The record was not managed by Fleet then. Only deleting it is possible. */
-  isForeign: z.boolean().optional(),
-  /** Null to delete it. */
-  after: savedRecordSchema.nullable(),
-});
-export type PlannedChange = z.infer<typeof plannedChangeSchema>;
-
-/** Everything that the owner saved at once. It is undone at once too. */
-export const recordsSaveSchema = z.object({
-  saveId: idSchema,
-  reason: z.string(),
-  actor: z.string(),
-  changes: z.array(plannedChangeSchema),
-  /** It has every A and AAAA record of its names. One that was added since makes it out of date. */
-  coversNames: z.boolean().optional(),
-  /** The save that this one puts back. */
-  undoes: idSchema.optional(),
-});
-export type RecordsSave = z.infer<typeof recordsSaveSchema>;
 
 type Decision =
   | { state: 'make' }
@@ -65,66 +37,114 @@ type Decision =
   | { state: 'done' }
   | { state: 'problem'; problem: string };
 
-interface OpenZone {
-  zone: Zone;
-  changes: PlannedChange[];
-}
-
 /**
  * Makes the changes of one save at the provider. Safe to call again. Changes nothing at all when one of the records is not
- * what the owner saw, and looks again right before each change. Never run two calls at once. Throws a `DnsProviderError`
- * when the provider refuses or is away, and `RecordsChanged` with what is in the way.
+ * what the owner saw, and looks again right before each change. Leaves out what a later save decides about again, and then
+ * gives a sentence about that. Never run two calls at once. Throws a `DnsProviderError` when the provider refuses or
+ * is away, and `RecordsChanged` with what is in the way.
  */
 export async function applyChanges(
   database: Database,
   settings: PorkbunSettings,
-  { saveId, reason, actor, changes, coversNames = false }: RecordsSave,
+  save: RecordsSave,
   { say, signal }: { say: (line: string) => void; signal: AbortSignal },
-): Promise<void> {
-  const saved = readPorkbunKeys(settings);
-  if (saved.state !== 'set') {
+): Promise<string | null> {
+  const { saveId, reason, actor, coversNames = false } = save;
+  const keys = readPorkbunKeys(settings);
+  if (keys.state !== 'set') {
     throw new RecordsChanged('The keys of Porkbun are missing. Enter them in Settings > Integrations');
   }
-  const provider = connectToPorkbun({ address: settings.FLEET_PORKBUN_ADDRESS, keys: saved.keys, signal });
-  const zones: OpenZone[] = [...new Set(changes.map(({ domainId }) => domainId))].map((domainId) => {
-    const { name: domainName } = requireManaged(database, domainId);
-    return {
-      zone: { database, provider, domainId, domainName, actor, saveId, say },
-      changes: sortChanges(changes.filter((change) => change.domainId === domainId)),
-    };
-  });
+  const provider = connectToPorkbun({ address: settings.FLEET_PORKBUN_ADDRESS, keys: keys.keys, signal });
+  let { changes } = save;
+  let isReplaced = false;
 
   const requireWholeNames = () => {
     if (coversNames && listSiblingsOf(database, changes).length > 0) {
-      throw new RecordsChanged(
-        'Another record of this name was added after this job was queued. Nothing more was changed',
-      );
+      throw new RecordsChanged('Another record of this name was added after this job was queued');
     }
   };
 
   try {
-    const problems: string[] = [];
-    for (const { zone, changes: ofZone } of zones) {
+    const zones = [...new Set(changes.map(({ domainId }) => domainId))].map((domainId): Zone => {
+      const { name: domainName } = requireManaged(database, domainId);
+      return { database, provider, domainId, domainName, actor, saveId, say };
+    });
+    const presentIn = new Map<Zone, PresentDnsRecord[]>();
+    for (const zone of zones) {
       const present = await provider.list(zone.domainName);
       settleUnfinished(zone, present);
-      for (const change of ofZone) {
-        const decision = decide(zone, change, { present, ofZone });
-        if (decision.state === 'problem') problems.push(decision.problem);
-      }
+      presentIn.set(zone, present);
     }
+    const counting = listChangesThatCount(database, save);
+    isReplaced = counting.length < changes.length;
+    changes = sortChanges(
+      counting.map((change) => beginAfterEarlier(database, save, { change, row: findRow(database, change) })),
+    );
+    const ofZone = ({ domainId }: Zone) => changes.filter((change) => change.domainId === domainId);
+    const problems = zones.flatMap((zone) =>
+      ofZone(zone).flatMap((change) => {
+        const present = presentIn.get(zone) ?? [];
+        const decision = decide(zone, change, { present, ofZone: ofZone(zone) });
+        return decision.state === 'problem' ? decision.problem : [];
+      }),
+    );
     requireWholeNames();
-    if (problems.length > 0) throw new RecordsChanged(`${problems.join('. ')}. Nothing was changed`);
-    for (const { zone, changes: ofZone } of zones) {
+    if (problems.length > 0) throw new RecordsChanged(problems.join('. '));
+    for (const zone of zones) {
       if (!requireManaged(database, zone.domainId).nameserversOk) await checkBeforeFirstChange(zone);
-      for (const change of ofZone) {
+      for (const change of ofZone(zone)) {
+        // The owner can decide again at any moment.
+        if (!listChangesThatCount(database, { ...save, changes }).includes(change)) {
+          isReplaced = true;
+          continue;
+        }
         requireWholeNames();
-        await applyChange(zone, change, { ofZone, why: { reason, saveId } });
+        await applyChange(zone, change, { ofZone: ofZone(zone), why: { reason, saveId } });
       }
     }
+    return isReplaced ? `${replacedNote}. ${describeProgress(database, save)}` : null;
   } catch (error) {
     if (error instanceof DnsProviderError) logProviderFailure('Records in DNS could not be changed', error);
+    if (error instanceof RecordsChanged) {
+      throw new RecordsChanged(`${error.message}. ${describeProgress(database, save)}`);
+    }
     throw error;
   }
+}
+
+const replacedNote = 'You changed the same again after this, so this job changes nothing more there';
+
+/** What a job has changed when it stops. It can have been cut off before, and then gone on. */
+function describeProgress(database: Reader, { saveId, changes }: RecordsSave): string {
+  const made = database
+    .select()
+    .from(dnsChange)
+    .where(and(eq(dnsChange.saveId, saveId), eq(dnsChange.result, 'succeeded')))
+    .all();
+  const isMade = ({ recordId, saved }: PlannedChange) =>
+    made.some(({ dnsRecordId, before }) =>
+      // The history of a deleted record points at no row.
+      dnsRecordId === null
+        ? saved !== null && before !== null && isSameName(savedRecordSchema.parse(before), saved)
+        : dnsRecordId === recordId,
+    );
+  const describe = ({ domainId, saved, after }: PlannedChange) => {
+    const record = after ?? saved;
+    const name = database.select().from(domain).where(eq(domain.id, domainId)).get()?.name ?? '';
+    return record ? describeRecord(name, record) : '';
+  };
+  const wanted = changes.filter(({ saved, after }) => !isDeepStrictEqual(saved, after));
+  const done = wanted.filter(isMade);
+  const left = wanted.filter((change) => !isMade(change));
+  if (done.length === 0) return 'Nothing was changed';
+  const changed = done.map((change) => {
+    const value = change.after ? `is ${describeValue(change.after)} now` : 'is deleted';
+    return `${describe(change)} ${value}`;
+  });
+  return [
+    `Already changed by this job: ${changed.join(', ')}`,
+    ...(left.length > 0 ? [`Not changed: ${left.map(describe).join(', ')}`] : []),
+  ].join('. ');
 }
 
 /** A name must never be without a record in between, so deleting comes last. */
@@ -136,7 +156,7 @@ const sortChanges = (changes: PlannedChange[]) => {
 function requireManaged(database: Reader, domainId: string) {
   const row = database.select().from(domain).where(eq(domain.id, domainId)).get();
   if (!row?.managed) {
-    throw new RecordsChanged(`${row?.name ?? 'This domain'} is not managed by Fleet any more, so nothing was changed`);
+    throw new RecordsChanged(`${row?.name ?? 'This domain'} is not managed by Fleet any more`);
   }
   return row;
 }
@@ -207,7 +227,9 @@ function decide(
       ...presentOthers,
       ...ofZone.flatMap((other) => (other !== change && other.after ? [other.after] : [])),
     ];
-    const conflict = findConflict(domainName, after, others);
+    const conflict =
+      findConflict(domainName, after, others) ??
+      findAliasLoop(database, { domainName, record: after, exceptIds: [change.recordId] });
     if (conflict) return { state: 'problem', problem: conflict };
     const rival = row ? undefined : findRival(database, after, presentOthers);
     if (rival) {

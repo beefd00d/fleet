@@ -351,11 +351,63 @@ describe('two changes of one name', () => {
     expect(present()).toEqual(['A photos.example.com 192.0.2.20']);
   });
 
-  it('never end up at two machines when both were queued from the same page', async () => {
+  it('leave the name as the last one says when both were queued from the same page', async () => {
     await point({ addresses: ipv4Only });
     const before = seen();
     pointName(database, pointing({ seen: before, machineId: silverId, addresses: ipv4Only }), actor);
     pointName(database, pointing({ seen: before }), actor);
+    const changes = porkbun.changes.length;
+    await runSave(-2);
+    expect(porkbun.changes).toHaveLength(changes);
+    await runSave(-1);
+    expect(present()).toEqual(['A photos.example.com 192.0.2.20', 'AAAA photos.example.com 2001:db8::20']);
+  });
+
+  it('leave the name as the last one says when it was queued while the other one ran', async () => {
+    await point();
+    const before = seen();
+    pointName(database, pointing({ seen: before, machineId: silverId }), actor);
+    const chosenId = addressIdOf('192.0.2.21');
+    let looks = 0;
+    porkbun.beforeRetrieve = () => {
+      looks += 1;
+      // When the first change is about to be sent.
+      if (looks !== 2) return;
+      const result = pointName(database, pointing({ seen: before, addresses: { ipv4: chosenId, ipv6: null } }), actor);
+      expect(result).toMatchObject({ ok: true });
+    };
+    await runSave();
+    porkbun.beforeRetrieve = () => undefined;
+    expect(present()).toEqual(['A photos.example.com 192.0.2.30', 'AAAA photos.example.com 2001:db8::20']);
+    await runSave();
+    expect(present()).toEqual(['A photos.example.com 192.0.2.21']);
+    expect(page().history[0]?.changes).toMatchObject([
+      { before: '192.0.2.30', after: '192.0.2.21' },
+      { before: '2001:db8::20', after: null },
+    ]);
+  });
+
+  it('can say that a name stays while a job would still move it', async () => {
+    await point();
+    const stay = pointing({ seen: seen() });
+    expect(pointName(database, stay, actor)).toMatchObject({ ok: false });
+    pointName(database, pointing({ seen: seen(), machineId: silverId }), actor);
+    expect(pointName(database, stay, actor)).toMatchObject({ ok: true });
+    await runSave(-2);
+    await runSave(-1);
+    expect(present()).toEqual(['A photos.example.com 192.0.2.20', 'AAAA photos.example.com 2001:db8::20']);
+    // That job is done, so nothing is left to say.
+    expect(pointName(database, stay, actor)).toMatchObject({ ok: false });
+  });
+
+  it('do not let the update of an address stand in for a move', async () => {
+    await point({ addresses: ipv4Only });
+    addAddress(copperId, '192.0.2.22');
+    database.update(machineAddress).set({ isPrimary: false }).where(eq(machineAddress.address, '192.0.2.20')).run();
+    database.update(machineAddress).set({ isPrimary: true }).where(eq(machineAddress.address, '192.0.2.22')).run();
+    pointName(database, pointing({ seen: seen(), machineId: silverId, addresses: ipv4Only }), actor);
+    const records = listOutdatedRecords(database).map(({ recordId, newAddress }) => ({ recordId, newAddress }));
+    expect(updateAddresses(database, { records }, actor)).toMatchObject({ ok: true });
     await runSave(-2);
     await expect(runSave(-1)).rejects.toThrow('You decided something else');
     expect(present()).toEqual(['A photos.example.com 192.0.2.30']);
@@ -365,8 +417,8 @@ describe('two changes of one name', () => {
     pointName(database, pointing({ machineId: silverId, addresses: ipv4Only }), actor);
     pointName(database, pointing({ addresses: { ipv4: null, ipv6: 'primary' } }), actor);
     await runSave(-2);
-    await expect(runSave(-1)).rejects.toThrow('points at 192.0.2.30 already');
-    expect(present()).toEqual(['A photos.example.com 192.0.2.30']);
+    await runSave(-1);
+    expect(present()).toEqual(['AAAA photos.example.com 2001:db8::20']);
   });
 
   it('are not undone when the older one would split the name', async () => {
@@ -381,18 +433,22 @@ describe('two changes of one name', () => {
     expect(present()).toEqual(['A photos.example.com 192.0.2.20']);
   });
 
-  it.each(['undo', 'delete'] as const)('stops a queued %s when a record was added before it ran', async (kind) => {
-    await point({ addresses: ipv4Only });
-    const moved = await point({ seen: seen(), machineId: silverId, addresses: ipv4Only });
-    const before = seen();
-    pointName(database, pointing({ seen: before, machineId: silverId }), actor);
-    const queued =
-      kind === 'undo' ? undo(moved) : deleteRecords(database, { records: before, isEmailConfirmed: false }, actor);
-    expect(queued).toMatchObject({ ok: true });
-    await runSave(-2);
-    await expect(runSave(-1)).rejects.toThrow('Another record of this name was added');
-    expect(present()).toEqual(['A photos.example.com 192.0.2.30', 'AAAA photos.example.com 2001:db8::30']);
-  });
+  it.each(['undo', 'delete'] as const)(
+    'stops a queued %s when a record joined the name before it ran',
+    async (kind) => {
+      await point({ addresses: ipv4Only });
+      const moved = await point({ seen: seen(), machineId: silverId, addresses: ipv4Only });
+      const queued =
+        kind === 'undo' ? undo(moved) : deleteRecords(database, { records: seen(), isEmailConfirmed: false }, actor);
+      expect(queued).toMatchObject({ ok: true });
+      porkbun.records.push({ id: '7', type: 'AAAA', name: 'photos.example.com', content: '2001:db8::30', ttl: '600' });
+      await read();
+      const extra = page().names.find(({ owner }) => owner === 'external');
+      takeOverRecords(database, extra?.records.map(({ id }) => id) ?? [], actor);
+      await expect(runSave(-1)).rejects.toThrow('Another record of this name was added');
+      expect(present()).toEqual(['A photos.example.com 192.0.2.30', 'AAAA photos.example.com 2001:db8::30']);
+    },
+  );
 
   it('are not undone when a record was added to what they made', async () => {
     const created = await point({ addresses: ipv4Only });
@@ -700,6 +756,40 @@ describe('other records', () => {
     const problem = expect.stringContaining('alias of itself') as string;
     expect(save({ type: 'CNAME', content: 'Hello.example.com.' })).toMatchObject({ ok: false, problem });
     expect(save({ type: 'ALIAS', name: '', content: 'example.com' })).toMatchObject({ ok: false, problem });
+  });
+
+  it('cannot lead back to themselves over other aliases, also in another domain', async () => {
+    const add = async (name: string, content: string) => {
+      expect(save({ type: 'CNAME', name, content })).toMatchObject({ ok: true });
+      await runSave();
+    };
+    await add('a', 'b.example.com');
+    await add('b', 'c.example.com');
+    expect(save({ type: 'CNAME', name: 'c', content: 'A.example.com.' })).toEqual({
+      ok: false,
+      problem: 'c.example.com would lead back to itself: c.example.com → a.example.com → b.example.com → c.example.com',
+    });
+    setDomainManaged(database, { domainId: findDomainId('example.dev'), managed: true }, actor);
+    porkbun.records.push({ id: '8', type: 'CNAME', name: 'there.example.dev', content: 'c.example.com', ttl: '600' });
+    await read();
+    expect(save({ type: 'ALIAS', name: 'c', content: 'there.example.dev' })).toMatchObject({ ok: false });
+    // Both were queued before either was there.
+    save({ type: 'CNAME', name: 'x', content: 'y.example.com' });
+    save({ type: 'CNAME', name: 'y', content: 'x.example.com' });
+    await runSave(-2);
+    await expect(runSave(-1)).rejects.toThrow('would lead back to itself');
+  });
+
+  it('of type SRV that have no service in their name can be given one', async () => {
+    const content = '5 5060 sip.example.net';
+    porkbun.records.push({ id: '9', type: 'SRV', name: 'sip.example.com', content, ttl: '600', prio: '1' });
+    await read();
+    takeOverRecords(database, [other().id], actor);
+    expect(save({ seen: asSeen(other()), type: 'SRV', name: '_sip._tcp', content, prio: 1 })).toMatchObject({
+      ok: true,
+    });
+    await runSave();
+    expect(present()).toEqual([`SRV _sip._tcp.example.com ${content}`]);
   });
 
   it('can say that the domain receives no email', () => {
