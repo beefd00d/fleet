@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.77.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 10:28 CST |
+| Last modified | 2026-12-31 10:39 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -206,6 +206,8 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 - **Search and filters are in the address of the dashboard**, so they survive going back and can be a bookmark.
 - **Every change answers with a `ChangeResult`.** `common/useChange` runs it, shows the problem or a message, and loads
   the data of the page again. A new message of success takes the place of the last one, so quick changes do not pile up.
+- **A job that has ended makes everything read before it old** (`JobPage`). A page with `useSuspenseQuery` does not ask again for what it read in the last
+  second (TanStack Query sets that minimum), so after a fast job the next page would show the state from before it until something else loads it.
 - **A field of a machine is edited where it is shown.** See "Editing a field". Role, location and identifier change together in the drawer
   of `AssignMachine`, which always asks with old and new values. So does `ChangeHosting`, the drawer behind the pencil of "Hosting".
 - **"What is it?" is about the hardware and "What is it for?" about the software.** The first is `machines/KindSelect` wherever a

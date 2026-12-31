@@ -50,11 +50,13 @@ export async function openTab(page: Page, name: string) {
   const row = page.getByRole('tablist');
   const tab = row.getByRole('tab', { name, exact: true });
   const session = await page.context().newCDPSession(page);
-  for (let swipe = 0; swipe < mostSwipes; swipe += 1) {
+  await row.scrollIntoViewIfNeeded();
+  for (let swipe = 0; ; swipe += 1) {
     const [rowBox, tabBox] = await Promise.all([row.boundingBox(), tab.boundingBox()]);
     if (!rowBox || !tabBox) throw new Error(`There is no tab ${name}`);
     const isBefore = tabBox.x < rowBox.x;
     if (!isBefore && tabBox.x + tabBox.width <= rowBox.x + rowBox.width) break;
+    if (swipe === mostSwipes) throw new Error(`Swiping does not bring the tab ${name} into view`);
     const y = rowBox.y + rowBox.height / 2;
     const [from, to] = isBefore ? [0.2, 0.8] : [0.8, 0.2];
     const touch = (type: 'touchStart' | 'touchMove', part: number) =>

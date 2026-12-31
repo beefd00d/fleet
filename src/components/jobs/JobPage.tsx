@@ -25,6 +25,12 @@ const statesToShow: readonly string[] = ['running', 'failed', 'interrupted'];
 export function JobPage({ jobId }: { jobId: string }) {
   const { data: job } = useSuspenseQuery(jobQuery(jobId));
   const lines = useJobLog(jobId, job?.isActive ?? false);
+  const queryClient = useQueryClient();
+  const hasEnded = job?.isActive === false;
+  useEffect(() => {
+    // The job changed what other pages show, and a page that was read in the last second would not ask again when it opens.
+    if (hasEnded) void queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== 'jobs' });
+  }, [hasEnded, queryClient]);
   if (!job) return null;
   const problemGuide = job.state === 'failed' ? failedJobLinks[job.type] : null;
   return (
