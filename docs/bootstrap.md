@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.68.0 |
+| Version | 0.69.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 15:55 CST |
+| Last modified | 2026-12-31 16:39 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -137,7 +137,7 @@ look the same from inside.
 
 | Check | When | Looks at |
 |---|---|---|
-| `finish` in `install.sh` | At the end of every run on the central machine | 80, 443, 3000, 8700 and the two Serve ports from the settings. An open one ends the run with an error |
+| `finish` in `install.sh` | At the end of every run on the central machine | 80, 443, 3000, 7655, 8700 and the three Serve ports from the settings. An open one ends the run with an error |
 | `confirm_lockdown` in `install.sh` | After `--lockdown` was confirmed | 22 and `fleet_ssh_port`. An open one is an error, but the lockdown stays confirmed |
 | `probe-ssh-locally` | On the machine: after a change by the `firewall` role in a local run, and in every lockdown | 22 and `fleet_ssh_port` from a network namespace that stands in for a stranger. Skips a port that nothing listens on |
 | By hand | See "Real servers" in `docs/testing.md` | IPv4 and IPv6 from a second machine |
@@ -437,7 +437,8 @@ Fleet shows times and when its schedules run. When it is not a timezone, the rol
     `cloud-init.disabled`, because the network of a virtual machine and `fleet-audit` need cloud-init.
 - It restarts when `/run/reboot-required` exists, or when this run's upgrade brought a newer kernel. The kernel is
   compared only after an upgrade. Always comparing could restart a machine with an unusual kernel forever.
-- Time sync is set up only if the system has none, so an image with chrony keeps it.
+- Time sync is set up only if the system has none, so an image with chrony keeps it. `time_sync` installs and starts systemd-timesyncd where `timedatectl` says that time sync is off, and does nothing where it is on. So it never
+  restarts a program that is on and cannot reach its time servers.
 - The tags `hostname` and `time_sync` run only those tasks, for **Fix it**. The whole role upgrades all packages and may restart the machine. A new task that one of them needs gets the tag too.
 
 ## Role: automatic_updates
@@ -860,6 +861,9 @@ panel. Any other name in that list stops the role. A new machine refuses `--puls
 3. **Restore:** unpacks beside the data, in `_fleet-restored` of the volume's folder, and compares everything. Only then it stops Pulse, saves the present data, and renames twice: the data to `_fleet-before`, the backup to `_data`. Then it starts Pulse, runs `fleet-pulse access` and tries Fleet's token. The journal gets `done` before the old data is removed.
 4. **Cut off anywhere,** the service puts back `_fleet-before` when it is there, with the old password and tokens. It tries 3 times, and for ever on a full disk. A test cuts it off at every change of a file: `test_a_power_cut_at_any_point_leaves_the_old_data_or_the_restored_data`.
 
+**What it tells others.** `fleet-pulse-backup status` prints one line of JSON, `{"lines": [...], "problems": [...]}`, which `sudo fleet status` shows. `status/pulse-backups.json` is for the app: `runningSince` (null when none runs), `last` (how the last one ended), and
+`backups`, the newest first, each with `name`, `reason`, `createdAt` and `sizeBytes`. Its form in the app is `pulseBackupReportSchema` in `src/shared/pulseBackups.ts`.
+
 `fleet-pulse deploy` takes the same lock, and refuses only while the data from before a restore is not back.
 
 ### Changing the version of Pulse
@@ -1000,8 +1004,8 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
 | Folder | In the containers | Holds |
 |---|---|---|
 | `data` | `/data` | Database and backups. Owned by user 1000 |
-| `request` | `/host/request` | `version`, the only request that the machine accepts. Owned by user 1000 |
-| `status` | `/host/status`, read-only | `installed.json` and `update.json`, for the page |
+| `request` | `/host/request` | `version` and `pulse-backup`, the only two requests that the machine accepts. Owned by user 1000 |
+| `status` | `/host/status`, read-only | `installed.json` and `update.json`, for the page. With Pulse also `pulse.json` and `pulse-backups.json`: see "Role: tailnet_services" |
 
 - Fleet listens on `127.0.0.1:8700` only. Its networks `fleet-private` (`web`) and `fleet-worker` (`worker`) must never get
   another member. See `docs/security.md` for why.
@@ -1153,10 +1157,10 @@ the standard library. It prints facts as JSON and judges nothing: what is expect
 Fleet's job. It must run as root, because half of the answers would silently be missing otherwise.
 
 Exit code 0 means that the audit ran, whatever it found. 2 is a wrong option or a user other than root, and anything
-else a failure of the script itself. `--section <name>` runs one area. The app uses it for `proxmox`, every 5 minutes on each node.
+else a failure of the script itself. `--section <name>` runs one area. The app uses it for `proxmox`, every 5 minutes on each node, and for `ssh` and `firewall`, every hour on each machine except the central one, whose timer runs everything.
 
 **Only the central machine has a timer for it,** which runs the whole audit every hour and saves the result there: see "On the central machine". On another machine it runs when Fleet
-logs in for a job, for the look at a Proxmox node or for the task `full_check` every 6 hours, or when a role or a person starts it. Fleet sends its own copy each time and never runs the installed one.
+logs in for a job, for the look at a Proxmox node or for the tasks `full_check` every 6 hours and `quick_check` every hour, or when a role or a person starts it. Fleet sends its own copy each time and never runs the installed one.
 
 ### JSON layout
 
@@ -1192,7 +1196,7 @@ place, and `SCRIPT_VERSION` on every change.
 | `updates` | `apt-cache policy` with the lists that are there, the log and the stamp of unattended-upgrades, `/run/reboot-required`, the kernels in `/boot`, and `/usr/share/distro-info` |
 | `accounts` | `/etc/passwd`, `/etc/shadow` (only whether a password is set), the groups that give root or are named in a sudo rule, and every line of the sudoers files |
 | `tailscale` | `tailscale status`, and one value of `tailscale debug prefs`. `name` has `full_name`, such as `atlas.example-tailnet.ts.net`, without a dot at the end. It is `unknown` while Tailscale is off or MagicDNS is |
-| `services` | systemd, apt's settings, the clock, where the journal is. Pulse agent, vlagent and journal upload are `not installed` until their roles exist, under unit names that those roles must keep or change here |
+| `services` | systemd, apt's settings, the clock, where the journal is. The Pulse agent is found under the name of the unit of the role `pulse_agent`. vlagent and journal upload are `not installed` until their role exists, under unit names that it must keep or change here |
 | `proxmox` | `pveversion`, `/etc/pve` and `pvesh`: `node`, `storage` with sizes in bytes, and `guests` with their state, processors, memory, disks, bridges and addresses. `firewall`: the files in `/etc/pve/firewall` and `host.fw` |
 | `recovery` | Checksum, owner and mode of `fleet-restore-ssh` and `fleet-rollback`, whether an undo is armed and how the last one ended, whether the machine is marked as locked down, and the time that `fleet-restore-ssh` goes back to |
 

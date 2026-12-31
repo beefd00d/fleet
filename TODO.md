@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.17.0 |
+| Version | 0.18.0 |
 | Created | 2026-12-29 12:58 CST |
-| Last modified | 2026-12-31 07:24 CST |
+| Last modified | 2026-12-31 16:35 CST |
 
 Two lists that only the owner can clear. Whoever works on Fleet adds to them and removes an entry once the owner
 has dealt with it. Decisions already made are in `DECISIONS.md`.
@@ -25,7 +25,6 @@ Work continues with the stated choice until the owner says otherwise.
 
 | # | Added | Question | Choice in use until answered |
 |---|---|---|---|
-
-None open.
+| 11 | 2026-12-31 | May Fleet keep a read-only key of a TrueNAS system? The spec has only Pulse for this. With a key Fleet also shows a waiting update of TrueNAS, the model of the processor, replications that are off or never ran and what the key may do, and it has an answer while Pulse is off | It is built and used only when you enter a key on the tab TrueNAS (`DECISIONS.md` 380). It is apart, so that it can be deleted |
 
 - To know, nothing to do: Fleet now logs in to every managed machine every 6 hours and runs a check there with sudo that only reads. The lead decided it because the spec requires it (`DECISIONS.md` 262). It finds a rule that only a restart loads, and IPv6 openings. To stop it, tell the lead.

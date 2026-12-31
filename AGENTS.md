@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.38.0 |
+| Version | 0.39.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 15:09 CST |
+| Last modified | 2026-12-31 16:39 CST |
 
 ## What Fleet is
 
@@ -28,15 +28,13 @@ to build. This file and `docs/` describe only what exists now.
 - Fixes: **Fix it** on a finding, and the tab Firewall of a machine, where rules are added, edited and removed. The owner sees the exact change first, and the machine undoes it by itself when Fleet cannot log in again. See "Fixes" in `docs/architecture.md`.
 - System details: the tab `System` of a machine, with everything that `fleet-audit` says, what changed between two days, and a search in that of all machines.
 - Updates: at `/updates`, the waiting updates, needed restarts, automatic updates and end of support of all machines, the most urgent first. Installing is on the page of each machine, or here for several, one after the other.
-- Settings: Updates (install a release, go back), Backups (of Fleet and of Pulse: list, back up now), Integrations (the keys of Tailscale and Porkbun, and the access to Pulse), Schedules (when each task runs, its next runs, **Run now**), Notifications (a webhook, ntfy and Discord), Diagnostics (how long tasks and jobs take and wait, and how much runs at once). A machine can have a schedule of its own, on the tab Schedules of its page.
+- Settings: Updates (install a release, go back), Backups (of Fleet and of Pulse: list, back up now), Integrations (the keys of Tailscale and Porkbun, and the access to Pulse), Schedules (when each task runs, its next runs, **Run now**), Notifications (a webhook, ntfy and Discord), Checks (the machine that looks from outside), Health limits, Diagnostics (how long tasks and jobs take and wait, and how much runs at once). A machine can have a schedule of its own, on the tab Schedules of its page.
 - Machines at home: one with Tailscale is the gateway of its location, and Fleet reaches the others there through it. Network devices are only watched. The ports that are open at the address of a home are listed on the page of the gateway.
-- Fifteen scheduled tasks in the worker: the nightly backup, the daily check for releases, the daily refresh of what is
-  detected (the specs and addresses of the central machine, and the reverse DNS names of all public addresses, and whether SSH answers from outside again on a
-  machine where it was closed), and a look at
-  every Proxmox node each 5 minutes, and a reading of the records of all managed domains each 15 minutes. And every 6 hours a read-only audit of each managed machine over SSH, with a short one every hour. And the sending of messages each 30 seconds, the daily summary at 08:00, the devices of Tailscale each 5 minutes, and the location database each month. Every 5 minutes a look at network devices and home machines without Tailscale, and once a day at the open ports of each home. Every 30 seconds a reading of Pulse, once it is connected. Every 5 minutes a reading of each TrueNAS system that has a key.
-- Monitoring is being built (Phase 3). What exists: schedules for each machine, the saved audit, reading the devices of Tailscale every 5 minutes, the health status with its reasons on the dashboard, `/discovered` for devices that Fleet does not know, the schedules and notifications, and the checks.
-  The rest is types, tables and stand-ins.
-  "Monitoring: the foundation" in `docs/architecture.md` says where each part plugs in.
+- Seventeen scheduled tasks, all in `src/shared/schedules.ts`. Of Fleet: the nightly backup, the daily check for releases, the daily refresh of what is detected, the daily summary at 08:00,
+  the open ports of each home once a day, the location database each month, the DNS records each 15 minutes, and the polls of Proxmox nodes, Tailscale, network devices and TrueNAS systems with a key (5 minutes), of Pulse and of the messages to send (30 seconds).
+  Of each machine: a full read-only check over SSH every 6 hours, a short one every hour, the automatic updates that the machine keeps itself, and the restart window. The table is under "A scheduled task" in `docs/architecture.md`.
+- Monitoring (Phase 3) is built: the health status with its reasons on the dashboard, `/discovered` for devices that Fleet does not know, and all that is named here about checks, updates, schedules, Pulse and TrueNAS. Uptime monitors, certificates and logs are not.
+  "Monitoring: the foundation" in `docs/architecture.md` says how the parts work together.
 - Updates of machines: a tab on the page of each machine with what waits, the end of support and the schedule of the automatic updates. Installing and restarting are jobs. A machine can restart by itself in a weekly window, which is off until the owner turns it on. See "The updates of a machine" in `docs/architecture.md`.
 - The `fleet` command on the central machine: `status`, `backup`, `restore`. The same program is the updater. See
   `docs/operations.md`. The backups of Pulse are made by a program of their own, `fleet-pulse-backup`, as root.
@@ -61,7 +59,7 @@ to build. This file and `docs/` describe only what exists now.
 - Web app: `pnpm install`, then `pnpm dev` with sample data at `http://localhost:8080`. Data is in `.data/`.
 - Before a change is finished: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:e2e`. The browser for the last one
   comes from `pnpm test:e2e:install`. Always pnpm, never npm.
-- How to add a page, server function, editable field, table, job, step of a job, scheduled task, setting or `fleet` command: "How to add"
+- How to add a page, server function, editable field, table, job, step of a job, scheduled task, notification address, setting or `fleet` command: "How to add"
   in `docs/architecture.md`.
 - How to add a setting for the roles or the installer: "Adding a shared setting" in `docs/bootstrap.md`.
 - Bootstrap roles: see `docs/bootstrap.md` and `docs/testing.md`.
@@ -83,6 +81,8 @@ to build. This file and `docs/` describe only what exists now.
    Raise the version on each change.
 9. Do not add features beyond the spec. Ideas go in `IDEAS.md`. `FLEET_SPEC.md` in the root of the repository is the authority. Its
    section 13, "Phases and acceptance criteria", lists what is in scope for each phase, and `PROGRESS.md` says which phase is being built.
+   Only the owner can allow an exception. It gets an entry in `DECISIONS.md`, and the docs say "beyond the spec". Additions now: reverse DNS names (104), the limits and times in Diagnostics (277, 278), and a key of TrueNAS in Fleet (380), which **still waits for the owner's answer**.
+   The column `ssh_access.via_machine_id` of the spec was dropped, because nothing filled it (464). Other deviations are in `DECISIONS.md` too, such as 89, 142, 143 and 184.
 10. Every page, server function and route is signed in by `src/start.ts`. Never remove or go around it.
 11. Browser code never imports from `src/server/`, `src/web/` or `src/worker/`.
 12. A work branch adds at most one database migration, made last. Never change one that is on `master` or on the

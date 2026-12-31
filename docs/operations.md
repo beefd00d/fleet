@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.40.0 |
+| Version | 0.41.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 16:00 CST |
+| Last modified | 2026-12-31 16:35 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -34,7 +34,7 @@ has the app's log.
 
 ### What can run at the same time
 
-All commands except `status` take one lock, `/var/lib/fleet/updater/lock`. So does the update button. A second one waits
+All commands take one lock, `/var/lib/fleet/updater/lock`, except `status`, `make-room` and `fleet restore` with a backup of Pulse, which has the lock of Pulse (below). So does the update button. A second one waits
 without a message until the first has finished, then runs.
 
 | While this runs | Fleet | Jobs and scheduled tasks | Back up now | `fleet backup`, `fleet restore`, `install.sh` |
@@ -183,15 +183,6 @@ folder of Pulse, with its history, settings and the key of its secrets, and the 
 - After **Go back** to a Fleet from before these backups, only `sudo fleet backup` makes one.
 - Point restic at this folder too. **Whoever has one of these files has the secrets of Pulse:** see "The backups of Pulse" in `docs/security.md`.
 
-## Schedules and notifications
-
-- **Settings > Schedules** has every task with its last run, its next three and **Run now**. A change works within a second. While a job works on a machine, its tasks wait. The reason of a failed run is only in the log: `sudo docker compose -p fleet logs worker`.
-- **Restart window** is off. Turn it on there for all machines, or on the tab Schedules of one. A machine then restarts in that time when an update needs it. When it does not, the reason is with the last run on the tab Schedules, or in the job of the restart on the tab Jobs. When a machine is not back after 15 minutes, a critical message says so, and no other machine with the same main role restarts by itself until a full check has seen it, or for a day.
-- **Settings > Notifications** takes one address each for a webhook, ntfy and Discord, and saves it once a test message has arrived. A new critical finding goes there at once, and the rest once a day at 08:00.
-- **"May not have arrived"** beside a message: the receiver took the connection and gave no answer, or Fleet was killed meanwhile. Fleet does not send it again, because it could arrive twice. A critical one is named in the next daily summary.
-- **"Given up"**: Fleet tried for 24 hours at an address that did not take the message. The text below names it, and another address can have the message. What is still wrong is in the next daily summary.
-- Without `FLEET_SECRET_KEY`, or with another one, the addresses cannot be opened. Enter them again.
-
 ### Restoring
 
 ```
@@ -237,6 +228,15 @@ and also after a power failure in the middle, the data from before is put back.
 **On a new machine:** install Fleet there first, then do the same, and enter the client of Tailscale and the keys of Porkbun
 again, because backups do not have them. The spec's
 `install.sh --restore` does not exist yet.
+
+## Schedules and notifications
+
+- **Settings > Schedules** has every task with its last run, its next three and **Run now**. A change works within a second. While a job works on a machine, its tasks wait. The reason of a failed run is only in the log: `sudo docker compose -p fleet logs worker`.
+- **Restart window** is off. Turn it on there for all machines, or on the tab Schedules of one. A machine then restarts in that time when an update needs it. When it does not, the reason is with the last run on the tab Schedules, or in the job of the restart on the tab Jobs. When a machine is not back after 15 minutes, a critical message says so, and no other machine with the same main role restarts by itself until a full check has seen it, or for a day.
+- **Settings > Notifications** takes one address each for a webhook, ntfy and Discord, and saves it once a test message has arrived. A new critical finding goes there at once, and the rest once a day at 08:00.
+- **"May not have arrived"** beside a message: the receiver took the connection and gave no answer, or Fleet was killed meanwhile. Fleet does not send it again, because it could arrive twice. A critical one is named in the next daily summary.
+- **"Given up"**: Fleet tried for 24 hours at an address that did not take the message. The text below names it, and another address can have the message. What is still wrong is in the next daily summary.
+- Without `FLEET_SECRET_KEY`, or with another one, the addresses cannot be opened. Enter them again.
 
 ## Setting up other machines
 

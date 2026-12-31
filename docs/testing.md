@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.93.0 |
+| Version | 0.94.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 15:55 CST |
+| Last modified | 2026-12-31 16:39 CST |
 
 ## The web app
 
@@ -97,7 +97,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/integration/worker.test.ts` | The built worker starts, makes Fleet's keys, leaves a job of an unknown type alone and stops cleanly |
 | `tests/unit/runJob.test.ts` | Steps in order, skip, failure, run again, cancel, interruption, hidden secrets, a full disk, and `runCommand` |
 | `tests/unit/setUpMachine.test.ts` | The jobs `read_host_key`, `test_login`, `set_up_machine`, `set_up_proxmox_node` and `update_names` from start to end, and `readProxmoxNodes`. See "The stand-ins for ssh and Ansible" |
-| `tests/unit/lockdown.test.ts` | The other two jobs, `lock_down_machine` and `turn_off_first_login`, `lookAtLockedMachines`, and what the page says about public SSH. It has stand-ins of its own |
+| `tests/unit/lockdown.test.ts` | The jobs `lock_down_machine` and `turn_off_first_login`, `lookAtLockedMachines`, and what the page says about public SSH. It has stand-ins of its own |
 | `tests/unit/health.test.ts` | The rules of the health status, each against those that come after it, old data, slow schedules, a machine that may be off |
 | `tests/unit/monitoring.test.ts` | What the status is made from: limits, the end of a key, findings, traffic, and answers in an unknown form |
 | `tests/unit/planLinks.test.ts` | Which machine a device is: capitals, two with one name, a machine that was installed again, links of the owner |
@@ -124,6 +124,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/end-to-end/publicSsh.spec.ts` | Closing public SSH from the page, also at home and for the central machine, and turning off the first login |
 | `tests/end-to-end/proxmox.spec.ts` | Storage and guests on the page of a node, and the command with which one joins |
 | `tests/end-to-end/namesPreview.spec.ts` | The names in DNS that the review and a new identifier show |
+| `tests/unit/guides.test.ts` | The guides against the code: links and headings, labels of the screens, options of `install.sh`, commands. For a change of documents only, run `pnpm lint`, this and `tests/unit/lockdown.test.ts`: the two tests compare some commands in `docs/operations.md`. Nothing else in `docs/` is compared with anything |
 | `tests/unit/setupCommands.test.ts` | The commands that the owner copies. Nothing runs them on a real machine |
 | `tests/unit/startFleet.test.ts` | `tests/startFleet.ts`, which starts Fleet for a test: it tries another port when the first one was taken meanwhile |
 | `tests/unit/jobs.test.ts` | Claiming a job, jobs that were cut off, how a job ends |
@@ -154,10 +155,13 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/end-to-end/update.spec.ts` | Both pages of Settings in a browser. "updates, connects again after the restart, and says how it went" **plays the updater**: it writes the status files and restarts Fleet. "makes a backup and shows it" presses **Back up now** |
 | `bootstrap/roles/fleet_app/tests/test_fleet.py` | The decisions of the `fleet` program, with containers and database replaced: requests, which version is allowed, checks of a release, watching, undoing, downgrading. `CUT_OFF_STATES` has the containers that a kill or a power failure leaves, with a pretended Docker that behaves as Compose 5 did |
 | `bootstrap/roles/tailnet_services/tests/test_fleet_pulse_backup.py` | Backups and restores of Pulse on real files, with Docker and Pulse played: links, damaged and forged archives, a full disk, requests of the app, and a power cut at every change of a file |
+| `bootstrap/roles/tailnet_services/tests/test_fleet_pulse.py` | The program that runs Pulse through Dokploy and makes its tokens, with made-up answers of both: a second run, a revoked token, a run that was cut off, the lock |
 | `tests/unit/pulseBackups.test.ts` | What the app asks the machine for, and what it reads |
 | `bootstrap/roles/fleet_app/tests/test_install_version.py` | Which version of a clone `install.sh` accepts. It cuts the functions out of the script by their names |
 | `bootstrap/roles/fleet_app/tests/test_install_closed.py` | What `install.sh` says at its end about public SSH on a machine that is marked as closed |
 | `bootstrap/roles/fleet_app/tests/test_install_wait.py` | How long `install.sh` waits for a machine that does not answer, and that it repeats a dropped login but never a refused one, with a clock of its own |
+| `bootstrap/roles/fleet_app/tests/test_install_reconnect.py` | What `install.sh` says about options that a setup which runs already does not take |
+| `bootstrap/roles/fleet_app/tests/test_worker_network.py` | That the firewall and `compose.yaml` name the same bridge, and that only the worker is on it |
 | `tests/unit/porkbun.test.ts` | The client against recorded answers: repeating, waiting, refusals, answers in another form |
 | `tests/unit/porkbunAccess.test.ts` | Saving, testing and removing the keys, and that they are nowhere else |
 | `tests/unit/machineNames.test.ts` | The names of a machine in DNS: conflicts, changes outside Fleet, answers that were lost |
@@ -255,11 +259,12 @@ What else runs without a server, all of it also in `.github/workflows/ci.yml`:
 | `python3 -m unittest discover bootstrap/roles/firewall/tests` | The undo tool, in a namespace with its own `/etc` and `/var/lib` of a fixed size, and stand-ins for systemd, UFW, the clocks and Proxmox: a full disk, a damaged state, the deadline, the tries, a run that is stuck, programs and locks that hang, SSH settings that do not start, and which role may confirm. It shows nothing about the real firewall. Needs `unshare` for a normal user, or root |
 | `python3 -m unittest discover bootstrap/roles/firewall_rules/tests` | Which rules are refused, what UFW makes of one rule, its commands, and the rules after a change. `results.json` has the cases, which `tests/unit/compareWaysIn.test.ts` uses too: add one there, and both sides are tested. Runs no `ufw` |
 | `python3 -m unittest discover bootstrap/roles/remove_access/tests` | Taking out a key, also through links, what is refused, the undo and its two clocks, and what it reserves and does on a full disk. Runs no `usermod` or `docker` |
-| `python3 -m unittest discover bootstrap/roles/fleet_app/tests` | The `fleet` program, and three parts of the installer: the check for an older clone, the ports, the options for one run, and how the role keeps Fleet's secret key. `test_secret_key.py` runs the real tasks, so `ansible-playbook` must be in the `PATH` with the collections in `ANSIBLE_COLLECTIONS_PATH`, and it needs `unshare` for a normal user, or `sudo` without a password. Only with `sudo` can it see that a file has the wrong owner. The others need Python and bash, and two tests of the `fleet` program ask a running Docker which containers there are |
-| `scripts/test-bootstrap.sh debian:13` | The roles `base`, `user`, `sshd` and `audit` in a container, and that a repeated run changes nothing. See "Releases, updates and backups" |
+| `python3 -m unittest discover bootstrap/roles/tailnet_services/tests` | `fleet-pulse` and `fleet-pulse-backup`, with Docker, Dokploy and Pulse played |
+| `python3 -m unittest discover bootstrap/roles/fleet_app/tests` | The `fleet` program, the parts of the installer that the files `test_install_*.py` and `test_preflight.py` are named after, and how the role keeps Fleet's secret key. `test_secret_key.py` runs the real tasks, so `ansible-playbook` must be in the `PATH` with the collections in `ANSIBLE_COLLECTIONS_PATH`, and it needs `unshare` for a normal user, or `sudo` without a password. Only with `sudo` can it see that a file has the wrong owner. The others need Python and bash, and two tests of the `fleet` program ask a running Docker which containers there are |
+| `scripts/test-bootstrap.sh debian:13` | The roles `base`, `automatic_updates`, `user`, `sshd` and `audit` in a container, and that a repeated run changes nothing. See "Releases, updates and backups" |
 
 **No automated test** covers the rest of `install.sh` or the other roles: `tailscale`, `firewall`, `docker`, `lockdown`, `dokploy_panel`,
-`dokploy_remote`, and the tasks of `fleet_app` other than `secret_key.yml`. They are tested on real servers only.
+`dokploy_remote`, `pulse_agent`, those for Proxmox nodes except the rules of the firewall, and the tasks of `tailnet_services`, `firewall_rules` and `remove_access`, and of `fleet_app` other than `secret_key.yml`. They are tested on real servers only.
 The command for `ansible-lint` is the one that CI runs. `roles/*` brings in every role, also those for Proxmox nodes, and
 the three playbooks are named one by one: a new playbook has to be added to the command in `ci.yml` and here.
 The scripts of the roles have no file ending, so a search for `*.sh` misses them.

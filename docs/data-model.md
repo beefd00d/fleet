@@ -2,13 +2,14 @@
 
 | | |
 |---|---|
-| Version | 0.50.0 |
+| Version | 0.51.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 16:05 CST |
+| Last modified | 2026-12-31 16:39 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
-of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
-filled: see "First data".
+of JSON columns in `src/shared/documents.ts`. `role` and `location` start
+filled: see "First data". No code fills these yet: `log_ignore_rule`, `monitor`, `monitor_location`, `monitor_result`, `monitor_result_hour`, `incident`, `sftp_endpoint`,
+`guide_progress`, `provider_key`, `certificate`, `certificate_target`, `benchmark_run` and `disk_health`.
 
 ## What this file holds
 
@@ -519,7 +520,7 @@ task" in `docs/architecture.md`.
 
 | Column of `schedule` | Means |
 |---|---|
-| `task_key` | A key of `taskDefinitions` in `src/shared/schedules.ts`: today `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh`, `domains_read`, `tailscale_read`, `network_read`, `truenas_read`, `home_ports_check`, `daily_summary`, `notifications_send` and, for each machine, `full_check`, `quick_check`, `automatic_updates` and `restart_window`. Plain text without a list in the database. The worker ignores a name that it does not know |
+| `task_key` | A key of `taskDefinitions` in `src/shared/schedules.ts`: today `fleet_backup`, `fleet_release_check`, `specs_refresh`, `proxmox_refresh`, `domains_read`, `location_database_refresh`, `pulse_read`, `tailscale_read`, `network_read`, `truenas_read`, `home_ports_check`, `daily_summary`, `notifications_send` and, for each machine, `full_check`, `quick_check`, `automatic_updates` and `restart_window`. Plain text without a list in the database. The worker ignores a name that it does not know |
 | `machine_id` | Null for the tasks of Fleet itself and for the default of a task that runs on each machine. A row with a machine wins over the default, also when it is off |
 | `enabled` | False switches the task off |
 | `cron_expression`, `interval_seconds` | Exactly one is filled. The database refuses both or none |
@@ -541,7 +542,7 @@ the code.
 
 ## Checks and notifications
 
-`expected_state` and `check_result` are filled by the checks ("Checks" in `docs/architecture.md`). They call `notify`, and the sender uses `notification`. The reader of the audit fills `update_state`. Nothing fills the other tables yet. What the columns are for:
+`expected_state` and `check_result` are filled by the checks ("Checks" in `docs/architecture.md`). They call `notify`, and the sender uses `notification`. Readers of the audit fill `update_state` and `firewall_state`, and the polls `integration_state`. What the columns are for:
 
 | Column | Means |
 |---|---|
@@ -564,7 +565,7 @@ the code.
 
 - `pnpm db:generate` writes them, `web` applies them at start, and `pnpm db:migrate` applies them by hand.
 - **Never change a migration that is on `master` or on the branch of the current phase** (`phase-3` now). Databases that have it will not run it again.
-- **A work branch adds one migration, made last.** If another work branch got its migration into the branch of the phase first: rebase on that, take its
+- **A work branch adds at most one migration, made last** (rule 12 of `AGENTS.md`). Phase 3 has three: `0006_monitoring` from the foundation, `0007_diagnostics` from Diagnostics, and `0008_parked_state`, which the lead made at the end. The other packages were told to make none and to ask the lead: that was the way of that phase only. If another work branch got its migration into the branch of the phase first: rebase on that, take its
   `drizzle/` in full, run `pnpm db:generate` again. Do not merge `drizzle/meta/` by hand.
 - **Do not add a column and a new check to the same table in one migration.** Drizzle then copies the new column from the old
   table, where it does not exist, and SQLite takes its quoted name for a text. That is why `machine_address.evidence` has no

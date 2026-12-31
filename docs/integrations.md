@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.35.0 |
+| Version | 0.36.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 13:59 CST |
+| Last modified | 2026-12-31 16:35 CST |
 
 | Service | Client |
 |---|---|
@@ -24,8 +24,8 @@
 | TrueNAS | Through Pulse: `src/server/integrations/pulseTrueNas.ts`. Directly, only with a key: `src/worker/trueNas/trueNasClient.ts`, with the access in `src/server/trueNas/trueNasAccess.ts` |
 | Tailscale otherwise, Dokploy | None in the app. The roles use the commands on the machine, and `fleet-pulse` the API of Dokploy |
 
-A new client goes into `src/server/integrations/`. For Tailscale and Dokploy, this file records what was
-proven on disposable Ubuntu 24.04 machines on 2026-12-29, by hand and then with the roles, for whoever writes the clients.
+A new client goes into `src/server/integrations/`. For Dokploy, and for the Services of Tailscale, this file records what was
+proven on disposable Ubuntu 24.04 machines on 2026-12-29, by hand and then with the roles, for whoever writes a client.
 
 ## Webhook, ntfy and Discord
 

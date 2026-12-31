@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.50.0 |
+| Version | 0.51.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 13:43 CST |
+| Last modified | 2026-12-31 16:35 CST |
 
 ## Standing rules for everyone working on this
 
@@ -94,7 +94,7 @@ Open points:
 
 - **Test machines:** VMs on the owner's Proxmox server by `~/fleet-build/scripts/pve.sh` where the test allows it (owner, 2026-12-30). Droplets only for what needs a public address or IPv6.
 
-## Phase 3: Monitoring (in progress on the branch `phase-3`)
+## Phase 3: Monitoring (built and merged into `phase-3`; the acceptance test is running)
 
 | Part | State |
 |---|---|
@@ -106,15 +106,17 @@ Open points:
 | Tab System and the sections of the audit behind it | Merged: `fleet-audit` reads software, schedules, containers, updates, routes and the firewall of a Proxmox node, and the tab shows each section with its changes and a search. What was tried is in `KNOWN_ISSUES.md` 207 |
 | Updates of a machine and the page Updates | Merged: installing security updates, restarting a machine and its schedule are jobs, and the page lists all machines by urgency |
 | Home gateway | Merged: Fleet reaches machines at home through their gateway, asks network devices, and makes the open ports of a home findings of the checks. The limits are in `KNOWN_ISSUES.md` 225, 226 and 252 |
-| Fix it and the page Firewall | Built, waiting for its merge and for the test by another agent. Shown on guests of Ubuntu 24.04, 26.04 and Debian 13 with the real worker code: the five changes of the spec, a cut tailnet, a restart and a killed worker. Not tried: a machine at home and a real public address |
-| Pulse and traffic | Being built |
-| TrueNAS | Built on the branch `p3-truenas`: tab, checks, updates, look from outside and guide, from Pulse and without a key in Fleet. A key in Fleet is an extra that waits for the owner's answer. The setup with a temporary admin key (section 8 of the spec) is on the branch `p3-truenas-setup`. Its log servers come in phase 4 |
-| Updates on several machines, the restart window | Built on the branch `p3-updates-many`: one machine after the other with a stop at the first problem, and a weekly window in which a machine restarts when it needs it. Shown on three guests of Ubuntu 24.04 with the real worker: a run that stopped at a held package lock, a killed worker, a window that opened during a job, one over midnight with two machines of the same main role, and a machine that did not come back. Not tried: a machine behind a home gateway and other systems |
-| The acceptance test of the phase | Not begun. It comes after the ones above |
+| Fix it and the tab Firewall | Merged. The second test by another agent is running. Shown on guests of Ubuntu 24.04, 26.04 and Debian 13 with the real worker code: the five changes of the spec, a cut tailnet, a restart and a killed worker. Not tried: a machine at home and a real public address |
+| Pulse and traffic | Merged: `install.sh --pulse` runs Pulse on the central machine, the worker reads it, a setup and a button install its agent, and the tab Usage shows the values and the traffic of the billing period. Its backups are made with those of Fleet and restored with `fleet restore`. Not tried: a real Proxmox node in Pulse, and the policy for the Service `svc:pulse` |
+| TrueNAS | Merged: tab, checks, updates, look from outside and guide, from Pulse and without a key in Fleet, and the setup with a temporary admin key (section 8 of the spec). A key in Fleet is an extra that waits for the owner's answer (`TODO.md`). The log servers of the setup come in phase 4 |
+| Updates on several machines, the restart window | Merged: one machine after the other with a stop at the first problem, and a weekly window in which a machine restarts when it needs it. Shown on three guests of Ubuntu 24.04 with the real worker: a run that stopped at a held package lock, a killed worker, a window that opened during a job, one over midnight with two machines of the same main role, and a machine that did not come back. Not tried: a machine behind a home gateway and other systems |
+| The migration at the end of the phase | Merged: `0008_parked_state` (`DECISIONS.md` 464 and 465) |
+| Documentation test by a fresh agent | Done: it planned four changes from `AGENTS.md` and `docs/` alone. The gaps and false statements that it found are fixed |
+| The acceptance test of the phase | Running, on the merged state |
 
 ## Next
 
-1. The rest of Phase 3, Monitoring, in the order of the table above. Its scope and "Done when" list are in section 13 of `FLEET_SPEC.md`.
+1. The end of Phase 3: the acceptance test and the second test of the firewall, then what they find. The "Done when" list is in section 13 of `FLEET_SPEC.md`.
 
 The published 0.2.0 was looked at from the internet, on rented servers: a fresh installation, the update from 0.1.4 with the button and
 with `install.sh`, and a power cut. Not tested: an update of a Fleet that has already set up machines, one in which `install.sh` restarts

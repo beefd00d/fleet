@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.58.0 |
+| Version | 0.59.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 15:55 CST |
+| Last modified | 2026-12-31 16:39 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -289,12 +289,13 @@ Until then agents report to the machine's own name, which needs this rule instea
   proves nothing about others. The owner's workstation does it.
 - Anyone with root can remove the mark that keeps it closed (`fleet_lockdown.fact`, see "Closing public SSH" in `docs/architecture.md`). That is not a new risk, because root can also change UFW.
 - **A check is true for the moment in which it was made.** Root on the machine can open SSH again a minute later, in ways that no check reads, such as a script at the start. Fleet then notices it:
-  - over IPv4 within a day: once a day it asks 22, 5822 and every TCP port that UFW's rules let everybody reach at the last check (at most 500, those of single rules first), without a login. On other ports than those two, only an SSH server's greeting counts;
+  - over IPv4 within the hour on 22, 5822, the ports on which the machine says that SSH listens, and those that answered before (`quick_check`);
+  - over IPv4 within a day on the others: once a day it asks 22, 5822 and every TCP port that UFW's rules let everybody reach at the last check (at most 500, those of single rules first), without a login. On other ports than those two, only an SSH server's greeting counts;
   - over IPv6 within the hour, when a machine that looks from outside is chosen in Settings > Checks, and otherwise not before the next "Check it now", because the worker has no IPv6;
-  - on a port that was opened after the last check, also not before the next one.
+  - on a port that was opened after the last check and on which the machine does not say that SSH listens, also not before the next one.
 - **Silence alone proves nothing.** Fleet calls an address closed only when the same ports had answered it earlier. When its own network breaks after that, on a machine that is closed already, silence looks the same. The log of the job says when a port last answered.
 - **What no check sees:** an SSH server that greets only some clients or only after a knock, one that is reached over UDP, and one in a container.
-- **Fleet logs in to every managed machine every 6 hours** and runs its own `fleet-audit` with sudo (`full_check`), which only reads. It finds a rule or an SSH server that a restart would load, and an opening over IPv6, within that time. `specs_refresh` still asks the public ports once a day, from outside.
+- **Fleet logs in to every managed machine every 6 hours** and runs its own `fleet-audit` with sudo (`full_check`), which only reads. Every hour it does so for the parts about SSH and the firewall (`quick_check`). It finds a rule or an SSH server that a restart would load, and an opening over IPv6, within that time. `specs_refresh` still asks the public ports once a day, from outside.
   - The program is sent each time. The copy on the machine is never trusted, and the answer still is only as honest as the machine: whoever has root there can fake it.
   - It gives Fleet no right that it did not have: its key could log in with sudo before too. Who has the central machine has all servers, with or without this task.
   - A failed login changes nothing that is saved. The whole answer is kept in the database. `fleet-audit` leaves secrets out, but the answer names users, open ports and fingerprints of keys, so a backup of Fleet holds these too.
@@ -350,7 +351,7 @@ are in `DOCKER-USER`, which Docker checks before its own and never empties. They
   because every container port would be open.
 - **Docker networks with a custom interface name** are still closed to the internet, but their containers cannot use
   another container's published port through the host's address.
-- **`ufw disable` also opens a locked down machine.** `fleet_ssh_port` answers from the internet at once. No notice appears, but the page of the machine says so after the next daily look from outside.
+- **`ufw disable` also opens a locked down machine.** `fleet_ssh_port` answers from the internet at once. The next `quick_check`, within the hour, finds that UFW is off and sends a critical message.
 - `ufw disable` leaves the IPv4 Docker rules in place until the next restart. Container ports on IPv6 and Swarm's 2377
   are public at once, and after the restart every published port is, and containers reach Tailscale SSH.
 - **A reload must not open the machine.** `ufw reload` removes every rule and loads them again, and for 0.6 to 1.1
