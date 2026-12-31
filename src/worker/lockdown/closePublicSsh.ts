@@ -18,7 +18,6 @@ import {
   listPublicAddresses,
   publicSshClosed,
   readLastAnswers,
-  readLockdownState,
   saveAnswers,
   saveLockdownState,
   saveUnfinishedCheck,
@@ -87,12 +86,11 @@ export const lockDownMachine: Step = async (context) => {
   if (problem || !access) throw new StepFailure(problem ?? noTailnetLogin);
   const { mayRestart = false, homeNetwork = null } = jobParametersSchema.parse(job.parameters);
   saveUnfinishedCheck(database, machineId, stoppedCheck);
-  const openPorts = readLockdownState(database, machineId)?.openPorts;
   context.log('Looking at the machine for its addresses, because they can have changed since the last time');
   const wayIn = { access, files: writeSshFiles(context, access), sudoPassword: null };
   const { areAddressesRead } = await detectMachine(context, wayIn);
   // What the machine has just said about its lockdown replaced the row, and the check has not begun yet.
-  saveUnfinishedCheck(database, machineId, stoppedCheck, openPorts);
+  saveUnfinishedCheck(database, machineId, stoppedCheck);
   if (!areAddressesRead && readTarget(context).hosting === 'home') {
     throw new StepFailure(
       'Fleet could not read the addresses of the machine, so it cannot tell its home network. Nothing was changed',
@@ -274,7 +272,8 @@ async function followUndo(
     // Whatever answers on a port of SSH can be seen without a login.
     const reachable = (await askPorts(context, listPublicPorts(context))).filter(({ answer }) => answer === 'open');
     const openPorts = [...new Set(reachable.map(({ port }) => port))];
-    await saveFinding(context, (transaction) => saveUnfinishedCheck(transaction, machineId, failure, openPorts));
+    const look = { openPorts, hasLoggedIn: false };
+    await saveFinding(context, (transaction) => saveUnfinishedCheck(transaction, machineId, failure, look));
     const reach = reachable.length > 0 ? `the internet reaches ${reachable.map(describePort).join(' and ')}. ` : '';
     const isIncomplete = state?.hasUndoFailed && state.lastUndoAt !== before.lastUndoAt;
     return {
@@ -284,7 +283,7 @@ async function followUndo(
           `${state.isSshDown ? 'SSH does not answer there either, and the machine' : 'The machine has opened SSH meanwhile and'} ` +
           'tries again by itself. If its disk is full, free some space'
         : state
-          ? 'When Fleet last logged in, the undo on the machine was still armed, so the change was not undone yet. ' +
+          ? `When Fleet last logged in, at ${state.readAt}, the undo on the machine was still armed, so nothing was undone by then. ` +
             `${reach && 'From outside, '}${reach}To open SSH now, run on the machine or at the console of the provider: sudo fleet-restore-ssh`
           : `Fleet could not see whether the machine has undone the change. ${reach && 'It could not log in, but '}${reach}` +
             'If you cannot log in either, open the console of the provider and run: sudo fleet-restore-ssh',
@@ -300,7 +299,7 @@ async function followUndo(
   }
   const openAnswers = answers.filter(({ answer }) => answer === 'open');
   const open = openAnswers.map(describePort);
-  const openPorts = [...new Set(openAnswers.map(({ port }) => port))];
+  const look = { openPorts: [...new Set(openAnswers.map(({ port }) => port))], hasLoggedIn: true };
   const openedInstead =
     state.hasUndoFailed && lastUndoAt !== before.lastUndoAt
       ? `The settings that the machine had saved are damaged, so at ${lastUndoAt} it opened SSH instead of putting them back`
@@ -314,7 +313,7 @@ async function followUndo(
     );
     await saveFinding(context, (transaction) => {
       if (seen) saveLockdownState(transaction, machineId, { ...seen, failure });
-      else saveUnfinishedCheck(transaction, machineId, failure, openPorts);
+      else saveUnfinishedCheck(transaction, machineId, failure, look);
     });
     if (problem) return { confirmed: null, sentence: openedInstead ? `${openedInstead}. ${problem}` : problem };
     if (lockdown.since === before.lockdown.since) {
@@ -334,7 +333,7 @@ async function followUndo(
       return { confirmed: null, sentence: 'The machine is as it was before' };
     }
     // Such as after `fleet-rollback confirm` by hand, which keeps the change without the mark.
-    await saveFinding(context, (transaction) => saveUnfinishedCheck(transaction, machineId, failure, openPorts));
+    await saveFinding(context, (transaction) => saveUnfinishedCheck(transaction, machineId, failure, look));
     return {
       confirmed: null,
       sentence:

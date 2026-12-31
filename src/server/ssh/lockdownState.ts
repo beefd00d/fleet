@@ -197,11 +197,13 @@ export const listMachinesReachedFromOutside = (database: Reader): string[] =>
     })
     .map(({ machineId }) => machineId);
 
-/** The ports that were open at the last look. */
+const lookedAtPorts = [defaultSshPort, fleetSshPort];
+
+/** The ports that were open at the last look, or that the machine has opened again. */
 function readOpenPorts(database: Reader, machineId: string): number[] {
   const saved = readLockdownState(database, machineId);
-  if (!saved || saved.isLockedDown) return saved?.openPorts ?? [];
-  return wasClosedBefore(database, machineId) ? [defaultSshPort, fleetSshPort] : [];
+  if (!saved || saved.isLockedDown || saved.openPorts.length > 0) return saved?.openPorts ?? [];
+  return wasClosedBefore(database, machineId) ? lookedAtPorts : [];
 }
 
 export const forgetLockdownState = (database: Pick<Database, 'delete'>, machineId: string) =>
@@ -252,19 +254,25 @@ export function saveAnswers(
     .run();
 }
 
+/** What the internet reached of the ports 22 and 5822 at the end of a job that failed. */
+interface LastLook {
+  openPorts: number[];
+  /** Only then does silence mean something. Otherwise it can come from the network of Fleet. */
+  hasLoggedIn: boolean;
+}
+
 /**
- * Until a check gets to its end, nothing that the machine says about itself makes it closed again. `answering` has the
- * ports that the internet reaches now. Those that were open before stay, because silence can come from the network of Fleet.
+ * Until a check gets to its end, nothing that the machine says about itself makes it closed again. Ports that were open
+ * before still count as open until a look has shown something else.
  */
 export function saveUnfinishedCheck(
   database: Reader & Pick<Database, 'insert'>,
   machineId: string,
   failure: string,
-  answering: number[] = [],
+  { openPorts: answering, hasLoggedIn }: LastLook = { openPorts: [], hasLoggedIn: false },
 ) {
-  const openPorts = [...new Set([...readOpenPorts(database, machineId), ...answering])].sort(
-    (first, second) => first - second,
-  );
+  const kept = readOpenPorts(database, machineId).filter((port) => !hasLoggedIn || !lookedAtPorts.includes(port));
+  const openPorts = [...new Set([...kept, ...answering])].sort((first, second) => first - second);
   saveLockdownState(database, machineId, { isLockedDown: true, since: null, failure, openPorts });
 }
 
@@ -278,24 +286,25 @@ export function saveDetectedLockdown(
   { isLockedDown, since, ...evidence }: DetectedLockdown,
   seenAt: Date,
 ) {
+  const saved = readLockdownState(database, id);
+  // Also with another date: nobody has looked from outside since.
+  const openPorts = saved?.isLockedDown ? saved.openPorts : [];
   if (!isLockedDown) {
-    saveLockdownState(database, id, { isLockedDown, since }, seenAt);
+    // In the middle of a job this is no news, and the job needs the ports again.
+    saveLockdownState(database, id, { isLockedDown, since, openPorts }, seenAt);
     return;
   }
-  const saved = readLockdownState(database, id);
   const known = saved?.isLockedDown && saved.since === since ? saved : null;
   const failure = saved?.failure ?? null;
   const found = findOpenings(evidence, hosting);
   if (!found) {
     // A port that has answered stays open until somebody looks from outside again.
-    if (!saved?.openPorts.length && !failure) forgetLockdownState(database, id);
+    if (openPorts.length === 0 && !failure) forgetLockdownState(database, id);
     return;
   }
   const hasFound = explainOpenings(found) !== null;
   const hadFound = known && explainOpenings(known) !== null;
   if (known && !hasFound && !hadFound) return;
-  // Also with another date: nobody has looked from outside since.
-  const openPorts = saved?.openPorts ?? [];
   // Whatever lets SSH in now can have come after the last look from outside.
   saveLockdownState(database, id, { isLockedDown, since, openPorts, failure, ...found }, seenAt);
 }

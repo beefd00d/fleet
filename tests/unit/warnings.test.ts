@@ -39,7 +39,7 @@ describe('the warning that SSH is open to the internet', () => {
   });
 
   it('is there after a job that failed while SSH answered', () => {
-    saveUnfinishedCheck(database, machineId, 'It failed.', [22]);
+    saveUnfinishedCheck(database, machineId, 'It failed.', { openPorts: [22], hasLoggedIn: false });
     expect(shown()).toEqual(isOpen);
   });
 
@@ -70,10 +70,10 @@ describe('the warning that SSH is open to the internet', () => {
     saveLockdownState(database, machineId, { ...closed, openPorts: [22] });
     saveUnfinishedCheck(database, machineId, 'It has not ended.');
     expect(shown()).toEqual(isOpen);
-    // Silence at the end of a failed job proves nothing.
-    saveUnfinishedCheck(database, machineId, 'It failed.', []);
+    // Silence proves nothing when Fleet could not log in either.
+    saveUnfinishedCheck(database, machineId, 'It failed.', { openPorts: [], hasLoggedIn: false });
     expect(shown()).toEqual(isOpen);
-    saveLockdownState(database, machineId, closed);
+    saveUnfinishedCheck(database, machineId, 'It failed.', { openPorts: [], hasLoggedIn: true });
     expect(shown()).toEqual(isUnknown);
   });
 

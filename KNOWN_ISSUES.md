@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.64.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 02:15 CST |
+| Last modified | 2026-12-31 02:18 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -158,3 +158,4 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 178 | Porkbun's nameservers answer from many places, and Fleet sees only the nearest one. A public DNS server that asks another place can still get the old answer for a moment and keep it, for a new name up to 30 minutes | Wait. The step ends as skipped after 20 minutes and says which server still differs |
 | 179 | An extra address record that was deleted on the page Domains cannot be put back with **Undo** while the name has another entry | The history shows its value. Add it at Porkbun |
 | 180 | Found by reading, not tried: a preview of `proxmox.yml` (`--check`) on a node without Tailscale should stop in the role `proxmox_dns`, which asks `tailscale` for its settings | Preview with `--skip-tags proxmox_dns`, or after the first setup |
+| 181 | The warning that SSH is open stays on the dashboard while no closing of public SSH can get to its end, also when SSH is closed meanwhile, such as on a machine whose login over the tailnet is lost. The daily look does not take it away, because silence from outside can have other reasons | Make the login over the tailnet work, then close public SSH from the page |

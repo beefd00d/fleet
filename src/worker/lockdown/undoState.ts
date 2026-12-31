@@ -33,6 +33,7 @@ const markSchema = z.object({ locked_down: z.boolean(), confirmed_at: z.iso.date
 export type LockdownMark = Pick<LockdownState, 'isLockedDown' | 'since'>;
 
 export interface UndoState {
+  readAt: string;
   isArmed: boolean;
   secondsLeft: number | null;
   lastUndoAt: string | null;
@@ -60,6 +61,7 @@ export async function readUndoState(context: JobContext, wayIn: WayIn): Promise<
   const mark = answers.map((answer) => markSchema.safeParse(answer).data).find(Boolean);
   if (!undo) throw new StepFailure(`The machine does not say whether an undo is armed. ${problems}`);
   return {
+    readAt: new Date().toISOString(),
     isArmed: undo.armed,
     secondsLeft: undo.seconds_left,
     lastUndoAt: undo.last_run?.finished_at ?? null,
