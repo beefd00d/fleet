@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.34.0 |
+| Version | 0.35.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 02:48 CST |
+| Last modified | 2026-12-31 05:49 CST |
 
 ## Standing rules for everyone working on this
 
@@ -90,7 +90,7 @@ Open points:
 | DNS preview on the review screen | Merged: the review of a setup and of a new identifier shows each record as new, staying, changing, removed or in the way, from the same plan the job uses. Tested against the test double of Porkbun only |
 | The updater after a cut | Fixed, merged and released as 0.1.3: 42 of 42 cuts recovered, where 11 of 16 stayed down before |
 | Break-it test of the lockdown | Done on droplets: the lockdown held; five faults of the undo and of the "closed" state were found, all in the releases up to 0.1.3. Fixed, merged and released as 0.1.4. A final test of the development branch from the internet found no lockout; a test of the published 0.1.4 from the internet (fresh install, upgrade from 0.1.3 by the notes, cut tailnet, full disk) found none either. One small fault of a damaged older copy is in 0.1.4, stated in its notes, and fixed on the development branch |
-| Domains and DNS (Phase 2b) | Merged: one Domains page for all domains with a choice of domains, names, other records, history and undo; pointing a name at a machine with a check before saving, a wait for the domain's nameservers and then public DNS, a test of the site and Point back. A different agent tested it against the real provider: no data loss and no wrong change; its faults are fixed and a second round runs |
+| Domains and DNS (Phase 2b) | Merged: one Domains page for all domains with a choice of domains, names, other records, history and undo; pointing a name at a machine with a check before saving, a wait for the domain's nameservers and then public DNS, a test of the site and Point back. A different agent tested it against the real provider: no data loss and no wrong change; three rounds so far, the faults of each are fixed, and a short fourth round checks the last two fixes (public DNS asked only after two right looks; an address update that is out of date). Not tested with real data: two managed domains. CI runs on the trunk through a draft pull request and is green; `master` with 0.1.4 is merged into the trunk. A reader who had only `AGENTS.md` and `docs/` planned a change, and the eleven gaps that showed are closed |
 
 - **Test machines:** VMs on the owner's Proxmox server by `~/fleet-build/scripts/pve.sh` where the test allows it (owner, 2026-12-30). Droplets only for what needs a public address or IPv6.
 
