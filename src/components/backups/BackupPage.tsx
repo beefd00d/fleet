@@ -87,10 +87,10 @@ function PulseBackups({ pulse }: { pulse: NonNullable<Awaited<ReturnType<typeof 
       {!pulse.isRunning && pulse.problem && <Alert type="warning" showIcon title={pulse.problem} />}
       <ProTable<ShownBackup> {...tableProperties} headerTitle="Backups of Pulse" dataSource={pulse.backups} />
       <Typography.Paragraph type="secondary">
-        Made after each backup of Fleet on schedule and with <b>Back up now</b>, at most once in 10 minutes and 6 times
-        a day by hand. Pulse is stopped for a moment each time. They hold the history, settings and secrets of Pulse,
-        and only root can read them, in <code>/var/lib/fleet/pulse-backups</code>. Each is kept for 14 days. To go back
-        to one, run <code>sudo fleet restore &lt;file&gt;</code> on this machine.
+        Made after a backup of Fleet on schedule, at most twice a day, and with <b>Back up now</b>, at most 6 times a
+        day and once in 10 minutes. Pulse is stopped for a moment each time. They hold the history, settings and secrets
+        of Pulse, and only root can read them, in <code>/var/lib/fleet/pulse-backups</code>. Each is kept for 14 days.
+        To go back to one, run <code>sudo fleet restore &lt;file&gt;</code> on this machine.
       </Typography.Paragraph>
     </>
   );

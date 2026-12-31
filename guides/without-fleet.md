@@ -79,8 +79,10 @@ You need your own copy of three things from the old machine: a backup of the dat
 
 ```sh On your computer
 umask 077
-ssh -p 5822 alex@atlas 'sudo fleet backup >&2 && sudo tar -C / -cz var/lib/fleet/app/data/backups var/lib/fleet/app/data/keys etc/fleet/private/secret-key.env' > fleet-copy.tar.gz
+ssh -p 5822 alex@atlas 'sudo fleet backup >&2; sudo tar -C / -cz var/lib/fleet/app/data/backups var/lib/fleet/app/data/keys etc/fleet/private/secret-key.env' > fleet-copy.tar.gz
 ```
+
+The first line of the answer must begin with "Saved" and end with `.sqlite`. An error about Pulse after it does not matter for this copy.
 
 If `tar` says that `secret-key.env` does not exist, run the installer of Fleet 0.2.0 or newer first, and make the copy again.
 

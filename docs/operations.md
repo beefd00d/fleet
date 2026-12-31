@@ -176,8 +176,9 @@ folder of Pulse, with its history, settings and the key of its secrets, and the 
 - **Kept like those of Fleet:** those older than 14 days are removed after one on schedule has worked.
 - **No backup is made, with a warning,** when Pulse is stopped or does not work, when its data has more than 2 GB or 100,000 files, or when less than 3 GB would stay free. Needed are twice the size of the data. Pulse is not stopped then. `fleet backup` still ends with 0.
 - The warning, or the reason of a failure, is in Settings > Backups and in `sudo fleet status` until the next one works. `fleet status` also says when the last one is more than 8 days old. `journalctl -u fleet-pulse-backup` has all that the app asked for.
-- **After a power failure** Pulse is started again at the next start of the machine, and half a backup is removed. By hand: `sudo systemctl restart fleet-pulse-backup`.
-- The app gets at most one in 10 minutes, and 6 by hand and 2 on schedule in 24 hours. `sudo fleet backup` has no such limit.
+- **After a power failure** Pulse is started again at the next start of the machine, and half a backup is removed. The same happens when the command was killed. By hand: `sudo systemctl restart fleet-pulse-backup`. When the container of Pulse is gone or cannot start, run `install.sh` with `--pulse`.
+- The app gets at most one in 10 minutes, and 6 by hand and 2 on schedule in 24 hours. Those that failed count too. `sudo fleet backup` has no such limit.
+- **When space is short, none is made and so no old one is removed either.** Delete old ones yourself.
 - **More than 2 GB:** in Pulse, shorten how long it keeps its history. Until then copy the data by hand: stop Pulse with `sudo docker stop fleet-pulse`, copy `/var/lib/docker/volumes/fleet-pulse-data/_data`, and start it with `sudo docker start fleet-pulse`.
 - After **Go back** to a Fleet from before these backups, only `sudo fleet backup` makes one.
 - Point restic at this folder too. **Whoever has one of these files has the secrets of Pulse:** see "The backups of Pulse" in `docs/security.md`.
@@ -230,6 +231,7 @@ and also after a power failure in the middle, the data from before is put back.
 - What was measured or changed in Pulse after the backup is gone. **An agent that was installed after the backup has a token that Pulse does not know any more.** Install the agent again on the tab Usage of that machine.
 - On another central machine, install Pulse there first with `--pulse`, then give the path of the copy. The agents of other machines go on reporting to the old address, unless they use the Service of Pulse. The old central machine stays in Pulse until you remove it there.
 - A backup from a newer version of Pulse is refused.
+- When the present data is too large to be packed, or cannot be read, it is kept as a folder `_fleet-kept-<time>` in `/var/lib/docker/volumes/fleet-pulse-data`, and the message names it. Delete it when you do not need it.
 
 **On a new machine:** install Fleet there first, then do the same, and enter the client of Tailscale and the keys of Porkbun
 again, because backups do not have them. The spec's

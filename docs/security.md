@@ -204,9 +204,9 @@ key and the locked files are in one archive, because one is worth nothing withou
 the password and the tokens in Pulse and the keys that it holds. A copy elsewhere needs a place that encrypts, such as restic.
 
 - **The app cannot read, delete or restore them, and has no access to Pulse's data.** It writes one word, `scheduled` or `manual`, into `request/pulse-backup`. `fleet-pulse-backup` reads at most 32 bytes, as the updater does, and
-  removes everything else. Somebody who took over the app can so stop Pulse for a moment at most 8 times a day, and fill the disk only down to 3 GB.
+  removes everything else. Somebody who took over the app can so stop Pulse for a moment at most 8 times a day, also when the backups fail, and fill the disk only down to 3 GB.
 - The app sees names, times, sizes and the last result in `status/pulse-backups.json`, and no secret.
-- **The container of Pulse could put a link into its folder,** and root would copy what it points at. So links and everything else that is no plain file or folder are left out, and each file is opened without following one.
+- **The container of Pulse could put a link into its folder,** and root would copy what it points at. So links and everything else that is no plain file or folder are left out, and each file is opened without following one. **The databases are not opened by root:** a file beside a database can tell SQLite to delete any other file by its path. The user `nobody` checks each in a folder with nothing else.
 - **A backup is compared with the checksums inside it.** That finds damage, not a forger: whoever can write to the folder can also write the list. Restore only files that you made. What a forged one could do is limited: it makes plain files below Pulse's own folder and nothing else.
 
 ### What the Tailscale policy needs

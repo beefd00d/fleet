@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { readPulseBackups, requestPulseBackup } from '../../src/server/backups/pulseBackups';
@@ -34,6 +34,15 @@ it('asks the machine, and shows that until it has an answer', () => {
   expect(requestPulseBackup(hostDirectory, 'scheduled')).toBe(true);
   expect(readFileSync(requestFile, 'utf8')).toBe('scheduled');
   expect(readPulseBackups(hostDirectory)?.isRunning).toBe(true);
+  // The service of the machine is off.
+  utimesSync(requestFile, new Date(0), new Date(0));
+  expect(readPulseBackups(hostDirectory)?.isRunning).toBe(false);
+});
+
+it('does not make a backup of Fleet fail when it cannot ask', () => {
+  const { hostDirectory } = prepareHost({ runningSince: null, last: null, backups: [] });
+  rmSync(join(hostDirectory, 'request'), { recursive: true });
+  expect(requestPulseBackup(hostDirectory, 'scheduled')).toBe(false);
 });
 
 it.each([
