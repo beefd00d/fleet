@@ -31,7 +31,6 @@ let settings: WorkerSettings;
 let machines: ReturnType<typeof prepareMachines>;
 let clock: number;
 beforeEach(async () => {
-  vi.stubEnv('FLEET_OWNER_LOGINS', actor);
   vi.stubEnv('FLEET_ADMIN_USER', 'alex');
   database = await createDatabase();
   settings = parseWorkerSettings({

@@ -88,8 +88,9 @@ export const startServiceCheck = (database: Database, input: Pointing): JobQueue
     const planned = planPointing(transaction, input);
     if (!planned.ok) return planned;
     const { name, targets, current } = planned.plan;
-    const { domainId, machineId } = input;
-    return { ok: true, jobId: queueServiceCheck(transaction, { domainId, name, machineId, targets, current }) };
+    const { domainId, machineId, runsOnMachineId } = input;
+    const check = { domainId, name, machineId, runsOnMachineId, targets, current };
+    return { ok: true, jobId: queueServiceCheck(transaction, check) };
   });
 
 export const pointName = (database: Database, input: Pointing, actor: string): JobQueued =>

@@ -455,7 +455,10 @@ test('points a name at a machine, moves it to another one and points it back', a
   await expect(button(page, 'Save without the check')).toBeVisible();
   // Such as for the machine that Fleet runs on.
   found = {
-    lines: [{ state: 'unchecked', text: '192.0.2.21: not checked' }],
+    lines: [
+      { state: 'passed', text: 'copper is healthy. Online, says Pulse', isAboutMachine: true },
+      { state: 'unchecked', text: '192.0.2.21: not checked' },
+    ],
     answers: { ipv4: null, ipv6: null },
   };
   await runJob(fleet);
@@ -467,7 +470,7 @@ test('points a name at a machine, moves it to another one and points it back', a
   found = {
     lines: [
       { state: 'passed', text: 'Port 443 of 192.0.2.21 is open' },
-      { state: 'unchecked', text: 'Whether copper is healthy: not checked yet' },
+      { state: 'unchecked', text: 'Whether copper is healthy is not known. Not monitored yet', isAboutMachine: true },
     ],
     answers: { ipv4: true, ipv6: true },
   };
@@ -491,11 +494,14 @@ test('points a name at a machine, moves it to another one and points it back', a
   await button(page, 'Check the service').click();
   await expect(page.getByText('Fleet asks the machine for the service')).toBeVisible();
   found = {
-    lines: [{ state: 'warning', text: '192.0.2.30 gives no answer when it is asked for photos.example.com' }],
-    answers: { ipv4: false, ipv6: null },
+    lines: [
+      { state: 'warning', text: 'silver is down. Offline, say Pulse and Tailscale', isAboutMachine: true },
+      { state: 'unchecked', text: '192.0.2.30: not checked' },
+    ],
+    answers: { ipv4: null, ipv6: null },
   };
   await runJob(fleet);
-  await expect(page.getByText('192.0.2.30 gives no answer')).toBeVisible(jobTime);
+  await expect(page.getByText('silver is down. Offline')).toBeVisible(jobTime);
   await expect(page.getByText('silver has no IPv6 address, so the AAAA record is removed')).toBeVisible();
   await expectToFit(page);
   await expectReadableText(page);

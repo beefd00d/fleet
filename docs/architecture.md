@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.94.0 |
+| Version | 0.95.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 17:03 CST |
+| Last modified | 2026-12-31 17:04 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -390,8 +390,11 @@ With `coversNames` the job also stops when a record was added to the entry after
 
 - It tries ports 80 and 443 of each new address. Then `askSite` asks the address for the site by name, whatever DNS says, and compares the status with the one of where the name points now.
 - **An address of the machine that Fleet runs on is `unchecked`,** here and in `test_site`: Fleet asks from behind its firewall, so an answer does not show that visitors get one.
-- A line is `passed`, `warning` or `unchecked`. **What nobody looked at is never `passed`**: the health of the machine, Dokploy and the certificate on the new machine are always `unchecked`, because the check does not ask for them, and so is
+- A line is `passed`, `warning` or `unchecked`. **What nobody looked at is never `passed`**: Dokploy and the certificate on the new machine are always `unchecked`, because the check does not ask for them, and so is
   IPv6 when the central machine has none.
+- **The first line is the health of the machine,** from `readMonitoring` like on the dashboard, with the worst reason. `healthy` is `passed`. `warning`, `at_risk`, `down`, `offline` and a machine that is not set up are a `warning`. `unknown` is `unchecked` and says why.
+  When the service runs on another machine than the one that visitors reach, that one has a line too.
+  These lines have `isAboutMachine`, because a healthy machine does not mean that Fleet looked at the service: the button then still says **Move without the check** when nothing else could be looked at.
 - For a new name IPv4 and IPv6 are both chosen only when the service answered on both. An existing name keeps its families, as far as the new machine has them,
   but the AAAA record is not preselected when the service answered over IPv4 and not over IPv6. When IPv6 could not be checked it stays, with a warning, because removing it is a change that nobody asked for.
 - A site that answers only without HTTPS gets a warning, and a redirect there does not count as working: it most likely leads to HTTPS.
@@ -928,7 +931,7 @@ makes the card tall. Columns in `hiddenAtFirst` are off until the owner turns th
 identifier, purpose and `alsoSearched` (`machineFilters.ts`). The guests of a Proxmox node are no machines, and are only on the page of the node.
 
 **The status with its reasons** comes from `describeStatus` in `src/server/machines/health.ts`, the one place with the rules of section 8 of the spec, in their order. It is pure: `readMonitoring`
-(`monitoring.ts`) reads everything about all machines, or one, from the database and hands it over. No page ever asks an outside service. A machine that is not `active` shows its lifecycle.
+(`monitoring.ts`) reads everything about all machines, or one, from the database and hands it over. The worker calls it too, and has no settings of the web process, so nothing in it may use `getWebSettings`. No page ever asks an outside service. A machine that is not `active` shows its lifecycle.
 
 | Status | When |
 |---|---|
