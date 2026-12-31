@@ -12,6 +12,12 @@ export interface FakeTailscale {
   hasServerTag: boolean;
   hasDevicesScope: boolean;
   canDeleteKeys: boolean;
+  /** What the list of devices has. */
+  devices: unknown[];
+  /** False while Tailscale answers nothing but errors. */
+  isWorking: boolean;
+  /** How often the list was asked for. */
+  listRequests: number;
   /** The bodies with which keys were asked for. */
   created: unknown[];
   /** The keys that exist now. */
@@ -27,6 +33,9 @@ export async function startFakeTailscale(): Promise<FakeTailscale> {
     hasServerTag: true,
     hasDevicesScope: true,
     canDeleteKeys: true,
+    devices: recorded.devices.devices,
+    isWorking: true,
+    listRequests: 0,
     created: [],
     keys: [],
     stop: () =>
@@ -37,6 +46,7 @@ export async function startFakeTailscale(): Promise<FakeTailscale> {
   };
   const good = (body: unknown) => ({ status: 200, body });
   const answer = (request: string, token: string | undefined, body: string) => {
+    if (!fake.isWorking) return { status: 500, body: { message: 'internal server error' } };
     if (request === 'POST /oauth/token') {
       const sent = new URLSearchParams(body);
       const isKnown =
@@ -44,8 +54,10 @@ export async function startFakeTailscale(): Promise<FakeTailscale> {
       return isKnown ? good(recorded.token) : recorded.wrongSecret;
     }
     if (token !== `Bearer ${recorded.token.access_token}`) return recorded.wrongSecret;
-    if (request === 'GET /tailnet/-/devices')
-      return fake.hasDevicesScope ? good(recorded.devices) : recorded.missingScope;
+    if (request === 'GET /tailnet/-/devices') {
+      fake.listRequests += 1;
+      return fake.hasDevicesScope ? good({ devices: fake.devices }) : recorded.missingScope;
+    }
     if (!fake.hasKeysScope) return recorded.missingScope;
     if (request === 'POST /tailnet/-/keys') {
       if (!fake.hasServerTag) return recorded.wrongTag;

@@ -1,5 +1,5 @@
 {
-  "about": "Answers of the API v2 of Tailscale on 2026-12-30, with invented IDs and keys",
+  "about": "Answers of the API v2 of Tailscale on 2026-12-30, with invented IDs and keys. madeUpDevices is not recorded: it is written after Tailscale's description of the API, read on 2026-12-31",
   "token": {
     "access_token": "tskey-api-kExample1CNTRL-abc",
     "token_type": "Bearer",
@@ -45,5 +45,69 @@
   },
   "devices": {
     "devices": []
+  },
+  "madeUpDevices": {
+    "devices": [
+      {
+        "addresses": ["100.64.0.10", "fd7a:115c:a1e0::10"],
+        "user": "owner@example.dev",
+        "clientVersion": "1.106.6-example",
+        "updateAvailable": false,
+        "os": "linux",
+        "created": "2026-12-29T09:00:00Z",
+        "keyExpiryDisabled": true,
+        "expires": "0001-01-01T00:00:00Z",
+        "authorized": true,
+        "isExternal": false,
+        "blocksIncomingConnections": false,
+        "isEphemeral": false,
+        "id": "1000000000000001",
+        "nodeId": "nExample1CNTRL",
+        "name": "harbor.example-tailnet.ts.net",
+        "hostname": "harbor",
+        "tags": ["tag:fleet"],
+        "connectedToControl": true
+      },
+      {
+        "addresses": ["100.64.0.11", "fd7a:115c:a1e0::11"],
+        "user": "owner@example.dev",
+        "clientVersion": "1.106.6-example",
+        "updateAvailable": false,
+        "os": "linux",
+        "created": "2026-12-29T09:00:00Z",
+        "keyExpiryDisabled": true,
+        "expires": "0001-01-01T00:00:00Z",
+        "authorized": true,
+        "isExternal": false,
+        "blocksIncomingConnections": false,
+        "isEphemeral": false,
+        "id": "1000000000000002",
+        "nodeId": "nExample2CNTRL",
+        "name": "atlas.example-tailnet.ts.net",
+        "hostname": "atlas",
+        "tags": ["tag:server"],
+        "connectedToControl": true
+      },
+      {
+        "addresses": ["100.64.0.12", "fd7a:115c:a1e0::12"],
+        "user": "owner@example.dev",
+        "clientVersion": "1.106.6-example",
+        "updateAvailable": false,
+        "os": "iOS",
+        "created": "2026-12-29T09:00:00Z",
+        "keyExpiryDisabled": false,
+        "expires": "2027-06-27T09:00:00Z",
+        "authorized": true,
+        "isExternal": false,
+        "blocksIncomingConnections": false,
+        "isEphemeral": false,
+        "id": "1000000000000003",
+        "nodeId": "nExample3CNTRL",
+        "name": "phone-of-sam.example-tailnet.ts.net",
+        "hostname": "Phone of Sam",
+        "connectedToControl": false,
+        "lastSeen": "2026-12-30T20:15:00Z"
+      }
+    ]
   }
 }

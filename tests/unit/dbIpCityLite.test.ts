@@ -11,8 +11,9 @@ import {
 } from '../../src/server/integrations/dbIpCityLite';
 import { parseWorkerSettings } from '../../src/server/settings';
 import { fetchMissingLocationDatabase } from '../../src/worker/locationDatabase';
+import { refreshLocationDatabase } from '../../src/worker/tasks/refreshLocationDatabase';
 import { buildLocationDatabase, recordedPlaces } from '../locationDatabase';
-import { createTemporaryDirectory } from '../testDatabase';
+import { createDatabase, createTemporaryDirectory } from '../testDatabase';
 
 const address = '192.0.2.10';
 const content = buildLocationDatabase([
@@ -149,6 +150,26 @@ describe('the download of the database', () => {
       await fetchMissingLocationDatabase(settingsFor(source.address), signal);
       expect(source.requests).toHaveLength(1);
       expect(existsSync(databaseFile)).toBe(true);
+    });
+
+    it('is made again by the monthly refresh, and never twice at the same time', async () => {
+      const source = await serve((_, response) => response.end(gzipSync(content)));
+      const settings = settingsFor(source.address);
+      const database = await createDatabase();
+      await Promise.all([
+        fetchMissingLocationDatabase(settings, signal),
+        refreshLocationDatabase(database, settings, signal),
+      ]);
+      expect(source.requests).toHaveLength(1);
+      await refreshLocationDatabase(database, settings, signal);
+      expect(source.requests).toHaveLength(2);
+      expect(await refreshLocationDatabase(database, settingsFor(), signal)).toMatchObject({
+        skipped: expect.any(String) as string,
+      });
+
+      const failing = await serve((_, response) => response.writeHead(503).end());
+      await expect(refreshLocationDatabase(database, settingsFor(failing.address), signal)).rejects.toThrow('503');
+      expect(lookUpAddress(databaseFile, address)).toMatchObject({ city: 'New York' });
     });
 
     it('replaces a damaged file', async () => {
