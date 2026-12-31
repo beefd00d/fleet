@@ -1,8 +1,8 @@
 ---
 title: Updating Fleet and going back
-version: 1.2.1
+version: 1.2.2
 created: 2026-12-30 06:45 CST
-modified: 2026-12-31 06:36 CST
+modified: 2026-12-31 06:41 CST
 tested: 2026-12-30
 tested_versions: Ubuntu 24.04
 tested_limits: IPv6 and a computer with macOS were not tested.
@@ -61,7 +61,7 @@ It shows the version, the last backup and what is wrong. This puts a Fleet in or
 sudo systemctl restart fleet-updater
 ```
 
-To install an older version on purpose, take that version in your clone and allow it. This keeps the database. **Do not do it with version 0.1.4 or older:** it deletes the key that opens Fleet's saved keys, and it cannot read the database.
+To install an older version on purpose, take that version in your clone and allow it. This keeps the database. **Do not do it with version 0.1.4 or older:** it cannot read the database, and Fleet then cannot log in to your machines until you have run the installer from the newer version again.
 
 ```sh On your computer
 git checkout v<version>

@@ -1,11 +1,11 @@
 ---
 title: Setting up a machine without Fleet
-version: 1.5.0
+version: 1.5.1
 created: 2026-12-30 06:45 CST
-modified: 2026-12-31 00:57 CST
+modified: 2026-12-31 06:41 CST
 tested: 2026-12-30
 tested_versions: Ubuntu 24.04 and Debian 13
-tested_limits: A key took the place of the sign-in link of Tailscale. IPv6 and a computer with macOS were not tested. The way in which public SSH opens again by itself was changed after this test.
+tested_limits: A key took the place of the sign-in link of Tailscale. IPv6 and a computer with macOS were not tested. The way in which public SSH opens again by itself was changed after this test, and so were the commands that copy the old secret and put it in place.
 ---
 
 For setting up a machine before Fleet exists, or when Fleet is gone. Keep a copy of this guide outside Fleet.
@@ -79,8 +79,10 @@ You need your own copy of three things from the old machine: a backup of the dat
 
 ```sh On your computer
 umask 077
-ssh -p 5822 alex@atlas 'sudo fleet backup >&2 && sudo tar -C / -cz var/lib/fleet/app/data/backups var/lib/fleet/app/data/keys opt/fleet/settings.env' > fleet-copy.tar.gz
+ssh -p 5822 alex@atlas 'sudo fleet backup >&2 && sudo tar -C / -cz var/lib/fleet/app/data/backups var/lib/fleet/app/data/keys etc/fleet/private/secret-key.env' > fleet-copy.tar.gz
 ```
+
+If `tar` says that `secret-key.env` does not exist, run the installer of Fleet 0.2.0 or newer first, and make the copy again.
 
 **Keep this file like a password.** Whoever has it can log in to all your machines.
 
@@ -94,17 +96,20 @@ ssh -p 5822 alex@atlas 'sudo fleet backup >&2 && sudo tar -C / -cz var/lib/fleet
 4. **You:** put the old keys and the old secret in the place of the new ones. Copy all of it at once:
    ```sh On the central machine
    sudo sh -c '
-     secret() { grep SECRET_KEY= $1/opt/fleet/settings.env; }
+     secret() { grep -hsE "^[A-Z_]*SECRET_KEY=.?[0-9a-f]{64}" $1/etc/fleet/private/secret-key.env $1/opt/fleet/settings.env | head -n 1; }
      keys=var/lib/fleet/app/data/keys
      [ -n "$(secret old)" ] &&
      install -o 1000 -g 1000 -m 600 old/$keys/* /$keys/ &&
      sed -i /SECRET_KEY=/d /opt/fleet/settings.env &&
      secret old >> /opt/fleet/settings.env &&
+     rm -f /etc/fleet/private/secret-key.env &&
      diff -r old/$keys /$keys &&
      [ "$(secret old)" = "$(secret "")" ] &&
      echo "The old keys and the old secret are in place." ||
      echo "FAILED. Do not go on."'
    ```
+   It also deletes the second copy of the new secret, which the installer makes again from the old one.
+
    It must end with "The old keys and the old secret are in place." Without that line, run it again. Fleet could not open the old keys otherwise, and could not log in to your machines.
 5. **You:** run the same command of the installer again, so that Fleet starts with them.
 6. **You:** find the newest backup of the copy:

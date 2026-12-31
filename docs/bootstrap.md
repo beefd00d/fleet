@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.54.0 |
+| Version | 0.55.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 04:01 CST |
+| Last modified | 2026-12-31 06:41 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -874,6 +874,7 @@ installation and an update with the button use the same code and the same checks
 | `fleet-updater.path`, `.service` | Start the updater when the app asks for a version, and at boot | The role |
 | `fleet-reserve.service` | Frees the reserve before Docker starts, when the disk is full | The role |
 | `/etc/fleet/updater.json` | Repository, addresses, name of the images, and the version of the setup | The role |
+| `/etc/fleet/private/secret-key.env` | A second copy of `FLEET_SECRET_KEY`, and nothing else | The role |
 | `/opt/fleet/bin/cosign` | Checks signatures. Pinned with a checksum | The role |
 | `/opt/fleet/settings.env` | Owner login, timezone, address of the list of releases, what the first-run setup starts with, and the secrets below | The role |
 | `/opt/fleet/compose.yaml`, `.env`, `releases/` | What runs now, from the signed release | The updater |
@@ -914,8 +915,13 @@ Folders in `/var/lib/fleet/app`, which only root can open, and what the containe
   The other options for answers are used on a new machine only.
 - **While a setup runs, the same command only follows it.** `warn_about_unused_options` then names every option that has no effect: those
   that a next run takes, such as `--tailscale-auth-key`, and the answers that are saved already with another value.
-- **`FLEET_SECRET_KEY` is made once** and read back from `settings.env` on every later run. It locks Fleet's SSH keys. Without
-  the old file a new one is made, and the old keys cannot be opened any more.
+- **`FLEET_SECRET_KEY` is made once** and read back on every later run, by `tasks/secret_key.yml`. It locks Fleet's SSH keys, and with another
+  one they cannot be opened any more. It is in `settings.env` and in `/etc/fleet/private/secret-key.env`, because the template of 0.1.4 and older writes
+  `settings.env` without it. The role takes it from either file and writes both. When they differ, or one is damaged, it stops before it
+  writes a setting, and the owner chooses. A line that it cannot read, such as one with a space before it, counts as damaged and never as missing. Only when neither has a key it makes one.
+  The second file is in `/etc/fleet`, because the older role leaves it alone there, and outside the data folder, which has what the key opens.
+  Its folder is closed, because Ansible makes a new file readable for everybody for a moment before it sets the mode.
+  The app, the updater, `fleet backup` and `fleet restore` never read it.
 - `fleet_admin_ssh_keys`, `fleet_tailscale_client_id` and `fleet_tailscale_client_secret` are passed on, for setting up
   other machines. The Tailscale client is optional: one that is entered in Fleet comes first. Tasks that handle these are `no_log`.
 - `fleet_repository` comes from the `origin` of the clone that runs `install.sh`. A value in `/etc/fleet/bootstrap.yml`

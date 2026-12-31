@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.67.0 |
+| Version | 0.68.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 05:26 CST |
+| Last modified | 2026-12-31 06:41 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -268,3 +268,6 @@ Choices made where the spec left room, with the reason. Newest last.
 | 256 | Of two saves of the same name or record the last one counts: the earlier one makes no more changes, and the later one begins with what it left | A move that was cut off ran over the one back that the owner chose after it |
 | 257 | Public DNS servers are asked only after two looks in a row in which each nameserver that is waited for gave the new addresses, the second at least 5 seconds after the first | A nameserver of Porkbun can give "no address" again for almost 3 seconds after its first right answer. A public server that asked it then kept that for 30 minutes, longer than Fleet waits |
 | 258 | An update of addresses writes only what is still the main address when its job runs. A name that was pointed gets the address that the owner confirmed, and so does an undo | The update has no other purpose than to follow the machine. A pointed name must not go to an address that the owner never saw, and the page offers the new one |
+| 259 | The release with Phase 2 and 2b is 0.2.0, with `Machine setup: changed` | It adds pages and new tables. The button brings neither the secret key, nor the network rule for the worker, nor the repaired undo |
+| 260 | `install.sh` is never used to go from 0.2.0 or newer back to 0.1.4 or older. **Go back**, or `fleet install X.Y.Z --allow-downgrade --backup <file>` on the machine, does it | 0.1.4 refuses the newer database, so the run ends with 0.2.0 on the older setup, without its secret key |
+| 261 | `FLEET_SECRET_KEY` is also kept in `/etc/fleet/private/secret-key.env`. When it differs from the one in `settings.env`, or one is damaged, the role stops and the owner chooses | The setup of 0.1.4 writes `settings.env` without the key, and the next setup would make another one, which locks Fleet's SSH keys for good. In `/etc/fleet`, because the older role leaves it alone there, and outside the data folder, which has what it opens. The folder `private` is closed, because Ansible makes a new file readable for a moment |
