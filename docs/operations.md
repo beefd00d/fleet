@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.26.0 |
+| Version | 0.27.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 00:57 CST |
+| Last modified | 2026-12-31 06:36 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -93,6 +93,11 @@ go on:
 ```
 git checkout vX.Y.Z && ./bootstrap/install.sh --allow-downgrade root@<ip>
 ```
+
+**Never do this from 0.2.0 or newer to 0.1.4 or older.** The older setup writes `/opt/fleet/settings.env` without
+`FLEET_SECRET_KEY`. The next run of a newer one makes another key, and Fleet's SSH keys and the keys of Tailscale and Porkbun stay
+locked for good. The older Fleet also refuses the newer database, so nothing is gained. Use only the `fleet install` command below, which
+leaves the settings alone. If it has happened, put the old line back before the next run of `install.sh`.
 
 1. The roles, the settings and the `fleet` program of the older version replace the newer ones. Packages and Docker are not
    downgraded, and what only the newer setup added stays.
