@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { httpsPort } from './home';
 import { idSchema } from './formats';
 
-// What Fleet reads from the API of a TrueNAS system. It only looks: nothing here starts anything there.
+// What Fleet knows about a TrueNAS system, from Pulse or from its own API. It only looks: nothing here starts anything there.
 
 const amount = z.number().nonnegative().nullable();
 const isoMoment = z.iso.datetime().nullable();
@@ -22,6 +22,21 @@ const poolSchema = z.object({
   running: z.object({ name: z.string(), percent: amount }).nullable(),
 });
 export type TrueNasPool = z.infer<typeof poolSchema>;
+
+export const onlinePool = 'ONLINE';
+/** It has lost a disk and still works. */
+export const degradedPool = 'DEGRADED';
+/** Such as `FAULTED`, `UNAVAIL` or `SUSPENDED`: nobody can use what is on it. */
+export const isPoolFaulted = ({ status }: Pick<TrueNasPool, 'status'>) =>
+  status !== onlinePool && status !== degradedPool;
+
+const rankOf = (pool: TrueNasPool) => {
+  if (isPoolFaulted(pool)) return 0;
+  if (pool.status === degradedPool) return 1;
+  return pool.isHealthy ? 3 : 2;
+};
+/** The worst first. */
+export const comparePools = (first: TrueNasPool, second: TrueNasPool) => rankOf(first) - rankOf(second);
 
 const diskSchema = z.object({
   name: z.string(),
@@ -56,7 +71,15 @@ const replicationSchema = z.object({
   endedAt: isoMoment,
 });
 
-/** A part is null when TrueNAS did not give it, and `notRead` then says why. */
+const appSchema = z.object({
+  name: z.string(),
+  state: z.string(),
+  hasUpdate: z.boolean(),
+  /** TCP ports of the system that lead to it. */
+  ports: z.array(z.int()),
+});
+
+/** A part is null when it could not be read, and `notRead` then says why. */
 export const trueNasDataSchema = z.object({
   version: z.string(),
   cpuModel: z.string().nullable(),
@@ -74,14 +97,29 @@ export const trueNasDataSchema = z.object({
   replications: z.array(replicationSchema).nullable(),
   /** Those that start with the system and do not run. */
   stoppedServices: z.array(z.string()).nullable(),
-  apps: z.array(z.object({ name: z.string(), state: z.string(), hasUpdate: z.boolean() })).nullable(),
+  apps: z.array(appSchema).nullable(),
   virtualMachines: z.array(z.object({ name: z.string(), state: z.string() })).nullable(),
+  /** Pulse never says it. */
   update: z.object({ newVersion: z.string().nullable(), problem: z.string().nullable() }).nullable(),
-  /** Whether the key may do more than look. Null when TrueNAS did not say. */
+  /** Whether the key that Fleet keeps may do more than look. Null when TrueNAS did not say, and from Pulse. */
   canChange: z.boolean().nullable(),
   notRead: z.array(z.string()),
 });
 export type TrueNasData = z.infer<typeof trueNasDataSchema>;
+
+/** What Pulse says about a TrueNAS system, in its part of the table `snapshot`. */
+const pulseTrueNasSchema = z.object({
+  /** When Pulse itself read it. Pulse repeats the last answer of a system that is gone. */
+  readAt: z.iso.datetime(),
+  data: trueNasDataSchema,
+});
+export type PulseTrueNas = z.infer<typeof pulseTrueNasSchema>;
+/** Null for a payload without one. */
+export const readPulseTrueNas = (payload: unknown): PulseTrueNas | null =>
+  z.object({ trueNas: pulseTrueNasSchema }).safeParse(payload).data?.trueNas ?? null;
+
+export const trueNasSources = { pulse: 'Pulse', truenas: 'TrueNAS' } as const;
+export type TrueNasSource = keyof typeof trueNasSources;
 
 /** `key` and `certificate` end only when the owner does something. */
 const problemKinds = ['key', 'certificate', 'unreachable', 'answer'] as const;
@@ -94,7 +132,7 @@ const problemSchema = z.object({
 });
 export type TrueNasProblem = z.infer<typeof problemSchema>;
 
-/** In the table `snapshot`. A failure leaves the last good answer in place. */
+/** What the look with a key of Fleet's own found, in the table `snapshot`. A failure leaves the last good answer in place. */
 export const trueNasSnapshotSchema = z.object({
   data: trueNasDataSchema.nullable(),
   problem: problemSchema.nullable(),

@@ -289,7 +289,7 @@ export const checkDefinitions = {
     fix: 'run_firewall_role',
     appliesFrom: 'always',
   },
-  // Only for a TrueNAS system, and the only checks that it has. Its own API answers them.
+  // Only for a TrueNAS system. Pulse answers them, or its own API when Fleet has a key.
   truenas_pools: {
     area: 'storage',
     title: 'The pools are healthy',
@@ -339,6 +339,8 @@ export const trueNasCheckKeys = [
   'truenas_alerts',
   'truenas_access',
 ] as const satisfies CheckKey[];
+/** What the look from outside answers, and the only checks of a machine that Fleet never logs in to. */
+export const outsideCheckKeys = ['ssh_public_ports', 'exposure_from_outside'] as const satisfies CheckKey[];
 export const isCheckKey = (key: string): key is CheckKey => checkKeySchema.safeParse(key).success;
 
 /** One thing that is not as expected. A check can find several, such as two new users. */
@@ -416,6 +418,8 @@ export interface ShownCheck {
   review: { lines: string[]; mark: string } | null;
   /** What was accepted last, and by whom it was said. Null when nothing was. */
   accepted: { by: 'setup' | 'owner'; reason: string | null; at: string } | null;
+  /** Whether **Fix it** is there. Never where Fleet does not log in. */
+  canFix: boolean;
   checkedAt: string;
 }
 

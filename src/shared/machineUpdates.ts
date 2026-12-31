@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { WaitingPackage } from './documents';
 import { idSchema } from './formats';
+import type { TrueNasSource } from './trueNas';
 
 // The updates of the systems of the machines. The updates of Fleet itself are in `updates.ts`.
 
@@ -59,6 +60,7 @@ export interface SystemSupport {
 
 /** The updates of a TrueNAS system come as a whole, and only TrueNAS itself installs them. */
 export interface TrueNasUpdates {
+  source: TrueNasSource;
   version: string;
   /** Null when it has the newest one, or when `problem` says why nobody knows. */
   newVersion: string | null;
@@ -105,7 +107,7 @@ export interface MachineUpdates {
     /** What the machine itself says. Null when it did not say. */
     isOnThere: boolean | null;
   } | null;
-  /** Null for a machine that is no TrueNAS system, or whose API Fleet has not read. */
+  /** Null for a machine that is no TrueNAS system, or that nobody has read yet. */
   trueNas: TrueNasUpdates | null;
   /** Why Fleet installs and restarts nothing there, or null. */
   problem: string | null;

@@ -68,7 +68,7 @@ export const judgePublicSsh: Judge = (subject) => {
       add(answer.family, answer.port, open, `It answers from outside at ${answer.address}.`, placeOf(answer));
     }
   }
-  const openings = evidence.read('firewall.ssh_openings') ?? [];
+  const openings = subject.isOnlyFromOutside ? [] : (evidence.read('firewall.ssh_openings') ?? []);
   const hasPublicIpv6 = publicAddresses.some(({ family }) => family === 'ipv6');
   for (const { family, rule, source, ports } of openings) {
     // At home the router keeps the internet away over IPv4, and SSH from the home network is the owner's way in.

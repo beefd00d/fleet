@@ -2,7 +2,7 @@ import { and, eq, inArray, isNull, lte } from 'drizzle-orm';
 import { checkAreas, checkDefinitions, checkSeverities, isCheckKey, type CheckSeverity } from '../../shared';
 import type { Reader, Transaction } from '../database/connection';
 import { checkResult, notification } from '../database/schema';
-import { listCheckedMachines } from '../machines/checkedMachines';
+import { listJudgedMachines } from '../checks/judgedMachines';
 import { cleanText, cutText } from './messageText';
 import { notify } from './notify';
 import { isSentAlone, longestWaitMilliseconds } from './outbox';
@@ -140,7 +140,7 @@ const isUnconfirmed = ({ sentAt, createdAt, lastError }: typeof notification.$in
   sentAt ? lastError !== null : now.getTime() - createdAt.getTime() >= longestWaitMilliseconds;
 
 function listResults(database: Reader) {
-  const names = new Map(listCheckedMachines(database).map(({ id, name }) => [id, name ?? 'a machine']));
+  const names = new Map(listJudgedMachines(database).map(({ id, name }) => [id, name ?? 'a machine']));
   return database
     .select()
     .from(checkResult)

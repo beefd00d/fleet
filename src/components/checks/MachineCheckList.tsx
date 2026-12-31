@@ -16,7 +16,7 @@ export function MachineCheckList({ machineId, isTrueNas }: { machineId: string; 
       <Empty
         description={
           isTrueNas
-            ? 'Fleet checks TrueNAS once it has an API key. Enter it on the tab TrueNAS'
+            ? 'Fleet checks TrueNAS once Pulse reads it. The tab TrueNAS says how'
             : 'Fleet checks this machine once it is set up'
         }
       />

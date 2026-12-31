@@ -1,12 +1,14 @@
 import { z } from 'zod';
-import { trueNasDataSchema, type TrueNasData, type TrueNasDisk, type TrueNasPool } from '../../shared';
-import { cleanText, SlowAnswerError, TrueNasError, type TrueNasClient } from './trueNasClient';
+import { cleanText, plainText } from '../../server/trueNas/plainText';
+import { comparePools, trueNasDataSchema, type TrueNasData, type TrueNasDisk, type TrueNasPool } from '../../shared';
+import { SlowAnswerError, TrueNasError, type TrueNasClient } from './trueNasClient';
 
 const longestText = 200;
 const longestAlert = 500;
 /** More than any system of one owner has. */
 const mostEntries = 500;
 const highestPercent = 100;
+const highestPort = 65_535;
 /** The last one that ISO 8601 writes with four digits. */
 const latestMoment = Date.UTC(9999, 11, 31);
 /** The live figures, sent every 2 seconds. */
@@ -29,20 +31,6 @@ const moment = orNull(
 );
 const listOf = <Schema extends z.ZodType>(schema: Schema) =>
   z.array(schema).transform((entries) => entries.slice(0, mostEntries));
-
-/** TrueNAS writes some texts with tags, and they are shown as plain text. */
-const plainText = (longest: number) =>
-  z.string().transform((value) =>
-    cleanText(
-      value
-        .replace(/<\/?[a-z][^<>]*>/gi, ' ')
-        .replaceAll('&lt;', '<')
-        .replaceAll('&gt;', '>')
-        .replaceAll('&quot;', '"')
-        .replaceAll('&amp;', '&'),
-      longest,
-    ),
-  );
 
 const systemSchema = z.object({
   version: text,
@@ -98,7 +86,22 @@ const replicationSchema = z.object({
   state: orNull(z.object({ state: orNull(text), error: orNull(plainText(longestAlert)), datetime: moment })),
 });
 const serviceSchema = z.object({ service: text, enable: z.boolean(), state: text });
-const appSchema = z.object({ name: text, state: text, upgrade_available: z.boolean().catch(false) });
+const appSchema = z.object({
+  name: text,
+  state: text,
+  upgrade_available: z.boolean().catch(false),
+  active_workloads: orNull(
+    z.object({
+      used_ports: z.array(
+        z.object({
+          protocol: z.string(),
+          host_ports: z.array(z.object({ host_port: z.int().min(1).max(highestPort) })),
+        }),
+      ),
+    }),
+  ),
+});
+type App = z.infer<typeof appSchema>;
 const virtualMachineSchema = z.object({ name: text, status: z.object({ state: text }) });
 const updateSchema = z.object({
   /** Null when TrueNAS could not look, or waits for a restart. */
@@ -179,17 +182,16 @@ function describeDisks(
   return [...found, ...missing.slice(0, mostEntries)];
 }
 
-/** The worst first: a pool that has lost its data, then one that has only lost a disk. */
-const rankOf = ({ status, healthy }: Pool) => {
-  if (status === 'ONLINE') return healthy ? 3 : 2;
-  return status === 'DEGRADED' ? 1 : 0;
-};
-const comparePools = (first: Pool, second: Pool) => rankOf(first) - rankOf(second);
-
 function describeUpdateProblem({ status, error }: z.infer<typeof updateSchema>): string | null {
   if (error) return error.reason ?? 'TrueNAS could not look for updates';
   return status ? null : 'TrueNAS does not say whether there is a newer version. It may wait for a restart';
 }
+
+const describeApp = ({ name, state, upgrade_available: hasUpdate, active_workloads: workloads }: App) => {
+  const used = (workloads?.used_ports ?? []).filter(({ protocol }) => protocol !== 'udp');
+  const ports = used.flatMap(({ host_ports: open }) => open.map(({ host_port: port }) => port));
+  return { name, state, hasUpdate, ports: [...new Set(ports)] };
+};
 
 const lookingRole = /(^READONLY_ADMIN|_READ)$/;
 
@@ -234,7 +236,7 @@ export async function readTrueNasData(client: TrueNasClient): Promise<TrueNasDat
 
   const { physical_memory_total: total = null, physical_memory_available: available = null } = live?.memory ?? {};
   const cacheBytes = live?.memory?.arc_size ?? null;
-  const allPools = pools && [...pools, ...(bootPool ? [bootPool] : [])].toSorted(comparePools);
+  const allPools = pools && [...pools, ...(bootPool ? [bootPool] : [])];
   const data: TrueNasData = {
     version: system.version,
     cpuModel: system.model,
@@ -244,7 +246,7 @@ export async function readTrueNasData(client: TrueNasClient): Promise<TrueNasDat
     memoryTotalBytes: total ?? system.physmem,
     memoryUsedBytes: total === null || available === null ? null : Math.max(0, total - available - (cacheBytes ?? 0)),
     cacheBytes,
-    pools: allPools && allPools.map((pool) => describePool(pool, pool === bootPool)),
+    pools: allPools && allPools.map((pool) => describePool(pool, pool === bootPool)).toSorted(comparePools),
     disks: disks && allPools && describeDisks(disks, allPools, temperatures ?? {}),
     alerts:
       alerts &&
@@ -269,7 +271,7 @@ export async function readTrueNasData(client: TrueNasClient): Promise<TrueNasDat
       })),
     stoppedServices:
       services && services.filter(({ enable, state }) => enable && state !== 'RUNNING').map(({ service }) => service),
-    apps: apps && apps.map(({ name, state, upgrade_available: hasUpdate }) => ({ name, state, hasUpdate })),
+    apps: apps && apps.map(describeApp),
     virtualMachines: virtualMachines && virtualMachines.map(({ name, status }) => ({ name, state: status.state })),
     update: update && {
       newVersion: update.status?.new_version?.version ?? null,

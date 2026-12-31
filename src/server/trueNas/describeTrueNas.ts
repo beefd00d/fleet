@@ -5,6 +5,7 @@ import { taskRequest } from '../database/schema';
 import { formatMoment } from '../formatMoment';
 import { readPollState } from '../integrations/integrationHealth';
 import { readTrueNasAccess, type KeySettings } from './trueNasAccess';
+import { readTrueNasReading } from './trueNasReading';
 import { listTrueNasAddresses, listTrueNasMachines, readTrueNasSnapshot, trueNasKey } from './trueNasSnapshot';
 
 const formatIso = (text: string | null) => text && formatMoment(new Date(text));
@@ -27,15 +28,6 @@ export function isReadingTrueNas(database: Reader, now = new Date()): boolean {
     lastAttemptAt.getTime() !== lastSuccessAt?.getTime() &&
     now.getTime() - lastAttemptAt.getTime() < longestReadingMilliseconds
   );
-}
-
-/** The last good answer, and whether it still says how the system is now. */
-export function readTrueNasReading(database: Reader, machineId: string, now = new Date()) {
-  const saved = readTrueNasSnapshot(database, machineId);
-  if (!saved?.data) return null;
-  const { oldestAcceptable } = readPollState(database, trueNasKey);
-  const isCurrent = oldestAcceptable !== null && now.getTime() - saved.readAt.getTime() <= oldestAcceptable;
-  return { data: saved.data, readAt: formatMoment(saved.readAt), isCurrent };
 }
 
 const describeData = ({ alerts, replications, startedAt, ...data }: TrueNasData) => ({
@@ -66,7 +58,8 @@ export function describeTrueNas(database: Reader, settings: KeySettings, machine
     addresses: listTrueNasAddresses(database, machineId),
     isReading: isReadingTrueNas(database, now),
     problem: problem && { ...problem, failedAt: formatMoment(new Date(problem.failedAt)) },
-    reading: reading && { ...reading, data: describeData(reading.data) },
+    /** From Pulse, or from the key above. */
+    reading: reading && { ...reading, readAt: formatMoment(reading.readAt), data: describeData(reading.data) },
   };
 }
 export type TrueNasPage = NonNullable<ReturnType<typeof describeTrueNas>>;

@@ -21,9 +21,11 @@ import { readHomePorts } from '../home/homeSnapshots';
 import { listCheckedMachines } from '../machines/checkedMachines';
 import { requestTask } from '../schedules/schedules';
 import { isReadingTrueNas } from '../trueNas/describeTrueNas';
-import { listWatchedTrueNas } from '../trueNas/trueNasSnapshot';
+import { readTrueNasReading } from '../trueNas/trueNasReading';
+import { listTrueNasMachines, readTrueNasSnapshot } from '../trueNas/trueNasSnapshot';
 import { markOfDifference, markOfList } from './accept';
 import { compareSeverity, readActual, type Actual } from './compare';
+import { listJudgedMachines, listTrueNasSeenFromOutside } from './judgedMachines';
 import { readOutsideMachineId } from './outsideMachine';
 import { isFirewallSkipped } from './saveResults';
 
@@ -45,7 +47,8 @@ const isTooLong = ({ unknownSince }: ResultRow, now: Date) =>
 
 /** The results of the machines that Fleet checks now. Those of others are old and say nothing. */
 function listChecks(database: Reader, machineId: string | null, now: Date): ShownCheck[] {
-  const checked = [...listCheckedMachines(database), ...listWatchedTrueNas(database)].map(({ id }) => id);
+  const checked = listJudgedMachines(database).map(({ id }) => id);
+  const withLogin = new Set(listCheckedMachines(database).map(({ id }) => id));
   const machineIds = machineId === null ? checked : checked.filter((id) => id === machineId);
   const accepted = new Map(
     database
@@ -90,6 +93,7 @@ function listChecks(database: Reader, machineId: string | null, now: Date): Show
           accepted: expectation
             ? { by: expectation.setBy, reason: expectation.reason, at: formatMoment(expectation.updatedAt) }
             : null,
+          canFix: checkDefinitions[key].fix !== null && withLogin.has(row.machineId),
           checkedAt: formatMoment(row.checkedAt),
         },
       ];
@@ -149,7 +153,19 @@ function isHomeLookWanted(database: Reader, targets: { id: string }[]): boolean 
   return gateways.some(({ id }) => targets.some((target) => target.id === id)) && !gateways.some(wasLookedAt);
 }
 
-/** Asks for a full check of one machine, or of all. A TrueNAS system is asked over its API, and no login is made there. The worker does it within seconds, or when a job on the machine has ended. */
+/** By which ways Fleet learns something about a TrueNAS system. */
+const describeWays = (database: Reader, machineId: string) => ({
+  hasKey: readTrueNasSnapshot(database, machineId) !== null,
+  isInPulse: readTrueNasReading(database, machineId)?.source === 'pulse',
+  isSeenFromOutside: listTrueNasSeenFromOutside(database).some(({ id }) => id === machineId),
+});
+
+const listWatchedTrueNas = (database: Reader) =>
+  listTrueNasMachines(database)
+    .map(({ id }) => ({ id, ...describeWays(database, id) }))
+    .filter(({ hasKey, isInPulse, isSeenFromOutside }) => hasKey || isInPulse || isSeenFromOutside);
+
+/** Asks for a full check of one machine, or of all. No login is made on a TrueNAS system. The worker does it within seconds, or when a job on the machine has ended. */
 export function checkNow(database: Database, machineId: string | null, actor: string): ChangeResult {
   return database.transaction((transaction): ChangeResult => {
     const targets = listCheckedMachines(transaction).filter(({ id }) => machineId === null || id === machineId);
@@ -161,7 +177,15 @@ export function checkNow(database: Database, machineId: string | null, actor: st
       };
     }
     for (const { id } of targets) requestTask(transaction, { taskKey: 'full_check', machineId: id, actor });
-    if (trueNas.length > 0) requestTask(transaction, { taskKey: 'truenas_read', machineId: null, actor });
+    for (const { id } of trueNas.filter(({ isSeenFromOutside }) => isSeenFromOutside)) {
+      requestTask(transaction, { taskKey: 'full_check', machineId: id, actor });
+    }
+    if (trueNas.some(({ isInPulse }) => isInPulse)) {
+      requestTask(transaction, { taskKey: 'pulse_read', machineId: null, actor });
+    }
+    if (trueNas.some(({ hasKey }) => hasKey)) {
+      requestTask(transaction, { taskKey: 'truenas_read', machineId: null, actor });
+    }
     if (isHomeLookWanted(transaction, targets)) {
       requestTask(transaction, { taskKey: 'home_ports_check', machineId: null, actor });
     }
@@ -188,13 +212,13 @@ export function readChecksPage(database: Reader, now = new Date()): ChecksPage {
 export function readMachineChecks(database: Reader, machineId: string, now = new Date()): MachineChecks {
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
   const isChecked = listCheckedMachines(database).some(({ id }) => id === machineId);
-  const isTrueNas = listWatchedTrueNas(database).some(({ id }) => id === machineId);
+  const trueNas = listWatchedTrueNas(database).find(({ id }) => id === machineId);
   const expectations = database.select().from(expectedState).where(eq(expectedState.machineId, machineId)).all();
   return {
-    isChecked: isChecked || isTrueNas,
+    isChecked: isChecked || trueNas !== undefined,
     checks: listChecks(database, machineId, now),
     isFirewallSkipped: Boolean(target && isChecked && isFirewallSkipped(target, expectations)),
-    isChecking: isTrueNas ? isReadingTrueNas(database) : isChecking(database, machineId),
+    isChecking: isChecking(database, machineId) || (trueNas?.hasKey === true && isReadingTrueNas(database)),
   };
 }
 

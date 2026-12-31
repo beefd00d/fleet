@@ -1,22 +1,22 @@
-import { and, eq, isNull, notInArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { Database, Transaction } from '../../server/database/connection';
-import { checkResult, machine } from '../../server/database/schema';
-import { saveResults } from '../../server/checks/saveResults';
-import { readSubject } from '../../server/checks/subject';
+import { machine } from '../../server/database/schema';
 import { findRoute, type Route } from '../../server/home/homeGateway';
 import { outsideHomeProblem } from '../../server/home/watchedDevices';
 import { writeLog } from '../../server/log';
 import { describeAddress } from '../../server/machines/addressScope';
 import type { WorkerSettings } from '../../server/settings';
+import { applyTrueNasAnswer } from '../../server/trueNas/trueNasReading';
 import { readTrueNasAccess, removeTrueNasAccess, type TrueNasAccess } from '../../server/trueNas/trueNasAccess';
 import {
   listFormerTrueNas,
   listTrueNasAddresses,
-  listWatchedTrueNas,
+  listTrueNasWithKey,
   readTrueNasSnapshot,
   saveTrueNasSnapshot,
+  trueNasKey,
 } from '../../server/trueNas/trueNasSnapshot';
-import { trueNasCheckKeys, type TrueNasData, type TrueNasSnapshot } from '../../shared';
+import type { TrueNasData, TrueNasSnapshot } from '../../shared';
 import { withStreamThroughGateway } from '../home/gatewaySession';
 import type { FleetTask } from '../tasks/task';
 import { readTrueNasData } from './readTrueNasData';
@@ -24,7 +24,6 @@ import { TrueNasError, withTrueNas } from './trueNasClient';
 
 /** For one system. Longer than all its answers may take together, so that slow ones do not lose the others. */
 const readingMilliseconds = 180_000;
-const bytesPerMegabyte = 1024 ** 2;
 
 type Outcome = { data: TrueNasData } | { error: TrueNasError };
 
@@ -58,27 +57,7 @@ async function askTrueNas(
   });
 }
 
-/** Fleet has never looked at the machine itself, so this is all that is known about it. */
-function fillSpecs(transaction: Transaction, machineId: string, data: TrueNasData) {
-  const { version, cpuModel, threads, memoryTotalBytes } = data;
-  const target = transaction.select().from(machine).where(eq(machine.id, machineId)).get();
-  if (!target) return;
-  const found = {
-    os: version.startsWith('TrueNAS') ? version : `TrueNAS ${version}`,
-    cpuModel: cpuModel ?? target.cpuModel,
-    threads: threads ?? target.threads,
-    ramMb: memoryTotalBytes === null ? target.ramMb : Math.round(memoryTotalBytes / bytesPerMegabyte),
-  };
-  transaction
-    .update(machine)
-    // `updatedAt` stays, because a form that the owner has open would otherwise be refused.
-    .set({ ...found, updatedAt: target.updatedAt })
-    .where(and(eq(machine.id, machineId), isNull(machine.specsDetectedAt)))
-    .run();
-}
-
 function save(transaction: Transaction, { settings, machineId, access, outcome }: SaveOptions, askedAt: Date) {
-  const target = transaction.select().from(machine).where(eq(machine.id, machineId)).get();
   const before = readTrueNasSnapshot(transaction, machineId);
   const saved = readTrueNasAccess(settings, machineId);
   // The owner can have removed it, or entered another key or address meanwhile. The next look then has the answer.
@@ -86,7 +65,7 @@ function save(transaction: Transaction, { settings, machineId, access, outcome }
     access === null
       ? saved.state !== 'set'
       : saved.state === 'set' && JSON.stringify(saved.access) === JSON.stringify(access);
-  if (!target || !before || !isSameAccess) return;
+  if (!before || !isSameAccess) return;
   const found: TrueNasSnapshot =
     'data' in outcome
       ? { data: outcome.data, problem: null }
@@ -100,20 +79,7 @@ function save(transaction: Transaction, { settings, machineId, access, outcome }
           },
         };
   saveTrueNasSnapshot(transaction, machineId, found, 'data' in outcome ? askedAt : before.readAt);
-  if ('data' in outcome) fillSpecs(transaction, machineId, outcome.data);
-  const subject = readSubject(transaction, settings, {
-    machine: target,
-    audit: { problem: 'Fleet never logs in to a TrueNAS system' },
-    outside: { answers: [], problems: [], notChecked: [] },
-    trueNas: found,
-    now: askedAt,
-  });
-  saveResults(transaction, subject, { keys: trueNasCheckKeys });
-  // From before it became a TrueNAS system. Nothing looks at them again.
-  transaction
-    .delete(checkResult)
-    .where(and(eq(checkResult.machineId, machineId), notInArray(checkResult.checkKey, [...trueNasCheckKeys])))
-    .run();
+  applyTrueNasAnswer(transaction, settings, { machineId, source: trueNasKey, now: askedAt });
 }
 
 interface SaveOptions {
@@ -129,12 +95,15 @@ const unreadableProblem = new TrueNasError(
   "The saved API key cannot be opened. Fleet's secret key is missing or has changed. Enter the API key again",
 );
 
-/** Asks every TrueNAS system that Fleet has a key for. It only looks, and one that fails holds up no other. */
+/**
+ * Asks every TrueNAS system that Fleet has a key for. It only looks, and one that fails holds up no other. This goes beyond the spec, which
+ * has Pulse read them. `docs/architecture.md` says what to delete to be without it.
+ */
 export const readTrueNas: FleetTask = async (database, settings, signal) => {
   // Another main role, or no longer in use: a key that nothing needs must not stay.
   for (const { id } of listFormerTrueNas(database)) removeTrueNasAccess(database, settings, id, 'fleet');
   await Promise.all(
-    listWatchedTrueNas(database).map(async ({ id: machineId }) => {
+    listTrueNasWithKey(database).map(async ({ id: machineId }) => {
       const saved = readTrueNasAccess(settings, machineId);
       if (saved.state === 'missing') return;
       const access = saved.state === 'set' ? saved.access : null;

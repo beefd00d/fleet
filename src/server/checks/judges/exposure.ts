@@ -136,7 +136,7 @@ export const judgeFromOutside: Judge = (subject) => {
   const evidence = new Evidence(subject);
   evidence.problems.push(...outside.problems);
   // Which ports were tried comes from the machine, so without its answer some can be missing.
-  if (!('sections' in audit)) evidence.problems.push(audit.problem);
+  if (!('sections' in audit) && !subject.isOnlyFromOutside) evidence.problems.push(audit.problem);
   const listening = 'sections' in audit ? readAuditCheck(audit, 'exposure.listening') : null;
   const programs = listening && 'value' in listening ? listening.value : [];
   const items = outside.answers

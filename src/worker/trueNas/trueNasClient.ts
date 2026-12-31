@@ -3,6 +3,7 @@ import type { Duplex } from 'node:stream';
 import { connect as connectTls, type TLSSocket } from 'node:tls';
 import { WebSocket } from 'ws';
 import type { TrueNasProblem } from '../../shared';
+import { cleanText } from '../../server/trueNas/plainText';
 import type { TrueNasAccess } from '../../server/trueNas/trueNasAccess';
 
 /** The JSON-RPC API over a WebSocket, which TrueNAS has since 25.04. The older REST API is gone in version 27. */
@@ -34,10 +35,6 @@ export class SlowAnswerError extends TrueNasError {
     super('unreachable', `${what}: TrueNAS did not answer in time`);
   }
 }
-
-const invisible = /\p{C}/gu;
-export const cleanText = (text: string, longest = longestReason) =>
-  text.replace(invisible, ' ').replace(/\s+/g, ' ').trim().slice(0, longest);
 
 const unreachable = (place: string) =>
   new TrueNasError('unreachable', `TrueNAS does not answer at ${place}. Check that it is on, and its address and port`);
@@ -148,7 +145,7 @@ function createClient(socket: WebSocket, signal: AbortSignal): TrueNasClient {
     const reason = error.data?.reason;
     throw new TrueNasError(
       'answer',
-      `${method}: ${typeof reason === 'string' ? cleanText(reason) : 'TrueNAS refused it without a reason'}`,
+      `${method}: ${typeof reason === 'string' ? cleanText(reason, longestReason) : 'TrueNAS refused it without a reason'}`,
     );
   };
   return {

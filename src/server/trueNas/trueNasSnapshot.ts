@@ -9,14 +9,14 @@ export const trueNasKey = 'truenas';
 /** The TrueNAS systems that the owner uses. Fleet logs in to none of them, so they are not among `listCheckedMachines`. */
 export const listTrueNasMachines = (database: Reader) =>
   database
-    .select({ id: machine.id, name: machine.name })
+    .select({ id: machine.id, name: machine.name, hosting: machine.hosting })
     .from(machine)
     .innerJoin(role, eq(machine.primaryRoleId, role.id))
     .where(and(eq(machine.lifecycle, 'active'), eq(role.code, trueNasRoleCode)))
     .all();
 
 /** Those that Fleet has a key for. Saving the key makes the row. */
-export const listWatchedTrueNas = (database: Reader) =>
+export const listTrueNasWithKey = (database: Reader) =>
   listTrueNasMachines(database).filter(({ id }) => readTrueNasSnapshot(database, id) !== null);
 
 /** Machines with a key that are no TrueNAS systems in use any more. */

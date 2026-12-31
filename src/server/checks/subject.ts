@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import type { Audit, TrueNasSnapshot } from '../../shared';
+import type { Audit } from '../../shared';
 import type { Reader } from '../database/connection';
 import { checkResult, dnsRecord, domain, fleetKey, updateState, type machine } from '../database/schema';
 import { findWantedAddress, readAddresses } from '../dns/recordAddresses';
@@ -41,7 +41,8 @@ export function readSubject(
     audit: Audit | { problem: string };
     outside: OutsideLook;
     homeLook?: HomeLook;
-    trueNas?: TrueNasSnapshot;
+    trueNas?: NonNullable<Subject['trueNas']>;
+    isOnlyFromOutside?: boolean;
     now: Date;
   },
 ): Subject {

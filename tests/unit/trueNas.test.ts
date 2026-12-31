@@ -265,8 +265,7 @@ describe('reading', () => {
     await connect();
     expect(page()?.problem).toBeNull();
     expect(page()?.reading?.data.notRead).toEqual(['update.status: TrueNAS did not answer in time']);
-    expect(findings()).toContain('critical: The pool tank is DEGRADED');
-    expect(messages()).toHaveLength(1);
+    expect(findings()).toContain('warning: The pool tank is DEGRADED');
   });
 
   it('is not fooled by strange values, or by more disks than anybody has', async () => {
@@ -356,7 +355,7 @@ describe('reading', () => {
 });
 
 describe('the checks', () => {
-  it('give one message for a degraded pool, and end when it is healthy', async () => {
+  it('warn of a degraded pool, and end when it is healthy', async () => {
     await connect();
     expect(readMachineChecks(database, machineId)).toMatchObject({ isChecked: true });
     expect(findings()).toEqual([]);
@@ -364,25 +363,22 @@ describe('the checks', () => {
     breakPool();
     await poll();
     await poll();
-    expect(findings()).toEqual([
-      'critical: The pool tank is DEGRADED',
+    expect(findings().toSorted()).toEqual([
       'warning: The disk with the serial number DATA2 is OFFLINE',
+      'warning: The pool tank is DEGRADED',
     ]);
-    expect(messages()).toHaveLength(1);
-    expect(messages()[0]).toMatchObject({ severity: 'critical', machineId });
-    expect(messages()[0]?.body).toBe('The pools are healthy: The pool tank is DEGRADED');
-    expect(status()).toMatchObject({ status: 'at_risk' });
+    expect(messages()).toEqual([]);
+    expect(status()).toMatchObject({ status: 'warning', reasons: ['Finding: Storage'] });
 
     // An answer that says nothing about the pool ends nothing.
     trueNas.loginResult = 'AUTH_ERR';
     await poll();
-    expect(findings()).toContain('critical: The pool tank is DEGRADED');
+    expect(findings()).toContain('warning: The pool tank is DEGRADED');
     trueNas.loginResult = null;
     healPool(healthy);
     await poll();
     expect(findings()).toEqual([]);
     expect(status()).toMatchObject({ status: 'healthy' });
-    expect(messages()).toHaveLength(1);
     expect(listEvents(database, machineId).map(({ message }) => message)).toContain(
       'As expected again, The pools are healthy: The pool tank is DEGRADED',
     );
@@ -396,8 +392,12 @@ describe('the checks', () => {
       pool.name === 'tank' ? { ...pool, status: 'FAULTED' } : pool,
     );
     await poll();
+    await poll();
     expect(findings()[0]).toBe('critical: The pool tank is FAULTED');
-    expect(messages()).toHaveLength(2);
+    expect(status()).toMatchObject({ status: 'at_risk' });
+    expect(messages()).toMatchObject([
+      { severity: 'critical', machineId, body: 'The pools are healthy: The pool tank is FAULTED' },
+    ]);
   });
 
   it('find a failed replication once, critical alerts, and a key that can do too much', async () => {
@@ -435,7 +435,6 @@ describe('the checks', () => {
     delete trueNas.answers['boot.get_state'];
     await poll();
     expect(findings()).toEqual(before);
-    expect(messages()).toHaveLength(1);
     const states = readMachineChecks(database, machineId).checks.map(({ key, state }) => [key, state]);
     expect(states).toContainEqual(['truenas_alerts', 'ok']);
 
@@ -456,14 +455,18 @@ describe('the checks', () => {
     expect(status()).toMatchObject({ status: 'warning', reasons: ['Pool tank 90% full'] });
   });
 
-  it('are asked for over the API and never with a login', async () => {
+  it('are asked for over the API and from outside, and never with a login', async () => {
     await connect();
     expect(listCheckedMachines(database)).toEqual([]);
     expect(checkNow(database, machineId, actor)).toEqual({ ok: true });
-    expect(database.select().from(taskRequest).all()).toMatchObject([{ taskKey: 'truenas_read', machineId: null }]);
+    expect(database.select().from(taskRequest).all()).toMatchObject([
+      { taskKey: 'full_check', machineId },
+      { taskKey: 'truenas_read', machineId: null },
+    ]);
     expect(readMachineChecks(database, machineId).isChecking).toBe(true);
     expect(readChecksPage(database)).toMatchObject({ checkedMachines: 1, waiting: [], checks: [] });
-    expect(findDueTasks(database).filter(({ machineId: target }) => target === machineId)).toEqual([]);
+    const due = findDueTasks(database).filter(({ machineId: target }) => target === machineId);
+    expect(due.map(({ taskKey }) => taskKey)).toEqual(['full_check']);
     expect(database.select().from(scheduleRun).all()).toEqual([]);
   });
 });

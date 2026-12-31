@@ -1,20 +1,25 @@
 import type { TrueNasUpdates, UpdateUrgency } from '../../shared';
 import type { Reader } from '../database/connection';
-import { readTrueNasReading } from '../trueNas/describeTrueNas';
+import { formatMoment } from '../formatMoment';
+import { readTrueNasReading } from '../trueNas/trueNasReading';
 
-/** What TrueNAS itself says about a newer version. Null when Fleet has not read it. */
+/** The version, and what TrueNAS says about a newer one. Pulse does not pass that on. Null when nobody has read the system. */
 export function readTrueNasUpdates(database: Reader, machineId: string, now: Date): TrueNasUpdates | null {
   const reading = readTrueNasReading(database, machineId, now);
   if (!reading) return null;
-  const { data, readAt, isCurrent } = reading;
+  const { source, data, readAt, isCurrent } = reading;
   const { newVersion, problem } = data.update ?? {
     newVersion: null,
-    problem: 'TrueNAS did not say whether there is a newer version',
+    problem:
+      source === 'pulse'
+        ? 'Pulse does not pass on whether there is a newer version'
+        : 'TrueNAS did not say whether there is a newer version',
   };
-  return { version: data.version, newVersion, problem, readAt, isCurrent };
+  return { source, version: data.version, newVersion, problem, readAt: formatMoment(readAt), isCurrent };
 }
 
-export function judgeTrueNasUpdates({ newVersion, problem, isCurrent }: TrueNasUpdates): UpdateUrgency {
+export function judgeTrueNasUpdates({ source, newVersion, problem, isCurrent }: TrueNasUpdates): UpdateUrgency {
+  if (source === 'pulse') return 'not_checked';
   if (problem || !isCurrent) return 'unknown';
   return newVersion ? 'waiting' : 'none';
 }

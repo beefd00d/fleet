@@ -12,13 +12,14 @@ import {
   type TrustedCertificate,
 } from '../../shared';
 import type { Database, Transaction } from '../database/connection';
-import { checkResult, machine, snapshot } from '../database/schema';
+import { checkResult, machine, service, snapshot } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { writeLog } from '../log';
 import { readMainRoleCode } from '../machines/mainRole';
 import { requestTask } from '../schedules/schedules';
 import { readSealedFile, writeSealedFile } from '../secrets/sealedFile';
 import { integrationKeysDirectoryIn, type WorkerSettings } from '../settings';
+import { isTrueNasApp, readTrueNasReading } from './trueNasReading';
 import { listTrueNasAddresses, readTrueNasSnapshot, saveTrueNasSnapshot, trueNasKey } from './trueNasSnapshot';
 
 export type KeySettings = Pick<WorkerSettings, 'FLEET_DATA_DIRECTORY' | 'FLEET_SECRET_KEY'>;
@@ -157,10 +158,14 @@ export function removeTrueNasAccess(
       .delete(snapshot)
       .where(and(eq(snapshot.machineId, machineId), eq(snapshot.integration, trueNasKey)))
       .run();
+    // What Pulse still sees goes on, and is not told again.
+    const isInPulse = readTrueNasReading(transaction, machineId) !== null;
+    const ended = isInPulse ? (['truenas_access'] as const) : trueNasCheckKeys;
     transaction
       .delete(checkResult)
-      .where(and(eq(checkResult.machineId, machineId), inArray(checkResult.checkKey, trueNasCheckKeys)))
+      .where(and(eq(checkResult.machineId, machineId), inArray(checkResult.checkKey, ended)))
       .run();
+    if (!isInPulse) transaction.delete(service).where(isTrueNasApp(machineId)).run();
   });
   // Last, because it also works on a full disk.
   rmSync(accessFileOf(settings, machineId), { force: true });

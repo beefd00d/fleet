@@ -1,14 +1,17 @@
-import type { TrueNasData, TrueNasDisk } from '../../../shared';
+import { degradedPool, isPoolFaulted, onlinePool, type TrueNasData, type TrueNasDisk } from '../../../shared';
 import { makeId, mostItems, showText, type Judge, type Observation, type ObservedItem } from '../observation';
 
-const onlineStatus = 'ONLINE';
 /** The others are of a spare disk: it waits, or stands in for one that is a finding itself. */
-const readyStatuses: readonly string[] = [onlineStatus, 'AVAIL', 'INUSE'];
+const readyStatuses: readonly string[] = [onlinePool, 'AVAIL', 'INUSE'];
 const criticalLevels: readonly string[] = ['CRITICAL', 'ALERT', 'EMERGENCY'];
-/** What another check here says too, by the part that this check needs. One fault is one finding. */
+/** Those about a disk that fails count at any level but these. TrueNAS calls some of them only a warning. */
+const calmLevels: readonly string[] = ['INFO', 'NOTICE'];
+const isAboutFailingDisk = ({ kind, level }: { kind: string; level: string }) =>
+  /^smart/i.test(kind) && !calmLevels.includes(level);
+/** What another check here says too, by the part that this check needs. One fault is one finding. Pulse has other names for some. */
 const alertsOfOtherChecks = {
   pools: ['VolumeStatus', 'BootPoolStatus'],
-  replications: ['ReplicationFailed'],
+  replications: ['ReplicationFailed', 'Replication'],
 } as const satisfies Partial<Record<keyof TrueNasData, string[]>>;
 const failedStates: readonly string[] = ['ERROR'];
 const finishedState = 'FINISHED';
@@ -27,7 +30,7 @@ const judgeWith =
     if (!trueNas) return null;
     const { data, problem } = trueNas;
     if (problem || !data || data[part] === null) {
-      const reason = problem?.text ?? data?.notRead.join('. ');
+      const reason = problem ?? data?.notRead.join('. ');
       return { items: [], problem: reason || 'TrueNAS has not been read yet', notChecked: null };
     }
     const items = find(data).slice(0, mostItems);
@@ -44,18 +47,17 @@ export const judgeTrueNasPools = judgeWith(
   'pools',
   ({ pools }) =>
     (pools ?? [])
-      .filter(({ status, isHealthy }) => status !== onlineStatus || !isHealthy)
-      // The one that has lost the most comes first.
-      .toSorted((first, second) => Number(first.status === 'DEGRADED') - Number(second.status === 'DEGRADED'))
+      .filter(({ status, isHealthy }) => status !== onlinePool || !isHealthy)
       .map(({ name, status, detail, isBoot }) => ({
         id: makeId('pool', name),
         value: showText(
-          status === onlineStatus ? `The pool ${name} works, but is not healthy` : `The pool ${name} is ${status}`,
+          status === onlinePool ? `The pool ${name} works, but is not healthy` : `The pool ${name} is ${status}`,
         ),
-        severity: status === onlineStatus ? 'warning' : 'critical',
+        // The spec asks for a warning when a disk is lost, and for the strongest style when the pool is.
+        severity: isPoolFaulted({ status }) ? 'critical' : 'warning',
         meaning: [
           detail ?? 'ZFS gives no reason',
-          status === 'DEGRADED'
+          status === degradedPool
             ? 'It still works, but another disk that fails can take its data with it. Replace the disk in TrueNAS'
             : `Look at ${isBoot ? 'System > Boot' : 'Storage'} in TrueNAS`,
         ].join('. '),
@@ -116,7 +118,9 @@ export const judgeTrueNasAlerts = judgeWith('alerts', ({ alerts, pools, replicat
     ...(replications ? alertsOfOtherChecks.replications : []),
   ];
   return (alerts ?? [])
-    .filter(({ level, kind }) => criticalLevels.includes(level) && !told.includes(kind))
+    .filter(
+      (alert) => (criticalLevels.includes(alert.level) || isAboutFailingDisk(alert)) && !told.includes(alert.kind),
+    )
     .map(({ id, text }) => ({
       id: makeId('alert', id),
       value: showText(text),
@@ -125,9 +129,12 @@ export const judgeTrueNasAlerts = judgeWith('alerts', ({ alerts, pools, replicat
     }));
 });
 
+/** Only while Fleet has a key of its own. */
 export const judgeTrueNasAccess: Judge = ({ trueNas }) => {
-  if (!trueNas) return null;
-  const { data, problem } = trueNas;
+  if (!trueNas?.own) return null;
+  const { data, problem } = trueNas.own;
+  // The key was entered just now, and nobody has tried it yet.
+  if (!data && !problem) return null;
   const found = (id: string, value: string, meaning: string): Observation => ({
     items: [{ id: makeId('access', id), value, expected: null, severity: 'warning', meaning }],
     problem: null,
@@ -144,6 +151,6 @@ export const judgeTrueNasAccess: Judge = ({ trueNas }) => {
       'Whoever gets the key could change or delete your data. Use a key of a user with only the role Readonly Admin',
     );
   }
-  const isKnown = data !== null && data.canChange !== null;
+  const isKnown = data?.canChange !== null;
   return { items: [], problem: isKnown ? null : 'Fleet could not read what the API key may do', notChecked: null };
 };

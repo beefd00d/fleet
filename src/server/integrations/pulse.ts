@@ -1,7 +1,7 @@
 import { isIP } from 'node:net';
 import { setTimeout as wait } from 'node:timers/promises';
 import { z } from 'zod';
-import type { ExternalItem, Integration, UsageSnapshot } from '../../shared';
+import type { ExternalItem, Integration, PulseTrueNas, UsageSnapshot } from '../../shared';
 import { describeAddress } from '../machines/addressScope';
 
 /** Its key in `integration_state`, `integration_link`, `snapshot` and `discovered_item`. */
@@ -90,15 +90,19 @@ export function readAnswer<Schema extends z.ZodType>(schema: Schema, answer: unk
 
 const cutTo = (longest: number) => (text: string) => text.replace(/\p{C}/gu, '').slice(0, longest);
 /** Machines choose their names themselves, so they are cut and have nothing invisible in them. */
-const shownText = z.string().transform(cutTo(longestText));
+export const shownText = z.string().transform(cutTo(longestText));
 /** One strange value of one machine must not hide all others, so it counts as unknown. */
-const orNull = <Schema extends z.ZodType>(schema: Schema) => schema.nullish().catch(null);
-const amount = orNull(z.number().nonnegative());
+export const orNull = <Schema extends z.ZodType>(schema: Schema) =>
+  schema
+    .nullish()
+    .transform((value) => value ?? null)
+    .catch(null);
+export const amount = orNull(z.number().nonnegative());
 /** A longer one is no uptime, and the start of the machine would not be a date. */
 const longestUptimeSeconds = 100 * 366 * 86_400;
-const uptimeAmount = orNull(z.number().nonnegative().max(longestUptimeSeconds));
+export const uptimeAmount = orNull(z.number().nonnegative().max(longestUptimeSeconds));
 const counter = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
-const moment = orNull(z.iso.datetime({ offset: true }).transform((text) => new Date(text).toISOString()));
+export const moment = orNull(z.iso.datetime({ offset: true }).transform((text) => new Date(text).toISOString()));
 
 const networkSchema = z.object({
   name: shownText,
@@ -138,7 +142,7 @@ const resourceSchema = z.object({
   proxmox: orNull(z.object({ nodeName: orNull(shownText), pveVersion: orNull(shownText) })),
 });
 type Resource = z.infer<typeof resourceSchema>;
-const pageSchema = z.object({ data: z.array(resourceSchema), meta: z.object({ totalPages: z.number() }) });
+const pageSchema = z.object({ data: z.array(z.unknown()), meta: z.object({ totalPages: z.number() }) });
 
 const alertSchema = z.object({
   id: z.string().transform(cutTo(longestAlert)),
@@ -159,6 +163,8 @@ export interface PulseSnapshot extends UsageSnapshot {
   threads: number | null;
   /** The interface through which the machine reaches the internet. */
   gatewayInterface: string | null;
+  /** Only for a TrueNAS system. The last answer stays while Pulse has no new one. */
+  trueNas?: PulseTrueNas | null;
 }
 
 /** For a machine that Pulse no longer knows. */
@@ -176,6 +182,23 @@ export const unknownToPulse: PulseSnapshot = {
   threads: null,
   gatewayInterface: null,
 };
+
+type Get = (path: string) => Promise<unknown>;
+
+/** Everything that Pulse lists for a question, such as `type=agent`. */
+export async function listResources<Schema extends z.ZodType>(
+  get: Get,
+  question: string,
+  schema: Schema,
+): Promise<z.infer<Schema>[]> {
+  const readPage = async (page: number) =>
+    readAnswer(pageSchema, await get(`/api/resources?${question}&limit=${itemsPerPage}&page=${page}`));
+  const first = await readPage(1);
+  const found = [...first.data];
+  if (first.meta.totalPages > mostPages) throw new PulseError('Pulse lists more than Fleet can read');
+  for (let page = 2; page <= first.meta.totalPages; page += 1) found.push(...(await readPage(page)).data);
+  return readAnswer(z.array(schema), found);
+}
 
 const upStatuses: readonly string[] = ['online', 'warning'];
 const readIsUp = ({ status }: Resource) => (status === 'offline' ? false : upStatuses.includes(status) ? true : null);
@@ -293,12 +316,7 @@ export function createPulseIntegration({
 
   const ask = async (signal: AbortSignal) => {
     const get = (path: string) => askPulse({ address, token: readToken, path, signal });
-    const readPage = async (page: number) =>
-      readAnswer(pageSchema, await get(`/api/resources?type=agent&limit=${itemsPerPage}&page=${page}`));
-    const first = await readPage(1);
-    const resources = [...first.data];
-    if (first.meta.totalPages > mostPages) throw new PulseError('Pulse lists more machines than Fleet can read');
-    for (let page = 2; page <= first.meta.totalPages; page += 1) resources.push(...(await readPage(page)).data);
+    const resources = await listResources(get, 'type=agent', resourceSchema);
     const alerts = readAnswer(alertsSchema, await get('/api/alerts/active')) ?? [];
     // An item that moved to the next page while Fleet was reading comes twice.
     const unique = new Map(resources.map((resource) => [resource.id, resource]));

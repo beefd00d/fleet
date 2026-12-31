@@ -1,22 +1,31 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Transaction } from '../../server/database/connection';
 import { machine, snapshot } from '../../server/database/schema';
-import { createPulseIntegration, pulseKey, unknownToPulse, type PulseSnapshot } from '../../server/integrations/pulse';
+import {
+  createPulseIntegration,
+  pulseKey,
+  PulseError,
+  unknownToPulse,
+  type PulseSnapshot,
+} from '../../server/integrations/pulse';
 import { readPulseAccess, unreadablePulseProblem } from '../../server/integrations/pulseAccess';
+import { readTrueNasOfPulse } from '../../server/integrations/pulseTrueNas';
+import { describeError, writeLog } from '../../server/log';
 import { saveItems } from '../../server/matching/saveItems';
 import { addTraffic } from '../../server/traffic/addTraffic';
+import { applyTrueNasAnswer, forgetFormerApps } from '../../server/trueNas/trueNasReading';
+import { listTrueNasMachines } from '../../server/trueNas/trueNasSnapshot';
+import { readPulseTrueNas, type PulseAccess, type PulseTrueNas } from '../../shared';
 import type { FleetTask } from './task';
 
 const bytesPerMegabyte = 1024 ** 2;
 
-const hasSnapshot = (transaction: Transaction, machineId: string) =>
-  Boolean(
-    transaction
-      .select({ id: snapshot.id })
-      .from(snapshot)
-      .where(and(eq(snapshot.machineId, machineId), eq(snapshot.integration, pulseKey)))
-      .get(),
-  );
+const findSnapshot = (transaction: Transaction, machineId: string) =>
+  transaction
+    .select({ payload: snapshot.payload })
+    .from(snapshot)
+    .where(and(eq(snapshot.machineId, machineId), eq(snapshot.integration, pulseKey)))
+    .get();
 
 function saveSnapshot(transaction: Transaction, machineId: string, payload: PulseSnapshot, fetchedAt: Date) {
   transaction
@@ -44,6 +53,18 @@ function fillMissingSpecs(transaction: Transaction, machineId: string, { threads
     .run();
 }
 
+/** Pools, disks and more. Without them the rest of Pulse still counts, and what was read before stays and gets old. */
+async function readTrueNasParts(access: PulseAccess, signal: AbortSignal): Promise<Map<string, PulseTrueNas>> {
+  try {
+    return await readTrueNasOfPulse(access, signal);
+  } catch (error) {
+    signal.throwIfAborted();
+    if (!(error instanceof PulseError)) throw error;
+    writeLog('error', 'Pulse did not say how the TrueNAS systems are', { error: describeError(error) });
+    return new Map();
+  }
+}
+
 /** Reads all machines of Pulse, finds which each is in Fleet, and saves how busy it is and how much it has sent and received. */
 export const readPulse: FleetTask = async (database, settings, signal) => {
   const saved = readPulseAccess(settings);
@@ -59,6 +80,8 @@ export const readPulse: FleetTask = async (database, settings, signal) => {
       items.map(async ({ externalId }) => [externalId, await pulse.fetchSnapshot(externalId, signal)] as const),
     ),
   );
+  const trueNasSystems = new Set(listTrueNasMachines(database).map(({ id }) => id));
+  const trueNasParts = trueNasSystems.size > 0 ? await readTrueNasParts(saved.access, signal) : new Map();
   const fetchedAt = new Date();
   database.transaction(
     (transaction) => {
@@ -66,12 +89,16 @@ export const readPulse: FleetTask = async (database, settings, signal) => {
       for (const { machineId, externalId } of links) {
         const current = snapshots.get(externalId);
         // `saveItems` has removed it when the machine is another item now.
-        const isSameSource = hasSnapshot(transaction, machineId);
-        saveSnapshot(transaction, machineId, current ?? unknownToPulse, fetchedAt);
+        const before = findSnapshot(transaction, machineId);
+        const isTrueNas = trueNasSystems.has(machineId);
+        const trueNas = isTrueNas ? (trueNasParts.get(externalId) ?? readPulseTrueNas(before?.payload)) : null;
+        saveSnapshot(transaction, machineId, { ...(current ?? unknownToPulse), trueNas }, fetchedAt);
+        if (isTrueNas) applyTrueNasAnswer(transaction, settings, { machineId, source: pulseKey, now: fetchedAt });
         if (!current) continue;
         fillMissingSpecs(transaction, machineId, current);
-        addTraffic(transaction, { machineId, snapshot: current, isSameSource });
+        addTraffic(transaction, { machineId, snapshot: current, isSameSource: before !== undefined });
       }
+      forgetFormerApps(transaction);
     },
     { behavior: 'immediate' },
   );

@@ -1,6 +1,7 @@
 import { Alert, Progress, Tag } from 'antd';
 import type { ReactNode } from 'react';
 import type { TrueNasReading } from '../../../server/trueNas/describeTrueNas';
+import { isPoolFaulted, trueNasSources } from '../../../shared';
 import { unknownText } from '../machineText';
 
 const bytesPerGigabyte = 1024 ** 3;
@@ -9,15 +10,15 @@ const hundredPercent = 100;
 
 type Data = TrueNasReading['data'];
 
-/** Everything here comes from TrueNAS, which can have been taken over, so it is only ever shown as text. */
-export function TrueNasDetails({ reading: { data, readAt } }: { reading: TrueNasReading }) {
+/** Everything here comes from TrueNAS, also through Pulse, which can have been taken over, so it is only ever shown as text. */
+export function TrueNasDetails({ reading: { source, data, readAt } }: { reading: TrueNasReading }) {
   return (
     <>
       {data.notRead.length > 0 && (
         <Alert
           type="warning"
           showIcon
-          title="TrueNAS did not give everything"
+          title={`${trueNasSources[source]} did not give everything`}
           description={
             <ul className="m-0 ps-5">
               {data.notRead.map((text) => (
@@ -94,7 +95,9 @@ export function TrueNasDetails({ reading: { data, readAt } }: { reading: TrueNas
         {({ name, state }) => <Entry key={name} name={name} tag={state} isGood note={null} />}
       </Entries>
       <System data={data} />
-      <p className="m-0 text-text-secondary">Read from TrueNAS {readAt}.</p>
+      <p className="m-0 text-text-secondary">
+        Read by {trueNasSources[source]} {readAt}.
+      </p>
     </>
   );
 }
@@ -173,7 +176,12 @@ function Entry({ name, tag, isGood, isWorst = false, note, children }: EntryProp
     <li className="rounded-lg border border-border p-3">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="min-w-0 font-semibold wrap-anywhere">{name}</span>
-        <Tag color={isGood ? 'default' : 'error'} variant={isWorst ? 'solid' : 'filled'}>
+        {/* The color of an error is too dark a text on itself. */}
+        <Tag
+          color={isGood ? 'default' : 'error'}
+          variant={isWorst ? 'solid' : 'filled'}
+          {...(isWorst && { className: 'text-container!' })}
+        >
           {tag}
         </Tag>
       </div>
@@ -191,7 +199,7 @@ function Pool({ pool }: { pool: NonNullable<Data['pools']>[number] }) {
       name={isBoot ? `${name} (TrueNAS itself)` : name}
       tag={status === 'ONLINE' && !isHealthy ? 'ONLINE, not healthy' : status}
       isGood={status === 'ONLINE' && isHealthy}
-      isWorst={status !== 'ONLINE' && status !== 'DEGRADED'}
+      isWorst={isPoolFaulted(pool)}
       note={[
         `${sizeOrUnknown(usedBytes)} of ${sizeOrUnknown(sizeBytes)}`,
         running && `${running.name} runs${running.percent === null ? '' : `, ${running.percent}% done`}`,

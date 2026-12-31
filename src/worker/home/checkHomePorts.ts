@@ -22,7 +22,7 @@ import { withGateway, type AskGateway, type GatewayRunning } from './gatewaySess
  * What routers forward and programs open by themselves, most often. Not every port: 65535 connections to an internet provider look like an
  * attack, the address can belong to somebody else a moment later, and a gateway that was broken into could name any address.
  */
-const usualPorts = [
+export const usualPorts = [
   21,
   22,
   23,

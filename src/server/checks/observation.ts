@@ -8,6 +8,7 @@ import {
   type AuditValue,
   type CheckKey,
   type CheckSeverity,
+  type TrueNasData,
   type TrueNasSnapshot,
   type HomePortsSnapshot,
 } from '../../shared';
@@ -91,8 +92,16 @@ export interface Subject {
   /** Those that Fleet made for this machine. */
   records: { record: typeof dnsRecord.$inferSelect; name: string; address: string | null }[];
   publicAddresses: { address: string; family: AddressFamily }[];
-  /** Only for a TrueNAS system: the last look at its API. */
-  trueNas?: TrueNasSnapshot;
+  /** Only for a TrueNAS system. */
+  trueNas?: {
+    data: TrueNasData | null;
+    /** Why `data` says nothing about now, or null. */
+    problem: string | null;
+    /** The last look with a key of Fleet's own. Null without one. */
+    own: TrueNasSnapshot | null;
+  };
+  /** Fleet never logs in there, so what others see from outside is all that there is. */
+  isOnlyFromOutside?: boolean;
   now: Date;
   /** Whether an earlier check found the thing there, so that it is missing now and was not simply never installed. */
   wasThere: (key: CheckKey) => boolean;

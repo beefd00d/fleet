@@ -18,7 +18,6 @@ import { addMissingSchedules, findDueTasks, runScheduledTask } from '../../src/s
 import { parseWorkerSettings, type WorkerSettings } from '../../src/server/settings';
 import { readPulse } from '../../src/worker/tasks/readPulse';
 import { atlasAlert, atlasItem, harborItem, startFakePulse, type FakePulse, type PulseItem } from '../fakePulse';
-import recordedTrueNas from '../recorded/trueNas.json' with { type: 'json' };
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
 const actor = 'owner@example.dev';
@@ -76,24 +75,6 @@ describe('reading Pulse', () => {
     expect(problem()).toBeNull();
     expect(findMachine('harbor')?.name).toBe('harbor');
     expect(usageOfAtlas()?.usage).toMatchObject({ isUp: true });
-  });
-
-  it('knows a TrueNAS system only by its name, because Pulse gives no address of it', async () => {
-    machines.addMachine({
-      name: 'granite',
-      kind: 'dedicated',
-      primaryRoleId: machines.trueNas.id,
-      lifecycle: 'active',
-    });
-    pulse.items = [recordedTrueNas.pulseItem];
-    await poll();
-    expect(readDiscovered(database).found.map(({ name, addresses }) => [name, addresses])).toEqual([['truenas', []]]);
-    pulse.items = [{ ...recordedTrueNas.pulseItem, name: 'granite', identity: { hostnames: ['granite'] } }];
-    await poll();
-    expect(findMachine('granite')).toMatchObject({
-      isDown: false,
-      usage: { memoryUsedBytes: 1_325_069_280, isCurrent: true },
-    });
   });
 
   it('shows only addresses that belong to one machine', async () => {

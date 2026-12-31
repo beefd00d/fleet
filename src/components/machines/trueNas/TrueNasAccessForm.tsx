@@ -4,12 +4,14 @@ import { readTrueNasNow, removeAccessToTrueNas, saveAccessToTrueNas } from '../.
 import type { TrueNasPage } from '../../../server/trueNas/describeTrueNas';
 import { httpsPort, saveTrueNasAccessSchema, type TrueNasAccessInput } from '../../../shared';
 import { useChange } from '../../common/useChange';
+import { GuideLink } from '../../guides/GuideLink';
+import { guideLinks } from '../../guides/guideLinks';
 import { fieldRule } from '../../integrations/savedKeys';
 
 type Entered = Omit<TrueNasAccessInput, 'machineId'>;
 const { shape } = saveTrueNasAccessSchema;
 
-/** The address, the user and the key. The key is never shown again. */
+/** An extra beside Pulse: the address, the user and the key. The key is never shown again. */
 export function TrueNasAccessForm({ machineId, page }: { machineId: string; page: TrueNasPage }) {
   const { access, addresses, isReading } = page;
   const [form] = Form.useForm<Entered>();
@@ -25,8 +27,14 @@ export function TrueNasAccessForm({ machineId, page }: { machineId: string; page
     setIsSaving(false);
   };
   return (
-    <section aria-label="Access to TrueNAS">
-      <h3 className="mt-0 mb-2 text-base font-semibold">Access to TrueNAS</h3>
+    <section aria-label="Extra: a key in Fleet">
+      <h3 className="mt-0 mb-2 text-base font-semibold">Extra: a key in Fleet</h3>
+      <p className="mt-0 mb-3">
+        You do not need this when Pulse reads the system. With a key of its own, Fleet also asks TrueNAS directly, and
+        shows whether a newer version of TrueNAS waits, which processor it has, and replications that are off or never
+        ran. The key then stays in Fleet, which goes beyond the plan of Fleet.{' '}
+        <GuideLink to={guideLinks.trueNasKey}>How to do it</GuideLink>
+      </p>
       {access.state === 'set' && (
         <p className="mt-0 mb-3 break-words">
           Fleet asks{' '}

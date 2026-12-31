@@ -2,24 +2,33 @@ import { useSuspenseQuery } from '@tanstack/react-query';
 import { Alert, Popconfirm, Button } from 'antd';
 import { trueNasQuery, trustCertificateOfTrueNas } from '../../../functions/trueNas';
 import type { TrueNasPage } from '../../../server/trueNas/describeTrueNas';
+import { trueNasSources } from '../../../shared';
 import { useChange } from '../../common/useChange';
 import { GuideLink } from '../../guides/GuideLink';
 import { guideLinks } from '../../guides/guideLinks';
 import { TrueNasAccessForm } from './TrueNasAccessForm';
 import { TrueNasDetails } from './TrueNasDetails';
 
-/** What TrueNAS says about itself, and the key that Fleet asks it with. Nothing here changes anything there. */
+/** What Pulse, or TrueNAS itself, says about the system. Nothing here changes anything there. */
 export function TrueNasTab({ machineId }: { machineId: string }) {
   const { data } = useSuspenseQuery(trueNasQuery(machineId));
   if (!data) return null;
   const { access, problem, reading, isReading } = data;
   return (
     <div className="flex flex-col gap-6 pt-2">
-      {access.state === 'missing' && (
-        <p className="m-0">
-          Fleet only watches this system. It needs an API key of a user who may only look.{' '}
-          <GuideLink to={guideLinks.trueNasKey}>How to make the key</GuideLink>
-        </p>
+      {!reading && access.state === 'missing' && (
+        <Alert
+          type="info"
+          showIcon
+          title="Pulse does not read this TrueNAS system yet"
+          description={
+            <>
+              Connect it in Pulse with the API key of a user who may only look. Fleet then shows its pools, disks and
+              apps here, and never gets the key. If Pulse has it already, look under Discovered and choose this machine.{' '}
+              <GuideLink to={guideLinks.trueNasInPulse}>How to connect it</GuideLink>
+            </>
+          }
+        />
       )}
       {problem && <Problem machineId={machineId} problem={problem} />}
       {!problem && !reading && access.state === 'set' && (
@@ -30,7 +39,11 @@ export function TrueNasTab({ machineId }: { machineId: string }) {
         />
       )}
       {reading && !reading.isCurrent && (
-        <Alert type="warning" showIcon title={`Old data, read from TrueNAS ${reading.readAt}`} />
+        <Alert
+          type="warning"
+          showIcon
+          title={`Old data, read by ${trueNasSources[reading.source]} ${reading.readAt}`}
+        />
       )}
       {reading && <TrueNasDetails reading={reading} />}
       <TrueNasAccessForm machineId={machineId} page={data} />

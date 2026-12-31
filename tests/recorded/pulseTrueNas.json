@@ -1,0 +1,1340 @@
+{
+  "about": "Answers of Pulse 6.11.1 about a TrueNAS 25.10.10 system in a disposable VM, without the fields that Fleet does not read. `faulted` is a pool that lost both disks while another had lost one.",
+  "healthy": {
+    "resources": [
+      {
+        "id": "storage-4233f21a16c6a3d6",
+        "type": "storage",
+        "name": "boot-pool",
+        "status": "online",
+        "parentId": "agent-ee17bf2c51da299d",
+        "lastSeen": "2026-12-31T17:27:24.352820611Z",
+        "tags": ["truenas", "pool", "zfs", "health:online", "boot-pool"],
+        "sources": ["truenas"],
+        "metrics": {
+          "disk": {
+            "value": 17.695798371967516,
+            "used": 3610136576,
+            "total": 20401094656,
+            "percent": 17.695798371967516,
+            "unit": "bytes"
+          }
+        },
+        "storage": {
+          "zfsPoolState": "ONLINE",
+          "poolHealth": {
+            "severity": "healthy"
+          },
+          "zfsPool": {
+            "status": "OK",
+            "devices": [
+              {
+                "name": "sdb3",
+                "type": "disk",
+                "disk": "sdb",
+                "state": "ONLINE",
+                "readErrors": 0,
+                "writeErrors": 0,
+                "checksumErrors": 0
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "vm-ab0bebd422d44750",
+        "type": "vm",
+        "name": "copper",
+        "status": "offline",
+        "parentId": "agent-ee17bf2c51da299d",
+        "lastSeen": "2026-12-31T17:27:24.352820611Z",
+        "tags": ["truenas", "vm", "state:stopped", "boot:uefi"],
+        "sources": ["truenas"],
+        "truenas": {
+          "vm": {
+            "name": "copper",
+            "state": "STOPPED"
+          }
+        }
+      },
+      {
+        "id": "app-container-c182ce8e0447ee14",
+        "type": "app-container",
+        "name": "hello",
+        "status": "online",
+        "parentId": "agent-ee17bf2c51da299d",
+        "lastSeen": "2026-12-31T17:27:24.352820611Z",
+        "tags": ["truenas", "app", "state:running", "custom-app"],
+        "sources": ["truenas"],
+        "metrics": {
+          "cpu": {
+            "value": 0,
+            "unit": "percent"
+          },
+          "memory": {
+            "value": 0.06301095024150102,
+            "used": 5251072,
+            "total": 8333586432,
+            "percent": 0.06301095024150102,
+            "unit": "bytes"
+          }
+        },
+        "truenas": {
+          "app": {
+            "name": "hello",
+            "state": "RUNNING",
+            "usedPorts": [
+              {
+                "containerPort": 80,
+                "protocol": "tcp",
+                "hostPorts": [
+                  {
+                    "hostPort": 8088,
+                    "hostIp": "0.0.0.0"
+                  },
+                  {
+                    "hostPort": 8088,
+                    "hostIp": "::"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "physical_disk-52de6ac160256239",
+        "type": "physical_disk",
+        "name": "sda",
+        "status": "online",
+        "parentId": "storage-819988e25a8039cf",
+        "lastSeen": "2026-12-31T17:27:24.352820611Z",
+        "tags": ["truenas", "disk", "scsi"],
+        "sources": ["truenas"],
+        "physicalDisk": {
+          "model": "QEMU_HARDDISK",
+          "serial": "DATA1",
+          "sizeBytes": 4294967296,
+          "health": "PASSED",
+          "temperature": 0,
+          "storageState": "ONLINE"
+        }
+      },
+      {
+        "id": "physical_disk-786fa4043e239ee0",
+        "type": "physical_disk",
+        "name": "sdb",
+        "status": "online",
+        "parentId": "storage-4233f21a16c6a3d6",
+        "lastSeen": "2026-12-31T17:27:24.352820611Z",
+        "tags": ["truenas", "disk", "scsi"],
+        "sources": ["truenas"],
+        "physicalDisk": {
+          "model": "QEMU_HARDDISK",
+          "serial": "BOOT0",
+          "sizeBytes": 21474836480,
+          "health": "PASSED",
+          "temperature": 0,
+          "storageState": "ONLINE"
+        }
+      },
+      {
+        "id": "physical_disk-9a7afeac655f4334",
+        "type": "physical_disk",
+        "name": "sdc",
+        "status": "online",
+        "parentId": "storage-819988e25a8039cf",
+        "lastSeen": "2026-12-31T17:27:24.352820611Z",
+        "tags": ["truenas", "disk", "scsi"],
+        "sources": ["truenas"],
+        "physicalDisk": {
+          "model": "QEMU_HARDDISK",
+          "serial": "DATA2",
+          "sizeBytes": 4294967296,
+          "health": "PASSED",
+          "temperature": 0,
+          "storageState": "ONLINE"
+        }
+      },
+      {
+        "id": "physical_disk-03a01361db05a092",
+        "type": "physical_disk",
+        "name": "sdd",
+        "status": "online",
+        "parentId": "storage-f5a18fc84b309ad3",
+        "lastSeen": "2026-12-31T17:27:24.352820611Z",
+        "tags": ["truenas", "disk", "scsi"],
+        "sources": ["truenas"],
+        "physicalDisk": {
+          "model": "QEMU_HARDDISK",
+          "serial": "DATA4",
+          "sizeBytes": 4294967296,
+          "health": "PASSED",
+          "temperature": 0,
+          "storageState": "ONLINE"
+        }
+      },
+      {
+        "id": "physical_disk-5a0d18420e45a749",
+        "type": "physical_disk",
+        "name": "sde",
+        "status": "online",
+        "parentId": "storage-f5a18fc84b309ad3",
+        "lastSeen": "2026-12-31T17:27:24.352820611Z",
+        "tags": ["truenas", "disk", "scsi"],
+        "sources": ["truenas"],
+        "physicalDisk": {
+          "model": "QEMU_HARDDISK",
+          "serial": "DATA3",
+          "sizeBytes": 4294967296,
+          "health": "PASSED",
+          "temperature": 0,
+          "storageState": "ONLINE"
+        }
+      },
+      {
+        "id": "storage-819988e25a8039cf",
+        "type": "storage",
+        "name": "tank",
+        "status": "online",
+        "parentId": "agent-ee17bf2c51da299d",
+        "lastSeen": "2026-12-31T17:27:24.352820611Z",
+        "tags": ["truenas", "pool", "zfs", "health:online"],
+        "sources": ["truenas"],
+        "metrics": {
+          "disk": {
+            "value": 0.06693522135416667,
+            "used": 2695168,
+            "total": 4026531840,
+            "percent": 0.06693522135416667,
+            "unit": "bytes"
+          }
+        },
+        "storage": {
+          "zfsPoolState": "ONLINE",
+          "poolHealth": {
+            "severity": "healthy"
+          },
+          "zfsPool": {
+            "status": "OK",
+            "devices": [
+              {
+                "name": "mirror-0",
+                "type": "mirror",
+                "state": "ONLINE",
+                "readErrors": 0,
+                "writeErrors": 0,
+                "checksumErrors": 0
+              },
+              {
+                "name": "944164ef-dadf-4c22-991c-5fccc493441c",
+                "type": "disk",
+                "disk": "sda",
+                "state": "ONLINE",
+                "readErrors": 0,
+                "writeErrors": 0,
+                "checksumErrors": 0
+              },
+              {
+                "name": "8ad6e115-a726-4f5f-a96f-1b7aa2b9c3d6",
+                "type": "disk",
+                "disk": "sdc",
+                "state": "ONLINE",
+                "readErrors": 0,
+                "writeErrors": 0,
+                "checksumErrors": 0
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "agent-ee17bf2c51da299d",
+        "type": "agent",
+        "name": "truenas",
+        "status": "warning",
+        "lastSeen": "2026-12-31T17:27:24.352820611Z",
+        "tags": ["truenas", "25.10.10", "zfs"],
+        "sources": ["truenas"],
+        "metrics": {
+          "cpu": {
+            "value": 0,
+            "unit": "percent"
+          },
+          "memory": {
+            "value": 22.661537903396646,
+            "used": 1888518848,
+            "total": 8333586432,
+            "percent": 22.661537903396646,
+            "unit": "bytes"
+          },
+          "disk": {
+            "value": 13.683203931124705,
+            "used": 3893440512,
+            "total": 28454158336,
+            "percent": 13.683203931124705,
+            "unit": "bytes"
+          }
+        },
+        "incidents": [
+          {
+            "nativeId": "503ce177-fc55-4379-9ef9-af9680b5a606",
+            "nativeSeverity": "CRITICAL",
+            "code": "truenas_replication",
+            "source": "Replication",
+            "summary": "Replication \"nightly\" failed: Dataset 'tank/a' does not have any matching snapshots to replicate..",
+            "startedAt": "2026-12-31T17:21:52Z",
+            "severity": "critical"
+          }
+        ],
+        "agent": {
+          "agentId": "f462cde5-5887-4e77-8a90-ab824829d5ca",
+          "osName": "TrueNAS",
+          "osVersion": "25.10.10",
+          "cpuCount": 4,
+          "uptimeSeconds": 511,
+          "memory": {
+            "total": 8333586432,
+            "used": 1888518848,
+            "free": 2313441280,
+            "cache": 4131626304
+          }
+        },
+        "truenas": {
+          "version": "25.10.10",
+          "services": [
+            {
+              "service": "cifs",
+              "enabled": false,
+              "state": "STOPPED"
+            },
+            {
+              "service": "ftp",
+              "enabled": false,
+              "state": "STOPPED"
+            },
+            {
+              "service": "iscsitarget",
+              "enabled": false,
+              "state": "STOPPED"
+            },
+            {
+              "service": "nfs",
+              "enabled": false,
+              "state": "STOPPED"
+            },
+            {
+              "service": "snmp",
+              "enabled": true,
+              "state": "STOPPED"
+            },
+            {
+              "service": "ssh",
+              "enabled": false,
+              "state": "STOPPED"
+            },
+            {
+              "service": "ups",
+              "enabled": false,
+              "state": "STOPPED"
+            },
+            {
+              "service": "nvmet",
+              "enabled": false,
+              "state": "STOPPED"
+            }
+          ]
+        }
+      },
+      {
+        "id": "storage-f5a18fc84b309ad3",
+        "type": "storage",
+        "name": "vault",
+        "status": "online",
+        "parentId": "agent-ee17bf2c51da299d",
+        "lastSeen": "2026-12-31T17:27:24.352820611Z",
+        "tags": ["truenas", "pool", "zfs", "health:online"],
+        "sources": ["truenas"],
+        "metrics": {
+          "disk": {
+            "value": 6.968994140625,
+            "used": 280608768,
+            "total": 4026531840,
+            "percent": 6.968994140625,
+            "unit": "bytes"
+          }
+        },
+        "storage": {
+          "zfsPoolState": "ONLINE",
+          "poolHealth": {
+            "severity": "healthy"
+          },
+          "zfsPool": {
+            "status": "OK",
+            "devices": [
+              {
+                "name": "mirror-0",
+                "type": "mirror",
+                "state": "ONLINE",
+                "readErrors": 0,
+                "writeErrors": 0,
+                "checksumErrors": 0
+              },
+              {
+                "name": "06e3809e-40a6-4110-b53d-91de33e2196a",
+                "type": "disk",
+                "disk": "sde",
+                "state": "ONLINE",
+                "readErrors": 0,
+                "writeErrors": 0,
+                "checksumErrors": 0
+              },
+              {
+                "name": "58cbe064-25fd-4322-a8cd-4b911432ec32",
+                "type": "disk",
+                "disk": "sdd",
+                "state": "ONLINE",
+                "readErrors": 0,
+                "writeErrors": 0,
+                "checksumErrors": 0
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "runs": [
+      {
+        "outcome": "failed",
+        "startedAt": "2026-12-31T17:21:52Z",
+        "completedAt": "2026-12-31T17:21:52Z",
+        "details": {
+          "connectionId": "f462cde5-5887-4e77-8a90-ab824829d5ca",
+          "taskId": "1",
+          "taskName": "nightly",
+          "lastState": "ERROR",
+          "lastError": "Dataset 'tank/a' does not have any matching snapshots to replicate."
+        }
+      }
+    ]
+  },
+  "degraded": {
+    "resources": [
+      {
+        "id": "storage-4233f21a16c6a3d6",
+        "type": "storage",
+        "name": "boot-pool",
+        "status": "online",
+        "parentId": "agent-ee17bf2c51da299d",
+        "lastSeen": "2026-12-31T17:30:24.401521695Z",
+        "tags": ["truenas", "pool", "zfs", "health:online", "boot-pool"],
+        "sources": ["truenas"],
+        "metrics": {
+          "disk": {
+            "value": 17.695938913445726,
+            "used": 3610165248,
+            "total": 20401094656,
+            "percent": 17.695938913445726,
+            "unit": "bytes"
+          }
+        },
+        "storage": {
+          "zfsPoolState": "ONLINE",
+          "poolHealth": {
+            "severity": "healthy"
+          },
+          "zfsPool": {
+            "status": "OK",
+            "devices": [
+              {
+                "name": "sdb3",
+                "type": "disk",
+                "disk": "sdb",
+                "state": "ONLINE",
+                "readErrors": 0,
+                "writeErrors": 0,
+                "checksumErrors": 0
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "vm-ab0bebd422d44750",
+        "type": "vm",
+        "name": "copper",
+        "status": "offline",
+        "parentId": "agent-ee17bf2c51da299d",
+        "lastSeen": "2026-12-31T17:30:24.401521695Z",
+        "tags": ["truenas", "vm", "state:stopped", "boot:uefi"],
+        "sources": ["truenas"],
+        "truenas": {
+          "vm": {
+            "name": "copper",
+            "state": "STOPPED"
+          }
+        }
+      },
+      {
+        "id": "app-container-c182ce8e0447ee14",
+        "type": "app-container",
+        "name": "hello",
+        "status": "online",
+        "parentId": "agent-ee17bf2c51da299d",
+        "lastSeen": "2026-12-31T17:30:24.401521695Z",
+        "tags": ["truenas", "app", "state:running", "custom-app"],
+        "sources": ["truenas"],
+        "metrics": {
+          "cpu": {
+            "value": 0,
+            "unit": "percent"
+          },
+          "memory": {
+            "value": 0.06301095024150102,
+            "used": 5251072,
+            "total": 8333586432,
+            "percent": 0.06301095024150102,
+            "unit": "bytes"
+          }
+        },
+        "truenas": {
+          "app": {
+            "name": "hello",
+            "state": "RUNNING",
+            "usedPorts": [
+              {
+                "containerPort": 80,
+                "protocol": "tcp",
+                "hostPorts": [
+                  {
+                    "hostPort": 8088,
+                    "hostIp": "0.0.0.0"
+                  },
+                  {
+                    "hostPort": 8088,
+                    "hostIp": "::"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "physical_disk-52de6ac160256239",
+        "type": "physical_disk",
+        "name": "sda",
+        "status": "warning",
+        "parentId": "storage-819988e25a8039cf",
+        "lastSeen": "2026-12-31T17:30:24.401521695Z",
+        "tags": ["truenas", "disk", "scsi"],
+        "sources": ["truenas"],
+        "physicalDisk": {
+          "model": "QEMU_HARDDISK",
+          "serial": "DATA1",
+          "sizeBytes": 4294967296,
+          "health": "FAILED",
+          "temperature": 0,
+          "storageState": "OFFLINE"
+        }
+      },
+      {
+        "id": "physical_disk-786fa4043e239ee0",
+        "type": "physical_disk",
+        "name": "sdb",
+        "status": "online",
+        "parentId": "storage-4233f21a16c6a3d6",
+        "lastSeen": "2026-12-31T17:30:24.401521695Z",
+        "tags": ["truenas", "disk", "scsi"],
+        "sources": ["truenas"],
+        "physicalDisk": {
+          "model": "QEMU_HARDDISK",
+          "serial": "BOOT0",
+          "sizeBytes": 21474836480,
+          "health": "PASSED",
+          "temperature": 0,
+          "storageState": "ONLINE"
+        }
+      },
+      {
+        "id": "physical_disk-9a7afeac655f4334",
+        "type": "physical_disk",
+        "name": "sdc",
+        "status": "online",
+        "parentId": "storage-819988e25a8039cf",
+        "lastSeen": "2026-12-31T17:30:24.401521695Z",
+        "tags": ["truenas", "disk", "scsi"],
+        "sources": ["truenas"],
+        "physicalDisk": {
+          "model": "QEMU_HARDDISK",
+          "serial": "DATA2",
+          "sizeBytes": 4294967296,
+          "health": "PASSED",
+          "temperature": 0,
+          "storageState": "ONLINE"
+        }
+      },
+      {
+        "id": "physical_disk-03a01361db05a092",
+        "type": "physical_disk",
+        "name": "sdd",
+        "status": "online",
+        "parentId": "storage-f5a18fc84b309ad3",
+        "lastSeen": "2026-12-31T17:30:24.401521695Z",
+        "tags": ["truenas", "disk", "scsi"],
+        "sources": ["truenas"],
+        "physicalDisk": {
+          "model": "QEMU_HARDDISK",
+          "serial": "DATA4",
+          "sizeBytes": 4294967296,
+          "health": "PASSED",
+          "temperature": 0,
+          "storageState": "ONLINE"
+        }
+      },
+      {
+        "id": "physical_disk-5a0d18420e45a749",
+        "type": "physical_disk",
+        "name": "sde",
+        "status": "online",
+        "parentId": "storage-f5a18fc84b309ad3",
+        "lastSeen": "2026-12-31T17:30:24.401521695Z",
+        "tags": ["truenas", "disk", "scsi"],
+        "sources": ["truenas"],
+        "physicalDisk": {
+          "model": "QEMU_HARDDISK",
+          "serial": "DATA3",
+          "sizeBytes": 4294967296,
+          "health": "PASSED",
+          "temperature": 0,
+          "storageState": "ONLINE"
+        }
+      },
+      {
+        "id": "storage-819988e25a8039cf",
+        "type": "storage",
+        "name": "tank",
+        "status": "warning",
+        "parentId": "agent-ee17bf2c51da299d",
+        "lastSeen": "2026-12-31T17:30:24.401521695Z",
+        "tags": ["truenas", "pool", "zfs", "health:degraded"],
+        "sources": ["truenas"],
+        "metrics": {
+          "disk": {
+            "value": 0.06693522135416667,
+            "used": 2695168,
+            "total": 4026531840,
+            "percent": 0.06693522135416667,
+            "unit": "bytes"
+          }
+        },
+        "incidents": [
+          {
+            "nativeId": "7b8cf5e5-db12-4e97-b193-fa3025be157d",
+            "nativeSeverity": "CRITICAL",
+            "code": "truenas_volume_status",
+            "source": "VolumeStatus",
+            "summary": "Pool tank state is DEGRADED: One or more devices has been taken offline by the administrator. Sufficient replicas exist for the pool to continue functioning in a degraded state.<br>The following devices are not healthy:<ul><li>Disk QEMU_HARDDISK DATA1 is OFFLINE</li></ul>",
+            "startedAt": "2026-12-31T17:28:33Z",
+            "severity": "critical"
+          }
+        ],
+        "storage": {
+          "zfsPoolState": "DEGRADED",
+          "poolHealth": {
+            "severity": "critical"
+          },
+          "zfsPool": {
+            "status": "One or more devices has been taken offline by the administrator. Sufficient replicas exist for the pool to continue functioning in a degraded state.",
+            "devices": [
+              {
+                "name": "mirror-0",
+                "type": "mirror",
+                "state": "DEGRADED",
+                "readErrors": 0,
+                "writeErrors": 0,
+                "checksumErrors": 0
+              },
+              {
+                "name": "944164ef-dadf-4c22-991c-5fccc493441c",
+                "type": "disk",
+                "disk": "sda",
+                "state": "OFFLINE",
+                "readErrors": 0,
+                "writeErrors": 0,
+                "checksumErrors": 0
+              },
+              {
+                "name": "8ad6e115-a726-4f5f-a96f-1b7aa2b9c3d6",
+                "type": "disk",
+                "disk": "sdc",
+                "state": "ONLINE",
+                "readErrors": 0,
+                "writeErrors": 0,
+                "checksumErrors": 0
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "agent-ee17bf2c51da299d",
+        "type": "agent",
+        "name": "truenas",
+        "status": "warning",
+        "lastSeen": "2026-12-31T17:30:24.401521695Z",
+        "tags": ["truenas", "25.10.10", "zfs"],
+        "sources": ["truenas"],
+        "metrics": {
+          "cpu": {
+            "value": 0,
+            "unit": "percent"
+          },
+          "memory": {
+            "value": 22.52313141905624,
+            "used": 1876984624,
+            "total": 8333586432,
+            "percent": 22.52313141905624,
+            "unit": "bytes"
+          },
+          "disk": {
+            "value": 13.683304696712852,
+            "used": 3893469184,
+            "total": 28454158336,
+            "percent": 13.683304696712852,
+            "unit": "bytes"
+          }
+        },
+        "incidents": [
+          {
+            "nativeId": "7b8cf5e5-db12-4e97-b193-fa3025be157d",
+            "nativeSeverity": "CRITICAL",
+            "code": "truenas_volume_status",
+            "source": "VolumeStatus",
+            "summary": "Pool tank state is DEGRADED: One or more devices has been taken offline by the administrator. Sufficient replicas exist for the pool to continue functioning in a degraded state.<br>The following devices are not healthy:<ul><li>Disk QEMU_HARDDISK DATA1 is OFFLINE</li></ul>",
+            "startedAt": "2026-12-31T17:28:33Z",
+            "severity": "critical"
+          },
+          {
+            "nativeId": "503ce177-fc55-4379-9ef9-af9680b5a606",
+            "nativeSeverity": "CRITICAL",
+            "code": "truenas_replication",
+            "source": "Replication",
+            "summary": "Replication \"nightly\" failed: Dataset 'tank/a' does not have any matching snapshots to replicate..",
+            "startedAt": "2026-12-31T17:21:52Z",
+            "severity": "critical"
+          }
+        ],
+        "agent": {
+          "agentId": "f462cde5-5887-4e77-8a90-ab824829d5ca",
+          "osName": "TrueNAS",
+          "osVersion": "25.10.10",
+          "cpuCount": 4,
+          "uptimeSeconds": 691,
+          "memory": {
+            "total": 8333586432,
+            "used": 1876984624,
+            "free": 2324754432,
+            "cache": 4131847376
+          }
+        },
+        "truenas": {
+          "version": "25.10.10",
+          "services": [
+            {
+              "service": "cifs",
+              "enabled": false,
+              "state": "STOPPED"
+            },
+            {
+              "service": "ftp",
+              "enabled": false,
+              "state": "STOPPED"
+            },
+            {
+              "service": "iscsitarget",
+              "enabled": false,
+              "state": "STOPPED"
+            },
+            {
+              "service": "nfs",
+              "enabled": false,
+              "state": "STOPPED"
+            },
+            {
+              "service": "snmp",
+              "enabled": true,
+              "state": "STOPPED"
+            },
+            {
+              "service": "ssh",
+              "enabled": false,
+              "state": "STOPPED"
+            },
+            {
+              "service": "ups",
+              "enabled": false,
+              "state": "STOPPED"
+            },
+            {
+              "service": "nvmet",
+              "enabled": false,
+              "state": "STOPPED"
+            }
+          ]
+        }
+      },
+      {
+        "id": "storage-f5a18fc84b309ad3",
+        "type": "storage",
+        "name": "vault",
+        "status": "online",
+        "parentId": "agent-ee17bf2c51da299d",
+        "lastSeen": "2026-12-31T17:30:24.401521695Z",
+        "tags": ["truenas", "pool", "zfs", "health:online"],
+        "sources": ["truenas"],
+        "metrics": {
+          "disk": {
+            "value": 6.968994140625,
+            "used": 280608768,
+            "total": 4026531840,
+            "percent": 6.968994140625,
+            "unit": "bytes"
+          }
+        },
+        "storage": {
+          "zfsPoolState": "ONLINE",
+          "poolHealth": {
+            "severity": "healthy"
+          },
+          "zfsPool": {
+            "status": "OK",
+            "devices": [
+              {
+                "name": "mirror-0",
+                "type": "mirror",
+                "state": "ONLINE",
+                "readErrors": 0,
+                "writeErrors": 0,
+                "checksumErrors": 0
+              },
+              {
+                "name": "06e3809e-40a6-4110-b53d-91de33e2196a",
+                "type": "disk",
+                "disk": "sde",
+                "state": "ONLINE",
+                "readErrors": 0,
+                "writeErrors": 0,
+                "checksumErrors": 0
+              },
+              {
+                "name": "58cbe064-25fd-4322-a8cd-4b911432ec32",
+                "type": "disk",
+                "disk": "sdd",
+                "state": "ONLINE",
+                "readErrors": 0,
+                "writeErrors": 0,
+                "checksumErrors": 0
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "runs": [
+      {
+        "outcome": "failed",
+        "startedAt": "2026-12-31T17:21:52Z",
+        "completedAt": "2026-12-31T17:21:52Z",
+        "details": {
+          "connectionId": "f462cde5-5887-4e77-8a90-ab824829d5ca",
+          "taskId": "1",
+          "taskName": "nightly",
+          "lastState": "ERROR",
+          "lastError": "Dataset 'tank/a' does not have any matching snapshots to replicate."
+        }
+      }
+    ]
+  },
+  "faulted": {
+    "resources": [
+      {
+        "id": "storage-4233f21a16c6a3d6",
+        "type": "storage",
+        "name": "boot-pool",
+        "status": "online",
+        "parentId": "agent-ee17bf2c51da299d",
+        "lastSeen": "2026-12-31T17:34:24.377285228Z",
+        "tags": ["truenas", "pool", "zfs", "health:online", "boot-pool"],
+        "sources": ["truenas"],
+        "metrics": {
+          "disk": {
+            "value": 17.6960593775699,
+            "used": 3610189824,
+            "total": 20401094656,
+            "percent": 17.6960593775699,
+            "unit": "bytes"
+          }
+        },
+        "storage": {
+          "zfsPoolState": "ONLINE",
+          "poolHealth": {
+            "severity": "healthy"
+          },
+          "zfsPool": {
+            "status": "OK",
+            "devices": [
+              {
+                "name": "sdb3",
+                "type": "disk",
+                "disk": "sdb",
+                "state": "ONLINE",
+                "readErrors": 0,
+                "writeErrors": 0,
+                "checksumErrors": 0
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "vm-ab0bebd422d44750",
+        "type": "vm",
+        "name": "copper",
+        "status": "offline",
+        "parentId": "agent-ee17bf2c51da299d",
+        "lastSeen": "2026-12-31T17:34:24.377285228Z",
+        "tags": ["truenas", "vm", "state:stopped", "boot:uefi"],
+        "sources": ["truenas"],
+        "truenas": {
+          "vm": {
+            "name": "copper",
+            "state": "STOPPED"
+          }
+        }
+      },
+      {
+        "id": "app-container-c182ce8e0447ee14",
+        "type": "app-container",
+        "name": "hello",
+        "status": "online",
+        "parentId": "agent-ee17bf2c51da299d",
+        "lastSeen": "2026-12-31T17:34:24.377285228Z",
+        "tags": ["truenas", "app", "state:running", "custom-app"],
+        "sources": ["truenas"],
+        "metrics": {
+          "cpu": {
+            "value": 0,
+            "unit": "percent"
+          },
+          "memory": {
+            "value": 0.06301095024150102,
+            "used": 5251072,
+            "total": 8333586432,
+            "percent": 0.06301095024150102,
+            "unit": "bytes"
+          }
+        },
+        "truenas": {
+          "app": {
+            "name": "hello",
+            "state": "RUNNING",
+            "usedPorts": [
+              {
+                "containerPort": 80,
+                "protocol": "tcp",
+                "hostPorts": [
+                  {
+                    "hostPort": 8088,
+                    "hostIp": "0.0.0.0"
+                  },
+                  {
+                    "hostPort": 8088,
+                    "hostIp": "::"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "physical_disk-52de6ac160256239",
+        "type": "physical_disk",
+        "name": "sda",
+        "status": "warning",
+        "parentId": "storage-819988e25a8039cf",
+        "lastSeen": "2026-12-31T17:34:24.377285228Z",
+        "tags": ["truenas", "disk", "scsi"],
+        "sources": ["truenas"],
+        "physicalDisk": {
+          "model": "QEMU_HARDDISK",
+          "serial": "DATA1",
+          "sizeBytes": 4294967296,
+          "health": "FAILED",
+          "temperature": 0,
+          "storageState": "OFFLINE"
+        }
+      },
+      {
+        "id": "physical_disk-786fa4043e239ee0",
+        "type": "physical_disk",
+        "name": "sdb",
+        "status": "online",
+        "parentId": "storage-4233f21a16c6a3d6",
+        "lastSeen": "2026-12-31T17:34:24.377285228Z",
+        "tags": ["truenas", "disk", "scsi"],
+        "sources": ["truenas"],
+        "physicalDisk": {
+          "model": "QEMU_HARDDISK",
+          "serial": "BOOT0",
+          "sizeBytes": 21474836480,
+          "health": "PASSED",
+          "temperature": 0,
+          "storageState": "ONLINE"
+        }
+      },
+      {
+        "id": "physical_disk-9a7afeac655f4334",
+        "type": "physical_disk",
+        "name": "sdc",
+        "status": "online",
+        "parentId": "storage-819988e25a8039cf",
+        "lastSeen": "2026-12-31T17:34:24.377285228Z",
+        "tags": ["truenas", "disk", "scsi"],
+        "sources": ["truenas"],
+        "physicalDisk": {
+          "model": "QEMU_HARDDISK",
+          "serial": "DATA2",
+          "sizeBytes": 4294967296,
+          "health": "PASSED",
+          "temperature": 0,
+          "storageState": "ONLINE"
+        }
+      },
+      {
+        "id": "physical_disk-72086469300d5548",
+        "type": "physical_disk",
+        "name": "sde",
+        "status": "warning",
+        "parentId": "storage-f5a18fc84b309ad3",
+        "lastSeen": "2026-12-31T17:34:24.377285228Z",
+        "tags": ["truenas", "disk", ""],
+        "sources": ["truenas"],
+        "physicalDisk": {
+          "sizeBytes": 0,
+          "health": "UNKNOWN",
+          "temperature": 0,
+          "storageState": "REMOVED"
+        }
+      },
+      {
+        "id": "storage-819988e25a8039cf",
+        "type": "storage",
+        "name": "tank",
+        "status": "warning",
+        "parentId": "agent-ee17bf2c51da299d",
+        "lastSeen": "2026-12-31T17:34:24.377285228Z",
+        "tags": ["truenas", "pool", "zfs", "health:degraded"],
+        "sources": ["truenas"],
+        "metrics": {
+          "disk": {
+            "value": 0.06785074869791667,
+            "used": 2732032,
+            "total": 4026531840,
+            "percent": 0.06785074869791667,
+            "unit": "bytes"
+          }
+        },
+        "incidents": [
+          {
+            "nativeId": "7b8cf5e5-db12-4e97-b193-fa3025be157d",
+            "nativeSeverity": "CRITICAL",
+            "code": "truenas_volume_status",
+            "source": "VolumeStatus",
+            "summary": "Pool tank state is DEGRADED: One or more devices has been taken offline by the administrator. Sufficient replicas exist for the pool to continue functioning in a degraded state.<br>The following devices are not healthy:<ul><li>Disk QEMU_HARDDISK DATA1 is OFFLINE</li></ul>",
+            "startedAt": "2026-12-31T17:28:33Z",
+            "severity": "critical"
+          }
+        ],
+        "storage": {
+          "zfsPoolState": "DEGRADED",
+          "poolHealth": {
+            "severity": "critical"
+          },
+          "zfsPool": {
+            "status": "One or more devices has been taken offline by the administrator. Sufficient replicas exist for the pool to continue functioning in a degraded state.",
+            "devices": [
+              {
+                "name": "mirror-0",
+                "type": "mirror",
+                "state": "DEGRADED",
+                "readErrors": 0,
+                "writeErrors": 0,
+                "checksumErrors": 0
+              },
+              {
+                "name": "944164ef-dadf-4c22-991c-5fccc493441c",
+                "type": "disk",
+                "disk": "sda",
+                "state": "OFFLINE",
+                "readErrors": 0,
+                "writeErrors": 0,
+                "checksumErrors": 0
+              },
+              {
+                "name": "8ad6e115-a726-4f5f-a96f-1b7aa2b9c3d6",
+                "type": "disk",
+                "disk": "sdc",
+                "state": "ONLINE",
+                "readErrors": 0,
+                "writeErrors": 0,
+                "checksumErrors": 0
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "agent-ee17bf2c51da299d",
+        "type": "agent",
+        "name": "truenas",
+        "status": "warning",
+        "lastSeen": "2026-12-31T17:34:24.377285228Z",
+        "tags": ["truenas", "25.10.10", "zfs"],
+        "sources": ["truenas"],
+        "metrics": {
+          "cpu": {
+            "value": 0,
+            "unit": "percent"
+          },
+          "memory": {
+            "value": 22.94204925575073,
+            "used": 1911895504,
+            "total": 8333586432,
+            "percent": 22.94204925575073,
+            "unit": "bytes"
+          },
+          "disk": {
+            "value": 13.684859365787148,
+            "used": 3893911552,
+            "total": 28454158336,
+            "percent": 13.684859365787148,
+            "unit": "bytes"
+          }
+        },
+        "incidents": [
+          {
+            "nativeId": "7b8cf5e5-db12-4e97-b193-fa3025be157d",
+            "nativeSeverity": "CRITICAL",
+            "code": "truenas_volume_status",
+            "source": "VolumeStatus",
+            "summary": "Pool tank state is DEGRADED: One or more devices has been taken offline by the administrator. Sufficient replicas exist for the pool to continue functioning in a degraded state.<br>The following devices are not healthy:<ul><li>Disk QEMU_HARDDISK DATA1 is OFFLINE</li></ul>",
+            "startedAt": "2026-12-31T17:28:33Z",
+            "severity": "critical"
+          },
+          {
+            "nativeId": "0958b78b-93cd-4f17-898a-86a9f2cb8559",
+            "nativeSeverity": "CRITICAL",
+            "code": "truenas_volume_status",
+            "source": "VolumeStatus",
+            "summary": "Pool vault state is SUSPENDED: One or more devices are faulted in response to IO failures.<br>The following devices are not healthy:<ul><li>Disk QEMU_HARDDISK DATA3 is REMOVED</li></ul>",
+            "startedAt": "2026-12-31T17:32:33Z",
+            "severity": "critical"
+          },
+          {
+            "nativeId": "bc594c6b-bad4-4608-9528-36fc20fb6e87",
+            "nativeSeverity": "INFO",
+            "code": "truenas_replication",
+            "source": "Replication",
+            "summary": "Replication \"nightly\" succeeded.",
+            "startedAt": "2026-12-31T17:30:52Z",
+            "severity": "monitor"
+          },
+          {
+            "nativeId": "pool:2848658987255989649:vdev:8637496991853839707",
+            "code": "zfs_device_errors",
+            "source": "pool.query",
+            "summary": "ZFS device mirror-0 reports read=0 write=6 checksum=0 errors",
+            "startedAt": "2026-12-31T17:34:24.377285228Z",
+            "severity": "warning"
+          },
+          {
+            "nativeId": "pool:2848658987255989649:vdev:15822117474068983813",
+            "code": "zfs_device_errors",
+            "source": "pool.query",
+            "summary": "ZFS device disk/by-partuuid/58cbe064-25fd-4322-a8cd-4b911432ec32 reports read=3 write=6 checksum=0 errors",
+            "startedAt": "2026-12-31T17:34:24.377285228Z",
+            "severity": "warning"
+          }
+        ],
+        "agent": {
+          "agentId": "f462cde5-5887-4e77-8a90-ab824829d5ca",
+          "osName": "TrueNAS",
+          "osVersion": "25.10.10",
+          "cpuCount": 4,
+          "uptimeSeconds": 931,
+          "memory": {
+            "total": 8333586432,
+            "used": 1911895504,
+            "free": 2287095808,
+            "cache": 4134595120
+          }
+        },
+        "truenas": {
+          "version": "25.10.10",
+          "services": [
+            {
+              "service": "cifs",
+              "enabled": false,
+              "state": "STOPPED"
+            },
+            {
+              "service": "ftp",
+              "enabled": false,
+              "state": "STOPPED"
+            },
+            {
+              "service": "iscsitarget",
+              "enabled": false,
+              "state": "STOPPED"
+            },
+            {
+              "service": "nfs",
+              "enabled": false,
+              "state": "STOPPED"
+            },
+            {
+              "service": "snmp",
+              "enabled": true,
+              "state": "STOPPED"
+            },
+            {
+              "service": "ssh",
+              "enabled": false,
+              "state": "STOPPED"
+            },
+            {
+              "service": "ups",
+              "enabled": false,
+              "state": "STOPPED"
+            },
+            {
+              "service": "nvmet",
+              "enabled": false,
+              "state": "STOPPED"
+            }
+          ]
+        }
+      },
+      {
+        "id": "storage-f5a18fc84b309ad3",
+        "type": "storage",
+        "name": "vault",
+        "status": "unknown",
+        "parentId": "agent-ee17bf2c51da299d",
+        "lastSeen": "2026-12-31T17:34:24.377285228Z",
+        "tags": ["truenas", "pool", "zfs", "health:suspended"],
+        "sources": ["truenas"],
+        "metrics": {
+          "disk": {
+            "value": 6.978454589843749,
+            "used": 280989696,
+            "total": 4026531840,
+            "percent": 6.978454589843749,
+            "unit": "bytes"
+          }
+        },
+        "incidents": [
+          {
+            "nativeId": "0958b78b-93cd-4f17-898a-86a9f2cb8559",
+            "nativeSeverity": "CRITICAL",
+            "code": "truenas_volume_status",
+            "source": "VolumeStatus",
+            "summary": "Pool vault state is SUSPENDED: One or more devices are faulted in response to IO failures.<br>The following devices are not healthy:<ul><li>Disk QEMU_HARDDISK DATA3 is REMOVED</li></ul>",
+            "startedAt": "2026-12-31T17:32:33Z",
+            "severity": "critical"
+          },
+          {
+            "nativeId": "pool:2848658987255989649:vdev:8637496991853839707",
+            "code": "zfs_device_errors",
+            "source": "pool.query",
+            "summary": "ZFS device mirror-0 reports read=0 write=6 checksum=0 errors",
+            "startedAt": "2026-12-31T17:34:24.377285228Z",
+            "severity": "warning"
+          },
+          {
+            "nativeId": "pool:2848658987255989649:vdev:15822117474068983813",
+            "code": "zfs_device_errors",
+            "source": "pool.query",
+            "summary": "ZFS device disk/by-partuuid/58cbe064-25fd-4322-a8cd-4b911432ec32 reports read=3 write=6 checksum=0 errors",
+            "startedAt": "2026-12-31T17:34:24.377285228Z",
+            "severity": "warning"
+          }
+        ],
+        "storage": {
+          "zfsPoolState": "SUSPENDED",
+          "poolHealth": {
+            "severity": "critical"
+          },
+          "zfsPool": {
+            "status": "One or more devices are faulted in response to IO failures.",
+            "devices": [
+              {
+                "name": "mirror-0",
+                "type": "mirror",
+                "state": "DEGRADED",
+                "readErrors": 0,
+                "writeErrors": 6,
+                "checksumErrors": 0
+              },
+              {
+                "name": "06e3809e-40a6-4110-b53d-91de33e2196a",
+                "type": "disk",
+                "disk": "sde",
+                "state": "REMOVED",
+                "readErrors": 0,
+                "writeErrors": 0,
+                "checksumErrors": 0
+              },
+              {
+                "name": "58cbe064-25fd-4322-a8cd-4b911432ec32",
+                "type": "disk",
+                "state": "ONLINE",
+                "readErrors": 3,
+                "writeErrors": 6,
+                "checksumErrors": 0
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "runs": [
+      {
+        "outcome": "success",
+        "startedAt": "2026-12-31T17:30:52Z",
+        "completedAt": "2026-12-31T17:30:52Z",
+        "details": {
+          "connectionId": "f462cde5-5887-4e77-8a90-ab824829d5ca",
+          "taskId": "1",
+          "taskName": "nightly",
+          "lastState": "FINISHED",
+          "lastError": ""
+        }
+      },
+      {
+        "outcome": "failed",
+        "startedAt": "2026-12-31T17:21:52Z",
+        "completedAt": "2026-12-31T17:21:52Z",
+        "details": {
+          "connectionId": "f462cde5-5887-4e77-8a90-ab824829d5ca",
+          "taskId": "1",
+          "taskName": "nightly",
+          "lastState": "ERROR",
+          "lastError": "Dataset 'tank/a' does not have any matching snapshots to replicate."
+        }
+      }
+    ]
+  }
+}
