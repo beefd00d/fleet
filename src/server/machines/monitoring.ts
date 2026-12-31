@@ -8,6 +8,7 @@ import {
   monitoringServices,
   networkSnapshotSchema,
   oldestAcceptable,
+  readPulseTrueNas,
   taskDefinitions,
   trueNasSnapshotSchema,
   type HealthLimits,
@@ -185,6 +186,7 @@ export function readMonitoring(
     const networkRow = rowOf('network');
     const network = networkSnapshotSchema.safeParse(networkRow?.payload).data ?? null;
     const trueNasRow = rowOf('truenas');
+    const trueNasOfPulse = readPulseTrueNas(pulseRow?.payload);
     const trueNasReading = chooseTrueNasReading(
       snapshots.get(id) ?? [],
       (source, readAt) => ageOf(source, readAt) === 'current',
@@ -194,7 +196,9 @@ export function readMonitoring(
     const sources: SourceState[] = [];
     const add = (service: MonitoringService, isUp: boolean | null, readAt: Date) =>
       sources.push({ label: monitoringServices[service], isUp, readAt, age: ageOf(service, readAt) });
-    if (pulseRow && pulseUsage) add('pulse', pulseUsage.isUp, pulseRow.fetchedAt);
+    // Pulse repeats the last values and the status of a TrueNAS system that is off.
+    const pulseReadAt = trueNasOfPulse ? new Date(trueNasOfPulse.readAt) : pulseRow?.fetchedAt;
+    if (pulseReadAt && pulseUsage) add('pulse', pulseUsage.isUp, pulseReadAt);
     if (tailscaleRow && device) add('tailscale', device.isOnline, tailscaleRow.fetchedAt);
     if (networkRow && network) add('network', network.isUp, networkRow.fetchedAt);
     // It answered then. When it stops, the reading gets old, because the API can fail while the system works.
@@ -235,7 +239,7 @@ export function readMonitoring(
     ].filter((text) => text !== null);
 
     const seenAt = [
-      ...(pulseRow && pulseUsage?.isUp ? [pulseRow.fetchedAt.getTime()] : []),
+      ...(pulseReadAt && pulseUsage?.isUp ? [pulseReadAt.getTime()] : []),
       ...(trueNasRow && hasOwnAnswer ? [trueNasRow.fetchedAt.getTime()] : []),
       ...(tailscaleRow && device?.isOnline ? [tailscaleRow.fetchedAt.getTime()] : []),
       ...(device?.lastSeenAt ? [new Date(device.lastSeenAt).getTime()] : []),

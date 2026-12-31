@@ -9,6 +9,7 @@ import {
   type TrueNasDisk,
   type TrueNasPool,
 } from '../../shared';
+import { writeLog } from '../log';
 import { plainText } from '../trueNas/plainText';
 import {
   amount,
@@ -24,6 +25,7 @@ import {
 
 // A TrueNAS system that Pulse reads through its own API. `docs/integrations.md` lists which field of Pulse gives what.
 
+const partNames = { pools: 'Pools', parts: 'Disks, apps and virtual machines', runs: 'Replications' } as const;
 const longestAlert = 500;
 /** More than any system of one owner has. */
 const mostEntries = 500;
@@ -69,7 +71,6 @@ type System = z.infer<typeof systemSchema>;
 
 const poolSchema = z.object({
   id: z.string(),
-  parentId: orNull(z.string()),
   name: shownText,
   tags: orNull(z.array(z.string())),
   metrics: orNull(z.object({ disk: orNull(z.object({ used: amount, total: amount })) })),
@@ -102,7 +103,6 @@ type Device = NonNullable<NonNullable<Pool['storage']['zfsPool']>['devices']>[nu
 
 const partSchema = z.object({
   type: z.string(),
-  parentId: orNull(z.string()),
   name: shownText,
   physicalDisk: orNull(
     z.object({
@@ -141,7 +141,6 @@ const runSchema = z.object({
   startedAt: moment,
   completedAt: moment,
   details: z.object({
-    connectionId: z.string(),
     taskId: shownText,
     taskName: orNull(shownText),
     lastState: orNull(shownText),
@@ -254,12 +253,11 @@ function describeAlerts({ incidents }: System): NonNullable<TrueNasData['alerts'
  * The last run of each replication. Pulse keeps the runs of a deleted replication for 90 days, while TrueNAS itself ends its alert about a
  * failed one. So a failure without that alert is left out.
  */
-function describeReplications(runs: Run[], { agent, incidents }: System): NonNullable<TrueNasData['replications']> {
+function describeReplications(runs: Run[], { incidents }: System): NonNullable<TrueNasData['replications']> {
   const momentOf = ({ completedAt, startedAt }: Run) => completedAt ?? startedAt ?? '';
   const last = new Map<string, Run>();
   for (const run of runs) {
-    const { connectionId, taskId } = run.details;
-    if (connectionId !== agent.agentId) continue;
+    const { taskId } = run.details;
     const known = last.get(taskId);
     if (!known || momentOf(run) > momentOf(known)) last.set(taskId, run);
   }
@@ -276,20 +274,45 @@ function describeReplications(runs: Run[], { agent, incidents }: System): NonNul
   });
 }
 
+/** One entry of a list, and whose it is. One in an unknown form must not take the answers about other systems with it. */
+interface Entry<Value> {
+  ownerId: string | null;
+  value: Value | null;
+}
+const entrySchema = <Value>(schema: z.ZodType<Value>, readOwner: (raw: unknown) => string | null | undefined) =>
+  z
+    .unknown()
+    .transform((raw): Entry<Value> => ({ ownerId: readOwner(raw) ?? null, value: schema.safeParse(raw).data ?? null }));
+const readParent = (raw: unknown) => z.object({ parentId: z.string() }).safeParse(raw).data?.parentId;
+const readConnection = (raw: unknown) =>
+  z.object({ details: z.object({ connectionId: z.string() }) }).safeParse(raw).data?.details.connectionId;
+
+/** Null when one of them is in an unknown form, because without it the list would look complete. */
+function listOwn<Value>(entries: Entry<Value>[] | null, ownerIds: string[]): Value[] | null {
+  const own = entries?.filter(({ ownerId, value }) => (ownerId === null ? value === null : ownerIds.includes(ownerId)));
+  const values = own?.flatMap(({ value }) => (value === null ? [] : [value]));
+  return values && values.length === own?.length ? values : null;
+}
+
 interface Answers {
-  pools: Pool[] | null;
-  parts: Part[] | null;
-  runs: Run[] | null;
+  pools: Entry<Pool>[] | null;
+  parts: Entry<Part>[] | null;
+  runs: Entry<Run>[] | null;
   notRead: string[];
 }
 
 function describeSystem(system: System, { pools, parts, runs, notRead }: Answers): PulseTrueNas | null {
   const { id, lastSeen, metrics, agent, truenas } = system;
   if (!lastSeen) return null;
-  const own = pools?.filter(({ parentId }) => parentId === id).slice(0, mostEntries) ?? null;
+  const own = listOwn(pools, [id])?.slice(0, mostEntries) ?? null;
   const parents = [id, ...(own ?? []).map((pool) => pool.id)];
-  const ownParts =
-    parts?.filter(({ parentId }) => parentId !== null && parents.includes(parentId)).slice(0, mostEntries) ?? null;
+  const ownParts = listOwn(parts, parents)?.slice(0, mostEntries) ?? null;
+  const ownRuns = listOwn(runs, [agent.agentId]);
+  const unknownForms = [
+    ...(pools && !own ? [partNames.pools] : []),
+    ...(parts && !ownParts ? [partNames.parts] : []),
+    ...(runs && !ownRuns ? [partNames.runs] : []),
+  ].map((part) => `${part}: Pulse gave an answer in a form that Fleet does not know`);
   const cpu = metrics?.cpu?.percent ?? metrics?.cpu?.value ?? null;
   const data: TrueNasData = {
     version: truenas.version,
@@ -306,7 +329,7 @@ function describeSystem(system: System, { pools, parts, runs, notRead }: Answers
     pools: own && own.map(describePool).toSorted(comparePools),
     disks: own && ownParts && describeDisks(ownParts, own).slice(0, mostEntries),
     alerts: describeAlerts(system).slice(0, mostEntries),
-    replications: runs && describeReplications(runs, system).slice(0, mostEntries),
+    replications: ownRuns && describeReplications(ownRuns, system).slice(0, mostEntries),
     stoppedServices:
       truenas.services &&
       truenas.services.filter(({ enabled, state }) => enabled && state !== 'RUNNING').map(({ service }) => service),
@@ -327,7 +350,7 @@ function describeSystem(system: System, { pools, parts, runs, notRead }: Answers
     virtualMachines: ownParts && ownParts.flatMap(({ truenas: about }) => (about?.vm ? [about.vm] : [])),
     update: null,
     canChange: null,
-    notRead,
+    notRead: [...notRead, ...unknownForms],
   };
   return { readAt: lastSeen, data: trueNasDataSchema.parse(data) };
 }
@@ -338,7 +361,17 @@ export async function readTrueNasOfPulse(
   signal: AbortSignal,
 ): Promise<Map<string, PulseTrueNas>> {
   const get = (path: string) => askPulse({ address, token: readToken, path, signal });
-  const systems = await listResources(get, 'source=truenas&type=agent', systemSchema);
+  const listed = await listResources(
+    get,
+    'source=truenas&type=agent',
+    entrySchema(systemSchema, () => null),
+  );
+  const systems = listed.flatMap(({ value }) => (value ? [value] : []));
+  if (systems.length < listed.length) {
+    writeLog('error', 'Pulse described a TrueNAS system in a form that Fleet does not know', {
+      count: listed.length - systems.length,
+    });
+  }
   if (systems.length === 0) return new Map();
   const notRead: string[] = [];
   const orNothing = async <Value>(part: string, reading: Promise<Value>): Promise<Value | null> => {
@@ -351,14 +384,19 @@ export async function readTrueNasOfPulse(
     }
   };
   const [pools, parts, runs] = await Promise.all([
-    orNothing('Pools', listResources(get, 'source=truenas&type=storage&tags=pool', poolSchema)),
     orNothing(
-      'Disks, apps and virtual machines',
-      listResources(get, 'source=truenas&type=physical_disk,app-container,vm', partSchema),
+      partNames.pools,
+      listResources(get, 'source=truenas&type=storage&tags=pool', entrySchema(poolSchema, readParent)),
     ),
     orNothing(
-      'Replications',
-      get(replicationsPath).then((answer) => readAnswer(z.object({ data: z.array(runSchema) }), answer).data),
+      partNames.parts,
+      listResources(get, 'source=truenas&type=physical_disk,app-container,vm', entrySchema(partSchema, readParent)),
+    ),
+    orNothing(
+      partNames.runs,
+      get(replicationsPath).then(
+        (answer) => readAnswer(z.object({ data: z.array(entrySchema(runSchema, readConnection)) }), answer).data,
+      ),
     ),
   ]);
   return new Map(

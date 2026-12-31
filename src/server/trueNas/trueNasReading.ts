@@ -111,7 +111,7 @@ export function applyTrueNasAnswer(
   const target = transaction.select().from(machine).where(eq(machine.id, machineId)).get();
   const reading = readTrueNasReading(transaction, machineId, now);
   const own = readTrueNasSnapshot(transaction, machineId);
-  if (!target || (!reading && !own)) return;
+  if (!target) return;
   // Those of a machine that got this main role later.
   transaction
     .delete(checkResult)
@@ -122,6 +122,15 @@ export function applyTrueNasAnswer(
       ),
     )
     .run();
+  if (!reading && !own) {
+    // Nobody reads it, such as after its item in Pulse was unlinked. What was found then says nothing any more.
+    transaction
+      .delete(checkResult)
+      .where(and(eq(checkResult.machineId, machineId), inArray(checkResult.checkKey, trueNasCheckKeys)))
+      .run();
+    transaction.delete(service).where(isTrueNasApp(machineId)).run();
+    return;
+  }
   // The task that reads the other one judges it.
   if (reading?.isCurrent && reading.source !== source && !own?.problem) return;
   if (reading?.isCurrent && reading.source === source) {
@@ -144,7 +153,7 @@ export function applyTrueNasAnswer(
 }
 
 /** What was saved about TrueNAS systems that are none any more, or no longer in use. */
-export function forgetFormerTrueNas(transaction: Transaction) {
+function forgetFormerTrueNas(transaction: Transaction) {
   const current = listTrueNasMachines(transaction).map(({ id }) => id);
   transaction
     .delete(service)
@@ -154,4 +163,12 @@ export function forgetFormerTrueNas(transaction: Transaction) {
     .delete(checkResult)
     .where(and(inArray(checkResult.checkKey, trueNasCheckKeys), notInArray(checkResult.machineId, current)))
     .run();
+}
+
+/** After each reading of Pulse, whether it worked or not. */
+export function judgeTrueNasOfPulse(transaction: Transaction, settings: CheckSettings, now: Date) {
+  for (const { id: machineId } of listTrueNasMachines(transaction)) {
+    applyTrueNasAnswer(transaction, settings, { machineId, source: 'pulse', now });
+  }
+  forgetFormerTrueNas(transaction);
 }

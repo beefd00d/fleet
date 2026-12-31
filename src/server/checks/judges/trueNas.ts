@@ -8,11 +8,9 @@ const criticalLevels: readonly string[] = ['CRITICAL', 'ALERT', 'EMERGENCY'];
 const calmLevels: readonly string[] = ['INFO', 'NOTICE'];
 const isAboutFailingDisk = ({ kind, level }: { kind: string; level: string }) =>
   /^smart/i.test(kind) && !calmLevels.includes(level);
-/** What another check here says too, by the part that this check needs. One fault is one finding. Pulse has other names for some. */
-const alertsOfOtherChecks = {
-  pools: ['VolumeStatus', 'BootPoolStatus'],
-  replications: ['ReplicationFailed', 'Replication'],
-} as const satisfies Partial<Record<keyof TrueNasData, string[]>>;
+/** What another check here says too. One fault is one finding. Pulse has other names for some. */
+const poolAlerts: readonly string[] = ['VolumeStatus', 'BootPoolStatus'];
+const replicationAlerts: readonly string[] = ['ReplicationFailed', 'Replication'];
 const failedStates: readonly string[] = ['ERROR'];
 const finishedState = 'FINISHED';
 const describeFailedReplication = (name: string) => showText(`The replication ${name} failed`);
@@ -113,14 +111,12 @@ export const judgeTrueNasReplication = judgeWith(
 );
 
 export const judgeTrueNasAlerts = judgeWith('alerts', ({ alerts, pools, replications }) => {
-  const told: readonly string[] = [
-    ...(pools ? alertsOfOtherChecks.pools : []),
-    ...(replications ? alertsOfOtherChecks.replications : []),
-  ];
+  // One about a replication that nobody listed would be lost, because Pulse gives only the newest runs.
+  const isTold = ({ kind, text }: { kind: string; text: string }) =>
+    (pools !== null && poolAlerts.includes(kind)) ||
+    (replicationAlerts.includes(kind) && (replications ?? []).some(({ name }) => text.includes(`"${name}"`)));
   return (alerts ?? [])
-    .filter(
-      (alert) => (criticalLevels.includes(alert.level) || isAboutFailingDisk(alert)) && !told.includes(alert.kind),
-    )
+    .filter((alert) => (criticalLevels.includes(alert.level) || isAboutFailingDisk(alert)) && !isTold(alert))
     .map(({ id, text }) => ({
       id: makeId('alert', id),
       value: showText(text),

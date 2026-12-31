@@ -5,6 +5,7 @@ import type { Database } from '../../src/server/database/connection';
 import {
   checkResult,
   guest,
+  integrationLink,
   machine,
   machineAddress,
   notification,
@@ -254,7 +255,67 @@ describe('a TrueNAS system that Pulse reads', () => {
     expect(findings()).toEqual(before);
     expect(page()?.reading).toMatchObject({ isCurrent: false });
     expect(readMachineChecks(database, machineId).checks.every(({ state }) => state === 'unknown')).toBe(true);
-    expect(status()?.reasons.join()).not.toContain('Online, says Pulse');
+  });
+
+  it('is not online when only Pulse goes on, which repeats what it knew', async () => {
+    pulse.trueNas = trueNasInPulse('healthy', 'granite', new Date(Date.now() - hour));
+    agentIn(pulse.trueNas).incidents = [];
+    await poll();
+    expect(findings()).toEqual([]);
+    expect(status()).toMatchObject({ status: 'unknown', reasons: ['Only old data from Pulse'] });
+    expect(status()?.lastSeen?.sortKey).toBeLessThan(Date.now() - hour / 2);
+  });
+
+  it('is unknown, and loses no finding, while Pulse does not answer', async () => {
+    await become('faulted');
+    const before = findings();
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + hour });
+    onTestFinished(() => void vi.useRealTimers());
+    savePulseAccess(database, settings, { ...pulse.access, readToken: 'wrong' }, actor);
+    await expect(poll()).rejects.toThrow();
+    expect(readMachineChecks(database, machineId).checks.every(({ state }) => state === 'unknown')).toBe(true);
+    expect(findings()).toEqual(before);
+  });
+
+  it('loses what was found when its item is unlinked, and what a former role left', async () => {
+    await become('faulted');
+    expect(status()?.status).toBe('at_risk');
+    database
+      .update(checkResult)
+      .set({ checkKey: 'firewall_on' })
+      .where(eq(checkResult.checkKey, 'truenas_disks'))
+      .run();
+    pulse.trueNas = trueNasInPulse('faulted', 'another-name');
+    database.delete(integrationLink).run();
+    database.delete(snapshot).run();
+    await poll();
+    expect(page()?.reading).toBeNull();
+    expect(database.select().from(checkResult).all()).toEqual([]);
+    expect(database.select().from(service).all()).toEqual([]);
+  });
+
+  it('is told of a failed replication whose run Pulse does not list', async () => {
+    pulse.trueNas = { ...trueNasInPulse('healthy'), runs: [] };
+    await poll();
+    expect(findings()).toEqual([expect.stringMatching(/^warning: Replication "nightly" failed/)]);
+  });
+
+  it('is read also when another system or one pool is in an unknown form', async () => {
+    pulse.trueNas = trueNasInPulse('healthy');
+    const { resources } = trueNasInPulse('healthy', 'strange');
+    const strange = resources.find(({ type }) => type === 'agent');
+    if (strange) pulse.trueNas.resources.push(Object.assign(strange, { id: 'agent-strange', truenas: {} }));
+    await poll();
+    expect(page()?.reading?.data.pools).toHaveLength(3);
+
+    await become('faulted');
+    const pool = pulse.trueNas.resources.find(({ type, name }) => type === 'storage' && name === 'vault');
+    Object.assign(pool ?? {}, { storage: {} });
+    await poll();
+    expect(page()?.reading?.data).toMatchObject({ pools: null, apps: [{ name: 'hello' }] });
+    expect(page()?.reading?.data.notRead.join()).toContain('Pools: Pulse gave an answer in a form');
+    // It must not look repaired.
+    expect(findings()[0]).toBe('critical: The pool vault is SUSPENDED');
   });
 
   it('keeps the others, and what was found, when Pulse does not give one part', async () => {

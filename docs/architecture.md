@@ -1180,7 +1180,7 @@ There is one form of the data, `TrueNasData` in `src/shared/trueNas.ts`, and two
 | Pulse, the way of the spec | The poll `pulse_read` calls `readTrueNasOfPulse`, only when Fleet has a TrueNAS system, and keeps the answer in the `pulse` snapshot of the machine as `trueNas`. Fleet has no key |
 | TrueNAS itself, **beyond the spec** | The poll `truenas_read`, only for a system whose key the owner entered |
 
-`src/server/trueNas/trueNasReading.ts` chooses: the direct answer while it works, then Pulse, and else the newest old one. The task whose source counts writes the threads, the RAM and the version, the apps and the checks (`applyTrueNasAnswer`). Findings have the same names from both, so a change of the source makes no new ones.
+`src/server/trueNas/trueNasReading.ts` chooses: the direct answer while it works, then Pulse, and else the newest old one. The task whose source counts writes the threads, the RAM and the version, the apps and the checks (`applyTrueNasAnswer`). Findings have the same names from both, so a change of the source makes no new ones. Only a disk that is gone gets another one, because Pulse does not give its serial number.
 
 | Part | Where |
 |---|---|
@@ -1195,6 +1195,7 @@ There is one form of the data, `TrueNasData` in `src/shared/trueNas.ts`, and two
 
 - **An answer that did not come ends no finding and starts none.** The old data stays with its time, the checks become `unknown` with what was known. Silence is never `down`. How old an answer of Pulse is comes from `lastSeen` of the system, because Pulse repeats old values.
 - **TrueNAS's alerts about a pool or a replication are no second finding** when Fleet has read that part itself. The page shows them all.
+- After each poll of Pulse, also one that failed, `judgeTrueNasOfPulse` judges all TrueNAS systems. One that nobody reads any more, such as after its item was unlinked, loses its findings and apps.
 - **A part that fails loses only itself** and is named in `notRead`, in both sources.
 - When the main role changes, the next poll deletes the key, the snapshot, the apps and the checks.
 

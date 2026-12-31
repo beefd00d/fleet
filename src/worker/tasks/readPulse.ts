@@ -13,7 +13,7 @@ import { readTrueNasOfPulse } from '../../server/integrations/pulseTrueNas';
 import { describeError, writeLog } from '../../server/log';
 import { saveItems } from '../../server/matching/saveItems';
 import { addTraffic } from '../../server/traffic/addTraffic';
-import { applyTrueNasAnswer, forgetFormerTrueNas } from '../../server/trueNas/trueNasReading';
+import { judgeTrueNasOfPulse } from '../../server/trueNas/trueNasReading';
 import { listTrueNasMachines } from '../../server/trueNas/trueNasSnapshot';
 import { readPulseTrueNas, type PulseAccess, type PulseTrueNas } from '../../shared';
 import type { FleetTask } from './task';
@@ -65,8 +65,7 @@ async function readTrueNasParts(access: PulseAccess, signal: AbortSignal): Promi
   }
 }
 
-/** Reads all machines of Pulse, finds which each is in Fleet, and saves how busy it is and how much it has sent and received. */
-export const readPulse: FleetTask = async (database, settings, signal) => {
+const readMachines: FleetTask = async (database, settings, signal) => {
   const saved = readPulseAccess(settings);
   if (saved.state === 'missing') return { skipped: 'Pulse is not set up. See Settings > Integrations' };
   if (saved.state === 'unreadable') throw new Error(unreadablePulseProblem);
@@ -93,14 +92,26 @@ export const readPulse: FleetTask = async (database, settings, signal) => {
         const isTrueNas = trueNasSystems.has(machineId);
         const trueNas = isTrueNas ? (trueNasParts.get(externalId) ?? readPulseTrueNas(before?.payload)) : null;
         saveSnapshot(transaction, machineId, { ...(current ?? unknownToPulse), trueNas }, fetchedAt);
-        if (isTrueNas) applyTrueNasAnswer(transaction, settings, { machineId, source: pulseKey, now: fetchedAt });
         if (!current) continue;
         fillMissingSpecs(transaction, machineId, current);
         addTraffic(transaction, { machineId, snapshot: current, isSameSource: before !== undefined });
       }
-      forgetFormerTrueNas(transaction);
     },
     { behavior: 'immediate' },
   );
   return undefined;
+};
+
+/** Reads all machines of Pulse, finds which each is in Fleet, and saves how busy it is and how much it has sent and received. */
+export const readPulse: FleetTask = async (database, settings, signal, ...rest) => {
+  try {
+    return await readMachines(database, settings, signal, ...rest);
+  } finally {
+    // Also without an answer, because the checks of TrueNAS must then become unknown.
+    if (!signal.aborted) {
+      database.transaction((transaction) => judgeTrueNasOfPulse(transaction, settings, new Date()), {
+        behavior: 'immediate',
+      });
+    }
+  }
 };
