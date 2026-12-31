@@ -51,7 +51,7 @@ function queue(keys: string[]) {
 
 function run(
   steps: Record<string, Step>,
-  options: { stopping?: AbortSignal } & Pick<JobDefinition, 'begin' | 'end'> = {},
+  options: { stopping?: AbortSignal } & Pick<JobDefinition, 'begin' | 'end' | 'optionalStep'> = {},
 ) {
   const claimed = claimJob(database, [type]);
   if (!claimed) throw new Error('There is no job');
@@ -59,7 +59,12 @@ function run(
     database,
     settings,
     definitions: {
-      [type]: { steps, ...(options.begin && { begin: options.begin }), ...(options.end && { end: options.end }) },
+      [type]: {
+        steps,
+        ...(options.begin && { begin: options.begin }),
+        ...(options.end && { end: options.end }),
+        ...(options.optionalStep && { optionalStep: options.optionalStep }),
+      },
     },
     stopping: options.stopping ?? new AbortController().signal,
   });
@@ -185,6 +190,43 @@ describe('runJob', () => {
     const result = runJobAgain(database, { jobId: id, login: null, tryAnyway: false }, { actor, settings });
     expect(result.ok && result.jobId).not.toBe(id);
     expect(read(id).state).toBe('succeeded');
+  });
+
+  it('goes on after a failure of the step that may fail, and keeps the reason without secrets', async () => {
+    const id = queue(['first', 'second']);
+    const fail: Step = ({ protectSecret }) => {
+      protectSecret('hidden-word');
+      return Promise.reject(new StepFailure('Refused: hidden-word'));
+    };
+    await run({ first: fail, second: () => Promise.resolve(succeeded) }, { optionalStep: 'first' });
+    expect(read(id)).toMatchObject({
+      state: 'succeeded',
+      steps: [{ state: 'skipped', note: /went on without it. Refused/ }, { state: 'succeeded' }],
+    });
+    const { parameters } = database.select().from(job).where(eq(job.id, id)).get() ?? {};
+    expect(parameters).toMatchObject({ optionalStepProblem: expect.stringContaining('Refused') as string });
+    expect(JSON.stringify([parameters, read(id)])).not.toContain('hidden-word');
+  });
+
+  it('does not take a cancelled job or a stopped worker for a failure that may happen', async () => {
+    const next = vi.fn(() => Promise.resolve(succeeded));
+    const cancelled = queue(['first', 'second']);
+    const running = run({ first: waitForAbort, second: next }, { optionalStep: 'first' });
+    await vi.waitFor(() => expect(read(cancelled).steps[0]?.state).toBe('running'));
+    cancelJob(database, cancelled, { actor, settings });
+    await running;
+    expect(read(cancelled)).toMatchObject({ state: 'cancelled', steps: [{ state: 'failed' }, { state: 'pending' }] });
+
+    const stopped = queue(['first', 'second']);
+    const stopping = new AbortController();
+    const stoppedRun = run({ first: waitForAbort, second: next }, { optionalStep: 'first', stopping: stopping.signal });
+    stopping.abort();
+    await stoppedRun;
+    expect(read(stopped)).toMatchObject({
+      state: 'interrupted',
+      steps: [{ state: 'interrupted' }, { state: 'pending' }],
+    });
+    expect(next).not.toHaveBeenCalled();
   });
 
   it('stops a step when the owner cancels the job', async () => {

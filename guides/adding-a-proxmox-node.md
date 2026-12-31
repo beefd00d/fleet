@@ -27,8 +27,9 @@ tested_limits: The nodes were virtual machines with made-up public addresses, an
    - joins your tailnet, and logs in over it to prove that it works
    - refuses passwords over SSH. `root` still gets in with a key
    - closes every port of the node with Proxmox's own firewall, except to your tailnet and to guests on private bridges. At home, SSH and the panel also stay open to the home network
-   - creates an account that can only look, for monitoring later
+   - creates an account that can only look, for monitoring
    - creates the names of the node in DNS
+   - gives that account to Pulse, when Pulse is connected to Fleet
    - reads the hardware, the storage and the guests
 5. **You:** open the panel at the new address on the page of the machine, such as `https://atlas.example-tailnet.ts.net:8006`. The old address does not answer any more. The browser warns about the certificate, as before.
 6. **You:** in the panel, turn on two-factor sign-in for `root`, install the updates when it suits you, and set up backups. Fleet does not do these yet.

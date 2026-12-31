@@ -543,6 +543,7 @@ added a step, **Run again** does this:
 | Had succeeded | A new job with the steps of today, so the new step runs |
 | Had failed, was cancelled or interrupted | The same job goes on with its old rows. The new step is not added, not run and not shown, and the job can still end as `succeeded`. Run it once more after that, which makes a new job |
 | Has a step that no longer exists | That step fails with "There is no step ..." |
+| A failed setup from 0.2.0 or older | It runs `pulse` before `lockdown`, as it was queued. A failure of `pulse` still goes on to `lockdown`, but cancelling the job during `pulse` leaves public SSH open until it is run again |
 
 ### Running a command on a machine
 

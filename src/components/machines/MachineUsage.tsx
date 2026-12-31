@@ -82,6 +82,11 @@ function CurrentUsage({ usage }: { usage: NonNullable<PulseUsage['usage']> }) {
   );
 }
 
+const installTexts = {
+  server: { first: 'Install the Pulse agent', again: 'Install the Pulse agent again' },
+  proxmoxNode: { first: 'Add to Pulse', again: 'Add to Pulse again' },
+};
+
 interface InstallButtonProps {
   machineId: string;
   isProxmoxNode: boolean;
@@ -89,6 +94,7 @@ interface InstallButtonProps {
 }
 
 function InstallButton({ machineId, isProxmoxNode, isAgain }: InstallButtonProps) {
+  const text = isProxmoxNode ? installTexts.proxmoxNode : installTexts.server;
   const change = useChange();
   const navigate = useNavigate();
   const [isStarting, setIsStarting] = useState(false);
@@ -100,8 +106,7 @@ function InstallButton({ machineId, isProxmoxNode, isAgain }: InstallButtonProps
   };
   return (
     <Button type={isAgain ? 'default' : 'primary'} loading={isStarting} onClick={() => void start()}>
-      {isProxmoxNode ? 'Add to Pulse' : 'Install the Pulse agent'}
-      {isAgain ? ' again' : ''}
+      {isAgain ? text.again : text.first}
     </Button>
   );
 }

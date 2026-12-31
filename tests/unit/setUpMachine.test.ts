@@ -15,6 +15,7 @@ import {
   machineAddress,
   role,
   sshAccess,
+  snapshot,
 } from '../../src/server/database/schema';
 import { previewMachineNames } from '../../src/server/dns/machineNames';
 import { savePorkbunKeys } from '../../src/server/integrations/porkbunAccess';
@@ -1718,6 +1719,34 @@ describe('connecting a machine to Pulse', () => {
     if (!again.ok) throw new Error(again.problem);
     await runNext();
     expect(read(again.jobId)?.state).toBe('succeeded');
+    expect(problem()).toBeNull();
+  });
+
+  it('ends the warning when the machine reports after the setup, and not for an older report', async () => {
+    pulse.isWorking = false;
+    await setUp(passwordLogin);
+    const saveReport = (reportedAt: Date) => {
+      const payload = {
+        isUp: true,
+        cpuPercent: null,
+        memoryUsedBytes: null,
+        memoryTotalBytes: null,
+        diskUsedBytes: null,
+        diskTotalBytes: null,
+        threads: null,
+        startedAt: null,
+        gatewayInterface: null,
+        networks: [],
+        alerts: [],
+        reportedAt: reportedAt.toISOString(),
+      };
+      database.delete(snapshot).where(eq(snapshot.integration, 'pulse')).run();
+      database.insert(snapshot).values({ machineId, integration: 'pulse', payload, fetchedAt: new Date() }).run();
+    };
+    const problem = () => readPulseUsage(database, machineId, settings)?.connectionProblem;
+    saveReport(new Date(Date.now() - 3_600_000));
+    expect(problem()).toContain('Pulse');
+    saveReport(new Date(Date.now() + 60_000));
     expect(problem()).toBeNull();
   });
 
