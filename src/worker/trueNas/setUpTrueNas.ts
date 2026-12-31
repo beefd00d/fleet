@@ -87,6 +87,7 @@ function requireApproval({ database, job }: SetupContext, now: Partial<TrueNasPl
     key: 'none',
     pulse: { action: 'none' },
     unsure: [],
+    losingKey: [],
     problems: [],
     notes: [],
   };
@@ -383,7 +384,7 @@ const connectPulse: Step = async (context) => {
       requirePossible(now);
       if (now.pulse.action === 'none') return null;
       if (now.user !== 'none') throw new StepFailure(`The user "${pulseUsername}" is gone again. Look again`);
-      requireApproval(context, { key: now.key, pulse: now.pulse, unsure: now.unsure });
+      requireApproval(context, { key: now.key, pulse: now.pulse, unsure: now.unsure, losingKey: now.losingKey });
       const webPort = await readWebPort(client);
       if (now.key === 'replace') await deletePulseKeys(client);
       // Before the answer, which can be lost.

@@ -744,7 +744,10 @@ describe('a connection that Pulse has already', () => {
     });
     addAddress(id, '100.64.0.9');
     for (const host of ['100.64.0.9', 'Basalt.tail1234.ts.net.']) {
-      expect(await planWith({ host, fingerprint: otherFingerprint })).toMatchObject({ unsure: [], notes: [] });
+      expect(await planWith({ host, fingerprint: otherFingerprint })).toMatchObject({
+        unsure: [],
+        notes: [expect.stringContaining('basalt')],
+      });
     }
   });
 
@@ -753,7 +756,7 @@ describe('a connection that Pulse has already', () => {
     pulse.connections = [saved({}), saved({ id: 'truenas-2', name: 'marble', host: 'marble.example.dev' })];
     const { jobId, plan } = await readPlan();
     const [deletion] = listTrueNasChanges(decideConnection(plan, 'truenas-1'), { withoutTailscale: true });
-    expect(deletion).toContain('If "marble" in Pulse needs that key, it stops working');
+    expect(deletion).toContain('stops working. In Pulse this can be "marble"');
     // One more than the owner has seen stops the job.
     const known = pulse.connections;
     pulse.connections = [...pulse.connections, saved({ id: 'truenas-3', name: 'slate', host: 'slate.example.dev' })];
@@ -793,6 +796,41 @@ describe('a connection that Pulse has already', () => {
     await work();
     expect(show(setupId)).toMatchObject({ state: 'failed' });
     expect(system.changes).toEqual([]);
+  });
+
+  it('of this system that does not work and is not changed is named too', async () => {
+    addPulseKey();
+    addAddress(machineId, '100.64.0.7');
+    trueNas.handlers['system.general.config'] = () => ({ ui_httpsport: 443 });
+    const off = { enabled: false };
+    const first = Object.assign(saved({ name: 'first', host: address, port: trueNas.port }), off);
+    const second = Object.assign(saved({ id: 'truenas-2', name: 'second', host: '100.64.0.7' }), off);
+    pulse.connections = [first, second, saved({ id: 'truenas-3', name: 'marble' })];
+    const { plan } = await readPlan();
+    const textOf = (id: string) => listTrueNasChanges(decideConnection(plan, id), { withoutTailscale: true })[0];
+    expect(plan).toMatchObject({ pulse: { action: 'update', name: 'first' }, losingKey: ['second'] });
+    expect(textOf('truenas-3')).toContain('In Pulse this can be "first" and "second"');
+  });
+
+  it('is still the approved one when it is found to be this system in between', async () => {
+    addPulseKey();
+    trueNas.handlers['system.general.config'] = () => ({ ui_httpsport: 443 });
+    pulse.connections = [Object.assign(saved({ host: '100.64.0.7' }), { enabled: false })];
+    const { jobId } = await readPlan();
+    const setupId = jobIdOf(approve(jobId, true, 'truenas-1'));
+    addAddress(machineId, '100.64.0.7');
+    await work();
+    expect(show(setupId)).toMatchObject({ state: 'succeeded' });
+  });
+
+  it('of another system cannot stop the setup when Pulse fails to test it', async () => {
+    addPulseKey();
+    const own = saved({ id: 'truenas-2', host: address, port: trueNas.port });
+    pulse.connections = [saved({}), own];
+    pulse.failingTests = ['truenas-1'];
+    expect((await readPlan()).plan).toMatchObject({ pulse: { action: 'none' }, problems: [] });
+    pulse.connections = [saved({})];
+    expect((await readPlan()).plan).toMatchObject({ unsure: [{ works: false }], problems: [] });
   });
 
   it('that works is named in the changes when it is replaced', async () => {

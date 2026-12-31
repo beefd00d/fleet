@@ -51,24 +51,27 @@ export const trueNasPlanSchema = z.object({
   ]),
   /** Connections of Pulse that can be this system or another one. */
   unsure: z.array(z.object(connectionShape)).default([]),
+  /** Names of other connections of this system that do not work now and stay as they are. */
+  losingKey: z.array(z.string()).default([]),
   /** Why the setup cannot be done now. */
   problems: z.array(z.string()),
   notes: z.array(z.string()),
 });
 export type TrueNasPlan = z.infer<typeof trueNasPlanSchema>;
 
-type Undecided = Pick<TrueNasPlan, 'key' | 'pulse' | 'unsure'>;
+type Undecided = Pick<TrueNasPlan, 'key' | 'pulse' | 'unsure' | 'losingKey'>;
 
 /** The plan after the owner said which connection of Pulse is this system. */
 export function decideConnection<Plan extends Undecided>(plan: Plan, connectionId: string | null): Plan {
   const chosen = plan.unsure.find(({ id }) => id === connectionId);
   if (!chosen || plan.pulse.action === 'none') return plan;
   const unsure = plan.unsure.filter((one) => one !== chosen);
-  return { ...plan, pulse: { action: 'update', ...chosen, isChosen: true }, unsure };
+  const losingKey = plan.pulse.action === 'update' ? [plan.pulse.name, ...plan.losingKey] : plan.losingKey;
+  return { ...plan, pulse: { action: 'update', ...chosen, isChosen: true }, unsure, losingKey };
 }
 
 /** Why the owner has to say first which connection is this system, or null. */
-export function findUndecided({ key, pulse, unsure }: Undecided): string | null {
+export function findUndecided({ key, pulse, unsure }: Omit<Undecided, 'losingKey'>): string | null {
   if (key !== 'replace' || pulse.action === 'none' || unsure.length === 0) return null;
   if (pulse.action === 'update' && pulse.isChosen) return null;
   const names = unsure.map(({ name, works }) => `"${name}"${works ? ', which works now' : ''}`).join(' and ');
@@ -77,7 +80,7 @@ export function findUndecided({ key, pulse, unsure }: Undecided): string | null 
 
 /** Every change, as the owner approves it. The job stops before a change whose text is not among the approved ones. */
 export function listTrueNasChanges(
-  { tailscale, user, key, pulse, unsure }: TrueNasPlan,
+  { tailscale, user, key, pulse, unsure, losingKey }: TrueNasPlan,
   { withoutTailscale }: { withoutTailscale: boolean },
 ): string[] {
   const changes: string[] = [];
@@ -93,9 +96,12 @@ export function listTrueNasChanges(
     );
   }
   if (key === 'replace') {
-    const others = unsure.map(({ name }) => `"${name}"`).join(' and ');
+    const others = [...unsure.map(({ name }) => name), ...losingKey]
+      .toSorted()
+      .map((name) => `"${name}"`)
+      .join(' and ');
     changes.push(
-      `In TrueNAS: deletes the old API key "${pulseKeyName}" of that user${others && `. If ${others} in Pulse needs that key, it stops working`}`,
+      `In TrueNAS: deletes the old API key "${pulseKeyName}" of that user${others && `. Whatever else uses that key stops working. In Pulse this can be ${others}`}`,
     );
   }
   if (key !== 'none') changes.push(`In TrueNAS: creates the API key "${pulseKeyName}" for the user "${pulseUsername}"`);

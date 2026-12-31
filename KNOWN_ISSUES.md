@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.101.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 13:59 CST |
+| Last modified | 2026-12-31 14:26 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 

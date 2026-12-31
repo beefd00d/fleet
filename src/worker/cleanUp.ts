@@ -12,6 +12,9 @@ type FolderSettings = Pick<WorkerSettings, 'FLEET_DATA_DIRECTORY'>;
 
 const findDefinition = ({ type }: Job) => (type in jobDefinitions ? jobDefinitions[type as JobType] : undefined);
 
+const shortLockWaitMilliseconds = 50;
+const isLocked = (error: unknown) => error instanceof Error && 'code' in error && error.code === 'SQLITE_BUSY';
+
 let lastEraseProblem: string | undefined;
 
 /**
@@ -23,11 +26,16 @@ export function eraseLeftLogins(
   settings: FolderSettings,
   { isStarting = false }: { isStarting?: boolean } = {},
 ) {
+  const { $client: client } = database;
+  const lockWait = Number(client.pragma('busy_timeout', { simple: true }));
   try {
+    // The whole worker stands still while it waits for a lock.
+    if (!isStarting) client.pragma(`busy_timeout = ${shortLockWaitMilliseconds}`);
     // At the start nothing runs, whatever the database says about the jobs of the last worker.
     eraseForgottenLogins(database, settings, isStarting ? ['queued'] : ['queued', 'running']);
     lastEraseProblem = undefined;
   } catch (error) {
+    if (!isStarting && isLocked(error)) return;
     const problem = describeError(error);
     // Once, because it is tried every second.
     if (problem !== lastEraseProblem) {
@@ -36,6 +44,8 @@ export function eraseLeftLogins(
       });
     }
     lastEraseProblem = problem;
+  } finally {
+    client.pragma(`busy_timeout = ${lockWait}`);
   }
 }
 

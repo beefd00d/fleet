@@ -567,11 +567,15 @@ describe('the login of a job', () => {
     queueWithLogin(['first']);
     const web = openDatabase(database.$client.name);
     onTestFinished(() => void web.$client.close());
-    database.$client.pragma('busy_timeout = 50');
     web.$client.exec('BEGIN IMMEDIATE');
     const name = `${crypto.randomUUID()}.1`;
     writeFileSync(join(directory(), name), 'x');
+    const lockWait = database.$client.pragma('busy_timeout');
+    const start = Date.now();
     eraseLeftLogins(database, settings);
+    // The whole worker stands still in the meantime.
+    expect(Date.now() - start).toBeLessThan(1000);
+    expect(database.$client.pragma('busy_timeout')).toEqual(lockWait);
     expect(readdirSync(directory())).toContain(name);
     web.$client.exec('ROLLBACK');
     eraseLeftLogins(database, settings);

@@ -113,9 +113,12 @@ async function work() {
   } finally {
     // They notice by themselves that the worker stops, and save how far they came.
     stopping.abort();
-    await Promise.all([keys, ...runningJobs, ...besideLoop.values()]);
-    clearInterval(eraser);
-    database.$client.close();
+    try {
+      await Promise.all([keys, ...runningJobs, ...besideLoop.values()]);
+    } finally {
+      clearInterval(eraser);
+      database.$client.close();
+    }
   }
 }
 
