@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.48.1 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 19:22 CST |
+| Last modified | 2026-12-30 19:39 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -641,7 +641,7 @@ Once the time is over, nothing that another process holds or waits for keeps SSH
   has a file of the same name in a `/run` of its own is left alone. When the holder is in a container, or cannot be found, `blocked_by` says so.
 - **A run whose lock was replaced writes nothing any more.** `arm`, `extend`, `confirm` and an undo look before every step that arms, confirms or forgets whether the file that they have locked is still the one in
   `/run`. If not, they stop: `arm`, `extend` and `confirm` with exit code 3. So a confirmation that comes too late neither marks the machine as locked down nor cancels the undo. For the moment between that look and the step, the undo removes
-  such a mark at its end, and arms itself again when it has to be tried again. A run that is through marks the lock file (mode 400) before it says so. A confirmation that ends or is replaced without that mark while an undo waits for it counts as none, also when it has turned the timer off already: the undo then puts the state back that was armed when it began to wait.
+  such a mark at its end, and arms itself again when it has to be tried again. A run that is through marks the lock file (mode 400) before it says so, and an undo replaces the file only before or after that step. A confirmation that ends or is replaced without that mark while an undo waits for it counts as none, also when it has turned the timer off already: the undo then puts the state back that was armed when it began to wait.
   One that got through while the undo waited stays. When something else ends a
   confirmation after it has turned the timer off, and no undo waits, the change stays too, although the command failed.
   An undo that is replaced by another one stops with exit code 1.
