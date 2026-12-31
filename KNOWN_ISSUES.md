@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.95.0 |
+| Version | 0.96.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 11:07 CST |
+| Last modified | 2026-12-31 11:35 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -220,7 +220,6 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 248 | After **Go back** to 0.1.4, Settings > Updates shows "Installed 0.1.4" after about 10 seconds, with no progress until it is loaded again. Fleet still watches 0.1.4 for 2 minutes, and puts back 0.2.0 and its data if it fails. What was changed in 0.1.4 meanwhile is then lost. The page is the one of the published 0.1.4, so it cannot be repaired | Wait 3 minutes, load the page again, and change nothing before that |
 | 249 | After a downgrade that was undone, with `install.sh --allow-downgrade` from an older clone, the last line says to run the same command again. That fails again. The right hint is higher up: `sudo fleet install X.Y.Z --allow-downgrade --backup <file>` | Use the command with `--backup`, or run `install.sh` from the newer clone to repair the setup |
 | 250 | On one of two machines, the first save of the Porkbun keys showed "Fleet stopped answering. Look whether this was done before you try again", although the keys were saved. The cause is not known | Load the page again and look at the card of Porkbun. Enter the keys again only when they are missing |
-| 251 | Two browser tests of the domains, "shows both values of a record that was changed outside" and "deletes an extra address of a name" (`tests/end-to-end/domains.spec.ts`), failed once each in CI, both in the project "phone, dark": the click on **Read now** after **Manage in Fleet** found no button with exactly that name until the test ended. The button has another name while it shows that Fleet reads. The cause is not known: it did not come back in 70 runs of the two tests on a workstation, 30 of them on two processors | None seen outside CI. If it is the page and not the test, **Read now** can keep turning after a reading has ended | Load the page again, or run the test again. When it fails in CI, the text of the page is in `error-context.md` in the artifact of the run |
 | 252 | **Check now** on a home gateway also asks for a new look at the open ports of the home, but the page says "Fleet checks now" only while the check of the machine itself runs. The look at the home can take a minute longer, and is left out without a word when a home was looked at within the last hour | A port that was closed is still shown for a moment | Load the page again after a minute, or use **Run now** of the task in Settings > Schedules |
 | 262 | Settings > Diagnostics does not count a setup that went on without Pulse as a failure of that step, because the step is saved as skipped | A step that fails in every setup shows no failures there | The job, the page of the machine and the log of the worker have the reason |
 | 292 | `install.sh` shows no line about the check of the signature. Only the step of an update in Settings > Updates names it | Somebody who installs cannot see that the images were checked. They are: the installation stops when the check fails | None needed |

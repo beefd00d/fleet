@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.80.0 |
+| Version | 0.81.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 11:07 CST |
+| Last modified | 2026-12-31 11:35 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1507,6 +1507,9 @@ for in the browser files.
 - **Light or dark comes from a cookie.** On the first visit the server guesses light. A script saves the right one and
   loads the page once more before anything is painted.
 - **Pro Components speak Chinese** without the locale set in `ThemeProvider.tsx`.
+- **A button of antd can keep an invisible loading icon** when the loading was shorter than two pictures of the browser. antd waits
+  for the end of an animation that never began, and a screen reader then still says "loading". `ThemeProvider.tsx` gives all buttons an icon
+  of our own, which antd shows and removes without an animation. Do not take it away.
 - **Only `better-sqlite3` is installed in the images.** Everything else is bundled, so other packages belong in
   `devDependencies`. A package with native code must be added to `dependencies`, to `installedPackages` in
   `vite.config.ts` and to `external` in `scripts/build-processes.mjs`.
