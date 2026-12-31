@@ -318,6 +318,13 @@ export const readSchedule = (database: Reader, taskKey: TaskKey, machineId: stri
     .get() ||
   taskDefinitions[taskKey].first;
 
+/** `readSchedule` for many machines, with one query for all of them. */
+export function readSchedules(database: Reader, taskKey: TaskKey) {
+  const rows = database.select().from(schedule).where(eq(schedule.taskKey, taskKey)).all();
+  const byMachine = new Map(rows.map((row) => [row.machineId, row]));
+  return (machineId: string) => byMachine.get(machineId) ?? byMachine.get(null) ?? taskDefinitions[taskKey].first;
+}
+
 /**
  * From which age on the data of a task counts as old, in milliseconds. Null when the task is off or never runs again: the page then says
  * that, instead of calling the data old.

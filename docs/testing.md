@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.87.0 |
+| Version | 0.88.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 12:04 CST |
+| Last modified | 2026-12-31 12:27 CST |
 
 ## The web app
 
@@ -135,6 +135,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/end-to-end/schedules.spec.ts`, `notifications.spec.ts` | Both pages of Settings and the tab of a machine. The worker does not run there |
 | `tests/unit/readMachine.test.ts` | The audit without a job, with a stand-in for `ssh`: what is saved, that a failed login changes nothing, a job that starts meanwhile, the central machine |
 | `tests/unit/listMachineUpdates.test.ts`, `tests/end-to-end/updatesPage.spec.ts` | The page Updates: how urgent each state is, which machines are listed, filter, sorting, the count on the dashboard, and that 100 machines take under 500 ms |
+| `tests/unit/queriesPerPage.test.ts` | That the lists of the dashboard and of the page Updates, and the look at who follows the default of the automatic updates, ask the database as often for 100 machines as for 10 |
 | `tests/unit/machineUpdates.test.ts`, `tests/end-to-end/machineUpdates.spec.ts` | The updates of machines: what the page says about an audit, support dates, the schedule, who is refused, and the jobs with a stand-in for `ssh`. The script that installs is not run by any test: try a change of it on a real machine |
 | `tests/unit/fixes.test.ts` | What each finding is turned into, who is refused, the commands for the central machine, and the jobs with stand-ins for `ssh` and Ansible: the hash of the preview, the undo, a login that fails, a cut-off. It blocks `node:net`, so it can never ask a real port |
 | `tests/end-to-end/firewall.spec.ts` | The tab Firewall and **Fix it** on a computer and a phone: rules, ports, the form, the preview, refusals, the central machine |

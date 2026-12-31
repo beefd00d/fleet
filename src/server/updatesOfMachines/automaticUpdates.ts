@@ -11,15 +11,15 @@ import {
   type ScheduleTarget,
 } from '../../shared';
 import type { Database, Reader, Transaction } from '../database/connection';
-import { machine, schedule, snapshot } from '../database/schema';
+import { machine, role, schedule, snapshot } from '../database/schema';
 import { startUpdateSchedule } from '../jobs/changeJobs';
 import { listCheckedMachines } from '../machines/checkedMachines';
 import { saveSchedule } from '../schedules/changeSchedules';
-import { readSchedule } from '../schedules/schedules';
+import { readSchedule, readSchedules } from '../schedules/schedules';
 import { spreadOf } from '../schedules/timing';
 import { getWebSettings } from '../settings';
 import type { AccessSettings } from '../ssh/access';
-import { findUpdatesProblem } from './findUpdatesProblem';
+import { findUpdatesProblem, readUpdatesProblems } from './findUpdatesProblem';
 
 const taskKey = 'automatic_updates';
 const minutesPerHour = 60;
@@ -35,11 +35,12 @@ const toTime = (minuteOfDay: number) => {
 };
 
 /** What the schedule asks of the machine. `problem` says why its time cannot be followed; the time of the system counts then. */
-export function readWantedUpdates(
-  database: Reader,
-  machineId: string,
-): AutomaticUpdates & { hasOwnSchedule: boolean; problem: string | null } {
-  const row = readSchedule(database, taskKey, machineId);
+export const readWantedUpdates = (database: Reader, machineId: string): WantedUpdates =>
+  describeWanted(readSchedule(database, taskKey, machineId), machineId);
+
+type WantedUpdates = AutomaticUpdates & { hasOwnSchedule: boolean; problem: string | null };
+
+function describeWanted(row: ReturnType<typeof readSchedule>, machineId: string): WantedUpdates {
   const hasOwnSchedule = 'machineId' in row && row.machineId !== null;
   const wanted = { isOn: row.enabled, hasOwnSchedule, time: null, problem: null };
   // Once a day is all that an interval can mean here.
@@ -74,8 +75,11 @@ function readApplied(database: Reader, machineId: string): Applied {
     .from(snapshot)
     .where(and(eq(snapshot.machineId, machineId), eq(snapshot.integration, appliedIntegration)))
     .get();
-  return appliedSchema.safeParse(row?.payload).data ?? { settings: null, problem: null };
+  return parseApplied(row?.payload);
 }
+
+const parseApplied = (payload: unknown): Applied =>
+  appliedSchema.safeParse(payload).data ?? { settings: null, problem: null };
 
 function saveApplied(transaction: Transaction, machineId: string, applied: Applied) {
   const values = { payload: applied, fetchedAt: new Date() };
@@ -126,10 +130,11 @@ export const readAppliedAt = (database: Reader, machineId: string): Date | null 
     .get()?.savedAt ?? null;
 
 /** Why the machine does not follow its schedule yet, or null when it does. */
-export function findUnappliedReason(database: Reader, machineId: string, timezone: string): string | null {
-  const wanted = readWantedUpdates(database, machineId);
+export const findUnappliedReason = (database: Reader, machineId: string, timezone: string): string | null =>
+  judgeApplied(readWantedUpdates(database, machineId), readApplied(database, machineId), timezone);
+
+function judgeApplied(wanted: WantedUpdates, { settings, problem }: Applied, timezone: string): string | null {
   if (wanted.problem) return wanted.problem;
-  const { settings, problem } = readApplied(database, machineId);
   // Its rules can be older too, such as which packages are left out.
   if (!settings) return problem ?? 'It was set up by an older version of Fleet, and has the rules of that one';
   // A try that failed can have changed a part of it.
@@ -137,17 +142,43 @@ export function findUnappliedReason(database: Reader, machineId: string, timezon
   return isSame(wanted, timezone, settings) ? null : 'Fleet has not changed it on the machine yet';
 }
 
+/** The same as `readWantedUpdates`, `readAppliedAt` and `findUnappliedReason` for many machines, with two queries for all of them. */
+export function readAutomaticStates(database: Reader, timezone: string) {
+  const scheduleOf = readSchedules(database, taskKey);
+  const rows = database
+    .select({ machineId: snapshot.machineId, payload: snapshot.payload, savedAt: snapshot.fetchedAt })
+    .from(snapshot)
+    .where(eq(snapshot.integration, appliedIntegration))
+    .all();
+  const applied = new Map(rows.map((row) => [row.machineId, row]));
+  return (machineId: string) => {
+    const wanted = describeWanted(scheduleOf(machineId), machineId);
+    const row = applied.get(machineId);
+    return {
+      isOn: wanted.isOn,
+      appliedAt: row?.savedAt ?? null,
+      notApplied: judgeApplied(wanted, parseApplied(row?.payload), timezone),
+    };
+  };
+}
+
 /** For the pages of schedules: what the machine says, or on how many machines the default is missing. */
-export function describeUnapplied(
-  database: Reader,
-  machineId: string | null,
-  machines: readonly { id: string }[],
-): string | null {
+export function describeUnapplied(database: Reader, machineId: string | null): string | null {
   const settings = getWebSettings();
-  const findReason = (id: string) =>
-    findUpdatesProblem(database, id, settings) ? null : findUnappliedReason(database, id, settings.FLEET_TIMEZONE);
-  if (machineId !== null) return findReason(machineId);
-  const count = machines.filter(({ id }) => findReason(id) !== null).length;
+  if (machineId !== null) {
+    if (findUpdatesProblem(database, machineId, settings)) return null;
+    return findUnappliedReason(database, machineId, settings.FLEET_TIMEZONE);
+  }
+  const problemOf = readUpdatesProblems(database, settings);
+  const stateOf = readAutomaticStates(database, settings.FLEET_TIMEZONE);
+  // `problemOf` lets through only machines that the schedule is for.
+  const count = database
+    .select({ target: machine, mainRoleCode: role.code })
+    .from(machine)
+    .leftJoin(role, eq(machine.primaryRoleId, role.id))
+    .where(eq(machine.lifecycle, 'active'))
+    .all()
+    .filter((judged) => problemOf(judged) === null && stateOf(judged.target.id).notApplied !== null).length;
   if (count === 0) return null;
   return `${count === 1 ? '1 machine does' : `${count} machines do`} not follow its schedule yet. The tab Updates of the machine says why`;
 }
@@ -196,18 +227,12 @@ export function saveAutomaticUpdates(
 }
 
 /** Since when the machine should install security updates by itself. Null when it should not. */
-export function readAutomaticSince(
-  database: Reader,
-  {
-    id,
-    isCentral,
-    manageLevel,
-    createdAt,
-  }: Pick<typeof machine.$inferSelect, 'id' | 'isCentral' | 'manageLevel' | 'createdAt'>,
+export function judgeAutomaticSince(
+  { isCentral, manageLevel, createdAt }: Pick<typeof machine.$inferSelect, 'isCentral' | 'manageLevel' | 'createdAt'>,
   roleCode: string | null,
+  { isOn, appliedAt }: { isOn: boolean; appliedAt: Date | null },
 ): Date | null {
   // The installer turns them on for the central machine, whatever its level and its schedule.
-  const isAutomatic =
-    isCentral || (readWantedUpdates(database, id).isOn && manageLevel === 'manage' && !isProxmoxNode(roleCode));
-  return isAutomatic ? (readAppliedAt(database, id) ?? createdAt) : null;
+  const isAutomatic = isCentral || (isOn && manageLevel === 'manage' && !isProxmoxNode(roleCode));
+  return isAutomatic ? (appliedAt ?? createdAt) : null;
 }

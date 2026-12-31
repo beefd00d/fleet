@@ -6,11 +6,11 @@ import { formatMoment } from '../formatMoment';
 import { listCheckedMachines } from '../machines/checkedMachines';
 import { readMonitoring } from '../machines/monitoring';
 import type { AccessSettings } from '../ssh/access';
-import { findUnappliedReason, readAutomaticSince, readWantedUpdates } from './automaticUpdates';
-import { findUpdatesProblem } from './findUpdatesProblem';
+import { judgeAutomaticSince, readAutomaticStates } from './automaticUpdates';
+import { readUpdatesProblems } from './findUpdatesProblem';
 import { formatDay } from './formatDay';
 import { isListOutdated, judgeSupport, supportList } from './systemSupport';
-import { judgeTrueNasUpdates, readTrueNasUpdates } from './trueNasUpdates';
+import { describeTrueNasUpdates, judgeTrueNasUpdates } from './trueNasUpdates';
 import { areListsOld, judgeUrgency } from './updateUrgency';
 
 const toMoment = (moment: Date | null | undefined) =>
@@ -24,6 +24,8 @@ export function listMachineUpdates(
 ): AllMachineUpdates {
   const checked = new Set(listCheckedMachines(database).map(({ id }) => id));
   const monitoring = readMonitoring(database, { now });
+  const problemOf = readUpdatesProblems(database, settings);
+  const automaticOf = readAutomaticStates(database, settings.FLEET_TIMEZONE);
   const machines = database
     .select({ target: machine, roleCode: role.code, state: updateState })
     .from(machine)
@@ -33,50 +35,50 @@ export function listMachineUpdates(
     .orderBy(sql`${machine.name} is null`, asc(machine.name), asc(machine.createdAt))
     .all()
     .filter(({ target }) => isServer(target.kind))
-    .map(
-      ({ target: { id, name, identifier, isCentral, manageLevel, createdAt }, roleCode, state }): MachineUpdatesRow => {
-        const canChange = findUpdatesProblem(database, id, settings) === null;
-        const { isOn } = readWantedUpdates(database, id);
-        const isNode = isProxmoxNode(roleCode);
-        const automaticSince = readAutomaticSince(database, { id, isCentral, manageLevel, createdAt }, roleCode);
-        // It is no fault that a machine is switched off, and nobody can update it then.
-        const trueNas = readTrueNasUpdates(database, id, now);
-        const isOff = monitoring.get(id)?.status === 'offline';
-        return {
-          id,
-          name,
-          identifier,
-          isCentral,
-          ...(isOff
-            ? { urgency: 'offline', reasons: [] }
-            : trueNas
-              ? { urgency: judgeTrueNasUpdates(trueNas), reasons: [] }
-              : state
-                ? judgeUrgency(state, { automaticSince, canLackSupportEnd: isNode, now })
-                : { urgency: checked.has(id) ? 'unknown' : 'not_checked', reasons: [] }),
-          trueNas,
-          waiting: trueNas
-            ? (monitoring.get(id)?.updatesWaiting ?? null)
-            : state && {
-                security: state.securityCount,
-                other: state.otherCount,
-                areListsOld: areListsOld(state, now),
-              },
-          paidPlanCount: state?.paidPlanCount ?? null,
-          listsRefreshedAt: toMoment(state?.listsRefreshedAt)?.text ?? null,
-          restartNeeded: state?.restartNeeded ?? null,
-          restartNeededSince: toMoment(state?.restartNeededSince),
-          lastAutoSuccess: toMoment(state?.lastAutoSuccessAt),
-          hasAutoRunFailed: state?.lastAutoResult === 'failed',
-          supportState: judgeSupport(state?.supportEnds ?? null, now),
-          supportEnds: state?.supportEnds
-            ? { text: formatDay(state.supportEnds), sortKey: Date.parse(state.supportEnds) }
-            : null,
-          automaticIsOn: canChange ? isOn : null,
-          notApplied: canChange ? findUnappliedReason(database, id, settings.FLEET_TIMEZONE) : null,
-        };
-      },
-    )
+    .map(({ target, roleCode, state }): MachineUpdatesRow => {
+      const { id, name, identifier, isCentral } = target;
+      const canChange = problemOf({ target, mainRoleCode: roleCode }) === null;
+      const automatic = automaticOf(id);
+      const monitored = monitoring.get(id);
+      const isNode = isProxmoxNode(roleCode);
+      const automaticSince = judgeAutomaticSince(target, roleCode, automatic);
+      const trueNas = describeTrueNasUpdates(monitored?.trueNas ?? null);
+      // It is no fault that a machine is switched off, and nobody can update it then.
+      const isOff = monitored?.status === 'offline';
+      return {
+        id,
+        name,
+        identifier,
+        isCentral,
+        ...(isOff
+          ? { urgency: 'offline', reasons: [] }
+          : trueNas
+            ? { urgency: judgeTrueNasUpdates(trueNas), reasons: [] }
+            : state
+              ? judgeUrgency(state, { automaticSince, canLackSupportEnd: isNode, now })
+              : { urgency: checked.has(id) ? 'unknown' : 'not_checked', reasons: [] }),
+        trueNas,
+        waiting: trueNas
+          ? (monitored?.updatesWaiting ?? null)
+          : state && {
+              security: state.securityCount,
+              other: state.otherCount,
+              areListsOld: areListsOld(state, now),
+            },
+        paidPlanCount: state?.paidPlanCount ?? null,
+        listsRefreshedAt: toMoment(state?.listsRefreshedAt)?.text ?? null,
+        restartNeeded: state?.restartNeeded ?? null,
+        restartNeededSince: toMoment(state?.restartNeededSince),
+        lastAutoSuccess: toMoment(state?.lastAutoSuccessAt),
+        hasAutoRunFailed: state?.lastAutoResult === 'failed',
+        supportState: judgeSupport(state?.supportEnds ?? null, now),
+        supportEnds: state?.supportEnds
+          ? { text: formatDay(state.supportEnds), sortKey: Date.parse(state.supportEnds) }
+          : null,
+        automaticIsOn: canChange ? automatic.isOn : null,
+        notApplied: canChange ? automatic.notApplied : null,
+      };
+    })
     .toSorted(
       (first, second) =>
         updateUrgencies.indexOf(first.urgency) - updateUrgencies.indexOf(second.urgency) ||

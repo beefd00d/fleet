@@ -2,7 +2,7 @@ import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, or } from 'drizz
 import { findSetupExclusion, isProxmoxNode, isServer } from '../../shared';
 import type { Reader } from '../database/connection';
 import { job, machine, role, updateState } from '../database/schema';
-import { canLogInAlone, type AccessSettings } from '../ssh/access';
+import { canLogInAlone, listMachinesWithLogin, type AccessSettings } from '../ssh/access';
 
 /** Why Fleet changes nothing about the updates of a machine, or null. Asked again when the job starts. */
 export function findUpdatesProblem(database: Reader, machineId: string, settings: AccessSettings): string | null {
@@ -13,7 +13,15 @@ export function findUpdatesProblem(database: Reader, machineId: string, settings
     .where(eq(machine.id, machineId))
     .get();
   if (!found) return 'This machine no longer exists';
-  const { target, mainRoleCode } = found;
+  return judgeUpdatesProblem(found, () => canLogInAlone(database, machineId, settings.FLEET_ADMIN_USER));
+}
+
+interface JudgedMachine {
+  target: Pick<typeof machine.$inferSelect, 'id' | 'isCentral' | 'kind' | 'lifecycle' | 'manageLevel'>;
+  mainRoleCode: string | null;
+}
+
+function judgeUpdatesProblem({ target, mainRoleCode }: JudgedMachine, canLogIn: () => boolean): string | null {
   if (target.isCentral) return 'Fleet runs on this machine and never changes it. Run the commands on it yourself';
   if (isProxmoxNode(mainRoleCode)) {
     return 'Fleet only shows the updates of a Proxmox node. Install them with the command of Proxmox';
@@ -23,10 +31,19 @@ export function findUpdatesProblem(database: Reader, machineId: string, settings
   if (!isServer(target.kind)) return 'Fleet installs no updates on this kind of machine';
   if (target.lifecycle !== 'active') return 'Set the machine up first';
   if (target.manageLevel !== 'manage') return 'Fleet only watches this machine, and changes nothing on it';
-  if (!canLogInAlone(database, machineId, settings.FLEET_ADMIN_USER)) {
+  if (!canLogIn()) {
     return 'Fleet has no login that works on this machine. Run its setup again from Jobs';
   }
   return null;
+}
+
+/** The same for many machines, with one query for all of them. */
+export function readUpdatesProblems(
+  database: Reader,
+  settings: AccessSettings,
+): (judged: JudgedMachine) => string | null {
+  const withLogin = listMachinesWithLogin(database, settings.FLEET_ADMIN_USER);
+  return (judged) => judgeUpdatesProblem(judged, () => withLogin.has(judged.target.id));
 }
 
 /** After this, a machine that never came back no longer keeps the others from a restart. */

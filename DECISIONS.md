@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.89.0 |
+| Version | 0.90.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 11:47 CST |
+| Last modified | 2026-12-31 12:27 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -373,3 +373,4 @@ Choices made where the spec left room, with the reason. Newest last.
 | 380 | Fleet reads TrueNAS through Pulse and needs no key. A key that the owner enters in Fleet is a second source that wins while it works | The first is the spec. The second goes beyond it, because Fleet then keeps a key, and waits for the owner's answer. It is apart, so that it can be deleted: see "TrueNAS" in `docs/architecture.md` |
 | 381 | The main role of a machine cannot become one that Fleet only watches while a job for it waits or runs | The job would still change the machine |
 | 382 | A TrueNAS system with a public address is tried from outside by the full check: the usual ports and those of its apps | Section 6 of the spec. Fleet has no list of what listens there, because it never logs in |
+| 404 | A list reads each table once for all machines, and a test counts the queries. Formats of dates are kept, and the titles of the columns on the dashboard are functions | With 100 machines the page Updates took over 500 ms on the machine of the tests. Most of it was making 1130 queries and a new date format for each moment, and Pro Components made the styles of a tooltip again for each title |
