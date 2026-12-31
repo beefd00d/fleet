@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.32.0 |
+| Version | 0.33.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 20:00 CST |
+| Last modified | 2026-12-30 23:48 CST |
 
 ## Standing rules for everyone working on this
 
@@ -89,7 +89,8 @@ Open points:
 | Guides | Merged: a Guides page with search, a guide per way of adding or recovering a machine, each checked against the code, and links from the screens. Two testers followed them on machines and the faults of both rounds are fixed. Six guides carry the tested mark with its limits; closing public SSH, locked out and the first-run setup do not |
 | DNS preview on the review screen | Merged: the review of a setup and of a new identifier shows each record as new, staying, changing, removed or in the way, from the same plan the job uses. Tested against the test double of Porkbun only |
 | The updater after a cut | Fixed, merged and released as 0.1.3: 42 of 42 cuts recovered, where 11 of 16 stayed down before |
-| Break-it test of the lockdown | Done on droplets: the lockdown held; five faults of the undo and of the "closed" state were found, all in the releases up to 0.1.3. Fixed and merged, shown on guests of all three systems. A second tester tries to break the fixes on droplets, and the port to the released line for 0.1.4 is in work |
+| Break-it test of the lockdown | Done on droplets: the lockdown held; five faults of the undo and of the "closed" state were found, all in the releases up to 0.1.3. Fixed and merged, shown on guests of all three systems. The port to the released line for 0.1.4 is finished and shown on guests that 0.1.3 had locked; a final test from the internet on droplets runs, and 0.1.4 is published after it |
+| Domains and DNS (Phase 2b) | Merged: one Domains page for all domains with a choice of domains, names, other records, history and undo; pointing a name at a machine with a check before saving, a wait for public DNS, a test of the site and Point back. Tested against the test double of Porkbun only; a different agent tests against the real provider now |
 
 - **Test machines:** VMs on the owner's Proxmox server by `~/fleet-build/scripts/pve.sh` where the test allows it (owner, 2026-12-30). Droplets only for what needs a public address or IPv6.
 
