@@ -596,6 +596,92 @@ class Undo(unittest.TestCase):
             "held", "undone: 22 5822", "container goes on",
         )
 
+    HOLD = "exec 9<> $folder/fleet-rollback.lock; flock 9; echo held; exec sleep 60"
+
+    def hold_in_container(self, before=""):
+        """As with "docker run -v /run:/host/run": the same file, under another name, in another mount namespace."""
+        return (
+            "mkdir -p /etc/host\nfolder=/etc/host unshare --mount bash -c '" + before + "mount --bind /run /etc/host; umount -l /run; " + self.HOLD + "' &\n"
+            "other=$!\nsleep 1\n"
+        )
+
+    def test_holder_that_has_the_lock_under_another_name(self):
+        for command in ("ask", "fleet-restore-ssh"):
+            with self.subTest(command=command):
+                self.expect(
+                    "arm\nclose_ssh\n" + ("$undo confirm lockdown\n" if command != "ask" else "") + self.hold_in_container() +
+                    f"pass_time 1000\nwithin 25 {command}\nshow_ssh undone\nshow_armed\nkill -0 $other 2>/dev/null || echo other ended",
+                    "held", "a program that has the lock of fleet-rollback (process ", "in a container or another namespace)", "Opening SSH without waiting",
+                    "Restored.", "in time, code 0", "undone: 22 5822", '"armed":false', "other ended",
+                )
+
+    def test_holder_that_nobody_can_end(self):
+        for from_closed in (False, True):
+            with self.subTest(from_closed=from_closed):
+                self.expect(
+                    "arm\nclose_ssh\n" + ("$undo confirm lockdown\narm\n" if from_closed else "") + self.hold_in_container() +
+                    "pass_time 1000\nkill() { [ \"$1\" = -0 ]; }\nexport -f kill\nwithin 25 ask\nshow_armed\n$undo status\nunset -f kill\nkill -0 $other && echo other goes on",
+                    "held", "Restored.", "in time, code 0", '"armed":false', '"blocked_by":null', "other goes on", missing=["cannot be"],
+                )
+
+    def test_holder_that_nobody_can_see(self):
+        self.expect(
+            "sed -i 's/^find_holders() {/&\\n  return 0/' /usr/local/sbin/fleet-rollback\narm\nclose_ssh\n" + self.hold_in_container() +
+            "pass_time 1000\n$undo status\nwithin 25 ask\nshow_ssh undone\nshow_armed\nkill -0 $other && echo other goes on",
+            "held", '"blocked_by":"a program that cannot be seen and has the lock', "in time, code 0", "undone: 22 5822", '"armed":false', "other goes on",
+        )
+
+    def test_status_names_a_holder_only_after_the_time(self):
+        self.expect(
+            "arm\n" + self.hold_in_container() + "$undo status\npass_time 1000\n$undo status",
+            '"blocked_by":null', '"blocked_by":"a program that has the lock of fleet-rollback (process ', "in a container or another namespace)",
+        )
+
+    def test_many_that_take_the_lock_again_and_again(self):
+        self.expect(
+            "arm\nclose_ssh\nfor number in $(seq 25); do (while :; do flock /run/fleet-rollback.lock sleep 0.3; done) & done\nsleep 1\npass_time 1000\n"
+            "within 40 ask\nshow_ssh undone\nshow_armed",
+            "Restored.", "in time, code 0", "undone: 22 5822", '"armed":false',
+        )
+
+    def test_late_confirmation_changes_nothing(self):
+        # It stands still at one place after the other, nobody can end it, and it goes on when the undo has done everything.
+        for place in ("confirm() {", '  sync_disk || fail "the disk is slow or does not answer, so nothing is confirmed', "  get_past_iptables_lock\n  require_lock", "forget_armed_state() {"):
+            with self.subTest(place=place):
+                line = place.split("\n")[0]
+                self.expect(
+                    "cp /usr/local/sbin/fleet-rollback /usr/local/sbin/slow\n"
+                    "python3 - <<'X'\n"
+                    f"path, place = '/usr/local/sbin/slow', {place!r}\ntext = open(path).read()\nassert text.count(place) == 1\n"
+                    "stop = 'touch /run/standing; while [ ! -e /run/go ]; do sleep 0.1; done\\n'\n"
+                    "text = text.replace(place, place + '\\n' + stop if place.endswith('{') else stop + place)\nopen(path, 'w').write(text)\nX\n"
+                    "arm\nclose_ssh\nslow confirm lockdown &\nlate=$!\nuntil [ -e /run/standing ]; do sleep 0.1; done\npass_time 1000\n"
+                    "kill() { [ \"$1\" = -0 ]; }\nexport -f kill\nask\nunset -f kill\ntouch /run/go\nwait $late\necho late $?\nshow_ssh after\nshow_armed\n"
+                    "ls /etc/ansible/facts.d\ncat /run/fake/iptables/*\necho end",
+                    "Restored.", "late 3", "after: 22 5822", '"armed":false', "end", missing=["Confirmed", "fleet_lockdown", "fleet-undo"],
+                )
+
+    def test_late_confirmation_does_not_cancel_an_undo_that_is_tried_again(self):
+        self.expect(
+            "sed 's/^confirm() {/&\\ntouch \\/run\\/standing; while [ ! -e \\/run\\/go ]; do sleep 0.1; done/' /usr/local/sbin/fleet-rollback > /usr/local/sbin/slow\nchmod 755 /usr/local/sbin/slow\n"
+            "arm\nclose_ssh\nslow confirm lockdown &\nlate=$!\nuntil [ -e /run/standing ]; do sleep 0.1; done\npass_time 1000\ntouch /run/fake/broken-ufw\n"
+            "kill() { [ \"$1\" = -0 ]; }\nexport -f kill\nask\nunset -f kill\ntouch /run/go\nwait $late\necho late $?\nshow_ssh between\nshow_armed\nrm /run/fake/broken-ufw\nfire\nshow_ssh after\nshow_armed",
+            "late 3", "between: 22 5822", '"armed":true', "Restored.", "after: 22 5822", '"armed":false',
+        )
+
+    def test_two_undos_replace_the_lock_one_after_the_other(self):
+        self.expect(
+            "arm\nclose_ssh\n" + self.hold_in_container() + "pass_time 1000\nkill() { [ \"$1\" = -0 ]; }\nexport -f kill\n$undo due & one=$!\n$undo run & two=$!\nwait $one $two\nunset -f kill\n"
+            "show_ssh undone\nshow_armed\nls /run | grep -c 'lock.new' || true",
+            "Restored.", "undone: 22 5822", '"armed":false', "0",
+        )
+
+    def test_lock_file_that_cannot_be_used_does_not_stop_the_undo(self):
+        self.expect(
+            "arm\nclose_ssh\nrm /run/fleet-rollback.lock\nmkdir -p /run/fleet-rollback.lock/x\n$undo confirm lockdown\npass_time 1000\nwithin 25 ask\nshow_ssh undone\nshow_armed",
+            "cannot use /run/fleet-rollback.lock", "Going on without a lock", "in time, code 0", "undone: 22 5822", '"armed":false', missing=["Confirmed"],
+        )
+
     def test_confirmation_does_not_wait_without_end(self):
         self.expect(
             "hurry\narm\nclose_ssh\nstick extend 5\nwithin 5 $undo confirm lockdown\nwithin 5 $undo arm 5\nshow_armed\npass_time 1000\nask\nshow_ssh undone",
