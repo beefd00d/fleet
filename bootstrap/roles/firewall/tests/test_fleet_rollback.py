@@ -242,8 +242,8 @@ class Undo(unittest.TestCase):
         )
 
     def test_lock_is_for_root_alone(self):
-        output = self.run_machine("arm\nstat -c '%n %a %u' /run/fleet-rollback.lock\necho \"in the folder for all: [$(ls /run/lock)]\"")
-        self.assertIn("/run/fleet-rollback.lock 400 0\n", output)
+        output = self.run_machine("arm\nstat -c '%n %a %u' /run/fleet-rollback.lock*\necho \"in the folder for all: [$(ls /run/lock)]\"")
+        self.assertIn("/run/fleet-rollback.lock 400 0\n/run/fleet-rollback.lock.replace 600 0\n", output)
         self.assertIn("in the folder for all: []", output)
 
     def test_timer_alone_opens_nothing(self):
@@ -788,6 +788,21 @@ class Undo(unittest.TestCase):
                     f"until [ -e /run/first ]; do sleep 0.05; done\n{'' if clock else 'pass_time 1000'}\nask\nwait $earlier\necho earlier $?\nshow_ssh after\nshow_armed",
                     said, "earlier 0", "after: none", after, missing=["Restored."],
                 )
+
+    def test_confirmation_that_fails_does_not_bring_the_undo_forward(self):
+        self.expect(
+            "arm\nclose_ssh\nhurry\ntouch /run/fake/hung-disk\n$undo confirm\necho confirm $?\nrm /run/fake/hung-disk\nask\nshow_ssh after\nshow_armed",
+            "nothing is confirmed", "confirm 1", "after: none", '"armed":true', missing=["Restored."],
+        )
+
+    def test_extension_that_is_ended_halfway_does_not_put_the_undo_off(self):
+        self.expect(
+            "sed 's/^  # The deadline is on disk already/touch \\/run\\/standing; sleep 60\\n&/' /usr/local/sbin/fleet-rollback > /usr/local/sbin/slow\nchmod 755 /usr/local/sbin/slow\n"
+            "sed -i 's/^take_lock_for_undo() {/&\\n  touch \\/run\\/asked; until [ -e \\/run\\/standing ]; do sleep 0.1; done/' /usr/local/sbin/fleet-rollback\n"
+            "sed -i 's/^arm() {/&\\n  until [ -e \\/run\\/asked ]; do sleep 0.1; done/' /usr/local/sbin/slow\n"
+            "arm\nclose_ssh\nslow extend 30 &\nextend=$!\nsleep 1\npass_time 1000\nask\nwait $extend\necho extend $?\nshow_ssh after\nshow_armed",
+            "Restored.", "extend 143", "after: 22 5822", '"armed":false', missing=["within 30 minutes"],
+        )
 
     def test_refused_run_changes_nothing_for_the_undo(self):
         self.expect(
