@@ -126,7 +126,7 @@ const goneProblem = { ok: false, problem: 'This is no longer on the list. Load t
 /** Asks the service again, so that a change shows its result at once and not after the next poll. */
 function readAgain(transaction: Transaction, integration: string, actor: string) {
   const taskKey = fleetTaskKeys.find((key) => taskDefinitions[key].integration === integration);
-  if (taskKey && taskDefinitions[taskKey].isBuilt) requestTask(transaction, { taskKey, machineId: null, actor });
+  if (taskKey) requestTask(transaction, { taskKey, machineId: null, actor });
 }
 
 const setStatus = (

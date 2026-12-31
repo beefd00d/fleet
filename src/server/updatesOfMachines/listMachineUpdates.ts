@@ -11,6 +11,7 @@ import { readUpdatesProblems } from './findUpdatesProblem';
 import { formatDay } from './formatDay';
 import { isListOutdated, judgeSupport, supportList } from './systemSupport';
 import { describeTrueNasUpdates, judgeTrueNasUpdates } from './trueNasUpdates';
+import { findShownRun } from './updateRun';
 import { areListsOld, judgeUrgency } from './updateUrgency';
 
 const toMoment = (moment: Date | null | undefined) =>
@@ -75,6 +76,7 @@ export function listMachineUpdates(
         supportEnds: state?.supportEnds
           ? { text: formatDay(state.supportEnds), sortKey: Date.parse(state.supportEnds) }
           : null,
+        canInstall: canChange,
         automaticIsOn: canChange ? automatic.isOn : null,
         notApplied: canChange ? automatic.notApplied : null,
       };
@@ -84,5 +86,9 @@ export function listMachineUpdates(
         updateUrgencies.indexOf(first.urgency) - updateUrgencies.indexOf(second.urgency) ||
         (second.waiting?.security ?? 0) - (first.waiting?.security ?? 0),
     );
-  return { machines, supportDatesFrom: isListOutdated(supportList, now) ? formatDay(supportList.checkedOn) : null };
+  return {
+    machines,
+    supportDatesFrom: isListOutdated(supportList, now) ? formatDay(supportList.checkedOn) : null,
+    run: findShownRun(database, now),
+  };
 }

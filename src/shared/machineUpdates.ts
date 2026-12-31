@@ -12,6 +12,41 @@ export type UpdateScope = z.infer<typeof updateScopeSchema>;
 export const installUpdatesSchema = z.strictObject({ machineId: idSchema, scope: updateScopeSchema });
 export type UpdatesInstall = z.infer<typeof installUpdatesSchema>;
 
+const mostMachinesAtOnce = 500;
+/** The order is that of the page, whatever the order here. */
+export const updateRunSchema = z.strictObject({
+  machineIds: z.array(idSchema).min(1).max(mostMachinesAtOnce),
+  scope: updateScopeSchema,
+});
+export type UpdateRunStart = z.infer<typeof updateRunSchema>;
+
+/** What the owner sees before the updates of several machines start. */
+export interface UpdateRunPreview {
+  /** In the order in which they are updated. */
+  machines: { id: string; name: string; packages: string[]; leftOut: string[]; interruptions: string[] }[];
+  /** Why they cannot start, or null. */
+  problem: string | null;
+}
+
+/** `cut_off` was installed or begun when the run ended, and nobody has looked at the machine since. */
+export type UpdateRunState = 'waiting' | 'installing' | 'checking' | 'done' | 'failed' | 'not_started' | 'cut_off';
+
+/** The updates of several machines, one after the other. */
+export interface UpdateRun {
+  jobId: string;
+  isActive: boolean;
+  startedAt: string;
+  scope: UpdateScope;
+  machines: {
+    id: string;
+    name: string;
+    state: UpdateRunState;
+    note: string | null;
+    /** The job that installs them there. */
+    jobId: string | null;
+  }[];
+}
+
 export const timeOfDaySchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Enter a time such as 03:40');
 
 /** What a machine is told about its automatic updates. */
@@ -159,6 +194,8 @@ export interface MachineUpdatesRow {
   hasAutoRunFailed: boolean;
   supportState: SystemSupport['state'];
   supportEnds: SortableMoment | null;
+  /** Whether Fleet may install updates there. */
+  canInstall: boolean;
   /** Null for a machine whose automatic updates Fleet does not set. */
   automaticIsOn: boolean | null;
   /** Why the machine does not follow its schedule yet, or null. */
@@ -170,4 +207,6 @@ export interface AllMachineUpdates {
   machines: MachineUpdatesRow[];
   /** When somebody compared the dates of support with their sources last. Null while that is recent enough. */
   supportDatesFrom: string | null;
+  /** The one that goes on, or the last one of the last day. */
+  run: UpdateRun | null;
 }

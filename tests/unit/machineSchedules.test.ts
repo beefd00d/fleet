@@ -20,7 +20,6 @@ import {
   runScheduledTask,
 } from '../../src/server/schedules/schedules';
 import { parseWorkerSettings } from '../../src/server/settings';
-import { taskDefinitions } from '../../src/shared';
 import { checkAfterJob } from '../../src/worker/checkAfterJob';
 import { runDueTasks, type RunningTasks } from '../../src/worker/scheduledTasks';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
@@ -269,13 +268,11 @@ describe('a poll', () => {
     expect(database.select().from(scheduleRun).all()).toEqual([]);
   });
 
-  it('that is not built has no schedule and never runs', () => {
-    const machineId = addManaged('atlas');
-    expect(taskDefinitions.restart_window.isBuilt).toBe(false);
+  it('that restarts machines is off until the owner turns it on', () => {
+    addManaged('atlas');
     const keys = database.select({ key: schedule.taskKey }).from(schedule).all();
-    expect(keys.map(({ key }) => key)).not.toContain('restart_window');
-    requestTask(database, { taskKey: 'restart_window', machineId, actor: 'fleet' });
-    expect(findDueTasks(database, inHours(48)).map(({ taskKey }) => taskKey)).not.toContain('restart_window');
+    expect(keys.map(({ key }) => key)).toContain('restart_window');
+    expect(findDueTasks(database, inHours(24 * 8)).map(({ taskKey }) => taskKey)).not.toContain('restart_window');
   });
 });
 

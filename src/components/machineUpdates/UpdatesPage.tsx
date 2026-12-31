@@ -4,6 +4,7 @@ import {
   Badge,
   Button,
   Card,
+  Checkbox,
   Descriptions,
   Empty,
   Select,
@@ -23,7 +24,9 @@ import {
   notApplicableText,
   unknownText,
 } from '../machines/machineText';
+import { InstallOnMachines } from './InstallOnMachines';
 import { updateFilters, type UpdateFilter } from './updatesSearch';
+import { UpdateRunMachines } from './UpdateRunMachines';
 
 const urgencies: Record<UpdateUrgency, { label: string; badge: BadgeProps['status'] }> = {
   critical: { label: 'Critical', badge: 'error' },
@@ -101,8 +104,11 @@ interface UpdatesPageProps {
 /** The updates of all machines. A table on a computer and cards on a phone; the stylesheet shows one of them. */
 export function UpdatesPage({ show, onShow }: UpdatesPageProps) {
   const { data } = useSuspenseQuery(allMachineUpdatesQuery());
-  const { machines: rows, supportDatesFrom } = data;
+  const { machines: rows, supportDatesFrom, run } = data;
   const found = show ? rows.filter(updateFilters[show].fits) : rows;
+  const [chosen, setChosen] = useState<string[]>([]);
+  // Nothing is installed on a machine that the owner does not see.
+  const chosenIds = found.filter(({ id, canInstall }) => canInstall && chosen.includes(id)).map(({ id }) => id);
   const nothing = (
     <Empty description={rows.length === 0 ? 'No machines in use yet' : 'No machine fits this filter'}>
       {rows.length > 0 && <Button onClick={() => onShow(undefined)}>Show all machines</Button>}
@@ -116,7 +122,7 @@ export function UpdatesPage({ show, onShow }: UpdatesPageProps) {
         placeholder={`All machines (${rows.length})`}
         allowClear
         value={show}
-        onChange={(chosen?: UpdateFilter) => onShow(chosen)}
+        onChange={(filter?: UpdateFilter) => onShow(filter)}
         options={Object.entries(updateFilters).map(([value, { label, fits }]) => ({
           value,
           label: `${label} (${rows.filter(fits).length})`,
@@ -128,23 +134,59 @@ export function UpdatesPage({ show, onShow }: UpdatesPageProps) {
           Fleet can have newer ones.
         </p>
       )}
+      {run && (
+        <Card
+          size="small"
+          title={run.isActive ? 'Fleet is updating several machines' : 'The last update of several machines'}
+          extra={
+            <Link to="/jobs/$jobId" params={{ jobId: run.jobId }}>
+              Started {run.startedAt}
+            </Link>
+          }
+        >
+          <UpdateRunMachines run={run} />
+        </Card>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <InstallOnMachines machineIds={chosenIds} scope="security" />
+        <InstallOnMachines machineIds={chosenIds} scope="all" />
+        <span className="text-text-secondary">
+          {chosenIds.length === 0 ? 'Choose the machines first' : `${chosenIds.length} chosen`}
+        </span>
+      </div>
       <div className="hidden md:block">
         <Table<MachineUpdatesRow>
           rowKey="id"
           size="small"
           columns={columns}
           dataSource={found}
+          rowSelection={{
+            selectedRowKeys: chosenIds,
+            onChange: (_keys, selected) => setChosen(selected.map(({ id }) => id)),
+            getCheckboxProps: (row) => ({
+              disabled: !row.canInstall,
+              'aria-label': `Choose ${machineTitle(row)}`,
+            }),
+          }}
           scroll={{ x: 'max-content' }}
           pagination={false}
           locale={{ emptyText: nothing }}
         />
       </div>
-      <div className="md:hidden">{found.length === 0 ? nothing : <MachineCards rows={found} />}</div>
+      <div className="md:hidden">
+        {found.length === 0 ? nothing : <MachineCards rows={found} chosenIds={chosenIds} onChoose={setChosen} />}
+      </div>
     </div>
   );
 }
 
-function MachineCards({ rows }: { rows: MachineUpdatesRow[] }) {
+interface MachineCardsProps {
+  rows: MachineUpdatesRow[];
+  chosenIds: string[];
+  onChoose: (ids: string[]) => void;
+}
+
+function MachineCards({ rows, chosenIds, onChoose }: MachineCardsProps) {
   const [order, setOrder] = useState('urgency');
   return (
     <div className="flex flex-col gap-3">
@@ -157,7 +199,25 @@ function MachineCards({ rows }: { rows: MachineUpdatesRow[] }) {
       <ul className="m-0 flex list-none flex-col gap-3 p-0" aria-label="Updates of machines">
         {rows.toSorted(phoneOrders.find(({ value }) => value === order)?.compare).map((row) => (
           <li key={row.id}>
-            <Card size="small" title={<MachineLink row={row} />} extra={row.identifier}>
+            <Card
+              size="small"
+              title={
+                <>
+                  {row.canInstall && (
+                    <Checkbox
+                      className="me-2"
+                      aria-label={`Choose ${machineTitle(row)}`}
+                      checked={chosenIds.includes(row.id)}
+                      onChange={({ target }) =>
+                        onChoose(target.checked ? [...chosenIds, row.id] : chosenIds.filter((id) => id !== row.id))
+                      }
+                    />
+                  )}
+                  <MachineLink row={row} />
+                </>
+              }
+              extra={row.identifier}
+            >
               <Urgency row={row} />
               <Descriptions
                 className="mt-2"

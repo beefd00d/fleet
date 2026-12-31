@@ -17,7 +17,7 @@ function Updates() {
   return (
     <PageContainer
       title="Updates"
-      content="The updates of the systems of your machines. Open a machine to install them. New versions of Fleet itself are in Settings."
+      content="The updates of the systems of your machines. Choose machines to install them, or open one. New versions of Fleet itself are in Settings."
     >
       <UpdatesPage
         show={show}

@@ -1,4 +1,4 @@
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import {
   fleetTaskKeys,
   isMachineTask,
@@ -9,10 +9,12 @@ import {
   type Timing,
 } from '../../shared';
 import type { Reader } from '../database/connection';
-import { integrationState, schedule, taskRequest } from '../database/schema';
+import { integrationState, machine, role, schedule, taskRequest } from '../database/schema';
 import { formatMoment } from '../formatMoment';
 import { listCheckedMachines } from '../machines/checkedMachines';
+import { getWebSettings } from '../settings';
 import { describeUnapplied } from '../updatesOfMachines/automaticUpdates';
+import { readUpdatesProblems } from '../updatesOfMachines/findUpdatesProblem';
 import {
   areSameValues,
   describeLimits,
@@ -22,7 +24,7 @@ import {
   isExactTime,
   type ScheduleValues,
 } from './changeSchedules';
-import { countFrom, findLastRun, isBuilt, isTarget, readSchedule, type Schedule } from './schedules';
+import { countFrom, findLastRun, isTarget, readLastRuns, type Schedule } from './schedules';
 import { listNextRuns, spreadOf } from './timing';
 
 const runsShown = 3;
@@ -42,14 +44,20 @@ interface LastRun {
   isRunning: boolean;
 }
 
+type LastRuns = ReturnType<typeof readLastRuns>;
 type CheckedMachine = ReturnType<typeof listCheckedMachines>[number];
 
 /** All schedules for the page in Settings: those of Fleet, and the defaults of the machines. */
 export function listSchedules(database: Reader, now = new Date()) {
   const machines = listCheckedMachines(database);
-  return [...fleetTaskKeys, ...machineTaskKeys]
-    .filter(isBuilt)
-    .map((taskKey) => describeSchedule(database, { taskKey, machineId: null }, { machines, now }));
+  const changeable = listChangeableMachines(database, machines);
+  return [...fleetTaskKeys, ...machineTaskKeys].map((taskKey) =>
+    describeSchedule(
+      database,
+      { taskKey, machineId: null },
+      { machines: taskDefinitions[taskKey].needsWindow ? changeable : machines, now },
+    ),
+  );
 }
 
 /** The schedules that count for one machine. Empty for one on which Fleet does nothing by itself. */
@@ -61,10 +69,32 @@ export function listMachineSchedules(database: Reader, machineId: string, now = 
     .map((taskKey) => describeSchedule(database, { taskKey, machineId }, { machines, now }));
 }
 
+function listChangeableMachines(database: Reader, machines: CheckedMachine[]): CheckedMachine[] {
+  const problemOf = readUpdatesProblems(database, getWebSettings());
+  const allowed = new Set(
+    database
+      .select({ target: machine, mainRoleCode: role.code })
+      .from(machine)
+      .leftJoin(role, eq(machine.primaryRoleId, role.id))
+      .all()
+      .filter((judged) => problemOf(judged) === null)
+      .map(({ target }) => target.id),
+  );
+  return machines.filter(({ id }) => allowed.has(id));
+}
+
 export type ShownSchedule = ReturnType<typeof describeSchedule>;
 
-const ownRowOf = (database: Reader, target: ScheduleTarget): Schedule | undefined =>
-  database.select().from(schedule).where(isTarget(schedule, target)).get();
+/** The rows of a task, by machine. The one of the default is under null. */
+const readRows = (database: Reader, taskKey: TaskKey): Map<string | null, Schedule> =>
+  new Map(
+    database
+      .select()
+      .from(schedule)
+      .where(eq(schedule.taskKey, taskKey))
+      .all()
+      .map((row) => [row.machineId, row]),
+  );
 
 function describeSchedule(
   database: Reader,
@@ -72,13 +102,23 @@ function describeSchedule(
   { machines, now }: { machines: CheckedMachine[]; now: Date },
 ) {
   const { taskKey, machineId } = target;
-  const { title, offWarning, isKeptByMachine = false, minimumSeconds, maximum, first } = taskDefinitions[taskKey];
-  const values = readSchedule(database, taskKey, machineId);
-  const usual = machineId === null ? first : readSchedule(database, taskKey);
+  const { title, offWarning, isKeptByMachine = false, needsWindow = false } = taskDefinitions[taskKey];
+  const { minimumSeconds, maximum, first } = taskDefinitions[taskKey];
+  const rows = readRows(database, taskKey);
+  const byDefault = rows.get(null) ?? first;
+  const values = rows.get(machineId) ?? byDefault;
+  const usual = machineId === null ? first : byDefault;
   const { enabled, intervalSeconds, cronExpression, windowStart, windowEnd } = values;
   const isForAll = isMachineTask(taskKey) && machineId === null;
-  const isOwnTime = machineId !== null && isExactTime(taskKey, values) && ownRowOf(database, target) !== undefined;
-  const ownMachines = isForAll ? listOwnMachines(database, taskKey, machines) : [];
+  const isOwnTime = machineId !== null && isExactTime(taskKey, values) && rows.has(machineId);
+  const ownMachines = isForAll ? machines.filter(({ id }) => rows.has(id)).map(({ id, name }) => ({ id, name })) : [];
+  const lastRuns = isMachineTask(taskKey)
+    ? readLastRuns(
+        database,
+        taskKey,
+        machines.map(({ id }) => id),
+      )
+    : new Map<never, never>();
   return {
     ...target,
     title,
@@ -95,24 +135,14 @@ function describeSchedule(
     ownMachines,
     isForAll,
     isKeptByMachine,
+    needsWindow,
     /** Only for a schedule that the machine keeps: null when it has the time already. */
     applyProblem: isKeptByMachine ? describeUnapplied(database, machineId) : null,
     isWaiting: isWaitingFor(database, target, isForAll),
-    lastRun: isForAll ? summarizeRuns(database, taskKey, machines) : findShownRun(database, target),
-    nextRuns: enabled && !isKeptByMachine ? listShownRuns(database, target, { values, now, machines }) : [],
+    lastRun: isForAll ? summarizeRuns(lastRuns, machines) : findShownRun(database, target),
+    nextRuns:
+      enabled && !isKeptByMachine ? listShownRuns(database, target, { values, now, machines, rows, lastRuns }) : [],
   };
-}
-
-function listOwnMachines(database: Reader, taskKey: TaskKey, machines: CheckedMachine[]) {
-  const ownIds = new Set(
-    database
-      .select({ machineId: schedule.machineId })
-      .from(schedule)
-      .where(and(eq(schedule.taskKey, taskKey), isNotNull(schedule.machineId)))
-      .all()
-      .map(({ machineId }) => machineId),
-  );
-  return machines.filter(({ id }) => ownIds.has(id)).map(({ id, name }) => ({ id, name }));
 }
 
 const isWaitingFor = (database: Reader, target: ScheduleTarget, isForAll: boolean) =>
@@ -156,9 +186,9 @@ function describeResult({
 }
 
 /** One line about the last run on each machine. */
-function summarizeRuns(database: Reader, taskKey: TaskKey, machines: CheckedMachine[]): LastRun | null {
+function summarizeRuns(lastRuns: LastRuns, machines: CheckedMachine[]): LastRun | null {
   const runs = machines.flatMap(({ id, name }) => {
-    const run = findLastRun(database, taskKey, id);
+    const run = lastRuns.get(id);
     return run?.startedAt ? [{ name, result: run.result, startedAt: run.startedAt }] : [];
   });
   const [latest] = runs.toSorted((first, second) => second.startedAt.getTime() - first.startedAt.getTime());
@@ -179,15 +209,19 @@ interface RunsOptions {
   values: ScheduleValues;
   now: Date;
   machines: CheckedMachine[];
+  rows: ReturnType<typeof readRows>;
+  lastRuns: LastRuns;
 }
 
 /** When the scheduler would start the task with these values. A default is followed by several machines, each at its own time. */
-function listShownRuns(database: Reader, target: ScheduleTarget, { values, now, machines }: RunsOptions): ShownRun[] {
+function listShownRuns(database: Reader, target: ScheduleTarget, options: RunsOptions): ShownRun[] {
   const { taskKey, machineId } = target;
+  const { values, now, machines, rows, lastRuns } = options;
   const findRuns = (place: ScheduleTarget) => {
-    const lastStart = findLastStart(database, place);
-    const own = ownRowOf(database, place);
-    const usual = ownRowOf(database, { taskKey, machineId: null });
+    const lastStart =
+      place.machineId === null ? findLastStart(database, taskKey) : (lastRuns.get(place.machineId)?.startedAt ?? null);
+    const own = rows.get(place.machineId);
+    const usual = rows.get(null);
     // Saving the values of the default leaves the machine with the row of the default. Any others make a row that is changed now.
     const row = [own, usual].find((one) => one && areSameValues(one, values)) ?? {
       ...values,
@@ -203,19 +237,19 @@ function listShownRuns(database: Reader, target: ScheduleTarget, { values, now, 
   if (!isMachineTask(taskKey) || machineId !== null) {
     return findRuns(target).map((moment) => ({ at: show(moment), machineName: null }));
   }
-  const ownIds = new Set(listOwnMachines(database, taskKey, machines).map(({ id }) => id));
   return machines
-    .filter(({ id }) => !ownIds.has(id))
+    .filter(({ id }) => !rows.has(id))
     .flatMap(({ id, name }) => findRuns({ taskKey, machineId: id }).map((moment) => ({ moment, name })))
     .sort((first, second) => first.moment.getTime() - second.moment.getTime())
     .slice(0, runsShown)
     .map(({ moment, name }) => ({ at: show(moment), machineName: name }));
 }
 
-function findLastStart(database: Reader, { taskKey, machineId }: ScheduleTarget): Date | null {
+/** Of a task of Fleet itself. */
+function findLastStart(database: Reader, taskKey: TaskKey): Date | null {
   const { integration } = taskDefinitions[taskKey];
   if (integration) return findPoll(database, integration)?.lastAttemptAt ?? null;
-  return findLastRun(database, taskKey, machineId)?.startedAt ?? null;
+  return findLastRun(database, taskKey)?.startedAt ?? null;
 }
 
 /** What the owner reads before saving: why it cannot be, or the next runs. */
@@ -226,8 +260,17 @@ export function previewSchedule(
 ): { problem: string } | { runs: ShownRun[] } {
   const problem = findTargetProblem(database, target) ?? findTimingProblem(target, timing);
   if (problem) return { problem };
-  const machines = listCheckedMachines(database);
-  return { runs: listShownRuns(database, target, { values: { ...timing, enabled: true }, now, machines }) };
+  const { taskKey } = target;
+  const checked = listCheckedMachines(database);
+  const machines = taskDefinitions[taskKey].needsWindow ? listChangeableMachines(database, checked) : checked;
+  const rows = readRows(database, taskKey);
+  const lastRuns = readLastRuns(
+    database,
+    taskKey,
+    machines.map(({ id }) => id),
+  );
+  const values = { ...timing, enabled: true };
+  return { runs: listShownRuns(database, target, { values, now, machines, rows, lastRuns }) };
 }
 
 export interface OffTask {
@@ -241,17 +284,17 @@ export interface OffTask {
 /** The tasks whose absence the owner must keep seeing. */
 export function listOffTasks(database: Reader): OffTask[] {
   const rows = database.select().from(schedule).where(eq(schedule.enabled, false)).all();
-  const machines = new Map(listCheckedMachines(database).map((machine) => [machine.id, machine]));
-  return [...fleetTaskKeys, ...machineTaskKeys].filter(isBuilt).flatMap((taskKey) => {
+  const machines = new Map(listCheckedMachines(database).map((checked) => [checked.id, checked]));
+  return [...fleetTaskKeys, ...machineTaskKeys].flatMap((taskKey) => {
     const { title, offWarning: warning } = taskDefinitions[taskKey];
     if (!warning) return [];
     return rows
       .filter((row) => row.taskKey === taskKey)
       .flatMap(({ machineId }): OffTask[] => {
         if (machineId === null) return [{ taskKey, title, warning, machine: null }];
-        const machine = machines.get(machineId);
-        return machine && findTargetProblem(database, { taskKey, machineId }) === null
-          ? [{ taskKey, title, warning, machine: { id: machine.id, name: machine.name } }]
+        const target = machines.get(machineId);
+        return target && findTargetProblem(database, { taskKey, machineId }) === null
+          ? [{ taskKey, title, warning, machine: { id: target.id, name: target.name } }]
           : [];
       });
   });

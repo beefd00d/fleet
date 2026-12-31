@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import { schedule, snapshot, sshAccess, updateState } from '../../src/server/database/schema';
+import { listSchedules } from '../../src/server/schedules/listSchedules';
 import { listMachines } from '../../src/server/machines/listMachines';
 import { describeUnapplied } from '../../src/server/updatesOfMachines/automaticUpdates';
 import { listMachineUpdates } from '../../src/server/updatesOfMachines/listMachineUpdates';
@@ -96,6 +97,7 @@ function countQueries(read: () => unknown) {
 it.each([
   { page: 'the list of the dashboard', read: () => listMachines(database) },
   { page: 'the list of the page Updates', read: () => listMachineUpdates(database, settings) },
+  { page: 'all schedules', read: () => listSchedules(database) },
   { page: 'who follows the default schedule', read: () => describeUnapplied(database, null) },
 ])('reads $page with as many queries for 100 machines as for 10', ({ read }) => {
   addMachines(0, 10);

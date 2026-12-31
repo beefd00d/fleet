@@ -23,6 +23,7 @@ export type EventType =
   | 'machine_added'
   | 'machine_changed'
   | 'machine_detected'
+  | 'machine_restarted'
   | 'machine_set_up'
   | 'order_cancelled'
   | 'public_ssh_closed'

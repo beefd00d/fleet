@@ -16,6 +16,7 @@ import { MovingNote } from '../domains/MovingNote';
 import { PointBackButton } from '../domains/PointBackButton';
 import { GuideLink } from '../guides/GuideLink';
 import { failedJobLinks } from '../guides/guideLinks';
+import { UpdateRunMachines } from '../machineUpdates/UpdateRunMachines';
 import { firstLoginValues, LoginFields, readLogin, refusalQuestion, type LoginValues } from './LoginFields';
 import { JobStateText } from './jobText';
 
@@ -71,6 +72,11 @@ export function JobPage({ jobId }: { jobId: string }) {
             )}
           </MovingNote>
         </div>
+      )}
+      {job.updateRun && (
+        <Card size="small" className="mb-4">
+          <UpdateRunMachines run={job.updateRun} />
+        </Card>
       )}
       <Card size="small">
         <StepList steps={job.steps} lines={lines} />
@@ -165,7 +171,11 @@ function JobActions({ job }: { job: Job }) {
     return (
       <Popconfirm
         title="Cancel this job?"
-        description="The step that runs now is stopped. You can run the job again later."
+        description={
+          job.updateRun
+            ? 'No other machine is started. An installation that runs now goes on to its end.'
+            : 'The step that runs now is stopped. You can run the job again later.'
+        }
         okText="Cancel the job"
         cancelText="Let it run"
         onConfirm={() => void change(() => cancelJob({ data: { jobId: job.id } }), 'Cancelled')}
@@ -178,7 +188,7 @@ function JobActions({ job }: { job: Job }) {
   return (
     <>
       <Button type="primary" onClick={() => (job.needsLogin ? setIsAsking(true) : void runAgain(null))}>
-        Run again
+        {job.updateRun ? 'Go on with the rest' : 'Run again'}
       </Button>
       {isAsking && job.machineId && (
         <LoginQuestion job={job} machineId={job.machineId} onAnswer={runAgain} onClose={() => setIsAsking(false)} />

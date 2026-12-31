@@ -30,7 +30,7 @@ const periodLabels: { value: DiagnosticPeriod; label: string }[] = [
 
 // A poll leaves no runs, and neither does a task that is not built.
 const taskOptions = [...fleetTaskKeys, ...machineTaskKeys]
-  .filter((key) => taskDefinitions[key].isBuilt && !taskDefinitions[key].integration)
+  .filter((key) => !taskDefinitions[key].integration)
   .map((key) => ({ value: key as string, label: taskDefinitions[key].title }));
 const jobOptions = Object.entries(jobTitles).map(([value, label]) => ({ value, label }));
 

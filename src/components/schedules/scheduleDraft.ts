@@ -80,11 +80,19 @@ const calendarOptions: { value: ScheduleDraft['repeat']; label: string }[] = [
 interface Limits {
   minimumSeconds: number;
   maximumSeconds: number | null;
+  needsWindow: boolean;
   timing: Timing;
 }
 
 /** Without what is too often or too rare, and with the interval that is set now. */
-export function listRepeatOptions({ minimumSeconds, maximumSeconds, timing: { intervalSeconds } }: Limits) {
+export function listRepeatOptions({
+  minimumSeconds,
+  maximumSeconds,
+  needsWindow,
+  timing: { intervalSeconds },
+}: Limits) {
+  // The others say nothing about when the window begins and ends.
+  if (needsWindow) return calendarOptions.filter(({ value }) => value !== 'cron');
   const isAllowed = (choice: number) => choice >= minimumSeconds && choice <= (maximumSeconds ?? Infinity);
   const seconds = intervalChoices.map((choice) => choice.seconds).filter(isAllowed);
   if (intervalSeconds !== null && !seconds.includes(intervalSeconds)) seconds.push(intervalSeconds);

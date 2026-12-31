@@ -1,6 +1,7 @@
-import { and, asc, eq, exists, inArray, isNotNull, isNull, not, notInArray, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, exists, inArray, isNotNull, isNull, ne, not, notInArray, or, sql, type SQL } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/sqlite-core';
 import type { Database, Reader, Transaction } from '../database/connection';
-import { job, jobStep } from '../database/schema';
+import { job, jobStep, machine } from '../database/schema';
 import { isUpdateRunning } from '../updates/updates';
 import { jobParametersSchema } from './jobParameters';
 import { isHeldByWorker } from './runningJobs';
@@ -17,7 +18,7 @@ export const cancelledNote = 'Cancelled while this step was running';
 
 /**
  * Takes the queued job of a type the worker knows that is ready the longest, or returns undefined. Never two jobs on one
- * machine at once, and none while Fleet is being updated. Of the jobs that look again and again only one asks DNS servers at a
+ * machine at once, none on a home gateway beside one on another machine there, and none while Fleet is being updated. Of the jobs of a name that look again and again only one asks DNS servers at a
  * time, and one a site, so that any number of them leaves room for others, and a site that is slow holds up no look at DNS.
  * The choice and the change are one statement, so that two workers cannot take the same job.
  */
@@ -27,6 +28,22 @@ export function claimJob(database: Database, knownTypes: readonly string[]): Job
     .select({ machineId: job.machineId })
     .from(job)
     .where(and(isHeldByWorker(database), isNotNull(job.machineId)));
+  const working = alias(machine, 'working_machine');
+  const neighbor = alias(machine, 'neighbor');
+  // Fleet reaches the others at a home through the gateway, and a job on the gateway can restart it or cut its connections.
+  const besideGateway = database
+    .select({ id: neighbor.id })
+    .from(job)
+    .innerJoin(working, eq(working.id, job.machineId))
+    .innerJoin(neighbor, and(eq(neighbor.locationId, working.locationId), ne(neighbor.id, working.id)))
+    .where(
+      and(
+        isHeldByWorker(database),
+        eq(working.hosting, 'home'),
+        eq(neighbor.hosting, 'home'),
+        or(eq(working.isHomeGateway, true), eq(neighbor.isHomeGateway, true)),
+      ),
+    );
   const notBefore = sql`json_extract(${job.parameters}, '$.notBefore')`;
   const isAtDns = exists(
     database
@@ -45,9 +62,12 @@ export function claimJob(database: Database, knownTypes: readonly string[]): Job
       database
         .select({ id: job.id })
         .from(job)
-        .where(and(isHeldByWorker(database), isNotNull(notBefore), atSameThing)),
+        .where(and(isHeldByWorker(database), isNotNull(notBefore), eq(job.type, 'point_name'), atSameThing)),
     );
-  const isPlaceTaken = or(and(isAtDns, isAnotherLooking(isAtDns)), and(not(isAtDns), isAnotherLooking(not(isAtDns))));
+  const isPlaceTaken = and(
+    eq(job.type, 'point_name'),
+    or(and(isAtDns, isAnotherLooking(isAtDns)), and(not(isAtDns), isAnotherLooking(not(isAtDns)))),
+  );
   const next = database
     .select({ id: job.id })
     .from(job)
@@ -57,7 +77,10 @@ export function claimJob(database: Database, knownTypes: readonly string[]): Job
         inArray(job.type, [...knownTypes]),
         not(isUpdateRunning),
         or(isNull(notBefore), and(sql`${notBefore} <= ${now.getTime()}`, not(sql`(${isPlaceTaken})`))),
-        or(isNull(job.machineId), notInArray(job.machineId, busyMachines)),
+        or(
+          isNull(job.machineId),
+          and(notInArray(job.machineId, busyMachines), notInArray(job.machineId, besideGateway)),
+        ),
       ),
     )
     .orderBy(asc(sql`coalesce(${notBefore}, ${job.createdAt})`), asc(job.createdAt), asc(job.id))
@@ -95,7 +118,7 @@ export function endInterruptedJobs(database: Database, onEnd: (transaction: Tran
           ),
         )
         .all()
-        .filter((row) => !isRecent(row));
+        .filter((row) => !mayGoOn(row));
       transaction
         .update(jobStep)
         .set({ status: 'failed', finishedAt: new Date(), error: interruptedNote })
@@ -126,10 +149,16 @@ const longestInterruptionMilliseconds = 60 * 60 * 1000;
 const isRecent = ({ startedAt }: Pick<Job, 'startedAt'>) =>
   Date.now() - (startedAt?.getTime() ?? 0) < longestInterruptionMilliseconds;
 
+/** The updates of several machines and a restart in its window wait for hours. Both look themselves whether it is too late to go on. */
+const judgesItself = ({ type, parameters }: Pick<Job, 'type' | 'parameters'>) =>
+  type === 'update_machines' || (type === 'restart_machine' && parameters.restartUntil !== undefined);
+const mayGoOn = (row: Job) => judgesItself(row) || (continuedTypes.includes(row.type) && isRecent(row));
+
 /** False when the owner has to decide. */
-function continueJob(transaction: Transaction, { id, type, startedAt, parameters: saved }: Job): boolean {
-  const parsed = jobParametersSchema.safeParse(saved);
-  if (!continuedTypes.includes(type) || !isRecent({ startedAt }) || !parsed.success) return false;
+function continueJob(transaction: Transaction, row: Job): boolean {
+  const { id } = row;
+  const parsed = jobParametersSchema.safeParse(row.parameters);
+  if (!mayGoOn(row) || !parsed.success) return false;
   const { timesContinued = 0, notBefore: _, silentLooks: _looks, rightSince: _since, ...parameters } = parsed.data;
   if (timesContinued >= mostContinuations) return false;
   transaction

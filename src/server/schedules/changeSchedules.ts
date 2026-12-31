@@ -16,7 +16,7 @@ import { recordEvent } from '../events/events';
 import { listCheckedMachines } from '../machines/checkedMachines';
 import { getWebSettings } from '../settings';
 import { findUpdatesProblem } from '../updatesOfMachines/findUpdatesProblem';
-import { isBuilt, isTarget, readSchedule, requestTask } from './schedules';
+import { isTarget, readSchedule, requestTask } from './schedules';
 import { findLongestPause, findShortestPause } from './timing';
 
 export type ScheduleValues = Timing & { enabled: boolean };
@@ -54,6 +54,9 @@ export function findTimingProblem(target: Pick<ScheduleTarget, 'taskKey'>, timin
   if (shortest === null) {
     return 'This is no cron expression that ever comes. It has five fields: minute, hour, day of the month, month and day of the week';
   }
+  if (definition.needsWindow && (timing.windowStart === null || timing.cronExpression === null)) {
+    return 'Choose a day and when the window begins and ends';
+  }
   if (timing.windowStart !== null && timing.windowStart === timing.windowEnd) {
     return 'The window must end at another time than it starts';
   }
@@ -65,14 +68,14 @@ export function findTimingProblem(target: Pick<ScheduleTarget, 'taskKey'>, timin
 
 /** Why there is no such schedule, or null. */
 export function findTargetProblem(database: Reader, { taskKey, machineId }: ScheduleTarget): string | null {
-  if (!isBuilt(taskKey)) return 'This version of Fleet does not have this task';
   if (machineId === null) return null;
   if (!isMachineTask(taskKey)) return 'This task does not run on a machine';
   if (!listCheckedMachines(database).some(({ id }) => id === machineId)) {
     return 'Fleet does nothing on this machine by itself';
   }
-  // Nobody would bring the change to the machine.
-  return taskDefinitions[taskKey].isKeptByMachine ? findUpdatesProblem(database, machineId, getWebSettings()) : null;
+  const { isKeptByMachine, needsWindow } = taskDefinitions[taskKey];
+  // They change the machine, and nobody would bring a time that it keeps itself to it.
+  return isKeptByMachine || needsWindow ? findUpdatesProblem(database, machineId, getWebSettings()) : null;
 }
 
 /** A machine that keeps the time itself takes exactly this one, and spreads the same time of the default. So it needs a row of its own. */
@@ -159,7 +162,9 @@ export function runTaskNow(database: Database, target: ScheduleTarget, actor: st
   const { taskKey, machineId } = target;
   const problem = findTargetProblem(database, target);
   if (problem) return refuse(problem);
-  if (taskDefinitions[taskKey].isKeptByMachine) return refuse('The machine starts this by itself');
+  const { isKeptByMachine, needsWindow } = taskDefinitions[taskKey];
+  if (isKeptByMachine) return refuse('The machine starts this by itself');
+  if (needsWindow) return refuse('This only happens in its window. A restart now is on the tab Updates of the machine');
   if (!isMachineTask(taskKey) || machineId !== null) {
     requestTask(database, { taskKey, machineId, actor });
     return { ok: true };

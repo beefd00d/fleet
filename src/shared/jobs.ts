@@ -1,3 +1,4 @@
+import type { UpdateRun } from './machineUpdates';
 import { z } from 'zod';
 import { idSchema } from './formats';
 import { fleetKeyTypeSchema, type AddressFamily, type SshAccessStatus } from './values';
@@ -341,6 +342,8 @@ export interface JobPage extends JobSummary {
   domainNames: string[];
   /** Only for a job that moved a name to another machine. */
   move: Move | null;
+  /** Only for a job that updates several machines. */
+  updateRun: UpdateRun | null;
   /** True until the worker has let go of it, also for a moment after it was cancelled. Ask again while it is true. */
   isActive: boolean;
   canCancel: boolean;

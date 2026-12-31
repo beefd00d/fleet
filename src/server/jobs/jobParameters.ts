@@ -15,6 +15,40 @@ import type { Transaction } from '../database/connection';
 import { job } from '../database/schema';
 import { recordsSaveSchema } from '../dns/recordsSave';
 
+const restartMarkSchema = z.object({
+  /** In milliseconds since 1970. */
+  sentAt: z.number(),
+  /** Of the start before the restart. */
+  boot: z.string(),
+  /** The services and containers that ran before. */
+  running: z.array(z.string()),
+  /** It answers again after the restart. */
+  isBack: z.boolean(),
+});
+export type RestartMark = z.infer<typeof restartMarkSchema>;
+
+const updateRunStateSchema = z.object({
+  scope: updateScopeSchema,
+  actor: z.string(),
+  /** When Fleet looked at it last, in milliseconds since 1970. */
+  lookedAt: z.number(),
+  /** In the order in which they are updated. */
+  machines: z.array(
+    z.object({
+      machineId: idSchema,
+      name: z.string(),
+      state: z.enum(['waiting', 'installing', 'checking', 'done', 'failed']),
+      note: z.string().nullable(),
+      jobId: idSchema.nullable(),
+      /** The findings that were open before, so that only new ones count. */
+      findings: z.array(z.string()),
+      /** Since when it waits for another job, or since when the installation has ended. */
+      since: z.number().nullable(),
+    }),
+  ),
+});
+export type UpdateRunProgress = z.infer<typeof updateRunStateSchema>;
+
 /** What `job.parameters` holds for every type. The host, port and user are in the row of `ssh_access`. Never a secret. */
 export const jobParametersSchema = z.object({
   /** Only for jobs that log in to the machine. */
@@ -33,6 +67,12 @@ export const jobParametersSchema = z.object({
   firstLogin: z.string().optional(),
   /** Which updates to install. */
   updateScope: updateScopeSchema.optional(),
+  /** The updates of several machines, and how far they are. */
+  updateRun: updateRunStateSchema.optional(),
+  /** A restart that Fleet starts by itself, and until when it may, in milliseconds since 1970. */
+  restartUntil: z.number().optional(),
+  /** Saved before the machine is told to restart, so that nobody restarts another one meanwhile, and a worker that stops can go on. */
+  restart: restartMarkSchema.optional(),
   /** What to change on the machine, or only to look at. */
   change: machineChangeSchema.optional(),
   /** What the owner has seen of it. The job stops when it would do something else. */

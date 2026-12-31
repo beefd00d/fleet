@@ -17,6 +17,7 @@ import { domain, job, jobStep, machine } from '../database/schema';
 import { readMove } from '../dns/history';
 import { formatMoment } from '../formatMoment';
 import { countRefusedLogins } from '../ssh/access';
+import { describeRun } from '../updatesOfMachines/updateRun';
 import { needsLogin } from './changeJobs';
 import { interruptedNote, type Job } from './claimJob';
 import { jobParametersSchema } from './jobParameters';
@@ -136,7 +137,8 @@ export function readJob(database: Database, jobId: string, adminUser: string | u
       domainNames: listDomainNames(transaction, row.job),
       isActive,
       canCancel: isWaitingOrRunning,
-      canRunAgain: !isActive,
+      canRunAgain: !isActive && !(row.job.type === 'update_machines' && status === 'succeeded'),
+      updateRun: describeRun(transaction, row.job),
       failureReason:
         status === 'failed' ? (jobParametersSchema.safeParse(parameters).data?.failureReason ?? null) : null,
       needsLogin: needsLogin(transaction, row.job, adminUser),
