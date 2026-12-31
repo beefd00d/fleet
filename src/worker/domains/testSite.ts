@@ -8,7 +8,8 @@ const pauseMilliseconds = 30_000;
 /** A machine often gets the certificate for a name only after DNS points at it. */
 const longestWaitMinutes = 5;
 
-type Finding = { state: 'fine' | 'broken' | 'unchecked'; text: string };
+/** `same` is an error that the earlier address gives too. */
+type Finding = { state: 'fine' | 'broken' | 'same' | 'unchecked'; text: string };
 
 /** Asks each new address for the site by its name, and again for some minutes while that does not work. Changes nothing. */
 export const testSite: Step = async ({ database, job, log, signal, startedAt }) => {
@@ -31,11 +32,14 @@ export const testSite: Step = async ({ database, job, log, signal, startedAt }) 
   }
   findings.forEach(({ text }) => log(text));
   const all = findings.map(({ text }) => text).join('. ');
-  if (findings.some(({ state }) => state === 'broken')) {
+  const has = (wanted: Finding['state']) => findings.some(({ state }) => state === wanted);
+  // The other address shows that the site should work on this machine.
+  const isHalfBroken = has('fine') && has('same') && save.undoes === undefined;
+  if (has('broken') || isHalfBroken) {
     if (Date.now() - startedAt.getTime() < longestWaitMinutes * 60_000) return lookAgainIn(pauseMilliseconds, all);
     throw new StepFailure(`The records are changed, but the site does not work for everyone. ${all}`);
   }
-  return findings.every(({ state }) => state === 'unchecked') ? skipped(all) : succeededWith(all);
+  return has('fine') ? succeededWith(all) : skipped(all);
 };
 
 async function testAddress(
@@ -69,7 +73,9 @@ async function testAddress(
     ...(protocol === 'http' ? ['It gives no answer over HTTPS'] : []),
   ];
   const text = [description, ...remarks].join('. ');
-  if (isCertificateWorse || hasLostHttps || (isLoginNew && isOther && !isUndo)) return { state: 'broken', text };
-  if (isSame || isLoginNew) return { state: 'unchecked', text };
+  // Pointing back can lead to a site that never had more than this.
+  if (isCertificateWorse || (!isUndo && (hasLostHttps || (isLoginNew && isOther)))) return { state: 'broken', text };
+  if (isSame) return { state: 'same', text };
+  if (isLoginNew || hasLostHttps) return { state: 'unchecked', text };
   return { state: isFine ? 'fine' : 'broken', text };
 }
