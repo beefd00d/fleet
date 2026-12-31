@@ -2,6 +2,8 @@ import { eq } from 'drizzle-orm';
 import type { Database } from '../../src/server/database/connection';
 import { location, machine, machineAddress, role, sshAccess } from '../../src/server/database/schema';
 import { saveLockdownState } from '../../src/server/ssh/lockdownState';
+import { jobStepKeys } from '../../src/shared';
+import { succeeded, type Step } from '../../src/worker/jobContext';
 import {
   expect,
   expectCardsToHoldTheirContent,
@@ -11,6 +13,7 @@ import {
   takeScreenshot,
   test,
 } from './helpers';
+import { work } from './playWorker';
 
 const hostKey = 'ssh-ed25519 AAAAexample';
 
@@ -65,6 +68,28 @@ test('says what closing public SSH means, and starts it', async ({ page, startOw
   await review.getByRole('button', { name: 'Close public SSH' }).click();
   await expect(page).toHaveURL(/\/jobs\//);
   await expect(page.locator('.ant-page-header').getByText('Close public SSH')).toBeVisible();
+});
+
+test('shows on the open page of the machine what a job has changed', async ({ page, startOwnFleet }) => {
+  const { address, dataDirectory } = await startOwnFleet({ installer: true, prepare: addReadyMachine });
+  await openPage(page, address);
+  await page.getByRole('link', { name: 'copper', exact: true }).locator('visible=true').click();
+  const section = page.getByRole('region', { name: 'Public SSH' });
+  await section.getByRole('button', { name: 'Close public SSH' }).click();
+  await section
+    .getByRole('region', { name: 'Before it is closed' })
+    .getByRole('button', { name: 'Close public SSH' })
+    .click();
+  await expect(page).toHaveURL(/\/jobs\//);
+  await page.getByRole('link', { name: 'copper', exact: true }).click();
+  await expect(section).toContainText('open to the internet');
+  const closeSsh: Step = ({ database, job: { machineId } }) => {
+    if (!machineId) throw new Error('The job has no machine');
+    saveLockdownState(database, machineId, { isLockedDown: true, since: new Date().toISOString() });
+    return Promise.resolve(succeeded);
+  };
+  await work(dataDirectory, Object.fromEntries(jobStepKeys.lock_down_machine.map((key) => [key, closeSsh])));
+  await expect(section).not.toContainText('open to the internet');
 });
 
 test('keeps SSH open from the home network, and refuses while that is not known', async ({ page, startOwnFleet }) => {

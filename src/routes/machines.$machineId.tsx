@@ -1,11 +1,12 @@
-import { useSuspenseQuery } from '@tanstack/react-query';
+import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, notFound } from '@tanstack/react-router';
+import { useEffect, useRef } from 'react';
 import { MachinePage } from '../components/machines/MachinePage';
 import { machineTabSearchSchema } from '../components/machines/machineTabs';
 import { rolesQuery, suggestionsQuery } from '../functions/catalog';
 import { machineChecksQuery } from '../functions/checks';
 import { outdatedRecordsQuery } from '../functions/domains';
-import { machineAccessQuery, machineJobsQuery } from '../functions/jobs';
+import { isUnfinished, machineAccessQuery, machineJobsQuery } from '../functions/jobs';
 import { locationsQuery } from '../functions/locationsQuery';
 import { machineUpdatesQuery } from '../functions/machineUpdates';
 import { machineEventsQuery, machineQuery } from '../functions/machines';
@@ -54,6 +55,14 @@ function Machine() {
   const { data: events } = useSuspenseQuery(machineEventsQuery(machineId));
   const { data: jobs } = useSuspenseQuery(machineJobsQuery(machineId));
   const { data: schedules } = useSuspenseQuery(machineSchedulesQuery(machineId));
+  const queryClient = useQueryClient();
+  const unfinishedCount = jobs.filter(isUnfinished).length;
+  const countBefore = useRef(unfinishedCount);
+  useEffect(() => {
+    // A job that ended while the page was open changed what the rest of it shows.
+    if (unfinishedCount < countBefore.current) void queryClient.invalidateQueries();
+    countBefore.current = unfinishedCount;
+  }, [unfinishedCount, queryClient]);
   // Gone for a moment after its order was cancelled, until the dashboard opens.
   return (
     machine && (

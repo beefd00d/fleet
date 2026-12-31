@@ -28,9 +28,12 @@ export function JobPage({ jobId }: { jobId: string }) {
   const queryClient = useQueryClient();
   const hasEnded = job?.isActive === false;
   useEffect(() => {
-    // The job changed what other pages show, and a page that was read in the last second would not ask again when it opens.
-    if (hasEnded) void queryClient.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== 'jobs' });
-  }, [hasEnded, queryClient]);
+    if (!hasEnded) return;
+    // The job changed what other pages show. One that opens would show what was read before first, and a form would keep it.
+    const isOther = ({ queryKey }: { queryKey: readonly unknown[] }) => queryKey[0] !== 'jobs' || queryKey[1] !== jobId;
+    queryClient.removeQueries({ type: 'inactive', fetchStatus: 'idle', predicate: isOther });
+    void queryClient.invalidateQueries({ predicate: isOther });
+  }, [hasEnded, jobId, queryClient]);
   if (!job) return null;
   const problemGuide = job.state === 'failed' ? failedJobLinks[job.type] : null;
   return (

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.80.0 |
+| Version | 0.81.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 11:06 CST |
+| Last modified | 2026-12-31 11:35 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -206,8 +206,9 @@ Routes are in `src/routes/`, components in `src/components/`, server functions i
 - **Search and filters are in the address of the dashboard**, so they survive going back and can be a bookmark.
 - **Every change answers with a `ChangeResult`.** `common/useChange` runs it, shows the problem or a message, and loads
   the data of the page again. A new message of success takes the place of the last one, so quick changes do not pile up.
-- **A job that has ended makes everything read before it old** (`JobPage`). A page with `useSuspenseQuery` does not ask again for what it read in the last
-  second (TanStack Query sets that minimum), so after a fast job the next page would show the state from before it until something else loads it.
+- **When a job has ended, what was read before it is thrown away** (`JobPage`), so that the next page waits for new data. Marking it as old is not enough: a loader
+  with `staleTime: 'static'` still gives it, the page shows it first, and a form is filled from it and never again. The page of a machine loads itself again when
+  one of its jobs ends while it is open. Other pages do not notice the end of a job that was started elsewhere.
 - **A field of a machine is edited where it is shown.** See "Editing a field". Role, location and identifier change together in the drawer
   of `AssignMachine`, which always asks with old and new values. So does `ChangeHosting`, the drawer behind the pencil of "Hosting".
 - **"What is it?" is about the hardware and "What is it for?" about the software.** The first is `machines/KindSelect` wherever a
@@ -1014,7 +1015,7 @@ picture. This keeps both the same:
 | The light edge of a table with hidden columns | Switched off in `styles.css`. In dark colors it was a white glow that appeared on each reload |
 | ProLayout shows a menu button on a phone, and no title. The server sends the title for a computer | A button and a title of our own in `headerContentRender` of `AppShell.tsx`, which CSS shows on a phone. The ones of ProLayout are hidden there |
 | The shadow at the end of a row of tabs that does not fit on a phone | Switched off in `styles.css` |
-| The button for the tabs that do not fit on a computer | The gaps between tabs are 20 px and not 32 (`horizontalItemGutter` in `theme.ts`), so that the 12 tabs that a machine can have fit in a window of 1280 px, also with a wide font such as DejaVu Sans. **One more tab or a long name can bring the button back**, and in a narrower window it still appears a moment late |
+| The button for the tabs that do not fit on a computer | The gaps between tabs are 20 px and not 32 (`horizontalItemGutter` in `theme.ts`), so that the 12 tabs of an active server fit in a window of 1280 px, also with a wide font such as DejaVu Sans. **There is hardly room for more:** a Proxmox node has the tab Guests as well, and with such a font the button is back there, and in a narrower window it still appears a moment late |
 | The height of a text area with `autoSize` | Also give it `rows`, with the number of lines that its text has |
 
 - Ant Design adds its four elements with variables a second time when the scripts start, because the server and the browser
@@ -1527,6 +1528,9 @@ for in the browser files.
 - **Light or dark comes from a cookie.** On the first visit the server guesses light. A script saves the right one and
   loads the page once more before anything is painted.
 - **Pro Components speak Chinese** without the locale set in `ThemeProvider.tsx`.
+- **A button of antd can keep an invisible loading icon** when the loading was very short, about two pictures of the browser, or the button
+  was hidden meanwhile. antd waits for the end of an animation that the browser cancelled, and a screen reader then still says "loading". `ThemeProvider.tsx` gives all buttons an icon
+  of our own, which antd shows and removes without an animation. Do not take it away.
 - **Only `better-sqlite3` is installed in the images.** Everything else is bundled, so other packages belong in
   `devDependencies`. A package with native code must be added to `dependencies`, to `installedPackages` in
   `vite.config.ts` and to `external` in `scripts/build-processes.mjs`.
