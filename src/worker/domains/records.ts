@@ -18,9 +18,9 @@ export const readAllDomains: Step = async ({ database, settings, log, signal }) 
 export const changeRecords: Step = async ({ database, settings, job, log, signal }) => {
   const { save } = jobParametersSchema.parse(job.parameters);
   if (!save) throw new StepFailure('This job does not say what to change');
-  await oneAtATime(async () => {
+  const note = await oneAtATime(async () => {
     try {
-      await applyChanges(database, settings, save, { say: log, signal });
+      return await applyChanges(database, settings, save, { say: log, signal });
     } catch (error) {
       if (error instanceof DnsProviderError) throw new StepFailure(error.message);
       if (!(error instanceof RecordsChanged)) throw error;
@@ -29,5 +29,5 @@ export const changeRecords: Step = async ({ database, settings, job, log, signal
       throw new StepFailure(error.message);
     }
   });
-  return succeeded;
+  return note === null ? succeeded : skipped(note);
 };

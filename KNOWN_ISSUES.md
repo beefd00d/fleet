@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.66.0 |
+| Version | 0.69.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 02:48 CST |
+| Last modified | 2026-12-31 03:46 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -165,3 +165,8 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 185 | Settings > Updates, while going back to the earlier version: the page says "Changing to Fleet" with the number of the newer version, because the restored database still holds the earlier request. The end state is right. In 0.1.4 | Wait for the end |
 | 186 | A lockdown that fails halfway on a full disk is not undone at once, as `docs/bootstrap.md` says, but by the timer, up to 15 minutes later; the run ends without a summary. The first `--lockdown` after such an undo prints the output of the old run and ends with exit 1; the second works. And during a good `fleet-restore-ssh` the journal can say "fleet-rollback run does not end, so this does not wait for it" although it ended. In 0.1.4 | Wait 15 minutes; run the command again |
 | 187 | Notes of 0.1.4 and the README, read by a tester: the notes do not say how long an undo or a setup takes, that after the damaged-copy case one logs in with `ssh -p 22`, or that `git pull` needs a clone on a branch; their last limit is out of date, since 0.1.4 was tested from the internet after it was published; "Machine setup: changed" means nothing to a reader. The README's "Version 0.1.0" reads like Fleet's version, and it names neither `--lockdown` nor `--machine-only` | |
+| 188 | A site that connects and says nothing keeps the place for tests of sites for up to 20 seconds each time, for 5 minutes. With several of them the test of another site can come that much later. Looks at DNS wait too, but only while two setups run | Wait. The records are changed already |
+| 189 | When the later one of two saves of a name is refused, such as after a change outside Fleet, the earlier one was already left out. A move that was cut off can then stay half done. The same goes when the later job is cancelled | The page of the job says what was changed. Point the name again |
+| 190 | A domain with fewer than three nameservers of which one does not answer still waits 20 minutes before the site is tested. Porkbun gives four | Wait, or cancel the job |
+| 191 | A CNAME or ALIAS that is added while a job still has to make an A or AAAA record of the same name is accepted, and its job is refused afterwards. The same goes the other way round. What came first stays | The page of the job says why. Delete the first one, then add the other |
+| 192 | When Fleet once set a TTL, somebody changed it, the owner queued another one, and somebody set the first one again before the job ran, the job takes that for its own work and changes it without a question. Only the TTL is affected | None needed. The history has the change |

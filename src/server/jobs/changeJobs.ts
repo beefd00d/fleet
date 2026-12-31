@@ -22,7 +22,7 @@ import type { Database, Reader, Transaction } from '../database/connection';
 import { job, jobStep } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { keepsNames } from '../dns/machineNames';
-import type { RecordsSave } from '../dns/applyChanges';
+import type { RecordsSave } from '../dns/recordsSave';
 import { pointsOneName } from '../dns/pointedName';
 import type { PorkbunSettings } from '../integrations/porkbunAccess';
 import { readMainRoleCode } from '../machines/mainRole';
@@ -443,7 +443,7 @@ function runDomainJobAgain(
     return { ok: false, problem: 'You undid these changes. Make them again on the page Domains' };
   }
   const type = target.type as JobType;
-  const { notBefore: _, timesContinued: _times, ...kept } = parameters;
+  const { notBefore: _, timesContinued: _times, silentLooks: _looks, ...kept } = parameters;
   recordJobEvent(transaction, type, { machineId: null, actor });
   if (target.status === 'succeeded') return { ok: true, jobId: queueJob(transaction, type, null, kept) };
   startAgain(transaction, target, { parameters: kept, isFirstLogin: false });

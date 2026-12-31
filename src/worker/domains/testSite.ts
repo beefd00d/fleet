@@ -1,7 +1,7 @@
 import type { Database } from '../../server/database/connection';
 import { readPointedSave } from '../../server/dns/pointedName';
 import { jobParametersSchema } from '../../server/jobs/jobParameters';
-import { lookAgainIn, skipped, StepFailure, succeededWith, type Step } from '../jobContext';
+import { lookAgainFirst, lookAgainIn, skipped, StepFailure, succeededWith, type Step } from '../jobContext';
 import {
   askWebPorts,
   compareSite,
@@ -23,13 +23,15 @@ const longestWaitMinutes = 5;
 type Finding = { state: 'fine' | 'broken' | 'same' | 'unchecked'; text: string };
 
 /** Asks each new address for the site by its name, and again for some minutes while that does not work. Changes nothing. */
-export const testSite: Step = async ({ database, job, log, signal, startedAt }) => {
+export const testSite: Step = async ({ database, job, log, signal, startedAt, isLookingAgain }) => {
   const { save } = jobParametersSchema.parse(job.parameters);
   const pointed = save && readPointedSave(database, save);
   if (!pointed) throw new StepFailure('This job does not say what to test');
   const { name, records, isOutdated } = pointed;
   if (isOutdated) return skipped(outdatedNote);
   if (isWildcard(name)) return skipped(`${name} stands for many names, so there is no site to test`);
+  // A site can take long to answer, and until then this job would keep the place of those that look at DNS.
+  if (!isLookingAgain) return lookAgainFirst('Fleet asks the site next');
   let findings: Finding[];
   try {
     findings = await Promise.all(

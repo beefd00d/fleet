@@ -10,7 +10,7 @@ import {
 } from '../../shared';
 import type { Reader } from '../database/connection';
 import { dnsRecord, domain, machine } from '../database/schema';
-import type { PlannedChange } from './applyChanges';
+import type { PlannedChange } from './recordsSave';
 import { findConflict } from './findConflict';
 import { findTakeOverProblem } from './takeOver';
 import { machineNamePurpose } from './machineNames';

@@ -80,19 +80,29 @@ export async function expectReadableText(page: Page) {
       return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
     };
     const found = new Set<string>();
-    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    while (texts.nextNode()) {
-      const element = texts.currentNode.parentElement;
-      const text = texts.currentNode.textContent?.trim();
+    const texts: { element: Element | null; text: string | undefined; color?: string }[] = [
+      ...document.querySelectorAll<HTMLInputElement>('input:placeholder-shown, textarea:placeholder-shown'),
+    ].map((element) => ({
+      element,
+      text: element.placeholder,
+      color: getComputedStyle(element, '::placeholder').color,
+    }));
+    const nodes = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (nodes.nextNode()) {
+      texts.push({ element: nodes.currentNode.parentElement, text: nodes.currentNode.textContent?.trim() });
+    }
+    for (const { element, text, color } of texts) {
       if (!text || !element?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
-      if (element.closest('.sr-only, script, style, :disabled, [aria-disabled="true"], [class*="placeholder"]'))
-        continue;
+      if (element.closest('.sr-only, script, style, :disabled, [aria-disabled="true"]')) continue;
       const behind: string[] = [];
       for (let one: Element | null = element; one; one = one.parentElement) {
         behind.unshift(getComputedStyle(one).backgroundColor);
       }
       const background = ['white', ...behind];
-      const [light = 0, dark = 0] = [paint(background), paint([...background, getComputedStyle(element).color])]
+      const [light = 0, dark = 0] = [
+        paint(background),
+        paint([...background, color ?? getComputedStyle(element).color]),
+      ]
         .map(luminance)
         .toSorted((first, second) => second - first);
       const contrast = (light + 0.05) / (dark + 0.05);

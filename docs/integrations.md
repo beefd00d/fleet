@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.24.0 |
+| Version | 0.25.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 02:15 CST |
+| Last modified | 2026-12-31 03:18 CST |
 
 | Service | Client |
 |---|---|
@@ -76,19 +76,20 @@ Finds the names of the public addresses of all machines, to show them. Nothing i
 After a name was pointed at a machine, the worker asks for its A and AAAA records in two stages:
 
 1. **The nameservers of the domain at Porkbun,** from its NS records in the database. Their own addresses come from the DNS server of the central machine.
-2. **1.1.1.1 (Cloudflare), 8.8.8.8 (Google) and 9.9.9.9 (Quad9),** only when every nameserver gives the new addresses.
+2. **1.1.1.1 (Cloudflare), 8.8.8.8 (Google) and 9.9.9.9 (Quad9),** only when every nameserver gives the new addresses. Never about a type that was removed.
 
 **Never ask a public server before that.** Porkbun publishes a change after about 3.5 seconds. A public server that is asked for a new name earlier learns "no such name", keeps that for 30 minutes, and gives
 it to everybody who uses it. So the first look is 5 seconds after the change, and nothing else in Fleet looks a name up in public DNS.
+The same goes for a removed AAAA record: a public server that is asked keeps "no address", and visitors over IPv6 would get that for up to 30 minutes after the record is back.
 
 | | |
 |---|---|
 | How | Plain DNS over UDP port 53, with the resolver of Node (`askDns.ts`). No key |
 | How often | Every 15 seconds until all agree, at most 20 minutes for each change. When no server answered, the pause doubles up to a minute |
-| Time limit | 1.5 seconds for each stage, all servers at once. With finding the nameservers a look takes at most 4.5 seconds |
+| Time limit | 2 seconds for each stage, all servers at once. With finding the nameservers a look takes at most 6 seconds. Without an answer after 0.7 seconds the question is sent once more, because about 1 % of the packets are lost, and either answer counts |
 | Tested | 2026-12-30 with `example.com`: an address, and a name that does not exist |
 
-- One address of a nameserver is enough: it has several, and one without an answer does not hold up the change. One that gives an old address does.
+- Porkbun gives a domain four nameservers, each with one IPv4 address and no IPv6 address. One that did not answer in 3 looks is not waited for any longer when at least two others answer, and the output and the note name it. One that gives an old address is always waited for.
 - When the nameservers do not answer, or Fleet has read no NS records, no public server is asked, and the step ends as skipped.
 - "No such name" and "no record of this type" are answers. A refusal, a server error and silence are "does not answer", which never counts as agreement.
 - Each company has many servers with a memory of their own, so the same address can give the old answer again after a new one. Fleet asks once more only while they disagree.
@@ -151,7 +152,7 @@ Surprises:
 - Host names, and the values of CAA records, come back in lower case. TXT and SRV come back as they were sent.
 - A change is at Porkbun's nameservers after about 3.5 seconds.
 - A single backslash in a TXT record is lost in DNS, although Porkbun shows it. Two of them give one.
-- Many refusals say only "We were unable to create the DNS record". Fleet then says what it sent, and that Porkbun gives no reason.
+- Many refusals say only "We were unable to create the DNS record". Fleet then says what it sent, with the whole name, and that Porkbun gives no reason.
 - SOA records and the NS records of the domain cannot be changed, and a domain can have 2,500 records (both from the documentation).
 - A key that starts with `pk1_sb_` belongs to Porkbun's sandbox and sees no real domain.
 

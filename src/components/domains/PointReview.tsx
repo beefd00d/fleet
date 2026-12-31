@@ -63,7 +63,9 @@ export function PointReview(props: PointReviewProps) {
   const available = addressFamilies.filter((family) => pointing.addresses[family] !== null);
   const choice = chosen ?? suggestFamilies(available, entry, check ?? null);
   const families: readonly AddressFamily[] = familyChoices[choice].families;
-  const isUnsure = !check || check.lines.some(({ state }) => state === 'warning');
+  // Also when it has ended, but could not look at anything, such as at the machine that Fleet runs on.
+  const isUnchecked = !check || check.lines.every(({ state }) => state === 'unchecked');
+  const isUnsure = check?.lines.some(({ state }) => state === 'warning');
   const isMove = entry !== null && entry.machineId !== reached.id;
 
   const labels = saveLabels[isMove ? 'move' : 'save'];
@@ -192,7 +194,7 @@ export function PointReview(props: PointReviewProps) {
       </section>
       <Space wrap>
         <Button type="primary" loading={isSaving} onClick={() => void save()}>
-          {!hasEnded ? labels.unchecked : isUnsure ? labels.unsure : labels.checked}
+          {isUnchecked ? labels.unchecked : isUnsure ? labels.unsure : labels.checked}
         </Button>
         <Button onClick={onBack}>Back</Button>
       </Space>

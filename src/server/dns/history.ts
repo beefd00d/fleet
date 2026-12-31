@@ -3,7 +3,7 @@ import { isUsedForEmail, type DnsSave, type Move } from '../../shared';
 import type { Reader } from '../database/connection';
 import { dnsChange, dnsRecord, domain, machine } from '../database/schema';
 import { formatMoment } from '../formatMoment';
-import { findConflict } from './findConflict';
+import { findAliasLoop, findConflict } from './findConflict';
 import { machineNamePurpose } from './machineNames';
 import { describeValue, findOtherTtls, isAddressType, isUnchanged, wholeName } from './planRecords';
 import { isBeingUndone, isSaveUnfinished } from '../jobs/runningJobs';
@@ -88,16 +88,34 @@ export function findUndoProblem(database: Reader, changes: readonly SavedChange[
   const madeAt = new Date(Math.max(...made.map(({ changedAt }) => changedAt.getTime())));
   // One that was found at the provider and taken over has no change in the history.
   const added = new Set(siblings.filter(({ createdAt }) => createdAt > madeAt));
-  const later = siblings.filter((row) => added.has(row) || isChangedSince(database, row, madeAt));
   for (const { before, after } of made) {
     const link = (before ?? after)?.link;
     // Putting this one back would then send visitors to two machines, or leave a record that was added to it.
-    const isSplit = later.some(
+    const inTheWay = siblings.filter(
       (row) =>
         row.groupId === link?.groupId &&
         (before ? row.machineId !== link.machineId || row.reach !== link.reach : added.has(row)),
     );
-    if (isSplit) return 'Another record of this name was added or changed since then';
+    if (inTheWay.some((row) => added.has(row) || isChangedSince(database, row, madeAt))) {
+      return 'Another record of this name was added or changed since then';
+    }
+    // This save ended a move that was cut off. An address from outside follows no machine, and may come back.
+    const others = [
+      ...inTheWay,
+      ...made.flatMap(({ before: other }) =>
+        other?.link && isAddressType(other.type) && other.name === before?.name ? other.link : [],
+      ),
+    ];
+    const wasSplit = others.some(
+      ({ groupId, machineId, reach }) =>
+        groupId === link?.groupId &&
+        machineId !== null &&
+        link.machineId !== null &&
+        (machineId !== link.machineId || reach !== link.reach),
+    );
+    if (before && isAddressType(before.type) && wasSplit) {
+      return 'Before this, the records of this name did not lead to the same place';
+    }
     if (before && !hasAddressStill(database, before))
       return `The machine does not have the address ${before.content} any more`;
   }
@@ -113,7 +131,10 @@ export function findUndoProblem(database: Reader, changes: readonly SavedChange[
       if (isTaken) return 'The name has another entry by now';
     }
     if (after === null) {
-      const conflict = before && findConflict(domainName, before, findOthers());
+      const conflict =
+        before &&
+        (findConflict(domainName, before, findOthers()) ??
+          findAliasLoop(database, { domainName, record: before, exceptIds: ownIds }));
       if (conflict) return conflict;
       continue;
     }

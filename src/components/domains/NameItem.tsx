@@ -40,7 +40,12 @@ export function NameItem({ domainName, entry, chosen }: NameItemProps) {
             <span key={record.id} className="flex min-w-0 flex-wrap items-center gap-x-2">
               <AddressRecord record={record} />
               {owner === 'external' && takeOverProblem !== null && (
-                <DeleteButton name={name} records={[record]} label={`Delete ${record.type} ${record.content}`} />
+                <DeleteButton
+                  name={name}
+                  records={[record]}
+                  hasOtherAddress
+                  label={`Delete ${record.type} ${record.content}`}
+                />
               )}
             </span>
           ))}
@@ -71,11 +76,11 @@ export function NameItem({ domainName, entry, chosen }: NameItemProps) {
 
 function NameActions({
   domainName,
-  entry: { name, reach, machineId, runsOn, lastMove, records },
+  entry: { name, reach, machineId, runsOn, lastMove, records, findings },
   chosen,
 }: NameItemProps) {
   const place = withoutDomain(name, domainName);
-  const deleteRecords = useDeleteRecords({ name, records });
+  const deleteRecords = useDeleteRecords({ name, records, hasOtherAddress: findings.includes('several_entries') });
   const navigate = useNavigate();
   const addTailnetName = () =>
     void navigate({

@@ -331,7 +331,7 @@ describe('the names of a machine in DNS', () => {
     expect(await publish()).toMatchObject({
       status: 'failed',
       problem: expect.stringMatching(
-        /gives no reason\. Fleet sent the AAAA record of harbor with the value 2001:db8::20, TTL 600/,
+        /gives no reason\. Fleet sent the AAAA record of harbor\.example\.dev with the value 2001:db8::20, TTL 600/,
       ) as string,
       lines: ['A harbor.example.dev: none → 192.0.2.20'],
     });

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.64.0 |
+| Version | 0.65.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 02:15 CST |
+| Last modified | 2026-12-31 03:18 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -261,3 +261,8 @@ Choices made where the spec left room, with the reason. Newest last.
 | 249 | After a failed lockdown Fleet may log in at a public address where it never logged in before, on ports 5822 and 22, and only with the host key that was confirmed for the job. One refusal ends that for the job, and nothing about it is saved as a login | A machine that joined with a command has no other saved way back. A wrong key ends the login before anything is sent |
 | 250 | A machine whose first lockdown was undone, and where Fleet saw that, gets no warning on the dashboard. One that was closed before does | It was never closed, as every machine that nobody has closed yet. Its page and the job say that SSH is open |
 | 251 | The lookup of a location reads only the parts of the file that it needs, about 1 ms. Replaces how row 86 reads it | The whole file took a quarter of the memory limit of `web` for a moment. The limit stays at 512 MB |
+| 252 | A nameserver that did not answer in 3 looks is not waited for when at least two others have the change. One with the old value always is | One of four that was blocked held up every change for 20 minutes |
+| 253 | A public DNS server is never asked about a type of record that was removed | It keeps "no address" for up to 30 minutes, also after the record is back. The nameservers of the domain are proof enough |
+| 254 | A test of a site has a place of its own among the three, beside the one for DNS | Four sites that said nothing made a good new name wait 98 seconds. One place stays free for other work |
+| 255 | After Managed was turned off and on, a waiting job waits for the next reading. The nameservers are not kept | Kept ones could be old, and would keep the domain on the list for ever |
+| 256 | Of two saves of the same name or record the last one counts: the earlier one makes no more changes, and the later one begins with what it left | A move that was cut off ran over the one back that the owner chose after it |

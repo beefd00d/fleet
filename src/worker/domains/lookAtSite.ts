@@ -64,9 +64,13 @@ export async function compareSite(
   { address, present }: { address: string; present: string | null },
   signal: AbortSignal,
 ): Promise<SiteComparison> {
-  const answer = await askSite(name, address, signal);
-  const isCompared = answer !== null && present !== null && present !== address && isAskable(present);
-  const earlier = isCompared ? await askSite(name, present, signal) : null;
+  const isOtherAddress = present !== null && present !== address && isAskable(present);
+  const [answer, earlierAnswer] = await Promise.all([
+    askSite(name, address, signal),
+    isOtherAddress ? askSite(name, present, signal) : null,
+  ]);
+  const isCompared = answer !== null && isOtherAddress;
+  const earlier = isCompared ? earlierAnswer : null;
   if (!answer) {
     const description = `${address} gives no answer when it is asked for ${name}`;
     return { answer, earlier, isCompared, isFine: false, isSame: false, isOther: false, description };
