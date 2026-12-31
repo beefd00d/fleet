@@ -22,11 +22,11 @@ export function useDeleteRecords({ name, records }: Entry) {
     const values = records.map(({ content }) => content).join(' and ');
     const isConfirmed = await modal.confirm({
       title: `Delete ${types} of ${name}?`,
-      content: `Its value is ${values}. It is deleted in DNS. ${
-        records.some(({ owner }) => owner === 'external')
-          ? 'The tab History keeps the value, but cannot put it back while the name has another address.'
-          : 'You can undo that in the tab History.'
-      }`,
+      content: `Its value is ${values}. It is deleted in DNS. The tab History can put it back${
+        records.some(({ type }) => type === 'A' || type === 'AAAA')
+          ? ', but not while the name has another address'
+          : ''
+      }.`,
       okText: 'Delete',
       okButtonProps: { danger: true },
     });

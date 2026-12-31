@@ -181,15 +181,16 @@ function decide(
   const { seen, saved, after } = change;
   const row = findRow(database, change);
   const found = findPresent(present, row);
-  // A record that Fleet does not manage follows Porkbun, so another value there is no decision of the owner.
-  const isStillForeign = change.isForeign && row?.owner === 'external';
   const isDecidedAgain =
-    saved !== null &&
-    !isStillForeign &&
-    (row ? !isUnchanged(row, saved) && !(after && isUnchanged(row, after)) : after !== null);
+    saved !== null && (row ? !isUnchanged(row, saved) && !(after && isUnchanged(row, after)) : after !== null);
   if (saved && (isDecidedAgain || (row?.owner === 'fleet' && change.isForeign))) {
     const about = describeRecord(domainName, saved);
-    return { state: 'problem', problem: `You decided something else about ${about} after this job was queued` };
+    // A record that Fleet does not manage follows Porkbun, so another value is no decision of the owner.
+    const problem =
+      change.isForeign && row?.owner === 'external'
+        ? `${about} was changed outside Fleet after this job was queued`
+        : `You decided something else about ${about} after this job was queued`;
+    return { state: 'problem', problem };
   }
   // Deleting is all that the owner can do with a record that Fleet does not manage.
   if (row && row.owner !== 'fleet' && !(change.isForeign && after === null)) {

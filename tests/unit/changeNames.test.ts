@@ -819,7 +819,11 @@ describe('an extra address record of others', () => {
     });
     await expect(runSave()).rejects.toThrow('was changed outside Fleet');
     await read();
-    await expect(runSave()).rejects.toThrow('was changed outside Fleet');
+    porkbun.records.forEach((record) => {
+      if (record.id === '7') record.content = '203.0.113.9';
+    });
+    // The row is behind, and the history would get its value.
+    await expect(runSave()).rejects.toThrow('was changed outside Fleet after this job was queued');
     expect(remove(page().others.find(({ type }) => type === 'NS'))).toMatchObject({ ok: false });
     expect(present()).toHaveLength(2);
   });

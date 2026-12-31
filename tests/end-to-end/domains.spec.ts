@@ -188,7 +188,10 @@ test('can be read in light and dark', async ({ page, startOwnFleet }) => {
   await page.getByRole('button', { name: 'More for photos.example.com' }).click();
   const deleteEntry = page.getByRole('menuitem', { name: 'Delete' });
   await expectReadableText(page);
+  await page.mouse.move(0, 0);
+  await page.keyboard.press('Tab');
   await page.keyboard.press('ArrowUp');
+  await expect(deleteEntry).toHaveClass(/ant-dropdown-menu-item-active/);
   await expectReadableText(page);
   await deleteEntry.hover();
   await expectReadableText(page);

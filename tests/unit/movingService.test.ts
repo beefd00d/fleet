@@ -603,7 +603,13 @@ describe('a worker that stops in the middle', () => {
     porkbun.beforeAnswer = () => undefined;
     expect(restart()).toBe(0);
     expect(read(jobId).state).toBe('queued');
+    const { id, ...waiting } = database.select().from(job).where(eq(job.id, jobId)).get() as Job;
     pass(61 * minute);
+    // This one has made its changes, and only looks at DNS again.
+    const parameters = { ...jobParametersSchema.parse(waiting.parameters), notBefore: Date.now() };
+    database.update(job).set({ parameters }).where(eq(job.id, id)).run();
+    expect(restart()).toBe(0);
+    database.update(job).set({ parameters: waiting.parameters }).where(eq(job.id, id)).run();
     expect(restart()).toBe(1);
     expect(read(jobId).state).toBe('interrupted');
   });

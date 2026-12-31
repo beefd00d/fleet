@@ -66,10 +66,17 @@ export function endInterruptedJobs(database: Database, onEnd: (transaction: Tran
   return database.transaction(
     (transaction) => {
       const interrupted = transaction.select().from(job).where(isHeldByWorker(transaction)).all();
+      // One with a time to look again has made its changes, and only waits.
       const outdated = transaction
         .select()
         .from(job)
-        .where(and(eq(job.status, 'queued'), sql`json_extract(${job.parameters}, '$.timesContinued') is not null`))
+        .where(
+          and(
+            eq(job.status, 'queued'),
+            sql`json_extract(${job.parameters}, '$.timesContinued') is not null`,
+            sql`json_extract(${job.parameters}, '$.notBefore') is null`,
+          ),
+        )
         .all()
         .filter((row) => !isRecent(row));
       transaction
