@@ -1049,7 +1049,7 @@ A stand-in is there to be replaced: keep its file, its key and its signature. To
 
 | Package | Add your work to | Keys and types |
 |---|---|---|
-| A, `fleet-audit` | `bootstrap/roles/audit/**`, then a new recording beside `tests/recorded/fleetAudit/machine-after-setup.json` | `auditChecks` in `src/shared/audit.ts` has the names and forms. `later-checks.json` in the same folder is recorded. Done |
+| A, `fleet-audit` | `bootstrap/roles/audit/**`, then a new recording beside `tests/recorded/fleetAudit/machine-after-setup.json` | `auditChecks` in `src/shared/audit.ts` has the names and forms. Built. `docker-and-proxmox.json` in the same folder is recorded, `later-checks.json` made up |
 | B, checks | `readMachine/readers/checks.ts` (`read`, and `fail` for `unknown` after 24 hours), `tasks/quickCheck.ts`, `src/server/checks/`, `src/worker/checks/`, `src/components/checks/`; the first expected state in `finishSetup` of the setup; the part of it that a job changes where that job ends | `checkDefinitions`, `CheckDifference`, `appliesFrom`; task `quick_check`; tab `checks`; tables `expected_state`, `check_result`; `notify` |
 | C, fixes and firewall | `src/worker/fixes/`, `readMachine/readers/firewall.ts`, `src/server/firewall/`, roles `firewall_rules` and `remove_access` | `fixActions` (for `set_hostname` and `start_time_sync` give those tasks of `base` a tag of their own: the whole role updates all packages and may restart); jobs `fix_check`, `change_firewall`; settings `fleet_firewall_owner_rules`, `fleet_access_to_remove`; tab `firewall`; table `firewall_state` |
 | D, schedules and notifications | Built: see "The pages of schedules" and "Notifications" below | |

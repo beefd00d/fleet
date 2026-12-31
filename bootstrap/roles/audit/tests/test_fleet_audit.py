@@ -1200,6 +1200,28 @@ class ContainerDetails(unittest.TestCase):
         self.assertEqual(ports, [(None, 80), (9000, 9000), (9001, 9001)])
         self.assertEqual((containers["off"]["state"], containers["never"]["state"]), ("exited", "created"))
 
+    def test_ports_that_docker_chose_and_that_somebody_asked_for(self):
+        details = json.loads((TESTS / "docker" / "inspect.json").read_text())[0]
+        details["HostConfig"]["PortBindings"] = {
+            "80/tcp": [{"HostIp": "", "HostPort": "40000"}, {"HostIp": "127.0.0.1", "HostPort": "0"}],
+            "81/tcp": [{"HostIp": "", "HostPort": ""}], "82/tcp": [{"HostIp": "", "HostPort": "8000-8010"}],
+        }
+        details["NetworkSettings"]["Ports"] = {
+            "80/tcp": [{"HostIp": "0.0.0.0", "HostPort": "40000"}, {"HostIp": "::", "HostPort": "40000"}, {"HostIp": "127.0.0.1", "HostPort": "32771"}],
+            "81/tcp": [{"HostIp": "0.0.0.0", "HostPort": "32768"}], "82/tcp": [{"HostIp": "0.0.0.0", "HostPort": "8003"}],
+            # Asked for with --publish-all.
+            "83/tcp": [{"HostIp": "0.0.0.0", "HostPort": "32769"}],
+        }
+
+        def read():
+            return [(port["container_port"], port["port"], port["requested_port"]) for port in audit.describe_container_ports(details)]
+
+        self.assertEqual(read(), [
+            (80, 40000, 40000), (80, 32771, None), (80, 40000, 40000), (81, 32768, None), (82, 8003, None), (83, 32769, None),
+        ])
+        details["State"]["Running"] = False
+        self.assertEqual(sorted(set(read()), key=str), [(443, None, None), (80, 40000, 40000), (80, None, None), (81, None, None), (82, None, None)])
+
     def test_only_names_of_variables(self):
         containers = self.read()
         self.assertIn("DB_PASSWORD", containers["web"]["environment_names"])

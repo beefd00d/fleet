@@ -1124,13 +1124,15 @@ How to read some of them:
 - `network.interfaces` and `network.routes` leave out loopback and what Docker and Proxmox make for each container and guest. The routes are those of the main table, so not Tailscale's, which has a table of its own.
 - `software.packages` has null as `source` for a package that no source offers, such as one installed from a file. The check is `partial`, with every source null, when apt does not answer.
 - **`updates.waiting` is as new as the lists.** Nothing is fetched. `updates.lists.refreshed_at` says when they were last refreshed with success. An update is `is_security` when it, or a version between it and the installed one, comes from a security
-  source. Packages in `updates.held` are listed too, and apt will not install those by itself.
+  source. Packages in `updates.held` are listed too, and so is a security update that a setting of apt keeps away. apt will install neither by itself.
 - `updates.paid_plan` counts updates that Ubuntu gives only with Ubuntu Pro. It is `not installed` on Debian.
 - `updates.restart` compares the running kernel with the newest one of the same kind in `/boot` too, because Debian does not write `/run/reboot-required` without another package. A kernel pinned on a Proxmox node counts as the wanted one.
-- `updates.automatic_run.result` is null when unattended-upgrades never ran, and for a run whose end nobody can find in the log.
+- `updates.automatic_run.result` is null when unattended-upgrades never ran, and for a run whose end nobody can find in the log. It is `failed` too when the run ended well but left out a package that asks a question about its settings.
 - `updates.release` has the newest release that is out, and for Ubuntu LTS the newest LTS. It is only as good as the package `distro-info-data` on the machine. The end of support is not here: Fleet has it in `data/os-support.json`.
-- `schedules.cron_jobs` is `partial` when a line is no job, and names the line only by its number. The values of variables in a crontab, and what follows a `%`, are never reported. `not installed` is a machine without cron.
-- `containers.containers` shows `port` as null for a port that the image names and nobody publishes. A stopped container has the ports that it would ask for.
+- `schedules.cron_jobs` is `partial` when a line has no time that cron knows or no user, and names the line only by its number, because a password can be in it. The values of variables in a crontab, and what follows a `%`, are never reported. `not installed` is a machine without cron.
+- `containers.containers` shows `port` as null for a port that the image names and nobody publishes. A stopped container has the ports that it would ask for. `requested_port` is the number that somebody asked for, and null when Docker chose `port`: no number, 0 or a range.
+- Nothing in `software`, `schedules.boot_services`, `schedules.cron_jobs` and `containers` moves by itself, except the `state` of a container and a port that Docker chose. All lists are sorted, or in the order of their file.
+  How long a container or service has been running, how much it uses and its start count are left out for that reason, and so are the addresses of containers. `next_run_at` and `last_run_at` of a timer do move.
 - `network.outgoing` is null for a family without a way out. The kernel is asked for a route, and nothing is sent.
 - `network.cloud_init` has an entry for each address that the provider's data names, such as `anchor-ipv4`. Only names and
   addresses are taken from the file. See "What the provider says about addresses".
@@ -1148,7 +1150,7 @@ How to read some of them:
   another name, and one in a container. Their ports are under `exposure` like those of any program.
 - **`firewall.ssh_openings` also has what the next start would load:** rules in UFW's `before*.rules`, `after*.rules` and `user*.rules`, the default in `/etc/default/ufw`, and a UFW that does
   not start with the machine. The audit puts UFW's own chains and these files together as `ufw-init` does, and names the file with each rule that is not loaded yet. It loads nothing. It does not read what `before.init` and
-  `after.init` would do. On a Proxmox node there is nothing to compare: its firewall reads its files every 10 seconds.
+  `after.init` would do. On a Proxmox node the only question is whether `pve-firewall.service` starts with it, because that reads its files every 10 seconds.
 - **`ssh.listening` knows an SSH server by its program, by the unit that systemd starts, or by its greeting.** Every other TCP port that the firewall lets others reach is asked for up to 7 seconds, all at once, so a proxy
   such as `sslh` or `systemd-socket-proxyd` on port 443 counts too. Not seen: a server that greets only some clients or only after a knock, one that answers over UDP, a port of a container that Docker forwards past `INPUT`, and a socket that is bound to one network card (`BindToDevice=`), which only the look from outside finds.
 - `ssh.at_next_start` has the units that systemd starts with the machine and that run an SSH server, with their ports: services and sockets, found by the program they start, also through a shell, and not by name. Not seen: a script below `/etc/init.d` without a unit of its own, and a program that starts the server itself. The ports of `sshd` come
@@ -1210,7 +1212,7 @@ What `value` holds. A **unit** is `running`, `starts_at_boot`, `active_state` an
 | `schedules.boot_services` | List of `unit`, `description` |
 | `schedules.timers` | List of `unit`, `starts`, `next_run_at`, `last_run_at` |
 | `schedules.cron_jobs` | List of `file`, `user`, `schedule`, `command` |
-| `containers.containers` | List of `name`, `image`, `image_id`, `state`, `restart_policy`, `ports` (`protocol`, `address`, `port`, `container_port`), `volumes` (`source`, `target`, `is_read_only`), `networks`, `environment_names`, `compose_project`, `swarm_service` |
+| `containers.containers` | List of `name`, `image`, `image_id`, `state`, `restart_policy`, `ports` (`protocol`, `address`, `port`, `requested_port`, `container_port`), `volumes` (`source`, `target`, `is_read_only`), `networks`, `environment_names`, `compose_project`, `swarm_service` |
 | `updates.waiting` | List of `name`, `installed`, `available`, `is_security` |
 | `updates.lists`, `updates.paid_plan`, `updates.release` | `refreshed_at`; `security_count`; `newer`: a name such as `Ubuntu 26.04 LTS`, or null |
 | `updates.held` | List of names |

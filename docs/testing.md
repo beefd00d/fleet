@@ -121,7 +121,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/readMachine.test.ts` | The audit without a job, with a stand-in for `ssh`: what is saved, that a failed login changes nothing, a job that starts meanwhile, the central machine |
 | `tests/unit/diagnostics.test.ts` | Settings > Diagnostics: median and 95%, periods and filters, what counts in no time, a second try of a job, why a task waited, and that a changed limit holds without a restart. How long the parts of a login take is in `readMachine.test.ts`. The speed with many rows has no test: the numbers in "Limits and measured times" in `docs/architecture.md` were measured by hand |
 | `tests/end-to-end/diagnostics.spec.ts` | That page: sorting, one row for each machine, the single runs, filters that survive a reload, and saving the limits |
-| `tests/unit/audit.test.ts` | The form of what `fleet-audit` says, on two recorded samples |
+| `tests/unit/audit.test.ts` | The form of what `fleet-audit` says, on two recorded samples and a made-up one |
 | `tests/unit/dbIpCityLite.test.ts` | Lookup and download of the location database, also at the start of the worker and with the monthly task |
 | `tests/unit/backups.test.ts` | Restoring, refusing a damaged file or another name, the 14 days, the list |
 | `tests/integration/database.test.ts` | The commands of `dist/web/database.js`: output and exit codes |
@@ -253,7 +253,8 @@ Example addresses count as `reserved`, never `public`, so scopes are tested sepa
 read them. They are from before `fleet-audit` reported partitions, so they also test an older version.
 
 `machine-after-setup.json` is the whole answer of 1.6.0 on a virtual machine with Ubuntu 24.04 after all roles, recorded on 2026-12-31 with addresses, names and hardware replaced. `later-checks.json` has
-the checks that came with 1.7.0, recorded the same day on a virtual machine with Ubuntu 24.04 and Docker, with fewer packages and units. `proxmox.firewall` in it is from a virtual machine with Proxmox VE 9.3, and only `hardware.maker` is made up.
+the checks that came with 1.7.0, written by hand, and the tests of the system details count on what is in it. `docker-and-proxmox.json` has the same checks recorded: the same day on a virtual machine with Ubuntu 24.04 and Docker, with fewer packages
+and units, and `proxmox.firewall` from a virtual machine with Proxmox VE 9.3. `requested_port` was added to it later. No physical machine was there for `hardware.maker`.
 `bootstrap/roles/audit/tests/proxmox-firewall/` has the rules and files of that node, and `docker/` what Docker said about three containers. After recording again, compare the whole answer with `src/shared/audit.ts`: a wrong type there makes a check unknown.
 
 **No physical machine, container, RAID, LVM, ZFS or Btrfs was recorded.** `bootstrap/roles/audit/tests/storage/` has made-up output of

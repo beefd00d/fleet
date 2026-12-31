@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "script_version": "1.7.0",
-  "generated_at": "2026-12-31T13:58:30Z",
+  "generated_at": "2026-12-31T12:00:00Z",
   "sections": {
     "system": {
       "timezone": {
@@ -13,7 +13,7 @@
       "last_start": {
         "status": "known",
         "value": {
-          "started_at": "2026-12-31T13:29:19Z"
+          "started_at": "2026-12-24T06:12:40Z"
         }
       }
     },
@@ -34,43 +34,12 @@
             "type": "ext4",
             "mount_points": ["/"],
             "read_only": false,
-            "options": ["rw", "relatime", "discard", "errors=remount-ro", "commit=30"],
             "size_bytes": 19682557952,
-            "used_bytes": 2717331456,
-            "free_bytes": 16948449280,
-            "inodes_total": 2490368,
-            "inodes_used": 119936
-          },
-          {
-            "type": "ext4",
-            "mount_points": ["/boot"],
-            "read_only": false,
+            "used_bytes": 2186596352,
+            "free_bytes": 17479184384,
             "options": ["rw", "relatime"],
-            "size_bytes": 923156480,
-            "used_bytes": 122523648,
-            "free_bytes": 735989760,
-            "inodes_total": 58496,
-            "inodes_used": 604
-          },
-          {
-            "type": "vfat",
-            "mount_points": ["/boot/efi"],
-            "read_only": false,
-            "options": [
-              "rw",
-              "relatime",
-              "fmask=0077",
-              "dmask=0077",
-              "codepage=437",
-              "iocharset=iso8859-1",
-              "shortname=mixed",
-              "errors=remount-ro"
-            ],
-            "size_bytes": 109395456,
-            "used_bytes": 6399488,
-            "free_bytes": 102995968,
-            "inodes_total": null,
-            "inodes_used": null
+            "inodes_total": 2490368,
+            "inodes_used": 81920
           }
         ]
       }
@@ -108,11 +77,7 @@
         "status": "known",
         "value": [
           {
-            "address": "1.1.1.1",
-            "interface": "eth0"
-          },
-          {
-            "address": "8.8.8.8",
+            "address": "192.0.2.53",
             "interface": "eth0"
           }
         ]
@@ -123,46 +88,16 @@
         "status": "known",
         "value": [
           {
-            "name": "adduser",
-            "version": "3.137ubuntu1",
-            "architecture": "all",
-            "source": "Ubuntu"
-          },
-          {
-            "name": "curl",
-            "version": "8.5.0-2ubuntu10",
+            "name": "openssl",
+            "version": "3.0.13-0ubuntu3.5",
             "architecture": "amd64",
             "source": "Ubuntu"
           },
           {
-            "name": "docker.io",
-            "version": "29.1.3-0ubuntu3~24.04.2",
+            "name": "docker-ce",
+            "version": "5:29.1.3-1~ubuntu.24.04~noble",
             "architecture": "amd64",
-            "source": "Ubuntu"
-          },
-          {
-            "name": "libc6",
-            "version": "2.39-0ubuntu8.14",
-            "architecture": "amd64",
-            "source": "Ubuntu"
-          },
-          {
-            "name": "linux-image-virtual",
-            "version": "6.8.0-163.163",
-            "architecture": "amd64",
-            "source": "Ubuntu"
-          },
-          {
-            "name": "openssh-server",
-            "version": "1:9.6p1-3ubuntu13.20",
-            "architecture": "amd64",
-            "source": "Ubuntu"
-          },
-          {
-            "name": "ufw",
-            "version": "0.36.2-6",
-            "architecture": "all",
-            "source": "Ubuntu"
+            "source": "Docker"
           }
         ]
       },
@@ -170,7 +105,7 @@
         "status": "known",
         "value": {
           "docker": "29.1.3",
-          "tailscale": null,
+          "tailscale": "1.92.3",
           "pulse_agent": null
         }
       }
@@ -180,20 +115,8 @@
         "status": "known",
         "value": [
           {
-            "unit": "cron.service",
-            "description": "Regular background program processing daemon"
-          },
-          {
             "unit": "docker.service",
             "description": "Docker Application Container Engine"
-          },
-          {
-            "unit": "getty@.service",
-            "description": null
-          },
-          {
-            "unit": "unattended-upgrades.service",
-            "description": "Unattended Upgrades Shutdown"
           }
         ]
       },
@@ -203,26 +126,8 @@
           {
             "unit": "apt-daily-upgrade.timer",
             "starts": "apt-daily-upgrade.service",
-            "next_run_at": "2027-01-01T06:14:17Z",
-            "last_run_at": "2026-12-31T13:38:27Z"
-          },
-          {
-            "unit": "apt-daily.timer",
-            "starts": "apt-daily.service",
-            "next_run_at": "2026-12-31T22:35:29Z",
-            "last_run_at": "2026-12-30T09:21:02Z"
-          },
-          {
-            "unit": "fstrim.timer",
-            "starts": "fstrim.service",
-            "next_run_at": "2027-01-04T00:00:01Z",
-            "last_run_at": "2026-12-30T09:21:02Z"
-          },
-          {
-            "unit": "logrotate.timer",
-            "starts": "logrotate.service",
-            "next_run_at": "2027-01-01T00:00:00Z",
-            "last_run_at": "2026-12-31T13:29:28Z"
+            "next_run_at": "2027-01-01T06:21:00Z",
+            "last_run_at": "2026-12-31T06:14:00Z"
           }
         ]
       },
@@ -230,94 +135,10 @@
         "status": "known",
         "value": [
           {
-            "file": "/etc/crontab",
+            "file": "/etc/cron.d/backup",
             "user": "root",
-            "schedule": "17 * * * *",
-            "command": "cd / && run-parts --report /etc/cron.hourly"
-          },
-          {
-            "file": "/etc/crontab",
-            "user": "root",
-            "schedule": "25 6 * * *",
-            "command": "test -x /usr/sbin/anacron || { cd / && run-parts --report /etc/cron.daily; }"
-          },
-          {
-            "file": "/etc/crontab",
-            "user": "root",
-            "schedule": "47 6 * * 7",
-            "command": "test -x /usr/sbin/anacron || { cd / && run-parts --report /etc/cron.weekly; }"
-          },
-          {
-            "file": "/etc/crontab",
-            "user": "root",
-            "schedule": "52 6 1 * *",
-            "command": "test -x /usr/sbin/anacron || { cd / && run-parts --report /etc/cron.monthly; }"
-          },
-          {
-            "file": "/etc/cron.d/e2scrub_all",
-            "user": "root",
-            "schedule": "30 3 * * 0",
-            "command": "test -e /run/systemd/system || SERVICE_MODE=1 /usr/lib/x86_64-linux-gnu/e2fsprogs/e2scrub_all_cron"
-          },
-          {
-            "file": "/etc/cron.d/e2scrub_all",
-            "user": "root",
-            "schedule": "10 3 * * *",
-            "command": "test -e /run/systemd/system || SERVICE_MODE=1 /sbin/e2scrub_all -A -r"
-          },
-          {
-            "file": "/etc/cron.d/sysstat",
-            "user": "root",
-            "schedule": "5-55/10 * * * *",
-            "command": "command -v debian-sa1 > /dev/null && debian-sa1 1 1"
-          },
-          {
-            "file": "/etc/cron.d/sysstat",
-            "user": "root",
-            "schedule": "59 23 * * *",
-            "command": "command -v debian-sa1 > /dev/null && debian-sa1 60 2"
-          },
-          {
-            "file": "/etc/cron.daily/apport",
-            "user": "root",
-            "schedule": "@daily",
-            "command": "/etc/cron.daily/apport"
-          },
-          {
-            "file": "/etc/cron.daily/apt-compat",
-            "user": "root",
-            "schedule": "@daily",
-            "command": "/etc/cron.daily/apt-compat"
-          },
-          {
-            "file": "/etc/cron.daily/dpkg",
-            "user": "root",
-            "schedule": "@daily",
-            "command": "/etc/cron.daily/dpkg"
-          },
-          {
-            "file": "/etc/cron.daily/logrotate",
-            "user": "root",
-            "schedule": "@daily",
-            "command": "/etc/cron.daily/logrotate"
-          },
-          {
-            "file": "/etc/cron.daily/man-db",
-            "user": "root",
-            "schedule": "@daily",
-            "command": "/etc/cron.daily/man-db"
-          },
-          {
-            "file": "/etc/cron.daily/sysstat",
-            "user": "root",
-            "schedule": "@daily",
-            "command": "/etc/cron.daily/sysstat"
-          },
-          {
-            "file": "/etc/cron.weekly/man-db",
-            "user": "root",
-            "schedule": "@weekly",
-            "command": "/etc/cron.weekly/man-db"
+            "schedule": "0 3 * * *",
+            "command": "/usr/local/bin/backup --token <hidden>"
           }
         ]
       }
@@ -327,50 +148,9 @@
         "status": "known",
         "value": [
           {
-            "name": "off",
-            "image": "nginx:1.29-alpine",
-            "image_id": "sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de",
-            "state": "exited",
-            "restart_policy": "no",
-            "ports": [
-              {
-                "protocol": "tcp",
-                "address": null,
-                "port": null,
-                "container_port": 80
-              },
-              {
-                "protocol": "tcp",
-                "address": "0.0.0.0",
-                "port": 9000,
-                "container_port": 9000
-              },
-              {
-                "protocol": "tcp",
-                "address": "0.0.0.0",
-                "port": 9001,
-                "container_port": 9001
-              }
-            ],
-            "volumes": [],
-            "networks": ["side_net"],
-            "environment_names": [
-              "ACME_VERSION",
-              "DYNPKG_RELEASE",
-              "NGINX_VERSION",
-              "NJS_RELEASE",
-              "NJS_VERSION",
-              "PATH",
-              "PKG_RELEASE",
-              "TOKEN"
-            ],
-            "compose_project": null,
-            "swarm_service": null
-          },
-          {
             "name": "web",
-            "image": "nginx:1.29-alpine",
-            "image_id": "sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de",
+            "image": "nginx:1.29",
+            "image_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "state": "running",
             "restart_policy": "unless-stopped",
             "ports": [
@@ -379,44 +159,17 @@
                 "address": "0.0.0.0",
                 "port": 8080,
                 "container_port": 80
-              },
-              {
-                "protocol": "tcp",
-                "address": "::",
-                "port": 8080,
-                "container_port": 80
-              },
-              {
-                "protocol": "tcp",
-                "address": "127.0.0.1",
-                "port": 8443,
-                "container_port": 443
               }
             ],
             "volumes": [
               {
-                "source": "/srv/data",
-                "target": "/data",
+                "source": "web-data",
+                "target": "/usr/share/nginx/html",
                 "is_read_only": true
-              },
-              {
-                "source": "webvol",
-                "target": "/vol",
-                "is_read_only": false
               }
             ],
             "networks": ["bridge"],
-            "environment_names": [
-              "ACME_VERSION",
-              "DB_PASSWORD",
-              "DYNPKG_RELEASE",
-              "MULTI",
-              "NGINX_VERSION",
-              "NJS_RELEASE",
-              "NJS_VERSION",
-              "PATH",
-              "PKG_RELEASE"
-            ],
+            "environment_names": ["NGINX_VERSION"],
             "compose_project": null,
             "swarm_service": null
           }
@@ -428,48 +181,48 @@
         "status": "known",
         "value": [
           {
-            "name": "curl",
-            "installed": "8.5.0-2ubuntu10",
-            "available": "8.5.0-2ubuntu10.18",
+            "name": "openssl",
+            "installed": "3.0.13-0ubuntu3.5",
+            "available": "3.0.13-0ubuntu3.6",
             "is_security": true
           },
           {
-            "name": "libcurl4t64",
-            "installed": "8.5.0-2ubuntu10",
-            "available": "8.5.0-2ubuntu10.18",
-            "is_security": true
+            "name": "tzdata",
+            "installed": "2026a",
+            "available": "2026b",
+            "is_security": false
           }
         ]
       },
       "lists": {
         "status": "known",
         "value": {
-          "refreshed_at": "2026-12-31T13:34:06Z"
+          "refreshed_at": "2026-12-31T06:14:00Z"
         }
       },
       "held": {
         "status": "known",
-        "value": ["curl"]
+        "value": ["docker-ce"]
       },
       "paid_plan": {
         "status": "known",
         "value": {
-          "security_count": 0
+          "security_count": 4
         }
       },
       "restart": {
         "status": "known",
         "value": {
-          "needed": false,
-          "reasons": [],
-          "since": null
+          "needed": true,
+          "reasons": ["linux-image-6.8.0-164-generic"],
+          "since": "2026-12-28T06:14:00Z"
         }
       },
       "automatic_run": {
         "status": "known",
         "value": {
-          "last_run_at": "2026-12-31T13:34:57Z",
-          "last_success_at": "2026-12-31T13:35:07Z",
+          "last_run_at": "2026-12-31T06:20:00Z",
+          "last_success_at": "2026-12-31T06:20:00Z",
           "result": "succeeded",
           "problem": null
         }
@@ -490,140 +243,18 @@
           "policy_out": "ACCEPT",
           "rules": [
             {
-              "level": "cluster",
+              "level": "node",
               "owner": null,
-              "direction": "group",
-              "action": "web",
-              "macro": null,
+              "direction": "in",
+              "action": "ACCEPT",
               "enabled": true,
+              "protocol": "tcp",
+              "source": null,
+              "destination": null,
+              "source_port": null,
+              "destination_port": "443",
               "interface": "vmbr0",
-              "protocol": null,
-              "source": null,
-              "destination": null,
-              "source_port": null,
-              "destination_port": null,
-              "icmp_type": null,
-              "comment": null
-            },
-            {
-              "level": "cluster",
-              "owner": null,
-              "direction": "in",
-              "action": "ACCEPT",
-              "macro": "Ping",
-              "enabled": true,
-              "interface": null,
-              "protocol": null,
-              "source": null,
-              "destination": null,
-              "source_port": null,
-              "destination_port": null,
-              "icmp_type": null,
               "comment": "fleet"
-            },
-            {
-              "level": "group",
-              "owner": "web",
-              "direction": "in",
-              "action": "ACCEPT",
-              "macro": null,
-              "enabled": true,
-              "interface": null,
-              "protocol": "tcp",
-              "source": null,
-              "destination": null,
-              "source_port": null,
-              "destination_port": "80,443",
-              "icmp_type": null,
-              "comment": "token=[hidden]"
-            },
-            {
-              "level": "node",
-              "owner": null,
-              "direction": "in",
-              "action": "ACCEPT",
-              "macro": null,
-              "enabled": true,
-              "interface": null,
-              "protocol": "tcp",
-              "source": null,
-              "destination": null,
-              "source_port": null,
-              "destination_port": "8006",
-              "icmp_type": null,
-              "comment": null
-            },
-            {
-              "level": "node",
-              "owner": null,
-              "direction": "in",
-              "action": "ACCEPT",
-              "macro": null,
-              "enabled": true,
-              "interface": null,
-              "protocol": "icmp",
-              "source": null,
-              "destination": null,
-              "source_port": null,
-              "destination_port": null,
-              "icmp_type": "echo-request",
-              "comment": null
-            },
-            {
-              "level": "node",
-              "owner": null,
-              "direction": "out",
-              "action": "REJECT",
-              "macro": null,
-              "enabled": true,
-              "interface": null,
-              "protocol": "udp",
-              "source": null,
-              "destination": "192.0.2.1",
-              "source_port": "53",
-              "destination_port": null,
-              "icmp_type": null,
-              "comment": null
-            },
-            {
-              "level": "node",
-              "owner": null,
-              "direction": "in",
-              "action": "DROP",
-              "macro": null,
-              "enabled": false,
-              "interface": "eth0",
-              "protocol": "tcp",
-              "source": null,
-              "destination": null,
-              "source_port": null,
-              "destination_port": "3128",
-              "icmp_type": null,
-              "comment": null
-            },
-            {
-              "level": "guest",
-              "owner": "900",
-              "direction": "in",
-              "action": "ACCEPT",
-              "macro": null,
-              "enabled": true,
-              "interface": null,
-              "protocol": "tcp",
-              "source": null,
-              "destination": null,
-              "source_port": null,
-              "destination_port": "5432",
-              "icmp_type": null,
-              "comment": null
-            }
-          ],
-          "guests": [
-            {
-              "id": 900,
-              "is_on": true,
-              "policy_in": "REJECT",
-              "policy_out": "ACCEPT"
             }
           ]
         }

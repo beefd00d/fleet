@@ -1480,21 +1480,30 @@ def list_environment_names(variables):
     return sorted({name if ENVIRONMENT_NAME.fullmatch(name) else HIDDEN for name in names})
 
 
+def read_host_port(binding):
+    """None when Docker is to choose: no number, 0, or a range of numbers."""
+    text = binding.get("HostPort") or ""
+    return int(text) or None if text.isdecimal() else None
+
+
 def describe_container_ports(details):
-    settings = details.get("HostConfig") or {}
-    # What a container that is off will ask for. Docker chooses a port of the machine itself when none is named.
-    ports = {**dict.fromkeys((details["Config"].get("ExposedPorts") or {})), **(settings.get("PortBindings") or {})}
+    asked = (details.get("HostConfig") or {}).get("PortBindings") or {}
+    # What a container that is off will ask for.
+    ports = {**dict.fromkeys((details["Config"].get("ExposedPorts") or {})), **asked}
     if details["State"].get("Running"):
         ports = (details.get("NetworkSettings") or {}).get("Ports") or {}
     described = []
     for name, bindings in ports.items():
         number, _, protocol = name.partition("/")
+        asked_ports = {read_host_port(binding) for binding in asked.get(name) or []}
         for binding in bindings or [{}]:
-            port = binding.get("HostPort") or ""
+            port = read_host_port(binding)
             described.append({
                 "protocol": protocol or "tcp",
                 "address": (binding.get("HostIp") or "0.0.0.0") if bindings else None,
-                "port": int(port) if port.isdecimal() else None,
+                "port": port,
+                # The number that Docker chooses is another one after each start.
+                "requested_port": port if port in asked_ports else None,
                 "container_port": int(number),
             })
     return sorted(described, key=lambda port: (port["container_port"], port["protocol"], port["address"] or "", port["port"] or 0))

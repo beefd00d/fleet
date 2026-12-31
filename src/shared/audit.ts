@@ -347,7 +347,16 @@ const laterChecks = {
       image_id: text,
       state: text,
       restart_policy: maybeText,
-      ports: z.array(z.object({ protocol: text, address: maybeText, port: port.nullable(), container_port: port })),
+      ports: z.array(
+        z.object({
+          protocol: text,
+          address: maybeText,
+          port: port.nullable(),
+          /** The number that the owner asked for. Null when Docker chose `port`, and missing from a program before 1.7.0. */
+          requested_port: port.nullable().optional(),
+          container_port: port,
+        }),
+      ),
       volumes: z.array(z.object({ source: text, target: text, is_read_only: z.boolean() })),
       networks: z.array(text),
       /** Only the names, never a value. */
