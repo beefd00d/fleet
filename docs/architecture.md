@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.61.0 |
+| Version | 0.62.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:04 CST |
+| Last modified | 2026-12-31 07:24 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -981,14 +981,14 @@ A stand-in is there to be replaced: keep its file, its key and its signature. To
 
 | Package | Add your work to | Keys and types |
 |---|---|---|
-| A, `fleet-audit` | `bootstrap/roles/audit/**`, then a new recording beside `tests/recorded/fleetAudit/machine-after-setup.json` | `auditChecks` in `src/shared/audit.ts` has the names and forms. `later-checks.json` in the same folder is a made-up sample: replace it with a recorded one |
+| A, `fleet-audit` | `bootstrap/roles/audit/**`, then a new recording beside `tests/recorded/fleetAudit/machine-after-setup.json` | `auditChecks` in `src/shared/audit.ts` has the names and forms. `later-checks.json` in the same folder is a made-up sample: replace it with a recorded one. `KNOWN_ISSUES.md` 199 is yours too |
 | B, checks | `readMachine/readers/checks.ts` (`read`, and `fail` for `unknown` after 24 hours), `tasks/quickCheck.ts`, `src/server/checks/`, `src/worker/checks/`, `src/components/checks/`; the first expected state in `finishSetup` of the setup; the part of it that a job changes where that job ends | `checkDefinitions`, `CheckDifference`, `appliesFrom`; task `quick_check`; tab `checks`; tables `expected_state`, `check_result`; `notify` |
 | C, fixes and firewall | `src/worker/fixes/`, `readMachine/readers/firewall.ts`, `src/server/firewall/`, roles `firewall_rules` and `remove_access` | `fixActions` (for `set_hostname` and `start_time_sync` give those tasks of `base` a tag of their own: the whole role updates all packages and may restart); jobs `fix_check`, `change_firewall`; settings `fleet_firewall_owner_rules`, `fleet_access_to_remove`; tab `firewall`; table `firewall_state` |
 | D, schedules and notifications | `src/worker/sendNotifications.ts`, `tasks/sendDailySummary.ts`, `src/server/notifications/`, `src/components/schedules/`, `src/components/notifications/` | Tasks `notifications_send`, `daily_summary`; `notification.severity`; `intervalChoices`, `toCronExpression`, `minimumSeconds`, `offWarning`; `requestTask`; tab `schedules`; table `notification` |
 | E, Pulse and traffic | `tasks/readPulse.ts`, `src/worker/pulse/`, `src/server/integrations/`, roles `pulse_agent` and `tailnet_services` | `Integration`, `UsageSnapshot`; task `pulse_read`; job `install_pulse_agent`; setting `fleet_tailnet_services`; tab `usage`; tables `traffic_period`, `traffic_counter`, `snapshot`, `integration_state` |
 | G, system details | `readMachine/readers/systemDetails.ts`, `src/server/systemDetails/`, `src/components/system/` | Tab `system`; table `system_details`. Software: the newest list whole, older ones as differences, kept 1 year, which the reader also cleans |
 | H, updates | `readMachine/readers/updates.ts`, `src/worker/updates/`, `tasks/restartInWindow.ts`, role `automatic_updates` | Jobs `install_updates`, `restart_machine`, `apply_update_schedule`, `update_machines`; tasks `automatic_updates`, `restart_window`; `schedule.applied_at` and `apply_problem`; tab `updates`; table `update_state`. **`readVariables` in `src/worker/setUpMachine/variables.ts` must then pass `fleet_automatic_updates` and its time,** or the step `base` of a setup that runs again puts back the defaults. `restart_needed_since`, `last_auto_success_at` and `firstSeenAt` of a waiting package are for "since when" |
-| I, Tailscale, matching, dashboard | `tasks/readTailscale.ts`, matching and health in `src/server/` | `ExternalItem`, `IntegrationHealth`; task `tailscale_read`; tables `integration_link`, `discovered_item`. When a machine is back online, `requestTask` for `full_check` |
+| I, Tailscale, matching, dashboard | `tasks/readTailscale.ts`, matching and health in `src/server/` | `ExternalItem`, `IntegrationHealth`; tasks `tailscale_read` and `location_database_refresh`, which is monthly and has no file yet; tables `integration_link`, `discovered_item`. When a machine is back online, `requestTask` for `full_check` |
 | J, home gateway; K, TrueNAS | Clients in `src/server/integrations/` | `Integration`. For a new poll add its key to `fleetTaskKeys` |
 
 `readMachine/`, `tasks/` and `fixes/` without more are below `src/worker/`.
@@ -996,7 +996,6 @@ A stand-in is there to be replaced: keep its file, its key and its signature. To
 - **`notify(transaction, …)`** (`src/server/notifications/notify.ts`) puts a message in the outbox. Call it in the transaction that saves the finding. The same `dedupeKey` is never put there twice, so a finding that may come back needs
   something in the key that changes, such as the moment when it was first seen, and a daily repeat needs the day.
 - **A job of these** gets its details from `parameters`, checked with Zod, as `lock_down_machine` does. `src/shared/jobs.ts` has all seven titles and steps. Split a step there when one is not enough.
-- **`location_database_refresh`** is a key without a package: the spec has it monthly.
 - **Shared files** that several packages touch in one line each: `schedules.ts` and `jobs.ts` in `src/shared/`, `MachinePage.tsx`, `events.ts`. Keep those changes small.
 - **Another column or table:** no package makes a migration. Ask the lead, who makes one more at the end.
 

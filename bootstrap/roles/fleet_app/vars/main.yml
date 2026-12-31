@@ -1,5 +1,9 @@
 ---
 fleet_app_folder: /opt/fleet
+# settings.env first. The second is outside the app's data folder, which has what the key opens.
+fleet_app_secret_key_files:
+  - "{{ fleet_app_folder }}/settings.env"
+  - /etc/fleet/private/secret-key.env
 fleet_app_shared_folder: /var/lib/fleet/app
 fleet_app_updater_folder: /var/lib/fleet/updater
 # As in the audit role.

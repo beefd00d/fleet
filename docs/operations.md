@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.26.0 |
+| Version | 0.28.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 00:57 CST |
+| Last modified | 2026-12-31 06:41 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -93,6 +93,11 @@ go on:
 ```
 git checkout vX.Y.Z && ./bootstrap/install.sh --allow-downgrade root@<ip>
 ```
+
+**Never do this from 0.2.0 or newer to 0.1.4 or older.** The older Fleet refuses the newer database, so the newer one is put back, and nothing is
+gained. The older setup has also written `/opt/fleet/settings.env` without `FLEET_SECRET_KEY`, so Fleet cannot log in to machines or open its saved
+keys. `install.sh` from the newer clone repairs that: it takes the key from `/etc/fleet/private/secret-key.env`. To get the older version, use only the
+`fleet install` command below, which leaves the settings alone.
 
 1. The roles, the settings and the `fleet` program of the older version replace the newer ones. Packages and Docker are not
    downgraded, and what only the newer setup added stays.
@@ -221,7 +226,8 @@ write new settings.
 
 **If `FLEET_SECRET_KEY` is lost,** such as after moving only `/var/lib/fleet/app/data` to a new machine, Fleet cannot open its
 SSH keys, and the first step fails with "Fleet's own SSH key cannot be opened". Put the old line back into
-`/opt/fleet/settings.env` and run `install.sh` again. Keep a copy of that line and of
+`/opt/fleet/settings.env` in place of the one there, with nothing before it, delete `/etc/fleet/private/secret-key.env`, which has the new one, and run `install.sh` again. The role
+keeps the key in both files and stops when they differ. Keep a copy of that line and of
 `/var/lib/fleet/app/data/keys/` outside the machine: without them a new installation makes new keys, and the machines set up
 before know only the old one. The nightly
 backups have neither the keys nor this line.
@@ -280,6 +286,7 @@ What does not work:
 | "this clone has Fleet ..., which is older than" | `git pull` in the clone. To install the older version on purpose: "Downgrading" |
 | "cannot tell which version of Fleet is on the machine", "its version is not known", or a `from_json` error of the role | `/etc/fleet/updater.json` or `/var/lib/fleet/updater/state.json` is missing or damaged, so an old clone cannot be told from a new one. See "The updater's files are damaged" |
 | "A job is running" from `install.sh` or `fleet restore` | Wait for the job. Stopping Fleet would cut it off. If the job hangs: `docker compose --project-directory /opt/fleet stop worker`, then try again |
+| "FLEET_SECRET_KEY is not the same in", or "is damaged", from `install.sh` | Fleet's settings were not changed. Put the right line, from your own copy, in `/opt/fleet/settings.env`. Only then delete `/etc/fleet/private/secret-key.env`, and run `install.sh` again. Without a copy of your own, first copy both files somewhere safe, and look for the line in `/opt/fleet/.env`, which is what Fleet runs with. Delete no file that may have the last key |
 | `Settings are missing or wrong` in the log | Names the setting, never its value. See `.env.example` |
 | `migrations were skipped` | The new version has a migration dated before one that is applied. A mistake in the release |
 | `rows that refer to missing rows` | The database is damaged. Restore a backup |

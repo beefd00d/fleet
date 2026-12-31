@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.34.0 |
+| Version | 0.35.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:04 CST |
+| Last modified | 2026-12-31 07:24 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. Most tables have no code that fills them yet. `role` and `location` start
@@ -530,7 +530,7 @@ The tables are there and nothing fills them yet. What the columns are for:
 ## Migrations
 
 - `pnpm db:generate` writes them, `web` applies them at start, and `pnpm db:migrate` applies them by hand.
-- **Never change a migration that is on `master` or on the branch of the current phase** (`phase-2` now). Databases that have it will not run it again.
+- **Never change a migration that is on `master` or on the branch of the current phase** (`phase-3` now). Databases that have it will not run it again.
 - **A work branch adds one migration, made last.** If another work branch got its migration into the branch of the phase first: rebase on that, take its
   `drizzle/` in full, run `pnpm db:generate` again. Do not merge `drizzle/meta/` by hand.
 - **Do not add a column and a new check to the same table in one migration.** Drizzle then copies the new column from the old

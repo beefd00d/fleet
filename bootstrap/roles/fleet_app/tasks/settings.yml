@@ -49,18 +49,6 @@
       Run install.sh again with --owner-login and your Tailscale login, or set fleet_owner_login in /etc/fleet/bootstrap.yml
     quiet: true
 
-# Made once and then kept: another one would not open Fleet's SSH keys any more.
-- name: Choose the key that locks Fleet's secrets
-  ansible.builtin.set_fact:
-    fleet_app_secret_key: >-
-      {{ fleet_app_earlier_key
-         | default(lookup('community.general.random_string', length=64, base64=false, override_all='0123456789abcdef'), true) }}
-  vars:
-    fleet_app_earlier_key: >-
-      {{ (fleet_app_earlier_content.content | default('') | b64decode
-          | regex_search("FLEET_SECRET_KEY='([0-9a-f]{64})'", '\1') | default([''], true)) | first }}
-  no_log: true
-
 - name: Check the values that end up between quotes
   ansible.builtin.assert:
     that:

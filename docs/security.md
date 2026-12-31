@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.42.0 |
+| Version | 0.43.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-31 07:04 CST |
+| Last modified | 2026-12-31 07:24 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -315,12 +315,12 @@ and IPv6.
 ## Fleet's SSH keys
 
 With its key, Fleet can become root on every machine that it set up. **Whoever has the data folder and
-`/opt/fleet/settings.env` has all of them.** So does whoever controls the worker.
+one of the files with the secret key has all of them.** So does whoever controls the worker.
 
 | What | Where |
 |---|---|
 | Private keys, ed25519 and RSA 4096 | `/data/keys/`, mode 0600 in a folder with 0700, locked with AES-256-GCM. The worker makes them at its first start |
-| `FLEET_SECRET_KEY`, which opens them | `/opt/fleet/settings.env`, only for root. The role makes it once and keeps it |
+| `FLEET_SECRET_KEY`, which opens them | `/opt/fleet/settings.env` and `/etc/fleet/private/secret-key.env`, only for root. The role makes it once and keeps both the same. The updater copies it from the first into `/opt/fleet/.env`. All three are outside the data folder |
 | Unlocked, during a job | In a folder for that job in the worker's `/tmp`, which is in memory. Deleted at the end |
 
 - **Neither place is enough alone.** Copies of the database have no private key, and the data folder does not have the
