@@ -27,6 +27,8 @@ const navigation = [
       { path: '/settings/updates', name: 'Updates' },
       { path: '/settings/backups', name: 'Backups' },
       { path: '/settings/integrations', name: 'Integrations' },
+      { path: '/settings/schedules', name: 'Schedules' },
+      { path: '/settings/notifications', name: 'Notifications' },
     ],
   },
 ];

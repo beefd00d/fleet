@@ -113,3 +113,57 @@ export function findLongestPause(timing: Timing, now: Date): number | null {
   }
   return longest / millisecondsPerSecond;
 }
+
+/** The next times at which a task starts, the first one now when it is due. Fewer when it never runs again. */
+export function listNextRuns(
+  timing: Timing,
+  { after, now, spread }: { after: Date; now: Date; spread: number | null },
+  count: number,
+): Date[] {
+  const isDue = findDueRun(timing, after, now, spread) !== null;
+  const runs = isDue ? [now] : [];
+  let last = isDue ? now : add(now, -findLookBack(timing, spread));
+  if (last < after) last = after;
+  while (runs.length < count) {
+    const next = findNextRun(timing, last, spread);
+    if (!next) break;
+    if (next > now) runs.push(next);
+    last = next;
+  }
+  return runs;
+}
+
+/** How far back the start of the next run can be: one in a window begins with the window, and an interval with the last run. */
+function findLookBack({ windowStart, intervalSeconds }: Timing, spread: number | null): number {
+  if (windowStart !== null) return longestDayMilliseconds;
+  return spread === null ? (intervalSeconds ?? 0) * millisecondsPerSecond : 0;
+}
+
+/** In UTC, where no day is shorter because the clocks change. */
+const evenTimezone = 'UTC';
+const cronFields = 5;
+
+/**
+ * The shortest time between two runs in seconds, as far as it must be known: it stops at the first one below `enough`. Null for an
+ * expression that is wrong or never comes.
+ */
+export function findShortestPause({ cronExpression, intervalSeconds }: Timing, enough: number): number | null {
+  if (cronExpression === null) return intervalSeconds;
+  if (cronExpression.split(/\s+/).length !== cronFields) return null;
+  let cron: Cron;
+  try {
+    cron = new Cron(cronExpression, { timezone: evenTimezone });
+  } catch {
+    return null;
+  }
+  let previous = cron.nextRun();
+  if (!previous) return null;
+  let shortest = Infinity;
+  for (let count = 0; count < mostRunsCompared && shortest >= enough; count += 1) {
+    const next = cron.nextRun(previous);
+    if (!next) break;
+    shortest = Math.min(shortest, (next.getTime() - previous.getTime()) / millisecondsPerSecond);
+    previous = next;
+  }
+  return shortest;
+}

@@ -4,7 +4,8 @@ import { listBackups } from '../server/backups/backups';
 import { getDatabase } from '../server/database';
 import { backUpDatabase } from '../server/database/migrate';
 import { formatMoment } from '../server/formatMoment';
-import { findLastRun } from '../server/schedules/schedules';
+import { describeValues } from '../server/schedules/changeSchedules';
+import { findLastRun, readSchedule } from '../server/schedules/schedules';
 import { backupDirectoryIn, getWebSettings } from '../server/settings';
 import { noInputSchema, type ChangeResult } from '../shared';
 
@@ -15,6 +16,7 @@ export const fetchBackups = createServerFn({ method: 'GET' })
       ...backup,
       madeAt: formatMoment(new Date(createdAt)),
     })),
+    schedule: describeValues(readSchedule(getDatabase(), 'fleet_backup')),
     hasLastRunFailed: findLastRun(getDatabase(), 'fleet_backup')?.result === 'failed',
   }));
 

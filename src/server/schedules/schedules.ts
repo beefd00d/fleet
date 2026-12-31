@@ -17,9 +17,9 @@ import { findDueRun, findLongestPause, spreadOf } from './timing';
 
 const runRetentionMilliseconds = 90 * 86_400_000;
 
-type Schedule = typeof schedule.$inferSelect;
+export type Schedule = typeof schedule.$inferSelect;
 
-const isBuilt = (key: TaskKey) => taskDefinitions[key].isBuilt;
+export const isBuilt = (key: TaskKey) => taskDefinitions[key].isBuilt;
 const builtTaskKeys = [...fleetTaskKeys, ...machineTaskKeys].filter(isBuilt);
 
 /** The default rows. A row that exists stays, because the owner can have changed it. */
@@ -43,13 +43,15 @@ export interface DueTask {
 }
 
 /** One place where a task runs: in Fleet itself, or on one machine. */
-interface Target {
+export interface Target {
   taskKey: TaskKey;
   machineId: string | null;
 }
 
-const isTarget = (table: typeof schedule | typeof scheduleRun | typeof taskRequest, { taskKey, machineId }: Target) =>
-  and(eq(table.taskKey, taskKey), machineId === null ? isNull(table.machineId) : eq(table.machineId, machineId));
+export const isTarget = (
+  table: typeof schedule | typeof scheduleRun | typeof taskRequest,
+  { taskKey, machineId }: Target,
+) => and(eq(table.taskKey, taskKey), machineId === null ? isNull(table.machineId) : eq(table.machineId, machineId));
 
 /**
  * The tasks that should have started by now: those of Fleet, and then those of the machines, the one that waits the longest first. One that was missed several times is due once. The own
@@ -103,9 +105,12 @@ function reportBrokenSchedule({ id, taskKey, updatedAt }: Schedule, error: unkno
   writeLog('error', 'A schedule cannot be used', { task: taskKey, error: describeError(error) });
 }
 
-/** A window on certain days counts from the last change, so that switching it on during the week catches nothing up. */
-const countFrom = ({ cronExpression, windowStart, updatedAt }: Schedule, lastStart: Date) =>
-  cronExpression && windowStart !== null && updatedAt > lastStart ? updatedAt : lastStart;
+/**
+ * A schedule with a time of day counts from its last change. So moving the daily summary from 08:00 to 09:00 at noon sends no second one, and
+ * switching it on catches nothing up.
+ */
+export const countFrom = ({ cronExpression, updatedAt }: Schedule, lastStart: Date) =>
+  cronExpression && updatedAt > lastStart ? updatedAt : lastStart;
 
 /** Null for a task that is no poll, and for a service that was never asked. */
 function findLastPoll(database: Reader, taskKey: TaskKey): Date | 'off' | null {
@@ -248,7 +253,11 @@ export function removeOldRuns(database: Database, now = Date.now()) {
 /** Sorted by when it was due, as in the index. Every run is due after the one before it has started. */
 export const findLastRun = (database: Reader, taskKey: TaskKey, machineId: string | null = null) =>
   database
-    .select({ startedAt: scheduleRun.startedAt, result: scheduleRun.result })
+    .select({
+      startedAt: scheduleRun.startedAt,
+      result: scheduleRun.result,
+      skipReason: scheduleRun.skipReason,
+    })
     .from(scheduleRun)
     .where(isTarget(scheduleRun, { taskKey, machineId }))
     .orderBy(desc(scheduleRun.dueAt))

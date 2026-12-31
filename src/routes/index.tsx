@@ -4,8 +4,10 @@ import { Alert } from 'antd';
 import { machineSearchSchema } from '../components/machines/machineFilters';
 import { MachineTable } from '../components/machines/MachineTable';
 import { SummaryStrip } from '../components/machines/SummaryStrip';
+import { OffNotice } from '../components/schedules/OffNotice';
 import { UpdateNotice } from '../components/updates/UpdateNotice';
 import { machinesQuery } from '../functions/machines';
+import { offTasksQuery } from '../functions/schedules';
 import { setupProgressQuery } from '../functions/setup';
 import { updateStateQuery } from '../functions/updates';
 
@@ -16,6 +18,7 @@ export const Route = createFileRoute('/')({
       queryClient.query({ ...machinesQuery(), staleTime: 'static' }),
       queryClient.query({ ...setupProgressQuery(), staleTime: 'static' }),
       queryClient.query({ ...updateStateQuery(), staleTime: 'static' }),
+      queryClient.query({ ...offTasksQuery(), staleTime: 'static' }),
     ]),
   component: Dashboard,
 });
@@ -28,6 +31,7 @@ function Dashboard() {
   return (
     <>
       <UpdateNotice />
+      <OffNotice />
       {progress.some(({ status }) => status === 'open') && (
         <Alert
           type="info"

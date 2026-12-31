@@ -1,0 +1,144 @@
+import {
+  describeInterval,
+  describeTiming,
+  isMachineTask,
+  taskDefinitions,
+  type ChangeResult,
+  type ScheduleChange,
+  type ScheduleTarget,
+  type Timing,
+} from '../../shared';
+import type { Database, Reader, Transaction } from '../database/connection';
+import { schedule } from '../database/schema';
+import { recordEvent } from '../events/events';
+import { listCheckedMachines } from '../machines/checkedMachines';
+import { isBuilt, isTarget, readSchedule, requestTask } from './schedules';
+import { findShortestPause } from './timing';
+
+export type ScheduleValues = Timing & { enabled: boolean };
+
+const valuesOf = ({ enabled, intervalSeconds, cronExpression, windowStart, windowEnd }: ScheduleValues) => ({
+  enabled,
+  intervalSeconds,
+  cronExpression,
+  windowStart,
+  windowEnd,
+});
+
+export const areSameValues = (first: ScheduleValues, second: ScheduleValues) =>
+  JSON.stringify(valuesOf(first)) === JSON.stringify(valuesOf(second));
+
+export const describeValues = (values: ScheduleValues) => (values.enabled ? describeTiming(values) : 'Off');
+
+/** What the shortest schedule of a task is and why, for the owner. */
+export const describeMinimum = ({ taskKey }: Pick<ScheduleTarget, 'taskKey'>) => {
+  const { minimumSeconds, minimumReason } = taskDefinitions[taskKey];
+  return `At most ${describeInterval(minimumSeconds).toLowerCase()}. ${minimumReason}`;
+};
+
+/** Why the task cannot have this schedule, or null. */
+export function findTimingProblem(target: Pick<ScheduleTarget, 'taskKey'>, timing: Timing): string | null {
+  const { minimumSeconds } = taskDefinitions[target.taskKey];
+  const shortest = findShortestPause(timing, minimumSeconds);
+  if (shortest === null) {
+    return 'This is no cron expression that ever comes. It has five fields: minute, hour, day of the month, month and day of the week';
+  }
+  if (timing.windowStart !== null && timing.windowStart === timing.windowEnd) {
+    return 'The window must end at another time than it starts';
+  }
+  return shortest < minimumSeconds ? describeMinimum(target) : null;
+}
+
+/** Why there is no such schedule, or null. */
+export function findTargetProblem(database: Reader, { taskKey, machineId }: ScheduleTarget): string | null {
+  if (!isBuilt(taskKey)) return 'This version of Fleet does not have this task';
+  if (machineId === null) return null;
+  if (!isMachineTask(taskKey)) return 'This task does not run on a machine';
+  return listCheckedMachines(database).some(({ id }) => id === machineId)
+    ? null
+    : 'Fleet does nothing on this machine by itself';
+}
+
+const refuse = (problem: string): ChangeResult => ({ ok: false, problem });
+
+/** The worker reads the row each second, so the change works at once. */
+export function saveSchedule(
+  database: Database,
+  { timing, enabled, ...target }: ScheduleChange,
+  actor: string,
+): ChangeResult {
+  const problem = findTargetProblem(database, target) ?? findTimingProblem(target, timing);
+  if (problem) return refuse(problem);
+  return writeValues(database, target, () => ({ ...timing, enabled }), actor);
+}
+
+/** A machine follows the default again. The default itself goes back to what a new Fleet has. */
+export function resetSchedule(database: Database, target: ScheduleTarget, actor: string): ChangeResult {
+  const problem = findTargetProblem(database, target);
+  if (problem) return refuse(problem);
+  const readDefault = (reader: Reader) =>
+    target.machineId === null ? taskDefinitions[target.taskKey].first : readSchedule(reader, target.taskKey);
+  return writeValues(database, target, readDefault, actor);
+}
+
+function writeValues(
+  database: Database,
+  target: ScheduleTarget,
+  chooseValues: (reader: Reader) => ScheduleValues,
+  actor: string,
+): ChangeResult {
+  return database.transaction(
+    (transaction) => {
+      const { taskKey, machineId } = target;
+      const before = readSchedule(transaction, taskKey, machineId);
+      const after = valuesOf(chooseValues(transaction));
+      const isDefault = machineId !== null && areSameValues(after, readSchedule(transaction, taskKey));
+      if (isDefault) {
+        // Without a row of its own, the machine also follows later changes of the default.
+        transaction.delete(schedule).where(isTarget(schedule, target)).run();
+      } else if (!areSameValues(before, after)) {
+        writeRow(transaction, target, after);
+      }
+      if (!areSameValues(before, after)) {
+        recordEvent(transaction, {
+          machineId,
+          type: 'schedule_changed',
+          message: `Changed the schedule of "${taskDefinitions[taskKey].title}": ${describeValues(before)} → ${describeValues(after)}`,
+          actor,
+        });
+      }
+      return { ok: true };
+    },
+    { behavior: 'immediate' },
+  );
+}
+
+function writeRow(transaction: Transaction, target: ScheduleTarget, values: ScheduleValues) {
+  // A machine that keeps the time itself does not have the new one yet.
+  const row = { ...values, appliedAt: null, applyProblem: null };
+  const { changes } = transaction.update(schedule).set(row).where(isTarget(schedule, target)).run();
+  if (changes === 0) {
+    transaction
+      .insert(schedule)
+      .values({ ...target, ...row })
+      .run();
+  }
+}
+
+/** For a machine, or for all of them when a task of machines is asked for without one. */
+export function runTaskNow(database: Database, target: ScheduleTarget, actor: string): ChangeResult {
+  const { taskKey, machineId } = target;
+  const problem = findTargetProblem(database, target);
+  if (problem) return refuse(problem);
+  if (taskDefinitions[taskKey].isKeptByMachine) return refuse('The machine starts this by itself');
+  if (!isMachineTask(taskKey) || machineId !== null) {
+    requestTask(database, { taskKey, machineId, actor });
+    return { ok: true };
+  }
+  const machines = listCheckedMachines(database);
+  if (machines.length === 0) return refuse('Fleet checks no machine yet');
+  database.transaction((transaction) =>
+    machines.forEach(({ id }) => requestTask(transaction, { taskKey, machineId: id, actor })),
+  );
+  return { ok: true };
+}
