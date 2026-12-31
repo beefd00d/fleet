@@ -48,11 +48,12 @@ async function start() {
 
   const { database, isCopy } = openDatabaseOrCopy(databaseFileIn(settings.FLEET_DATA_DIRECTORY));
   try {
-    const migration = await migrateDatabase(database, {
+    const { losses, ...migration } = await migrateDatabase(database, {
       migrationsDirectory: settings.FLEET_MIGRATIONS_DIRECTORY,
       backupDirectory: backupDirectoryIn(settings.FLEET_DATA_DIRECTORY),
     });
     const isSeeded = seedDatabase(database, settings.FLEET_SEED_DIRECTORY);
+    for (const loss of losses) writeLog('warning', loss);
     writeLog('info', 'The database is up to date', { ...migration, isSeeded });
   } catch (error) {
     // Only a database that needs no change can be shown from the copy.
