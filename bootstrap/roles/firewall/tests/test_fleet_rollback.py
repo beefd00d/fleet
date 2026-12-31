@@ -310,6 +310,36 @@ class Undo(unittest.TestCase):
                     '"ssh":"open"',
                 )
 
+    MAIN_SETTINGS = (
+        "printf '%s\\n' '# This is the sshd server system-wide configuration file.' 'Include /etc/ssh/sshd_config.d/*.conf' "
+        "'KbdInteractiveAuthentication no' 'UsePAM yes' '# The rest' 'Subsystem sftp internal-sftp' > /etc/ssh/sshd_config\n"
+        "echo 'PasswordAuthentication no' > /etc/ssh/sshd_config.d/20-keys.conf\n"
+    )
+
+    def test_older_state_with_ssh_settings_that_were_cut_off_changes_none(self):
+        for size in (0, 20, 90, 130, 165):
+            for restore in ("fleet-restore-ssh", "$undo run $kept"):
+                with self.subTest(size=size, restore=restore):
+                    self.expect(
+                        self.MAIN_SETTINGS + self.BEFORE + f"truncate -s {size} $kept/files/etc/ssh/sshd_config\ncp /etc/ssh/sshd_config /run/live\n{restore}\n"
+                        "echo code $?\nshow_ssh after\ncmp /run/live /etc/ssh/sshd_config && echo same\nshow_armed\n$undo status",
+                        "SSH is open. The other settings", "after: 5822", "same", '"armed":false', '"result":"incomplete"', '"ssh":"open"', missing=["Restored."],
+                    )
+
+    def test_older_state_does_not_turn_passwords_on(self):
+        self.expect(
+            self.MAIN_SETTINGS + self.BEFORE + "echo 'PasswordAuthentication yes' > $kept/files/etc/ssh/sshd_config.d/20-keys.conf\nfleet-restore-ssh\n"
+            "echo code $?\nshow_ssh after\ncat /etc/ssh/sshd_config.d/20-keys.conf",
+            "SSH would be weaker", "SSH is open. The other settings", "after: 5822", "PasswordAuthentication no", missing=["Restored."],
+        )
+
+    def test_older_state_with_whole_ssh_settings_is_restored(self):
+        self.expect(
+            self.MAIN_SETTINGS + self.BEFORE + "echo 'PermitRootLogin no' > /etc/ssh/sshd_config.d/00-fleet.conf\n"
+            "echo 'PermitRootLogin prohibit-password' >> $kept/files/etc/ssh/sshd_config\nfleet-restore-ssh\necho code $?\nshow_ssh after",
+            "Restored.", "code 0", "after: 22 5822",
+        )
+
     def test_broken_ssh_settings_are_not_tried_again(self):
         self.expect(
             "arm\nclose_ssh\necho broken >> /var/lib/fleet/rollback/saved/files/etc/ssh/sshd_config.d/00-fleet.conf\n"
@@ -375,7 +405,7 @@ class Undo(unittest.TestCase):
                     f"arm\nclose_ssh\nstick {command}\nshow_ssh closed\npass_time 1000\nwithin 25 ask\nshow_ssh undone\nshow_armed\nshow_stuck\n"
                     "show_last_run\ncat /run/fake/iptables/*"
                 )
-                for line in ("closed: none", "Opening SSH without waiting", "in time, code 0", "undone: 22 5822", '"armed":false', "stuck: ended", '"restored"'):
+                for line in ("closed: none", "so SSH was opened without waiting", "in time, code 0", "undone: 22 5822", '"armed":false', "stuck: ended", '"restored"'):
                     self.assertIn(line, output)
                 self.assertNotIn("--comment fleet-undo", output)
 
@@ -571,7 +601,7 @@ class Undo(unittest.TestCase):
         self.expect(
             "arm\nclose_ssh\nstick extend 2\npass_time 1000\nkill() { [ \"$1\" = -0 ]; }\nexport -f kill\n"
             "within 30 ask\nshow_ssh undone\nshow_armed\n$undo status\nunset -f kill\nshow_stuck",
-            "Opening SSH without waiting", "in time, code 0", "undone: 22 5822", '"armed":false', "stuck: there",
+            "so SSH was opened without waiting", "in time, code 0", "undone: 22 5822", '"armed":false', "stuck: there",
         )
 
     def test_stuck_undo_is_replaced_by_the_next_one(self):
@@ -611,7 +641,7 @@ class Undo(unittest.TestCase):
                 self.expect(
                     "arm\nclose_ssh\n" + ("$undo confirm lockdown\n" if command != "ask" else "") + self.hold_in_container() +
                     f"pass_time 1000\nwithin 25 {command}\nshow_ssh undone\nshow_armed\nkill -0 $other 2>/dev/null || echo other ended",
-                    "held", "a program that has the lock of fleet-rollback (process ", "in a container or another namespace)", "Opening SSH without waiting",
+                    "held", "a program that has the lock of fleet-rollback does not end, so SSH was opened without waiting", "(process ", "in a container or another namespace)",
                     "Restored.", "in time, code 0", "undone: 22 5822", '"armed":false', "other ended",
                 )
 
@@ -629,6 +659,15 @@ class Undo(unittest.TestCase):
             "sed -i 's/^find_holders() {/&\\n  return 0/' /usr/local/sbin/fleet-rollback\narm\nclose_ssh\n" + self.hold_in_container() +
             "pass_time 1000\n$undo status\nwithin 25 ask\nshow_ssh undone\nshow_armed\nkill -0 $other && echo other goes on",
             "held", '"blocked_by":"a program that cannot be seen and has the lock', "in time, code 0", "undone: 22 5822", '"armed":false', "other goes on",
+        )
+
+    def test_slow_look_at_other_processes_delays_nothing(self):
+        # Every user can make it slow, with many processes and open files.
+        self.expect(
+            "arm\nclose_ssh\n" + self.hold_in_container() + "pass_time 1000\ncat > /usr/local/sbin/xargs <<'X'\n#!/bin/bash\n"
+            "grep -c fleet-undo /run/fake/iptables/iptables-filter-INPUT | sed 's/^/openings at the search: /' >> /run/searches\nsleep 1000\nX\n"
+            "chmod 755 /usr/local/sbin/xargs\nwithin 5 $undo status\nrm /run/searches\nwithin 25 ask\nhead -n 1 /run/searches\nshow_ssh undone\nshow_armed",
+            "held", "cannot be seen", "in time, code 0", "Restored.", "in time, code 0", "openings at the search: 1", "undone: 22 5822", '"armed":false',
         )
 
     def test_status_names_a_holder_only_after_the_time(self):
@@ -660,6 +699,37 @@ class Undo(unittest.TestCase):
                     "ls /etc/ansible/facts.d\ncat /run/fake/iptables/*\necho end",
                     "Restored.", "late 3", "after: 22 5822", '"armed":false', "end", missing=["Confirmed", "fleet_lockdown", "fleet-undo"],
                 )
+
+    def test_confirmation_that_is_not_through_when_the_undo_takes_over_is_undone(self):
+        # Its first sync ends while the undo waits, so it turns the timer off, and its second one is slow.
+        slow_sync = (
+            "cat > /usr/local/sbin/sync <<'X'\n#!/bin/bash\n"
+            "if [ -e /run/slow ] && [ \"$1\" = -f ] && ps -o args= -p $PPID | grep -q timeout; then\n"
+            "  if [ ! -L /etc/systemd/system/timers.target.wants/fleet-rollback.timer ]; then rm /run/slow; sleep 14\n"
+            "  elif [ ! -e /run/first ]; then touch /run/first; sleep 3; fi\nfi\nexec /usr/bin/sync \"$@\"\nX\n"
+        )
+        for ends, code in ((True, 143), (False, 3)):
+            with self.subTest(ends=ends):
+                self.expect(
+                    f"{slow_sync}arm\nclose_ssh\ntouch /run/slow\n$undo confirm lockdown &\nlate=$!\nuntil [ -e /run/first ]; do sleep 0.1; done\npass_time 1000\n"
+                    + ("" if ends else "kill() { [ \"$1\" = -0 ]; }\nexport -f kill\n")
+                    + "ask\nunset -f kill\nwait $late\necho late $?\nshow_ssh after\nshow_armed\nls /etc/ansible/facts.d\necho end",
+                    "Restored.", f"late {code}", "after: 22 5822", '"armed":false', "end", missing=["Confirmed", "fleet_lockdown"],
+                )
+
+    def test_nothing_needs_room_in_memory(self):
+        # Only the folders of the fakes keep some.
+        full = (
+            "mkdir /etc/fake\ncp -a /run/fake/. /etc/fake\nmount -t tmpfs -o size=1m fleet-test /run\nmkdir -p /run/fake /run/systemd/system\nmount --bind /etc/fake /run/fake\n"
+            "for name in uptime:/proc/uptime boot:/proc/sys/kernel/random/boot_id; do mount --bind /run/fake/${name%%:*} ${name#*:}; done\n"
+        )
+        fill = ": > /run/fleet-rollback.lock\ncat /dev/zero > /run/filler 2>/dev/null\n[ \"$(df --output=avail /run | tail -n 1)\" -eq 0 ] && echo full\n"
+        for before, command in (("", "ask"), ("$undo confirm lockdown\n", "fleet-restore-ssh"), ("$undo confirm lockdown\narm\n", "ask"), ("", "$undo run")):
+            with self.subTest(before=before, command=command):
+                self.expect(
+                    f"{full}arm\nclose_ssh\n{before}pass_time 1000\n{fill}within 20 {command}\nshow_armed", "full", "Restored.", "in time, code 0", '"armed":false',
+                )
+        self.expect(f"{full}arm\nclose_ssh\n{fill}within 20 $undo confirm lockdown\nshow_armed", "full", "Confirmed", "in time, code 0", '"armed":false')
 
     def test_late_confirmation_does_not_cancel_an_undo_that_is_tried_again(self):
         self.expect(
