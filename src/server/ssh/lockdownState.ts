@@ -172,40 +172,38 @@ export function readLockdownState(database: Reader, machineId: string): (Lockdow
 }
 
 /**
- * The machines that Fleet has closed at some time. Not those at home: when one of them is open, the router usually still
- * keeps the internet away.
+ * Whether Fleet has closed the machine at some time. Not for one at home: when it is open, the router usually still keeps
+ * the internet away.
  */
-const listClosedBefore = (database: Reader): Set<string | null> =>
-  new Set(
-    database
-      .select({ machineId: event.machineId })
-      .from(event)
-      .innerJoin(machine, eq(event.machineId, machine.id))
-      .where(and(eq(event.type, publicSshClosed), ne(machine.hosting, 'home')))
-      .all()
-      .map(({ machineId }) => machineId),
-  );
+const wasClosedBefore = (database: Reader, machineId: string): boolean =>
+  database
+    .select({ id: event.id })
+    .from(event)
+    .innerJoin(machine, eq(event.machineId, machine.id))
+    .where(and(eq(event.machineId, machineId), eq(event.type, publicSshClosed), ne(machine.hosting, 'home')))
+    .limit(1)
+    .get() !== undefined;
 
-/** The machines on which SSH was closed, or a job tried it, and that Fleet has seen open since then. */
-export function listMachinesReachedFromOutside(database: Reader): string[] {
-  const closedBefore = listClosedBefore(database);
-  return database
+/** The machines where a port of SSH has answered from outside since a job closed it or tried to, or that have gone back. */
+export const listMachinesReachedFromOutside = (database: Reader): string[] =>
+  database
     .select({ machineId: snapshot.machineId, payload: snapshot.payload })
     .from(snapshot)
     .where(eq(snapshot.integration, snapshotKey))
     .all()
     .filter(({ machineId, payload }) => {
       const state = lockdownStateSchema.safeParse(payload).data;
-      return state && (state.isLockedDown ? state.openPorts.length > 0 : closedBefore.has(machineId));
+      return state && (state.isLockedDown ? state.openPorts.length > 0 : wasClosedBefore(database, machineId));
     })
     .map(({ machineId }) => machineId);
-}
 
-/** The ports that were open at the last look, for as long as nobody has looked again. */
+const askedPorts = [defaultSshPort, fleetSshPort];
+
+/** The ports that were open at the last look. */
 function readOpenPorts(database: Reader, machineId: string): number[] {
   const saved = readLockdownState(database, machineId);
   if (!saved || saved.isLockedDown) return saved?.openPorts ?? [];
-  return listClosedBefore(database).has(machineId) ? [defaultSshPort, fleetSshPort] : [];
+  return wasClosedBefore(database, machineId) ? askedPorts : [];
 }
 
 export const forgetLockdownState = (database: Pick<Database, 'delete'>, machineId: string) =>
@@ -257,15 +255,21 @@ export function saveAnswers(
 }
 
 /**
- * Until a check gets to its end, nothing that the machine says about itself makes it closed again. `openPorts` answered
- * from outside meanwhile. Without them nobody has looked, and what was open before still counts as open.
+ * Until a check gets to its end, nothing that the machine says about itself makes it closed again. `answering` has which
+ * of the ports 22 and 5822 the internet reaches now. What nobody has asked again still counts as open.
  */
-export const saveUnfinishedCheck = (
+export function saveUnfinishedCheck(
   database: Reader & Pick<Database, 'insert'>,
   machineId: string,
   failure: string,
-  openPorts = readOpenPorts(database, machineId),
-) => saveLockdownState(database, machineId, { isLockedDown: true, since: null, failure, openPorts });
+  answering?: number[],
+) {
+  const before = readOpenPorts(database, machineId);
+  const openPorts = answering
+    ? [...new Set([...answering, ...before.filter((port) => !askedPorts.includes(port))])]
+    : before;
+  saveLockdownState(database, machineId, { isLockedDown: true, since: null, failure, openPorts });
+}
 
 /**
  * Saves what the machine says about itself. That never makes it closed, because nobody has looked from outside: a state

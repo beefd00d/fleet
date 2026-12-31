@@ -90,35 +90,31 @@ function readTries(context: JobContext): Tries {
 
 const nameOf = ({ host, port }: Pick<Access, 'host' | 'port'>) => `${host} ${port}`;
 
-/** The saved logins, the tailnet first. A login that was refused once is not tried again. */
+/** The saved logins, the tailnet first. */
 const listSavedWays = ({ database }: JobContext, { machineId, username, port }: Access): Access[] =>
   listAccess(database, machineId)
     .filter(
       (access) =>
-        access.username === username &&
-        access.port === port &&
-        access.method === 'fleet_key' &&
-        access.status !== 'refused' &&
-        access.status !== 'host_key_changed',
+        access.username === username && access.port === port && access.method === 'fleet_key' && !hasFailed(access),
     )
     .sort((first, second) => Number(isOnTailnet(second)) - Number(isOnTailnet(first)));
 
+/** Not tried again, because servers ban an address after a few refusals. */
+const hasFailed = ({ status }: Access) => status === 'refused' || status === 'host_key_changed';
+
 /**
- * The public addresses without a saved login. A machine that joined the tailnet with a command has none for any of them.
- * They get the host key that the owner confirmed for this job.
+ * Both ports of every public address, without the saved logins. A machine that joined the tailnet with a command has none
+ * for any of them. They get the host key that the owner confirmed for this job.
  */
-function listOtherWays({ database }: JobContext, access: Access): Access[] {
+function listOtherWays({ database }: JobContext, access: Access, saved: Access[]): Access[] {
   const { machineId, username } = access;
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
   if (!target) return [];
-  const saved = new Set(
-    listAccess(database, machineId)
-      .filter((way) => way.username === username)
-      .map(nameOf),
-  );
+  const failed = listAccess(database, machineId).filter((way) => way.username === username && hasFailed(way));
+  const leftOut = new Set([...saved, ...failed].map(nameOf));
   return listPublicAddresses(database, target)
     .flatMap(({ address: host }) => [fleetSshPort, defaultSshPort].map((port) => ({ host, port })))
-    .filter((way) => !saved.has(nameOf(way)))
+    .filter((way) => !leftOut.has(nameOf(way)))
     .map((way): Access => ({ ...access, ...way, id: randomUUID(), method: 'fleet_key', status: 'untested' }));
 }
 
@@ -133,7 +129,7 @@ export async function askFromAnywhere<Answer>(
 ): Promise<Answer | null> {
   const tries = readTries(context);
   const saved = listSavedWays(context, wayIn.access);
-  const others = listOtherWays(context, wayIn.access);
+  const others = listOtherWays(context, wayIn.access, saved);
   const probed = await Promise.all(
     [...saved, ...others].map(async (access) => ({
       access,

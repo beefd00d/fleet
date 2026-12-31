@@ -371,6 +371,22 @@ describe('closing public SSH', () => {
         ),
       );
 
+    it('tries port 22 also when the setup has logged in there as the admin user', async () => {
+      const saved = database.select().from(sshAccess).where(eq(sshAccess.port, 5822)).get();
+      if (!saved) throw new Error('There is no login over the tailnet');
+      database
+        .insert(sshAccess)
+        .values({ ...saved, id: 'first-login', host: publicAddress, port: 22 })
+        .run();
+      passTime();
+      const probe = answers.probe;
+      answers.probe = (host, port) => {
+        const answer = probe(host, port);
+        return host === publicAddress && port === 22 ? answer : 'silent';
+      };
+      expect(stepOf(await lockDown()).note).toContain('put its firewall and SSH settings back');
+    });
+
     it('still tries port 5822 when another SSH server answers on port 22', async () => {
       passTime();
       answerPublicLogins('Host key verification failed.', '-p 22 ');
