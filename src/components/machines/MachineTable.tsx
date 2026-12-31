@@ -8,15 +8,18 @@ import { MachineFilters } from './MachineFilters';
 import { filterMachines, machineFilters, type MachineSearch } from './machineFilters';
 import {
   diskText,
+  lastSeenText,
   machineTitle,
   memoryText,
   notApplicableText,
   providerText,
-  specText,
-  threadsText,
+  processorText,
+  trafficText,
   unknownText,
+  updatesText,
 } from './machineText';
-import { StatusText, statusLabels } from './StatusText';
+import { StatusText, statusOrder } from './StatusText';
+import { UsageText } from './UsageText';
 import { useColumnChoice } from './useColumnChoice';
 import { useSearchText } from './useSearchText';
 
@@ -39,10 +42,10 @@ const columns: MachineColumn[] = [
     title: 'Status',
     key: 'status',
     width: 170,
-    sorter: byText(({ status }) => statusLabels[status]),
-    render: (_, { status, reasons }) => (
+    sorter: byNumber(({ status, isDown }) => statusOrder.indexOf(status) * 2 - Number(isDown)),
+    render: (_, { status, isDown, reasons }) => (
       <>
-        <StatusText status={status} />
+        <StatusText status={status} isDown={isDown} />
         <div className="text-xs text-text-secondary">{reasons.join('. ')}</div>
       </>
     ),
@@ -97,25 +100,46 @@ const columns: MachineColumn[] = [
     render: (_, { city }) => city ?? unknownText,
   },
   {
-    title: 'CPU threads',
+    title: 'CPU',
     key: 'threads',
     width: 120,
     sorter: byNumber(({ threads }) => threads),
-    render: (_, machine) => specText(machine, threadsText),
+    render: (_, machine) => <UsageText machine={machine} write={processorText} />,
   },
   {
     title: 'RAM',
     key: 'ram',
-    width: 80,
+    width: 125,
     sorter: byNumber(({ ramMb }) => ramMb),
-    render: (_, machine) => specText(machine, memoryText),
+    render: (_, machine) => <UsageText machine={machine} write={memoryText} />,
   },
   {
     title: 'Disk',
     key: 'disk',
-    width: 80,
+    width: 125,
     sorter: byNumber(({ diskTotalGb }) => diskTotalGb),
-    render: (_, machine) => specText(machine, diskText),
+    render: (_, machine) => <UsageText machine={machine} write={diskText} />,
+  },
+  {
+    title: 'Traffic',
+    key: 'traffic',
+    width: 120,
+    sorter: byNumber(({ trafficTb }) => trafficTb),
+    render: (_, machine) => trafficText(machine),
+  },
+  {
+    title: 'Updates',
+    key: 'updates',
+    width: 110,
+    sorter: byNumber(({ updatesWaiting }) => updatesWaiting?.security ?? null),
+    render: (_, machine) => updatesText(machine),
+  },
+  {
+    title: 'Last seen',
+    key: 'lastSeen',
+    width: 130,
+    sorter: byNumber(({ lastSeen }) => lastSeen?.sortKey ?? null),
+    render: (_, machine) => lastSeenText(machine),
   },
   { title: 'Kind', key: 'kind', width: 130, render: (_, { kind }) => machineKindLabels[kind] },
   { title: 'Hosting', key: 'hosting', width: 130, render: (_, machine) => describeHosting(machine) },

@@ -21,6 +21,7 @@ import { sendNotifications } from './sendNotifications';
 import { quickCheck } from './tasks/quickCheck';
 import { readPulse } from './tasks/readPulse';
 import { readTailscale } from './tasks/readTailscale';
+import { refreshLocationDatabase } from './tasks/refreshLocationDatabase';
 import { restartInWindow } from './tasks/restartInWindow';
 import { sendDailySummary } from './tasks/sendDailySummary';
 import { notBuiltTask, type FleetTask, type MachineTask } from './tasks/task';
@@ -56,7 +57,7 @@ const fleetTasks: Record<FleetTaskKey, FleetTask> = {
     const result = await oneAtATime(() => readDomains(database, settings, signal));
     if (result.status === 'failed') throw new Error(result.problem);
   },
-  location_database_refresh: notBuiltTask,
+  location_database_refresh: refreshLocationDatabase,
   daily_summary: sendDailySummary,
   notifications_send: sendNotifications,
   pulse_read: readPulse,

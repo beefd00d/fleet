@@ -1,4 +1,6 @@
+import { z } from 'zod';
 import type { JsonValue } from './documents';
+import { idSchema } from './formats';
 
 // What the outside services tell about machines. Each integration checks its answers with Zod before it makes one of these.
 
@@ -25,7 +27,9 @@ export interface ExternalItem {
   name: string;
   /** Compared with the addresses in Fleet, to find the machine that it is. */
   addresses: string[];
-  /** For the owner, in the list of what was found. */
+  /** True when somebody else gave it its name, which then says nothing about which machine it is. */
+  hasForeignName?: boolean;
+  /** For the owner, in the list of what was found: words as keys, and moments as ISO dates. */
   details: { [key: string]: JsonValue };
 }
 
@@ -51,3 +55,35 @@ export interface IntegrationHealth {
   /** The last good answer is older than `oldestAcceptable` allows for its schedule. */
   isOutdated: boolean;
 }
+
+/** The outside services that say how machines are, by their key in the database. */
+export const monitoringServices = { pulse: 'Pulse', tailscale: 'Tailscale' } as const;
+export type MonitoringService = keyof typeof monitoringServices;
+
+const wholeNumber = z.number('Enter a whole number').int('Enter a whole number').min(1, 'Enter 1 or more');
+const percent = wholeNumber.max(100, 'Enter 100 or less');
+const longestKeyWarningDays = 90;
+
+/** The status of a machine that no service says anything about. */
+export const notMonitoredText = 'Not monitored yet';
+
+/** From where on a machine has the status `warning`. */
+export const healthLimitsSchema = z.strictObject({
+  diskPercent: percent,
+  memoryPercent: percent,
+  trafficPercent: percent,
+  keyExpiryDays: wholeNumber.max(longestKeyWarningDays, `Enter ${longestKeyWarningDays} or less`),
+});
+export type HealthLimits = z.infer<typeof healthLimitsSchema>;
+
+/** Those of the spec, until the owner changes them. */
+export const firstHealthLimits: HealthLimits = {
+  diskPercent: 85,
+  memoryPercent: 95,
+  trafficPercent: 80,
+  keyExpiryDays: 14,
+};
+
+export const discoveredItemIdSchema = z.strictObject({ itemId: idSchema });
+export const linkItemSchema = z.strictObject({ itemId: idSchema, machineId: idSchema });
+export const linkIdSchema = z.strictObject({ linkId: idSchema });
