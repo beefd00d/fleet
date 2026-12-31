@@ -52,15 +52,11 @@
   when: not ansible_check_mode
 
 - name: Stop when Pulse could not be deployed
-  ansible.builtin.assert:
-    that: tailnet_services_deployed.rc == 0
-    fail_msg: "{{ tailnet_services_problem }}"
-    quiet: true
-  when: not ansible_check_mode
-  vars:
-    tailnet_services_problem: >-
+  ansible.builtin.fail:
+    msg: >-
       {{ (tailnet_services_deployed.stdout | from_json).problem if tailnet_services_deployed.stdout is match('{')
          else tailnet_services_deployed.stderr }}
+  when: not ansible_check_mode and tailnet_services_deployed.rc != 0
 
 - name: Say what was left as it is
   ansible.builtin.debug:
@@ -130,13 +126,11 @@
     tailnet_services_fleet_address: http://{{ tailnet_services_network.stdout }}:{{ tailnet_services_pulse_port }}
 
 - name: Stop when Pulse could not be connected
-  ansible.builtin.assert:
-    that: tailnet_services_access.rc == 0
-    fail_msg: >-
+  ansible.builtin.fail:
+    msg: >-
       {{ (tailnet_services_access.stdout | from_json).problem if tailnet_services_access.stdout is match('{')
          else tailnet_services_access.stderr }}
-    quiet: true
-  when: not ansible_check_mode
+  when: not ansible_check_mode and tailnet_services_access.rc != 0
 
 - name: Create the folder for local facts
   ansible.builtin.file:
