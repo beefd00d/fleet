@@ -22,4 +22,4 @@
 
 - name: Turn off password logins
   ansible.builtin.include_tasks: change.yml
-  when: proxmox_ssh_file is changed or not proxmox_ssh_is_right or proxmox_ssh_is_armed
+  when: proxmox_ssh_file is changed or not proxmox_ssh_is_right or proxmox_ssh_undo_waits

@@ -86,6 +86,12 @@ export function findOpenings(
   };
 }
 
+export const describePort = ({ host, port }: PublicPort) => `port ${port} of ${host}`;
+
+export const describeRefusals = (ports: PublicPort[]) =>
+  `Connections from outside to ${ports.map(describePort).sort().join(' and ')} were refused, so something answers there: ` +
+  'either the firewall lets them through to a machine where nothing listens, or a firewall refuses them itself. Fleet cannot tell which.';
+
 export const hiddenRuleAdvice =
   'A rule that Fleet did not find lets the internet in. "sudo ufw status" and /etc/ufw/before.rules on the machine can show it.';
 
