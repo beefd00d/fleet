@@ -27,7 +27,8 @@ sshd_other_port_files: "{{ sshd_other_ports.files | selectattr('path', 'match', 
 sshd_socket_file: /etc/systemd/system/ssh.socket.d/fleet.conf
 sshd_expected_ports: "{{ [] if sshd_turned_off else sshd_ports | sort }}"
 # A run that was cut off in the firewall role leaves its undo armed. The firewall role comes later in the same run, and confirms it
-# with the settings of this role. With the tag of this role alone nobody would.
+# with the settings of this role. With the tag of this role alone, or without that of the firewall role, nobody would.
 sshd_firewall_finishes_undo: >-
   {{ (sshd_undo.stdout | from_json).armed_by | default('', true) == 'firewall'
-     and ansible_run_tags | intersect(['all', 'firewall']) | length > 0 }}
+     and ansible_run_tags | intersect(['all', 'firewall']) | length > 0
+     and 'firewall' not in ansible_skip_tags }}
