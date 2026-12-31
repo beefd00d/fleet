@@ -3,7 +3,7 @@ import { systemSections, systemSectionTitles, type SystemSection } from '../../s
 import type { Reader } from '../database/connection';
 import { systemDetails } from '../database/schema';
 import { formatMoment } from '../formatMoment';
-import { compareVersions, type Difference } from './compareVersions';
+import { compareVersions, completeFirst, type Difference } from './compareVersions';
 import { addDays, dayOf, endOfDay, startOfDay } from './dayBounds';
 import { describeData } from './describeData';
 import { sectionParts } from './parts';
@@ -161,7 +161,7 @@ export function readSystemChanges(
     .where(eq(systemDetails.machineId, machineId))
     .groupBy(systemDetails.section)
     .all();
-  const late = firstRead.filter(({ at }) => at > start.getTime() && at < end.getTime());
+  const late = firstRead.filter(({ at }) => at > start.getTime());
   const lateMoments = [...new Set(late.map(({ at }) => at))].toSorted((first, second) => first - second);
   return {
     from: firstDay,
@@ -192,7 +192,14 @@ function listChanges(section: SystemSection, versions: Version[]) {
       steps.set(difference.id, { difference, at: version.firstSeenAt });
     }
   }
-  const whole = compareVersions(section, first.data, last.data);
+  const whole = compareVersions(
+    section,
+    completeFirst(
+      section,
+      versions.map(({ data }) => data),
+    ),
+    last.data,
+  );
   const isInWhole = new Set(whole.map(({ id }) => id));
   return [
     ...whole.map((difference) => ({

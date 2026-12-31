@@ -382,7 +382,7 @@ The database does not check these.
   as the time before does a missing item count as gone, because then Fleet was as blind before. Without this, a user that was removed would never be noticed on a machine whose list is always incomplete.
 - **A restart of Docker makes no version.** Left out or made equal: `veth` and similar interfaces, the hardware address and state of Docker's bridges, containers of Swarm (stored under the name of the service),
   ports from 32768 to 60999 that a program or Docker chose, the sockets of `docker-proxy`, and the order of every list from Docker. A TCP port in that range on which a program itself answers
-  others stays exact. While a container is down that Docker should start by itself, the list of the ports of containers counts as incomplete.
+  others stays exact. While a container is down that Docker should start by itself, its ports count as unread.
 - **An answer that is older than the saved one is ignored.** One of the same moment replaces it.
 - **Limits, because the machine decides what it sends:** 1,100 characters for a text, 10,000 items for a list, 5 MB of older versions for a section. The oldest go first.
 - **Kept for a year** after they were replaced, by `removeOldVersions` in the reader `systemDetails.ts`.

@@ -20,8 +20,8 @@ import type {
 
 /** What one reading says about one part of a section. */
 export type PartAnswer =
-  /** With `problems`, something can be missing in it. */
-  | { value: unknown; problems?: string[] }
+  /** With `problems`, something can be missing in it: any item of a list, or only those for which `canMiss` is true. */
+  | { value: unknown; problems?: string[]; canMiss?: (item: object) => boolean }
   /** The machine could not tell, so what is known stays. */
   | { reason: string }
   /** The machine has none, and a page needs no word about it. */
@@ -324,20 +324,33 @@ const isDockerProxy = ({ processes }: AuditValue<'exposure.listening'>[number]) 
 
 /**
  * Docker lists no ports of a container that does not run. While Docker restarts, that must not look as if they were closed for good, so
- * the list counts as incomplete as long as a container is down that Docker should start by itself.
+ * those of a container count as unread as long as it is down and Docker should start it by itself. Docker does not do that for
+ * `on-failure` when it starts.
  */
 function withStoppedContainers(
   containers: AuditAnswer<AuditValue<'containers.containers'>>,
   ports: PartAnswer | undefined,
 ): PartAnswer | undefined {
-  if (containers.status !== 'known' || !ports || !('value' in ports)) return ports;
-  const stopped = describeContainers(containers.value).filter(
-    ({ now, restartPolicy, isSwarmService }) =>
-      now?.state !== 'running' && (isSwarmService || (restartPolicy !== null && restartPolicy !== 'no')),
+  if (!ports || !('value' in ports)) return ports;
+  const problems = [...(ports.problems ?? [])];
+  if (containers.status === 'unknown') {
+    return { ...ports, problems: [...problems, `The containers could not be read: ${containers.reason}`] };
+  }
+  if (containers.status !== 'known' && containers.status !== 'partial') return ports;
+  const stopped = new Set(
+    describeContainers(containers.value)
+      .filter(
+        ({ now, restartPolicy, isSwarmService }) =>
+          now?.state !== 'running' &&
+          (isSwarmService || restartPolicy === 'always' || restartPolicy === 'unless-stopped'),
+      )
+      .map(({ name }) => name),
   );
-  if (stopped.length === 0) return ports;
-  const names = stopped.map(({ name }) => name).toSorted();
-  return { ...ports, problems: [...(ports.problems ?? []), `These containers do not run: ${names.join(', ')}`] };
+  if (stopped.size > 0) problems.push(`These containers do not run: ${[...stopped].toSorted().join(', ')}`);
+  if (containers.status === 'partial') return { ...ports, problems: [...problems, ...containers.problems] };
+  if (stopped.size === 0) return ports;
+  const isOfStopped = (item: object) => stopped.has((item as ContainerPortItem).container);
+  return { ...ports, problems, ...(!ports.problems && { canMiss: isOfStopped }) };
 }
 
 function describeListening(sockets: AuditValue<'exposure.listening'>): ListeningItem[] {

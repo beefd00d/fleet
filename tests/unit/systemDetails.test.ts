@@ -266,7 +266,30 @@ describe('an incomplete answer', () => {
     expect(changes).toEqual([]);
     expect(knownSince).toEqual([{ at: expect.stringContaining('Nov 4'), titles: ['Software'] }]);
     const whole = readSystemChanges(database, { machineId, from: '2026-11-01', to: '2026-11-02' }, timeZone);
-    expect(whole.knownSince).toMatchObject([{ at: expect.stringContaining('Nov 2') }]);
+    expect(whole.knownSince).toMatchObject([
+      { at: expect.stringContaining('Nov 2') },
+      { at: expect.stringContaining('Nov 4'), titles: ['Software'] },
+    ]);
+    const earlier = readSystemChanges(database, { machineId, from: '2026-10-01', to: '2026-10-10' }, timeZone);
+    expect(earlier.knownSince).toHaveLength(2);
+  });
+
+  it('shows a change of what an older fleet-audit did not give, also from before it was known', () => {
+    const withOptions = (options: string[] | null, zone: string | null) =>
+      changed((audit) => {
+        const [first] = valueOf<Record<string, unknown>[]>(audit, 'hardware.filesystems');
+        if (first && options) first.options = options;
+        else delete first?.options;
+        if (zone) setAnswer(audit, 'system.timezone', { status: 'known', value: { name: zone } });
+        else delete audit.sections.system?.timezone;
+      });
+    save(withOptions(null, null), start);
+    save(withOptions(['rw'], 'UTC'), daysLater(1));
+    save(withOptions(['rw', 'noexec'], 'Europe/Paris'), daysLater(2));
+    expect(allChanges().filter(({ section }) => section === 'filesystems' || section === 'system')).toMatchObject([
+      { name: 'Timezone', kind: 'changed', changes: [{ before: 'UTC', after: 'Europe/Paris' }] },
+      { kind: 'changed', changes: [{ label: 'Options', before: 'rw', after: 'rw, noexec' }] },
+    ]);
   });
 
   it('says nothing about what an older fleet-audit did not give', () => {
@@ -282,6 +305,76 @@ describe('an incomplete answer', () => {
 });
 
 describe('what changes all the time', () => {
+  const withContainers = (
+    containers: { name: string; state: string; policy?: string; address?: string }[],
+    answer: { status: string; problems?: string[]; reason?: string } = { status: 'known' },
+  ) =>
+    changed((audit) => {
+      const [web] = valueOf<Record<string, unknown>[]>(audit, 'containers.containers');
+      const listed = containers.map(({ name, state, policy = 'always' }) => ({
+        ...web,
+        name,
+        state,
+        restart_policy: policy,
+        swarm_service: null,
+        ports: [],
+      }));
+      const ports = containers
+        .filter(({ state }) => state === 'running')
+        .map(({ name, address = '0.0.0.0' }) => ({
+          container: name,
+          image: 'example',
+          protocol: 'tcp',
+          address,
+          port: name === 'web' ? 8080 : 5432,
+          container_port: 80,
+          scope: 'any',
+        }));
+      setAnswer(audit, 'containers.containers', { value: listed, ...answer });
+      setAnswer(audit, 'exposure.container_ports', { status: 'known', value: { containers: ports, services: [] } });
+    });
+  const portChanges = () =>
+    allChanges()
+      .filter(({ section }) => section === 'open_ports')
+      .map(({ kind, name }) => `${kind} ${name}`)
+      .toSorted();
+
+  it('keeps only the ports of the containers that are down', () => {
+    save(
+      withContainers([
+        { name: 'web', state: 'running' },
+        { name: 'db', state: 'running' },
+      ]),
+      start,
+    );
+    save(
+      withContainers([
+        { name: 'web', state: 'exited' },
+        { name: 'db', state: 'running', address: '127.0.0.1' },
+      ]),
+      daysLater(1),
+    );
+    expect(portChanges()).toEqual(['added 127.0.0.1:5432 → 80/tcp', 'removed 0.0.0.0:5432 → 80/tcp']);
+    expect(listOf('open_ports', 'containerPorts').map(({ name }) => name)).toContain('0.0.0.0:8080 → 80/tcp');
+  });
+
+  it.each([
+    { status: 'partial', problems: ['one container did not answer'] },
+    { status: 'unknown', reason: 'timed out' },
+  ])('keeps the ports when the containers are $status', (answer) => {
+    save(withContainers([{ name: 'web', state: 'running' }]), start);
+    save(withContainers([{ name: 'web', state: 'exited' }], answer), daysLater(1));
+    save(withContainers([{ name: 'web', state: 'running' }]), daysLater(2));
+    expect(versionsOf('open_ports')).toHaveLength(1);
+  });
+
+  it('does not wait for a container that Docker does not start again', () => {
+    save(withContainers([{ name: 'job', state: 'running', policy: 'on-failure' }]), start);
+    save(withContainers([{ name: 'job', state: 'exited', policy: 'on-failure' }]), daysLater(1));
+    expect(portChanges()).toEqual(['removed 0.0.0.0:5432 → 80/tcp']);
+    expect(readSystemSection(database, { machineId, section: 'open_ports' }, timeZone)?.notes).toEqual([]);
+  });
+
   it('makes no version of the open ports while Docker restarts', () => {
     type Docker = 'running' | 'starting' | 'stopped';
     const withPorts = (docker: Docker, port: number) =>

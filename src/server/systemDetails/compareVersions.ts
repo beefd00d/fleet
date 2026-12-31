@@ -39,6 +39,38 @@ export function compareVersions(section: SystemSection, older: SectionData, newe
   });
 }
 
+/**
+ * The first of some versions, oldest first, with what it did not say yet as it was when it was first said. An older fleet-audit gives
+ * less, and without this a change after that would be missing when the two ends are compared.
+ */
+export function completeFirst(section: SystemSection, versions: SectionData[]): SectionData {
+  const complete: SectionData = { ...versions[0] };
+  for (const [key, part] of Object.entries(sectionParts[section])) {
+    const known = versions.map((version) => version[key]).filter((value) => value !== undefined);
+    if (known.length === 0) continue;
+    complete[key] = part.kind === 'list' ? completeItems(part, known as object[][]) : known[0];
+  }
+  return complete;
+}
+
+function completeItems(part: ListPart, [first = [], ...later]: object[][]): object[] {
+  const places = new Map(first.map((item, index) => [itemId(part, item), index]));
+  const items = [...first];
+  let before = new Set(first);
+  for (const list of later) {
+    for (const item of list) {
+      // Most items of two versions are the same objects.
+      if (before.has(item)) continue;
+      const place = places.get(itemId(part, item));
+      const old = place === undefined ? undefined : items[place];
+      if (place !== undefined && old && Object.keys(item).some((key) => !(key in old)))
+        items[place] = { ...item, ...old };
+    }
+    before = new Set(list);
+  }
+  return items;
+}
+
 function compareLists(key: string, part: ListPart, older: object[], newer: object[]): Difference[] {
   // Most items of two versions are the same objects.
   const [inOlder, inNewer] = [new Set(older), new Set(newer)];

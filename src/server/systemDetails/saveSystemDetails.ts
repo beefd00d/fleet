@@ -71,7 +71,15 @@ function mergeList(
   part: ListPart,
   found: unknown[],
   before: object[] | undefined,
-  { isBlind, keptBefore }: { isBlind: 'no' | 'as before' | 'in another way'; keptBefore: string[] },
+  {
+    isBlind,
+    keptBefore,
+    canMiss = () => true,
+  }: {
+    isBlind: 'no' | 'as before' | 'in another way';
+    keptBefore: string[];
+    canMiss?: ((item: object) => boolean) | undefined;
+  },
 ): MergedList {
   const known = new Map((before ?? []).map((item) => [itemId(part, item), item]));
   const items = arrangeItems(part, found).map((item) => {
@@ -83,7 +91,7 @@ function mergeList(
   const filled = items.map((item) => fillEmpty(item, known.get(itemId(part, item))));
   const present = new Set(items.map((item) => itemId(part, item)));
   const kept = [...known].filter(
-    ([id]) => !present.has(id) && (isBlind === 'in another way' || keptBefore.includes(id)),
+    ([id, item]) => !present.has(id) && canMiss(item) && (isBlind === 'in another way' || keptBefore.includes(id)),
   );
   const together = part.isOrdered
     ? putBack(part, filled, before ?? [], new Set(kept.map(([id]) => id)))
@@ -164,6 +172,7 @@ function mergeSection(
     const { items, kept } = mergeList(part, value as unknown[], old as object[] | undefined, {
       isBlind: answer.problems === undefined ? 'no' : isBlindAsBefore ? 'as before' : 'in another way',
       keptBefore: before?.now?.kept?.[key] ?? [],
+      canMiss: answer.canMiss,
     });
     merged[key] = items.slice(0, mostItems);
     if (items.length > mostItems) problems.push(cutListProblem);
