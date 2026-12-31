@@ -5,6 +5,7 @@ import { TimedValue } from '../common/TimedValue';
 import { CopyableText } from '../common/CopyableText';
 import { DeleteButton } from './DeleteButton';
 import { OutsideChange } from './OutsideChange';
+import { PointBackButton } from './PointBackButton';
 import { RecordValue } from './RecordValue';
 import { withoutDomain } from './recordText';
 import { TakeOverButton } from './TakeOverButton';
@@ -53,7 +54,7 @@ export function NameItem({ domainName, entry }: { domainName: string; entry: Poi
 
 function NameActions({
   domainName,
-  entry: { name, reach, machineId, runsOn, records },
+  entry: { name, reach, machineId, runsOn, lastMove, records },
 }: {
   domainName: string;
   entry: PointedName;
@@ -64,6 +65,7 @@ function NameActions({
       <Link to="/domains/$name/point" params={{ name: domainName }} search={{ record: records[0]?.id }}>
         Edit
       </Link>
+      {lastMove && <PointBackButton move={lastMove} />}
       <DeleteButton name={name} records={records} />
       {reach === 'internet' && machineId && !place.startsWith('*') && (
         <Link

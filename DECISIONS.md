@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.56.0 |
+| Version | 0.57.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 21:45 CST |
+| Last modified | 2026-12-30 22:28 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -239,3 +239,13 @@ Choices made where the spec left room, with the reason. Newest last.
 | 227 | A confirmation that is not through when the undo takes over counts as none | Otherwise a confirm that hangs could cancel an undo that is already restoring |
 | 228 | A saved state never turns password login on again, and never drops an allow or deny list of SSH; a state that would is treated as damaged | An old or damaged copy must not make the machine weaker than it is now |
 | 229 | After a test agent printed the file of test logins on 2026-12-30, the owner chose to go on with the build and to replace all secrets at the end | Recorded in `TODO.md`, row 10 |
+| 230 | `domain.managed` is the only place that says which domains Fleet may change; the access of the key at Porkbun is the outer limit | Two lists would drift apart |
+| 231 | Moving a name to a machine whose IPv6 could not be checked keeps the AAAA record, with a warning. It is not preselected only when the service answered over IPv4 and not over IPv6. A new name gets both only when both answered | A central machine without IPv6 would otherwise drop the AAAA record on every move |
+| 232 | An undo is refused when a record of the name was changed or added since, the machine lost the address, the name belongs to a machine, the records are still being changed, the answer of Porkbun is unknown, or the domain is not managed any more | Each of these would send visitors to two machines or to an address of somebody else |
+| 233 | "Run again" is refused for a change that was undone | It would silently make the change again |
+| 234 | Records that need the new address of a machine are worked out when a page opens, not saved | A saved list can be out of date |
+| 235 | The name of a machine that was deleted at Porkbun and that the owner keeps deleted comes back with the next setup of that machine; the page says so | The setup makes the names of its machine |
+| 236 | A job that waits for public DNS goes back to the queue with a time before which nobody takes it, and is shown as running | It takes none of the three places from setups, holds up no update and survives a restart, without a migration |
+| 237 | Fleet waits at most 20 minutes for public DNS and then tests the site anyway; that step ends as skipped, with what each server still gives | The guide promises 10 to 20 minutes, and "done" would claim that they agree |
+| 238 | A site that does not work after a move is asked again for 5 minutes, then the job fails with "the records are changed". An invalid certificate counts only when the old machine had a valid one | Many machines get a certificate only after DNS points at them. The owner decides about Point back, Fleet never does it alone |
+| 239 | Point back works while Fleet still waits for public DNS; the earlier job then ends its steps as skipped | A broken site should not have to wait 20 minutes |

@@ -15,7 +15,7 @@ import { formatMoment } from '../formatMoment';
 import { readPorkbunKeys, type PorkbunSettings } from '../integrations/porkbunAccess';
 import { describeAddress, normalizeAddress } from '../machines/addressScope';
 import { readSavedSetting } from '../savedSettings';
-import { readHistory } from './history';
+import { findLastMove, readHistory } from './history';
 import { machineNamePurpose } from './machineNames';
 import { isAddressType, wholeName, type ManagedRecord } from './planRecords';
 import { readingKey, readingSchema } from './readDomains';
@@ -144,6 +144,13 @@ function readRecords(database: Reader, { id, name: domainName }: Domain, known: 
             : []),
           ...listNameWarnings(records, ofName.length > group.length),
         ],
+        lastMove:
+          first.owner === 'fleet' && first.purpose !== machineNamePurpose
+            ? findLastMove(
+                database,
+                group.map(({ id: recordId }) => recordId),
+              )
+            : null,
         takeOverProblem: findTakeOverProblem(ofName),
       },
     ];

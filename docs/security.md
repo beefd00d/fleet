@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.37.0 |
+| Version | 0.38.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 21:48 CST |
+| Last modified | 2026-12-30 22:28 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -139,6 +139,9 @@ The keys of Porkbun and the client of Tailscale are entered in the app and saved
   and reads only the status. It accepts a wrong certificate, because it reports that, and nothing secret is sent.
 - **A name for Tailscale only is no protection.** Fleet does not yet block a request for it on the public address of the machine, and the form says so.
 - The key at Porkbun is the limit that holds even when Fleet has a fault or was taken over: give it only the domains that Fleet should manage.
+
+**What others learn from a change.** After a name was pointed at a machine, the worker asks Cloudflare, Google and Quad9 for that name, without encryption. They learn the name and the public address
+of the central machine. The name is public in DNS anyway. The test of the site asks only the new address and the one before, and only when they are public or on the tailnet.
 
 ## Who can reach what
 

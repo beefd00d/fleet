@@ -9,12 +9,15 @@ export type Job = typeof job.$inferSelect;
 /** The note of a step that ended because the worker did. A page shows such a step and its job as interrupted. */
 export const interruptedNote = "Fleet's worker stopped before this step had finished. Run it again to continue";
 
+export const cancelledNote = 'Cancelled while this step was running';
+
 /**
- * Takes the oldest queued job of a type the worker knows, or returns undefined. Never two jobs on one machine at once,
+ * Takes the oldest queued job of a type the worker knows, except one that looks again later, or returns undefined. Never two jobs on one machine at once,
  * and none while Fleet is being updated.
  * The choice and the change are one statement, so that two workers cannot take the same job.
  */
 export function claimJob(database: Database, knownTypes: readonly string[]): Job | undefined {
+  const now = new Date();
   const busyMachines = database
     .select({ machineId: job.machineId })
     .from(job)
@@ -27,6 +30,7 @@ export function claimJob(database: Database, knownTypes: readonly string[]): Job
         eq(job.status, 'queued'),
         inArray(job.type, [...knownTypes]),
         not(isUpdateRunning),
+        sql`coalesce(json_extract(${job.parameters}, '$.notBefore'), 0) <= ${now.getTime()}`,
         or(isNull(job.machineId), notInArray(job.machineId, busyMachines)),
       ),
     )
@@ -34,7 +38,12 @@ export function claimJob(database: Database, knownTypes: readonly string[]): Job
     .limit(1);
   return database
     .update(job)
-    .set({ status: 'running', startedAt: new Date(), finishedAt: null })
+    .set({
+      status: 'running',
+      // One that looks again has been under way since its first time.
+      startedAt: sql`iif(json_extract(${job.parameters}, '$.notBefore') is null, ${sql.param(now, job.startedAt)}, ${job.startedAt})`,
+      finishedAt: null,
+    })
     .where(eq(job.id, sql`(${next})`))
     .returning()
     .get();

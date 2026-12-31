@@ -1,7 +1,7 @@
 import { and, desc, eq, gt, inArray, isNotNull } from 'drizzle-orm';
-import { isUsedForEmail, type DnsSave } from '../../shared';
+import { isUsedForEmail, type DnsSave, type Move } from '../../shared';
 import type { Reader } from '../database/connection';
-import { dnsChange, dnsRecord, domain } from '../database/schema';
+import { dnsChange, dnsRecord, domain, machine } from '../database/schema';
 import { formatMoment } from '../formatMoment';
 import { findConflict } from './findConflict';
 import { machineNamePurpose } from './machineNames';
@@ -14,6 +14,8 @@ import { savedRecordSchema, type SavedRecord } from './savedRecord';
 
 /** The page shows the newest changes. Older ones stay in the database. */
 const shownChanges = 60;
+/** How the reason of an undo begins. */
+export const undoPrefix = 'Undo: ';
 
 const selectChanges = (database: Reader) =>
   database
@@ -119,6 +121,37 @@ export function findUndoProblem(database: Reader, changes: readonly SavedChange[
     if (row.outside) return outsideProblem;
   }
   return null;
+}
+
+/** A move is a change after which a record follows another machine. */
+export function readMove(database: Reader, saveId: string): Move | null {
+  const changes = listSave(database, saveId);
+  const moved = changes.find(({ before, after }) => {
+    const [from, to] = [before?.link?.machineId, after?.link?.machineId];
+    return Boolean(from) && Boolean(to) && from !== to;
+  });
+  // Pointing back is no move to offer that for: it would lead to the machine that the owner just left.
+  if (!moved?.before || moved.reason?.startsWith(undoPrefix)) return null;
+  const machineId = moved.before.link?.machineId ?? '';
+  return {
+    name: wholeName(moved.domainName, moved.before),
+    saveId,
+    machineName: database.select().from(machine).where(eq(machine.id, machineId)).get()?.name ?? 'the machine before',
+    problem: findUndoProblem(database, changes),
+  };
+}
+
+/** The last change of these records, when it was a move that can be undone. */
+export function findLastMove(database: Reader, recordIds: string[]): Move | null {
+  const last = database
+    .select({ saveId: dnsChange.saveId })
+    .from(dnsChange)
+    .where(and(inArray(dnsChange.dnsRecordId, recordIds), eq(dnsChange.result, 'succeeded')))
+    .orderBy(desc(dnsChange.changedAt))
+    .limit(1)
+    .get();
+  const move = last?.saveId ? readMove(database, last.saveId) : null;
+  return move?.problem === null ? move : null;
 }
 
 /** What was changed in a domain. A save is shown whole, also when it changed other domains. */

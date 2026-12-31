@@ -15,6 +15,7 @@ export const jobTypes = [
   'read_domains',
   'check_service',
   'change_records',
+  'point_name',
 ] as const;
 export const jobTypeSchema = z.enum(jobTypes);
 export type JobType = z.infer<typeof jobTypeSchema>;
@@ -30,6 +31,7 @@ export const jobTitles: Readonly<Record<JobType, string>> = {
   read_domains: 'Read the domains',
   check_service: 'Check a service before its name points at a machine',
   change_records: 'Change records in DNS',
+  point_name: 'Point a name at a machine',
 };
 
 /** The steps of each job, in the order in which they run. */
@@ -75,10 +77,11 @@ export const jobStepKeys = {
   read_domains: ['read_domains'],
   check_service: ['check_service'],
   change_records: ['change_records'],
+  point_name: ['change_records', 'wait_for_dns', 'test_site'],
 } as const satisfies Record<JobType, readonly string[]>;
 
 /** The jobs about domains. They belong to no machine and need no login. */
-const domainJobTypes = ['read_domains', 'check_service', 'change_records'] as const satisfies JobType[];
+const domainJobTypes = ['read_domains', 'check_service', 'change_records', 'point_name'] as const satisfies JobType[];
 export const isDomainJob = (type: string) => (domainJobTypes as readonly string[]).includes(type);
 
 /** The jobs that set up a machine from the first login on. The kind of the machine decides which one. */
@@ -115,6 +118,8 @@ export const jobStepTitles: Readonly<Record<JobStepKey, string>> = {
   read_domains: 'Read the domains and their records',
   check_service: 'Ask the machine for the service',
   change_records: 'Change the records',
+  wait_for_dns: 'Wait until public DNS shows it',
+  test_site: 'Test the site',
 };
 
 /**
@@ -157,8 +162,14 @@ export const failureReasons = [
 export const failureReasonSchema = z.enum(failureReasons);
 export type FailureReason = z.infer<typeof failureReasonSchema>;
 
-/** How a step ended. The note is a sentence for the owner. A step that fails throws a `StepFailure` instead. */
-export type StepResult = { status: 'succeeded' } | { status: 'skipped'; note: string };
+/**
+ * How a step ended. The note is a sentence for the owner. A step that fails throws a `StepFailure` instead. With `waiting` the
+ * step is called again at `until`, and the job leaves its place to others in between.
+ */
+export type StepResult =
+  | { status: 'succeeded'; note?: string }
+  | { status: 'skipped'; note: string }
+  | { status: 'waiting'; note: string; until: Date };
 
 const longestUsername = 32;
 const longestPassword = 1024;
@@ -271,10 +282,21 @@ export interface JobStepView {
   key: string;
   title: string;
   state: JobStepState;
-  /** Why it was skipped or failed. */
+  /** Why it was skipped or failed, what it waits for, or what it found. */
   note: string | null;
   startedAt: string | null;
   finishedAt: string | null;
+}
+
+export interface Move {
+  /** The whole name. */
+  name: string;
+  /** What **Point back** undoes. */
+  saveId: string;
+  /** Where the name pointed before. */
+  machineName: string;
+  /** Why **Point back** does not work, or null. */
+  problem: string | null;
 }
 
 export interface JobPage extends JobSummary {
@@ -283,6 +305,8 @@ export interface JobPage extends JobSummary {
   steps: JobStepView[];
   /** The domains whose records it changes. */
   domainNames: string[];
+  /** Only for a job that moved a name to another machine. */
+  move: Move | null;
   /** True until the worker has let go of it, also for a moment after it was cancelled. Ask again while it is true. */
   isActive: boolean;
   canCancel: boolean;

@@ -17,6 +17,7 @@ import {
 } from '../../shared';
 import { CopyableAddress } from '../common/CopyableAddress';
 import { useChange } from '../common/useChange';
+import { MovingNote } from './MovingNote';
 import { addressesOf } from './PointName';
 
 const familyChoices = {
@@ -25,6 +26,11 @@ const familyChoices = {
   ipv6: { label: 'IPv6 only', families: ['ipv6'] },
 } as const satisfies Record<string, { label: string; families: readonly AddressFamily[] }>;
 type FamilyChoice = keyof typeof familyChoices;
+
+const saveLabels = {
+  move: { checked: 'Move', unsure: 'Move anyway', unchecked: 'Move without the check' },
+  save: { checked: 'Save', unsure: 'Save anyway', unchecked: 'Save without the check' },
+} as const;
 
 const stateIcons: Readonly<Record<CheckState, ReactNode>> = {
   passed: <CheckCircleOutlined className="text-success" aria-label="Fine" />,
@@ -58,6 +64,9 @@ export function PointReview(props: PointReviewProps) {
   const families: readonly AddressFamily[] = familyChoices[choice].families;
   const isUnsure = !check || check.lines.some(({ state }) => state === 'warning');
   const isMove = entry !== null && entry.machineId !== reached.id;
+
+  const labels = saveLabels[isMove ? 'move' : 'save'];
+  const from = entry?.records.flatMap(({ owners }) => owners)[0]?.machineName ?? 'the old machine';
 
   const addressOf = (family: AddressFamily) => {
     const picked = pointing.addresses[family];
@@ -164,6 +173,7 @@ export function PointReview(props: PointReviewProps) {
           description={`Visitors reach ${reached.name}, and the service runs on ${runsOn.name}. Fleet does not configure the proxy between them.`}
         />
       )}
+      {isMove && <MovingNote from={from} />}
       <section aria-label="What changes in DNS">
         <h3 className="mt-0 mb-2 text-base font-semibold">What changes in DNS</h3>
         <ul className="m-0 flex list-none flex-col gap-1 p-0">
@@ -181,7 +191,7 @@ export function PointReview(props: PointReviewProps) {
       </section>
       <Space wrap>
         <Button type="primary" loading={isSaving} onClick={() => void save()}>
-          {!hasEnded ? 'Save without the check' : isUnsure ? 'Save anyway' : 'Save'}
+          {!hasEnded ? labels.unchecked : isUnsure ? labels.unsure : labels.checked}
         </Button>
         <Button onClick={onBack}>Back</Button>
       </Space>

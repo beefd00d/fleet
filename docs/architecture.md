@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.41.0 |
+| Version | 0.42.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2026-12-30 22:03 CST |
+| Last modified | 2026-12-30 22:28 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -287,7 +287,7 @@ owner decided, and queues a job.
 | **Managed**, the one place that says which domains Fleet may change | `domain.managed`, set by `setDomainManaged` in `src/server/dns/changeDomains.ts`. The domain of the machines is managed from its first use, because the installer asked for it. The access of the key at Porkbun is the outer limit |
 | Reading: every 15 minutes (`domains_read`), and the job `read_domains` after **Read now** and after Managed was turned on | `readDomains` in `readDomains.ts` |
 | What a page shows | `domainPages.ts`. It finds the machine of an address when the page is opened, so a machine that is added later is there at once |
-| Changing records | The job `change_records`, which calls `applyChanges` in `applyChanges.ts` |
+| Changing records | The jobs `change_records` and `point_name`. Their first step calls `applyChanges` in `applyChanges.ts` |
 | Whether a record can be beside the others | `findConflict.ts` |
 
 **A domain that is not managed** has only its name in Fleet. Its records are never asked for. Turning Managed off changes nothing at Porkbun: the records of others are
@@ -324,7 +324,8 @@ When a record was not as expected, the step reads the domains again, so that the
 
 ### What the owner changes
 
-Everything is in `src/server/dns/changeNames.ts`. Each function checks the input against what is saved now and queues one `change_records`. All of them send the records as the page
+Everything is in `src/server/dns/changeNames.ts`. Each function checks the input against what is saved now and queues one job: `point_name` when the save points one name at an address
+(`pointsOneName` in `pointedName.ts`), otherwise `change_records`. All of them send the records as the page
 showed them (`SeenRecord`), and are refused when one is something else by now or has a change outside that nobody decided about.
 
 | What | Function |
@@ -353,9 +354,21 @@ With `coversNames` the job also stops when a record was added to the entry after
 - The owner can save in spite of a warning, and without waiting for the check.
 
 **Undo** puts back `before` of each change that was made, as a new save, which can be undone too. `findUndoProblem` in `history.ts` says when that does not work: a record was changed again, something else has the
-name by now, the answer of Porkbun is unknown, the job has not ended, a record of the name was added or moved
+name by now, the answer of Porkbun is unknown, its records are still being changed, a record of the name was added or moved
 since, the machine has lost the address, or it is the name of a machine. The new save has the ID of the old one in `undoes`, and a job whose save was undone cannot be run again,
 unless the undo ended before its first change.
+
+**After the change** `point_name` goes on with two steps, which change nothing:
+
+| Step | What it does |
+|---|---|
+| `wait_for_dns` | Asks 1.1.1.1, 8.8.8.8 and 9.9.9.9 for A and AAAA every 15 seconds, until all give exactly the new addresses, and none for a type that was removed. After 20 minutes it ends as skipped with what each still gives. Skipped at once when the domain has other nameservers, and outside production |
+| `test_site` | Asks each new address for the site by name, as the check before saving does, and compares with the address before. Repeats that for 5 minutes, because a machine often gets its certificate only after DNS points at it, and then fails. An address without a way there is "not checked", and a job where that is all of them ends the step as skipped |
+
+Both read what is saved now (`readPointedSave`), and are skipped when the name was changed again since.
+
+**A move** is a save after which a record follows another machine (`readMove` in `history.ts`). `MovingNote` says before and after it that it moves visitors, not data. **Point back** is the undo of that save. It is
+on the page of the job and, while it is possible, at the name (`PointedName.lastMove`). It works as soon as the records are changed, also while the job still waits. Pointing back is not offered as a move itself.
 
 **A new address.** Nothing is saved about it: `listOutdatedRecords` compares each record of Fleet with the address that its machine has now. The page of the machine and the Domains pages show the list with one button for all.
 
@@ -404,9 +417,14 @@ Server functions for the pages, in `src/functions/jobs.ts`:
   - A Proxmox node never has it (`canUseTailscaleSsh`), because it takes port 22 of the tailnet address from the node.
   - A machine without an SSH server has only the host keys that Tailscale made. `keepHostKeys` copies them to `/etc/ssh` after the system was checked, so
     the SSH server that is installed later keeps the fingerprint.
-- A step ends as `succeeded`, as `skipped` with a note, or throws. Skipped never fails the job. After a failure the later
+- A step ends as `succeeded`, as `skipped` with a note, as `waiting`, or throws. Skipped never fails the job. After a failure the later
   steps stay `pending`, and running it again starts with the first step that has not succeeded. Skipped steps are tried
   again too.
+
+- **A step that waits for something outside** returns `lookAgainIn(milliseconds, note)`. The step goes back to `pending`, the job goes back to the queue with `notBefore` in its parameters, and
+  `claimJob` leaves it there until then. So it takes none of the three places, holds up no update, and goes on after a restart of the worker.
+  The step is called again from its beginning, with the `startedAt` of the first time, so that it can limit the wait. Pages show such a job as running, and it can be cancelled.
+  Only for a job without `begin`, `end` and a machine: those would run each time, and another job could take the machine in between.
 
 | Part | Where |
 |---|---|
@@ -449,8 +467,9 @@ for each type, and `pnpm typecheck` fails when a key has none.
 | `check_service` | `check_service` | `checkService` in `src/worker/domains/checkService.ts` |
 | `read_domains` | `read_domains` | `readAllDomains` in `src/worker/domains/records.ts` |
 | `change_records` | `change_records` | `changeRecords` in the same file |
+| `point_name` | `change_records`, `wait_for_dns`, `test_site` | `changeRecords`, and `waitForDns.ts` and `testSite.ts` in the same folder |
 
-The last three belong to no machine (`isDomainJob`), so any number of them can be in the queue. `oneAtATime` makes the two that ask Porkbun wait for each other.
+The last four belong to no machine (`isDomainJob`), so any number of them can be in the queue. `oneAtATime` makes those that ask Porkbun wait for each other.
 
 The database has no list of job types or steps, so a new one needs no migration. See "Allowed values" in `docs/data-model.md`.
 

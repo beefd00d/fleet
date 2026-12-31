@@ -1,0 +1,61 @@
+import { readPointedSave } from '../../server/dns/pointedName';
+import { jobParametersSchema } from '../../server/jobs/jobParameters';
+import { lookAgainIn, skipped, StepFailure, succeededWith, type Step } from '../jobContext';
+import { compareSite, isAskable, isReachable, isWildcard } from './lookAtSite';
+import { outdatedNote } from './waitForDns';
+
+const pauseMilliseconds = 30_000;
+/** A machine often gets the certificate for a name only after DNS points at it. */
+const longestWaitMinutes = 5;
+
+type Finding = { state: 'fine' | 'broken' | 'unchecked'; text: string };
+
+/** Asks each new address for the site by its name, and again for some minutes while that does not work. Changes nothing. */
+export const testSite: Step = async ({ database, job, log, signal, startedAt }) => {
+  const { save } = jobParametersSchema.parse(job.parameters);
+  const pointed = save && readPointedSave(database, save);
+  if (!pointed) throw new StepFailure('This job does not say what to test');
+  const { name, records, isOutdated } = pointed;
+  if (isOutdated) return skipped(outdatedNote);
+  if (isWildcard(name)) return skipped(`${name} stands for many names, so there is no site to test`);
+  const findings: Finding[] = [];
+  try {
+    for (const { address, before } of records) {
+      if (address !== null) findings.push(await testAddress(name, { address, before }, signal));
+    }
+  } catch (error) {
+    // The worker stops, or the owner cancelled the job, which it then stays.
+    if (signal.aborted) return lookAgainIn(0, 'Fleet looks again when its worker has started');
+    throw error;
+  }
+  findings.forEach(({ text }) => log(text));
+  const all = findings.map(({ text }) => text).join('. ');
+  if (findings.some(({ state }) => state === 'broken')) {
+    if (Date.now() - startedAt.getTime() < longestWaitMinutes * 60_000) return lookAgainIn(pauseMilliseconds, all);
+    throw new StepFailure(`The records are changed, but the site does not work for everyone. ${all}`);
+  }
+  return findings.every(({ state }) => state === 'unchecked') ? skipped(all) : succeededWith(all);
+};
+
+async function testAddress(
+  name: string,
+  { address, before }: { address: string; before: string | null },
+  signal: AbortSignal,
+): Promise<Finding> {
+  if (!isAskable(address)) {
+    return { state: 'unchecked', text: `${address}: not checked, because it is neither public nor on the tailnet` };
+  }
+  if (!(await isReachable(address, signal))) {
+    return { state: 'unchecked', text: `${address}: not checked, because Fleet has no way to it from its own machine` };
+  }
+  const { answer, earlier, isFine, description } = await compareSite(name, { address, present: before }, signal);
+  if (!answer) return { state: 'broken', text: description };
+  const { certificateProblem, protocol } = answer;
+  // One that was wrong before too, such as on a private name, is not what the move broke.
+  const isCertificateWorse = certificateProblem !== null && !earlier?.certificateProblem;
+  const remarks = [
+    ...(certificateProblem ? [`Its certificate is not valid (${certificateProblem})`] : []),
+    ...(protocol === 'http' ? ['It gives no answer over HTTPS'] : []),
+  ];
+  return { state: isFine && !isCertificateWorse ? 'fine' : 'broken', text: [description, ...remarks].join('. ') };
+}

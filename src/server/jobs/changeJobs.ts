@@ -1,4 +1,4 @@
-import { and, eq, inArray, notInArray, or } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, notInArray, or } from 'drizzle-orm';
 import {
   isDomainJob,
   isSetupJob,
@@ -23,6 +23,7 @@ import { job, jobStep } from '../database/schema';
 import { recordEvent } from '../events/events';
 import { keepsNames } from '../dns/machineNames';
 import type { RecordsSave } from '../dns/applyChanges';
+import { pointsOneName } from '../dns/pointedName';
 import type { PorkbunSettings } from '../integrations/porkbunAccess';
 import { readMainRoleCode } from '../machines/mainRole';
 import { eraseQueuedLogin, queueLogin } from '../secrets/queuedLogins';
@@ -51,7 +52,7 @@ import {
   findTailnetAccess,
 } from '../ssh/publicSsh';
 import { jobParametersSchema, type JobParameters } from './jobParameters';
-import type { Job } from './claimJob';
+import { cancelledNote, type Job } from './claimJob';
 import { isSaveUndone } from './runningJobs';
 import { setupJobTypeOf } from './setupPlan';
 
@@ -243,8 +244,9 @@ export function queueNamesUpdate(
 
 /** Changes records in DNS. What they were and will be is in `save`, so the job can tell when somebody else changed one. */
 export function queueRecordsSave(transaction: Transaction, save: RecordsSave): string {
-  recordJobEvent(transaction, 'change_records', { machineId: null, actor: save.actor });
-  return queueJob(transaction, 'change_records', null, { save });
+  const type = pointsOneName(save) ? 'point_name' : 'change_records';
+  recordJobEvent(transaction, type, { machineId: null, actor: save.actor });
+  return queueJob(transaction, type, null, { save });
 }
 
 /** Asks the machine for the service, and changes nothing. */
@@ -333,6 +335,12 @@ export function cancelJob(
         .returning()
         .all();
       if (!target) return { ok: false, problem: 'This job has ended already' };
+      // A step that looks again later. One that runs now is ended by the worker.
+      transaction
+        .update(jobStep)
+        .set({ status: 'failed', error: cancelledNote, finishedAt: new Date() })
+        .where(and(eq(jobStep.jobId, jobId), eq(jobStep.status, 'pending'), isNotNull(jobStep.startedAt)))
+        .run();
       const message = `Cancelled: ${titleOf(target)}`;
       recordEvent(transaction, { machineId: target.machineId, type: 'job_cancelled', message, actor });
       return { ok: true };
@@ -435,9 +443,10 @@ function runDomainJobAgain(
     return { ok: false, problem: 'You undid these changes. Make them again on the page of the domain' };
   }
   const type = target.type as JobType;
+  const { notBefore: _, ...kept } = parameters;
   recordJobEvent(transaction, type, { machineId: null, actor });
-  if (target.status === 'succeeded') return { ok: true, jobId: queueJob(transaction, type, null, parameters) };
-  startAgain(transaction, target, { parameters, isFirstLogin: false });
+  if (target.status === 'succeeded') return { ok: true, jobId: queueJob(transaction, type, null, kept) };
+  startAgain(transaction, target, { parameters: kept, isFirstLogin: false });
   return { ok: true, jobId: target.id };
 }
 

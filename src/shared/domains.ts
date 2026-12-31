@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { idSchema } from './formats';
+import type { Move } from './jobs';
 import {
   addressFamilySchema,
   reachKindSchema,
@@ -130,6 +131,8 @@ export interface PointedName {
   runsOn: { machineId: string; machineName: string } | null;
   records: ShownRecord[];
   warnings: string[];
+  /** The last change of it, when that was a move that can be undone. */
+  lastMove: Move | null;
   /** Why **Manage in Fleet** does not work for it, or null. Only for a name that Fleet does not manage. */
   takeOverProblem: string | null;
 }

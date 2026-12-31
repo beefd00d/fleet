@@ -4,6 +4,8 @@ import type { JobStepKey, JobType } from '../shared';
 import type { JobContext, Step } from './jobContext';
 import { checkService } from './domains/checkService';
 import { changeRecords, readAllDomains } from './domains/records';
+import { testSite } from './domains/testSite';
+import { waitForDns } from './domains/waitForDns';
 import { explainCutOffLockdown, lockDownMachine } from './lockdown/closePublicSsh';
 import { explainCutOffTurnOff, turnOffFirstLogin } from './lockdown/turnOffFirstLogin';
 import { readHostKey } from './readHostKey';
@@ -14,7 +16,7 @@ import { testLogin } from './testLogin';
 export interface JobDefinition {
   steps: Readonly<Partial<Record<string, Step>>>;
   /** Before the first step, each time the job starts. */
-  begin?: (context: Omit<JobContext, 'log'>) => void;
+  begin?: (context: Omit<JobContext, 'log' | 'startedAt'>) => void;
   /** In the same change that saves how the job ended, also when the worker had stopped in the middle of it. */
   end?: (transaction: Transaction, job: Job) => void;
 }
@@ -39,4 +41,5 @@ export const jobDefinitions: { readonly [Type in JobType]: CompleteDefinition<Ty
   read_domains: { steps: { read_domains: readAllDomains } },
   check_service: { steps: { check_service: checkService } },
   change_records: { steps: { change_records: changeRecords } },
+  point_name: { steps: { change_records: changeRecords, wait_for_dns: waitForDns, test_site: testSite } },
 };

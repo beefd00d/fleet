@@ -17,17 +17,20 @@ export const isHeldByWorker = (database: Reader) =>
 export const isJobRunning = (database: Reader) =>
   Boolean(database.select({ id: job.id }).from(job).where(isHeldByWorker(database)).limit(1).get());
 
-/** Whether a job that changes records for this save still waits or runs. */
+/** Whether a job still has to change records for this save. One that only waits for public DNS or tests the site has not. */
 export const isSaveUnfinished = (database: Reader, saveId: string) =>
   Boolean(
     database
       .select({ id: job.id })
       .from(job)
+      .innerJoin(jobStep, and(eq(jobStep.jobId, job.id), eq(jobStep.key, 'change_records')))
       .where(
         and(
-          eq(job.type, 'change_records'),
           sql`json_extract(${job.parameters}, '$.save.saveId') = ${saveId}`,
-          or(eq(job.status, 'queued'), isHeldByWorker(database)),
+          or(
+            eq(jobStep.status, 'running'),
+            and(eq(jobStep.status, 'pending'), inArray(job.status, ['queued', 'running'])),
+          ),
         ),
       )
       .limit(1)
@@ -42,7 +45,6 @@ export const isSaveUndone = (database: Reader, saveId: string) =>
       .from(job)
       .where(
         and(
-          eq(job.type, 'change_records'),
           sql`json_extract(${job.parameters}, '$.save.undoes') = ${saveId}`,
           or(
             inArray(job.status, ['queued', 'succeeded']),

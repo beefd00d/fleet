@@ -1,7 +1,7 @@
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
-import { dnsChange, dnsRecord, domain, job, machineAddress } from '../../src/server/database/schema';
+import { dnsChange, dnsRecord, domain, job, jobStep, machineAddress } from '../../src/server/database/schema';
 import { applyChanges } from '../../src/server/dns/applyChanges';
 import { setDomainManaged, settleOutsideChange, takeOverRecords } from '../../src/server/dns/changeDomains';
 import {
@@ -36,6 +36,7 @@ import { createDatabase, createTemporaryDirectory, prepareMachines } from '../te
 
 vi.mock('node:timers/promises', () => ({ setTimeout: () => Promise.resolve() }));
 
+const savingTypes = ['change_records', 'point_name'];
 const actor = 'owner@example.dev';
 const { signal } = new AbortController();
 let database: Database;
@@ -116,10 +117,13 @@ const pointing = (values: Partial<Pointing> = {}): Pointing =>
   });
 /** Runs one of the changes that were queued, the last one by default, as the worker does. */
 async function runSave(position = -1) {
-  const row = database.select().from(job).where(eq(job.type, 'change_records')).all().at(position);
+  const row = database.select().from(job).where(inArray(job.type, savingTypes)).all().at(position);
   const { save } = jobParametersSchema.parse(row?.parameters);
   if (!row || !save) throw new Error('No change is queued');
-  const end = (status: 'succeeded' | 'failed') => database.update(job).set({ status }).where(eq(job.id, row.id)).run();
+  const end = (status: 'succeeded' | 'failed') => {
+    database.update(job).set({ status }).where(eq(job.id, row.id)).run();
+    database.update(jobStep).set({ status }).where(eq(jobStep.jobId, row.id)).run();
+  };
   try {
     await applyChanges(database, settings, save, { say: () => undefined, signal });
   } catch (error) {
@@ -510,7 +514,7 @@ describe('two changes of one name', () => {
   it('are not made again after they were undone', async () => {
     await point();
     const saveId = await point({ seen: seen(), machineId: silverId });
-    const jobId = database.select().from(job).where(eq(job.type, 'change_records')).all().at(-1)?.id ?? '';
+    const jobId = database.select().from(job).where(inArray(job.type, savingTypes)).all().at(-1)?.id ?? '';
     const again = () =>
       runJobAgain(
         database,

@@ -9,7 +9,7 @@ import { changeRecords, readAllDomains } from '../../src/worker/domains/records'
 import { exampleKeys, startFakePorkbun, type FakePorkbun } from '../fakePorkbun';
 import { saveJobParameters } from '../../src/server/jobs/jobParameters';
 import type { ServiceCheck } from '../../src/shared';
-import { succeeded, type Step } from '../../src/worker/jobContext';
+import { lookAgainIn, succeeded, type Step } from '../../src/worker/jobContext';
 import type { RunningFleet } from '../startFleet';
 import {
   expect,
@@ -19,10 +19,11 @@ import {
   takeScreenshot,
   test,
 } from './helpers';
-import { work } from './playWorker';
+import { done, work } from './playWorker';
 
 let porkbun: FakePorkbun;
 test.beforeEach(async () => {
+  waitForDns = done;
   porkbun = await startFakePorkbun();
   porkbun.domains.push({ name: 'example.com', apiAccess: 1 });
 });
@@ -30,6 +31,8 @@ test.afterEach(() => porkbun.stop());
 
 // The page asks for a job once a second, and other work on this computer can slow the answer.
 const jobTime = { timeout: 15_000 };
+/** Longer than a test, so that the job does not look again in it. */
+const longWait = 10 * 60_000;
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).locator('visible=true');
 const entry = (page: Page, text: string) =>
   page.getByRole('list', { name: 'Names' }).locator('> li').filter({ hasText: text });
@@ -95,7 +98,13 @@ async function startWithDomains(startOwnFleet: StartOwnFleet) {
 const runJob = ({ dataDirectory }: RunningFleet) =>
   work(
     dataDirectory,
-    { read_domains: readAllDomains, change_records: changeRecords, check_service: checkService },
+    {
+      read_domains: readAllDomains,
+      change_records: changeRecords,
+      check_service: checkService,
+      wait_for_dns: (context) => waitForDns(context),
+      test_site: done,
+    },
     workerEnvironment(),
   );
 
@@ -105,6 +114,9 @@ const checkService: Step = ({ database, job }) => {
   database.transaction((transaction) => saveJobParameters(transaction, job.id, { checkResult: found }));
   return Promise.resolve(succeeded);
 };
+
+/** The worker asks real DNS servers, so a test plays that too. */
+let waitForDns: Step = done;
 
 let nextId = 9000;
 const addRecord = (type: string, name: string, content: string, prio = '0') => {
@@ -235,7 +247,7 @@ async function finishJob(page: Page, fleet: RunningFleet) {
 }
 const atPorkbun = () => porkbun.records.map(({ type, name, content }) => `${type} ${name} ${content}`).toSorted();
 
-test('points a name at a machine, moves it to another one and undoes that', async ({ page, startOwnFleet }) => {
+test('points a name at a machine, moves it to another one and points it back', async ({ page, startOwnFleet }) => {
   addRecord('A', 'old.example.com', '192.0.2.30');
   const fleet = await startWithDomains(startOwnFleet);
   await openManaged(page, fleet);
@@ -281,18 +293,32 @@ test('points a name at a machine, moves it to another one and undoes that', asyn
   await expect(page.getByText('silver has no IPv6 address, so the AAAA record is removed')).toBeVisible();
   await expectToFit(page);
   await takeScreenshot(page, 'point-review');
-  await button(page, 'Save anyway').click();
-  await finishJob(page, fleet);
+  const note = page.getByRole('alert').filter({ hasText: 'This moves visitors, not data' });
+  await expect(note).toContainText('Stop anything that writes data on copper before the switch');
+  await expect(note.getByRole('button', { name: 'How to move a service' })).toBeVisible();
+  waitForDns = () => Promise.resolve(lookAgainIn(longWait, '9.9.9.9 still gives 192.0.2.21 for A'));
+  await button(page, 'Move anyway').click();
+  await expect(page).toHaveURL(/\/jobs\//);
+  await runJob(fleet);
+  await expect(page.getByText('9.9.9.9 still gives 192.0.2.21 for A')).toBeVisible(jobTime);
+  await expect(button(page, 'Cancel the job')).toBeVisible();
+  await expect(note.getByRole('button', { name: 'Point back' })).toBeVisible();
+  await expectToFit(page);
+  await takeScreenshot(page, 'moving-job');
+  await page.getByRole('link', { name: 'example.com', exact: true }).click();
   expect(atPorkbun()).toEqual(['A old.example.com 192.0.2.30', 'A photos.example.com 192.0.2.30']);
 
   const history = page.getByRole('list', { name: 'History' }).locator('> li');
   await expect(history.first()).toContainText('Point photos.example.com at silver');
   await expectToFit(page);
   await takeScreenshot(page, 'domain-history');
-  await history.first().getByRole('button', { name: 'Undo' }).click();
-  await page.getByRole('tooltip').getByRole('button', { name: 'Undo' }).click();
+  waitForDns = done;
+  await photos.getByRole('button', { name: 'Point back' }).click();
+  await expect(page.getByRole('tooltip')).toContainText('is not copied back');
+  await page.getByRole('tooltip').getByRole('button', { name: 'Point back' }).click();
   await finishJob(page, fleet);
   await expect(photos).toContainText('192.0.2.21');
+  await expect(photos.getByRole('button', { name: 'Point back' })).toHaveCount(0);
   expect(atPorkbun()).toHaveLength(3);
 });
 

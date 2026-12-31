@@ -26,6 +26,8 @@ export const jobParametersSchema = z.object({
   /** The service to look for before its name points at a machine, and what was found. */
   check: checkRequestSchema.optional(),
   checkResult: serviceCheckSchema.optional(),
+  /** When a job that waits for something looks again, in milliseconds since 1970. */
+  notBefore: z.number().optional(),
   /** Of the last failure. */
   failureReason: failureReasonSchema.optional(),
 });
